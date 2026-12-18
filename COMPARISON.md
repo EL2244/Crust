@@ -8,11 +8,14 @@ Lean sources: percolator-lean `origin/main` = `f216be7`, lean-svm `ce3aca1`. AnT
 * **Lean "Compiled"** theorems are about the handler code itself (`SolanaM` over the serialized
   input and a pointer memory model), which lean-svm compiles to SBF with certificates. **Lean
   "Model"** theorems are pure arithmetic over `Nat`.
-* **Every AnTT theorem here is about an executable functional model** of the handler at the exact
-  byte layout, transcribed by hand from the Lean source in the Lean `require` order. Nothing links
+* **Most AnTT theorems here are about an executable functional model** (an account database `Db`) of
+  the handler at the exact byte layout, transcribed by hand from the Lean source in the Lean `require` order. Nothing links
   that model to the Lean code or to SBF; the transcription is trusted, and checked only by the ABI
   fixtures (`src/Abi.antt`). So against a Compiled row an AnTT theorem has a **weaker trust chain**
-  whatever its statement says. The verdict column judges the **statement** (what is promised, and
+  whatever its statement says. **Exception (slice 2, see "Byte level" below):** for the CPI-free
+  handlers (Ins Cancel/Request/Close, Vault Cancel) the model's committed transaction is proved equal
+  to the run on the Agave serialized input bytes, so their promises hold at byte level; the gap to the
+  Lean side is then only SBF code + compiler certificate, which AnTT/Rattle lacks for SBF. The verdict column judges the **statement** (what is promised, and
   under which premises); the level column says what it is about.
 * Lean premises that only exist because Lean models memory (`StackRoom`, `hSpLo/hSpHi`, `inAccMem`,
   `spansDisjoint`, `InsDepositLayoutOk`, `LiquidityLayout`) are **not modeled** here. They are not
@@ -150,14 +153,15 @@ the verdict, lines on both sides, and check time.
   least 6 characters long are followed). **lean-svm is not charged**: its tactics (`svm_symexec`,
   `svm_peel_*`) and Verify library are invisible to a name scan, so the Lean column is a lower bound
   on the generic share and not like-for-like with the svm-antt column.
-* **Check time, cold.** AnTT: `ANTT_CACHE_DIR=$(mktemp -d) antt check src` takes **1.7 s for the
-  whole of percolator-rattle**, svm-antt and the AnTT std/native libraries included (svm-antt alone:
-  1.3 s), on this aarch64 host. Lean: the build time of the theorem's *module* (not of the theorem)
+* **Check time, cold.** AnTT: `ANTT_CACHE_DIR=$(mktemp -d) antt check src` takes **2.1 s for the
+  whole of percolator-rattle** (slice 2 included), svm-antt and the AnTT std/native libraries included
+  (svm-antt alone: 1.7 s), on this aarch64 host. Lean: the build time of the theorem's *module* (not of the theorem)
   from the `proofs-*.log` build logs, mean and range over the logs that rebuilt it. The handler
   modules themselves build in 2.1 s (`InsuranceModule`) and 4.0 s (`PercolatorVault`).
 * **Level.** Every Lean row is a theorem about the byte-level handler (`SvmState` memory, the code
   lean-svm compiles to a certified ELF), except the pure-arithmetic `*_preserves_both` and
-  `ins_lp_claims_le_nav`. Every AnTT row is about the functional `Db` model.
+  `ins_lp_claims_le_nav`. Every AnTT row is about the functional `Db` model, except that the CancelWithdraw / Request / Close /
+  vault Cancel results are lifted to the serialized input by `src/ByteLevel.antt` (see Byte level).
 
 | AnTT promise (file:line) | Lean theorem (file:line) | verdict | AnTT lines own / +helpers / svm-antt share | Lean lines own / Verify closure | Lean module build |
 |---|---|---|---|---|---|
@@ -178,6 +182,50 @@ the verdict, lines on both sides, and check time.
 | `cancel-promise` (Vault/Promises.antt:148) | `pvCancel_requires_owner_signer` (Verify/PromiseCompBackwardSafety.lean:269) | STRONGER (queue, counter, frame) | 28 / 28 / 210 | 15 / 17 | 33 s (25–47) |
 | `settle-promise` (Vault/Promises.antt:69) | `— (no Lean theorem for Op 9)` (—) | NEW | 32 / 64 / 312 | — / — | — |
 | `no-double-settle` (Vault/Promises.antt:108) | `—` (—) | NEW | 6 / 73 / 312 | — / — | — |
+
+## Byte level (slice 2)
+
+svm-antt `Serial` models the bytes a program actually receives — the Agave sBPF v1 serialized input
+(lean-svm `LeanSVM/Verify/World.lean` `serializeMem`, `slotByte`; `LeanSVM/Types.lean` `ABI` offsets
+`accIsSignerOffset` 1, `accOwnerOffset` 40, `accLamportsOffset` 72, `accDataLenOffset` 80,
+`accDataOffset` 88, 10240 realloc bytes, 8-byte duplicate stubs) — and proves ONCE, for every handler
+built from the `svm.Contract` combinators:
+
+* R1 reads: data fields, lamports, owner, data length, signer and executable flags read at their
+  serialized addresses equal the model's (`rd-data`, `rd-lamports`, `rd-owner`, `rd-datalen`,
+  `rd-signer`, `rd-exec`);
+* R2 writes: the handler's effects lowered to byte writes at their addresses, run on the serialized
+  input, give the serialization of the model's post state (`execB-apply`);
+* R3 commit: the runtime's commit read back from the serialized post state is the model's commit
+  (`readAcc-image`, `commitB-image`);
+* `runB-refines`: the byte-level run (requires; byte writes; commit from bytes) **equals the model's
+  committed transaction, account by account**.
+
+Generic refinement: **619 lines** (`Serial.antt` 550 + 69 lines of list-codec lemmas in `Bytes.antt`).
+`src/ByteLevel.antt` (126 lines) instantiates it; 6 fixtures in `src/Abi.antt` check `image` against a
+Python serializer that follows lean-svm's layout (total length 20857 bytes for the CancelWithdraw
+input, slot headers, trailer, duplicate stub).
+
+| promise | byte-level form | status |
+|---|---|---|
+| Ins CancelWithdraw: committed frame; queue zeroed, start slot = Clock slot | `ins-cancel-bytes` (byte run = `runTx cancel`), `ins-cancel-bytes-frame`, `ins-cancel-bytes-queue` (the zero bytes and the slot, read at the receipt's serialized addresses after the byte writes) | **byte level** |
+| Ins RequestWithdraw: committed frame (and all of `request-promise` via R1) | `ins-request-bytes`, `ins-request-bytes-frame` | **byte level** |
+| Ins CloseReceipt: receipt deleted, owner credited in full | `ins-close-bytes`, `ins-close-bytes-rent` | **byte level** |
+| Vault CancelWithdrawVault | `pv-cancel-bytes` | **byte level** |
+| Ins Deposit / Withdraw, Vault Op 9 / Request | the local requires+effects step is a contract step, so `execB-apply`/R1 apply to it; the Core CPI and the vault NAV environment are not byte-modeled | model level (local step lowerable, not stated) |
+
+Premise of the byte-level theorems: every account of the pre state fits its serialized widths
+(`Fits`: lamports < 2^64, owner < 2^256, data length < 2^64), which any real account does.
+
+What still separates these from the Lean "Compiled" theorems: the step from the serialized-input
+reads/writes to SBF machine code (SBF instruction semantics + compiler certificate: lean-svm has
+both, Rattle/AnTT has no SBF backend). Also, the requires are evaluated as model Booleans — R1 shows
+each primitive read they use is the byte read at its address, but the requires are not re-expressed
+as a byte-level program — and the addresses come from `dataAddr` (the theorem says which bytes
+change, not that some machine code computes those addresses).
+
+Cold check now: `ANTT_CACHE_DIR=$(mktemp -d) antt check src` — percolator-rattle 2.1 s (everything
+included), svm-antt 1.7 s.
 
 ## Lines
 
