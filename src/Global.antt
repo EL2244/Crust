@@ -12,7 +12,14 @@ from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Bytes use rd
 from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eqb-refl
 from svm.Trace use Guarded, zeros
-from perc.Core use MAGIC_DEX, D_vaultBalance, D_totalCapital, D_totalInsurance, D_totalBuffer
+from perc.Core use MAGIC_DEX, D_vaultBalance, D_totalCapital, D_totalInsurance, D_totalBuffer, D_magic
+from perc.Linked use DebitT
+from perc.CoreOps use cwEffects, coreDebit, cwTransfer
+from perc.Ins.Module use tokProgOk
+from svm.Spl use tokenProgram, TOKEN_PROGRAM, TOKEN_2022_PROGRAM
+from svm.Contract use apply, fx, step-ok, apply-frame, foot, effKey
+from svm.Account use nonDup-ne, isDup, fld-lt
+from perc.Ins.Module use len
 
 abbrev pub D_totalResidual : ℕ
 D_totalResidual = 112
@@ -35,3 +42,96 @@ dexCons-guarded core = record
   { other = λ a n d. absurd (n ((eqb-eq-true_iff _ _).0 (unfold isDex in grind_qf d)))
   ; zero = λ a z d. absurd (let m : rd 4 a.bytes 0 ≡ 0 = svm.Trace.rd-zeros-of 4 a.bytes 0 z in unfold isDex in grind_qf (d, m))
   ; same = λ a b eb eo p d. rw eb (p (rw (eb, eo) at d)) }
+
+-- ---- Core's debit (ops 7, 9, 25) keeps INV-1: the Dex total and vaultBalance fall by the same amount
+abbrev pub tO-cases : ℕ → Type 0
+tO-cases tO = (tO ≡ D_totalCapital) ⊎ ((tO ≡ D_totalInsurance) ⊎ (tO ≡ D_totalBuffer))
+
+abbrev pub sumB : Account → ℕ
+sumB a = rd 8 a.bytes D_totalCapital + rd 8 a.bytes D_totalInsurance + rd 8 a.bytes D_totalResidual
+    + rd 8 a.bytes D_totalRewards + rd 8 a.bytes D_totalBuffer
+
+-- ANY Dex update that moves vaultBalance and the bucket sum by the same amounts keeps INV-1
+pub dexCons-move : (core : ℕ) (a b : Account) (x y : ℕ) → b.owner ≡ a.owner → length b.bytes ≡ length a.bytes → rd 4 b.bytes 0 ≡ rd 4 a.bytes 0
+  → rd 8 b.bytes D_vaultBalance + y ≡ rd 8 a.bytes D_vaultBalance + x → sumB b + y ≡ sumB a + x → DexCons core a → DexCons core b
+unfolding isDex
+dexCons-move core a b x y eo el em ev es pre d =
+  let p = pre (rw (eo, el, em) at d) in omega
+
+pub debit-dex-C : (core cO L t : ℕ) (ix : Ix) (db : Db) → DebitT ix db cO t L → (t ≡ 96)
+  → DexCons core (db (key ix 0)) → DexCons core (apply (cwEffects ix db cO t) db (key ix 0))
+debit-dex-C core cO L t ix db E et pre =
+  let E2 : DebitT ix db cO 96 L = rw et at E in
+  let n01 : eqb (key ix 0) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 1 0 E2.1 omega omega (sym e)) in
+  let l0 : length (db (key ix 0)).bytes ≡ 136 = unfold len in E2.5 in
+  let b = apply (cwEffects ix db cO 96) db in
+  let amt = rd 8 ix.ixd 1 in
+  let mg : fld 4 b (key ix 0) 0 ≡ fld 4 db (key ix 0) 0 = unfold cwEffects in simp (fx, n01, l0) refl in
+  let v : fld 8 b (key ix 0) 88 + amt ≡ fld 8 db (key ix 0) 88 + 0 = unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) 88, E2.10)) in
+  let sm : fld 8 b (key ix 0) 96 + fld 8 b (key ix 0) 104 + fld 8 b (key ix 0) 112 + fld 8 b (key ix 0) 120 + fld 8 b (key ix 0) 128 + amt ≡ fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112 + fld 8 db (key ix 0) 120 + fld 8 db (key ix 0) 128 + 0 = unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) 96, E2.9)) in
+  rw et (dexCons-move core (db (key ix 0)) (b (key ix 0)) 0 amt
+    (svm.Contract.apply-owner _ db _) (svm.Contract.apply-length _ db _) (unfold fld in mg) (unfold fld in v) (unfold fld in sm) pre)
+
+pub debit-dex-I : (core cO L t : ℕ) (ix : Ix) (db : Db) → DebitT ix db cO t L → (t ≡ 104)
+  → DexCons core (db (key ix 0)) → DexCons core (apply (cwEffects ix db cO t) db (key ix 0))
+debit-dex-I core cO L t ix db E et pre =
+  let E2 : DebitT ix db cO 104 L = rw et at E in
+  let n01 : eqb (key ix 0) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 1 0 E2.1 omega omega (sym e)) in
+  let l0 : length (db (key ix 0)).bytes ≡ 136 = unfold len in E2.5 in
+  let b = apply (cwEffects ix db cO 104) db in
+  let amt = rd 8 ix.ixd 1 in
+  let mg : fld 4 b (key ix 0) 0 ≡ fld 4 db (key ix 0) 0 = unfold cwEffects in simp (fx, n01, l0) refl in
+  let v : fld 8 b (key ix 0) 88 + amt ≡ fld 8 db (key ix 0) 88 + 0 = unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) 88, E2.10)) in
+  let sm : fld 8 b (key ix 0) 96 + fld 8 b (key ix 0) 104 + fld 8 b (key ix 0) 112 + fld 8 b (key ix 0) 120 + fld 8 b (key ix 0) 128 + amt ≡ fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112 + fld 8 db (key ix 0) 120 + fld 8 db (key ix 0) 128 + 0 = unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) 104, E2.9)) in
+  rw et (dexCons-move core (db (key ix 0)) (b (key ix 0)) 0 amt
+    (svm.Contract.apply-owner _ db _) (svm.Contract.apply-length _ db _) (unfold fld in mg) (unfold fld in v) (unfold fld in sm) pre)
+
+pub debit-dex-B : (core cO L t : ℕ) (ix : Ix) (db : Db) → DebitT ix db cO t L → (t ≡ 128)
+  → DexCons core (db (key ix 0)) → DexCons core (apply (cwEffects ix db cO t) db (key ix 0))
+debit-dex-B core cO L t ix db E et pre =
+  let E2 : DebitT ix db cO 128 L = rw et at E in
+  let n01 : eqb (key ix 0) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 1 0 E2.1 omega omega (sym e)) in
+  let l0 : length (db (key ix 0)).bytes ≡ 136 = unfold len in E2.5 in
+  let b = apply (cwEffects ix db cO 128) db in
+  let amt = rd 8 ix.ixd 1 in
+  let mg : fld 4 b (key ix 0) 0 ≡ fld 4 db (key ix 0) 0 = unfold cwEffects in simp (fx, n01, l0) refl in
+  let v : fld 8 b (key ix 0) 88 + amt ≡ fld 8 db (key ix 0) 88 + 0 = unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) 88, E2.10)) in
+  let sm : fld 8 b (key ix 0) 96 + fld 8 b (key ix 0) 104 + fld 8 b (key ix 0) 112 + fld 8 b (key ix 0) 120 + fld 8 b (key ix 0) 128 + amt ≡ fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112 + fld 8 db (key ix 0) 120 + fld 8 db (key ix 0) 128 + 0 = unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) 128, E2.9)) in
+  rw et (dexCons-move core (db (key ix 0)) (b (key ix 0)) 0 amt
+    (svm.Contract.apply-owner _ db _) (svm.Contract.apply-length _ db _) (unfold fld in mg) (unfold fld in v) (unfold fld in sm) pre)
+
+pub debit-dex : (core cO tO L : ℕ) (ix : Ix) (db : Db) → DebitT ix db cO tO L → tO-cases tO
+  → DexCons core (db (key ix 0)) → DexCons core (apply (cwEffects ix db cO tO) db (key ix 0))
+debit-dex core cO tO L ix db E (inl e) pre = debit-dex-C core cO L tO ix db E e pre
+debit-dex core cO tO L ix db E (inr (inl e)) pre = debit-dex-I core cO L tO ix db E e pre
+debit-dex core cO tO L ix db E (inr (inr e)) pre = debit-dex-B core cO L tO ix db E e pre
+
+-- Core's debit keeps INV-1 at every account (the token CPI cannot touch a Core account)
+pub debit-keeps : (core : ℕ) (cs : List (Bool × ℕ)) (cO tO L : ℕ) (ix : Ix) (db post : Db)
+  → coreDebit tokenProgram cs cO tO ix db ≡ ok post → (allOk cs ≡ true → DebitT ix db cO tO L × (tokProgOk (key ix 6) ≡ true))
+  → (L ≡ 136 → ⊥) → tO-cases tO → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥)
+  → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
+unfolding coreDebit
+debit-keeps core cs cO tO L ix db post h facts nL tc nt n22 a =
+  let T = cwTransfer ix db in
+  let b = bind-ok (svm.Contract.step cs (cwEffects ix db cO tO) db) (λ d. svm.Cpi.invoke tokenProgram ix.prog T d) post h in
+  let q = step-ok _ _ db b.0 b.1 in
+  let F = facts q.0 in
+  let E = F.0 in
+  let n10 : eqb (key ix 1) (key ix 0) ≡ false = (eqb-eq-false_iff _ _).1 (nonDup-ne ix 1 0 E.1 omega omega) in
+  let mid : (k : ℕ) → DexCons core (b.0 k) = λ k. rw (← q.1) (eff E k (eqb k (key ix 0)) refl) in
+  let tp : T.prog ≡ core → ⊥ = λ e. let e2 : key ix 6 ≡ core = unfold cwTransfer in e in
+    let t6 : tokProgOk core ≡ true = rw e2 at F.1 in
+    unfold tokProgOk in grind_qf (t6, (eqb-eq-false_iff _ _).1 nt, (eqb-eq-false_iff _ _).1 n22) in
+  svm.Trace.invoke-keeps (DexCons core) tokenProgram ix.prog T b.0 post b.2 mid
+    (λ p hp k. svm.Trace.tokenProgram-keeps core (DexCons core) (dexCons-guarded core) T b.0 p tp hp mid k)
+  where
+    eff1 : DebitT ix db cO tO L → (k : ℕ) → eqb k (key ix 0) ≡ false → (u : Bool) → eqb k (key ix 1) ≡ u → DexCons core (apply (cwEffects ix db cO tO) db k)
+    eff1 E k e0 true e = λ d.
+      let l1 : length (db (key ix 1)).bytes ≡ L = unfold len in E.6 in
+      let l : length (apply (cwEffects ix db cO tO) db k).bytes ≡ L = svm.Contract.apply-length _ db k ∙ rw ((eqb-eq-true_iff _ _).0 e) l1 in
+      absurd (nL (unfold isDex in let x = d in sym l ∙ (eqb-eq-true_iff _ _).0 (grind_qf x)))
+    eff1 E k e0 false e = rw (apply-frame _ db k (unfold cwEffects foot effKey mem in grind_qf (e0, e))) (a k)
+    eff : DebitT ix db cO tO L → (k : ℕ) (t : Bool) → eqb k (key ix 0) ≡ t → DexCons core (apply (cwEffects ix db cO tO) db k)
+    eff E k true e = rw ((eqb-eq-true_iff _ _).0 e) (debit-dex core cO tO L ix db E tc (a (key ix 0)))
+    eff E k false e = eff1 E k e (eqb k (key ix 1)) refl
