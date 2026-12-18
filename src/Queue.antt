@@ -1,0 +1,49 @@
+-- TRACE consequences of the receipt watch for the insurance / buffer withdrawal queue: what a request
+-- snapshotted is what the settle pays against, whatever happens in between.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, eqb-refl
+from svm.Trace use Kept
+
+-- the world runs an InsuranceModule opcode-2 instruction as the module's `withdraw` (CPIs through the
+-- world's Core callee)
+pub ins-run-op2 : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → ix.prog ≡ I.ins → svm.Bytes.rd 1 ix.ixd 0 ≡ 2
+  → (perc.Global.world I P).run ix.prog ix db ≡ ok post → perc.Ins.Module.withdraw (perc.Global.coreCallee I P I.ins) ix db ≡ ok post
+ins-run-op2 I P ix db post pi op h =
+  go (leb 1 (svm.Account.ixLen ix)) refl
+  where
+    c1 : eqb ix.prog I.core ≡ false
+    c1 = rw pi ((eqb-eq-false_iff _ _).1 I.insNotCore)
+    c2 : eqb ix.prog I.ins ≡ true
+    c2 = rw pi (eqb-refl I.ins)
+    go : (b : Bool) → leb 1 (svm.Account.ixLen ix) ≡ b → perc.Ins.Module.withdraw (perc.Global.coreCallee I P I.ins) ix db ≡ ok post
+    go true e = unfold perc.Global.world perc.Ins.Module.dispatch in rw (c1, c2, e, op) at h
+    go false e = absurd (let x : err perc.Errors.invalidInstructionData ≡ ok post = unfold perc.Global.world perc.Ins.Module.dispatch in rw (c1, c2, e) at h in cc)
+
+-- ==== TRACE THEOREM (SAFE, queued exits): take ANY state `g` with a live receipt `r`, ANY trace from `g`
+-- to ANY `d` (other users' deposits, withdrawals, NAV moves, re-created market accounts, third-party
+-- CPIs, any slots), and a withdrawal of `r` that succeeds at `d` through a delay pool. Then the
+-- withdrawal is matured against, burns at most, and pays at most the cap of, the queue SNAPSHOTTED IN
+-- `r` AT `g` — unless the receipt's own owner signed an InsuranceModule instruction on it in between.
+pub ins-queue-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) (rc : svm.Trace.Reach (perc.Global.world I P) g d) (r : ℕ)
+  → perc.Receipts.liveRec I (g.db r) ≡ true → 0 < (g.db r).lamports
+  → (ix : Ix) (post : Db) → ix.prog ≡ I.ins → svm.Bytes.rd 1 ix.ixd 0 ≡ 2 → key ix 1 ≡ r → (key ix 9 ≡ ix.prog → ⊥)
+  → 0 < fld 8 d.db (key ix 0) perc.Ins.Layout.P_withdrawDelaySlots
+  → (perc.Global.world I P).run ix.prog ix d.db ≡ ok post
+  → ((svm.Queue.matured (perc.Ins.Module.qOf g.db r) ix.slot ≡ true) × (svm.Bytes.rd 8 ix.ixd 1 ≤ (perc.Ins.Module.qOf g.db r).pending)
+      × (perc.Ins.Module.payout (perc.Ins.Module.kindOf ix d.db) ix d.db ≤ svm.Queue.capLimit (perc.Ins.Module.qOf g.db r) (svm.Bytes.rd 8 ix.ixd 1)))
+    ⊎ svm.Trace.reachHas rc (perc.Receipts.OwnerIns I (g.db r) r)
+ins-queue-trace I P g d rc r lv lp ix post pi op k1 ne dl h = go (perc.Receipts.ins-receipt-trace I P g d rc r lv lp)
+  where
+    go : Kept (g.db r) (d.db r) ⊎ svm.Trace.reachHas rc (perc.Receipts.OwnerIns I (g.db r) r)
+      → ((svm.Queue.matured (perc.Ins.Module.qOf g.db r) ix.slot ≡ true) × (svm.Bytes.rd 8 ix.ixd 1 ≤ (perc.Ins.Module.qOf g.db r).pending)
+          × (perc.Ins.Module.payout (perc.Ins.Module.kindOf ix d.db) ix d.db ≤ svm.Queue.capLimit (perc.Ins.Module.qOf g.db r) (svm.Bytes.rd 8 ix.ixd 1)))
+        ⊎ svm.Trace.reachHas rc (perc.Receipts.OwnerIns I (g.db r) r)
+    go (inr x) = inr x
+    go (inl k) =
+      let qd : perc.Ins.Module.qOf d.db (key ix 1) ≡ perc.Ins.Module.qOf g.db r = unfold perc.Ins.Module.qOf fld in rw (k1, k.0) refl in
+      let W = perc.Ins.Promises.withdraw-queue (perc.Global.coreCallee I P I.ins) ix d.db post (ins-run-op2 I P ix d.db post pi op h) ne dl in
+      inl (rw qd at W.0, rw qd at W.1, rw qd at W.2)

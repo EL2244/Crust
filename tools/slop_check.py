@@ -5,6 +5,9 @@ Every premise of a TRACE theorem must be one of:
   (a) a pre-state fact a user or client can check   -> none of the TRACE theorems needs one yet
   (b) the global invariant at the genesis state      -> ALLOWED_INV
   (c) a trace (reachability) premise                 -> ALLOWED_TRACE
+  (d) for a SAFE theorem only (its conclusion is not an existence): the EVENT it constrains — the
+      instruction's own fields and "this instruction succeeded at the trace's end state d" ->
+      ALLOWED_EVENT. A liveness (EXIT) theorem may never assume success.
 Named trust assumptions (oracle = Pyth, keeper/user liveness, runtime = svm-antt) live IN THE MODEL
 (svm-antt Trace: ForeignOk / SplSpec / signersOk / Frame), never as theorem premises.
 Universally quantified data binders (`Ids`: program ids with checkable distinctness facts; `Params`:
@@ -24,7 +27,14 @@ ALLOWED_INV = [r"(perc\.Global\.)?AllP \((perc\.Global\.)?DexCons I\.core\) g\.d
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g [ds]", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports",
-               r"LpExit I P s ix"]   # a record of pre-state facts: its text is pinned below (PREFACT_RECORDS)
+               r"LpExit I P s ix",   # a record of pre-state facts: its text is pinned below (PREFACT_RECORDS)
+               r"(perc\.Receipts\.)?liveRec I \(g\.db r\) ≡ true", r"(perc\.Receipts\.)?liveVRec I \(g\.db r\) ≡ true",
+               r"0 < \(g\.db r\)\.lamports"]
+# (d) the event a SAFE promise is about: a withdrawal instruction of receipt r and its success at d
+ALLOWED_EVENT = [r"ix\.prog ≡ I\.ins", r"svm\.Bytes\.rd 1 ix\.ixd 0 ≡ 2", r"key ix 1 ≡ r", r"\(key ix 9 ≡ ix\.prog → ⊥\)",
+                 r"0 < fld 8 d\.db \(key ix 0\) perc\.Ins\.Layout\.P_withdrawDelaySlots",
+                 r"\(perc\.Global\.world I P\)\.run ix\.prog ix d\.db ≡ ok post"]
+SAFE_EVENT_THEOREMS = {"perc.Queue.ins-queue-trace"}
 
 
 def source(mod):
@@ -73,7 +83,9 @@ for line in (ROOT / "tools" / "promises.txt").read_text().splitlines():
             bad += kind is None
         if rest:
             kind = ("Inv at genesis" if full(ALLOWED_INV, rest) else "trace" if full(ALLOWED_TRACE, rest)
-                    else "pre-state fact" if full(ALLOWED_PRE, rest) else None)
+                    else "pre-state fact" if full(ALLOWED_PRE, rest)
+                    else "event (SAFE)" if (qual in SAFE_EVENT_THEOREMS and full(ALLOWED_EVENT, rest)
+                                            and not concl.lstrip().startswith("(s'")) else None)
             rows.append((qual, rest, kind or "NOT ALLOWED"))
             bad += kind is None
 for q, p, k in rows:

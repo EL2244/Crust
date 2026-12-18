@@ -287,6 +287,17 @@ pub ins-receipt-safe : (I : perc.Global.Ids) (P : perc.Global.Params) (s s' : sv
   → Kept (s.db r) (s'.db r) ⊎ svm.Trace.stepHas st (OwnerIns I (s.db r) r)
 ins-receipt-safe I P s s' st r lv lp = svm.Trace.watch-step (perc.Global.world I P) r (OwnerIns I (s.db r) r) s s' (rec-watch I P r (s.db r) lv) lp st
 
+-- ==== TRACE THEOREM (SAFE, ALONG A WHOLE TRACE): from the state `g` of ANY trace to ANY later state `d`,
+-- a live InsuranceModule receipt is byte-for-byte as it was at `g` (shares, queue, binding, owner) and
+-- has no fewer lamports — unless SOME instruction in between was an InsuranceModule instruction on that
+-- receipt signed by its recorded owner. Other users' deposits, withdrawals, NAV moves, third-party CPIs
+-- and the slot clock cannot change it.
+pub ins-receipt-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) (rc : svm.Trace.Reach (perc.Global.world I P) g d) (r : ℕ)
+  → liveRec I (g.db r) ≡ true → 0 < (g.db r).lamports
+  → Kept (g.db r) (d.db r) ⊎ svm.Trace.reachHas rc (OwnerIns I (g.db r) r)
+ins-receipt-trace I P g d rc r lv lp =
+  svm.Trace.watch-reach (perc.Global.world I P) r Kept (OwnerIns I (g.db r) r) svm.Trace.kept-pre g d (rec-watch I P r (g.db r) lv) lp rc
+
 -- ==== the PercolatorVault's receipts (vault LP shares)
 
 -- the vault op on receipt `r` (account 1): signed by its owner, or the permissionless Op 9 settle, which
@@ -483,3 +494,10 @@ pub vault-receipt-safe : (I : perc.Global.Ids) (P : perc.Global.Params) (s s' : 
   → liveVRec I (s.db r) ≡ true → 0 < (s.db r).lamports
   → Kept (s.db r) (s'.db r) ⊎ svm.Trace.stepHas st (VaultOnRec I (s.db r) r)
 vault-receipt-safe I P s s' st r lv lp = svm.Trace.watch-step (perc.Global.world I P) r (VaultOnRec I (s.db r) r) s s' (vrec-watch I P r (s.db r) lv) lp st
+
+-- ==== TRACE THEOREM (SAFE, ALONG A WHOLE TRACE), vault LP receipts: as `ins-receipt-trace`
+pub vault-receipt-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) (rc : svm.Trace.Reach (perc.Global.world I P) g d) (r : ℕ)
+  → liveVRec I (g.db r) ≡ true → 0 < (g.db r).lamports
+  → Kept (g.db r) (d.db r) ⊎ svm.Trace.reachHas rc (VaultOnRec I (g.db r) r)
+vault-receipt-trace I P g d rc r lv lp =
+  svm.Trace.watch-reach (perc.Global.world I P) r Kept (VaultOnRec I (g.db r) r) svm.Trace.kept-pre g d (vrec-watch I P r (g.db r) lv) lp rc

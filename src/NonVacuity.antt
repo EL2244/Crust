@@ -397,3 +397,49 @@ G-lp = record
 pub nv-exit : (s' : svm.Trace.St) × svm.Trace.Step W2 stG s' × (svm.Spl.amount s'.db 5 ≡ svm.Spl.amount G 5 + perc.Liveness.wPay perc.Abi.ixWithdraw G)
 unfolding svm.Account.key
 nv-exit = perc.Exit.ins-exit-trace I2 P2 stG stG G-inv1 G-inv2 G-inv3 svm.Trace.here perc.Abi.ixWithdraw G-lp
+
+-- ---- the receipt watch ALONG A TRACE: the user's receipts at the funded genesis, across the deposit trace
+pub nv-rec-trace : svm.Trace.Kept (g0 REC) (st1.db REC) ⊎ svm.Trace.reachHas nv-reach (perc.Receipts.OwnerIns I0 (g0 REC) REC)
+nv-rec-trace = perc.Receipts.ins-receipt-trace I0 P0 st0 st1 nv-reach REC nv-rec.0 nv-rec.1
+
+pub nv-vrec-trace : svm.Trace.Kept (g0 VREC) (st1.db VREC) ⊎ svm.Trace.reachHas nv-reach (perc.Receipts.VaultOnRec I0 (g0 VREC) VREC)
+nv-vrec-trace = perc.Receipts.vault-receipt-trace I0 P0 st0 st1 nv-reach VREC nv-vrec.0 nv-vrec.1
+
+-- ---- a later state of the `fx-linked` trace: one more transaction (here an empty one) after `stG`
+abbrev pub stG1 : svm.Trace.St
+stG1 = record { db = svm.Account.commit [] G G ; slot = 123 }
+
+pub stepE : svm.Trace.Step W2 stG stG1
+stepE = svm.Trace.step omega svm.Trace.tnil
+
+pub reachG1 : svm.Trace.Reach W2 stG stG1
+reachG1 = svm.Trace.next svm.Trace.here stepE
+
+-- the LP's withdrawal of its queued receipt succeeds at the later state, through the world
+pub G1-run : (world I2 P2).run perc.Abi.ixWithdraw.prog perc.Abi.ixWithdraw stG1.db ≡ ok (fromOk ((world I2 P2).run perc.Abi.ixWithdraw.prog perc.Abi.ixWithdraw stG1.db))
+unfolding K2 svm.Account.commit
+G1-run = refl
+
+-- `ins-queue-trace` applies on that trace: the receipt was queued at `stG` (pending 1500, cap 800,
+-- unlock 90, delay pool) and the withdrawal at `stG1` is bounded by that snapshot (or the owner acted)
+pub nv-queue : ((svm.Queue.matured (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)) perc.Abi.ixWithdraw.slot ≡ true)
+      × (svm.Bytes.rd 8 perc.Abi.ixWithdraw.ixd 1 ≤ (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)).pending)
+      × (perc.Ins.Module.payout (perc.Ins.Module.kindOf perc.Abi.ixWithdraw stG1.db) perc.Abi.ixWithdraw stG1.db
+          ≤ svm.Queue.capLimit (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)) (svm.Bytes.rd 8 perc.Abi.ixWithdraw.ixd 1)))
+    ⊎ svm.Trace.reachHas reachG1 (perc.Receipts.OwnerIns I2 (G (key perc.Abi.ixWithdraw 1)) (key perc.Abi.ixWithdraw 1))
+unfolding K2 svm.Account.commit perc.Receipts.liveRec
+nv-queue = perc.Queue.ins-queue-trace I2 P2 stG stG1 reachG1 (key perc.Abi.ixWithdraw 1) refl omega perc.Abi.ixWithdraw _
+  refl refl refl (λ z. absurd cc) omega G1-run
+
+-- the LP's facts at the later state, and `ins-exit-trace` across the step (INV-1/2/3 carried by the trace theorems)
+pub G1-lp : perc.Exit.LpExit I2 P2 stG1 perc.Abi.ixWithdraw
+unfolding K2 isDex perc.Global.stateOf svm.Trace.signersOk svm.Trace.regPda perc.CoreOps.authOff svm.Account.commit
+G1-lp = record
+  { prog = refl ; core9 = refl ; tok8 = refl ; op2 = refl ; slot = omega ; sig = refl ; poolPda = refl ; poolOfIns = refl ; ins = refl ; pay = refl ; pos = omega
+  ; dex = refl ; mkt = refl ; link = refl ; auth = refl ; authNz = λ z. absurd cc ; mint = refl ; vault = refl
+  ; mintOwn = refl ; mintLen = refl ; mintInit = refl ; mintDec = refl ; vaultState = refl
+  ; dstOwn = refl ; dstLen = refl ; dstState = refl ; dstMint = refl ; dstNotVault = λ z. absurd cc ; dstRoom = omega ; dstFunded = omega }
+
+pub nv-exit1 : (s' : svm.Trace.St) × svm.Trace.Step W2 stG1 s' × (svm.Spl.amount s'.db 5 ≡ svm.Spl.amount stG1.db 5 + perc.Liveness.wPay perc.Abi.ixWithdraw stG1.db)
+unfolding svm.Account.key
+nv-exit1 = perc.Exit.ins-exit-trace I2 P2 stG stG1 G-inv1 G-inv2 G-inv3 reachG1 perc.Abi.ixWithdraw G1-lp
