@@ -120,10 +120,20 @@ pub record SV : Type 0 where
   pub capDeb : ℕ
   pub repay : ℕ
   pub entry : ℕ
+  pub bc : ℕ
+  pub B : ℕ
+  pub buf : ℕ
+  pub cbd : ℕ
+  pub st : ℕ
   pub cs : List (Bool × ℕ)
 
-unfoldable pub settleV : Db → ℕ → ℕ → ℕ → ℕ → SV
-settleV db D M F j =
+-- `allowBankrupt` (`ab`): a shortfall left after the firewall is charged to the market's bad-debt buffer
+-- (`writeOffShortfall`: `bc = min(sf, buffer)`, credited to the market like a loser's payment); without it a
+-- shortfall fails. Two `creditMarketFromLoser` calls (`bc`, then `capDeb`) repay fronted senior: in total
+-- `min(bc + capDeb, fronted)`, the rest to realizedPool. A shortfall that empties the buffer of an ACTIVE
+-- market moves it to WINDDOWN.
+unfoldable pub settleVG : Bool → Db → ℕ → ℕ → ℕ → ℕ → SV
+settleVG ab db D M F j =
   let lb = legB j in
   let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in let entry0 = fld 8 db F (lb + 56) in let pos0 = fld 8 db F (lb + 64) in
   let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
@@ -136,7 +146,9 @@ settleV db D M F j =
   let loss = mdcSat rawB (entry0 - kSide) (POS_SCALE * K_SCALE) in
   let burned = mn loss pos0 in let rem1 = loss - burned in let freeDeb = mn rem1 cap0 in let rem2 = rem1 - freeDeb in
   let lockDeb = mn rem2 lock0 in let sf = rem2 - lockDeb in let capDeb = freeDeb + lockDeb in
-  let repay = mn capDeb fr0 in let toR = capDeb - repay in
+  let B0 = fld 8 db D 128 in let buf0 = fld 8 db M 400 in let cbd0 = fld 8 db M 456 in let st0 = fld 1 db M 4 in
+  let bc = mn sf buf0 in
+  let repay = mn (bc + capDeb) fr0 in let toR = bc + capDeb - repay in
   let nl = not lossB in
   record
   { pos = cond gainB (pos0 + gain) (cond lossB (pos0 - burned) pos0)
@@ -146,9 +158,15 @@ settleV db D M F j =
   ; I = cond lossB (I0 + repay) I0 ; cr = cond lossB ((cr0 + repay) % U64) cr0
   ; rp = cond lossB (rp0 + toR) rp0 ; R = cond lossB (R0 + toR) R0
   ; capDeb = cond lossB capDeb 0 ; repay = cond lossB repay 0 ; entry = cond act kSide entry0
-  ; cs = [ (nl || leb burned tp0, arithmeticOverflow), (nl || leb lockDeb tl0, arithmeticOverflow), (nl || eqb sf 0, insufficientMargin)
-    , (nl || leb capDeb C0, arithmeticOverflow), (nl || ltb (ins0 + repay) U64, arithmeticOverflow), (nl || ltb (I0 + repay) U64, arithmeticOverflow)
+  ; bc = cond lossB bc 0 ; B = cond lossB (B0 - bc) B0 ; buf = cond lossB (buf0 - bc) buf0 ; cbd = cond lossB ((cbd0 + bc) % U64) cbd0
+  ; st = cond (lossB && ltb 0 sf && eqb st0 0 && eqb (buf0 - bc) 0) 1 st0
+  ; cs = [ (nl || leb burned tp0, arithmeticOverflow), (nl || leb lockDeb tl0, arithmeticOverflow), (nl || ab || eqb sf 0, insufficientMargin)
+    , (nl || leb bc B0, arithmeticOverflow), (nl || leb capDeb C0, arithmeticOverflow), (nl || ltb (ins0 + repay) U64, arithmeticOverflow), (nl || ltb (I0 + repay) U64, arithmeticOverflow)
     , (nl || ltb (rp0 + toR) U64, arithmeticOverflow), (nl || ltb (R0 + toR) U64, arithmeticOverflow) ] }
+
+-- the RefreshLeg settle: no bankruptcy
+unfoldable pub settleV : Db → ℕ → ℕ → ℕ → ℕ → SV
+settleV db D M F j = settleVG false db D M F j
 
 -- stage 2, `realizeWinnerPnl` on the market state after the settle
 pub record ZV : Type 0 where
@@ -305,6 +323,22 @@ bsp false f g = g refl
 -- realizedPool (with fronted repaid first), with the Dex totals moving in step: C+I+R is kept, the
 -- portfolio's capital + header lock falls by exactly what the Dex's C falls by, and insurance + fronted
 -- and the Dex's I rise together
+pub settle-sumsG : (ab : Bool) (db : Db) (D M F j : ℕ) → allOk (settleVG ab db D M F j).cs ≡ true →
+  let v = settleVG ab db D M F j in
+    (v.C + v.I + v.R + v.B ≡ fld 8 db D 96 + fld 8 db D 104 + fld 8 db D 112 + fld 8 db D 128)
+  × (v.C + v.capDeb ≡ fld 8 db D 96)
+  × (v.cap + v.tl + v.capDeb ≡ fld 8 db F 88 + fld 8 db F 16)
+  × (v.ins + v.fr ≡ fld 8 db M 184 + fld 8 db M 360)
+  × (v.I + fld 8 db M 184 ≡ fld 8 db D 104 + v.ins)
+  × (v.B + v.bc ≡ fld 8 db D 128) × (v.buf + v.bc ≡ fld 8 db M 400)
+unfolding settleVG mn allOk
+settle-sumsG ab db D M F j h = grind h
+
+-- without bankruptcy nothing is charged to the buffer
+pub settle-nobc : (db : Db) (D M F j : ℕ) → allOk (settleVG false db D M F j).cs ≡ true → (settleVG false db D M F j).bc ≡ 0
+unfolding settleVG mn allOk
+settle-nobc db D M F j h = grind h
+
 pub settle-sums : (db : Db) (D M F j : ℕ) → allOk (settleV db D M F j).cs ≡ true →
   let v = settleV db D M F j in
     (v.C + v.I + v.R ≡ fld 8 db D 96 + fld 8 db D 104 + fld 8 db D 112)
@@ -312,8 +346,10 @@ pub settle-sums : (db : Db) (D M F j : ℕ) → allOk (settleV db D M F j).cs �
   × (v.cap + v.tl + v.capDeb ≡ fld 8 db F 88 + fld 8 db F 16)
   × (v.ins + v.fr ≡ fld 8 db M 184 + fld 8 db M 360)
   × (v.I + fld 8 db M 184 ≡ fld 8 db D 104 + v.ins)
-unfolding settleV mn allOk
-settle-sums db D M F j h = grind h
+unfolding settleV
+settle-sums db D M F j h =
+  let G = settle-sumsG false db D M F j h in let z = settle-nobc db D M F j h in
+  (omega (G.0, G.5, z), G.1, G.2, G.3, G.4)
 
 -- THE REALIZE pays the winner's posPnl into capital from realizedPool, then (fronting) from insurance into
 -- insFronted: C+I+R is kept, capital and the Dex's C rise by the same amount, insurance + fronted is kept
@@ -336,7 +372,7 @@ sync-sums db M F j v z h = grind h
 -- the totals the refresh writes fit their u64 fields (when its requires pass)
 pub settle-bounds : (db : Db) (D M F j : ℕ) → allOk (settleV db D M F j).cs ≡ true →
   let v = settleV db D M F j in (v.C < U64) × (v.I < U64) × (v.R < U64) × (v.ins < U64) × (v.fr < U64) × (v.rp < U64) × (v.cap < U64) × (v.tl < U64) × (v.lock < U64) × (v.tp < U64)
-unfolding settleV mn allOk
+unfolding settleV settleVG mn allOk
 settle-bounds db D M F j h =
   let l = λ (k o : ℕ). svm.Account.fld-lt 8 db k o in
   grind (h, l D 96, l D 104, l D 112, l M 184, l M 360, l M 176, l F 88, l F 16, l F (legB j + 96), l M 192)
