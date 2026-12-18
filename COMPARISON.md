@@ -98,21 +98,36 @@ Because InitDex/InitPool are not ported, the genesis state is any state that sat
 (premise class (b)). **Still to do:** a non-vacuity fixture for these two rows (a concrete Inv state with a
 funded Dex and a paying transaction step from it).
 
-A CPI from Ins/Vault reaches Core only when addressed to Core (`coreCallee`). A CPI to any other program is
-**not modeled**, so traces in which an Ins pool or a vault names another program as its `percolatorProg` are
-excluded. Such pools are real: Lean `InitPool` (InsuranceModule.lean:436-473) accepts any `percProg` that
-owns the given market and dex, and the CPI carries the pool PDA's signature. **To do:** a ∀-quantified
-foreign callee whose result passes a decidable Agave + SPL check, receiving the caller's PDA signatures.
+**Third-party CPI callees are modeled.** A CPI from Ins/Vault goes to Core when addressed to Core.
+Otherwise it goes to **any** program `P.fc` (∀-quantified in `Params`), via svm-antt `foreignCallee`.
+Its result stands only if the runtime's checks pass:
 
-**Slop audit (tools/slop_check.py, run on every TRACE row; exit 0).**
+* Agave's signer rule: a program signs only with signers it received or with its own PDAs (`sigOk`).
+* The Agave account rules and the SPL spec, at every account it was passed (`fChk`).
+
+`foreign-callee-ok` proves such a callee obeys exactly what a top-level foreign instruction obeys, with the
+CPI's signers. These traces are real: Lean `InitPool` (InsuranceModule.lean:436-473) accepts any
+`percProg` that owns the given market and dex, and the CPI carries the pool PDA's signature.
+
+**Slop audit (tools/slop_check.py, run on every TRACE row; exit 0).** The script also:
+
+* Pins (sha256) the text of every trust-carrying declaration of the svm-antt trace model:
+  `World`, `ForeignOk`, `SplSpec`, `tokSafe`, `authBy`, `Frame`, `Tx`, `Step`, `Reach`, `sigOk`, `fChk`,
+  `foreignCallee`, and the rest. A change to what a foreign program, the SPL program, a signer, a
+  transaction or a third-party callee may do fails the check until it is re-audited and re-pinned.
+* Fails on any `axiom` / `postulate` or `?hole` in either repo.
+* Fails on any TRACE row of this file that names a theorem not listed in `tools/promises.txt`.
 
 * Every premise is (b) the invariant at genesis or the trace premise `Reach`. No mid-run or post-state
   premise, no "callee succeeds", no restated conclusion, no axioms or holes.
 * The `∀` parameters are data, and the theorems hold for all of them:
-  * `Ids` (the three program ids, with the checkable facts that Core/Ins/Vault are not the token programs);
-  * `fresh` (Core op 7's leg-freshness requires: a read-only requires list; any list);
-  * `env` (the vault NAV scan: any);
-  * `isPda`/`pdaOf` (any PDA classification).
+  * `Ids`: the three program ids, with the checkable facts that Ins/Vault are not Core and none of
+    them is a token program;
+  * `Params`:
+    * `fresh`: Core op 7's leg-freshness requires, a read-only requires list (any);
+    * `env`: the vault NAV scan (any);
+    * `isPda`/`pdaOf`: any PDA classification;
+    * `fc`: any third-party CPI callee.
 * STEP rows with a premise outside the allow-list:
   * `withdraw-delivers` (Ins/Promises) assumes `CorePays` ("the callee pays"). It is superseded by
     `withdraw-linked` / `withdraw-succeeds` (pre-state facts only) and is kept only as a Core-agnostic STEP

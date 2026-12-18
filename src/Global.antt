@@ -341,15 +341,6 @@ ins-keepsI I init core ix db post sk inv ki h a =
     go true false false false false false false hg = absurd cc
 
 
--- THE INSURANCE MODULE KEEPS EVERY INVARIANT GUARDED BY ANOTHER PROGRAM, given that its Core callee does
-pub ins-keeps : (q : ℕ) (P : Account → Type 0) → Guarded q P → (init core : Ix → Db → svm.Account.Res Db)
-  → KeepsP q P init → ((cix : Ix) (d p : Db) → core cix d ≡ ok p → AllP P d → AllP P p)
-  → KeepsP q P (perc.Ins.Module.dispatch init core)
-ins-keeps q P g init core ki kc ix db post ne h a = ins-keepsI (AllP P) init core ix db post
-  (λ cs es d d' hs w ad. svm.Trace.step-keeps-own q ix.prog P g ne cs es d d' hs (λ c. (w c).0) ad)
-  (λ cix d d' hi ad. svm.Trace.invoke-keeps P core ix.prog cix d d' hi ad (λ p2 h2. kc cix d p2 h2 ad))
-  (λ hi ad. ki ix db post ne hi ad) h a
-
 -- the ported PercolatorVault program: ops 5 (request), 6 (cancel), 9 (settle); every other opcode is
 -- rejected (NOT YET PORTED)
 unfoldable pub vaultRun : perc.Vault.Module.VaultEnv → (Ix → Db → svm.Account.Res Db) → Ix → Db → svm.Account.Res Db
@@ -403,13 +394,6 @@ vault-keepsI I env core ix db post sk inv h a =
     go false false false hg = absurd cc
 
 
--- THE PERCOLATORVAULT KEEPS EVERY INVARIANT GUARDED BY ANOTHER PROGRAM, given that its Core callee does
-pub vault-keeps : (q : ℕ) (P : Account → Type 0) → Guarded q P → (env : perc.Vault.Module.VaultEnv) (core : Ix → Db → svm.Account.Res Db)
-  → ((cix : Ix) (d p : Db) → core cix d ≡ ok p → AllP P d → AllP P p) → KeepsP q P (vaultRun env core)
-vault-keeps q P g env core kc ix db post ne h a = vault-keepsI (AllP P) env core ix db post
-  (λ cs es d d' hs w ad. svm.Trace.step-keeps-own q ix.prog P g ne cs es d d' hs (λ c. (w c).0) ad)
-  (λ cix d d' hi ad. svm.Trace.invoke-keeps P core ix.prog cix d d' hi ad (λ p2 h2. kc cix d p2 h2 ad)) h a
-
 -- ---- the deployment: program ids, and the world over them
 
 pub record Ids : Type 0 where
@@ -420,59 +404,82 @@ pub record Ids : Type 0 where
   pub coreNotTok22 : core ≡ TOKEN_2022_PROGRAM → ⊥
   pub insNotTok : ins ≡ TOKEN_PROGRAM → ⊥
   pub vaultNotTok : vault ≡ TOKEN_PROGRAM → ⊥
+  pub insNotCore : ins ≡ core → ⊥
+  pub vaultNotCore : vault ≡ core → ⊥
+
+-- what every theorem holds FOR ALL of: the not-yet-ported read-only parts (Core op 7's leg-freshness
+-- requires, the vault NAV scan), any PDA classification, and ANY third-party program reached by a CPI
+pub record Params : Type 0 where
+  pub fresh : Ix → Db → List (Bool × ℕ)
+  pub env : perc.Vault.Module.VaultEnv
+  pub isPda : ℕ → Bool
+  pub pdaOf : ℕ → ℕ
+  pub fc : Ix → Db → svm.Account.Res Db
 
 -- InitPool is not ported: rejected
 abbrev pub noInit : Ix → Db → svm.Account.Res Db
 noInit ix db = err invalidInstruction
 
--- the Core program as a CPI callee of the InsuranceModule / PercolatorVault: their CPI goes to the
--- program they were given (account 9 / 10, checked against the pool's / vault's `percolatorProg`);
--- a CPI to any other program is not modeled (rejected) — see COMPARISON.md: closed by the invariant
--- that every pool's and vault's `percolatorProg` is Core
-unfoldable pub coreCallee : Ids → (Ix → Db → List (Bool × ℕ)) → Ix → Db → svm.Account.Res Db
-coreCallee I fresh cix d = cond (eqb cix.prog I.core) (coreRun fresh cix d) (err svm.Cpi.CPI_VIOLATION)
+-- the registry and PDA classification (what the runtime checks of a third-party callee read)
+unfoldable pub base : Ids → Params → svm.Trace.World
+base I P = record { regIds = [ I.ins, I.vault, I.core ]; run = λ p ix db. err 0; isPda = P.isPda; pdaOf = P.pdaOf }
 
--- the world: the three deployed programs; `fresh`/`env` are the not-yet-ported read-only parts
--- (every theorem holds for ALL of them); `isPda`/`pdaOf` any PDA classification
-unfoldable pub world : Ids → (Ix → Db → List (Bool × ℕ)) → perc.Vault.Module.VaultEnv → (ℕ → Bool) → (ℕ → ℕ) → svm.Trace.World
-world I fresh env isPda pdaOf = record
+-- the callee of a CPI by the InsuranceModule / PercolatorVault (`me`): Core when addressed to Core,
+-- else ANY third-party program `P.fc`, standing only if the runtime's checks pass
+unfoldable pub coreCallee : Ids → Params → ℕ → Ix → Db → svm.Account.Res Db
+coreCallee I P me cix d = cond (eqb cix.prog I.core) (coreRun P.fresh cix d) (svm.Trace.foreignCallee (base I P) me P.fc cix d)
+
+-- the world: the three deployed programs
+unfoldable pub world : Ids → Params → svm.Trace.World
+world I P = record
   { regIds = [ I.ins, I.vault, I.core ]
-  ; run = λ p ix db. cond (eqb p I.core) (coreRun fresh ix db)
-      (cond (eqb p I.ins) (perc.Ins.Module.dispatch noInit (coreCallee I fresh) ix db) (vaultRun env (coreCallee I fresh) ix db))
-  ; isPda = isPda ; pdaOf = pdaOf }
+  ; run = λ p ix db. cond (eqb p I.core) (coreRun P.fresh ix db)
+      (cond (eqb p I.ins) (perc.Ins.Module.dispatch noInit (coreCallee I P I.ins) ix db) (vaultRun P.env (coreCallee I P I.vault) ix db))
+  ; isPda = P.isPda ; pdaOf = P.pdaOf }
 
 pub core-keepsP : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (cix : Ix) (d p : Db) → coreRun fresh cix d ≡ ok p
   → AllP (DexCons I.core) d → AllP (DexCons I.core) p
 core-keepsP I fresh cix d p h a = core-keeps I.core fresh cix d p h I.coreNotTok I.coreNotTok22 a
 
-pub callee-keepsP : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (cix : Ix) (d p : Db) → coreCallee I fresh cix d ≡ ok p
-  → AllP (DexCons I.core) d → AllP (DexCons I.core) p
-unfolding coreCallee
-callee-keepsP I fresh cix d p h a = go (eqb cix.prog I.core) h
-  where
-    go : (b : Bool) → cond b (coreRun fresh cix d) (err svm.Cpi.CPI_VIOLATION) ≡ ok p → AllP (DexCons I.core) p
-    go true h2 = core-keepsP I fresh cix d p h2 a
-    go false h2 = absurd cc
+pub core-mem : (I : Ids) (P : Params) → mem I.core (base I P).regIds ≡ true
+unfolding base mem
+core-mem I P = grind_qf (eqb-refl I.core)
 
-pub world-keeps : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (env : perc.Vault.Module.VaultEnv) (isPda : ℕ → Bool) (pdaOf : ℕ → ℕ)
-  → svm.Trace.RunKeeps (world I fresh env isPda pdaOf) (DexCons I.core)
-unfolding world
-world-keeps I fresh env isPda pdaOf ix db post m h a = go (eqb ix.prog I.core) (eqb ix.prog I.ins) refl h
+-- a CPI by a module (to Core or to any third party) keeps INV-1
+pub callee-keepsP : (I : Ids) (P : Params) (me : ℕ) → CalleeI (AllP (DexCons I.core)) (coreCallee I P me) me
+unfolding coreCallee
+callee-keepsP I P me cix d d' h a =
+  go (eqb cix.prog I.core) (rw (svm.Trace.invoke-cond (λ x. eqb x I.core) _ _ me cix d) at h)
   where
-    go : (t u : Bool) → eqb ix.prog I.core ≡ t → cond t (coreRun fresh ix db)
-        (cond u (perc.Ins.Module.dispatch noInit (coreCallee I fresh) ix db) (vaultRun env (coreCallee I fresh) ix db)) ≡ ok post → AllP (DexCons I.core) post
-    go true u e h2 = core-keepsP I fresh ix db post h2 a
-    go false true e h2 = ins-keeps I.core (DexCons I.core) (dexCons-guarded I.core) noInit (coreCallee I fresh)
-      (λ i d p n hi. absurd cc) (callee-keepsP I fresh) ix db post ((eqb-eq-false_iff _ _).0 e) h2 a
-    go false false e h2 = vault-keeps I.core (DexCons I.core) (dexCons-guarded I.core) env (coreCallee I fresh)
-      (callee-keepsP I fresh) ix db post ((eqb-eq-false_iff _ _).0 e) h2 a
+    go : (b : Bool) → cond b (svm.Cpi.invoke (coreRun P.fresh) me cix d) (svm.Cpi.invoke (svm.Trace.foreignCallee (base I P) me P.fc) me cix d) ≡ ok d'
+      → AllP (DexCons I.core) d'
+    go true h2 = svm.Trace.invoke-keeps (DexCons I.core) (coreRun P.fresh) me cix d d' h2 a (λ p2 h3. core-keepsP I P.fresh cix d p2 h3 a)
+    go false h2 = svm.Trace.foreign-keeps (base I P) I.core (DexCons I.core) (dexCons-guarded I.core) (core-mem I P) d d'
+      (svm.Trace.foreign-callee-ok (base I P) me P.fc cix d d' h2).0 a
+
+pub world-keeps : (I : Ids) (P : Params) → svm.Trace.RunKeeps (world I P) (DexCons I.core)
+unfolding world
+world-keeps I P ix db post m h a = go (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h
+  where
+    loc : (q : ℕ) → (q ≡ I.core → ⊥) → LocalI (AllP (DexCons I.core)) q
+    loc q ne cs es d d' hs w ad = svm.Trace.step-keeps-own I.core q (DexCons I.core) (dexCons-guarded I.core) ne cs es d d' hs (λ c. (w c).0) ad
+    go : (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u → cond t (coreRun P.fresh ix db)
+        (cond u (perc.Ins.Module.dispatch noInit (coreCallee I P I.ins) ix db) (vaultRun P.env (coreCallee I P I.vault) ix db)) ≡ ok post → AllP (DexCons I.core) post
+    go true u e e2 h2 = core-keepsP I P.fresh ix db post h2 a
+    go false true e e2 h2 =
+      let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in
+      ins-keepsI (AllP (DexCons I.core)) noInit (coreCallee I P I.ins) ix db post (loc ix.prog ((eqb-eq-false_iff _ _).0 e))
+        (rw pi (callee-keepsP I P I.ins)) (λ hi. absurd cc) h2 a
+    go false false e e2 h2 =
+      let pv : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (m, e, e2)) in
+      vault-keepsI (AllP (DexCons I.core)) P.env (coreCallee I P I.vault) ix db post (loc ix.prog ((eqb-eq-false_iff _ _).0 e))
+        (rw pv (callee-keepsP I P I.vault)) h2 a
 
 -- ==== TRACE THEOREM (INV-1): from any state where every Dex conserves, after ANY finite sequence of
--- ANY transactions (any programs, any signers, any slots), every Dex still conserves:
--- vaultBalance = totalCapital + totalInsurance + totalResidual + totalRewards + totalBuffer
-pub dex-conservation-trace : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (env : perc.Vault.Module.VaultEnv) (isPda : ℕ → Bool) (pdaOf : ℕ → ℕ)
-  → (g d : svm.Trace.St) → AllP (DexCons I.core) g.db → svm.Trace.Reach (world I fresh env isPda pdaOf) g d → AllP (DexCons I.core) d.db
-dex-conservation-trace I fresh env isPda pdaOf =
-  svm.Trace.guarded-trace (world I fresh env isPda pdaOf) I.core (DexCons I.core) (dexCons-guarded I.core)
-    (unfold world mem in grind_qf (eqb-refl I.core)) (world-keeps I fresh env isPda pdaOf)
-
+-- ANY transactions (any programs, any signers, any slots, any third-party CPI callees), every Dex still
+-- conserves: vaultBalance = totalCapital + totalInsurance + totalResidual + totalRewards + totalBuffer
+pub dex-conservation-trace : (I : Ids) (P : Params)
+  → (g d : svm.Trace.St) → AllP (DexCons I.core) g.db → svm.Trace.Reach (world I P) g d → AllP (DexCons I.core) d.db
+dex-conservation-trace I P =
+  svm.Trace.guarded-trace (world I P) I.core (DexCons I.core) (dexCons-guarded I.core)
+    (unfold world mem in grind_qf (eqb-refl I.core)) (world-keeps I P)

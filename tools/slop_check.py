@@ -7,8 +7,9 @@ Every premise of a TRACE theorem must be one of:
   (c) a trace (reachability) premise                 -> ALLOWED_TRACE
 Named trust assumptions (oracle = Pyth, keeper/user liveness, runtime = svm-antt) live IN THE MODEL
 (svm-antt Trace: ForeignOk / SplSpec / signersOk / Frame), never as theorem premises.
-Universally quantified data binders (ids, NAV environment, PDA classification, read-only require
-lists) are parameters, not assumptions: the theorem holds for every value. Any other premise (a
+Universally quantified data binders (`Ids`: program ids with checkable distinctness facts; `Params`:
+the not-yet-ported read-only parts, any PDA classification, ANY third-party CPI callee) are parameters,
+not assumptions: the theorem holds for every value. Any other premise (a
 mid-run or post state, "the callee succeeds", a restated conclusion, an arbitrary record of facts)
 fails the check. Exit status 1 on any violation.
 """
@@ -16,10 +17,9 @@ import re, sys, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SVM = ROOT.parent / "svm-antt"
-ALLOWED_DATA = [r"ℕ", r"Bool", r"Ix", r"Db", r"(svm\.Trace\.)?St", r"(perc\.Global\.)?Ids",
-                r"(perc\.Vault\.Module\.)?VaultEnv", r"Ix → Db → List \(Bool × ℕ\)", r"ℕ → Bool", r"ℕ → ℕ"]
-ALLOWED_INV = [r"AllP \(DexCons I\.core\) g\.db", r"Inv2 I\.core \((perc\.Global\.)?world I fresh env isPda pdaOf\) g\.db"]
-ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I fresh env isPda pdaOf\) g d"]
+ALLOWED_DATA = [r"ℕ", r"Bool", r"Ix", r"Db", r"(svm\.Trace\.)?St", r"(perc\.Global\.)?Ids", r"(perc\.Global\.)?Params"]
+ALLOWED_INV = [r"AllP \(DexCons I\.core\) g\.db", r"Inv2 I\.core \((perc\.Global\.)?world I P\) g\.db"]
+ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g d"]
 
 def source(mod):
     parts = mod.split(".")
@@ -70,4 +70,40 @@ for line in (ROOT / "tools" / "promises.txt").read_text().splitlines():
 for q, p, k in rows:
     print(f"{k:16} {q}: {p}")
 print(f"slop_check: {bad} premise(s) outside the allow-list")
+
+# --- the trust assumptions live in the svm-antt trace model: pin their text, so that any change to
+# what a foreign program, the SPL program, a signer, a transaction or a third-party callee may do
+# fails this check until it is re-audited (and re-pinned with --repin)
+import hashlib
+MODEL = ["World", "regPda", "signersOk", "fAuth", "zeros", "ForeignOk", "tokSafe", "isMultisig", "authBy", "SplSpec",
+         "Frame", "Tx", "St", "Step", "Reach", "sigOk", "fChk", "foreignCallee", "allK"]
+trace = (SVM / "src" / "Trace.antt").read_text()
+def decl_text(name):
+    m = re.search(r"^(?:pub |unfoldable pub |abbrev pub )(?:record |data )?" + re.escape(name) + r"\b.*?(?=\n\S)(?:\n(?:\S*" + re.escape(name) + r"\b.*?(?=\n\S)))*", trace, re.S | re.M)
+    if not m: raise SystemExit(f"slop_check: model declaration {name} not found")
+    return m.group(0)
+pins_file = ROOT / "tools" / "model_pins.txt"
+cur = {n: hashlib.sha256(decl_text(n).encode()).hexdigest()[:16] for n in MODEL}
+if "--repin" in sys.argv:
+    pins_file.write_text("".join(f"{n} {h}\n" for n, h in cur.items())); print("slop_check: model re-pinned")
+pins = dict(l.split() for l in pins_file.read_text().splitlines() if l.strip())
+changed = [n for n in MODEL if pins.get(n) != cur[n]]
+for n in changed: print(f"MODEL CHANGED    svm.Trace.{n} (re-audit the trust list in COMPARISON.md, then --repin)")
+bad += len(changed)
+
+# --- no axioms / postulates anywhere; holes are refused by `antt check` itself (no --allow-holes)
+for base in (ROOT, SVM):
+    for f in sorted((base / "src").rglob("*.antt")):
+        for i, l in enumerate(f.read_text().splitlines(), 1):
+            if re.match(r"\s*(axiom|postulate)\b", l) or re.search(r"(?<![\w-])\?[A-Za-z_]\w*", l.split("--")[0]):
+                print(f"AXIOM/HOLE       {f.relative_to(base.parent)}:{i}: {l.strip()}"); bad += 1
+
+# --- every TRACE row of COMPARISON.md names a listed TRACE theorem
+listed = {l.split()[1].rsplit(".", 1)[1] for l in (ROOT / "tools" / "promises.txt").read_text().splitlines() if l.startswith("TRACE")}
+for l in (ROOT / "COMPARISON.md").read_text().splitlines():
+    if l.startswith("|") and "**TRACE**" in l:
+        names = re.findall(r"`([\w-]+)`", l.split("|")[2])
+        if not names or not all(n in listed for n in names):
+            print(f"UNLISTED TRACE   COMPARISON.md row: {l[:100]}"); bad += 1
+print(f"slop_check: {bad} problem(s) in total")
 sys.exit(1 if bad else 0)
