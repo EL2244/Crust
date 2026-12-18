@@ -12,7 +12,7 @@ from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Bytes use rd
 from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind, bind-ok, allOk, eqb-refl
 from svm.Trace use Guarded, zeros, ownedBy, dataFoot, df, own
-from perc.Core use MAGIC_DEX, D_vaultBalance, D_totalCapital, D_totalInsurance, D_totalBuffer, D_magic
+from perc.Core use MAGIC_DEX, D_vaultBalance, D_totalCapital, D_totalInsurance, D_totalBuffer, D_magic, D_vaultPda
 from perc.Linked use DebitT
 from perc.CoreOps use cwEffects, coreDebit, cwTransfer, cwChecks, wcChecks, wcPre, wcPost, withdrawCollateral, coreProgram, coreWithdraw
 from perc.Core use F_cap, M_insurance, M_insuranceAuth, M_buffer, M_bufferAuth
@@ -239,6 +239,94 @@ credit-keeps core cs cO tO L ix db post h pc facts nL tc nt n22 a =
       absurd (nL (sym l ∙ (eqb-eq-true_iff _ _).0 (unfold isDex in grind_qf dd)))
     eff d ad n01 l0 l1 c k false e0 false e1 =
       rw (apply-frame _ d k (unfold perc.CoreOps.crEffects foot effKey mem in grind_qf (e0, e1))) (ad k)
+
+-- ---- Core's states, anchors and op facts (shared by every invariant)
+
+-- a market (`mk = true`) or a portfolio (`mk = false`) of Core
+unfoldable pub stateOf : ℕ → Bool → Account → Bool
+stateOf core mk a = eqb a.owner core && cond mk
+  (eqb (length a.bytes) perc.Core.MKT_SIZE && eqb (svm.Bytes.rd 4 a.bytes 0) perc.Core.MAGIC_MARKET)
+  (eqb (length a.bytes) perc.Core.PFL_SIZE && eqb (svm.Bytes.rd 4 a.bytes 0) perc.Core.MAGIC_PORTFOLIO)
+
+-- its Dex link field
+unfoldable pub linkOf : Bool → ℕ
+linkOf mk = cond mk perc.Core.M_dex perc.Core.F_dex
+
+abbrev pub Member : ℕ → Bool → Db → ℕ → ℕ → Type 0
+Member core mk db d s = (stateOf core mk (db s) ≡ true) × (fld 32 db s (linkOf mk) ≡ d)
+
+-- ---- the anchors: the state is the Dex's, from Core's requires
+
+abbrev pub Anchor : ℕ → Bool → Ix → Db → Type 0
+Anchor core mk ix db = (ix.prog ≡ core) → Member core mk db (key ix 0) (key ix 1) × (isDex core (db (key ix 0)) ≡ true)
+
+pub cw-anchor : (core : ℕ) (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (perc.CoreOps.cwChecks ix db cO aO tO) ≡ true → Anchor core true ix db
+unfolding perc.CoreOps.cwChecks perc.Ins.Module.nonDup allOk stateOf linkOf isDex perc.Ins.Module.len fld
+cw-anchor core ix db cO aO tO h pc =
+  let u : (eqb (db (key ix 1)).owner ix.prog ≡ true) × (eqb (length (db (key ix 1)).bytes) perc.Core.MKT_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 1)).bytes 0) perc.Core.MAGIC_MARKET ≡ true) × (eqb (key ix 0) (svm.Bytes.rd 32 (db (key ix 1)).bytes perc.Core.M_dex) ≡ true)
+      × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (length (db (key ix 0)).bytes) perc.Core.DEX_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true) = grind_qf h in
+  ( (rw (← pc) (grind_qf u), sym ((eqb-eq-true_iff _ _).0 u.3)), rw (← pc) (grind_qf u) )
+
+pub wc-anchor : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db : Db) → allOk (perc.CoreOps.wcChecks fresh ix db) ≡ true → Anchor core false ix db
+unfolding stateOf linkOf isDex fld
+wc-anchor core fresh ix db h pc =
+  let h0 : allOk (std.List.◌++◌ (perc.CoreOps.wcPre ix db) (std.List.◌++◌ (fresh ix db) (perc.CoreOps.wcPost ix db))) ≡ true = unfold perc.CoreOps.wcChecks in h in
+  let s : (allOk (perc.CoreOps.wcPre ix db) && (allOk (fresh ix db) && allOk (perc.CoreOps.wcPost ix db))) ≡ true
+        = rw (svm.Contract.allOk-append (perc.CoreOps.wcPre ix db) _, svm.Contract.allOk-append (fresh ix db) _) at h0 in
+  let a : allOk (perc.CoreOps.wcPre ix db) ≡ true = grind_qf s in
+  let u : (eqb (db (key ix 1)).owner ix.prog ≡ true) × (eqb (length (db (key ix 1)).bytes) perc.Core.PFL_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 1)).bytes 0) perc.Core.MAGIC_PORTFOLIO ≡ true) × (eqb (key ix 0) (svm.Bytes.rd 32 (db (key ix 1)).bytes perc.Core.F_dex) ≡ true)
+      × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (length (db (key ix 0)).bytes) perc.Core.DEX_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true)
+    = unfold perc.CoreOps.wcPre perc.Ins.Module.nonDup allOk perc.Ins.Module.len in grind_qf a in
+  ( (rw (← pc) (grind_qf u), sym ((eqb-eq-true_iff _ _).0 u.3)), rw (← pc) (grind_qf u) )
+
+pub ci-anchor : (core : ℕ) (ix : Ix) (db : Db) → allOk (perc.CoreOps.ciChecks ix db) ≡ true → Anchor core true ix db
+unfolding perc.CoreOps.ciChecks perc.CoreOps.crHead perc.CoreOps.crDex perc.CoreOps.crVault perc.Ins.Module.nonDup allOk stateOf linkOf isDex perc.Ins.Module.len fld
+ci-anchor core ix db h pc =
+  let u : (eqb (db (key ix 1)).owner ix.prog ≡ true) × (eqb (length (db (key ix 1)).bytes) perc.Core.MKT_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 1)).bytes 0) perc.Core.MAGIC_MARKET ≡ true) × (eqb (key ix 0) (svm.Bytes.rd 32 (db (key ix 1)).bytes perc.Core.M_dex) ≡ true)
+      × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (length (db (key ix 0)).bytes) perc.Core.DEX_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true) = grind_qf h in
+  ( (rw (← pc) (grind_qf u), sym ((eqb-eq-true_iff _ _).0 u.3)), rw (← pc) (grind_qf u) )
+
+pub dc-anchor : (core : ℕ) (ix : Ix) (db : Db) → allOk (perc.CoreOps.dcChecks ix db) ≡ true → Anchor core false ix db
+unfolding perc.CoreOps.dcChecks perc.CoreOps.crHead perc.CoreOps.crDex perc.CoreOps.crVault perc.Ins.Module.nonDup allOk stateOf linkOf isDex perc.Ins.Module.len fld
+dc-anchor core ix db h pc =
+  let u : (eqb (db (key ix 1)).owner ix.prog ≡ true) × (eqb (length (db (key ix 1)).bytes) perc.Core.PFL_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 1)).bytes 0) perc.Core.MAGIC_PORTFOLIO ≡ true) × (eqb (key ix 0) (svm.Bytes.rd 32 (db (key ix 1)).bytes perc.Core.F_dex) ≡ true)
+      × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (length (db (key ix 0)).bytes) perc.Core.DEX_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true) = grind_qf h in
+  ( (rw (← pc) (grind_qf u), sym ((eqb-eq-true_iff _ _).0 u.3)), rw (← pc) (grind_qf u) )
+
+abbrev pub DebitX : Ix → Db → Type 0
+DebitX ix db = (perc.Ins.Module.tokProgOk (key ix 6) ≡ true) × (fld 4 db (key ix 0) perc.Core.D_magic ≡ perc.Core.MAGIC_DEX)
+  × (key ix 5 ≡ fld 32 db (key ix 0) D_vaultPda)
+
+pub cw-x : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (perc.CoreOps.cwChecks ix db cO aO tO) ≡ true → DebitX ix db
+unfolding perc.CoreOps.cwChecks perc.Ins.Module.nonDup allOk
+cw-x ix db cO aO tO h = let u : (eqb (fld 4 db (key ix 0) perc.Core.D_magic) perc.Core.MAGIC_DEX ≡ true) × (eqb (key ix 5) (fld 32 db (key ix 0) D_vaultPda) ≡ true) = grind_qf h in
+  (grind_qf h, (eqb-eq-true_iff _ _).0 u.0, (eqb-eq-true_iff _ _).0 u.1)
+
+pub wc-x : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db : Db) → allOk (perc.CoreOps.wcChecks fresh ix db) ≡ true → DebitX ix db
+wc-x fresh ix db h =
+  let h0 : allOk (std.List.◌++◌ (perc.CoreOps.wcPre ix db) (std.List.◌++◌ (fresh ix db) (perc.CoreOps.wcPost ix db))) ≡ true = unfold perc.CoreOps.wcChecks in h in
+  let s : (allOk (perc.CoreOps.wcPre ix db) && (allOk (fresh ix db) && allOk (perc.CoreOps.wcPost ix db))) ≡ true
+        = rw (svm.Contract.allOk-append (perc.CoreOps.wcPre ix db) _, svm.Contract.allOk-append (fresh ix db) _) at h0 in
+  let a : allOk (perc.CoreOps.wcPre ix db) ≡ true = grind_qf s in
+  let u : (perc.Ins.Module.tokProgOk (key ix 6) ≡ true) × (eqb (fld 4 db (key ix 0) perc.Core.D_magic) perc.Core.MAGIC_DEX ≡ true) × (eqb (key ix 5) (fld 32 db (key ix 0) D_vaultPda) ≡ true)
+        = unfold perc.CoreOps.wcPre perc.Ins.Module.nonDup allOk in grind_qf a in
+  (u.0, (eqb-eq-true_iff _ _).0 u.1, (eqb-eq-true_iff _ _).0 u.2)
+
+pub debit-ok : (cs : List (Bool × ℕ)) (cO tO : ℕ) (ix : Ix) (db post : Db) → perc.CoreOps.coreDebit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post → allOk cs ≡ true
+unfolding perc.CoreOps.coreDebit
+debit-ok cs cO tO ix db post h = let b = bind-ok _ _ post h in (svm.Contract.step-ok _ _ db b.0 b.1).0
+
+pub credit-ok : (cs : List (Bool × ℕ)) (cO tO : ℕ) (ix : Ix) (db post : Db) → perc.CoreOps.coreCredit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post → allOk cs ≡ true
+unfolding perc.CoreOps.coreCredit
+credit-ok cs cO tO ix db post h = let b = bind-ok _ _ post h in (svm.Account.guard-ok cs db b.0 b.1).0
 
 -- the Core program's collateral and pool cash ops beyond the debits 9/25: 6 DepositCollateral,
 -- 7 WithdrawCollateral, 8 DepositInsurance, 24 DepositBuffer

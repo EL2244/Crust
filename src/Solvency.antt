@@ -12,7 +12,7 @@ from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eq
 from svm.Spl use TOKEN_PROGRAM, amount, T_owner, T_delegateOpt, T_closeAuthOpt
 from svm.Trace use World, regPda
 from perc.Core use D_vaultBalance, D_vaultPda
-from perc.Global use isDex
+from perc.Global use isDex, DebitX, cw-x, wc-x
 
 unfoldable pub vaultKey : Db → ℕ → ℕ
 vaultKey db k = fld 32 db k D_vaultPda
@@ -108,25 +108,6 @@ moves-foreign core w ix db post k0 t0 cr ns f sp = moves-id core w db post k0 t0
     go k n o false e = f.assign k e (rw o cr)
 
 -- ---- Core's debit (ops 7, 9, 25) is a move of exactly `amount` from the Dex and its vault
-
-abbrev pub DebitX : Ix → Db → Type 0
-DebitX ix db = (perc.Ins.Module.tokProgOk (key ix 6) ≡ true) × (fld 4 db (key ix 0) perc.Core.D_magic ≡ perc.Core.MAGIC_DEX)
-  × (key ix 5 ≡ fld 32 db (key ix 0) D_vaultPda)
-
-pub cw-x : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (perc.CoreOps.cwChecks ix db cO aO tO) ≡ true → DebitX ix db
-unfolding perc.CoreOps.cwChecks perc.Ins.Module.nonDup allOk
-cw-x ix db cO aO tO h = let u : (eqb (fld 4 db (key ix 0) perc.Core.D_magic) perc.Core.MAGIC_DEX ≡ true) × (eqb (key ix 5) (fld 32 db (key ix 0) D_vaultPda) ≡ true) = grind_qf h in
-  (grind_qf h, (eqb-eq-true_iff _ _).0 u.0, (eqb-eq-true_iff _ _).0 u.1)
-
-pub wc-x : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db : Db) → allOk (perc.CoreOps.wcChecks fresh ix db) ≡ true → DebitX ix db
-wc-x fresh ix db h =
-  let h0 : allOk (std.List.◌++◌ (perc.CoreOps.wcPre ix db) (std.List.◌++◌ (fresh ix db) (perc.CoreOps.wcPost ix db))) ≡ true = unfold perc.CoreOps.wcChecks in h in
-  let s : (allOk (perc.CoreOps.wcPre ix db) && (allOk (fresh ix db) && allOk (perc.CoreOps.wcPost ix db))) ≡ true
-        = rw (svm.Contract.allOk-append (perc.CoreOps.wcPre ix db) _, svm.Contract.allOk-append (fresh ix db) _) at h0 in
-  let a : allOk (perc.CoreOps.wcPre ix db) ≡ true = grind_qf s in
-  let u : (perc.Ins.Module.tokProgOk (key ix 6) ≡ true) × (eqb (fld 4 db (key ix 0) perc.Core.D_magic) perc.Core.MAGIC_DEX ≡ true) × (eqb (key ix 5) (fld 32 db (key ix 0) D_vaultPda) ≡ true)
-        = unfold perc.CoreOps.wcPre perc.Ins.Module.nonDup allOk in grind_qf a in
-  (u.0, (eqb-eq-true_iff _ _).0 u.1, (eqb-eq-true_iff _ _).0 u.2)
 
 pub tO-ge : (tO : ℕ) → perc.Global.tO-cases tO → 96 ≤ tO
 tO-ge tO (inl e) = rw e omega

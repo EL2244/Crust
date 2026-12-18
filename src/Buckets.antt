@@ -12,21 +12,8 @@ from std.Logic use ◌⊎◌, inl, inr
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eqb-refl
 from svm.Trace use sumAt, nodupL, Kept
-from perc.Global use isDex
+from perc.Global use isDex, stateOf, linkOf, Member, Anchor, cw-anchor, wc-anchor, ci-anchor, dc-anchor, debit-ok, credit-ok
 from perc.Solvency use bsplit
-
--- a market (`mk = true`) or a portfolio (`mk = false`) of Core
-unfoldable pub stateOf : ℕ → Bool → Account → Bool
-stateOf core mk a = eqb a.owner core && cond mk
-  (eqb (length a.bytes) perc.Core.MKT_SIZE && eqb (svm.Bytes.rd 4 a.bytes 0) perc.Core.MAGIC_MARKET)
-  (eqb (length a.bytes) perc.Core.PFL_SIZE && eqb (svm.Bytes.rd 4 a.bytes 0) perc.Core.MAGIC_PORTFOLIO)
-
--- its Dex link field
-unfoldable pub linkOf : Bool → ℕ
-linkOf mk = cond mk perc.Core.M_dex perc.Core.F_dex
-
-abbrev pub Member : ℕ → Bool → Db → ℕ → ℕ → Type 0
-Member core mk db d s = (stateOf core mk (db s) ≡ true) × (fld 32 db s (linkOf mk) ≡ d)
 
 -- one bucket: cash field `cO` of the states of kind `mk`, total `tO` of the Dex
 abbrev pub InvB : ℕ → Bool → ℕ → ℕ → Db → Type 0
@@ -315,52 +302,6 @@ credit-cw core cs cO tO L ix db post h pc facts nt n22 =
       (unfold perc.CoreOps.crEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (n01, miss-or o w tO d1, miss-or o w 88 d2))) ∙ svm.Account.fld-bytes w db b2.0 (key ix 0) o (kp _ o0).0
   ; n01 = λ e. (eqb-eq-false_iff _ _).0 n01 e }
 
--- ---- the anchors: the state is the Dex's, from Core's requires
-
-abbrev pub Anchor : ℕ → Bool → Ix → Db → Type 0
-Anchor core mk ix db = (ix.prog ≡ core) → Member core mk db (key ix 0) (key ix 1) × (isDex core (db (key ix 0)) ≡ true)
-
-pub cw-anchor : (core : ℕ) (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (perc.CoreOps.cwChecks ix db cO aO tO) ≡ true → Anchor core true ix db
-unfolding perc.CoreOps.cwChecks perc.Ins.Module.nonDup allOk stateOf linkOf isDex perc.Ins.Module.len fld
-cw-anchor core ix db cO aO tO h pc =
-  let u : (eqb (db (key ix 1)).owner ix.prog ≡ true) × (eqb (length (db (key ix 1)).bytes) perc.Core.MKT_SIZE ≡ true)
-      × (eqb (svm.Bytes.rd 4 (db (key ix 1)).bytes 0) perc.Core.MAGIC_MARKET ≡ true) × (eqb (key ix 0) (svm.Bytes.rd 32 (db (key ix 1)).bytes perc.Core.M_dex) ≡ true)
-      × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (length (db (key ix 0)).bytes) perc.Core.DEX_SIZE ≡ true)
-      × (eqb (svm.Bytes.rd 4 (db (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true) = grind_qf h in
-  ( (rw (← pc) (grind_qf u), sym ((eqb-eq-true_iff _ _).0 u.3)), rw (← pc) (grind_qf u) )
-
-pub wc-anchor : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db : Db) → allOk (perc.CoreOps.wcChecks fresh ix db) ≡ true → Anchor core false ix db
-unfolding stateOf linkOf isDex fld
-wc-anchor core fresh ix db h pc =
-  let h0 : allOk (std.List.◌++◌ (perc.CoreOps.wcPre ix db) (std.List.◌++◌ (fresh ix db) (perc.CoreOps.wcPost ix db))) ≡ true = unfold perc.CoreOps.wcChecks in h in
-  let s : (allOk (perc.CoreOps.wcPre ix db) && (allOk (fresh ix db) && allOk (perc.CoreOps.wcPost ix db))) ≡ true
-        = rw (svm.Contract.allOk-append (perc.CoreOps.wcPre ix db) _, svm.Contract.allOk-append (fresh ix db) _) at h0 in
-  let a : allOk (perc.CoreOps.wcPre ix db) ≡ true = grind_qf s in
-  let u : (eqb (db (key ix 1)).owner ix.prog ≡ true) × (eqb (length (db (key ix 1)).bytes) perc.Core.PFL_SIZE ≡ true)
-      × (eqb (svm.Bytes.rd 4 (db (key ix 1)).bytes 0) perc.Core.MAGIC_PORTFOLIO ≡ true) × (eqb (key ix 0) (svm.Bytes.rd 32 (db (key ix 1)).bytes perc.Core.F_dex) ≡ true)
-      × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (length (db (key ix 0)).bytes) perc.Core.DEX_SIZE ≡ true)
-      × (eqb (svm.Bytes.rd 4 (db (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true)
-    = unfold perc.CoreOps.wcPre perc.Ins.Module.nonDup allOk perc.Ins.Module.len in grind_qf a in
-  ( (rw (← pc) (grind_qf u), sym ((eqb-eq-true_iff _ _).0 u.3)), rw (← pc) (grind_qf u) )
-
-pub ci-anchor : (core : ℕ) (ix : Ix) (db : Db) → allOk (perc.CoreOps.ciChecks ix db) ≡ true → Anchor core true ix db
-unfolding perc.CoreOps.ciChecks perc.CoreOps.crHead perc.CoreOps.crDex perc.CoreOps.crVault perc.Ins.Module.nonDup allOk stateOf linkOf isDex perc.Ins.Module.len fld
-ci-anchor core ix db h pc =
-  let u : (eqb (db (key ix 1)).owner ix.prog ≡ true) × (eqb (length (db (key ix 1)).bytes) perc.Core.MKT_SIZE ≡ true)
-      × (eqb (svm.Bytes.rd 4 (db (key ix 1)).bytes 0) perc.Core.MAGIC_MARKET ≡ true) × (eqb (key ix 0) (svm.Bytes.rd 32 (db (key ix 1)).bytes perc.Core.M_dex) ≡ true)
-      × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (length (db (key ix 0)).bytes) perc.Core.DEX_SIZE ≡ true)
-      × (eqb (svm.Bytes.rd 4 (db (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true) = grind_qf h in
-  ( (rw (← pc) (grind_qf u), sym ((eqb-eq-true_iff _ _).0 u.3)), rw (← pc) (grind_qf u) )
-
-pub dc-anchor : (core : ℕ) (ix : Ix) (db : Db) → allOk (perc.CoreOps.dcChecks ix db) ≡ true → Anchor core false ix db
-unfolding perc.CoreOps.dcChecks perc.CoreOps.crHead perc.CoreOps.crDex perc.CoreOps.crVault perc.Ins.Module.nonDup allOk stateOf linkOf isDex perc.Ins.Module.len fld
-dc-anchor core ix db h pc =
-  let u : (eqb (db (key ix 1)).owner ix.prog ≡ true) × (eqb (length (db (key ix 1)).bytes) perc.Core.PFL_SIZE ≡ true)
-      × (eqb (svm.Bytes.rd 4 (db (key ix 1)).bytes 0) perc.Core.MAGIC_PORTFOLIO ≡ true) × (eqb (key ix 0) (svm.Bytes.rd 32 (db (key ix 1)).bytes perc.Core.F_dex) ≡ true)
-      × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (length (db (key ix 0)).bytes) perc.Core.DEX_SIZE ≡ true)
-      × (eqb (svm.Bytes.rd 4 (db (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true) = grind_qf h in
-  ( (rw (← pc) (grind_qf u), sym ((eqb-eq-true_iff _ _).0 u.3)), rw (← pc) (grind_qf u) )
-
 -- the cash writes of a credit, on the state before the adds
 pub credit-adds : (cO tO L : ℕ) (ix : Ix) (db : Db) → (eqb (key ix 0) (key ix 1) ≡ false) → length (db (key ix 0)).bytes ≡ 136
   → length (db (key ix 1)).bytes ≡ L → cO + 8 ≤ L → 96 ≤ tO → tO + 8 ≤ 136
@@ -399,14 +340,6 @@ credit-vals core cs cO tO L ix db post h pc facts nt n22 c8 t96 t136 =
   let a = credit-adds cO tO L ix b2.0 n01 l0 l1 c8 t96 t136 q.0 in
   ( rw (← q.1) (omega (a.0, svm.Account.fld-bytes 8 db b2.0 (key ix 1) cO k1.0))
   , rw (← q.1) (omega (a.1, svm.Account.fld-bytes 8 db b2.0 (key ix 0) tO k0.0)) )
-
-pub debit-ok : (cs : List (Bool × ℕ)) (cO tO : ℕ) (ix : Ix) (db post : Db) → perc.CoreOps.coreDebit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post → allOk cs ≡ true
-unfolding perc.CoreOps.coreDebit
-debit-ok cs cO tO ix db post h = let b = bind-ok _ _ post h in (svm.Contract.step-ok _ _ db b.0 b.1).0
-
-pub credit-ok : (cs : List (Bool × ℕ)) (cO tO : ℕ) (ix : Ix) (db post : Db) → perc.CoreOps.coreCredit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post → allOk cs ≡ true
-unfolding perc.CoreOps.coreCredit
-credit-ok cs cO tO ix db post h = let b = bind-ok _ _ post h in (svm.Account.guard-ok cs db b.0 b.1).0
 
 -- what one Core cash op did: a one-state write on ONE of the three buckets
 pub record CashW (core : ℕ) (db post : Db) (k0 k1 : ℕ) (mk : Bool) (cO tO : ℕ) : Type 0 where
