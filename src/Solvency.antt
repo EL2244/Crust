@@ -9,7 +9,7 @@ from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eqb-refl
-from svm.Spl use TOKEN_PROGRAM, amount, T_owner, T_delegateOpt
+from svm.Spl use TOKEN_PROGRAM, amount, T_owner, T_delegateOpt, T_closeAuthOpt
 from svm.Trace use World, regPda
 from perc.Core use D_vaultBalance, D_vaultPda
 from perc.Global use isDex
@@ -20,7 +20,7 @@ vaultKey db k = fld 32 db k D_vaultPda
 -- the vault token account `t`
 abbrev pub VaultFacts : World → Db → ℕ → Type 0
 VaultFacts w db t = ((db t).owner ≡ TOKEN_PROGRAM) × (fld 32 db t T_owner ≡ t) × (fld 4 db t T_delegateOpt ≡ 0)
-  × (regPda w t ≡ true) × (0 < (db t).lamports)
+  × (regPda w t ≡ true) × (0 < (db t).lamports) × (fld 4 db t T_closeAuthOpt ≡ 0) × (length (db t).bytes ≡ svm.Spl.ACCOUNT_LEN)
 
 abbrev pub Backed : ℕ → World → Db → Type 0
 Backed core w db = (k : ℕ) → isDex core (db k) ≡ true → VaultFacts w db (vaultKey db k) × (fld 8 db k D_vaultBalance ≤ amount db (vaultKey db k))
@@ -92,12 +92,14 @@ pub moves-foreign : (core : ℕ) (w : World) (ix : Ix) (db post : Db) (k0 t0 : �
 moves-foreign core w ix db post k0 t0 cr so f sp = moves-id core w db post k0 t0
   (λ k o. f.others k (rw o cr))
   (λ k n o. go k n o (mem (db k).owner w.regIds) refl)
-  (λ t v. let s = svm.Trace.pda-token-safe w ix db post t so sp v.0 v.1 v.2 v.3 in
+  (λ t v. let s = svm.Trace.pda-token-safe w ix db post t so sp v.0 v.1 v.2 v.5 v.6 v.3 in
     let u : (eqb (post t).owner TOKEN_PROGRAM ≡ true) × (native.Bool.leb (db t).lamports (post t).lamports ≡ true)
           × (native.Bool.leb (amount db t) (amount post t) ≡ true) × (eqb (fld 32 post t T_owner) (fld 32 db t T_owner) ≡ true)
-          × (eqb (fld 4 post t T_delegateOpt) (fld 4 db t T_delegateOpt) ≡ true) = unfold svm.Trace.tokSafe in grind_qf s in
+          × (eqb (fld 4 post t T_delegateOpt) (fld 4 db t T_delegateOpt) ≡ true) × (eqb (length (post t).bytes) (length (db t).bytes) ≡ true)
+          × (eqb (fld 4 post t T_closeAuthOpt) (fld 4 db t T_closeAuthOpt) ≡ true) = unfold svm.Trace.tokSafe in grind_qf s in
     let lam : (db t).lamports ≤ (post t).lamports = (native.Bool.leb-eq-true_iff _ _).0 u.1 in
-    ( ( (eqb-eq-true_iff _ _).0 u.0, (eqb-eq-true_iff _ _).0 u.3 ∙ v.1, (eqb-eq-true_iff _ _).0 u.4 ∙ v.2, v.3, omega (v.4, lam) )
+    ( ( (eqb-eq-true_iff _ _).0 u.0, (eqb-eq-true_iff _ _).0 u.3 ∙ v.1, (eqb-eq-true_iff _ _).0 u.4 ∙ v.2, v.3, omega (v.4, lam)
+      , (eqb-eq-true_iff _ _).0 u.6 ∙ v.5, (eqb-eq-true_iff _ _).0 u.5 ∙ v.6 )
     , (native.Bool.leb-eq-true_iff _ _).0 u.2 ))
   where
     go : (k : ℕ) → ((db k).owner ≡ core → ⊥) → (post k).owner ≡ core → (b : Bool) → mem (db k).owner w.regIds ≡ b → svm.Trace.zeros (post k).bytes ≡ true
@@ -224,7 +226,7 @@ debit-move core w cs cO tO L ix db post h pc facts nL tc nt n22 =
   ; tok = λ t v.
       let e1 : b.0 t ≡ db t = rw q.1 at (p1-tok core cO tO L ix db E pc nt t v.0) in
       let s = shp t in
-      ( ( s.0 ∙ rw e1 v.0, s.2 ∙ rw e1 v.1, s.3 ∙ rw e1 v.2, v.3, rw (s.1, e1) v.4 )
+      ( ( s.0 ∙ rw e1 v.0, s.2 ∙ rw e1 v.1, s.3 ∙ rw e1 v.2, v.3, rw (s.1, e1) v.4, s.5 ∙ rw e1 v.5, s.6 ∙ rw e1 v.6 )
       , rw (← e1) (rw (kT0, aT) at s.4) ) }
 
 pub debit-n7 : (cs : List (Bool × ℕ)) (cO tO L : ℕ) (ix : Ix) (db post : Db) → perc.CoreOps.coreDebit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post
@@ -289,7 +291,8 @@ local-move core p w cs es db post k0 t0 nc nt h c =
     (λ k o. ko k (λ x. nc (sym x ∙ o)))
     (λ k n o. absurd (n (sym (ot k) ∙ o)))
     (λ t v. let kt = ko t (λ x. nt (sym x ∙ v.0)) in
-      ( ( kt.1 ∙ v.0, svm.Account.fld-bytes 32 db post t T_owner kt.0 ∙ v.1, svm.Account.fld-bytes 4 db post t T_delegateOpt kt.0 ∙ v.2, v.3, omega (v.4, kt.2) )
+      ( ( kt.1 ∙ v.0, svm.Account.fld-bytes 32 db post t T_owner kt.0 ∙ v.1, svm.Account.fld-bytes 4 db post t T_delegateOpt kt.0 ∙ v.2, v.3, omega (v.4, kt.2)
+        , svm.Account.fld-bytes 4 db post t T_closeAuthOpt kt.0 ∙ v.5, rw kt.0 v.6 )
       , rw (svm.Account.fld-bytes 8 db post t svm.Spl.T_amount kt.0) omega ))
 
 -- ---- INV-2 along every trace
