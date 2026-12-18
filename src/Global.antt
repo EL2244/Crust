@@ -367,6 +367,18 @@ wc-owner-sig fresh ix db h =
         = unfold perc.CoreOps.wcPre perc.Ins.Module.nonDup allOk svm.Account.isSigner in grind_qf a in
   rw (← (eqb-eq-true_iff _ _).0 b.1) b.0
 
+-- Core ops 9 / 25 (insurance / buffer withdrawal) are signed by the market's recorded auth for that bucket
+pub cw-auth-sig : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (cwChecks ix db cO aO tO) ≡ true
+  → mem (fld 32 db (key ix 1) aO) ix.signers ≡ true
+cw-auth-sig ix db cO aO tO h =
+  let b : (mem (key ix 2) ix.signers ≡ true) × (eqb (key ix 2) (fld 32 db (key ix 1) aO) ≡ true)
+        = unfold cwChecks perc.Ins.Module.nonDup allOk svm.Account.isSigner in grind_qf h in
+  rw (← (eqb-eq-true_iff _ _).0 b.1) b.0
+
+-- which market bucket a Core debit drains, with its auth field and opcode
+abbrev pub MktDebit : Ix → ℕ → ℕ → Type 0
+MktDebit ix cO aO = ((cO ≡ M_insurance) × (aO ≡ M_insuranceAuth) × (rd 1 ix.ixd 0 ≡ 9)) ⊎ ((cO ≡ M_buffer) × (aO ≡ M_bufferAuth) × (rd 1 ix.ixd 0 ≡ 25))
+
 -- ==== THE CORE ELIMINATOR: every successful ported Core op is a DEBIT or a CREDIT of one bucket of one
 -- state (account 1) and its Dex (account 0), with the facts its requires give. Every invariant cases on
 -- this once instead of on the opcodes.
@@ -388,6 +400,7 @@ pub record DCase (core : ℕ) (ix : Ix) (db post : Db) : Type 0 where
   pub cL : cO + 8 ≤ L
   pub bk : Bucket mk cO tO
   pub sig : mk ≡ false → allOk cs ≡ true → (mem (fld 32 db (key ix 1) perc.Core.F_owner) ix.signers ≡ true) × (rd 1 ix.ixd 0 ≡ 7)
+  pub msig : mk ≡ true → allOk cs ≡ true → (aO : ℕ) × MktDebit ix cO aO × (mem (fld 32 db (key ix 1) aO) ix.signers ≡ true)
 
 pub record CCase (core : ℕ) (ix : Ix) (db post : Db) : Type 0 where
   pub cs : List (Bool × ℕ)
@@ -422,23 +435,26 @@ core-elim core fresh ix db post h =
       ; facts = λ c. (ci-enabled ix db c, ci-anchor core ix db c) ; nL = λ e. absurd cc ; cL = omega ; bk = inl (refl, refl, refl) })
     cash false false h2 = inr (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
       ; facts = λ c. (ci-enabled ix db c, ci-anchor core ix db c) ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inl (refl, refl, refl)) })
-    debit : (b c : Bool) → cond b (coreDebit tokenProgram (cwChecks ix db M_insurance M_insuranceAuth D_totalInsurance) M_insurance D_totalInsurance ix db)
+    debit : (b : Bool) → eqb (rd 1 ix.ixd 0) 9 ≡ b → (c : Bool) → eqb (rd 1 ix.ixd 0) 25 ≡ c → cond b (coreDebit tokenProgram (cwChecks ix db M_insurance M_insuranceAuth D_totalInsurance) M_insurance D_totalInsurance ix db)
           (cond c (coreDebit tokenProgram (cwChecks ix db M_buffer M_bufferAuth D_totalBuffer) M_buffer D_totalBuffer ix db) (err invalidInstruction)) ≡ ok post
       → DCase core ix db post ⊎ CCase core ix db post
-    debit true c h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
+    debit true e9 c e25 h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
       ; facts = λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-tp ix db _ _ _ x, cw-x ix db _ _ _ x, cw-anchor core ix db _ _ _ x)
-      ; nL = λ e. absurd cc ; cL = omega ; bk = inl (refl, refl, refl) ; sig = λ e x. absurd cc })
-    debit false true h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inl (refl, refl, refl) ; sig = λ e x. absurd cc
+      ; msig = λ e x. (M_insuranceAuth, inl (refl, refl, (eqb-eq-true_iff _ _).0 e9), cw-auth-sig ix db _ _ _ x) })
+    debit false e9 true e25 h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
       ; facts = λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-tp ix db _ _ _ x, cw-x ix db _ _ _ x, cw-anchor core ix db _ _ _ x)
-      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inl (refl, refl, refl)) ; sig = λ e x. absurd cc })
-    debit false false h2 = absurd cc
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inl (refl, refl, refl)) ; sig = λ e x. absurd cc
+      ; msig = λ e x. (M_bufferAuth, inr (refl, refl, (eqb-eq-true_iff _ _).0 e25), cw-auth-sig ix db _ _ _ x) })
+    debit false e9 false e25 h2 = absurd cc
     go0 : (a : Bool) → eqb (rd 1 ix.ixd 0) 7 ≡ a → (c : Bool) → cond a (coreDebit tokenProgram (wcChecks fresh ix db) F_cap D_totalCapital ix db)
         (cond c (coreCash fresh ix db) (coreProgram tokenProgram ix db)) ≡ ok post → DCase core ix db post ⊎ CCase core ix db post
     go0 true e7 c h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 976 ; mk = false ; run = h2
       ; facts = λ x. (perc.Linked.wc-enabled fresh ix db x, wc-tp fresh ix db x, wc-x fresh ix db x, wc-anchor core fresh ix db x)
-      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inr (refl, refl, refl)) ; sig = λ e x. (wc-owner-sig fresh ix db x, (eqb-eq-true_iff _ _).0 e7) })
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inr (refl, refl, refl)) ; sig = λ e x. (wc-owner-sig fresh ix db x, (eqb-eq-true_iff _ _).0 e7)
+      ; msig = λ e x. absurd cc })
     go0 false e7 true h2 = cash (eqb (rd 1 ix.ixd 0) 6) (eqb (rd 1 ix.ixd 0) 8) h2
-    go0 false e7 false h2 = debit (eqb (rd 1 ix.ixd 0) 9) (eqb (rd 1 ix.ixd 0) 25) h2
+    go0 false e7 false h2 = debit (eqb (rd 1 ix.ixd 0) 9) refl (eqb (rd 1 ix.ixd 0) 25) refl h2
 
 -- CORE KEEPS INV-1 (every ported op)
 pub core-keeps : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRun fresh ix db ≡ ok post → ix.prog ≡ core
