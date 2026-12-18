@@ -197,3 +197,45 @@ nv-vrec = (refl, omega)
 
 pub nv-vrec-safe : svm.Trace.Kept (g0 VREC) (st1.db VREC) ⊎ svm.Trace.stepHas nv-step (perc.Receipts.VaultOnRec I0 (g0 VREC) VREC)
 nv-vrec-safe = perc.Receipts.vault-receipt-safe I0 P0 st0 st1 nv-step VREC nv-vrec.0 nv-vrec.1
+
+-- ---- INV-3 at the funded genesis
+
+pub ns : (perc.Buckets.stateOf CORE true dexA ≡ false) × (perc.Buckets.stateOf CORE true (tokA USER 50) ≡ false) × (perc.Buckets.stateOf CORE true mintA ≡ false)
+  × (perc.Buckets.stateOf CORE true (tokA VAULT 100) ≡ false) × (perc.Buckets.stateOf CORE true recA ≡ false) × (perc.Buckets.stateOf CORE true vrecA ≡ false)
+  × (perc.Buckets.stateOf CORE true svm.Account.empty ≡ false)
+unfolding K perc.Buckets.stateOf
+ns = (refl, refl, refl, refl, refl, refl, refl)
+
+pub nsf : (k : ℕ) → perc.Buckets.stateOf CORE false (g0 k) ≡ false
+unfolding K perc.Buckets.stateOf
+nsf k = perc.Solvency.bsplit (eqb k DEX) (λ e. rw e refl) (λ e. perc.Solvency.bsplit (eqb k MKT) (λ e1. rw (e, e1) refl)
+  (λ e1. perc.Solvency.bsplit (eqb k SRC) (λ e2. rw (e, e1, e2) refl) (λ e2. perc.Solvency.bsplit (eqb k MINT) (λ e3. rw (e, e1, e2, e3) refl)
+  (λ e3. perc.Solvency.bsplit (eqb k VAULT) (λ e4. rw (e, e1, e2, e3, e4) refl) (λ e4. perc.Solvency.bsplit (eqb k REC) (λ e5. rw (e, e1, e2, e3, e4, e5) refl)
+  (λ e5. perc.Solvency.bsplit (eqb k VREC) (λ e6. rw (e, e1, e2, e3, e4, e5, e6) refl) (λ e6. rw (e, e1, e2, e3, e4, e5, e6) refl)))))))
+
+pub nost : {a : Account} {mk : Bool} → perc.Buckets.stateOf CORE mk a ≡ false → perc.Buckets.stateOf CORE mk a ≡ true → ⊥
+nost f t = let x : true ≡ false = sym t ∙ f in absurd cc
+
+-- the only market of the genesis
+pub g0-mkt : (k : ℕ) → perc.Buckets.stateOf CORE true (g0 k) ≡ true → k ≡ MKT
+g0-mkt k d = perc.Solvency.bsplit (eqb k DEX) (λ e. absurd (nost ns.0 (rw e at d)))
+  (λ e. perc.Solvency.bsplit (eqb k MKT) (λ e1. (eqb-eq-true_iff _ _).0 e1)
+    (λ e1. perc.Solvency.bsplit (eqb k SRC) (λ e2. absurd (nost ns.1 (rw (e, e1, e2) at d)))
+      (λ e2. perc.Solvency.bsplit (eqb k MINT) (λ e3. absurd (nost ns.2 (rw (e, e1, e2, e3) at d)))
+        (λ e3. perc.Solvency.bsplit (eqb k VAULT) (λ e4. absurd (nost ns.3 (rw (e, e1, e2, e3, e4) at d)))
+          (λ e4. perc.Solvency.bsplit (eqb k REC) (λ e5. absurd (nost ns.4 (rw (e, e1, e2, e3, e4, e5) at d)))
+            (λ e5. perc.Solvency.bsplit (eqb k VREC) (λ e6. absurd (nost ns.5 (rw (e, e1, e2, e3, e4, e5, e6) at d)))
+              (λ e6. absurd (nost ns.6 (rw (e, e1, e2, e3, e4, e5, e6) at d)))))))))
+
+pub buckets0 : (fld 8 g0 MKT 184 ≤ fld 8 g0 DEX 104) × (fld 8 g0 MKT 400 ≤ fld 8 g0 DEX 128)
+unfolding K
+buckets0 = (omega, omega)
+
+pub nv-inv3 : perc.Buckets.Inv3 CORE g0
+nv-inv3 =
+  ( λ d dd S n mems. let ed = g0-dex d dd in rw ed (omega (svm.Trace.sum-single g0 184 MKT S (λ s m. g0-mkt s (mems s m).0) n, buckets0.0))
+  , λ d dd S n mems. let ed = g0-dex d dd in rw ed (omega (svm.Trace.sum-single g0 400 MKT S (λ s m. g0-mkt s (mems s m).0) n, buckets0.1))
+  , λ d dd S n mems. rw (svm.Trace.sum-none g0 88 S (λ s m. nost (nsf s) (mems s m).0)) omega )
+
+pub nv-trace-inv3 : perc.Buckets.Inv3 CORE st1.db
+nv-trace-inv3 = perc.Buckets.buckets-trace I0 P0 st0 st1 nv-inv3 nv-reach
