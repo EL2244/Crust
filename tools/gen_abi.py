@@ -56,6 +56,8 @@ from svm.Account use Account, Db, Ix, Res, ok, err, empty
 from perc.Ins.Module use deposit, withdraw, requestWithdraw, cancel, closeReceipt, depositCpi, withdrawCpi
 from perc.Vault.Module use VaultEnv, requestW, cancelW, settle, settleCpi
 from perc.Ins.Promises use coreRef
+from perc.CoreOps use coreProgram
+from svm.Spl use tokenProgram
 from svm.Serial use image
 from native.List use take, drop, length
 
@@ -92,7 +94,9 @@ unfolding K = (bytesOf, lamOf, codeOf,
   perc.Vault.Module.cancelChecks, perc.Vault.Module.cancelEffects, cancelW, perc.Vault.Module.settleChecks1,
   perc.Vault.Module.sLive, perc.Vault.Module.sPay, perc.Vault.Module.settleChecks2, perc.Vault.Module.settleEffects,
   perc.Vault.Module.settleCpi, perc.Vault.Module.exitGate, perc.Vault.Module.settlePay, perc.Vault.Module.settleTail,
-  perc.Vault.Module.settleAfterNav, settle, coreRef)
+  perc.Vault.Module.settleAfterNav, settle, coreRef,
+  coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.cwChecks, perc.CoreOps.cwEffects, perc.CoreOps.cwTransfer,
+  tokenProgram, svm.Spl.transferChecked, svm.Spl.tcChecks, svm.Spl.tcEffects)
 
 -- a Core program that accepts every CPI and changes nothing
 abbrev pub coreNop : Ix → Db → Res Db
@@ -144,6 +148,23 @@ dt = tok165(6, 2, 1_000); edt = bytearray(dt); u64(edt, 64, 1_000 + pay)
 out += [insdb("dbWithdrawLive", receipt(), extra=[(5, acc(2_039_280, TOKEN, dt))]),
         f"fx-ins-withdraw-paid : bytesOf (withdraw coreRef ixWithdraw dbWithdrawLive) 5 ≡ {lit(edt)}\nunfolding K\nfx-ins-withdraw-paid = refl\n",
         f"fx-ins-withdraw-paid-receipt : bytesOf (withdraw coreRef ixWithdraw dbWithdrawLive) 1 ≡ {lit(er)}\nunfolding K\nfx-ins-withdraw-paid-receipt = refl\n"]
+
+# The same paying withdrawal through the PORTED Core (ops 9) and SPL TransferChecked: market insurance,
+# Dex totalInsurance and vaultBalance debited, Dex vault tokens moved to the destination
+dexb2 = buf(136); u32(dexb2, 0, 0x58454450); u8(dexb2, 6, 6); key(dexb2, 8, 6); key(dexb2, 40, 7)
+u64(dexb2, 88, 1_000_000); u64(dexb2, 104, 40_000)
+mk2 = market(); key(mk2, 368, P)
+vt = tok165(6, 7, 1_000_000); mintb = buf(82); u8(mintb, 44, 6); u8(mintb, 45, 1)
+edex = bytearray(dexb2); u64(edex, 88, 1_000_000 - pay); u64(edex, 104, 40_000 - pay)
+emk = bytearray(mk2); u64(emk, 184, 40_000 - pay)
+evt = bytearray(vt); u64(evt, 64, 1_000_000 - pay)
+out += [insdb("dbWithdrawCore", receipt(), mkt=mk2, extra=[(5, acc(2_039_280, TOKEN, dt)), (3, acc(1, PERC, dexb2)),
+          (7, acc(2_039_280, TOKEN, vt)), (6, acc(1_461_600, TOKEN, mintb))]),
+        "abbrev coreLinked : Ix → Db → Res Db\ncoreLinked = coreProgram tokenProgram\n",
+        f"fx-linked-dest : bytesOf (withdraw coreLinked ixWithdraw dbWithdrawCore) 5 ≡ {lit(edt)}\nunfolding K\nfx-linked-dest = refl\n",
+        f"fx-linked-vault : bytesOf (withdraw coreLinked ixWithdraw dbWithdrawCore) 7 ≡ {lit(evt)}\nunfolding K\nfx-linked-vault = refl\n",
+        f"fx-linked-market : bytesOf (withdraw coreLinked ixWithdraw dbWithdrawCore) 4 ≡ {lit(emk)}\nunfolding K\nfx-linked-market = refl\n",
+        f"fx-linked-dex : bytesOf (withdraw coreLinked ixWithdraw dbWithdrawCore) 3 ≡ {lit(edex)}\nunfolding K\nfx-linked-dex = refl\n"]
 
 # Deposit (op 1): S = 10000, nav = 40000, amount 5_000_000 -> minted 1_250_000; Core accepts the CPI
 amt = 5_000_000; minted = amt * 10_000 // 40_000
