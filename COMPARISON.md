@@ -101,8 +101,18 @@ say nothing about traces that use them:
 * Token-2022 transfers: Core's transfer CPI runs the classic model; INV-2 pins the vault to classic SPL.
 
 Because InitDex/InitPool are not ported, the genesis state is any state that satisfies the invariant
-(premise class (b)). **Still to do:** a non-vacuity fixture for these two rows (a concrete Inv state with a
-funded Dex and a paying transaction step from it).
+(premise class (b)).
+
+**Non-vacuity** (`src/NonVacuity.antt`, all computed):
+
+* A concrete genesis with a funded Dex (V = I = 100), its market, a user token account and the vault
+  satisfies both premises (`nv-inv1`, `nv-inv2`).
+* A real one-transaction trace runs **through the world**: a user-signed Core op 8 deposit of 30
+  (`nv-reach`, using `nv-run` and the Agave writable frame `nv-frame`).
+* That trace moves the user's tokens to the vault and books them to the market, the Dex total and
+  vaultBalance (`nv-moved`).
+* Both TRACE theorems apply to it (`nv-trace-inv1/2`).
+* Mutation check: a deposit of 60, more than the user holds, makes `nv-err`/`nv-run` fail.
 
 **Third-party CPI callees are modeled.** A CPI from Ins/Vault goes to Core when addressed to Core.
 Otherwise it goes to **any** program `P.fc` (∀-quantified in `Params`), via svm-antt `foreignCallee`.

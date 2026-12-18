@@ -1,0 +1,162 @@
+-- Non-vacuity of the TRACE theorems: a concrete state satisfying INV-1 and INV-2 with a funded Dex,
+-- and a real transaction from it through the WORLD (a top-level Core Op 8 DepositInsurance of 30) —
+-- so the premises of `dex-conservation-trace` / `backing-trace` are satisfiable and `Reach` is not
+-- only the empty trace. Everything here is computed (`refl`).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length, replicate
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Bytes use rd, wr
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, eqb-refl
+from svm.Spl use TOKEN_PROGRAM
+from perc.Global use Ids, Params, world, DexCons, AllP, isDex
+from perc.Solvency use Inv2
+
+abbrev pub CORE : ℕ
+CORE = 1
+abbrev pub DEX : ℕ
+DEX = 10
+abbrev pub MKT : ℕ
+MKT = 11
+abbrev pub SRC : ℕ
+SRC = 12
+abbrev pub USER : ℕ
+USER = 13
+abbrev pub MINT : ℕ
+MINT = 14
+abbrev pub VAULT : ℕ
+VAULT = 15
+
+abbrev pub acc : ℕ → ℕ → List ℕ → Account
+acc lam own bs = record { lamports = lam; owner = own; executable = false; bytes = bs }
+
+-- the Dex: magic, decimals 6, quote mint, vault; vaultBalance 100 = totalInsurance 100
+abbrev pub dexA : Account
+dexA = acc 1 CORE (wr 8 (wr 8 (wr 32 (wr 32 (wr 1 (wr 4 (replicate 136 0) 0 0x58454450) 6 6) 8 MINT) 40 VAULT) 88 100) 104 100)
+
+-- the market: magic, ACTIVE, its Dex, insurance 100
+abbrev pub mktA : Account
+mktA = acc 1 CORE (wr 8 (wr 32 (wr 4 (replicate 464 0) 0 0x50544B4D) 16 DEX) 184 100)
+
+-- token accounts: mint, owner field, amount, state initialized
+abbrev pub tokA : ℕ → ℕ → Account
+tokA ownerField amt = acc 1 TOKEN_PROGRAM (wr 1 (wr 8 (wr 32 (wr 32 (replicate 165 0) 0 MINT) 32 ownerField) 64 amt) 108 1)
+
+abbrev pub mintA : Account
+mintA = acc 1 TOKEN_PROGRAM (wr 1 (wr 1 (replicate 82 0) 44 6) 45 1)
+
+abbrev pub g0 : Db
+g0 k = cond (eqb k DEX) dexA (cond (eqb k MKT) mktA (cond (eqb k SRC) (tokA USER 50)
+  (cond (eqb k MINT) mintA (cond (eqb k VAULT) (tokA VAULT 100) svm.Account.empty))))
+
+abbrev pub I0 : Ids
+I0 = record { core = CORE; ins = 2; vault = 3
+  ; coreNotTok = (eqb-eq-false_iff _ _).0 refl ; coreNotTok22 = (eqb-eq-false_iff _ _).0 refl
+  ; insNotTok = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok = (eqb-eq-false_iff _ _).0 refl
+  ; insNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotCore = (eqb-eq-false_iff _ _).0 refl }
+
+abbrev pub P0 : Params
+P0 = record { fresh = λ ix db. []
+  ; env = record { settleNav = λ ix db. err 0; requestNav = λ ix db. err 0; trail = λ ix db. [] }
+  ; isPda = λ k. eqb k VAULT ; pdaOf = λ k. CORE ; fc = λ ix db. err 0 }
+
+-- the user's DepositInsurance of 30 into the market
+abbrev pub ix0 : Ix
+ix0 = record { prog = CORE; accs = [ DEX, MKT, USER, SRC, MINT, VAULT, TOKEN_PROGRAM ]; signers = [ USER ]
+  ; writable = [ DEX, MKT, SRC, VAULT ]; ixd = wr 8 (wr 1 (replicate 9 0) 0 8) 1 30; slot = 5; slot_ok = omega }
+
+unfoldable pub fromOk : svm.Account.Res Db → Db
+fromOk (ok d) = d
+fromOk (err c) = g0
+
+unfoldable pub errOf : svm.Account.Res Db → ℕ
+errOf (ok d) = 0
+errOf (err c) = c
+
+unfolding K = (errOf, fromOk, world, perc.Global.coreRun, perc.Global.coreCash, perc.CoreOps.depositPool, perc.CoreOps.coreCredit,
+  perc.CoreOps.ciChecks, perc.CoreOps.crHead, perc.CoreOps.crDex, perc.CoreOps.crVault, perc.CoreOps.crTransfer, perc.CoreOps.crAdds,
+  perc.CoreOps.crEffects, svm.Account.key, svm.Account.isSigner, svm.Account.isWritable, svm.Account.isDup, svm.Account.mem,
+  svm.Account.fld, svm.Account.put, svm.Account.setData, svm.Account.upd, svm.Bytes.rd, svm.Bytes.wr, svm.Bytes.byte,
+  svm.Account.guard, svm.Account.allOk, svm.Contract.step, svm.Contract.apply, svm.Contract.apply1, svm.Cpi.invoke, svm.Cpi.okAll,
+  svm.Cpi.okChange, svm.Cpi.beqL, svm.Cpi.restrict, native.List.replicate, perc.Ins.Module.len, perc.Ins.Module.nonDup,
+  perc.Ins.Module.tokProgOk, svm.Spl.tokenProgram, svm.Spl.transferChecked, svm.Spl.tcChecks, svm.Spl.tcEffects)
+
+-- the deposit runs through the world and succeeds
+pub nv-err : errOf ((world I0 P0).run CORE ix0 g0) ≡ 0
+unfolding K
+nv-err = refl
+
+abbrev pub W0 : svm.Trace.World
+W0 = world I0 P0
+
+abbrev pub g1 : Db
+g1 = fromOk (W0.run CORE ix0 g0)
+
+pub nv-run : W0.run CORE ix0 g0 ≡ ok g1
+unfolding K
+nv-run = refl
+
+pub nv-credit : perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix0 g0) perc.Core.M_insurance perc.Core.D_totalInsurance ix0 g0 ≡ ok g1
+unfolding K
+nv-credit = refl
+
+-- it moved 30 from the user into the vault, and booked it to the market, the Dex total and vaultBalance
+pub nv-moved : (svm.Spl.amount g1 SRC ≡ 20) × (svm.Spl.amount g1 VAULT ≡ 130) × (fld 8 g1 DEX 88 ≡ 130) × (fld 8 g1 DEX 104 ≡ 130) × (fld 8 g1 MKT 184 ≡ 130)
+unfolding K
+nv-moved = (refl, refl, refl, refl, refl)
+
+-- the runtime's writable frame holds
+pub nv-frame : svm.Trace.Frame ix0 g0 g1
+unfolding svm.Account.key
+nv-frame k m = perc.Solvency.credit-frame _ _ _ 464 ix0 g0 g1 nv-credit (perc.Global.ci-enabled ix0 g0) k
+  (unfold mem in grind_qf m) (unfold mem in grind_qf m) (unfold mem in grind_qf m) (unfold mem in grind_qf m)
+
+abbrev pub st0 : svm.Trace.St
+st0 = record { db = g0; slot = 5 }
+
+-- A ONE-TRANSACTION TRACE THROUGH THE WORLD
+pub nv-reach : svm.Trace.Reach W0 st0 (record { db = svm.Account.commit (std.List.◌++◌ ix0.writable []) g0 g1; slot = 5 })
+nv-reach = svm.Trace.next svm.Trace.here (svm.Trace.step omega
+  (svm.Trace.tours ix0 g1 refl (unfold world mem in refl) (unfold world svm.Trace.signersOk svm.Trace.regPda mem in refl) nv-run nv-frame svm.Trace.tnil))
+
+pub nd : (isDex CORE mktA ≡ false) × (isDex CORE (tokA USER 50) ≡ false) × (isDex CORE mintA ≡ false) × (isDex CORE (tokA VAULT 100) ≡ false)
+  × (isDex CORE svm.Account.empty ≡ false)
+unfolding K isDex
+nd = (refl, refl, refl, refl, refl)
+
+pub no : {a : Account} → isDex CORE a ≡ false → isDex CORE a ≡ true → ⊥
+no f t = let x : true ≡ false = sym t ∙ f in absurd cc
+
+-- the only Dex of the genesis state
+pub g0-dex : (k : ℕ) → isDex CORE (g0 k) ≡ true → k ≡ DEX
+g0-dex k d = perc.Solvency.bsplit (eqb k DEX) (λ e. (eqb-eq-true_iff _ _).0 e)
+  (λ e. perc.Solvency.bsplit (eqb k MKT) (λ e1. absurd (no nd.0 (rw (e, e1) at d)))
+    (λ e1. perc.Solvency.bsplit (eqb k SRC) (λ e2. absurd (no nd.1 (rw (e, e1, e2) at d)))
+      (λ e2. perc.Solvency.bsplit (eqb k MINT) (λ e3. absurd (no nd.2 (rw (e, e1, e2, e3) at d)))
+        (λ e3. perc.Solvency.bsplit (eqb k VAULT) (λ e4. absurd (no nd.3 (rw (e, e1, e2, e3, e4) at d)))
+          (λ e4. absurd (no nd.4 (rw (e, e1, e2, e3, e4) at d)))))))
+
+pub dex0 : DexCons CORE (g0 DEX)
+unfolding K
+dex0 d = refl
+
+pub vault0 : perc.Solvency.VaultFacts CORE W0 g0 (perc.Solvency.vaultKey g0 DEX) × (fld 8 g0 DEX perc.Core.D_vaultBalance ≤ svm.Spl.amount g0 (perc.Solvency.vaultKey g0 DEX))
+unfolding K perc.Solvency.vaultKey svm.Trace.regPda
+vault0 = ((refl, refl, refl, refl, omega, refl, refl, refl), omega)
+
+-- THE PREMISES OF BOTH TRACE THEOREMS HOLD AT THIS FUNDED GENESIS
+pub nv-inv1 : AllP (DexCons CORE) g0
+nv-inv1 k d = let e = g0-dex k d in rw e (dex0 (rw e at d))
+
+pub nv-inv2 : Inv2 CORE W0 g0
+nv-inv2 = ( λ k d. rw (g0-dex k d) vault0
+          , λ k j dk dj ev. g0-dex k dk ∙ sym (g0-dex j dj) )
+
+-- and so, along that trace, both conclusions apply (instances, not new facts)
+pub nv-trace-inv1 : AllP (DexCons CORE) (svm.Account.commit (std.List.◌++◌ ix0.writable []) g0 g1)
+nv-trace-inv1 = perc.Global.dex-conservation-trace I0 P0 st0 _ nv-inv1 nv-reach
+
+pub nv-trace-inv2 : Inv2 CORE W0 (svm.Account.commit (std.List.◌++◌ ix0.writable []) g0 g1)
+nv-trace-inv2 = perc.Solvency.backing-trace I0 P0 st0 _ nv-inv2 nv-reach

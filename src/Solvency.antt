@@ -565,3 +565,27 @@ world-inv2 I P = record
 pub backing-trace : (I : perc.Global.Ids) (P : perc.Global.Params)
   → (g d : svm.Trace.St) → Inv2 I.core (perc.Global.world I P) g.db → svm.Trace.Reach (perc.Global.world I P) g d → Inv2 I.core (perc.Global.world I P) d.db
 backing-trace I P = svm.Trace.rel-trace (perc.Global.world I P) (Inv2 I.core (perc.Global.world I P)) (world-inv2 I P)
+
+-- ---- frames of Core's cash ops (what a transaction must mark writable)
+
+-- a Core credit changes only its Dex, its state account, the source token account and the vault
+pub credit-frame : (cs : List (Bool × ℕ)) (cO tO L : ℕ) (ix : Ix) (db post : Db)
+  → perc.CoreOps.coreCredit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post → (allOk cs ≡ true → perc.Global.CreditT ix db L)
+  → (k : ℕ) → eqb k (key ix 0) ≡ false → eqb k (key ix 1) ≡ false → eqb k (key ix 3) ≡ false → eqb k (key ix 5) ≡ false → post k ≡ db k
+unfolding perc.CoreOps.coreCredit
+credit-frame cs cO tO L ix db post h facts k e0 e1 e3 e5 =
+  let T = perc.CoreOps.crTransfer ix db in
+  let b1 = bind-ok _ _ post h in
+  let g1 = svm.Account.guard-ok cs db b1.0 b1.1 in
+  let F = facts g1.0 in
+  let b2 = bind-ok (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog T db) _ post b1.2 in
+  let q = svm.Contract.step-ok _ _ b2.0 post b2.2 in
+  let p1 : post k ≡ b2.0 k = sym (ap (λ x. x k) q.1) ∙ svm.Contract.apply-frame _ b2.0 k (unfold perc.CoreOps.crEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf (e0, e1)) in
+  p1 ∙ bsplit (mem k T.accs)
+    (λ m. let ip = svm.Cpi.invoke-passed svm.Spl.tokenProgram ix.prog T db b2.0 k b2.1 m in
+      let tcp = rw (svm.Spl.tokenProgram-tc T db (crT-op ix db)) at ip.1 in
+      let ne35 : key T 0 ≡ key T 2 → ⊥ = unfold perc.CoreOps.crTransfer key in
+        λ e. let x : eqb (key ix 5) (key ix 5) ≡ false = rw e at F.11 in let y : true ≡ false = rw (eqb-refl (key ix 5)) at x in absurd cc in
+      let mv = svm.Spl.tc-moves T db ip.0 tcp ne35 in
+      ip.2 ∙ mv.2 k (unfold perc.CoreOps.crTransfer key in (eqb-eq-false_iff _ _).0 e3) (unfold perc.CoreOps.crTransfer key in (eqb-eq-false_iff _ _).0 e5))
+    (λ m. svm.Cpi.invoke-unpassed svm.Spl.tokenProgram ix.prog T db b2.0 k b2.1 m)
