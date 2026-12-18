@@ -114,26 +114,31 @@ core-capC core fresh ix db post r h pc nt n22 o l = go (perc.Global.core-elim co
           let cv : perc.Buckets.capVal (db (key ix 1)).bytes ≤ perc.Buckets.capVal (post (key ix 1)).bytes = unfold perc.Buckets.capVal fld in omega (rw mf.1 at cp, lk) in
           inl (rw rk (W.own (key ix 1), W.len (key ix 1) (rw (← rk) o), unfold fld in m4, unfold fld in m32, cv, omega (rw rk at lamk)))
 
--- A REFRESH LOWERS A PORTFOLIO ONLY AS THE PORTFOLIO OF THE REFRESHED LEG (account 2); any other portfolio is untouched
-pub refresh-cap : (core : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → perc.CoreRefresh.refreshLeg ix db ≡ ok post → svm.Bytes.rd 1 ix.ixd 0 ≡ 10
+-- AN OWN-DATA OP LOWERS A PORTFOLIO ONLY AS A REFRESH OF THAT PORTFOLIO'S LEG (account 2); a claim only raises it
+pub own-cap : (core : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → perc.CoreOwn.OPost ix db post
   → length (db r).bytes ≡ PFL_SIZE → CapR (db r) (post r) ⊎ CapEsc ix db r
-refresh-cap core ix db post r h op l = bsplit (eqb r (key ix 2))
-  (λ e2. inr (inr ((eqb-eq-true_iff _ _).0 e2, op)))
+own-cap core ix db post r R l = bsplit (eqb r (key ix 2))
+  (λ e2. let rk : r ≡ key ix 2 = (eqb-eq-true_iff _ _).0 e2 in
+    bsplit (eqb R.dnC 0)
+      (λ z. let F = key ix 2 in let K = R.keep in
+        let a4 : rd 4 (post F).bytes 0 ≡ rd 4 (db F).bytes 0 = unfold fld in K.8 in
+        let ao : rd 32 (post F).bytes F_owner ≡ rd 32 (db F).bytes F_owner = unfold fld in K.10 in
+        let cvv : perc.Buckets.capVal (db F).bytes ≤ perc.Buckets.capVal (post F).bytes
+          = unfold perc.Buckets.capVal fld perc.CoreOwn.cv in omega (R.capF, (eqb-eq-true_iff _ _).0 z) in
+        inl (rw rk (R.own F, R.len F, a4, ao, cvv, omega (R.lam F))))
+      (λ z. inr (inr (rk, R.dnOp (omega ((eqb-eq-false_iff _ _).0 z))))))
   (λ e2. let ne : (i : ℕ) (n : ℕ) → length (db (key ix i)).bytes ≡ n → (n ≡ 976 → ⊥) → eqb r (key ix i) ≡ false
            = λ i n li nn. (eqb-eq-false_iff _ _).1 (λ e. nn (sym li ∙ ap (λ x. length (db x).bytes) (sym e) ∙ l)) in
     inl (rw (R.frame r (ne 0 136 R.dmp.lD (λ z. absurd cc)) (ne 1 464 R.dmp.lM (λ z. absurd cc)) e2) (cap-pre.rf (db r))))
-  where
-    R : perc.CoreRefresh.RPost ix db post
-    R = perc.CoreRefresh.refresh-post ix db post h
 
--- WHAT ONE CORE OP (refresh included) DOES TO A PORTFOLIO `r`
+-- WHAT ONE CORE OP (own-data ops included) DOES TO A PORTFOLIO `r`
 pub core-cap : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRun fresh ix db ≡ ok post
   → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → (db r).owner ≡ core → length (db r).bytes ≡ PFL_SIZE
   → CapR (db r) (post r) ⊎ CapEsc ix db r
 core-cap core fresh ix db post r h pc nt n22 o l = sp (perc.Global.run-split fresh ix db post h)
   where
-    sp : ((svm.Bytes.rd 1 ix.ixd 0 ≡ 10) × (perc.CoreRefresh.refreshLeg ix db ≡ ok post)) ⊎ (perc.Global.coreRunC fresh ix db ≡ ok post) → CapR (db r) (post r) ⊎ CapEsc ix db r
-    sp (inl x) = refresh-cap core ix db post r x.1 x.0 l
+    sp : perc.CoreOwn.OPost ix db post ⊎ (perc.Global.coreRunC fresh ix db ≡ ok post) → CapR (db r) (post r) ⊎ CapEsc ix db r
+    sp (inl x) = own-cap core ix db post r x l
     sp (inr c) = core-capC core fresh ix db post r c pc nt n22 o l
 
 -- the owner acted: the portfolio's recorded owner signed the instruction, or the instruction's program

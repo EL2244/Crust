@@ -1,0 +1,66 @@
+-- Core's OWN-DATA OPS (no CPI): op 10 RefreshLeg and op 17 ClaimResolved. One record, `OPost`, says what a
+-- successful one did in the terms every invariant reads; the invariants are proved once from it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb, eqb
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
+from svm.Bytes use rd
+from svm.Account use Db, Ix, key, fld, Res, ok, err
+
+-- a portfolio's capital + header lock (as perc.Buckets.capVal, on a Db)
+abbrev pub cv : Db → ℕ → ℕ
+cv d k = fld 8 d k 88 + fld 8 d k 16
+
+pub record OPost (ix : Ix) (db post : Db) : Type 0 where
+  pub dmp : perc.CoreRefresh.DMP ix db
+  pub frame : (k : ℕ) → eqb k (key ix 0) ≡ false → eqb k (key ix 1) ≡ false → eqb k (key ix 2) ≡ false → post k ≡ db k
+  pub own : (k : ℕ) → (post k).owner ≡ (db k).owner
+  pub len : (k : ℕ) → length (post k).bytes ≡ length (db k).bytes
+  pub lam : (k : ℕ) → (post k).lamports ≡ (db k).lamports
+  pub keep : let p = post in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+      (fld 4 p D 0 ≡ fld 4 db D 0) × (fld 32 p D 8 ≡ fld 32 db D 8) × (fld 32 p D 40 ≡ fld 32 db D 40) × (fld 8 p D 88 ≡ fld 8 db D 88)
+    × (fld 4 p M 0 ≡ fld 4 db M 0) × (fld 32 p M 16 ≡ fld 32 db M 16) × (fld 32 p M 368 ≡ fld 32 db M 368) × (fld 32 p M 408 ≡ fld 32 db M 408)
+    × (fld 4 p F 0 ≡ fld 4 db F 0) × (fld 32 p F 24 ≡ fld 32 db F 24) × (fld 32 p F 56 ≡ fld 32 db F 56)
+  pub sum5 : fld 8 post (key ix 0) 96 + fld 8 post (key ix 0) 104 + fld 8 post (key ix 0) 112 + fld 8 post (key ix 0) 120 + fld 8 post (key ix 0) 128
+    ≡ fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112 + fld 8 db (key ix 0) 120 + fld 8 db (key ix 0) 128
+  pub dnC : ℕ
+  pub upC : ℕ
+  pub capF : cv post (key ix 2) + dnC ≡ cv db (key ix 2) + upC
+  pub capD : fld 8 post (key ix 0) 96 + dnC ≡ fld 8 db (key ix 0) 96 + upC
+  pub capLe : dnC ≤ cv db (key ix 2)
+  pub insI : fld 8 post (key ix 0) 104 + fld 8 db (key ix 1) 184 ≡ fld 8 db (key ix 0) 104 + fld 8 post (key ix 1) 184
+  pub bufB : fld 8 post (key ix 0) 128 + fld 8 db (key ix 1) 400 ≡ fld 8 db (key ix 0) 128 + fld 8 post (key ix 1) 400
+  -- which op: a refresh (only it may lower the portfolio; it keeps the market's insurance + fronted and buffer)
+  -- or a claim (it never lowers the portfolio; the sweep may write the market's fronted and orphan balances)
+  pub dnOp : 0 < dnC → rd 1 ix.ixd 0 ≡ 10
+  pub mkt : ((fld 8 post (key ix 1) 184 + fld 8 post (key ix 1) 360 ≡ fld 8 db (key ix 1) 184 + fld 8 db (key ix 1) 360)
+             × (fld 8 post (key ix 1) 400 ≡ fld 8 db (key ix 1) 400)) ⊎ (rd 1 ix.ixd 0 ≡ 17)
+
+-- a refresh is such an op
+pub opost-refresh : (ix : Ix) (db post : Db) → rd 1 ix.ixd 0 ≡ 10 → perc.CoreRefresh.refreshLeg ix db ≡ ok post → OPost ix db post
+opost-refresh ix db post op h =
+  let R = perc.CoreRefresh.refresh-post ix db post h in let K = R.keep in
+  record { dmp = R.dmp ; frame = R.frame ; own = R.own ; len = R.len ; lam = R.lam
+    ; keep = (K.0, K.1, K.2, K.3, K.6, K.7, K.8, K.10, K.11, K.12, K.13)
+    ; sum5 = omega (R.sumCIR, K.4, K.5)
+    ; dnC = R.capDeb ; upC = R.amt ; capF = omega R.capF ; capD = R.capD ; capLe = omega R.capLe
+    ; insI = R.insI ; bufB = omega (K.5, K.9)
+    ; dnOp = λ x. op ; mkt = inl (R.insFr, K.9) }
+
+-- a claim is such an op
+pub opost-claim : (ix : Ix) (db post : Db) → rd 1 ix.ixd 0 ≡ 17 → perc.CoreClaim.claimResolved ix db ≡ ok post → OPost ix db post
+opost-claim ix db post op h =
+  let C = perc.CoreClaim.claim-post-all ix db post h in let K = C.keep in
+  record { dmp = C.dmp ; frame = C.frame ; own = C.own ; len = C.len ; lam = C.lam
+    ; keep = (K.0, K.1, K.2, K.3, K.4, K.5, K.6, K.7, K.8, K.9, K.10)
+    ; sum5 = C.sum5
+    ; dnC = 0 ; upC = C.pay ; capF = omega (C.capF, K.11) ; capD = omega C.capD ; capLe = omega
+    ; insI = C.insI ; bufB = C.bufB
+    ; dnOp = λ x. absurd (omega x) ; mkt = inr op }
+
+-- Core's own-data ops, and their result under a CPI
+unfoldable pub ownRun : Ix → Db → Res Db → Res Db
+ownRun ix db rest = cond (eqb (rd 1 ix.ixd 0) 10) (perc.CoreRefresh.refreshLeg ix db) (cond (eqb (rd 1 ix.ixd 0) 17) (perc.CoreClaim.claimResolved ix db) rest)

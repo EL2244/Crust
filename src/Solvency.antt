@@ -374,12 +374,12 @@ credit-n7 cs cO tO L ix db post h f = let b = bind-ok _ _ post h in (f (svm.Acco
 
 -- what one Core instruction does to the Dexes and vaults: a debit or a credit of its `amount` at its Dex
 -- (account 0) and vault (account 5)
--- A REFRESH IS A ZERO-DEBIT MOVE: its Dex keeps kind, vault key, vaultBalance and mint; its market and
+-- AN OWN-DATA OP IS A ZERO-DEBIT MOVE: its Dex keeps kind, vault key, vaultBalance and mint; its market and
 -- portfolio are no Dex; token accounts (no Core account) are untouched
-pub refresh-move : (core : ℕ) (w : World) (ix : Ix) (db post : Db) → perc.CoreRefresh.refreshLeg ix db ≡ ok post → ix.prog ≡ core
+pub own-move : (core : ℕ) (w : World) (ix : Ix) (db post : Db) → perc.CoreOwn.OPost ix db post → ix.prog ≡ core
   → (core ≡ TOKEN_PROGRAM → ⊥) → Moves core w db post (key ix 0) (key ix 0) 0
 unfolding isDex fld
-refresh-move core w ix db post h pc nt =
+own-move core w ix db post R pc nt =
   let oc : (i : ℕ) → (db (key ix i)).owner ≡ ix.prog → (db (key ix i)).owner ≡ core = λ i o. o ∙ pc in
   record
   { anchor = inl refl
@@ -389,8 +389,6 @@ refresh-move core w ix db post h pc nt =
       let ft = R.frame t (nt3 0 R.dmp.oD) (nt3 1 R.dmp.oM) (nt3 2 R.dmp.oF) in
       (rw ft v, rw (ft, cond00 (eqb t (key ix 0))) omega, unfold fld in rw ft refl) }
   where
-    R : perc.CoreRefresh.RPost ix db post
-    R = perc.CoreRefresh.refresh-post ix db post h
     dx : (k : ℕ) → isDex core (post k) ≡ true → (a : Bool) → eqb k (key ix 0) ≡ a → (b : Bool) → eqb k (key ix 1) ≡ b → (c : Bool) → eqb k (key ix 2) ≡ c
       → (isDex core (db k) ≡ true) × (vaultKey post k ≡ vaultKey db k) × (fld 8 post k D_vaultBalance + cond (eqb k (key ix 0)) 0 0 ≤ fld 8 db k D_vaultBalance)
         × (fld 32 post k perc.Core.D_quoteMint ≡ fld 32 db k perc.Core.D_quoteMint)
@@ -505,8 +503,8 @@ callee-inv2 I P w me outer nc er ei ep sok cix d d' h a = go (perc.Global.callee
         pickR : (p : Db) → CoreMove I.core w d p cix → Inv2 I.core w (svm.Cpi.restrict cix.accs d p)
         pickR p (inl mv, n7) = moves-keeps I.core w d _ _ _ _ (moves-restrict I.core w d p _ _ _ cix.accs mv (svm.Serial.mem-get cix.accs 0 (omega n7))) a
         pickR p (inr cr, n7) = credits-keeps I.core w d _ _ _ _ (credits-restrict I.core w d p _ _ _ cix.accs cr (svm.Serial.mem-get cix.accs 5 (omega n7))) a
-        sp : perc.Global.CoreCall I P me outer cix d d' → (perc.CoreRefresh.refreshLeg cix d ≡ ok d') ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv2 I.core w d'
-        sp c (inl rf) = moves-keeps I.core w d d' _ _ _ (refresh-move I.core w cix d d' rf c.pc I.coreNotTok) a
+        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreOwn.OPost cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv2 I.core w d'
+        sp c (inl rf) = moves-keeps I.core w d d' _ _ _ (own-move I.core w cix d d' rf c.pc I.coreNotTok) a
         sp c (inr ic) =
           let q = svm.Cpi.invoke-ok _ me cix d d' ic in
           let m = core-move I.core w (perc.Global.freshOf P) cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22 (nsig c.so) in
@@ -546,8 +544,8 @@ world-inv2 I P = record
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → Inv2 I.core W db → Inv2 I.core W post
     go ix db post m s true u e e2 h a = sp (perc.Global.run-split (perc.Global.freshOf P) ix db post h)
       where
-        sp : ((svm.Bytes.rd 1 ix.ixd 0 ≡ 10) × (perc.CoreRefresh.refreshLeg ix db ≡ ok post)) ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv2 I.core W post
-        sp (inl r) = moves-keeps I.core W db post _ _ _ (refresh-move I.core W ix db post r.1 ((eqb-eq-true_iff _ _).0 e) I.coreNotTok) a
+        sp : perc.CoreOwn.OPost ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv2 I.core W post
+        sp (inl r) = moves-keeps I.core W db post _ _ _ (own-move I.core W ix db post r ((eqb-eq-true_iff _ _).0 e) I.coreNotTok) a
         sp (inr c) = pickT db post ix (core-move I.core W (perc.Global.freshOf P) ix db post c ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22
           (λ t v. svm.Trace.signersOk-pda W ix.signers t s v.3)) a
     go ix db post m s false true e e2 h a =
