@@ -152,7 +152,7 @@ out += [insdb("dbWithdrawLive", receipt(), extra=[(5, acc(2_039_280, TOKEN, dt))
 # The same paying withdrawal through the PORTED Core (ops 9) and SPL TransferChecked: market insurance,
 # Dex totalInsurance and vaultBalance debited, Dex vault tokens moved to the destination
 dexb2 = buf(136); u32(dexb2, 0, 0x58454450); u8(dexb2, 6, 6); key(dexb2, 8, 6); key(dexb2, 40, 7)
-u64(dexb2, 88, 1_000_000); u64(dexb2, 104, 40_000)
+u64(dexb2, 88, 1_000_000); u64(dexb2, 96, 960_000); u64(dexb2, 104, 40_000)   # V = C + I (conservation)
 mk2 = market(); key(mk2, 368, P)
 vt = tok165(6, 7, 1_000_000); mintb = buf(82); u8(mintb, 44, 6); u8(mintb, 45, 1)
 edex = bytearray(dexb2); u64(edex, 88, 1_000_000 - pay); u64(edex, 104, 40_000 - pay)

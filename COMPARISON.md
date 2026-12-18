@@ -118,6 +118,13 @@ Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on ev
 
 `ins-withdraw-live` (below) is the STEP lemma it rests on.
 
+**Non-vacuity** (`nv-exit`, all computed). The generated `fx-linked` state now conserves: `gen_abi.py` sets
+`totalCapital` so that V = C + I. On it:
+
+* INV-1/2/3 hold (`G-inv1/2/3`);
+* every `LpExit` field holds for the LP's withdrawal (`G-lp`), including the two irreducible ones;
+* `ins-exit-trace` applies and yields a `Step` that pays exactly `wPay`.
+
 **Earlier plan for TRACE liveness (done as above):** `Reach` + Inv + receipt-level facts ⊢ ∃ ix. The premises split three
 ways:
 
