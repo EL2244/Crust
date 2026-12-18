@@ -27,6 +27,7 @@ pub cw-enabled : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (cwChecks ix db 
   × (len db (key ix 0) ≡ 136) × (len db (key ix 1) ≡ 464)
   × (0 < rd 8 ix.ixd 1) × (rd 8 ix.ixd 1 ≤ fld 8 db (key ix 1) cO) × (rd 8 ix.ixd 1 ≤ fld 8 db (key ix 0) tO)
   × (rd 8 ix.ixd 1 ≤ fld 8 db (key ix 0) D_vaultBalance) × (eqb (key ix 3) (key ix 5) ≡ false)
+  × (eqb (db (key ix 5)).owner (key ix 6) ≡ true) × (eqb (db (key ix 4)).owner (key ix 6) ≡ true)
 unfolding cwChecks nonDup allOk
 cw-enabled ix db cO aO tO h = grind_qf
 
@@ -175,3 +176,42 @@ withdraw-linked ix db db' h ne pos =
     b : (db1 : Db) × (svm.Contract.step (withdrawChecks (kindOf ix db) ix db) (withdrawEffects ix db) db ≡ ok db1)
       × (cond (ltb 0 (payout (kindOf ix db) ix db)) (svm.Account.bind (svm.Contract.step (payChecks ix) [] db1) (λ db2. invoke (coreProgram tokenProgram) ix.prog (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db2)) (ok db1) ≡ ok db')
     b = bind-ok _ _ db' h
+
+-- CORE SUCCEEDS (forward, the bridging lemma of percolator-lean #228, from PRE-STATE facts only):
+-- if Core's requires hold on the pre state ("ready, keys, authority, cash sufficient") and the
+-- token transfer's requires hold on the pre state ("vault funded, destination live, mint and
+-- decimals match, the vault is its own authority"), and Core is not the token program, then the
+-- Core withdrawal succeeds.
+pub core-succeeds : (cO aO tO : ℕ) (ix : Ix) (db : Db)
+  → allOk (cwChecks ix db cO aO tO) ≡ true → allOk (svm.Spl.tcChecks (cwTransfer ix db) db) ≡ true → (key ix 6 ≡ ix.prog → ⊥)
+  → (post : Db) × (coreWithdraw tokenProgram cO aO tO ix db ≡ ok post)
+unfolding coreWithdraw
+core-succeeds cO aO tO ix db h1 h2 ne =
+  let T = cwTransfer ix db in
+  let dbc = apply (cwEffects ix db cO tO) db in
+  let E = cw-enabled ix db cO aO tO h1 in
+  let fr : (j : ℕ) → isDup ix j ≡ false → 1 < j → j < nAccs ix → dbc (key ix j) ≡ db (key ix j) =
+        λ j dj p1 p2. apply-frame _ db (key ix j) (unfold cwEffects foot effKey mem in
+          grind_qf ((eqb-eq-false_iff _ _).1 (nonDup-ne ix j 0 dj omega omega), (eqb-eq-false_iff _ _).1 (nonDup-ne ix j 1 dj omega omega))) in
+  let a0 : dbc (key T 0) ≡ db (key T 0) = unfold cwTransfer svm.Account.key in fr 5 E.4 omega omega in
+  let a1 : dbc (key T 1) ≡ db (key T 1) = unfold cwTransfer svm.Account.key in fr 4 E.3 omega omega in
+  let a2 : dbc (key T 2) ≡ db (key T 2) = unfold cwTransfer svm.Account.key in fr 3 E.2 omega omega in
+  let tc1 : allOk (svm.Spl.tcChecks T dbc) ≡ true = rw (svm.Spl.tcChecks-cong T db dbc a0 a1 a2) h2 in
+  let tpost = apply (svm.Spl.tcEffects T dbc) dbc in
+  let s2 : tokenProgram T dbc ≡ ok tpost = tokenProgram-tc T dbc (cwT-op ix db) ∙ (unfold transferChecked in svm.Contract.step-all _ _ dbc tc1) in
+  let c1 : (eqb (db (key ix 5)).owner (key ix 6) ≡ true) × (eqb (db (key ix 4)).owner (key ix 6) ≡ true) = (E.12, E.13) in
+  let c2 : eqb (db (key ix 3)).owner (key ix 6) ≡ true = unfold svm.Spl.tcChecks allOk cwTransfer svm.Account.key in grind_qf h2 in
+  let t6 : eqb (key ix 6) ix.prog ≡ false = (eqb-eq-false_iff _ _).1 ne in
+  let n35 : eqb (key ix 5) (key ix 3) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. absurd (let x = E.11 in let y = (eqb-eq-true_iff _ _).1 (sym e) in cc)) in
+  let n43 : eqb (key ix 4) (key ix 3) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 4 3 E.3 omega omega e) in
+  let n45 : eqb (key ix 4) (key ix 5) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 5 4 E.4 omega omega (sym e)) in
+  let m4 : tpost (key ix 4) ≡ dbc (key ix 4) = apply-frame _ dbc (key ix 4)
+        (unfold svm.Spl.tcEffects cwTransfer svm.Account.key foot effKey mem in grind_qf (n35, n43, n45)) in
+  let o5 : (dbc (key ix 5)).owner ≡ (db (key ix 5)).owner = ap (λ a. a.owner) (fr 5 E.4 omega omega) in
+  let o3 : (dbc (key ix 3)).owner ≡ (db (key ix 3)).owner = ap (λ a. a.owner) (fr 3 E.2 omega omega) in
+  let ok : svm.Cpi.okAll T.prog ix.prog T.accs T.writable dbc tpost ≡ true =
+        unfold cwTransfer svm.Cpi.okAll svm.Cpi.okChange mem in
+          rw (m4, o5, o3) (grind_qf (c1, c2, t6, n35, n43, n45, eqb-refl (key ix 5), eqb-refl (key ix 3),
+            eqb-refl (dbc (key ix 4)).lamports, eqb-refl (dbc (key ix 4)).owner, svm.Cpi.beqL-refl (dbc (key ix 4)).bytes)) in
+  ( svm.Cpi.restrict T.accs dbc tpost
+  , rw (svm.Contract.step-all _ _ db h1) (unfold invoke in rw (s2, ok) refl) )
