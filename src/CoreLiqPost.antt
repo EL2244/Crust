@@ -1,0 +1,143 @@
+-- What a successful Core op 12 Liquidate did, as a `CoreStage.Chain` of own-data steps (each an `SP` on the
+-- Dex, the market and one portfolio: the victim's or the liquidator's) followed by the fee's transfer out of
+-- the vault. The invariants are then folded over the chain once (Global, Solvency, Buckets, Capital, ...).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
+from svm.Account use Db, Ix, key, fld, mem, allOk, nAccs, ok, err, bind, bind-ok, isSigner
+from svm.Contract use Eff, wfield, apply, step, step-ok, missesAll
+from perc.CoreOwn use Kinds, SP, cv
+from perc.CoreStage use Chain, stop, link, dvs, chain-app, MkK, sp-move, sp-quiet, quiet, quiet-mkt, sp-sar, SarPost, sp-fee, feeEs, sp-sync,
+  kinds-next, kinds-swap
+from perc.CoreLiq use modeOf, jOf
+
+-- the escapes a liquidation's steps carry: a market step that lowers M's buffer only in mode 0 (bankruptcy);
+-- a portfolio step that lowers the victim's portfolio (account 2), or the liquidator's (account 7) whose
+-- recorded owner signed
+abbrev pub LiqE : Ix → Type 0
+LiqE ix = modeOf ix ≡ 0
+abbrev pub LiqCE : Ix → Db → ℕ → Type 0
+LiqCE ix db F = (F ≡ key ix 2) ⊎ ((F ≡ key ix 7) × (mem (fld 32 db (key ix 7) 56) ix.signers ≡ true))
+abbrev pub LC : Ix → Db → Db → Db → Type 0
+LC ix db = Chain ix.prog (key ix 0) (key ix 1) (LiqE ix) (LiqCE ix db)
+
+pub bsp : {X : Type 0} (b : Bool) → (b ≡ true → X) → (b ≡ false → X) → X
+bsp true f g = f refl
+bsp false f g = g refl
+
+pub allOk-tail : (c : Bool × ℕ) (cs : List (Bool × ℕ)) → allOk (c ∷ cs) ≡ true → allOk cs ≡ true
+unfolding allOk
+allOk-tail c cs h = grind_qf h
+
+-- accounts of different sizes are different accounts
+pub ne-len : (db : Db) (a b n m : ℕ) → length (db a).bytes ≡ n → length (db b).bytes ≡ m → (n ≡ m → ⊥) → eqb a b ≡ false
+ne-len db a b n m la lb nn = (eqb-eq-false_iff _ _).1 (λ e. nn (sym la ∙ ap (λ x. length (db x).bytes) e ∙ lb))
+
+-- ---- the head's requires
+pub record HeadF (ix : Ix) (db : Db) : Type 0 where
+  pub kd : Kinds ix.prog db (key ix 0) (key ix 1) (key ix 2)
+  pub j8 : jOf ix db < 8
+  pub vk : fld 32 db (key ix 0) 40 ≡ key ix 5
+  pub tp : perc.Ins.Module.tokProgOk (key ix 6) ≡ true
+  pub n7 : 7 ≤ nAccs ix
+
+pub head-facts : (ix : Ix) (db : Db) → allOk (perc.CoreLiq.liqHead ix db) ≡ true → HeadF ix db
+unfolding perc.CoreLiq.liqHead perc.Ins.Module.nonDup allOk
+head-facts ix db h =
+  let lD : length (db (key ix 0)).bytes ≡ 136 = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let lM : length (db (key ix 1)).bytes ≡ 464 = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let lF : length (db (key ix 2)).bytes ≡ 976 = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  record { kd = record { dm = ne-len db _ _ 136 464 lD lM (λ z. absurd cc) ; df = ne-len db _ _ 136 976 lD lF (λ z. absurd cc)
+      ; mf = ne-len db _ _ 464 976 lM lF (λ z. absurd cc)
+      ; oD = (eqb-eq-true_iff _ _).0 (grind_qf h) ; oM = (eqb-eq-true_iff _ _).0 (grind_qf h) ; oF = (eqb-eq-true_iff _ _).0 (grind_qf h)
+      ; lD = lD ; lM = lM ; lF = lF
+      ; mD = (eqb-eq-true_iff _ _).0 (grind_qf h) ; mM = (eqb-eq-true_iff _ _).0 (grind_qf h) ; mF = (eqb-eq-true_iff _ _).0 (grind_qf h)
+      ; kM = (eqb-eq-true_iff _ _).0 (grind_qf h) ; kF = (eqb-eq-true_iff _ _).0 (grind_qf h) }
+    ; j8 = (ltb-eq-true_iff _ _).0 (grind_qf h) ; vk = sym ((eqb-eq-true_iff _ _).0 (grind_qf h)) ; tp = grind_qf h
+    ; n7 = (leb-eq-true_iff _ _).0 (grind_qf h) }
+
+-- ---- the mode-1 takeover: alloc, the liquidator's settle, the credit, its sync, its IM check
+pub liq-take : (ix : Ix) (db : Db) (sf side rc : ℕ) (db2 db3 : Db) → Kinds ix.prog db2 (key ix 0) (key ix 1) (key ix 2)
+  → fld 32 db2 (key ix 7) 56 ≡ fld 32 db (key ix 7) 56
+  → perc.CoreLiq.takeover ix sf side rc db2 ≡ ok db3
+  → (c : LC ix db db2 db3) × (dvs c ≡ 0) × Kinds ix.prog db3 (key ix 0) (key ix 1) (key ix 2) × (sf ≡ 0)
+unfolding perc.CoreLiq.takeover perc.CoreStage.sp-move
+liq-take ix db sf side rc db2 db3 kd eo h =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let L = key ix 7 in let mid = fld 8 db2 M 8 in
+  let k = perc.CoreLiq.slotOf db2 L mid in
+  let b3 = bind-ok _ _ db3 h in
+  let q3 = step-ok _ _ db2 b3.0 b3.1 in
+  let a3 : (allOk (perc.CoreLiq.takeHead ix sf side db2) && allOk (perc.CoreLiq.allocChecks db2 L M mid)) ≡ true
+    = rw (svm.Contract.allOk-append _ _) at q3.0 in
+  let T : (eqb sf 0 ≡ true) × (isSigner ix 8 ≡ true) × (eqb (key ix 2) L ≡ false) × (eqb (db2 L).owner ix.prog ≡ true)
+      × (eqb (length (db2 L).bytes) perc.Core.PFL_SIZE ≡ true) × (eqb (fld 4 db2 L 0) perc.Core.MAGIC_PORTFOLIO ≡ true)
+      × (eqb (fld 32 db2 L 24) D ≡ true) × (eqb (fld 32 db2 L 56) (key ix 8) ≡ true)
+    = unfold perc.CoreLiq.takeHead allOk in grind_qf a3 in
+  let ac : allOk (perc.CoreLiq.allocChecks db2 L M mid) ≡ true = grind_qf a3 in
+  let k8 : k < 8 = bsp (ltb (perc.CoreRefresh.findLeg db2 L mid) 8)
+      (λ e. let x : perc.CoreRefresh.findLeg db2 L mid < 8 = (ltb-eq-true_iff _ _).0 e in rw e x)
+      (λ e. let y : ltb (perc.CoreLiq.findEmpty db2 L) 8 ≡ true = unfold perc.CoreLiq.allocChecks allOk in grind_qf (ac, e) in
+        let x : perc.CoreLiq.findEmpty db2 L < 8 = (ltb-eq-true_iff _ _).0 y in rw e x) in
+  let lL : length (db2 L).bytes ≡ 976 = (eqb-eq-true_iff _ _).0 T.4 in
+  let kL : Kinds ix.prog db2 D M L = record { dm = kd.dm ; df = ne-len db2 _ _ 136 976 kd.lD lL (λ z. absurd cc) ; mf = ne-len db2 _ _ 464 976 kd.lM lL (λ z. absurd cc)
+      ; oD = kd.oD ; oM = kd.oM ; oF = (eqb-eq-true_iff _ _).0 T.3 ; lD = kd.lD ; lM = kd.lM ; lF = lL ; mD = kd.mD ; mM = kd.mM
+      ; mF = (eqb-eq-true_iff _ _).0 T.5 ; kM = kd.kM ; kF = (eqb-eq-true_iff _ _).0 T.6 } in
+  let fL : eqb F L ≡ false = T.2 in
+  let sg : mem (fld 32 db L 56) ix.signers ≡ true = rw (← eo) (svm.Contract.signed-by ix _ 8 T.1 T.7) in
+  -- 1. alloc
+  let ea = perc.CoreLiq.allocEffects db2 L M mid in
+  let qa : quiet ea D M L ≡ true = unfold quiet perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf) in
+  let S1 = sp-quiet ix.prog db2 D M L ea kL
+      (λ j a b c. fta j c)
+      (unfold perc.CoreLiq.allocEffects svm.Serial.noLam in bsp (ltb (perc.CoreRefresh.findLeg db2 L mid) 8) (λ e. rw e refl) (λ e. rw e refl)) qa
+      (perc.CoreStage.cv-miss ea db2 L (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf))
+                                       (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf))) in
+  let d3 = apply ea db2 in
+  let e3 : d3 ≡ b3.0 = q3.1 in
+  -- 2. the liquidator's settle (no bankruptcy)
+  let b4 = bind-ok _ _ db3 b3.2 in
+  let u = perc.CoreRefresh.refreshVG false b3.0 D M L k ix.slot in
+  let q4 = step-ok _ _ b3.0 b4.0 b4.1 in
+  let hu : allOk u.cs ≡ true = allOk-tail _ u.cs q4.0 in
+  let kL3 : Kinds ix.prog b3.0 D M L = rw (← e3) (kinds-next ix.prog db2 d3 D M L S1.0) in
+  let S2 = sp-sar ix.prog b3.0 D M L k ix.slot false kL3 k8 hu in
+  let e4 : apply (perc.CoreLiq.sarEffects D M L k ix.slot u) b3.0 ≡ b4.0 = q4.1 in
+  -- 3. the credit
+  let b5 = bind-ok _ _ db3 b4.2 in
+  let q5 = step-ok _ _ b4.0 b5.0 b5.1 in
+  let kL4 : Kinds ix.prog b4.0 D M L = rw (← e4) (kinds-next ix.prog b3.0 _ D M L S2.sp) in
+  let ec = perc.CoreLiq.creditEffects b4.0 M L k side rc in
+  let qc : quiet ec D M L ≡ true = unfold quiet perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.dm, kL4.df, kL4.mf, k8) in
+  let S3 = sp-quiet ix.prog b4.0 D M L ec kL4
+      (λ j a b c. unfold perc.CoreLiq.creditEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf (b, c))
+      (unfold perc.CoreLiq.creditEffects svm.Serial.noLam in bsp (eqb (fld 1 b4.0 L (perc.CoreRefresh.legB k + 1)) 0) (λ e. rw e refl) (λ e. rw e refl)) qc
+      (perc.CoreStage.cv-miss ec b4.0 L (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8))
+                                        (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8))) in
+  -- 4. its sync, then the IM check (no writes)
+  let b6 = bind-ok (perc.CoreLiq.syncStep M L k ix.slot b5.0) (λ d6. step (perc.CoreLiq.imChecks ix (M ∷ perc.CoreLiq.trail ix 9) d6 L) [] d6) db3 b5.2 in
+  let kL5 : Kinds ix.prog b5.0 D M L = rw (← q5.1) (kinds-next ix.prog b4.0 _ D M L S3.0) in
+  let q6 = step-ok (perc.CoreLiq.syncChecks b5.0 M L k) (perc.CoreLiq.syncEffects b5.0 M L k ix.slot) b5.0 b6.0 (unfold perc.CoreLiq.syncStep in b6.1) in
+  let S4 = sp-sync ix.prog b5.0 D M L k ix.slot kL5 k8 q6.0 in
+  let q7 = step-ok (perc.CoreLiq.imChecks ix (M ∷ perc.CoreLiq.trail ix 9) b6.0 L) [] b6.0 db3 b6.2 in
+  let e7 : b6.0 ≡ db3 = sym (svm.Contract.apply-nil b6.0) ∙ q7.1 in
+  let c = link db2 b3.0 db3 L (sp-move ix.prog db2 d3 b3.0 D M L S1.0 e3) (inl (rw (← e3) (quiet-mkt db2 D M L ea qa))) (λ z. absurd (omega (z, S1.2)))
+    (link b3.0 b4.0 db3 L (sp-move ix.prog b3.0 _ b4.0 D M L S2.sp e4) (sar-mk S2.mkt e4) (λ z. inr (refl, sg))
+      (link b4.0 b5.0 db3 L (sp-move ix.prog b4.0 _ b5.0 D M L S3.0 q5.1) (inl (rw (← q5.1) (quiet-mkt b4.0 D M L ec qc))) (λ z. absurd (omega (z, S3.2)))
+        (link b5.0 b6.0 db3 L (sp-move ix.prog b5.0 _ b6.0 D M L S4.0 q6.1) (inl (rw (← q6.1) S4.1)) (λ z. absurd (omega (z, S4.3))) (rw (← e7) (stop b6.0))))) in
+  let k3a = kinds-swap ix.prog db2 b3.0 D M L F (sp-move ix.prog db2 d3 b3.0 D M L S1.0 e3) kd fL in
+  let k3b = kinds-swap ix.prog b3.0 b4.0 D M L F (sp-move ix.prog b3.0 _ b4.0 D M L S2.sp e4) k3a fL in
+  let k3c = kinds-swap ix.prog b4.0 b5.0 D M L F (sp-move ix.prog b4.0 _ b5.0 D M L S3.0 q5.1) k3b fL in
+  let k3d = kinds-swap ix.prog b5.0 b6.0 D M L F (sp-move ix.prog b5.0 _ b6.0 D M L S4.0 q6.1) k3c fL in
+  (c, unfold dvs in omega (S1.1, S2.dv0, S3.1, S4.2), rw (← e7) k3d, (eqb-eq-true_iff _ _).0 T.0)
+  where
+    fta : (j : ℕ) → eqb j (key ix 7) ≡ false → mem j (svm.Contract.foot (perc.CoreLiq.allocEffects db2 (key ix 7) (key ix 1) (fld 8 db2 (key ix 1) 8))) ≡ false
+    fta j c = unfold perc.CoreLiq.allocEffects in bsp (ltb (perc.CoreRefresh.findLeg db2 (key ix 7) (fld 8 db2 (key ix 1) 8)) 8)
+      (λ e. rw e (unfold svm.Contract.foot mem in refl)) (λ e. rw e (unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf c))
+    sar-mk : {d e e' : Db} → ((MkK d e (key ix 1)) ⊎ ((false ≡ true) × (fld 8 e (key ix 1) 184 + fld 8 e (key ix 1) 360 ≡ fld 8 d (key ix 1) 184 + fld 8 d (key ix 1) 360) × (fld 8 e (key ix 1) 400 ≤ fld 8 d (key ix 1) 400)))
+      → e ≡ e' → MkK d e' (key ix 1) ⊎ LiqE ix
+    sar-mk (inl x) p = inl (rw (← p) x)
+    sar-mk (inr x) p = absurd (let z : false ≡ true = x.0 in cc)
