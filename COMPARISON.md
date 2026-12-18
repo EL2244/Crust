@@ -90,6 +90,7 @@ Supporting lemmas:
 | Insurance / buffer LP receipt is the owner's alone (owner rule F4/F5 SAFE, **receipt bytes**; Lean: per-handler signer requires only) | `ins-receipt-safe` (src/Receipts.antt) | At **every** transaction from **any** state, a live InsuranceModule receipt keeps its data (shares, queue, pool and owner binding) and loses no lamports, unless the transaction contains an InsuranceModule instruction **on that receipt** (its account 0 or 1) signed by the owner the receipt records. No other program, signer or third-party CPI can change it. **Not covered: the value behind the receipt.** The market's insurance/buffer cash is guarded only by Core's `insuranceAuth`/`bufferAuth` signer check. Nothing in the model yet makes that auth a registry PDA (`isPda` is arbitrary), so a value-SAFE theorem needs an Inv clause like the vault's `regPda`/`pdaOf`. | pre-state facts (the receipt is live and funded); the `Step` | **TRACE** (every step; partial registry; non-vacuity `nv-rec`/`nv-vrec`) |
 
 | Vault LP receipt is the owner's alone (owner rule F3 SAFE, **receipt bytes**; Lean: per-handler requires only) | `vault-receipt-safe` (src/Receipts.antt) | At **every** transaction from **any** state, a live PercolatorVault receipt keeps its data (shares, queue, vault and owner binding) and loses no lamports. The only exception is a PercolatorVault instruction **on that receipt** (its account 1) that is either signed by the owner it records, or the permissionless Op 9 settle whose rent/payout account 2 **is** that owner. The settle's payout destination is pinned to the owner by `settle-promise` (STEP). | pre-state facts (the receipt is live and funded); the `Step` | **TRACE** (every step; partial registry; non-vacuity `nv-rec`/`nv-vrec`) |
+| **Insurance / buffer LP can always exit** (owner rule F4/F5 EXIT; Lean S01/S02: forward existence LOST in #200) | `ins-exit-trace` (src/Exit.antt) | From **every reachable state**, i.e. after any transactions of any programs, signers and third-party callees, starting from a genesis satisfying INV-1/2/3. An LP whose own facts hold on the current state has a transaction it signs that **succeeds through the world** and pays **exactly** the module's payout into its destination. Core's and the token program's requires are **derived**, not assumed: payout ≤ market cash (module rule) ≤ Dex bucket total (INV-3) ≤ vaultBalance (INV-1) ≤ vault SPL balance (INV-2), and the vault's owner, size, authority and init come from INV-2. | Inv at genesis; `Reach`; `LpExit` (pinned record of the LP's pre-state facts, see below) | **TRACE** (liveness; partial registry) |
 | Insurance / buffer LP exit, forward success (owner rule F4/F5 EXIT; Lean `paying_withdraw` / `linked_withdraw` need mid-run `AtCore`/`CoreCaller`/`DebitInputs`, #228/#230) | `ins-withdraw-live` (src/Liveness.antt) | From **any** state, if the withdrawal's requires hold on it, the LP's signed transaction **succeeds through the world** (any third-party programs, any PDA classification) as a real `Step`. It pays **exactly** the module's payout into the destination token account. | pre-state requires: the module's, plus **Core's and SPL's**. Those last two amount to "the simulation succeeds", so this is **not yet** the owner's liveness. | STEP (forward success lifted to one `Step`) |
 
 Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on every reachable state.**
@@ -102,7 +103,22 @@ Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on ev
 * `ins-withdraw-frame`: Agave's writable frame, since every changed account is required writable.
 * `withdraw-lam`: no lamports move, so the destination is not reaped.
 
-**What makes it TRACE liveness (to do):** `Reach` + Inv + receipt-level facts ⊢ ∃ ix. The premises split three
+`ins-exit-trace`'s premise `LpExit` is a record of facts on the current state, pinned by `slop_check`.
+
+* **The LP's own:**
+  * the instruction it builds (program, Core id, token program, opcode, slot, signers; the pool signs only as
+    its own PDA);
+  * its receipt's and pool's requires (`withdrawChecks`, `payChecks`, payout > 0);
+  * its pool's binding: the market is a Core market of the Dex, and the market's auth is the pool;
+  * the quote mint and Dex vault keys, the mint account, and its destination token account.
+* **IRREDUCIBLE** (outside the LP's control, guarded by no deployed program):
+  * `vaultState` (the Dex vault is not frozen: the USDC freeze authority can freeze it);
+  * `vaultMint` (the vault holds the quote mint; the SPL trust spec does not pin a token account's mint
+    field).
+
+`ins-withdraw-live` (below) is the STEP lemma it rests on.
+
+**Earlier plan for TRACE liveness (done as above):** `Reach` + Inv + receipt-level facts ⊢ ∃ ix. The premises split three
 ways:
 
 * **Keep as the LP's facts:** the module's requires, the instruction shape, and the destination account.
@@ -229,7 +245,7 @@ partial registry; "partly" means the AnTT statement covers part of the LOST list
 | story (WEAKER rows) | LOST items the AnTT port addresses | AnTT theorem(s) | status |
 |---|---|---|---|
 | S03 vault LP (90) | queue non-interference (#134), on the receipt side only: a vault receipt's bytes change only by its owner's op or by the settle bound to its owner. Owner-signer checks for vault Ops 5/6. **Not addressed:** #198 share-ledger traces, since no theorem relates receipt shares to `totalShares`. | `vault-receipt-safe` (TRACE), `settle-promise`, `settle-linked` (STEP) | partly (receipt bytes; Ops 2/3/7/8, NAV and no-dilution not ported) |
-| S01 insurance LP exit (45) / S02 buffer pool LP exit (13) | compiled share-ledger trace invariants (receipt side); forward existence of withdraw through Core with no mid-run premises (#228/#230) | `ins-receipt-safe` (TRACE), `ins-withdraw-live` (STEP), `withdraw-succeeds` | partly (TRACE liveness to do: binding Inv) |
+| S01 insurance LP exit (45) / S02 buffer pool LP exit (13) | Forward existence of the withdraw dispatch through Core, from **every reachable state** with other users' arbitrary activity in between, with no mid-run premises (#228/#230). Receipt-side non-interference. | `ins-exit-trace` (TRACE liveness), `ins-receipt-safe` (TRACE), `ins-withdraw-live` / `withdraw-succeeds` (STEP) | partly (request/cancel/close forward existence, resolved exits, minPayout, share-ledger vs pool totals not stated) |
 | S07 exact Core rules / PnL solvency / market sums (18) | market sums: every Dex total bounds any set of its markets' / portfolios' cash; five-bucket conservation over traces | `buckets-trace` (INV-3), `dex-conservation-trace` (INV-1) | partly (cash buckets only; PnL/trade not ported) |
 | S10 flat exit / genesis / owner NI / multi-DEX (20) | multi-DEX: per-Dex conservation and backing with distinct vaults; owner non-interference for LP receipts | INV-1, `backing-trace` (INV-2), the receipt SAFE theorems | partly |
 | S12 Token-2022 (68) | — | — | NOT PORTED (classic SPL only; INV-2 pins the vault to classic) |

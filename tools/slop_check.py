@@ -18,10 +18,13 @@ import re, sys, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SVM = ROOT.parent / "svm-antt"
 ALLOWED_DATA = [r"ℕ", r"Bool", r"Ix", r"Db", r"(svm\.Trace\.)?St", r"(perc\.Global\.)?Ids", r"(perc\.Global\.)?Params"]
-ALLOWED_INV = [r"AllP \(DexCons I\.core\) g\.db", r"Inv2 I\.core \((perc\.Global\.)?world I P\) g\.db", r"Inv3 I\.core g\.db"]
-ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g d", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
+# binder groups that bind data the theorem quantifies over: `(g s : St)`, `(ix : Ix)`
+ALLOWED_INV = [r"(perc\.Global\.)?AllP \((perc\.Global\.)?DexCons I\.core\) g\.db", r"(perc\.Solvency\.)?Inv2 I\.core \((perc\.Global\.)?world I P\) g\.db",
+               r"(perc\.Buckets\.)?Inv3 I\.core g\.db"]
+ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g [ds]", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
-ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports"]
+ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports",
+               r"LpExit I P s ix"]   # a record of pre-state facts: its text is pinned below (PREFACT_RECORDS)
 
 
 def source(mod):
@@ -102,6 +105,19 @@ pins = dict(l.split() for l in pins_file.read_text().splitlines() if l.strip())
 changed = [n for n in MODEL if pins.get(n) != cur[n]]
 for n in changed: print(f"MODEL CHANGED    svm.Trace.{n} (re-audit the trust list in COMPARISON.md, then --repin)")
 bad += len(changed)
+
+# --- pre-state fact RECORDS: pinned, so that adding a field (a new premise) fails until audited
+PREFACT_RECORDS = [("Exit", "LpExit")]
+for mod, name in PREFACT_RECORDS:
+    t = (ROOT / "src" / (mod + ".antt")).read_text()
+    m = re.search(r"^pub record " + name + r"\b.*?(?=\n\S)", t, re.S | re.M)
+    h = hashlib.sha256(m.group(0).encode()).hexdigest()[:16]
+    key = f"perc.{mod}.{name}"
+    if "--repin" in sys.argv:
+        with open(pins_file, "a") as fp: fp.write(f"{key} {h}\n")
+        pins[key] = h
+    if pins.get(key) != h:
+        print(f"PREFACTS CHANGED {key} (audit each field: a pre-state fact the user can check, or an IRREDUCIBLE one reported in COMPARISON.md; then --repin)"); bad += 1
 
 # --- no axioms / postulates anywhere; holes are refused by `antt check` itself (no --allow-holes)
 for base in (ROOT, SVM):
