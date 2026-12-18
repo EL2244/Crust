@@ -1,0 +1,91 @@
+-- INV-3 (BUCKETS): every Dex total bounds the sum of its parts. For each Dex and each cash bucket — the
+-- markets' insurance, the markets' buffer, the portfolios' capital — the bucket's Dex total is at least
+-- the sum of that bucket over ANY duplicate-free set of the Dex's markets (portfolios). In particular a
+-- single market's (portfolio's) cash never exceeds its Dex total, so a Core debit of it is never refused
+-- for the total.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eqb-refl
+from svm.Trace use sumAt, nodupL, Kept
+from perc.Global use isDex
+from perc.Solvency use bsplit
+
+-- a market (`mk = true`) or a portfolio (`mk = false`) of Core
+unfoldable pub stateOf : ℕ → Bool → Account → Bool
+stateOf core mk a = eqb a.owner core && cond mk
+  (eqb (length a.bytes) perc.Core.MKT_SIZE && eqb (svm.Bytes.rd 4 a.bytes 0) perc.Core.MAGIC_MARKET)
+  (eqb (length a.bytes) perc.Core.PFL_SIZE && eqb (svm.Bytes.rd 4 a.bytes 0) perc.Core.MAGIC_PORTFOLIO)
+
+-- its Dex link field
+unfoldable pub linkOf : Bool → ℕ
+linkOf mk = cond mk perc.Core.M_dex perc.Core.F_dex
+
+abbrev pub Member : ℕ → Bool → Db → ℕ → ℕ → Type 0
+Member core mk db d s = (stateOf core mk (db s) ≡ true) × (fld 32 db s (linkOf mk) ≡ d)
+
+-- one bucket: cash field `cO` of the states of kind `mk`, total `tO` of the Dex
+abbrev pub InvB : ℕ → Bool → ℕ → ℕ → Db → Type 0
+InvB core mk cO tO db = (d : ℕ) → isDex core (db d) ≡ true → (S : List ℕ) → nodupL S ≡ true
+  → ((s : ℕ) → mem s S ≡ true → Member core mk db d s) → sumAt db S cO ≤ fld 8 db d tO
+
+-- the kinds and links of Core's accounts do not change
+abbrev pub Frozen : ℕ → Db → Db → Type 0
+Frozen core db post = (k : ℕ) → (isDex core (post k) ≡ true → isDex core (db k) ≡ true)
+  × ((mk : Bool) → stateOf core mk (post k) ≡ true → (stateOf core mk (db k) ≡ true) × (fld 32 post k (linkOf mk) ≡ fld 32 db k (linkOf mk)))
+
+-- what a transition does to one bucket: changes the cash of at most ONE state `m0` and the total of its
+-- Dex `d0`, both by `+ up - dn`
+pub record BStep (core : ℕ) (mk : Bool) (cO tO : ℕ) (db post : Db) (m0 d0 dn up : ℕ) : Type 0 where
+  pub sameS : (k : ℕ) → stateOf core mk (db k) ≡ true → (k ≡ m0 → ⊥) → fld 8 post k cO ≡ fld 8 db k cO
+  pub sameD : (k : ℕ) → isDex core (db k) ≡ true → (k ≡ d0 → ⊥) → fld 8 post k tO ≡ fld 8 db k tO
+  pub moveS : fld 8 post m0 cO + dn ≡ fld 8 db m0 cO + up
+  pub moveD : fld 8 post d0 tO + dn ≡ fld 8 db d0 tO + up
+  pub anchor : Member core mk db d0 m0 × (isDex core (db d0) ≡ true) × (dn ≤ fld 8 db m0 cO)
+
+-- a transition that leaves the bucket alone
+abbrev pub BSame : ℕ → Bool → ℕ → ℕ → Db → Db → Type 0
+BSame core mk cO tO db post = ((k : ℕ) → stateOf core mk (db k) ≡ true → fld 8 post k cO ≡ fld 8 db k cO)
+  × ((k : ℕ) → isDex core (db k) ≡ true → fld 8 post k tO ≡ fld 8 db k tO)
+
+pub invB-same : (core : ℕ) (mk : Bool) (cO tO : ℕ) (db post : Db) → Frozen core db post → BSame core mk cO tO db post
+  → InvB core mk cO tO db → InvB core mk cO tO post
+invB-same core mk cO tO db post fz b i d dd S nd mems =
+  let ddb : isDex core (db d) ≡ true = (fz d).0 dd in
+  let mdb : (s : ℕ) → mem s S ≡ true → Member core mk db d s = λ s m. let x = mems s m in let y = (fz s).1 mk x.0 in (y.0, sym y.1 ∙ x.1) in
+  rw (svm.Trace.sum-frame db post cO S (λ s m. b.0 s (mdb s m).0), b.1 d ddb) (i d ddb S nd mdb)
+
+-- SUCH A TRANSITION KEEPS THE BUCKET BOUND
+pub invB-keeps : (core : ℕ) (mk : Bool) (cO tO : ℕ) (db post : Db) (m0 d0 dn up : ℕ) → Frozen core db post
+  → BStep core mk cO tO db post m0 d0 dn up → InvB core mk cO tO db → InvB core mk cO tO post
+invB-keeps core mk cO tO db post m0 d0 dn up fz b i d dd S nd mems =
+  let ddb : isDex core (db d) ≡ true = (fz d).0 dd in
+  let mdb : (s : ℕ) → mem s S ≡ true → Member core mk db d s = λ s m. let x = mems s m in let y = (fz s).1 mk x.0 in (y.0, sym y.1 ∙ x.1) in
+  let base = i d ddb S nd mdb in
+  let fr : ((s : ℕ) → mem s S ≡ true → (s ≡ m0 → ⊥)) → sumAt post S cO ≡ sumAt db S cO
+    = λ nm. svm.Trace.sum-frame db post cO S (λ s m. b.sameS s (mdb s m).0 (nm s m)) in
+  go b.anchor ddb base mdb fr
+  where
+    go : (Member core mk db d0 m0 × (isDex core (db d0) ≡ true) × (dn ≤ fld 8 db m0 cO))
+      → isDex core (db d) ≡ true → sumAt db S cO ≤ fld 8 db d tO → ((s : ℕ) → mem s S ≡ true → Member core mk db d s)
+      → (((s : ℕ) → mem s S ≡ true → (s ≡ m0 → ⊥)) → sumAt post S cO ≡ sumAt db S cO)
+      → sumAt post S cO ≤ fld 8 post d tO
+    go x ddb base mdb fr = bsplit (eqb d d0)
+      (λ e. let dd0 : d ≡ d0 = (eqb-eq-true_iff _ _).0 e in
+        let md : fld 8 post d tO + dn ≡ fld 8 db d tO + up = rw dd0 b.moveD in
+        bsplit (mem m0 S)
+          (λ m. let so = svm.Trace.sum-one db post cO m0 S nd m (λ s ms n. b.sameS s (mdb s ms).0 n) in omega (so, b.moveS, md, base))
+          (λ m. let nm : (s : ℕ) → mem s S ≡ true → (s ≡ m0 → ⊥) = λ s ms es. let y : mem m0 S ≡ true = rw es at ms in let z : true ≡ false = rw y at m in absurd cc in
+            let big = i d ddb (std.List.◌++◌ S [ m0 ]) (svm.Trace.nodup-snoc m0 S nd m)
+              (λ s ms. let ms2 : (mem s S || mem s [ m0 ]) ≡ true = rw (svm.Trace.mem-app s S [ m0 ]) at ms in
+                bsplit (mem s S) (λ a. mdb s a) (λ a. let es : s ≡ m0 = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (ms2, a)) in rw (es, dd0) x.0)) in
+            let sn = svm.Trace.sum-snoc db cO m0 S in
+            omega (fr nm, big, sn, md, x.2)))
+      (λ e. let nm : (s : ℕ) → mem s S ≡ true → (s ≡ m0 → ⊥) = λ s ms es.
+          let l1 : fld 32 db m0 (linkOf mk) ≡ d = rw es at (mdb s ms).1 in
+          (eqb-eq-false_iff _ _).0 e (sym l1 ∙ x.0.1) in
+        rw (fr nm, b.sameD d ddb ((eqb-eq-false_iff _ _).0 e)) base)
