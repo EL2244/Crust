@@ -91,9 +91,9 @@ core-others fresh ix db post h pt p22 k n nt n22 =
 
 -- ---- which InsuranceModule ops write a receipt's data: only owner-signed ones
 
--- signed by the receipt's owner
+-- signed by the receipt's owner, and naming the receipt as its account 0 or 1
 abbrev pub signedBy : Ix → Db → ℕ → Type 0
-signedBy ix db r = mem (fld 32 db r perc.Ins.Layout.R_owner) ix.signers ≡ true
+signedBy ix db r = (mem (fld 32 db r perc.Ins.Layout.R_owner) ix.signers ≡ true) × ((r ≡ key ix 0) ⊎ (r ≡ key ix 1))
 
 pub sign-of : (ss : List ℕ) (o k : ℕ) → eqb o k ≡ true → mem k ss ≡ true → mem o ss ≡ true
 sign-of ss o k e m = rw ((eqb-eq-true_iff _ _).0 e) m
@@ -104,7 +104,7 @@ touch-cancel ix db r c m =
   let e : r ≡ key ix 0 = (eqb-eq-true_iff _ _).0 (unfold perc.Ins.Module.cancelEffects svm.Trace.dataFoot mem in grind_qf m) in
   let u : (eqb (fld 32 db (key ix 0) perc.Ins.Layout.R_owner) (key ix 1) ≡ true) × (svm.Account.isSigner ix 1 ≡ true)
     = unfold perc.Ins.Module.cancelChecks perc.Ins.Module.nonDup allOk in grind_qf c in
-  rw e (sign-of ix.signers _ _ u.0 (unfold svm.Account.isSigner in u.1))
+  rw e (sign-of ix.signers _ _ u.0 (unfold svm.Account.isSigner in u.1), inl refl)
 
 pub touch-close : (ix : Ix) (db : Db) (r : ℕ) → allOk (perc.Ins.Module.closeChecks ix db) ≡ true
   → mem r (svm.Trace.dataFoot (svm.Contract.closeEffs db (key ix 0) (key ix 1) perc.Ins.Layout.MAGIC_CLOSED)) ≡ true → signedBy ix db r
@@ -112,7 +112,7 @@ touch-close ix db r c m =
   let e : r ≡ key ix 0 = (eqb-eq-true_iff _ _).0 (unfold svm.Contract.closeEffs svm.Trace.dataFoot mem in grind_qf m) in
   let u : (eqb (fld 32 db (key ix 0) perc.Ins.Layout.R_owner) (key ix 1) ≡ true) × (svm.Account.isSigner ix 1 ≡ true)
     = unfold perc.Ins.Module.closeChecks perc.Ins.Module.nonDup allOk in grind_qf c in
-  rw e (sign-of ix.signers _ _ u.0 (unfold svm.Account.isSigner in u.1))
+  rw e (sign-of ix.signers _ _ u.0 (unfold svm.Account.isSigner in u.1), inl refl)
 
 pub touch-request : (k : ℕ) (ix : Ix) (db : Db) (r : ℕ) → allOk (perc.Ins.Module.requestChecks k ix db) ≡ true
   → mem r (svm.Trace.dataFoot (perc.Ins.Module.requestEffects k ix db)) ≡ true → signedBy ix db r
@@ -120,7 +120,7 @@ touch-request k ix db r c m =
   let e : r ≡ key ix 1 = (eqb-eq-true_iff _ _).0 (unfold perc.Ins.Module.requestEffects svm.Trace.dataFoot mem in grind_qf m) in
   let u : (eqb (fld 32 db (key ix 1) perc.Ins.Layout.R_owner) (key ix 2) ≡ true) × (svm.Account.isSigner ix 2 ≡ true)
     = unfold perc.Ins.Module.requestChecks perc.Ins.Module.receiptChecks perc.Ins.Module.poolChecks perc.Ins.Module.nonDup allOk in grind_qf c in
-  rw e (sign-of ix.signers _ _ u.0 (unfold svm.Account.isSigner in u.1))
+  rw e (sign-of ix.signers _ _ u.0 (unfold svm.Account.isSigner in u.1), inr refl)
 
 pub touch-withdraw : (k : ℕ) (ix : Ix) (db : Db) (r : ℕ) → allOk (perc.Ins.Module.withdrawChecks k ix db) ≡ true
   → length (db r).bytes ≡ perc.Ins.Layout.REC_SIZE
@@ -135,7 +135,7 @@ touch-withdraw k ix db r c l m =
   let m2 : (eqb r (key ix 1) || eqb r (key ix 0)) ≡ true
     = unfold perc.Ins.Module.wLocal perc.Ins.Module.wQueue svm.Trace.dataFoot mem in grind_qf m1 in
   let e : r ≡ key ix 1 = (eqb-eq-true_iff _ _).0 (grind_qf (m2, l, u.2)) in
-  rw e (sign-of ix.signers _ _ u.0 (unfold svm.Account.isSigner in u.1))
+  rw e (sign-of ix.signers _ _ u.0 (unfold svm.Account.isSigner in u.1), inr refl)
 
 -- a deposit writes a LIVE receipt only for its owner (a fresh, all-zero receipt is not live)
 pub touch-deposit : (k : ℕ) (ix : Ix) (db : Db) (r : ℕ) → allOk (perc.Ins.Module.depositChecks k ix db) ≡ true
@@ -151,7 +151,7 @@ touch-deposit k ix db r c l mg m =
   let mg1 : fld 4 db (key ix 1) perc.Ins.Layout.R_magic ≡ perc.Ins.Layout.MAGIC_INS_RECPT = rw e at mg in
   let o : eqb (fld 32 db (key ix 1) perc.Ins.Layout.R_owner) (key ix 2) ≡ true
     = unfold perc.Ins.Module.depositChecks perc.Ins.Module.poolChecks perc.Ins.Module.nonDup allOk in grind_qf (c, mg1) in
-  rw e (sign-of ix.signers _ _ o (unfold svm.Account.isSigner in u.1))
+  rw e (sign-of ix.signers _ _ o (unfold svm.Account.isSigner in u.1), inr refl)
 
 -- a handler step either keeps account `r` or was signed by its owner
 pub ins-local : (ix : Ix) (cs : List (Bool × ℕ)) (es : List svm.Contract.Eff) (db d1 : Db) (r : ℕ) → svm.Contract.step cs es db ≡ ok d1
@@ -272,12 +272,12 @@ callee-other I P me cix d d' r h mr nc nt n22 =
 unfoldable pub liveRec : perc.Global.Ids → Account → Bool
 liveRec I a = eqb a.owner I.ins && eqb (length a.bytes) perc.Ins.Layout.REC_SIZE && eqb (svm.Bytes.rd 4 a.bytes perc.Ins.Layout.R_magic) perc.Ins.Layout.MAGIC_INS_RECPT
 
--- an InsuranceModule instruction signed by the owner recorded in receipt `a`
-abbrev pub OwnerIns : perc.Global.Ids → Account → Ix → Type 0
-OwnerIns I a ix = (ix.prog ≡ I.ins) × (mem (svm.Bytes.rd 32 a.bytes perc.Ins.Layout.R_owner) ix.signers ≡ true)
+-- an InsuranceModule instruction on receipt `r` (its account 0 or 1), signed by the owner recorded in `a`
+abbrev pub OwnerIns : perc.Global.Ids → Account → ℕ → Ix → Type 0
+OwnerIns I a r ix = (ix.prog ≡ I.ins) × (mem (svm.Bytes.rd 32 a.bytes perc.Ins.Layout.R_owner) ix.signers ≡ true) × ((r ≡ key ix 0) ⊎ (r ≡ key ix 1))
 
 pub rec-watch : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (a0 : Account) → liveRec I a0 ≡ true
-  → svm.Trace.Watch (perc.Global.world I P) r a0 (OwnerIns I a0)
+  → svm.Trace.Watch (perc.Global.world I P) r a0 (OwnerIns I a0 r)
 unfolding perc.Global.world liveRec
 rec-watch I P r a0 lv = record
   { ours = λ ix db post m so h k0. go ix db post m (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h k0
@@ -288,7 +288,7 @@ rec-watch I P r a0 lv = record
     go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
       → cond t (coreRun P.fresh ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault) ix db)) ≡ ok post
-      → Kept a0 (db r) → Kept (db r) (post r) ⊎ OwnerIns I a0 ix
+      → Kept a0 (db r) → Kept (db r) (post r) ⊎ OwnerIns I a0 r ix
     go ix db post m true u e e2 h k0 =
       let pc : ix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
       let or : (db r).owner ≡ I.ins = k0.1 ∙ o0 in
@@ -301,9 +301,9 @@ rec-watch I P r a0 lv = record
       sw b (ins-receipt I P ix db post r pi h or (rw k0.0 ((eqb-eq-true_iff _ _).0 (grind_qf lv))) (unfold fld in rw k0.0 ((eqb-eq-true_iff _ _).0 (grind_qf lv))))
       where
         sw : svm.Bytes.rd 32 (db r).bytes perc.Ins.Layout.R_owner ≡ svm.Bytes.rd 32 a0.bytes perc.Ins.Layout.R_owner
-          → Kept (db r) (post r) ⊎ signedBy ix db r → Kept (db r) (post r) ⊎ OwnerIns I a0 ix
+          → Kept (db r) (post r) ⊎ signedBy ix db r → Kept (db r) (post r) ⊎ OwnerIns I a0 r ix
         sw b (inl k) = inl k
-        sw b (inr s) = inr ((eqb-eq-true_iff _ _).0 e2, rw (← b) (unfold fld in s))
+        sw b (inr s) = inr ((eqb-eq-true_iff _ _).0 e2, rw (← b) (unfold fld in s.0), s.1)
     go ix db post m false false e e2 h k0 =
       let or : (db r).owner ≡ I.ins = k0.1 ∙ o0 in
       let ev : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (m, e, e2)) in
@@ -318,8 +318,10 @@ rec-watch I P r a0 lv = record
 -- ==== TRACE THEOREM (SAFE, insurance / buffer LP receipts): at EVERY transaction of EVERY trace, from
 -- ANY state, by ANY signers through ANY programs and ANY third-party CPIs, a live InsuranceModule
 -- receipt keeps its data (shares, queue, pool and owner binding) and loses no lamports — unless the
--- transaction contains an InsuranceModule instruction signed by the owner the receipt records.
+-- transaction contains an InsuranceModule instruction ON THAT RECEIPT signed by the owner it records.
+-- (This protects the receipt's bytes; the VALUE behind it — the market's insurance / buffer cash — is
+-- protected only by Core's `insuranceAuth` / `bufferAuth` signer check, see COMPARISON.md.)
 pub ins-receipt-safe : (I : perc.Global.Ids) (P : perc.Global.Params) (s s' : svm.Trace.St) (st : svm.Trace.Step (perc.Global.world I P) s s') (r : ℕ)
   → liveRec I (s.db r) ≡ true → 0 < (s.db r).lamports
-  → Kept (s.db r) (s'.db r) ⊎ svm.Trace.stepHas st (OwnerIns I (s.db r))
-ins-receipt-safe I P s s' st r lv lp = svm.Trace.watch-step (perc.Global.world I P) r (OwnerIns I (s.db r)) s s' (rec-watch I P r (s.db r) lv) lp st
+  → Kept (s.db r) (s'.db r) ⊎ svm.Trace.stepHas st (OwnerIns I (s.db r) r)
+ins-receipt-safe I P s s' st r lv lp = svm.Trace.watch-step (perc.Global.world I P) r (OwnerIns I (s.db r) r) s s' (rec-watch I P r (s.db r) lv) lp st

@@ -22,11 +22,7 @@ ALLOWED_INV = [r"AllP \(DexCons I\.core\) g\.db", r"Inv2 I\.core \((perc\.Global
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g d", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports"]
-# a premise that mentions only the pre-state `s.db` / `s.slot`, the instruction `ix` the user signs, and the
-# deployment `I` / `P` is a pre-state fact (checkable by simulating the transaction before signing)
-PRE_DENY = re.compile(r"\bs'|\bpost\b|\bd'|\bdb1\b|\bdb2\b|\bmid\b|\bcix\b|\bok\b")
-def pre_state(p):
-    return ("s.db" in p or "ix" in p or "s.slot" in p) and not PRE_DENY.search(p) and "Reach" not in p and "Step" not in p
+
 
 def source(mod):
     parts = mod.split(".")
@@ -62,6 +58,8 @@ bad, rows = 0, []
 for line in (ROOT / "tools" / "promises.txt").read_text().splitlines():
     if not line.strip() or line.startswith("#"): continue
     scope, qual = line.split()
+    if scope != "TRACE":
+        print(f"STEP (not a promise) {qual}"); continue
     mod, name = qual.rsplit(".", 1)
     prems, concl = split_arrows(signature(source(mod), name))
     for p in prems:
@@ -72,12 +70,18 @@ for line in (ROOT / "tools" / "promises.txt").read_text().splitlines():
             bad += kind is None
         if rest:
             kind = ("Inv at genesis" if full(ALLOWED_INV, rest) else "trace" if full(ALLOWED_TRACE, rest)
-                    else "pre-state fact" if (full(ALLOWED_PRE, rest) or pre_state(rest)) else None)
+                    else "pre-state fact" if full(ALLOWED_PRE, rest) else None)
             rows.append((qual, rest, kind or "NOT ALLOWED"))
             bad += kind is None
 for q, p, k in rows:
     print(f"{k:16} {q}: {p}")
 print(f"slop_check: {bad} premise(s) outside the allow-list")
+
+# --- self-test: premises that restate a run's success or name a mid/post state must be refused
+for mutant in ["errOf ((world I P).run ix.prog ix s.db) ≡ 0", "allOk (perc.Ins.Module.withdrawChecks (perc.Ins.Module.kindOf ix s.db) ix s.db) ≡ true",
+               "AllP (DexCons I.core) d.db", "liveRec I (s'.db r) ≡ true"]:
+    if full(ALLOWED_INV, mutant) or full(ALLOWED_TRACE, mutant) or full(ALLOWED_PRE, mutant):
+        print(f"SELFTEST FAILED  a mutant premise was accepted: {mutant}"); bad += 1
 
 # --- the trust assumptions live in the svm-antt trace model: pin their text, so that any change to
 # what a foreign program, the SPL program, a signer, a transaction or a third-party callee may do

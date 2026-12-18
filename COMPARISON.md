@@ -77,9 +77,9 @@ Supporting lemmas:
 | Core conservation (Lean `core_five_bucket_conservation`, PromiseCoreConservation; Lean: Dex-local, per handler) | `dex-conservation-trace` (src/Global.antt) | INV-1: for every Dex at every reachable state, `vaultBalance = totalCapital + totalInsurance + totalResidual + totalRewards + totalBuffer` | Inv at genesis; `Reach` | **TRACE** (from any Inv state, partial registry) |
 | Vault backing (no Lean counterpart) | `backing-trace` (src/Solvency.antt) | INV-2: for every Dex at every reachable state, `vaultBalance ≤` the SPL balance of its vault. The vault is a classic 165-byte SPL account whose authority is itself, a PDA of a deployed program, with no delegate and no close authority, and it stays funded. No two Dexes share a vault | Inv at genesis; `Reach` | **TRACE** (from any Inv state, partial registry) |
 
-| Insurance / buffer LP receipt is the owner's alone (owner rule F4/F5 SAFE; Lean: per-handler signer requires only) | `ins-receipt-safe` (src/Receipts.antt) | At **every** transaction from **any** state, a live InsuranceModule receipt keeps its data (shares, queue, pool and owner binding) and loses no lamports, unless the transaction contains an InsuranceModule instruction signed by the owner the receipt records. No other program, signer or third-party CPI can change it. | pre-state facts (the receipt is live and funded); the `Step` | **TRACE** (every step; partial registry) |
+| Insurance / buffer LP receipt is the owner's alone (owner rule F4/F5 SAFE, **receipt bytes**; Lean: per-handler signer requires only) | `ins-receipt-safe` (src/Receipts.antt) | At **every** transaction from **any** state, a live InsuranceModule receipt keeps its data (shares, queue, pool and owner binding) and loses no lamports, unless the transaction contains an InsuranceModule instruction **on that receipt** (its account 0 or 1) signed by the owner the receipt records. No other program, signer or third-party CPI can change it. **Not covered: the value behind the receipt.** The market's insurance/buffer cash is guarded only by Core's `insuranceAuth`/`bufferAuth` signer check. Nothing in the model yet makes that auth a registry PDA (`isPda` is arbitrary), so a value-SAFE theorem needs an Inv clause like the vault's `regPda`/`pdaOf`. | pre-state facts (the receipt is live and funded); the `Step` | **TRACE** (every step; partial registry) |
 
-| Insurance / buffer LP can always exit (owner rule F4/F5 EXIT; Lean `paying_withdraw` / `linked_withdraw` need mid-run `AtCore`/`CoreCaller`/`DebitInputs`, #228/#230) | `ins-withdraw-live` (src/Liveness.antt) | From **any** state, an LP whose withdrawal requires hold has a transaction they sign that **succeeds through the world** and pays **exactly** the module's payout into their destination token account. The requires are the module's, Core's and SPL's, all on the pre-state and checkable by simulation before signing. The trace may involve any third-party programs and any PDA classification. | pre-state facts only (the requires; the instruction the LP signs; the pool key is Ins's own PDA or no registry PDA; the destination is funded) | **TRACE** (forward existence; partial registry) |
+| Insurance / buffer LP exit, forward success (owner rule F4/F5 EXIT; Lean `paying_withdraw` / `linked_withdraw` need mid-run `AtCore`/`CoreCaller`/`DebitInputs`, #228/#230) | `ins-withdraw-live` (src/Liveness.antt) | From **any** state, if the withdrawal's requires hold on it, the LP's signed transaction **succeeds through the world** (any third-party programs, any PDA classification) as a real `Step`. It pays **exactly** the module's payout into the destination token account. | pre-state requires: the module's, plus **Core's and SPL's**. Those last two amount to "the simulation succeeds", so this is **not yet** the owner's liveness. | STEP (forward success lifted to one `Step`) |
 
 Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on every reachable state.**
 
@@ -91,8 +91,22 @@ Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on ev
 * `ins-withdraw-frame`: Agave's writable frame, since every changed account is required writable.
 * `withdraw-lam`: no lamports move, so the destination is not reaped.
 
-The non-vacuity of its premises is shown at STEP level by the `fx-linked-*` fixtures, which satisfy exactly
-these requires. **To do:** a TRACE-level fixture, which needs `gen_abi.py` to export the fixture states.
+**What makes it TRACE liveness (to do):** `Reach` + Inv + receipt-level facts ⊢ ∃ ix. The premises split three
+ways:
+
+* **Keep as the LP's facts:** the module's requires, the instruction shape, and the destination account.
+* **Discharge from the `Ids` / `tokProgOk` facts:** the key distinctness premises.
+* **Derive from the invariant:**
+  * `amount ≤ vaultBalance` from INV-1;
+  * `amount ≤` vault SPL, plus the vault's owner, size and authority, from INV-2;
+  * a new pool clause: dex and market are Core's, `M_dex` matches, the market's auth is the pool key, and
+    the pool key is an Ins PDA (this also gives `sigOk`);
+  * a new clause: market cash ≤ the Dex bucket total.
+* **Report as irreducible:** the token accounts' `T_state` (a freeze breaks the transfer requires; `tokSafe`
+  does not pin it) and the mint's initialized/decimals fields (`SplSpec` says nothing about mints).
+
+Non-vacuity: the `fx-linked-*` fixtures satisfy these requires at STEP level, but they run `coreProgram`
+directly, not `world.run`. **To do:** a world-level fixture with a pool in the NonVacuity genesis.
 
 **Irreducible premises reported (for the EXIT theorems still to come):**
 
@@ -149,8 +163,11 @@ Because InitDex/InitPool are not ported, the genesis state is any state that sat
 * Both TRACE theorems apply to it (`nv-trace-inv1/2`).
 * Mutation check: a deposit of 60, more than the user holds, makes `nv-err`/`nv-run` fail.
 
-**Third-party CPI callees are modeled.** A CPI from Ins/Vault goes to Core when addressed to Core.
-Otherwise it goes to **any** program `P.fc` (∀-quantified in `Params`), via svm-antt `foreignCallee`.
+**Third-party CPI callees are modeled, as leaves.** A CPI from Ins/Vault goes to Core when addressed to Core.
+Otherwise it goes to **any** program `P.fc` (∀-quantified in `Params`), via svm-antt `foreignCallee`. **Not
+modeled:** a third-party callee that itself calls back into a registry program (Ins → fake percProg → Core,
+with the pool PDA's signature forwarded). `fChk` rejects any callee result that changes a registry-owned
+account, so such nested paths are excluded from the traces, though Agave allows them.
 Its result stands only if the runtime's checks pass:
 
 * Agave's signer rule: a program signs only with signers it received or with its own PDAs (`sigOk`).
