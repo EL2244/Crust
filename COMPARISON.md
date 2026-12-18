@@ -283,8 +283,9 @@ the requires listed in Lean's execution order.
   * the receipt watches;
   * `capital-trace` and `market-cash-trace`, both restated as above;
   * the exits.
+* **Non-vacuity in the world:** `R-step` is a refresh transaction through the world from the `RefreshFx`
+  gain state, with the runtime frame. `nv-capital-refresh` applies `capital-trace` across it.
 * **Still to do:**
-  * a world-level non-vacuity step for op 10;
   * the k-index bound on a refresh's loss in F1 SAFE;
   * a fixture whose expected bytes come from the CLI (`unsettledPnl`).
 

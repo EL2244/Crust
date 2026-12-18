@@ -616,3 +616,44 @@ LC = record
 pub nv-coll-exit : (s' : svm.Trace.St) × svm.Trace.Step W0 stC s' × (svm.Spl.amount s'.db DST ≡ svm.Spl.amount gC DST + 40)
 unfolding svm.Account.key svm.Bytes.rd svm.Bytes.wr svm.Bytes.byte native.List.replicate
 nv-coll-exit = perc.CoreExit.collateral-exit-trace I0 P0 stC stC gC-inv1 gC-inv2 gC-inv3 svm.Trace.here ixC LC
+
+-- ---- a Core op 10 RefreshLeg step THROUGH THE WORLD (the `RefreshFx` gain case: the long leg's k rose, the
+-- gain is realized from realizedPool into the portfolio), and `capital-trace` across it
+abbrev pub I4 : Ids
+I4 = record { core = 102; ins = 100; vault = 101
+  ; coreNotTok = (eqb-eq-false_iff _ _).0 refl ; coreNotTok22 = (eqb-eq-false_iff _ _).0 refl
+  ; insNotTok = (eqb-eq-false_iff _ _).0 refl ; insNotTok22 = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok22 = (eqb-eq-false_iff _ _).0 refl
+  ; insNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotIns = (eqb-eq-false_iff _ _).0 refl }
+
+abbrev pub P4 : Params
+P4 = record { legMkt = λ ix db i. [] ; env = perc.Abi.env0 ; isPda = λ k. false ; pdaOf = λ k. 0 ; fc = λ ix db. err 0 }
+
+abbrev pub stR : svm.Trace.St
+stR = record { db = perc.RefreshFx.dbGain ; slot = 500 }
+
+pub R-ref : perc.CoreRefresh.refreshLeg perc.RefreshFx.ixR perc.RefreshFx.dbGain ≡ ok (fromOk ((world I4 P4).run 102 perc.RefreshFx.ixR perc.RefreshFx.dbGain))
+unfolding perc.RefreshFx.K world perc.Global.coreRun fromOk
+R-ref = refl
+
+pub R-run : (world I4 P4).run 102 perc.RefreshFx.ixR perc.RefreshFx.dbGain ≡ ok (fromOk ((world I4 P4).run 102 perc.RefreshFx.ixR perc.RefreshFx.dbGain))
+unfolding perc.RefreshFx.K world perc.Global.coreRun fromOk
+R-run = refl
+
+abbrev pub stR1 : svm.Trace.St
+stR1 = record { db = svm.Account.commit (std.List.◌++◌ perc.RefreshFx.ixR.writable []) perc.RefreshFx.dbGain (fromOk ((world I4 P4).run 102 perc.RefreshFx.ixR perc.RefreshFx.dbGain)) ; slot = 500 }
+
+pub R-frame : svm.Trace.Frame perc.RefreshFx.ixR perc.RefreshFx.dbGain (fromOk ((world I4 P4).run 102 perc.RefreshFx.ixR perc.RefreshFx.dbGain))
+unfolding svm.Account.key mem
+R-frame k m = (perc.CoreRefresh.refresh-post perc.RefreshFx.ixR perc.RefreshFx.dbGain _ R-ref).frame k (grind_qf m) (grind_qf m) (grind_qf m)
+
+pub R-step : svm.Trace.Step (world I4 P4) stR stR1
+R-step = svm.Trace.step omega (svm.Trace.tours perc.RefreshFx.ixR _ refl (unfold world mem in refl) (unfold world svm.Trace.signersOk in refl) R-run R-frame svm.Trace.tnil)
+
+pub reachR : svm.Trace.Reach (world I4 P4) stR stR1
+reachR = svm.Trace.next svm.Trace.here R-step
+
+-- `capital-trace` across the refresh, for the refreshed portfolio (account 12): it is not lowered here
+-- (the leg gained), or the refresh is the recorded escape
+pub nv-capital-refresh : perc.Capital.CapR (perc.RefreshFx.dbGain 12) (stR1.db 12) ⊎ svm.Trace.reachHas reachR (perc.Capital.CapFirst I4 P4 (perc.RefreshFx.dbGain 12) 12)
+unfolding perc.RefreshFx.K
+nv-capital-refresh = perc.Capital.capital-trace I4 P4 stR stR1 reachR 12 refl refl omega
