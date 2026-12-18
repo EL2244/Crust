@@ -209,6 +209,20 @@ CPI's signers. These traces are real: Lean `InitPool` (InsuranceModule.lean:436-
     lemma. It is not a promise.
   * The `Clean db` premise of the committed-frame STEP lemmas is a pre-state fact (class (a)).
 
+## Ledger coverage (#200: 546 WEAKER rows at percolator-lean `8d2d566`)
+
+`proof-ledger/replacements.tsv` WEAKER rows by story, and what the AnTT TRACE theorems address (model level,
+partial registry; "partly" means the AnTT statement covers part of the LOST list, never the compiled level):
+
+| story (WEAKER rows) | LOST items the AnTT port addresses | AnTT theorem(s) | status |
+|---|---|---|---|
+| S03 vault LP (90) | queue non-interference (#134), share-ledger traces incl. Op 9 (#198): a vault receipt changes only by its owner or the settle bound to its owner; owner-signer checks for vault Ops 5/6 | `vault-receipt-safe` (TRACE), `settle-promise`, `settle-linked` (STEP) | partly (bytes; Ops 2/3/7/8, NAV, no-dilution not ported) |
+| S01 insurance LP exit (45) / S02 buffer pool LP exit (13) | compiled share-ledger trace invariants (receipt side); forward existence of withdraw through Core with no mid-run premises (#228/#230) | `ins-receipt-safe` (TRACE), `ins-withdraw-live` (STEP), `withdraw-succeeds` | partly (TRACE liveness to do: binding Inv) |
+| S07 exact Core rules / PnL solvency / market sums (18) | market sums: every Dex total bounds any set of its markets' / portfolios' cash; five-bucket conservation over traces | `buckets-trace` (INV-3), `dex-conservation-trace` (INV-1) | partly (cash buckets only; PnL/trade not ported) |
+| S10 flat exit / genesis / owner NI / multi-DEX (20) | multi-DEX: per-Dex conservation and backing with distinct vaults; owner non-interference for LP receipts | INV-1, `backing-trace` (INV-2), the receipt SAFE theorems | partly |
+| S12 Token-2022 (68) | — | — | NOT PORTED (classic SPL only; INV-2 pins the vault to classic) |
+| S04, S05, S06, S08, S09, S11, S13–S16 | — | — | NOT PORTED (trade, liquidation, buffer charges, resolve/claim, wind-down, oracle, governance/incentives/rewards, matchers, ELF) |
+
 ## Cold check time
 
 `ANTT_CACHE_DIR=$(mktemp -d) antt check src`, aarch64 host:
