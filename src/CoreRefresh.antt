@@ -101,6 +101,12 @@ pub record RV : Type 0 where
   pub postOr : ℕ
   pub lock : ℕ
   pub free : Bool
+  pub sf : ℕ
+  pub bc : ℕ
+  pub B : ℕ
+  pub buf : ℕ
+  pub cbd : ℕ
+  pub st : ℕ
   pub cs : List (Bool × ℕ)
 
 -- stage 1, the settle of k into the leg (`creditSatGain` / `settleFirewallLoss` + `creditMarketFromLoser`)
@@ -125,6 +131,7 @@ pub record SV : Type 0 where
   pub buf : ℕ
   pub cbd : ℕ
   pub st : ℕ
+  pub sf : ℕ
   pub cs : List (Bool × ℕ)
 
 -- `allowBankrupt` (`ab`): a shortfall left after the firewall is charged to the market's bad-debt buffer
@@ -159,7 +166,7 @@ settleVG ab db D M F j =
   ; rp = cond lossB (rp0 + toR) rp0 ; R = cond lossB (R0 + toR) R0
   ; capDeb = cond lossB capDeb 0 ; repay = cond lossB repay 0 ; entry = cond act kSide entry0
   ; bc = cond lossB bc 0 ; B = cond lossB (B0 - bc) B0 ; buf = cond lossB (buf0 - bc) buf0 ; cbd = cond lossB ((cbd0 + bc) % U64) cbd0
-  ; st = cond (lossB && ltb 0 sf && eqb st0 0 && eqb (buf0 - bc) 0) 1 st0
+  ; st = cond (lossB && ltb 0 sf && eqb st0 0 && eqb (buf0 - bc) 0) 1 st0 ; sf = cond lossB sf 0
   ; cs = [ (nl || leb burned tp0, arithmeticOverflow), (nl || leb lockDeb tl0, arithmeticOverflow), (nl || ab || eqb sf 0, insufficientMargin)
     , (nl || leb bc B0, arithmeticOverflow), (nl || leb capDeb C0, arithmeticOverflow), (nl || ltb (ins0 + repay) U64, arithmeticOverflow), (nl || ltb (I0 + repay) U64, arithmeticOverflow)
     , (nl || ltb (rp0 + toR) U64, arithmeticOverflow), (nl || ltb (R0 + toR) U64, arithmeticOverflow) ] }
@@ -223,8 +230,9 @@ pub record YV : Type 0 where
   pub cap : ℕ
   pub cs : List (Bool × ℕ)
 
-unfoldable pub syncV : Db → ℕ → ℕ → ℕ → SV → ZV → YV
-syncV db M F j v z =
+-- `syncLegMargins` of leg j of F against market M, from the leg's lock, the header lock and free capital
+unfoldable pub syncN : Db → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → YV
+syncN db M F j lock1 tl1 cap2 =
   let lb = legB j in
   let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
   let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
@@ -235,7 +243,6 @@ syncV db M F j v z =
   let nMm = cond (act && ltb nMm0 minMm) minMm nMm0 in let nIm = cond (act && ltb nIm0 minMm) minMm nIm0 in
   let oldMm = fld 8 db F (lb + 72) in let oldIm = fld 8 db F (lb + 80) in let tMm0 = fld 8 db F 96 in let tIm0 = fld 8 db F 104 in
   let tMm1 = cond (leb oldMm tMm0) (tMm0 - oldMm) 0 + nMm in let tIm1 = cond (leb oldIm tIm0) (tIm0 - oldIm) 0 + nIm in
-  let lock1 = v.lock in let tl1 = v.tl in let cap2 = z.cap in
   let relB = ltb nMm lock1 in let rel = lock1 - nMm in
   let topUp = mn (nMm - lock1) cap2 in let topB = not relB && ltb lock1 nMm && ltb 0 topUp in
   record
@@ -248,16 +255,24 @@ syncV db M F j v z =
     , (not relB || leb rel tl1, arithmeticOverflow), (not relB || ltb (cap2 + rel) U64, arithmeticOverflow)
     , (not topB || ltb (tl1 + topUp) U64, arithmeticOverflow) ] }
 
-unfoldable pub refreshV : Db → ℕ → ℕ → ℕ → ℕ → ℕ → RV
-refreshV db D M F j slot =
+-- `settleAndRefreshLeg` with `allowBankrupt = ab` (the leg is not freed here; RefreshLeg frees it)
+unfoldable pub syncV : Db → ℕ → ℕ → ℕ → SV → ZV → YV
+syncV db M F j v z = syncN db M F j v.lock v.tl z.cap
+
+unfoldable pub refreshVG : Bool → Db → ℕ → ℕ → ℕ → ℕ → ℕ → RV
+refreshVG ab db D M F j slot =
   let lb = legB j in
-  let v = settleV db D M F j in let z = realizeV db M v in let y = syncV db M F j v z in
+  let v = settleVG ab db D M F j in let z = realizeV db M v in let y = syncV db M F j v z in
   let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
   record { C = z.C ; I = z.I ; R = z.R ; rp = z.rp ; ins = z.ins ; tp = z.tp ; fr = z.fr ; cf = z.cf ; cr = v.cr
     ; tl = y.tl ; cap = y.cap ; tMm = y.tMm ; tIm = y.tIm ; entry = v.entry ; pos = z.pos ; cMm = y.cMm ; cIm = y.cIm
     ; postOr = cond (eqb (fld 8 db M 88) slot) 1 0 ; lock = y.lock
     ; free = not (eqb (fld 1 db F lb) 0) && eqb side 0 && eqb rawB 0 && eqb z.pos 0 && eqb y.lock 0
+    ; sf = v.sf ; bc = v.bc ; B = v.B ; buf = v.buf ; cbd = v.cbd ; st = v.st
     ; cs = std.List.◌++◌ v.cs (std.List.◌++◌ z.cs y.cs) }
+
+unfoldable pub refreshV : Db → ℕ → ℕ → ℕ → ℕ → ℕ → RV
+refreshV db D M F j slot = refreshVG false db D M F j slot
 
 -- the writes: the Dex's three totals, the market's six fields, the portfolio header, and the leg (or the
 -- leg zeroed when it ends empty)
@@ -366,7 +381,7 @@ realize-sums db M v h = grind h
 -- THE SYNC moves value only between free capital and the leg's (and header's) lock
 pub sync-sums : (db : Db) (M F j : ℕ) (v : SV) (z : ZV) → allOk (syncV db M F j v z).cs ≡ true →
   let y = syncV db M F j v z in (y.cap + y.tl ≡ z.cap + v.tl)
-unfolding syncV mn allOk
+unfolding syncV syncN mn allOk
 sync-sums db M F j v z h = grind h
 
 -- the totals the refresh writes fit their u64 fields (when its requires pass)
@@ -385,7 +400,7 @@ realize-bounds db M v h b1 b2 b3 b4 b5 b6 b7 b8 = grind (h, b1, b2, b3, b4, b5, 
 
 pub sync-bounds : (db : Db) (M F j : ℕ) (v : SV) (z : ZV) → allOk (syncV db M F j v z).cs ≡ true → v.lock < U64 → v.tl < U64 → z.cap < U64 →
   let y = syncV db M F j v z in (y.cap < U64) × (y.tl < U64) × (y.lock < U64) × (y.tMm < U64) × (y.tIm < U64)
-unfolding syncV mn allOk
+unfolding syncV syncN mn allOk
 sync-bounds db M F j v z h b1 b2 b3 = grind (h, b1, b2, b3)
 
 -- THE WHOLE SETTLE + REALIZE + SYNC (when its requires pass): the Dex's C+I+R is kept; the portfolio's
@@ -416,7 +431,7 @@ pub record RFacts (db : Db) (D M F j slot : ℕ) : Type 0 where
   pub bTIm : (refreshV db D M F j slot).tIm < U64
 
 pub refresh-facts : (db : Db) (D M F j slot : ℕ) → allOk (refreshV db D M F j slot).cs ≡ true → RFacts db D M F j slot
-unfolding refreshV
+unfolding refreshV refreshVG settleV settleVG
 refresh-facts db D M F j slot h =
   let v = settleV db D M F j in let z = realizeV db M v in let y = syncV db M F j v z in
   let h0 : allOk (std.List.◌++◌ v.cs (std.List.◌++◌ z.cs y.cs)) ≡ true = h in
