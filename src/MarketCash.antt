@@ -17,11 +17,12 @@ from perc.Core use M_insurance, M_insuranceAuth, M_buffer, M_bufferAuth, MKT_SIZ
 from perc.Solvency use bsplit
 from perc.Capital use core-lam, not-pfl-dex
 
--- the relation: same owner program, size, magic and both auths; insurance, buffer and lamports never lower
+-- the relation: same owner program, size, magic and both auths; insurance + fronted (fronting moves
+-- insurance into `insFronted`, a repay moves it back), buffer and lamports never lower
 abbrev pub MktR : Account → Account → Type 0
 MktR a b = (b.owner ≡ a.owner) × (length b.bytes ≡ length a.bytes) × (rd 4 b.bytes 0 ≡ rd 4 a.bytes 0)
   × (rd 32 b.bytes M_insuranceAuth ≡ rd 32 a.bytes M_insuranceAuth) × (rd 32 b.bytes M_bufferAuth ≡ rd 32 a.bytes M_bufferAuth)
-  × (rd 8 a.bytes M_insurance ≤ rd 8 b.bytes M_insurance) × (rd 8 a.bytes M_buffer ≤ rd 8 b.bytes M_buffer) × (a.lamports ≤ b.lamports)
+  × (rd 8 a.bytes M_insurance + rd 8 a.bytes 360 ≤ rd 8 b.bytes M_insurance + rd 8 b.bytes 360) × (rd 8 a.bytes M_buffer ≤ rd 8 b.bytes M_buffer) × (a.lamports ≤ b.lamports)
 
 pub mkt-pre : svm.Trace.Pre MktR
 mkt-pre = record
@@ -50,10 +51,10 @@ abbrev pub MktEsc : Ix → Db → ℕ → Type 0
 MktEsc ix db r = (r ≡ key ix 1) × ((aO : ℕ) × AuthOp ix aO × (mem (fld 32 db r aO) ix.signers ≡ true))
 
 -- WHAT ONE CORE OP DOES TO A MARKET `r`: moves it along `MktR`, or is an op 9 / 25 on it signed by that bucket's auth
-pub core-mkt : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post
+pub core-mktC : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post
   → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → (db r).owner ≡ core → length (db r).bytes ≡ MKT_SIZE
   → MktR (db r) (post r) ⊎ MktEsc ix db r
-core-mkt core fresh ix db post r h pc nt n22 o l = go (perc.Global.core-elim core fresh ix db post h)
+core-mktC core fresh ix db post r h pc nt n22 o l = go (perc.Global.core-elim core fresh ix db post h)
   where
     lamk : (post r).lamports ≡ (db r).lamports
     lamk = core-lam core fresh ix db post h r
@@ -90,10 +91,11 @@ core-mkt core fresh ix db post r h pc nt n22 o l = go (perc.Global.core-elim cor
         fin : (cO : ℕ) → r ≡ key ix 1 → perc.Buckets.CoreWrite core db post (key ix 0) (key ix 1) cO cc0.tO
           → (fld 4 post (key ix 1) 0 ≡ fld 4 db (key ix 1) 0) → (fld 32 post (key ix 1) M_insuranceAuth ≡ fld 32 db (key ix 1) M_insuranceAuth)
           → (fld 32 post (key ix 1) M_bufferAuth ≡ fld 32 db (key ix 1) M_bufferAuth)
-          → (fld 8 db (key ix 1) M_insurance ≤ fld 8 post (key ix 1) M_insurance) → (fld 8 db (key ix 1) M_buffer ≤ fld 8 post (key ix 1) M_buffer)
+          → (fld 8 db (key ix 1) M_insurance ≤ fld 8 post (key ix 1) M_insurance) → (fld 8 post (key ix 1) 360 ≡ fld 8 db (key ix 1) 360)
+          → (fld 8 db (key ix 1) M_buffer ≤ fld 8 post (key ix 1) M_buffer)
           → MktR (db r) (post r) ⊎ MktEsc ix db r
-        fin cO rk W m4 ia ba ii bb = inl (rw rk (W.own (key ix 1), W.len (key ix 1) (rw (← rk) o), unfold fld in m4, unfold fld in ia, unfold fld in ba,
-          unfold fld in ii, unfold fld in bb, omega (rw rk at lamk)))
+        fin cO rk W m4 ia ba ii ff bb = inl (rw rk (W.own (key ix 1), W.len (key ix 1) (rw (← rk) o), unfold fld in m4, unfold fld in ia, unfold fld in ba,
+          unfold fld in omega (ii, ff), unfold fld in bb, omega (rw rk at lamk)))
         sel : perc.Global.Bucket cc0.mk cc0.cO cc0.tO → r ≡ key ix 1 → perc.Global.stateOf core cc0.mk (db (key ix 1)) ≡ true
           → perc.Buckets.CoreWrite core db post (key ix 0) (key ix 1) cc0.cO cc0.tO
           → fld 8 post (key ix 1) cc0.cO + 0 ≡ fld 8 db (key ix 1) cc0.cO + svm.Bytes.rd 8 ix.ixd 1
@@ -101,10 +103,38 @@ core-mkt core fresh ix db post r h pc nt n22 o l = go (perc.Global.core-elim cor
         sel (inr (inr x)) rk st W v0 = absurd (not-mkt-pfl core (db r) (rw (← rk, x.0) at st) l)
         sel (inl x) rk st W v0 =
           fin cc0.cO rk W (W.at1 4 0 (inl (rw x.1 omega))) (W.at1 32 M_insuranceAuth (inr (rw x.1 omega))) (W.at1 32 M_bufferAuth (inr (rw x.1 omega)))
-            (rw (← x.1) (omega v0)) (omega (W.at1 8 M_buffer (inr (rw x.1 omega))))
+            (rw (← x.1) (omega v0)) (W.at1 8 360 (inr (rw x.1 omega))) (omega (W.at1 8 M_buffer (inr (rw x.1 omega))))
         sel (inr (inl x)) rk st W v0 =
           fin cc0.cO rk W (W.at1 4 0 (inl (rw x.1 omega))) (W.at1 32 M_insuranceAuth (inl (rw x.1 omega))) (W.at1 32 M_bufferAuth (inr (rw x.1 omega)))
-            (omega (W.at1 8 M_insurance (inl (rw x.1 omega)))) (rw (← x.1) (omega v0))
+            (omega (W.at1 8 M_insurance (inl (rw x.1 omega)))) (W.at1 8 360 (inl (rw x.1 omega))) (rw (← x.1) (omega v0))
+
+-- A REFRESH MOVES A MARKET ONLY ALONG `MktR`: insurance + fronted is kept, buffer, kind and auths stay
+pub refresh-mkt : (core : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → perc.CoreRefresh.refreshLeg ix db ≡ ok post → ix.prog ≡ core
+  → (db r).owner ≡ core → length (db r).bytes ≡ MKT_SIZE → MktR (db r) (post r)
+refresh-mkt core ix db post r h pc o l = bsplit (eqb r (key ix 1))
+  (λ e1. let rk : r ≡ key ix 1 = (eqb-eq-true_iff _ _).0 e1 in let K = R.keep in let M = key ix 1 in
+    let a4 : rd 4 (post M).bytes 0 ≡ rd 4 (db M).bytes 0 = unfold fld in K.6 in
+    let ai : rd 32 (post M).bytes M_insuranceAuth ≡ rd 32 (db M).bytes M_insuranceAuth = unfold fld in K.8 in
+    let ab : rd 32 (post M).bytes M_bufferAuth ≡ rd 32 (db M).bytes M_bufferAuth = unfold fld in K.10 in
+    let bf : rd 8 (post M).bytes M_buffer ≡ rd 8 (db M).bytes M_buffer = unfold fld in K.9 in
+    let fr : rd 8 (post M).bytes M_insurance + rd 8 (post M).bytes 360 ≡ rd 8 (db M).bytes M_insurance + rd 8 (db M).bytes 360 = unfold fld in R.insFr in
+    rw rk (R.own M, R.len M, a4, ai, ab, omega fr, omega bf, omega (R.lam M)))
+  (λ e1. let ne : (i : ℕ) (n : ℕ) → length (db (key ix i)).bytes ≡ n → (n ≡ 464 → ⊥) → eqb r (key ix i) ≡ false
+           = λ i n li nn. (eqb-eq-false_iff _ _).1 (λ e. nn (sym li ∙ ap (λ x. length (db x).bytes) (sym e) ∙ l)) in
+    rw (R.frame r (ne 0 136 R.dmp.lD (λ z. absurd cc)) e1 (ne 2 976 R.dmp.lF (λ z. absurd cc))) (mkt-pre.rf (db r)))
+  where
+    R : perc.CoreRefresh.RPost ix db post
+    R = perc.CoreRefresh.refresh-post ix db post h
+
+-- WHAT ONE CORE OP (refresh included) DOES TO A MARKET `r`
+pub core-mkt : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRun fresh ix db ≡ ok post
+  → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → (db r).owner ≡ core → length (db r).bytes ≡ MKT_SIZE
+  → MktR (db r) (post r) ⊎ MktEsc ix db r
+core-mkt core fresh ix db post r h pc nt n22 o l = sp (perc.Global.run-split fresh ix db post h)
+  where
+    sp : ((svm.Bytes.rd 1 ix.ixd 0 ≡ 10) × (perc.CoreRefresh.refreshLeg ix db ≡ ok post)) ⊎ (perc.Global.coreRunC fresh ix db ≡ ok post) → MktR (db r) (post r) ⊎ MktEsc ix db r
+    sp (inl x) = inl (refresh-mkt core ix db post r x.1 pc o l)
+    sp (inr c) = core-mktC core fresh ix db post r c pc nt n22 o l
 
 -- the auth of a bucket acted: a Core op 9 / 25 on `r` (the instruction itself or a module's CPI) whose
 -- bucket auth, as recorded in `a`, signed the instruction or is the PDA of the instruction's program
@@ -167,7 +197,7 @@ mkt-watch I P r a0 o0 l0 = record
     toX ix db k0 q e cix aO pc k1 ao (inr x) =
       let ae = auth-eq a0 (db r) cix aO k0 ao in (cix, aO, pc, k1, ao, inr (rw (← ae) x.0, rw (← ae) (x.1 ∙ e)))
     go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
-      → cond t (perc.Global.coreRunC (perc.Global.freshOf P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+      → cond t (perc.Global.coreRun (perc.Global.freshOf P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post
       → MktR a0 (db r) → MktR (db r) (post r) ⊎ MktFirst I P a0 r ix db post
     go ix db post m so true u e e2 h k0 =
