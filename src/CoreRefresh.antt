@@ -447,6 +447,56 @@ refresh-facts db D M F j slot h =
     ; bC = ZB.0 ; bI = ZB.1 ; bR = ZB.2 ; bIns = ZB.3 ; bFr = ZB.4 ; bRp = ZB.5 ; bCap = YB.0 ; bTl = YB.1 ; bTp = ZB.7 ; bCf = ZB.8
     ; bLock = YB.2 ; bTMm = YB.3 ; bTIm = YB.4 }
 
+-- the same with bankruptcy allowed (`settleAndRefreshLeg` in Liquidate): the Dex's C+I+R+B is kept; a
+-- shortfall's buffer charge `bc` leaves the market's buffer and the Dex's totalBuffer together
+pub settle-boundsG : (ab : Bool) (db : Db) (D M F j : ℕ) → allOk (settleVG ab db D M F j).cs ≡ true →
+  let v = settleVG ab db D M F j in (v.C < U64) × (v.I < U64) × (v.R < U64) × (v.ins < U64) × (v.fr < U64) × (v.rp < U64) × (v.cap < U64) × (v.tl < U64)
+    × (v.lock < U64) × (v.tp < U64) × (v.B < U64) × (v.buf < U64)
+unfolding settleVG mn allOk
+settle-boundsG ab db D M F j h =
+  let l = λ (k o : ℕ). svm.Account.fld-lt 8 db k o in
+  grind (h, l D 96, l D 104, l D 112, l D 128, l M 184, l M 360, l M 176, l M 400, l F 88, l F 16, l F (legB j + 96), l M 192)
+
+pub record RFactsG (ab : Bool) (db : Db) (D M F j slot : ℕ) : Type 0 where
+  pub sum4 : (refreshVG ab db D M F j slot).C + (refreshVG ab db D M F j slot).I + (refreshVG ab db D M F j slot).R + (refreshVG ab db D M F j slot).B
+    ≡ fld 8 db D 96 + fld 8 db D 104 + fld 8 db D 112 + fld 8 db D 128
+  pub capDeb : ℕ
+  pub amt : ℕ
+  pub capF : (refreshVG ab db D M F j slot).cap + (refreshVG ab db D M F j slot).tl + capDeb ≡ fld 8 db F 88 + fld 8 db F 16 + amt
+  pub capD : (refreshVG ab db D M F j slot).C + capDeb ≡ fld 8 db D 96 + amt
+  pub capLe : capDeb ≤ fld 8 db F 88 + fld 8 db F 16
+  pub insFr : (refreshVG ab db D M F j slot).ins + (refreshVG ab db D M F j slot).fr ≡ fld 8 db M 184 + fld 8 db M 360
+  pub insI : (refreshVG ab db D M F j slot).I + fld 8 db M 184 ≡ fld 8 db D 104 + (refreshVG ab db D M F j slot).ins
+  pub bufB : (refreshVG ab db D M F j slot).B + (refreshVG ab db D M F j slot).bc ≡ fld 8 db D 128
+  pub bufM : (refreshVG ab db D M F j slot).buf + (refreshVG ab db D M F j slot).bc ≡ fld 8 db M 400
+  pub noBc : ab ≡ false → (refreshVG ab db D M F j slot).bc ≡ 0
+  pub bC : (refreshVG ab db D M F j slot).C < U64
+  pub bI : (refreshVG ab db D M F j slot).I < U64
+  pub bR : (refreshVG ab db D M F j slot).R < U64
+  pub bB : (refreshVG ab db D M F j slot).B < U64
+  pub bIns : (refreshVG ab db D M F j slot).ins < U64
+  pub bBuf : (refreshVG ab db D M F j slot).buf < U64
+  pub bCap : (refreshVG ab db D M F j slot).cap < U64
+  pub bTl : (refreshVG ab db D M F j slot).tl < U64
+  pub bFr : (refreshVG ab db D M F j slot).fr < U64
+
+pub refresh-factsG : (ab : Bool) (db : Db) (D M F j slot : ℕ) → allOk (refreshVG ab db D M F j slot).cs ≡ true → RFactsG ab db D M F j slot
+unfolding refreshVG
+refresh-factsG ab db D M F j slot h =
+  let v = settleVG ab db D M F j in let z = realizeV db M v in let y = syncV db M F j v z in
+  let h0 : allOk (std.List.◌++◌ v.cs (std.List.◌++◌ z.cs y.cs)) ≡ true = h in
+  let hs : (allOk v.cs && (allOk z.cs && allOk y.cs)) ≡ true = rw (svm.Contract.allOk-append v.cs _, svm.Contract.allOk-append z.cs y.cs) at h0 in
+  let hv : allOk v.cs ≡ true = grind_qf hs in let hz : allOk z.cs ≡ true = grind_qf hs in let hy : allOk y.cs ≡ true = grind_qf hs in
+  let S = settle-sumsG ab db D M F j hv in let Z = realize-sums db M v hz in let Y = sync-sums db M F j v z hy in
+  let SB = settle-boundsG ab db D M F j hv in
+  let ZB = realize-bounds db M v hz SB.0 SB.1 SB.2 SB.3 SB.4 SB.5 SB.6 SB.9 in
+  let YB = sync-bounds db M F j v z hy SB.8 SB.7 ZB.6 in
+  record { sum4 = omega (S.0, Z.0) ; capDeb = v.capDeb ; amt = z.amt
+    ; capF = omega (S.2, Z.2, Y) ; capD = omega (S.1, Z.1) ; capLe = omega S.2
+    ; insFr = omega (S.3, Z.3) ; insI = omega (S.4, Z.4) ; bufB = S.5 ; bufM = S.6
+    ; noBc = λ e. rw e (settle-nobc db D M F j (rw (← e) hv))
+    ; bC = ZB.0 ; bI = ZB.1 ; bR = ZB.2 ; bB = SB.10 ; bIns = ZB.3 ; bBuf = SB.11 ; bCap = YB.0 ; bTl = YB.1 ; bFr = ZB.4 }
+
 -- the written totals, read back from the post state
 pub refresh-post-totals : (db : Db) (D M F j slot : ℕ) (r : RV) → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false
   → eqb M D ≡ false → eqb F D ≡ false → eqb F M ≡ false
