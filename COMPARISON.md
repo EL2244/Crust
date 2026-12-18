@@ -142,11 +142,11 @@ the verdict, lines on both sides, and check time.
 
 * **AnTT lines** — *own*: the theorem's own declaration; *+proof helpers*: plus the
   `Promises`/`SharePool` lemmas it uses, transitively; *svm-antt share*: the svm-antt declarations
-  it uses, transitively (lemmas and the runtime definitions they mention). Computed by a name scan
-  over the AnTT sources (`tools/` in the session, exact for AnTT's explicit names).
+  it uses, transitively (lemmas and the runtime definitions they mention). Computed by `tools/antt_loc.py`, a name scan
+  over the AnTT sources.
 * **Lean lines** — *own*: the theorem's declaration (several compiled ones are 2–5-line projections
   of a long `withdrawalRun`/`depositRun` lemma); *Verify closure*: the `Percolator/Verify`
-  declarations it names, transitively, by a heuristic name scan (only names that are unique and at
+  declarations it names, transitively, by a heuristic name scan, `tools/lean_loc.py` (only names that are unique and at
   least 6 characters long are followed). **lean-svm is not charged**: its tactics (`svm_symexec`,
   `svm_peel_*`) and Verify library are invisible to a name scan, so the Lean column is a lower bound
   on the generic share and not like-for-like with the svm-antt column.
