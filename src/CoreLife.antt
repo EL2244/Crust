@@ -10,6 +10,7 @@ from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from std.Logic use ◌⊎◌, inl, inr
 from svm.Account use Db, Ix, key, fld, Res, ok, err, allOk, mem, nAccs, isWritable
 from svm.Contract use Eff, wfield, step
+from svm.Bytes use rd
 from perc.Errors use arithmeticOverflow, invalidAccountData, illegalOwner, invalidMagic, invalidStatus, dexMismatch, notEnoughAccountKeys
 from perc.CoreRefresh use U64, bsp
 from perc.CoreClaim use nonzeroOi
@@ -85,6 +86,7 @@ resolveMkt ix db = let D = key ix 0 in let M = key ix 1 in let v = resolveSw db 
 
 -- ==== op 14: a successful wind-down writes only the market's status byte
 pub record SPost (ix : Ix) (db post : Db) : Type 0 where
+  pub op : rd 1 ix.ixd 0 ≡ 14
   pub oM : (db (key ix 0)).owner ≡ ix.prog
   pub lM : length (db (key ix 0)).bytes ≡ 464
   pub mM : fld 4 db (key ix 0) 0 ≡ perc.Core.MAGIC_MARKET
@@ -94,14 +96,14 @@ pub record SPost (ix : Ix) (db post : Db) : Type 0 where
   pub lam : (k : ℕ) → (post k).lamports ≡ (db k).lamports
   pub miss : (w o : ℕ) → (o + w ≤ 4) ⊎ (5 ≤ o) → fld w post (key ix 0) o ≡ fld w db (key ix 0) o
 
-pub wind-post : (ix : Ix) (db post : Db) → windDown ix db ≡ ok post → SPost ix db post
+pub wind-post : (ix : Ix) (db post : Db) → rd 1 ix.ixd 0 ≡ 14 → windDown ix db ≡ ok post → SPost ix db post
 unfolding windDown
-wind-post ix db post h =
+wind-post ix db post op h =
   let q = svm.Contract.step-ok _ _ db post h in
   let es = [ wfield 1 (key ix 0) 4 1 ] in
   let c : (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (perc.Ins.Module.len db (key ix 0)) perc.Core.MKT_SIZE ≡ true) × (eqb (fld 4 db (key ix 0) 0) perc.Core.MAGIC_MARKET ≡ true)
     = unfold windChecks allOk in grind_qf q.0 in
-  record { oM = (native.Bool.eqb-eq-true_iff _ _).0 c.0 ; lM = unfold perc.Ins.Module.len in (native.Bool.eqb-eq-true_iff _ _).0 c.1
+  record { op = op ; oM = (native.Bool.eqb-eq-true_iff _ _).0 c.0 ; lM = unfold perc.Ins.Module.len in (native.Bool.eqb-eq-true_iff _ _).0 c.1
     ; mM = (native.Bool.eqb-eq-true_iff _ _).0 c.2
     ; frame = λ k n. rw (← q.1) (svm.Contract.apply-frame es db k (unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf n))
     ; own = λ k. rw (← q.1) (svm.Contract.apply-owner es db k) ; len = λ k. rw (← q.1) (svm.Contract.apply-length es db k)
@@ -139,6 +141,7 @@ sweep-bM2 insA rewA bufA sw rp1 R1 ins0 I0 rew0 Rew0 buf0 B0 h b3 b5 = grind (h,
 
 -- ==== op 16: what a successful resolve did (its Dex, account 0, and market, account 1)
 pub record MPost (ix : Ix) (db post : Db) : Type 0 where
+  pub op : rd 1 ix.ixd 0 ≡ 16
   pub dm : eqb (key ix 0) (key ix 1) ≡ false
   pub md : eqb (key ix 1) (key ix 0) ≡ false
   pub oD : (db (key ix 0)).owner ≡ ix.prog
@@ -161,9 +164,9 @@ pub record MPost (ix : Ix) (db post : Db) : Type 0 where
   pub insI : fld 8 post (key ix 0) 104 + fld 8 db (key ix 1) 184 ≡ fld 8 db (key ix 0) 104 + fld 8 post (key ix 1) 184
   pub bufB : fld 8 post (key ix 0) 128 + fld 8 db (key ix 1) 400 ≡ fld 8 db (key ix 0) 128 + fld 8 post (key ix 1) 400
 
-pub resolve-post : (ix : Ix) (db post : Db) → resolveMkt ix db ≡ ok post → MPost ix db post
+pub resolve-post : (ix : Ix) (db post : Db) → rd 1 ix.ixd 0 ≡ 16 → resolveMkt ix db ≡ ok post → MPost ix db post
 unfolding resolveMkt resolveSw
-resolve-post ix db post h =
+resolve-post ix db post op h =
   let D = key ix 0 in let M = key ix 1 in let v = resolveSw db D M in
   let q = svm.Contract.step-ok _ _ db post h in
   let a : (allOk (resolveChecks ix db) && allOk v.cs) ≡ true = rw (svm.Contract.allOk-append (resolveChecks ix db) v.cs) at q.0 in
@@ -193,7 +196,7 @@ resolve-post ix db post h =
       × (fld 32 (svm.Contract.apply es db) M 368 ≡ fld 32 db M 368) × (fld 32 (svm.Contract.apply es db) M 408 ≡ fld 32 db M 408)
     = unfold resolveEffects in simp (svm.Contract.fx, dm, md, lD, lM) (grind (BD.0, BD.1, BD.2, BD.3, BM2.0, BM1.1)) in
   let pe : post ≡ svm.Contract.apply es db = sym q.1 in
-  record { dm = dm ; md = md ; oD = (native.Bool.eqb-eq-true_iff _ _).0 c.2 ; oM = (native.Bool.eqb-eq-true_iff _ _).0 c.5 ; lD = lD ; lM = lM
+  record { op = op ; dm = dm ; md = md ; oD = (native.Bool.eqb-eq-true_iff _ _).0 c.2 ; oM = (native.Bool.eqb-eq-true_iff _ _).0 c.5 ; lD = lD ; lM = lM
     ; mD = (native.Bool.eqb-eq-true_iff _ _).0 c.4 ; mM = (native.Bool.eqb-eq-true_iff _ _).0 c.7 ; kM = (native.Bool.eqb-eq-true_iff _ _).0 c.8
     ; n2 = (native.Bool.leb-eq-true_iff _ _).0 c.0
     ; frame = λ k x y. rw pe (svm.Contract.apply-frame es db k (unfold resolveEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf (x, y)))
@@ -208,10 +211,10 @@ pub wind-n1 : (ix : Ix) (db post : Db) → windDown ix db ≡ ok post → 1 ≤ 
 unfolding windDown windChecks allOk
 wind-n1 ix db post h = let q = svm.Contract.step-ok _ _ db post h in (native.Bool.leb-eq-true_iff _ _).0 (grind_qf q.0)
 
-pub wind-invoke : (me : ℕ) (cix : Ix) (d d' : Db) → svm.Cpi.invoke windDown me cix d ≡ ok d' → windDown cix d ≡ ok d'
-wind-invoke me cix d d' h =
+pub wind-invoke : (me : ℕ) (cix : Ix) (d d' : Db) → rd 1 cix.ixd 0 ≡ 14 → svm.Cpi.invoke windDown me cix d ≡ ok d' → windDown cix d ≡ ok d'
+wind-invoke me cix d d' op h =
   let q = svm.Cpi.invoke-ok _ me cix d d' h in
-  let S = wind-post cix d q.0 q.1 in
+  let S = wind-post cix d q.0 op q.1 in
   let m0 : mem (key cix 0) cix.accs ≡ true = unfold key in svm.Serial.mem-get cix.accs 0 (unfold nAccs in omega (wind-n1 cix d q.0 q.1)) in
   let e : q.0 ≡ d' = std.Path.fun_ext (λ k. bsp (mem k cix.accs)
       (λ m. sym (svm.Cpi.restrict-in cix.accs d q.0 k m) ∙ ap (λ x. x k) q.3)
@@ -222,10 +225,10 @@ wind-invoke me cix d d' h =
         S.frame k ne ∙ sym ro ∙ ap (λ x. x k) q.3)) in
   rw (← e) q.1
 
-pub resolve-invoke : (me : ℕ) (cix : Ix) (d d' : Db) → svm.Cpi.invoke resolveMkt me cix d ≡ ok d' → resolveMkt cix d ≡ ok d'
-resolve-invoke me cix d d' h =
+pub resolve-invoke : (me : ℕ) (cix : Ix) (d d' : Db) → rd 1 cix.ixd 0 ≡ 16 → svm.Cpi.invoke resolveMkt me cix d ≡ ok d' → resolveMkt cix d ≡ ok d'
+resolve-invoke me cix d d' op h =
   let q = svm.Cpi.invoke-ok _ me cix d d' h in
-  let R = resolve-post cix d q.0 q.1 in
+  let R = resolve-post cix d q.0 op q.1 in
   let mk : (i : ℕ) → i < 2 → mem (key cix i) cix.accs ≡ true = λ i p. unfold key in svm.Serial.mem-get cix.accs i (unfold nAccs in omega (p, R.n2)) in
   let e : q.0 ≡ d' = std.Path.fun_ext (λ k. bsp (mem k cix.accs)
       (λ m. sym (svm.Cpi.restrict-in cix.accs d q.0 k m) ∙ ap (λ x. x k) q.3)

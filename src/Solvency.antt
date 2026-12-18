@@ -376,10 +376,10 @@ credit-n7 cs cO tO L ix db post h f = let b = bind-ok _ _ post h in (f (svm.Acco
 -- (account 0) and vault (account 5)
 -- AN OWN-DATA OP IS A ZERO-DEBIT MOVE: its Dex keeps kind, vault key, vaultBalance and mint; its market and
 -- portfolio are no Dex; token accounts (no Core account) are untouched
-pub own-move : (core : ℕ) (w : World) (ix : Ix) (db post : Db) → perc.CoreOwn.OPost ix db post → ix.prog ≡ core
+pub own-moveO : (core : ℕ) (w : World) (ix : Ix) (db post : Db) → perc.CoreOwn.OPost ix db post → ix.prog ≡ core
   → (core ≡ TOKEN_PROGRAM → ⊥) → Moves core w db post (key ix 0) (key ix 0) 0
 unfolding isDex fld
-own-move core w ix db post R pc nt =
+own-moveO core w ix db post R pc nt =
   let oc : (i : ℕ) → (db (key ix i)).owner ≡ ix.prog → (db (key ix i)).owner ≡ core = λ i o. o ∙ pc in
   record
   { anchor = inl refl
@@ -404,6 +404,61 @@ own-move core w ix db post R pc nt =
     dx k d false e0 false e1 false e2 = let f = R.frame k e0 e1 e2 in
       let fv : fld 8 post k D_vaultBalance ≡ fld 8 db k D_vaultBalance = unfold fld in rw f refl in
       ( rw (← f) d, unfold vaultKey fld in rw f refl, rw (cond00 (eqb k (key ix 0))) (omega fv), unfold fld in rw f refl )
+
+-- a resolve (Dex + market) and a wind-down (one market) are zero-debit moves too
+pub own-moveM : (core : ℕ) (w : World) (ix : Ix) (db post : Db) → perc.CoreLife.MPost ix db post → ix.prog ≡ core
+  → (core ≡ TOKEN_PROGRAM → ⊥) → Moves core w db post (key ix 0) (key ix 0) 0
+unfolding isDex fld
+own-moveM core w ix db post R pc nt =
+  let oc : (i : ℕ) → (db (key ix i)).owner ≡ ix.prog → (db (key ix i)).owner ≡ core = λ i o. o ∙ pc in
+  record
+  { anchor = inl refl
+  ; dex = λ k d. dx k d (eqb k (key ix 0)) refl (eqb k (key ix 1)) refl
+  ; tok = λ t v.
+      let nt3 : (i : ℕ) → (db (key ix i)).owner ≡ ix.prog → eqb t (key ix i) ≡ false = λ i o. (eqb-eq-false_iff _ _).1 (λ e. nt (sym (oc i o) ∙ ap (λ x. (db x).owner) (sym e) ∙ v.0)) in
+      let ft = R.frame t (nt3 0 R.oD) (nt3 1 R.oM) in
+      (rw ft v, rw (ft, cond00 (eqb t (key ix 0))) omega, unfold fld in rw ft refl) }
+  where
+    dx : (k : ℕ) → isDex core (post k) ≡ true → (a : Bool) → eqb k (key ix 0) ≡ a → (b : Bool) → eqb k (key ix 1) ≡ b
+      → (isDex core (db k) ≡ true) × (vaultKey post k ≡ vaultKey db k) × (fld 8 post k D_vaultBalance + cond (eqb k (key ix 0)) 0 0 ≤ fld 8 db k D_vaultBalance)
+        × (fld 32 post k perc.Core.D_quoteMint ≡ fld 32 db k perc.Core.D_quoteMint)
+    dx k d true e0 b e1 =
+      let kk : k ≡ key ix 0 = (eqb-eq-true_iff _ _).0 e0 in
+      let K = R.keep in
+      let d0 : isDex core (post (key ix 0)) ≡ true = rw kk at d in
+      let x : (eqb (post (key ix 0)).owner core ≡ true) × (eqb (length (post (key ix 0)).bytes) 136 ≡ true) × (eqb (svm.Bytes.rd 4 (post (key ix 0)).bytes 0) perc.Core.MAGIC_DEX ≡ true) = grind_qf d0 in
+      let m : svm.Bytes.rd 4 (post (key ix 0)).bytes 0 ≡ svm.Bytes.rd 4 (db (key ix 0)).bytes 0 = unfold fld in K.0 in
+      rw kk ( rw (← R.own (key ix 0), ← R.len (key ix 0), ← m) (grind_qf x), unfold vaultKey in K.2, rw (cond00 (eqb (key ix 0) (key ix 0))) (omega K.3), K.1 )
+    dx k d false e0 true e1 = absurd (let l : length (post k).bytes ≡ 464 = R.len k ∙ rw ((eqb-eq-true_iff _ _).0 e1) R.lM in grind_qf (d, l))
+    dx k d false e0 false e1 = let f = R.frame k e0 e1 in
+      let fv : fld 8 post k D_vaultBalance ≡ fld 8 db k D_vaultBalance = unfold fld in rw f refl in
+      ( rw (← f) d, unfold vaultKey fld in rw f refl, rw (cond00 (eqb k (key ix 0))) (omega fv), unfold fld in rw f refl )
+
+pub own-moveS : (core : ℕ) (w : World) (ix : Ix) (db post : Db) → perc.CoreLife.SPost ix db post → ix.prog ≡ core
+  → (core ≡ TOKEN_PROGRAM → ⊥) → Moves core w db post (key ix 0) (key ix 0) 0
+unfolding isDex fld
+own-moveS core w ix db post R pc nt =
+  record
+  { anchor = inl refl
+  ; dex = λ k d. dx k d (eqb k (key ix 0)) refl
+  ; tok = λ t v.
+      let ne : eqb t (key ix 0) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. nt (sym (R.oM ∙ pc) ∙ ap (λ x. (db x).owner) (sym e) ∙ v.0)) in
+      let ft = R.frame t ne in
+      (rw ft v, rw (ft, cond00 (eqb t (key ix 0))) omega, unfold fld in rw ft refl) }
+  where
+    dx : (k : ℕ) → isDex core (post k) ≡ true → (a : Bool) → eqb k (key ix 0) ≡ a
+      → (isDex core (db k) ≡ true) × (vaultKey post k ≡ vaultKey db k) × (fld 8 post k D_vaultBalance + cond (eqb k (key ix 0)) 0 0 ≤ fld 8 db k D_vaultBalance)
+        × (fld 32 post k perc.Core.D_quoteMint ≡ fld 32 db k perc.Core.D_quoteMint)
+    dx k d true e0 = absurd (let l : length (post k).bytes ≡ 464 = R.len k ∙ rw ((eqb-eq-true_iff _ _).0 e0) R.lM in grind_qf (d, l))
+    dx k d false e0 = let f = R.frame k e0 in
+      let fv : fld 8 post k D_vaultBalance ≡ fld 8 db k D_vaultBalance = unfold fld in rw f refl in
+      ( rw (← f) d, unfold vaultKey fld in rw f refl, rw (cond00 (eqb k (key ix 0))) (omega fv), unfold fld in rw f refl )
+
+pub own-move : (core : ℕ) (w : World) (ix : Ix) (db post : Db) → perc.CoreOwn.Own ix db post → ix.prog ≡ core
+  → (core ≡ TOKEN_PROGRAM → ⊥) → Moves core w db post (key ix 0) (key ix 0) 0
+own-move core w ix db post (inl o) pc nt = own-moveO core w ix db post o pc nt
+own-move core w ix db post (inr (inl m)) pc nt = own-moveM core w ix db post m pc nt
+own-move core w ix db post (inr (inr x)) pc nt = own-moveS core w ix db post x pc nt
 
 abbrev pub CoreMove : ℕ → World → Db → Db → Ix → Type 0
 CoreMove core w db post ix = (Moves core w db post (key ix 0) (key ix 5) (svm.Bytes.rd 8 ix.ixd 1)
@@ -503,7 +558,7 @@ callee-inv2 I P w me outer nc er ei ep sok cix d d' h a = go (perc.Global.callee
         pickR : (p : Db) → CoreMove I.core w d p cix → Inv2 I.core w (svm.Cpi.restrict cix.accs d p)
         pickR p (inl mv, n7) = moves-keeps I.core w d _ _ _ _ (moves-restrict I.core w d p _ _ _ cix.accs mv (svm.Serial.mem-get cix.accs 0 (omega n7))) a
         pickR p (inr cr, n7) = credits-keeps I.core w d _ _ _ _ (credits-restrict I.core w d p _ _ _ cix.accs cr (svm.Serial.mem-get cix.accs 5 (omega n7))) a
-        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreOwn.OPost cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv2 I.core w d'
+        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreOwn.Own cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv2 I.core w d'
         sp c (inl rf) = moves-keeps I.core w d d' _ _ _ (own-move I.core w cix d d' rf c.pc I.coreNotTok) a
         sp c (inr ic) =
           let q = svm.Cpi.invoke-ok _ me cix d d' ic in
@@ -544,7 +599,7 @@ world-inv2 I P = record
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → Inv2 I.core W db → Inv2 I.core W post
     go ix db post m s true u e e2 h a = sp (perc.Global.run-split (perc.Global.freshOf P) ix db post h)
       where
-        sp : perc.CoreOwn.OPost ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv2 I.core W post
+        sp : perc.CoreOwn.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv2 I.core W post
         sp (inl r) = moves-keeps I.core W db post _ _ _ (own-move I.core W ix db post r ((eqb-eq-true_iff _ _).0 e) I.coreNotTok) a
         sp (inr c) = pickT db post ix (core-move I.core W (perc.Global.freshOf P) ix db post c ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22
           (λ t v. svm.Trace.signersOk-pda W ix.signers t s v.3)) a
