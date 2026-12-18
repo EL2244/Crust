@@ -25,6 +25,15 @@ Verdicts: **STRONGER** = the AnTT statement implies the Lean one's user-facing c
 says more or needs fewer non-memory premises; **SAME**; **WEAKER** = the AnTT statement says less
 or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 
+## Cold check time
+
+`ANTT_CACHE_DIR=$(mktemp -d) antt check src`, aarch64 host:
+
+| repo | cold | contents checked |
+|---|---|---|
+| svm-antt | 1.7 s | 8 modules (Bytes, Account, Contract, Cpi, Spl, Queue, Serial, Lib) + the AnTT std/native libraries |
+| percolator-rattle | 2.1 s | 15 modules incl. ABI fixtures and ByteLevel, + svm-antt + std/native |
+
 ## Theorem table
 
 ### InsuranceModule (`Percolator/InsuranceModule.lean`, ops 1–5)
@@ -49,9 +58,9 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 | `paying_withdraw`, `linked_withdraw`, `delayed_settlement` (PromiseInsBufWithdrawFwd) | Compiled | `withdraw-delivers` + `coreRef-pays` | WEAKER | AnTT assumes `CorePays` of Core (a successful Core op 9 / 25 credits its destination account); Lean proves the debit and the SPL credit from the linked Core code, and that the paying path is reachable. `coreRef-pays` only shows the assumption is satisfiable. |
 | — | — | `withdraw-frame`, `deposit-frame` | NEW | Through the Core CPI, no other account this program owns (other pools, other receipts) changes. |
 | — | — | `ins-no-double-claim` | NEW | A withdrawal that drains a request leaves the receipt unable to withdraw from that delay pool again until it requests anew. |
-| `compiled_requestWithdraw_locks_timer`, `compiled_requestWithdraw_requires_delay`, `ins_request_locks_cap_compiled` | Compiled | `request-promise`, `request-tx-frame`, `request-then-withdraw` | STRONGER | Owner signed, delay > 0, no pending request, `pending = req`, `unlock = slot + delay`, cap snapshot, **frame** (also of the committed transaction, through the generic `stepContract`/`runTx-frame`), and the two-step request→withdraw promise. Lean: kind 0 only. |
-| `compiled_cancelWithdraw_resets_start_slot` | Compiled | `cancel-promise`, `cancel-tx-frame` | STRONGER | Adds owner-signed and frame (handler and committed transaction). |
-| `compiled_closeReceipt_auth` (AbstractInsuranceSpecsModel) | Compiled | `close-promise` | STRONGER | Adds the committed outcome: the receipt is **deleted** at commit and the owner is credited with **all** its lamports. |
+| `compiled_requestWithdraw_locks_timer`, `compiled_requestWithdraw_requires_delay`, `ins_request_locks_cap_compiled` | Compiled | `request-promise`, `request-tx-frame`, `request-then-withdraw` — committed tx **lifted to byte level** (`ins-request-bytes`, `-frame`) | STRONGER | Owner signed, delay > 0, no pending request, `pending = req`, `unlock = slot + delay`, cap snapshot, **frame** (also of the committed transaction, through the generic `stepContract`/`runTx-frame`), and the two-step request→withdraw promise. Lean: kind 0 only. |
+| `compiled_cancelWithdraw_resets_start_slot` | Compiled | `cancel-promise`, `cancel-tx-frame` — **lifted to byte level** (`ins-cancel-bytes`, `-frame`, `-queue`) | STRONGER | Adds owner-signed and frame (handler and committed transaction). |
+| `compiled_closeReceipt_auth` (AbstractInsuranceSpecsModel) | Compiled | `close-promise` — rent reclaim **lifted to byte level** (`ins-close-bytes-rent`) | STRONGER | Adds the committed outcome: the receipt is **deleted** at commit and the owner is credited with **all** its lamports. |
 | `ins_lp_claims_le_nav` (PromiseInsuranceLp) | Model | `claims-le-nav` (SharePool) | SAME | |
 | `deposit_at_combined_nav_preserves_both`, `withdraw_cash_only_preserves_both`, `withdraw_capped_preserves_both` (AbstractInsuranceSpecsModel) | Model | `mint-no-dilution`, `exit-keeps-cash-per-share` | SAME | |
 | `ins_lp_share_conservation` (PromiseInsuranceLp), `core_mktInsStepLaw_refines_insPoolTrace`, `InsPoolTrace` (AbstractInsuranceSpecs*) | Model + Compiled | — | NOT PORTED | Needs Core's fronting / repay / resolve steps (Core is not modeled). The module-side steps are covered by the two SharePool lemmas. |
@@ -65,7 +74,7 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 | — (no Lean theorem for Op 9 `SettleMaturedWithdrawVault`) | — | `settle-promise` (Vault/Promises) | NEW | Permissionless, but: only a matured request; burns exactly the queued shares; payout ≤ request cap and ≤ live pro rata; paid into a token account of the quote mint of the vault's own dex (`key 4 = vault.dex`) **whose owner field is the receipt's owner**; queue cleared; vault supply and pending counter drop by exactly the burn; exit gate holds after the payout. For **any** NAV environment and **any** Core. |
 | — | — | `no-double-settle` | NEW | Right after a settle the same receipt cannot be settled again, by anyone. |
 | — | — | `settle-frame` | NEW | No other vault or receipt changes, through the Core CPI. |
-| `pvCancel_requires_owner_signer` (PromiseCompBackwardSafety) | Compiled | `cancel-promise` (Vault) | STRONGER | Adds: queue cleared, pending counter drops by exactly the cancelled shares, `startSlot = slot`, frame. |
+| `pvCancel_requires_owner_signer` (PromiseCompBackwardSafety) | Compiled | `cancel-promise` (Vault) — committed tx **lifted to byte level** (`pv-cancel-bytes`) | STRONGER | Adds: queue cleared, pending counter drops by exactly the cancelled shares, `startSlot = slot`, frame. |
 | — | — | `request-promise` (Vault) | NEW | Owner only, no pending request, `0 < req ≤ shares`, dead-share floor kept, `pending = req`, `unlock = slot + delay`, pending counter `+ req`, frame. |
 | `vault_request_withdraw_exists`, `vault_cancel_withdraw_exists`, `vault_request_matures_after_delay`, `vault_cancel_and_rerequest_exists` (PromiseVaultDelayedExitFwd) | Compiled (forward) | fixtures `fx-pv-*` | WEAKER | Concrete runs only. |
 | `pv_withdraw_le_capital`, `pv_sum_withdrawals_solvent` (PercolatorVault.lean) | Model | `muldiv-le` (svm-antt Queue), `claims-le-nav` | SAME | |
@@ -88,7 +97,7 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 | rule (our reading) | AnTT | Verdict |
 |---|---|---|
 | (a) no double claim: a request pays at most once and at most its cap | `no-double-settle` (vault Op 9), `ins-no-double-claim`, `request-then-withdraw`; generic `idle-not-matured`, `drain-idle` | NEW |
-| (b) claim without exit — **our reading, to be confirmed**: a matured request is paid without the owner acting (Op 9, no signature, paid to the owner's token account); a partial insurance withdrawal keeps the receipt | `settle-promise`; `withdraw-promise` (exact burn) | NEW |
+| (b) claim without exit — **owner's rule**: users must not have to exit (withdraw their principal / give up the position) to claim what the receipt entitles them to; a receipt's entitlement (reward share, matured payout) is claimable while the LP stays in | Covered for the queue payouts of this slice: `withdraw-promise` (a withdrawal burns exactly the requested `burn`, any `0 < burn ≤ shares`, and the receipt keeps `shares − burn` — no full exit needed), `withdraw-queue` (a matured request can be consumed in part; the rest stays queued), `settle-promise` (Op 9 pays a matured request with no owner action, into the owner's token account; when shares remain the receipt stays open with them). **Not covered:** reward entitlements (RewardModule / IncentivesModule are not ported in this slice), so "reward share claimable without exit" has no theorem here yet. By design and not flagged: instant / zero-delay queued exits, permissionless closes whose rent goes to the owner, queued receipts earning 0 incentive. | NEW (payout part); NOT PORTED (reward part) |
 | (c) rent reclaimable | `close-promise` (Ins: deleted at commit, all lamports to the owner) | STRONGER than `compiled_closeReceipt_auth`. The vault's auto-close on a full Op 9 uses the same `closeEffs`, but no handler-level theorem restates it, and vault Withdraw (Op 3) is not ported. |
 
 ## Coverage
