@@ -3,7 +3,7 @@ Percolator ABI fixture package — manifest
 
 Fixture (generated, do not edit by hand)
   path:        src/Abi.antt
-  sha256:      230e4fe25db2f2bab64cfd3b37d791642c93bff9d99d3117d464396405b5fbb0
+  sha256:      7663f99a97beb06e0d9f73753495f53447ba1a9e8fdb61b6df84d5e9cf625305
   size:        75082 bytes
   contents:    31 refl fixtures (InsuranceModule ops 1-5, PercolatorVault ops 5/6/9,
                CPI program/account-order/metas/data checks)
@@ -45,7 +45,7 @@ Honest provenance note
 Vault Op 9 shared fixture (added by the Op 9 fixture package)
   fixture:     tools/fixtures/op9/settle-positive.json
                (format percolator-op9-fixture/1, id op9-settle-positive-v1)
-  sha256:      189570d89cfb8d9d2f2e7034bf1326633658a854e9ead9bfb70326c2145b44be
+  sha256:      0d86e9224228d89755bd2c421283484468fc7c8752e74fd0e73e3cd3751a0ff9
   size:        13297 bytes
   contents:    One canonical positive-path SettleMaturedWithdrawVault run:
                matured queue (pending 2500, unlock 100 <= slot 123), exact burn
@@ -65,3 +65,24 @@ Vault Op 9 shared fixture (added by the Op 9 fixture package)
                handler (its PercolatorVault dispatch covers ops 0-8), so no
                compiled-Lean run of this fixture exists yet; the Lean side is
                staged, not executed. Model/output agreement only.
+
+Correction (2026-12-18): vault PDA bump 254 -> 253
+  The vault account in these fixtures stored pdaBump = 254 (offset 4).
+  That bump derives an on-curve PDA, which sol_create_program_address
+  rejects, so a settle against such a vault cannot make its payout CPI.
+  The canonical bump is 253 — it derives exactly the vaultAuthPda key the
+  settle instruction already carries (255 is on-curve too). Fixed at the
+  source: the shared vault() builder in tools/gen_abi.py now writes 253
+  (regenerating src/Abi.antt — the only change in its bytes is that one
+  byte, in every PercolatorVault fixture DB and vault post-state literal),
+  and the Op 9 fixture JSON above carries 253 in its vault pre- and
+  post-state bytes with recomputed digests. Found by the compiled-Lean
+  harness in Solizardking/percolator-lean (branch clawd/op9-settle-handler,
+  PR #2): with the recorded 254 bytes the post-states matched but the CPI
+  was blocked; with 253 the run is a full success (return 0, one CPI of
+  [7] ++ u64le(1800)). That harness has since been written and run, so the
+  "no Op 9 handler / not executed" status above is superseded for the
+  handler's own repo — the tracked Lean-side fixture copy lives there
+  under Op9Fixture/, digest-pinned to the sha256 above. Verified against
+  the compiled Lean harness; model/output agreement only — no claim
+  about deployed sBPF bytecode.

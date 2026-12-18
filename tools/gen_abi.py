@@ -185,7 +185,12 @@ out += [ixlit("ixClose", ix["insCloseReceipt"]), insdb("dbClose", rc),
 VP = 101
 AUTH = int(ix["pvSettleMaturedWithdraw"]["keys"][6]["key"])
 def vault(total=50_000, tpend=2_500):
-    b = buf(304); u32(b, 0, 0x544C5650); u8(b, 4, 254); u8(b, 5, 1); key(b, 8, PERC); key(b, 40, 24); key(b, 72, 25)
+    # pdaBump (offset 4) = 253: the canonical bump for the vault authority PDA
+    # (the AUTH key in the settle instruction). 254 was used previously; it
+    # derives an on-curve PDA, which sol_create_program_address rejects, so a
+    # settle against a vault stored with 254 cannot make its payout CPI.
+    # Corrected 2026-12-18; see tools/fixtures/op9/README.md correction note.
+    b = buf(304); u32(b, 0, 0x544C5650); u8(b, 4, 253); u8(b, 5, 1); key(b, 8, PERC); key(b, 40, 24); key(b, 72, 25)
     u64(b, 136, 0); u64(b, 152, total); u64(b, 160, 1_000_000); u64(b, 264, 30); u64(b, 296, tpend); return b
 def vrec(shares=10_000, pending=2_500, unlock=100, cap=1_800):
     b = buf(152); u32(b, 0, 0x524C5650); key(b, 8, 20); key(b, 40, 22); u64(b, 72, shares); u64(b, 80, 50)
