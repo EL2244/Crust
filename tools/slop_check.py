@@ -81,7 +81,7 @@ for q, p, k in rows:
 print(f"slop_check: {bad} premise(s) outside the allow-list")
 
 # --- self-test: premises that restate a run's success or name a mid/post state must be refused
-for mutant in ["errOf ((world I P).run ix.prog ix s.db) ≡ 0", "allOk (perc.Ins.Module.withdrawChecks (perc.Ins.Module.kindOf ix s.db) ix s.db) ≡ true",
+for mutant in ["errOf ((world I P).run ix.prog ix s.db) ≡ 0", "allOk (perc.CoreOps.cwChecks (W ix s.db) s.db 184 368 104) ≡ true",
                "AllP (DexCons I.core) d.db", "liveRec I (s'.db r) ≡ true"]:
     if full(ALLOWED_INV, mutant) or full(ALLOWED_TRACE, mutant) or full(ALLOWED_PRE, mutant):
         print(f"SELFTEST FAILED  a mutant premise was accepted: {mutant}"); bad += 1
@@ -106,8 +106,27 @@ changed = [n for n in MODEL if pins.get(n) != cur[n]]
 for n in changed: print(f"MODEL CHANGED    svm.Trace.{n} (re-audit the trust list in COMPARISON.md, then --repin)")
 bad += len(changed)
 
-# --- pre-state fact RECORDS: pinned, so that adding a field (a new premise) fails until audited
+# --- pre-state fact RECORDS: pinned, so that adding a field (a new premise) fails until audited; every
+# field must be classified here (the LP's own instruction / requires / accounts, or IRREDUCIBLE)
+LP_FIELDS = {
+  "prog": "instruction", "core9": "instruction", "tok8": "instruction", "op2": "instruction", "slot": "instruction",
+  "sig": "instruction (signers are no registry PDA)", "poolPda": "pool is a PDA", "poolOfIns": "pool is the InsuranceModule's PDA",
+  "ins": "the module's own requires on the LP's receipt and pool", "pay": "the module's paying requires", "pos": "payout > 0",
+  "dex": "binding: the pool's Dex is a Core Dex", "mkt": "binding: the pool's market is a Core market", "link": "binding: market -> Dex",
+  "auth": "binding: the market's auth is the pool", "authNz": "binding", "mint": "binding: quote mint", "vault": "binding: Dex vault key",
+  "mintOwn": "mint account", "mintLen": "mint account", "mintInit": "mint account", "mintDec": "mint account",
+  "vaultState": "IRREDUCIBLE: the Dex vault is not frozen (freeze authority)",
+  "vaultMint": "IRREDUCIBLE (model gap): the vault holds the quote mint",
+  "dstOwn": "destination", "dstLen": "destination", "dstState": "destination", "dstMint": "destination", "dstNotVault": "destination",
+  "dstRoom": "destination", "dstFunded": "destination" }
 PREFACT_RECORDS = [("Exit", "LpExit")]
+for mod, name in PREFACT_RECORDS:
+    t = (ROOT / "src" / (mod + ".antt")).read_text()
+    m = re.search(r"^pub record " + name + r"\b.*?(?=\n\S)", t, re.S | re.M)
+    for f in re.findall(r"^  pub ([\w-]+) :", m.group(0), re.M):
+        cat = LP_FIELDS.get(f)
+        print(f"{'LP fact' if cat else 'UNCLASSIFIED':16} perc.{mod}.{name}.{f}: {cat or '-'}")
+        bad += cat is None
 for mod, name in PREFACT_RECORDS:
     t = (ROOT / "src" / (mod + ".antt")).read_text()
     m = re.search(r"^pub record " + name + r"\b.*?(?=\n\S)", t, re.S | re.M)
