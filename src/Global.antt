@@ -256,3 +256,108 @@ ins-keeps q P g init core ki kc ix db post ne h a =
     go true false false false false true o5 hg = sk _ _ db post (unfold perc.Ins.Module.requestWithdraw in hg) (own-ins-request (perc.Ins.Module.kindOf ix db) ix db) a
     go true false false false false false true hg = sk _ _ db post (unfold perc.Ins.Module.cancel in hg) (own-ins-cancel ix db) a
     go true false false false false false false hg = absurd cc
+
+-- the ported PercolatorVault program: ops 5 (request), 6 (cancel), 9 (settle); every other opcode is
+-- rejected (NOT YET PORTED)
+unfoldable pub vaultRun : perc.Vault.Module.VaultEnv → (Ix → Db → svm.Account.Res Db) → Ix → Db → svm.Account.Res Db
+vaultRun env core ix db = cond (eqb (rd 1 ix.ixd 0) 5) (perc.Vault.Module.requestW env ix db)
+  (cond (eqb (rd 1 ix.ixd 0) 6) (perc.Vault.Module.cancelW ix db)
+  (cond (eqb (rd 1 ix.ixd 0) 9) (perc.Vault.Module.settle env core ix db) (err invalidInstruction)))
+
+pub own-v-request : (ix : Ix) (db : Db) (nav : ℕ) → allOk (perc.Vault.Module.requestChecks1 ix db) ≡ true
+  → ownedBy db ix.prog (dataFoot (perc.Vault.Module.requestEffects ix db nav)) ≡ true
+unfolding perc.Vault.Module.requestChecks1 perc.Vault.Module.requestEffects perc.Vault.Module.accrue perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks ownedBy dataFoot nonDup allOk
+own-v-request ix db nav c = grind_qf c
+
+pub own-v-cancel : (ix : Ix) (db : Db) → allOk (perc.Vault.Module.cancelChecks ix db) ≡ true
+  → ownedBy db ix.prog (dataFoot (perc.Vault.Module.cancelEffects ix db)) ≡ true
+unfolding perc.Vault.Module.cancelChecks perc.Vault.Module.cancelEffects perc.Vault.Module.accrue perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks ownedBy dataFoot nonDup allOk
+own-v-cancel ix db c = grind_qf c
+
+pub own-v-settle : (ix : Ix) (db : Db) → allOk (perc.Vault.Module.settleChecks1 ix db) ≡ true
+  → ownedBy db ix.prog (dataFoot (perc.Vault.Module.settleEffects ix db)) ≡ true
+unfolding perc.Vault.Module.settleChecks1 perc.Vault.Module.settleEffects perc.Vault.Module.accrue svm.Contract.closeEffs perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks ownedBy dataFoot nonDup allOk
+own-v-settle ix db c = simp own (grind_qf c)
+
+-- THE PERCOLATORVAULT KEEPS EVERY INVARIANT GUARDED BY ANOTHER PROGRAM, given that its Core callee does
+pub vault-keeps : (q : ℕ) (P : Account → Type 0) → Guarded q P → (env : perc.Vault.Module.VaultEnv) (core : Ix → Db → svm.Account.Res Db)
+  → ((cix : Ix) (d p : Db) → core cix d ≡ ok p → AllP P d → AllP P p) → KeepsP q P (vaultRun env core)
+unfolding vaultRun perc.Vault.Module.requestW perc.Vault.Module.cancelW perc.Vault.Module.settle perc.Vault.Module.settleAfterNav perc.Vault.Module.settleTail perc.Vault.Module.settlePay
+vault-keeps q P g env core kc ix db post ne h a =
+  go (eqb (rd 1 ix.ixd 0) 5) (eqb (rd 1 ix.ixd 0) 6) (eqb (rd 1 ix.ixd 0) 9) h
+  where
+    sk : (cs : List (Bool × ℕ)) (es : List svm.Contract.Eff) (db1 p1 : Db) → svm.Contract.step cs es db1 ≡ ok p1
+      → (allOk cs ≡ true → ownedBy db1 ix.prog (dataFoot es) ≡ true) → AllP P db1 → AllP P p1
+    sk cs es db1 p1 hs w a1 = svm.Trace.step-keeps-own q ix.prog P g ne cs es db1 p1 hs w a1
+    inv : (cix : Ix) (d p : Db) → svm.Cpi.invoke core ix.prog cix d ≡ ok p → AllP P d → AllP P p
+    inv cix d p hi ad = svm.Trace.invoke-keeps P core ix.prog cix d p hi ad (λ p2 h2. kc cix d p2 h2 ad)
+    pay : (t : Bool) (nav : ℕ) (d1 d3 : Db) → AllP P d1
+      → cond t (bind (svm.Contract.step [ (leb (length (env.trail ix db)) perc.Vault.Layout.MAX_LEGS, perc.Errors.invalidParams) ] [] d1)
+          (λ d2. svm.Cpi.invoke core ix.prog (perc.Vault.Module.settleCpi env ix db (perc.Vault.Module.sPay ix db nav)) d2)) (ok d1) ≡ ok d3 → AllP P d3
+    pay true nav d1 d3 a1 h2 = let b = bind-ok _ _ d3 h2 in inv _ b.0 d3 b.2 (rw (step-nil _ d1 b.0 b.1) a1)
+    pay false nav d1 d3 a1 h2 = let e : d1 ≡ d3 = cc in rw (← e) a1
+    go : (o5 o6 o9 : Bool) → cond o5 (perc.Vault.Module.requestW env ix db) (cond o6 (perc.Vault.Module.cancelW ix db)
+        (cond o9 (perc.Vault.Module.settle env core ix db) (err invalidInstruction))) ≡ ok post → AllP P post
+    go true o6 o9 hg =
+      let b1 = bind-ok _ _ post hg in let g1 = svm.Account.guard-ok _ db b1.0 b1.1 in
+      let b2 = bind-ok (env.requestNav ix db) _ post b1.2 in
+      sk _ _ db post b2.2 (λ _. own-v-request ix db b2.0 g1.0) a
+    go false true o9 hg = sk _ _ db post hg (own-v-cancel ix db) a
+    go false false true hg =
+      let b1 = bind-ok _ _ post hg in let g1 = svm.Account.guard-ok _ db b1.0 b1.1 in
+      let b2 = bind-ok (env.settleNav ix db) (perc.Vault.Module.settleAfterNav env core ix db) post b1.2 in
+      let b3 = bind-ok _ _ post b2.2 in
+      let a1 = sk _ _ db b3.0 b3.1 (λ _. own-v-settle ix db g1.0) a in
+      let b4 = bind-ok _ _ post b3.2 in
+      let a3 = pay (ltb 0 (perc.Vault.Module.sPay ix db b2.0)) b2.0 b3.0 b4.0 a1 b4.1 in
+      let e : post ≡ b4.0 = step-nil (perc.Vault.Module.exitGate ix b4.0 (perc.Vault.Module.sPay ix db b2.0)) b4.0 post b4.2 in
+      rw e a3
+    go false false false hg = absurd cc
+
+-- ---- the deployment: program ids, and the world over them
+
+pub record Ids : Type 0 where
+  pub core : ℕ
+  pub ins : ℕ
+  pub vault : ℕ
+  pub coreNotTok : core ≡ TOKEN_PROGRAM → ⊥
+  pub coreNotTok22 : core ≡ TOKEN_2022_PROGRAM → ⊥
+
+-- InitPool is not ported: rejected
+abbrev pub noInit : Ix → Db → svm.Account.Res Db
+noInit ix db = err invalidInstruction
+
+-- the world: the three deployed programs; `fresh`/`env` are the not-yet-ported read-only parts
+-- (every theorem holds for ALL of them); `isPda`/`pdaOf` any PDA classification
+unfoldable pub world : Ids → (Ix → Db → List (Bool × ℕ)) → perc.Vault.Module.VaultEnv → (ℕ → Bool) → (ℕ → ℕ) → svm.Trace.World
+world I fresh env isPda pdaOf = record
+  { regIds = [ I.ins, I.vault, I.core ]
+  ; run = λ p ix db. cond (eqb p I.core) (coreRun fresh ix db)
+      (cond (eqb p I.ins) (perc.Ins.Module.dispatch noInit (coreRun fresh) ix db) (vaultRun env (coreRun fresh) ix db))
+  ; isPda = isPda ; pdaOf = pdaOf }
+
+pub core-keepsP : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (cix : Ix) (d p : Db) → coreRun fresh cix d ≡ ok p
+  → AllP (DexCons I.core) d → AllP (DexCons I.core) p
+core-keepsP I fresh cix d p h a = core-keeps I.core fresh cix d p h I.coreNotTok I.coreNotTok22 a
+
+pub world-keeps : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (env : perc.Vault.Module.VaultEnv) (isPda : ℕ → Bool) (pdaOf : ℕ → ℕ)
+  → svm.Trace.RunKeeps (world I fresh env isPda pdaOf) (DexCons I.core)
+unfolding world
+world-keeps I fresh env isPda pdaOf ix db post m h a = go (eqb ix.prog I.core) (eqb ix.prog I.ins) refl h
+  where
+    go : (t u : Bool) → eqb ix.prog I.core ≡ t → cond t (coreRun fresh ix db)
+        (cond u (perc.Ins.Module.dispatch noInit (coreRun fresh) ix db) (vaultRun env (coreRun fresh) ix db)) ≡ ok post → AllP (DexCons I.core) post
+    go true u e h2 = core-keepsP I fresh ix db post h2 a
+    go false true e h2 = ins-keeps I.core (DexCons I.core) (dexCons-guarded I.core) noInit (coreRun fresh)
+      (λ i d p n hi. absurd cc) (core-keepsP I fresh) ix db post ((eqb-eq-false_iff _ _).0 e) h2 a
+    go false false e h2 = vault-keeps I.core (DexCons I.core) (dexCons-guarded I.core) env (coreRun fresh)
+      (core-keepsP I fresh) ix db post ((eqb-eq-false_iff _ _).0 e) h2 a
+
+-- ==== TRACE THEOREM (INV-1): from any state where every Dex conserves, after ANY finite sequence of
+-- ANY transactions (any programs, any signers, any slots), every Dex still conserves:
+-- vaultBalance = totalCapital + totalInsurance + totalResidual + totalRewards + totalBuffer
+pub dex-conservation-trace : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (env : perc.Vault.Module.VaultEnv) (isPda : ℕ → Bool) (pdaOf : ℕ → ℕ)
+  → (g d : svm.Trace.St) → AllP (DexCons I.core) g.db → svm.Trace.Reach (world I fresh env isPda pdaOf) g d → AllP (DexCons I.core) d.db
+dex-conservation-trace I fresh env isPda pdaOf =
+  svm.Trace.guarded-trace (world I fresh env isPda pdaOf) I.core (DexCons I.core) (dexCons-guarded I.core)
+    (unfold world mem in grind_qf (eqb-refl I.core)) (world-keeps I fresh env isPda pdaOf)
