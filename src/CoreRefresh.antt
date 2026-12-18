@@ -7,7 +7,8 @@ from native.Bool use leb, ltb, eqb
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from svm.Bytes use rd
-from svm.Account use Db, Ix, key, isWritable, nAccs, ixLen, fld, Res, ok, err
+from svm.Account use Db, Ix, key, isWritable, nAccs, ixLen, fld, Res, ok, err, allOk
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
 from svm.Contract use Eff, wfield, step
 from perc.CoreOps use insufficientMargin
 from perc.Errors use arithmeticOverflow, invalidParams, invalidMagic, invalidAccountData, illegalOwner, dexMismatch, marketMismatch, invalidStatus, aliasedAccounts, notEnoughAccountKeys
@@ -287,3 +288,41 @@ refreshLeg ix db =
        [ wfield 1 F (lb + 2) 1, wfield 8 F (lb + 88) ix.slot ] db)
     (let v = refreshV db D M F j ix.slot in
      step (std.List.◌++◌ head ((eqb flag 0, invalidParams) ∷ v.cs)) (refreshEffects D M F j ix.slot v) db)
+
+-- ---- conservation of each stage (when its requires pass)
+
+pub bsp : {X : Type 0} (b : Bool) → (b ≡ true → X) → (b ≡ false → X) → X
+bsp true f g = f refl
+bsp false f g = g refl
+
+-- THE SETTLE moves value between the leg's portfolio (capital + lock) and the market's insurance /
+-- realizedPool (with fronted repaid first), with the Dex totals moving in step: C+I+R is kept, the
+-- portfolio's capital + header lock falls by exactly what the Dex's C falls by, and insurance + fronted
+-- and the Dex's I rise together
+pub settle-sums : (db : Db) (D M F j : ℕ) → allOk (settleV db D M F j).cs ≡ true →
+  let v = settleV db D M F j in
+    (v.C + v.I + v.R ≡ fld 8 db D 96 + fld 8 db D 104 + fld 8 db D 112)
+  × (v.C + v.capDeb ≡ fld 8 db D 96)
+  × (v.cap + v.tl + v.capDeb ≡ fld 8 db F 88 + fld 8 db F 16)
+  × (v.ins + v.fr ≡ fld 8 db M 184 + fld 8 db M 360)
+  × (v.I + fld 8 db M 184 ≡ fld 8 db D 104 + v.ins)
+unfolding settleV mn allOk
+settle-sums db D M F j h = grind h
+
+-- THE REALIZE pays the winner's posPnl into capital from realizedPool, then (fronting) from insurance into
+-- insFronted: C+I+R is kept, capital and the Dex's C rise by the same amount, insurance + fronted is kept
+-- and insurance falls exactly as the Dex's I does
+pub realize-sums : (db : Db) (M : ℕ) (v : SV) → allOk (realizeV db M v).cs ≡ true →
+  let z = realizeV db M v in
+    (z.C + z.I + z.R ≡ v.C + v.I + v.R)
+  × (z.C ≡ v.C + z.amt) × (z.cap ≡ v.cap + z.amt)
+  × (z.ins + z.fr ≡ v.ins + v.fr)
+  × (z.I + v.ins ≡ v.I + z.ins)
+unfolding realizeV mn allOk
+realize-sums db M v h = grind h
+
+-- THE SYNC moves value only between free capital and the leg's (and header's) lock
+pub sync-sums : (db : Db) (M F j : ℕ) (v : SV) (z : ZV) → allOk (syncV db M F j v z).cs ≡ true →
+  let y = syncV db M F j v z in (y.cap + y.tl ≡ z.cap + v.tl)
+unfolding syncV mn allOk
+sync-sums db M F j v z h = grind h
