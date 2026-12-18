@@ -60,34 +60,11 @@ credit-others cs cO tO L ix db post h facts pt p22 k n nt n22 =
 pub core-others : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRun fresh ix db ≡ ok post
   → (ix.prog ≡ TOKEN_PROGRAM → ⊥) → (ix.prog ≡ TOKEN_2022_PROGRAM → ⊥)
   → (k : ℕ) → ((db k).owner ≡ ix.prog → ⊥) → ((db k).owner ≡ TOKEN_PROGRAM → ⊥) → ((db k).owner ≡ TOKEN_2022_PROGRAM → ⊥) → Kept (db k) (post k)
-unfolding coreRun perc.CoreOps.withdrawCollateral perc.CoreOps.coreWithdraw coreCash perc.CoreOps.depositCollateral perc.CoreOps.depositPool perc.CoreOps.coreProgram
-core-others fresh ix db post h pt p22 k n nt n22 =
-  go0 (eqb (svm.Bytes.rd 1 ix.ixd 0) 7) (eqb (svm.Bytes.rd 1 ix.ixd 0) 6 || eqb (svm.Bytes.rd 1 ix.ixd 0) 8 || eqb (svm.Bytes.rd 1 ix.ixd 0) 24) h
+core-others fresh ix db post h pt p22 k n nt n22 = go (perc.Global.core-elim ix.prog fresh ix db post h)
   where
-    cr : (cs : List (Bool × ℕ)) (cO tO L : ℕ) → perc.CoreOps.coreCredit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post
-      → (allOk cs ≡ true → perc.Global.CreditT ix db L) → Kept (db k) (post k)
-    cr cs cO tO L h2 f = credit-others cs cO tO L ix db post h2 f pt p22 k n nt n22
-    dr : (cs : List (Bool × ℕ)) (cO tO L : ℕ) → perc.CoreOps.coreDebit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post
-      → (allOk cs ≡ true → perc.Linked.DebitT ix db cO tO L × (tokProgOk (key ix 6) ≡ true)) → Kept (db k) (post k)
-    dr cs cO tO L h2 f = debit-others cs cO tO L ix db post h2 f k n nt n22
-    cash : (a b : Bool) → cond a (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.dcChecks ix db) perc.Core.F_cap perc.Core.D_totalCapital ix db)
-        (cond b (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix db) perc.Core.M_insurance perc.Core.D_totalInsurance ix db)
-          (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix db) perc.Core.M_buffer perc.Core.D_totalBuffer ix db)) ≡ ok post
-      → Kept (db k) (post k)
-    cash true b h2 = cr _ _ _ 976 h2 (perc.Global.dc-enabled ix db)
-    cash false true h2 = cr _ _ _ 464 h2 (perc.Global.ci-enabled ix db)
-    cash false false h2 = cr _ _ _ 464 h2 (perc.Global.ci-enabled ix db)
-    debit : (b c : Bool) → cond b (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix db perc.Core.M_insurance perc.Core.M_insuranceAuth perc.Core.D_totalInsurance) perc.Core.M_insurance perc.Core.D_totalInsurance ix db)
-          (cond c (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix db perc.Core.M_buffer perc.Core.M_bufferAuth perc.Core.D_totalBuffer) perc.Core.M_buffer perc.Core.D_totalBuffer ix db) (err perc.Errors.invalidInstruction)) ≡ ok post
-      → Kept (db k) (post k)
-    debit true c h2 = dr _ _ _ 464 h2 (λ x. (perc.Linked.cw-enabled ix db _ _ _ x, perc.Global.cw-tp ix db _ _ _ x))
-    debit false true h2 = dr _ _ _ 464 h2 (λ x. (perc.Linked.cw-enabled ix db _ _ _ x, perc.Global.cw-tp ix db _ _ _ x))
-    debit false false h2 = absurd cc
-    go0 : (a c : Bool) → cond a (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.wcChecks fresh ix db) perc.Core.F_cap perc.Core.D_totalCapital ix db)
-        (cond c (coreCash fresh ix db) (perc.CoreOps.coreProgram svm.Spl.tokenProgram ix db)) ≡ ok post → Kept (db k) (post k)
-    go0 true c h2 = dr _ _ _ 976 h2 (λ x. (perc.Linked.wc-enabled fresh ix db x, perc.Global.wc-tp fresh ix db x))
-    go0 false true h2 = cash (eqb (svm.Bytes.rd 1 ix.ixd 0) 6) (eqb (svm.Bytes.rd 1 ix.ixd 0) 8) h2
-    go0 false false h2 = debit (eqb (svm.Bytes.rd 1 ix.ixd 0) 9) (eqb (svm.Bytes.rd 1 ix.ixd 0) 25) h2
+    go : perc.Global.DCase ix.prog ix db post ⊎ perc.Global.CCase ix.prog ix db post → Kept (db k) (post k)
+    go (inl d) = debit-others d.cs d.cO d.tO d.L ix db post d.run (λ x. ((d.facts x).0, (d.facts x).1)) k n nt n22
+    go (inr c) = credit-others c.cs c.cO c.tO c.L ix db post c.run (λ x. (c.facts x).0) pt p22 k n nt n22
 
 -- ---- which InsuranceModule ops write a receipt's data: only owner-signed ones
 

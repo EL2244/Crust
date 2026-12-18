@@ -366,38 +366,13 @@ CoreMove core w db post ix = (Moves core w db post (key ix 0) (key ix 5) (svm.By
 pub core-move : (core : ℕ) (w : World) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db)
   → perc.Global.coreRun fresh ix db ≡ ok post → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
   → ((t : ℕ) → VaultFacts core w db t → mem t ix.signers ≡ false) → CoreMove core w db post ix
-unfolding perc.Global.coreRun perc.CoreOps.coreWithdraw perc.CoreOps.withdrawCollateral
-core-move core w fresh ix db post h pc nt n22 ns =
-  go0 (eqb (svm.Bytes.rd 1 ix.ixd 0) 7) (eqb (svm.Bytes.rd 1 ix.ixd 0) 6 || eqb (svm.Bytes.rd 1 ix.ixd 0) 8 || eqb (svm.Bytes.rd 1 ix.ixd 0) 24) h
+core-move core w fresh ix db post h pc nt n22 ns = go (perc.Global.core-elim core fresh ix db post h)
   where
-    cash : (a b : Bool) → cond a (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.dcChecks ix db) perc.Core.F_cap perc.Core.D_totalCapital ix db)
-        (cond b (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix db) perc.Core.M_insurance perc.Core.D_totalInsurance ix db)
-          (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix db) perc.Core.M_buffer perc.Core.D_totalBuffer ix db)) ≡ ok post
-      → CoreMove core w db post ix
-    cash true b h2 = (inr (credit-move core w _ _ _ 976 ix db post h2 pc (perc.Global.dc-enabled ix db) (λ e. absurd cc) (inl refl) nt n22 ns)
-      , credit-n7 _ _ _ _ ix db post h2 (perc.Global.dc-enabled ix db))
-    cash false true h2 = (inr (credit-move core w _ _ _ 464 ix db post h2 pc (perc.Global.ci-enabled ix db) (λ e. absurd cc) (inr (inl refl)) nt n22 ns)
-      , credit-n7 _ _ _ _ ix db post h2 (perc.Global.ci-enabled ix db))
-    cash false false h2 = (inr (credit-move core w _ _ _ 464 ix db post h2 pc (perc.Global.ci-enabled ix db) (λ e. absurd cc) (inr (inr refl)) nt n22 ns)
-      , credit-n7 _ _ _ _ ix db post h2 (perc.Global.ci-enabled ix db))
-    debit : (b c : Bool) → cond b (perc.CoreOps.coreWithdraw svm.Spl.tokenProgram perc.Core.M_insurance perc.Core.M_insuranceAuth perc.Core.D_totalInsurance ix db)
-          (cond c (perc.CoreOps.coreWithdraw svm.Spl.tokenProgram perc.Core.M_buffer perc.Core.M_bufferAuth perc.Core.D_totalBuffer ix db) (err perc.Errors.invalidInstruction)) ≡ ok post
-      → CoreMove core w db post ix
-    debit true c h2 = (inl (debit-move core w _ _ perc.Core.D_totalInsurance 464 ix db post h2 pc
-        (λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-x ix db _ _ _ x)) (λ e. absurd cc) (inr (inl refl)) nt n22)
-      , debit-n7 _ _ _ _ ix db post h2 (perc.Linked.cw-enabled ix db _ _ _))
-    debit false true h2 = (inl (debit-move core w _ _ perc.Core.D_totalBuffer 464 ix db post h2 pc
-        (λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-x ix db _ _ _ x)) (λ e. absurd cc) (inr (inr refl)) nt n22)
-      , debit-n7 _ _ _ _ ix db post h2 (perc.Linked.cw-enabled ix db _ _ _))
-    debit false false h2 = absurd cc
-    go0 : (a c : Bool) → cond a (perc.CoreOps.withdrawCollateral svm.Spl.tokenProgram fresh ix db)
-        (cond c (perc.Global.coreCash fresh ix db) (perc.CoreOps.coreProgram svm.Spl.tokenProgram ix db)) ≡ ok post → CoreMove core w db post ix
-    go0 true c h2 = (inl (debit-move core w _ perc.Core.F_cap perc.Core.D_totalCapital 976 ix db post h2 pc
-        (λ x. (perc.Linked.wc-enabled fresh ix db x, wc-x fresh ix db x)) (λ e. absurd cc) (inl refl) nt n22)
-      , debit-n7 _ _ _ _ ix db post h2 (perc.Linked.wc-enabled fresh ix db))
-    go0 false true h2 = unfold perc.Global.coreCash perc.CoreOps.depositCollateral perc.CoreOps.depositPool in
-      cash (eqb (svm.Bytes.rd 1 ix.ixd 0) 6) (eqb (svm.Bytes.rd 1 ix.ixd 0) 8) h2
-    go0 false false h2 = unfold perc.CoreOps.coreProgram in debit (eqb (svm.Bytes.rd 1 ix.ixd 0) 9) (eqb (svm.Bytes.rd 1 ix.ixd 0) 25) h2
+    go : perc.Global.DCase core ix db post ⊎ perc.Global.CCase core ix db post → CoreMove core w db post ix
+    go (inl d) = ( inl (debit-move core w d.cs d.cO d.tO d.L ix db post d.run pc (λ x. ((d.facts x).0, (d.facts x).2)) d.nL (perc.Global.bucket-tO d.bk) nt n22)
+                 , debit-n7 d.cs d.cO d.tO d.L ix db post d.run (λ x. (d.facts x).0) )
+    go (inr c) = ( inr (credit-move core w c.cs c.cO c.tO c.L ix db post c.run pc (λ x. (c.facts x).0) c.nL (perc.Global.bucket-tO c.bk) nt n22 ns)
+                 , credit-n7 c.cs c.cO c.tO c.L ix db post c.run (λ x. (c.facts x).0) )
 
 -- a CPI's result keeps a callee's move when the debited Dex was passed
 pub moves-restrict : (core : ℕ) (w : World) (db p : Db) (k0 t0 amt : ℕ) (ks : List ℕ) → Moves core w db p k0 t0 amt
