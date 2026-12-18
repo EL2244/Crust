@@ -226,3 +226,68 @@ debit-move core w cs cO tO L ix db post h pc facts nL tc nt n22 =
       let s = shp t in
       ( ( s.0 ∙ rw e1 v.0, s.2 ∙ rw e1 v.1, s.3 ∙ rw e1 v.2, v.3, rw (s.1, e1) v.4 )
       , rw (← e1) (rw (kT0, aT) at s.4) ) }
+
+pub debit-n7 : (cs : List (Bool × ℕ)) (cO tO L : ℕ) (ix : Ix) (db post : Db) → perc.CoreOps.coreDebit svm.Spl.tokenProgram cs cO tO ix db ≡ ok post
+  → (allOk cs ≡ true → perc.Linked.DebitT ix db cO tO L) → 7 ≤ svm.Account.nAccs ix
+unfolding perc.CoreOps.coreDebit
+debit-n7 cs cO tO L ix db post h f = let b = bind-ok _ _ post h in (f (svm.Contract.step-ok _ _ db b.0 b.1).0).0
+
+-- CORE (every ported op) IS A MOVE OF ITS `amount` FROM ITS Dex (account 0) AND VAULT (account 5)
+pub core-move : (core : ℕ) (w : World) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db)
+  → perc.Global.coreRun fresh ix db ≡ ok post → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → Moves core w db post (key ix 0) (key ix 5) (svm.Bytes.rd 8 ix.ixd 1) × (7 ≤ svm.Account.nAccs ix)
+unfolding perc.Global.coreRun perc.CoreOps.coreProgram perc.CoreOps.withdrawCollateral perc.CoreOps.coreWithdraw
+core-move core w fresh ix db post h pc nt n22 = go (eqb (svm.Bytes.rd 1 ix.ixd 0) 7) (eqb (svm.Bytes.rd 1 ix.ixd 0) 9) (eqb (svm.Bytes.rd 1 ix.ixd 0) 25) h
+  where
+    go : (a b c : Bool) → cond a (perc.CoreOps.withdrawCollateral svm.Spl.tokenProgram fresh ix db)
+        (cond b (perc.CoreOps.coreWithdraw svm.Spl.tokenProgram perc.Core.M_insurance perc.Core.M_insuranceAuth perc.Core.D_totalInsurance ix db)
+          (cond c (perc.CoreOps.coreWithdraw svm.Spl.tokenProgram perc.Core.M_buffer perc.Core.M_bufferAuth perc.Core.D_totalBuffer ix db) (err perc.Errors.invalidInstruction))) ≡ ok post
+      → Moves core w db post (key ix 0) (key ix 5) (svm.Bytes.rd 8 ix.ixd 1) × (7 ≤ svm.Account.nAccs ix)
+    go true b c h2 = ( debit-move core w _ perc.Core.F_cap perc.Core.D_totalCapital 976 ix db post h2 pc
+        (λ x. (perc.Linked.wc-enabled fresh ix db x, wc-x fresh ix db x)) (λ e. absurd cc) (inl refl) nt n22
+      , debit-n7 _ _ _ _ ix db post h2 (perc.Linked.wc-enabled fresh ix db) )
+    go false true c h2 = ( debit-move core w _ _ perc.Core.D_totalInsurance 464 ix db post h2 pc
+        (λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-x ix db _ _ _ x)) (λ e. absurd cc) (inr (inl refl)) nt n22
+      , debit-n7 _ _ _ _ ix db post h2 (perc.Linked.cw-enabled ix db _ _ _) )
+    go false false true h2 = ( debit-move core w _ _ perc.Core.D_totalBuffer 464 ix db post h2 pc
+        (λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-x ix db _ _ _ x)) (λ e. absurd cc) (inr (inr refl)) nt n22
+      , debit-n7 _ _ _ _ ix db post h2 (perc.Linked.cw-enabled ix db _ _ _) )
+    go false false false h2 = absurd cc
+
+-- a CPI's result keeps a callee's move when the debited Dex was passed
+pub moves-restrict : (core : ℕ) (w : World) (db p : Db) (k0 t0 amt : ℕ) (ks : List ℕ) → Moves core w db p k0 t0 amt
+  → mem k0 ks ≡ true → Moves core w db (svm.Cpi.restrict ks db p) k0 t0 amt
+unfolding svm.Cpi.restrict fld vaultKey
+moves-restrict core w db p k0 t0 amt ks m mk = record
+  { anchor = m.anchor
+  ; dex = λ k d. dx k (mem k ks) refl d
+  ; tok = λ t v. tk t (mem t ks) refl v }
+  where
+    dx : (k : ℕ) (b : Bool) → mem k ks ≡ b → isDex core (cond b (p k) (db k)) ≡ true
+      → (isDex core (db k) ≡ true) × (vaultKey (svm.Cpi.restrict ks db p) k ≡ vaultKey db k)
+        × (fld 8 (svm.Cpi.restrict ks db p) k D_vaultBalance + cond (eqb k k0) amt 0 ≤ fld 8 db k D_vaultBalance)
+    dx k true e d = rw e (m.dex k d)
+    dx k false e d = let d2 : isDex core (db k) ≡ true = d in (d2, rw e refl, rw e (go (eqb k k0) refl))
+      where
+        go : (c : Bool) → eqb k k0 ≡ c → svm.Bytes.rd 8 (db k).bytes D_vaultBalance + cond c amt 0 ≤ svm.Bytes.rd 8 (db k).bytes D_vaultBalance
+        go true e2 = absurd (let x : mem k0 ks ≡ false = rw ((eqb-eq-true_iff _ _).0 e2) at e in let y : true ≡ false = rw mk at x in cc)
+        go false e2 = omega
+    tk : (t : ℕ) (b : Bool) → mem t ks ≡ b → VaultFacts w db t → VaultFacts w (svm.Cpi.restrict ks db p) t
+        × (amount db t ≤ amount (svm.Cpi.restrict ks db p) t + cond (eqb t t0) amt 0)
+    tk t true e v = rw e (m.tok t v)
+    tk t false e v = rw e (v, omega)
+
+-- A HANDLER STEP OF ANOTHER PROGRAM `p` THAT WRITES ONLY ITS OWN DATA AND LOWERS ONLY ITS OWN LAMPORTS IS A ZERO-DEBIT MOVE
+pub local-move : (core p : ℕ) (w : World) (cs : List (Bool × ℕ)) (es : List svm.Contract.Eff) (db post : Db) (k0 t0 : ℕ)
+  → (p ≡ core → ⊥) → (p ≡ TOKEN_PROGRAM → ⊥) → svm.Contract.step cs es db ≡ ok post
+  → (allOk cs ≡ true → (svm.Trace.ownedBy db p (svm.Trace.dataFoot es) ≡ true) × (svm.Trace.lamOk db p es ≡ true))
+  → Moves core w db post k0 t0 0
+local-move core p w cs es db post k0 t0 nc nt h c =
+  let ot : (j : ℕ) → (post j).owner ≡ (db j).owner = λ j. let s = svm.Contract.step-ok cs es db post h in rw (← s.1) (svm.Contract.apply-owner es db j) in
+  let ko : (j : ℕ) → ((db j).owner ≡ p → ⊥) → svm.Trace.Kept (db j) (post j) = svm.Trace.step-others p cs es db post h c in
+  moves-id core w db post k0 t0
+    (λ k o. ko k (λ x. nc (sym x ∙ o)))
+    (λ k n o. absurd (n (sym (ot k) ∙ o)))
+    (λ t v. let kt = ko t (λ x. nt (sym x ∙ v.0)) in
+      ( ( kt.1 ∙ v.0, svm.Account.fld-bytes 32 db post t T_owner kt.0 ∙ v.1, svm.Account.fld-bytes 4 db post t T_delegateOpt kt.0 ∙ v.2, v.3, omega (v.4, kt.2) )
+      , rw (svm.Account.fld-bytes 8 db post t svm.Spl.T_amount kt.0) omega ))
