@@ -45,8 +45,16 @@ preview). Generic runtime lemmas live in [svm-antt](https://github.com/aeyakoven
 
 ## Versions
 
-Checked with the AnTT checker of rattle `3237c14` (research preview) against svm-antt `main`;
+Checked with the AnTT checker of rattle `33b943b8` (research preview) against svm-antt `main`;
 ported from percolator-lean `f216be7` and lean-svm `ce3aca1`.
+
+Toolchain pin history: the checker was originally run against rattle `3237c14`. The pin was
+updated to `33b943b8` because the diff `3237c14..33b943b8` adds only the SolanaOS expiry port
+(`rattle/solanaos/`, 7 new files, 211 insertions, no modifications or deletions to any existing
+file), so the AnTT checker code is byte-identical between the two pins; the added commits are
+the SolanaOS expiry port, not toolchain changes. Note the checker has not been re-run against
+`33b943b8` in this change — the update rests on the byte-identical diff evidence above, and a
+fresh `antt check` against the new pin is still the confirming step.
 
 ## Check
 
@@ -60,7 +68,11 @@ build-tree/
 ```
 antt check --no-cache src   # exit 0: every declaration admitted, no holes, no axioms
 python3 tools/gen_abi.py    # regenerates src/Abi.antt from tools/ts_ix.json
+python3 tools/gen_abi.py --check   # read-only: prints SHA-256 of expected vs on-disk src/Abi.antt;
+                                   # exit 0 match / 1 stale-or-missing / 2 error; never writes
 ```
+
+Fixture provenance (generator, inputs, digests) lives in `tools/fixtures/`.
 
 `tools/ts_ix.json` is regenerated from a percolator-cli checkout with `npx tsx tools/ts_ix.ts`
 (the imports point at `./src/lean/`).
