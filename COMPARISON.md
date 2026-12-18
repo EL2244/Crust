@@ -233,8 +233,8 @@ partial registry; "partly" means the AnTT statement covers part of the LOST list
 
 | repo | cold | contents checked |
 |---|---|---|
-| svm-antt | 1.63 s | 9 modules (Bytes, Account, Contract, Cpi, Spl, Queue, Serial, Trace, Lib) + the AnTT std/native libraries |
-| percolator-rattle | 2.24 s | 18 modules incl. ABI fixtures, ByteLevel, CoreOps, Linked, Global, Solvency, + svm-antt + std/native |
+| svm-antt | 1.40 s | 9 modules (Bytes, Account, Contract, Cpi, Spl, Queue, Serial, Trace, Lib), 2657 lines, + the AnTT std/native libraries |
+| percolator-rattle | 2.26 s | 22 modules, 5694 lines (incl. ABI fixtures, ByteLevel, CoreOps, Linked, Global, Solvency, Buckets, Receipts, Liveness, NonVacuity), + svm-antt + std/native |
 
 ## Theorem table
 
@@ -303,7 +303,7 @@ partial registry; "partly" means the AnTT statement covers part of the LOST list
 | (b) claim without exit — **owner's rule**: users must not have to exit (withdraw their principal / give up the position) to claim what the receipt entitles them to; a receipt's entitlement (reward share, matured payout) is claimable while the LP stays in | Covered for the queue payouts of this slice: `withdraw-promise` (a withdrawal burns exactly the requested `burn`, any `0 < burn ≤ shares`, and the receipt keeps `shares − burn` — no full exit needed), `withdraw-queue` (a matured request can be consumed in part; the rest stays queued), `settle-promise` (Op 9 pays a matured request with no owner action, into the owner's token account; when shares remain the receipt stays open with them). **Not covered:** reward entitlements (RewardModule / IncentivesModule are not ported in this slice), so "reward share claimable without exit" has no theorem here yet. By design and not flagged: instant / zero-delay queued exits, permissionless closes whose rent goes to the owner, queued receipts earning 0 incentive. | NEW (payout part); NOT PORTED (reward part) | STEP |
 | (c) rent reclaimable | `close-promise` (Ins: deleted at commit, all lamports to the owner) | STRONGER than `compiled_closeReceipt_auth`. The vault's auto-close on a full Op 9 uses the same `closeEffs`, but no handler-level theorem restates it, and vault Withdraw (Op 3) is not ported. | STEP |
 
-## Coverage
+## Coverage (slices 1–3; slice 4: five TRACE theorems, see the scope section)
 
 * 22 handler-level promise theorems — Ins 16: `deposit-promise`, `deposit-frame`, `withdraw-promise`,
   `withdraw-queue`, `withdraw-dead-market`, `withdraw-staying`, `withdraw-delivers`, `withdraw-frame`,
@@ -337,7 +337,7 @@ partial registry; "partly" means the AnTT statement covers part of the LOST list
   514 and have no entry for the module's 515 `minPayoutNotMet` (the client's own doc comment mentions
   515).
 
-## Gaps (slice 1)
+## Gaps (slice 1; see the slice-4 section for the current registry and trace gaps)
 
 * SBF: nothing reaches bytecode (see README).
 * Not ported: Ins Op 0 `InitPool` (System CPIs, PDA derivation); vault ops 0–4, 7, 8 (incl. Withdraw
@@ -463,7 +463,28 @@ vault Op 9 through Core op 7 (owner's token account, Dex vault, portfolio, Dex).
 
 ## Lines
 
-Raw line counts (`wc -l`), comments included on both sides.
+**Slice 4 snapshot.** The slice-4 TRACE machinery and its five TRACE theorems (plus the STEP liveness lemma)
+add the following:
+
+* svm-antt `Trace.antt`: 1112 lines, all generic. It holds the trace model, the invariant lifters,
+  `watch-step`, the third-party callee, frames, sums, and the SPL shape lemmas.
+* perc:
+  * `Global` 617 (INV-1, plus the generic Ins/Vault preservation `ins-keepsI`/`vault-keepsI`);
+  * `Solvency` 591 (INV-2 with debit/credit moves);
+  * `Buckets` 631 (INV-3);
+  * `Receipts` 524 (two receipt SAFE theorems);
+  * `Liveness` 208;
+  * `NonVacuity` 241.
+
+That is ≈2800 lines of app proof for five TRACE theorems over Core 6/7/8/9/24/25 + Ins + Vault + any
+foreign programs. Lean has no trace-level counterpart to compare against (#200: the corresponding
+stories are WEAKER or MODEL in Lean). Known duplication to remove before widening Core:
+
+* the five per-op case splits over `coreRun` (`core-keeps`, `core-move`, `core-others`, `core-cash`,
+  `core-n7`) and the five `coreCallee` splits, to become one eliminator each;
+* INV-1 and the Dex half of INV-2 should follow from `CoreCash`.
+
+**Slice 1–3 tables (below).** Raw line counts (`wc -l`), comments included on both sides.
 
 **Like for like** — only Lean files that hold a row judged SAME or STRONGER, against everything the
 AnTT proofs rest on (svm-antt included in full):

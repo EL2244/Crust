@@ -1,4 +1,4 @@
-# Per-declaration line counts and dependency closures for AnTT sources. Run from the directory holding
+# Per-declaration line counts and dependency closures for AnTT sources. Usage (needs OUT.json): run from the directory holding
 # svm-antt/ and percolator-rattle/: python3 percolator-rattle/tools/antt_loc.py OUT.json Ins/Promises:cancel-promise ...
 import re,sys,glob
 files=glob.glob('svm-antt/src/**/*.antt',recursive=True)+glob.glob('percolator-rattle/src/**/*.antt',recursive=True)
