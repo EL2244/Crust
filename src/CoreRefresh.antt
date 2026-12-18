@@ -345,3 +345,47 @@ pub sync-bounds : (db : Db) (M F j : ℕ) (v : SV) (z : ZV) → allOk (syncV db 
   let y = syncV db M F j v z in (y.cap < U64) × (y.tl < U64) × (y.lock < U64) × (y.tMm < U64) × (y.tIm < U64)
 unfolding syncV mn allOk
 sync-bounds db M F j v z h b1 b2 b3 = grind (h, b1, b2, b3)
+
+-- THE WHOLE SETTLE + REALIZE + SYNC (when its requires pass): the Dex's C+I+R is kept; the portfolio's
+-- capital + header lock and the Dex's C both move by `amt - capDeb` (realized gain in, settled loss out);
+-- the market's insurance + fronted is kept, and insurance moves exactly as the Dex's I; every written total
+-- fits its field
+pub record RFacts (db : Db) (D M F j slot : ℕ) : Type 0 where
+  pub sumCIR : (refreshV db D M F j slot).C + (refreshV db D M F j slot).I + (refreshV db D M F j slot).R ≡ fld 8 db D 96 + fld 8 db D 104 + fld 8 db D 112
+  pub capDeb : ℕ
+  pub amt : ℕ
+  pub capF : (refreshV db D M F j slot).cap + (refreshV db D M F j slot).tl + capDeb ≡ fld 8 db F 88 + fld 8 db F 16 + amt
+  pub capD : (refreshV db D M F j slot).C + capDeb ≡ fld 8 db D 96 + amt
+  pub capLe : capDeb ≤ fld 8 db F 88 + fld 8 db F 16
+  pub insFr : (refreshV db D M F j slot).ins + (refreshV db D M F j slot).fr ≡ fld 8 db M 184 + fld 8 db M 360
+  pub insI : (refreshV db D M F j slot).I + fld 8 db M 184 ≡ fld 8 db D 104 + (refreshV db D M F j slot).ins
+  pub bC : (refreshV db D M F j slot).C < U64
+  pub bI : (refreshV db D M F j slot).I < U64
+  pub bR : (refreshV db D M F j slot).R < U64
+  pub bIns : (refreshV db D M F j slot).ins < U64
+  pub bFr : (refreshV db D M F j slot).fr < U64
+  pub bRp : (refreshV db D M F j slot).rp < U64
+  pub bCap : (refreshV db D M F j slot).cap < U64
+  pub bTl : (refreshV db D M F j slot).tl < U64
+  pub bTp : (refreshV db D M F j slot).tp < U64
+  pub bCf : (refreshV db D M F j slot).cf < U64
+  pub bLock : (refreshV db D M F j slot).lock < U64
+  pub bTMm : (refreshV db D M F j slot).tMm < U64
+  pub bTIm : (refreshV db D M F j slot).tIm < U64
+
+pub refresh-facts : (db : Db) (D M F j slot : ℕ) → allOk (refreshV db D M F j slot).cs ≡ true → RFacts db D M F j slot
+unfolding refreshV
+refresh-facts db D M F j slot h =
+  let v = settleV db D M F j in let z = realizeV db M v in let y = syncV db M F j v z in
+  let h0 : allOk (std.List.◌++◌ v.cs (std.List.◌++◌ z.cs y.cs)) ≡ true = h in
+  let hs : (allOk v.cs && (allOk z.cs && allOk y.cs)) ≡ true = rw (svm.Contract.allOk-append v.cs _, svm.Contract.allOk-append z.cs y.cs) at h0 in
+  let hv : allOk v.cs ≡ true = grind_qf hs in let hz : allOk z.cs ≡ true = grind_qf hs in let hy : allOk y.cs ≡ true = grind_qf hs in
+  let S = settle-sums db D M F j hv in let Z = realize-sums db M v hz in let Y = sync-sums db M F j v z hy in
+  let SB = settle-bounds db D M F j hv in
+  let ZB = realize-bounds db M v hz SB.0 SB.1 SB.2 SB.3 SB.4 SB.5 SB.6 SB.9 in
+  let YB = sync-bounds db M F j v z hy SB.8 SB.7 ZB.6 in
+  record { sumCIR = omega (S.0, Z.0) ; capDeb = v.capDeb ; amt = z.amt
+    ; capF = omega (S.2, Z.2, Y) ; capD = omega (S.1, Z.1) ; capLe = omega S.2
+    ; insFr = omega (S.3, Z.3) ; insI = omega (S.4, Z.4)
+    ; bC = ZB.0 ; bI = ZB.1 ; bR = ZB.2 ; bIns = ZB.3 ; bFr = ZB.4 ; bRp = ZB.5 ; bCap = YB.0 ; bTl = YB.1 ; bTp = ZB.7 ; bCf = ZB.8
+    ; bLock = YB.2 ; bTMm = YB.3 ; bTIm = YB.4 }
