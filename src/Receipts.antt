@@ -142,19 +142,11 @@ ins-local ix cs es db d1 r h ts lu =
 -- a module CPI (to Core or to any third party) keeps every account the calling module owns
 pub callee-own : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) → mem me (perc.Global.base I P).regIds ≡ true → (me ≡ I.core → ⊥)
   → (cix : Ix) (d d' : Db) (r : ℕ) → svm.Cpi.invoke (perc.Global.coreCallee I P me) me cix d ≡ ok d' → (d r).owner ≡ me → Kept (d r) (d' r)
-unfolding perc.Global.coreCallee
-callee-own I P me mr nc cix d d' r h o =
-  let h1 = rw (svm.Trace.invoke-cond (λ c. svm.Trace.sigOk (perc.Global.base I P) me c.signers) _ _ me cix d) at h in
-  go0 (svm.Trace.sigOk (perc.Global.base I P) me cix.signers) h1
+callee-own I P me mr nc cix d d' r h o = go (perc.Global.callee-elim I P me cix d d' h)
   where
-    go : (b : Bool) → eqb cix.prog I.core ≡ b → cond b (svm.Cpi.invoke (coreRun P.fresh) me cix d)
-        (svm.Cpi.invoke (svm.Trace.foreignCallee (perc.Global.base I P) me P.fc) me cix d) ≡ ok d' → Kept (d r) (d' r)
-    go true e h2 = svm.Cpi.invoke-caller-owned _ me cix d d' r h2 o (λ x. nc (sym x ∙ (eqb-eq-true_iff _ _).0 e))
-    go false e h2 = (svm.Trace.foreign-callee-ok (perc.Global.base I P) me P.fc cix d d' h2).0.others r (rw o mr)
-    go0 : (sb : Bool) → cond sb (svm.Cpi.invoke (λ c x. cond (eqb c.prog I.core) (coreRun P.fresh c x) (svm.Trace.foreignCallee (perc.Global.base I P) me P.fc c x)) me cix d)
-        (svm.Cpi.invoke (λ c x. err svm.Cpi.CPI_VIOLATION) me cix d) ≡ ok d' → Kept (d r) (d' r)
-    go0 true h2 = go (eqb cix.prog I.core) refl (rw (svm.Trace.invoke-cond (λ c. eqb c.prog I.core) _ _ me cix d) at h2)
-    go0 false h2 = absurd (svm.Trace.invoke-err me _ cix d d' h2)
+    go : perc.Global.CoreCall I P me cix d d' ⊎ perc.Global.ThirdCall I P me cix d d' → Kept (d r) (d' r)
+    go (inl c) = svm.Cpi.invoke-caller-owned _ me cix d d' r c.inv o (λ x. nc (sym x ∙ c.pc))
+    go (inr t) = (svm.Trace.foreign-callee-ok (perc.Global.base I P) me P.fc cix d d' t.inv).0.others r (rw o mr)
 
 pub nolam-deposit : (k : ℕ) (ix : Ix) (db : Db) → svm.Serial.noLam (perc.Ins.Module.depositEffects k ix db) ≡ true
 unfolding perc.Ins.Module.depositEffects svm.Serial.noLam
@@ -226,24 +218,16 @@ ins-receipt I P ix db post r pi h o l mg =
 pub callee-other : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (cix : Ix) (d d' : Db) (r : ℕ)
   → svm.Cpi.invoke (perc.Global.coreCallee I P me) me cix d ≡ ok d' → mem (d r).owner (perc.Global.base I P).regIds ≡ true
   → ((d r).owner ≡ I.core → ⊥) → ((d r).owner ≡ TOKEN_PROGRAM → ⊥) → ((d r).owner ≡ TOKEN_2022_PROGRAM → ⊥) → Kept (d r) (d' r)
-unfolding perc.Global.coreCallee svm.Cpi.restrict
-callee-other I P me cix d d' r h mr nc nt n22 =
-  let h1 = rw (svm.Trace.invoke-cond (λ c. svm.Trace.sigOk (perc.Global.base I P) me c.signers) _ _ me cix d) at h in
-  go0 (svm.Trace.sigOk (perc.Global.base I P) me cix.signers) h1
+unfolding svm.Cpi.restrict
+callee-other I P me cix d d' r h mr nc nt n22 = go (perc.Global.callee-elim I P me cix d d' h)
   where
-    go : (b : Bool) → eqb cix.prog I.core ≡ b → cond b (svm.Cpi.invoke (coreRun P.fresh) me cix d)
-        (svm.Cpi.invoke (svm.Trace.foreignCallee (perc.Global.base I P) me P.fc) me cix d) ≡ ok d' → Kept (d r) (d' r)
-    go true e h2 =
-      let q = svm.Cpi.invoke-ok _ me cix d d' h2 in
-      let pc : cix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
+    go : perc.Global.CoreCall I P me cix d d' ⊎ perc.Global.ThirdCall I P me cix d d' → Kept (d r) (d' r)
+    go (inl c) =
+      let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
       rw (← q.3) (bsplit (mem r cix.accs)
-        (λ m. rw m (core-others P.fresh cix d q.0 q.1 (λ x. I.coreNotTok (sym pc ∙ x)) (λ x. I.coreNotTok22 (sym pc ∙ x)) r (λ x. nc (x ∙ pc)) nt n22))
+        (λ m. rw m (core-others P.fresh cix d q.0 q.1 (λ x. I.coreNotTok (sym c.pc ∙ x)) (λ x. I.coreNotTok22 (sym c.pc ∙ x)) r (λ x. nc (x ∙ c.pc)) nt n22))
         (λ m. rw m (refl, refl, omega)))
-    go false e h2 = (svm.Trace.foreign-callee-ok (perc.Global.base I P) me P.fc cix d d' h2).0.others r mr
-    go0 : (sb : Bool) → cond sb (svm.Cpi.invoke (λ c x. cond (eqb c.prog I.core) (coreRun P.fresh c x) (svm.Trace.foreignCallee (perc.Global.base I P) me P.fc c x)) me cix d)
-        (svm.Cpi.invoke (λ c x. err svm.Cpi.CPI_VIOLATION) me cix d) ≡ ok d' → Kept (d r) (d' r)
-    go0 true h2 = go (eqb cix.prog I.core) refl (rw (svm.Trace.invoke-cond (λ c. eqb c.prog I.core) _ _ me cix d) at h2)
-    go0 false h2 = absurd (svm.Trace.invoke-err me _ cix d d' h2)
+    go (inr t) = (svm.Trace.foreign-callee-ok (perc.Global.base I P) me P.fc cix d d' t.inv).0.others r mr
 
 -- a live InsuranceModule receipt
 unfoldable pub liveRec : perc.Global.Ids → Account → Bool

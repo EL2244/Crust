@@ -441,39 +441,27 @@ reaps-inv2 core w ws db i = (bk, ds)
 pub callee-inv2 : (I : perc.Global.Ids) (P : perc.Global.Params) (w : World) (me : ℕ) → (me ≡ I.core → ⊥)
   → (perc.Global.base I P).regIds ≡ w.regIds → (perc.Global.base I P).isPda ≡ w.isPda → (perc.Global.base I P).pdaOf ≡ w.pdaOf
   → perc.Global.CalleeI (Inv2 I.core w) (perc.Global.coreCallee I P me) me
-unfolding perc.Global.coreCallee key
-callee-inv2 I P w me nc er ei ep cix d d' h a =
-  let B = perc.Global.base I P in
-  let h1 = rw (svm.Trace.invoke-cond (λ c. svm.Trace.sigOk B me c.signers) _ _ me cix d) at h in
-  go0 (svm.Trace.sigOk B me cix.signers) refl h1
+unfolding key
+callee-inv2 I P w me nc er ei ep cix d d' h a = go (perc.Global.callee-elim I P me cix d d' h)
   where
     nsig : svm.Trace.sigOk (perc.Global.base I P) me cix.signers ≡ true → (t : ℕ) → VaultFacts I.core w d t → mem t cix.signers ≡ false
     nsig so t v = svm.Trace.sigOk-not (perc.Global.base I P) me t cix.signers so (svm.Trace.regPda-eq (perc.Global.base I P) w t er ei ep ∙ v.3)
       (λ x. nc (sym x ∙ (ap (λ g. g t) ep ∙ v.7)))
-    go : svm.Trace.sigOk (perc.Global.base I P) me cix.signers ≡ true → (b : Bool) → eqb cix.prog I.core ≡ b
-      → cond b (svm.Cpi.invoke (perc.Global.coreRun P.fresh) me cix d) (svm.Cpi.invoke (svm.Trace.foreignCallee (perc.Global.base I P) me P.fc) me cix d) ≡ ok d'
-      → Inv2 I.core w d'
-    go so true e h2 =
-      let q = svm.Cpi.invoke-ok _ me cix d d' h2 in
-      let m = core-move I.core w P.fresh cix d q.0 q.1 ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 (nsig so) in
-      rw (← q.3) (pick q.0 m)
+    go : perc.Global.CoreCall I P me cix d d' ⊎ perc.Global.ThirdCall I P me cix d d' → Inv2 I.core w d'
+    go (inl c) =
+      let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
+      let m = core-move I.core w P.fresh cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22 (nsig c.so) in
+      rw (← q.3) (pickR q.0 m)
       where
-        pick : (p : Db) → CoreMove I.core w d p cix → Inv2 I.core w (svm.Cpi.restrict cix.accs d p)
-        pick p (inl mv, n7) = moves-keeps I.core w d _ _ _ _ (moves-restrict I.core w d p _ _ _ cix.accs mv (svm.Serial.mem-get cix.accs 0 (omega n7))) a
-        pick p (inr cr, n7) = credits-keeps I.core w d _ _ _ _ (credits-restrict I.core w d p _ _ _ cix.accs cr (svm.Serial.mem-get cix.accs 5 (omega n7))) a
-    go so false e h2 =
+        pickR : (p : Db) → CoreMove I.core w d p cix → Inv2 I.core w (svm.Cpi.restrict cix.accs d p)
+        pickR p (inl mv, n7) = moves-keeps I.core w d _ _ _ _ (moves-restrict I.core w d p _ _ _ cix.accs mv (svm.Serial.mem-get cix.accs 0 (omega n7))) a
+        pickR p (inr cr, n7) = credits-keeps I.core w d _ _ _ _ (credits-restrict I.core w d p _ _ _ cix.accs cr (svm.Serial.mem-get cix.accs 5 (omega n7))) a
+    go (inr t) =
       let B = perc.Global.base I P in
-      let f = svm.Trace.foreign-callee-ok B me P.fc cix d d' h2 in
-      let fo = svm.Trace.foreignOk-to B w d d' er f.0 in
-      let sp = svm.Trace.splSpec-to B w cix d d' er ei ep f.1 in
+      let f = svm.Trace.foreign-callee-ok B me P.fc cix d d' t.inv in
       moves-keeps I.core w d d' 0 0 0 (moves-foreign I.core w cix d d' 0 0 (rw (← er) (perc.Global.core-mem I P))
-        (λ t v. svm.Trace.sigOk-not B me t cix.signers f.2 (svm.Trace.regPda-eq B w t er ei ep ∙ v.3)
-          (λ x. nc (sym x ∙ (ap (λ g. g t) ep ∙ v.7)))) fo sp) a
-    go0 : (sb : Bool) → svm.Trace.sigOk (perc.Global.base I P) me cix.signers ≡ sb
-      → cond sb (svm.Cpi.invoke (λ c x. cond (eqb c.prog I.core) (perc.Global.coreRun P.fresh c x) (svm.Trace.foreignCallee (perc.Global.base I P) me P.fc c x)) me cix d)
-          (svm.Cpi.invoke (λ c x. err svm.Cpi.CPI_VIOLATION) me cix d) ≡ ok d' → Inv2 I.core w d'
-    go0 true es h2 = go es (eqb cix.prog I.core) refl (rw (svm.Trace.invoke-cond (λ c. eqb c.prog I.core) _ _ me cix d) at h2)
-    go0 false es h2 = absurd (svm.Trace.invoke-err me _ cix d d' h2)
+        (λ tt v. svm.Trace.sigOk-not B me tt cix.signers f.2 (svm.Trace.regPda-eq B w tt er ei ep ∙ v.3)
+          (λ x. nc (sym x ∙ (ap (λ g. g tt) ep ∙ v.7)))) (svm.Trace.foreignOk-to B w d d' er f.0) (svm.Trace.splSpec-to B w cix d d' er ei ep f.1)) a
 
 -- an own-data step of another program keeps INV-2
 pub local-inv2 : (core p : ℕ) (w : World) → (p ≡ core → ⊥) → (p ≡ TOKEN_PROGRAM → ⊥) → perc.Global.LocalI (Inv2 core w) p

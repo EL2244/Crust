@@ -456,25 +456,17 @@ core-n7 fresh ix db post h = go (perc.Global.core-elim 0 fresh ix db post h)
 
 -- a module CPI (to Core or any third party) keeps INV-3
 pub callee-inv3 : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) → perc.Global.CalleeI (Inv3 I.core) (perc.Global.coreCallee I P me) me
-unfolding perc.Global.coreCallee key
-callee-inv3 I P me cix d d' h a =
-  let h1 = rw (svm.Trace.invoke-cond (λ c. svm.Trace.sigOk (perc.Global.base I P) me c.signers) _ _ me cix d) at h in
-  go0 (svm.Trace.sigOk (perc.Global.base I P) me cix.signers) h1
+unfolding key
+callee-inv3 I P me cix d d' h a = go (perc.Global.callee-elim I P me cix d d' h)
   where
-    go : (b : Bool) → eqb cix.prog I.core ≡ b → cond b (svm.Cpi.invoke (perc.Global.coreRun P.fresh) me cix d)
-        (svm.Cpi.invoke (svm.Trace.foreignCallee (perc.Global.base I P) me P.fc) me cix d) ≡ ok d' → Inv3 I.core d'
-    go true e h2 =
-      let q = svm.Cpi.invoke-ok _ me cix d d' h2 in
-      let pc : cix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
+    go : perc.Global.CoreCall I P me cix d d' ⊎ perc.Global.ThirdCall I P me cix d d' → Inv3 I.core d'
+    go (inl c) =
+      let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
       let n7 = core-n7 P.fresh cix d q.0 q.1 in
-      rw (← q.3) (cash-inv3 I.core d _ _ _ (cash-restrict I.core d q.0 _ _ cix.accs (core-cash I.core P.fresh cix d q.0 q.1 pc I.coreNotTok I.coreNotTok22)
+      rw (← q.3) (cash-inv3 I.core d _ _ _ (cash-restrict I.core d q.0 _ _ cix.accs (core-cash I.core P.fresh cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22)
         (svm.Serial.mem-get cix.accs 0 (omega n7)) (svm.Serial.mem-get cix.accs 1 (omega n7))) a)
-    go false e h2 = inv3-ck I.core d d' (ck-foreign I.core (perc.Global.base I P) d d' (perc.Global.core-mem I P)
-      (svm.Trace.foreign-callee-ok (perc.Global.base I P) me P.fc cix d d' h2).0) a
-    go0 : (sb : Bool) → cond sb (svm.Cpi.invoke (λ c x. cond (eqb c.prog I.core) (perc.Global.coreRun P.fresh c x) (svm.Trace.foreignCallee (perc.Global.base I P) me P.fc c x)) me cix d)
-        (svm.Cpi.invoke (λ c x. err svm.Cpi.CPI_VIOLATION) me cix d) ≡ ok d' → Inv3 I.core d'
-    go0 true h2 = go (eqb cix.prog I.core) refl (rw (svm.Trace.invoke-cond (λ c. eqb c.prog I.core) _ _ me cix d) at h2)
-    go0 false h2 = absurd (svm.Trace.invoke-err me _ cix d d' h2)
+    go (inr t) = inv3-ck I.core d d' (ck-foreign I.core (perc.Global.base I P) d d' (perc.Global.core-mem I P)
+      (svm.Trace.foreign-callee-ok (perc.Global.base I P) me P.fc cix d d' t.inv).0) a
 
 -- reaping keeps INV-3 (a reaped account is neither a Dex nor a state)
 pub reaps-inv3 : (core : ℕ) (ws : List ℕ) (db : Db) → Inv3 core db → Inv3 core (svm.Trace.reapWs ws db)

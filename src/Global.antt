@@ -693,6 +693,34 @@ world I P = record
       (cond (eqb p I.ins) (perc.Ins.Module.dispatch noInit (coreCallee I P I.ins) ix db) (vaultRun P.env (coreCallee I P I.vault) ix db))
   ; isPda = P.isPda ; pdaOf = P.pdaOf }
 
+-- ==== THE CALLEE ELIMINATOR: a module CPI that succeeded went to Core (addressed to Core) or to the
+-- third-party program, and either way passed the signer rule
+pub record CoreCall (I : Ids) (P : Params) (me : ℕ) (cix : Ix) (d d' : Db) : Type 0 where
+  pub pc : cix.prog ≡ I.core
+  pub so : svm.Trace.sigOk (base I P) me cix.signers ≡ true
+  pub inv : svm.Cpi.invoke (coreRun P.fresh) me cix d ≡ ok d'
+
+pub record ThirdCall (I : Ids) (P : Params) (me : ℕ) (cix : Ix) (d d' : Db) : Type 0 where
+  pub so : svm.Trace.sigOk (base I P) me cix.signers ≡ true
+  pub inv : svm.Cpi.invoke (svm.Trace.foreignCallee (base I P) me P.fc) me cix d ≡ ok d'
+
+pub callee-elim : (I : Ids) (P : Params) (me : ℕ) (cix : Ix) (d d' : Db) → svm.Cpi.invoke (coreCallee I P me) me cix d ≡ ok d'
+  → CoreCall I P me cix d d' ⊎ ThirdCall I P me cix d d'
+unfolding coreCallee
+callee-elim I P me cix d d' h =
+  go0 (svm.Trace.sigOk (base I P) me cix.signers) refl (rw (svm.Trace.invoke-cond (λ c. svm.Trace.sigOk (base I P) me c.signers) _ _ me cix d) at h)
+  where
+    go : svm.Trace.sigOk (base I P) me cix.signers ≡ true → (b : Bool) → eqb cix.prog I.core ≡ b
+      → cond b (svm.Cpi.invoke (coreRun P.fresh) me cix d) (svm.Cpi.invoke (svm.Trace.foreignCallee (base I P) me P.fc) me cix d) ≡ ok d'
+      → CoreCall I P me cix d d' ⊎ ThirdCall I P me cix d d'
+    go so true e h2 = inl (record { pc = (eqb-eq-true_iff _ _).0 e ; so = so ; inv = h2 })
+    go so false e h2 = inr (record { so = so ; inv = h2 })
+    go0 : (sb : Bool) → svm.Trace.sigOk (base I P) me cix.signers ≡ sb
+      → cond sb (svm.Cpi.invoke (λ c x. cond (eqb c.prog I.core) (coreRun P.fresh c x) (svm.Trace.foreignCallee (base I P) me P.fc c x)) me cix d)
+          (svm.Cpi.invoke (λ c x. err svm.Cpi.CPI_VIOLATION) me cix d) ≡ ok d' → CoreCall I P me cix d d' ⊎ ThirdCall I P me cix d d'
+    go0 true es h2 = go es (eqb cix.prog I.core) refl (rw (svm.Trace.invoke-cond (λ c. eqb c.prog I.core) _ _ me cix d) at h2)
+    go0 false es h2 = absurd (svm.Trace.invoke-err me _ cix d d' h2)
+
 pub core-keepsP : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (cix : Ix) (d p : Db) → coreRun fresh cix d ≡ ok p → cix.prog ≡ I.core
   → AllP (DexCons I.core) d → AllP (DexCons I.core) p
 core-keepsP I fresh cix d p h pc a = core-keeps I.core fresh cix d p h pc I.coreNotTok I.coreNotTok22 a
@@ -703,20 +731,12 @@ core-mem I P = grind_qf (eqb-refl I.core)
 
 -- a CPI by a module (to Core or to any third party) keeps INV-1
 pub callee-keepsP : (I : Ids) (P : Params) (me : ℕ) → CalleeI (AllP (DexCons I.core)) (coreCallee I P me) me
-unfolding coreCallee
-callee-keepsP I P me cix d d' h a =
-  let h1 = rw (svm.Trace.invoke-cond (λ c. svm.Trace.sigOk (base I P) me c.signers) _ _ me cix d) at h in
-  go0 (svm.Trace.sigOk (base I P) me cix.signers) h1
+callee-keepsP I P me cix d d' h a = go (callee-elim I P me cix d d' h)
   where
-    go : (b : Bool) → eqb cix.prog I.core ≡ b → cond b (svm.Cpi.invoke (coreRun P.fresh) me cix d) (svm.Cpi.invoke (svm.Trace.foreignCallee (base I P) me P.fc) me cix d) ≡ ok d'
-      → AllP (DexCons I.core) d'
-    go true e h2 = svm.Trace.invoke-keeps (DexCons I.core) (coreRun P.fresh) me cix d d' h2 a (λ p2 h3. core-keepsP I P.fresh cix d p2 h3 ((eqb-eq-true_iff _ _).0 e) a)
-    go false e h2 = svm.Trace.foreign-keeps (base I P) I.core (DexCons I.core) (dexCons-guarded I.core) (core-mem I P) d d'
-      (svm.Trace.foreign-callee-ok (base I P) me P.fc cix d d' h2).0 a
-    go0 : (s : Bool) → cond s (svm.Cpi.invoke (λ c x. cond (eqb c.prog I.core) (coreRun P.fresh c x) (svm.Trace.foreignCallee (base I P) me P.fc c x)) me cix d)
-        (svm.Cpi.invoke (λ c x. err svm.Cpi.CPI_VIOLATION) me cix d) ≡ ok d' → AllP (DexCons I.core) d'
-    go0 true h2 = go (eqb cix.prog I.core) refl (rw (svm.Trace.invoke-cond (λ c. eqb c.prog I.core) _ _ me cix d) at h2)
-    go0 false h2 = absurd (svm.Trace.invoke-err me _ cix d d' h2)
+    go : CoreCall I P me cix d d' ⊎ ThirdCall I P me cix d d' → AllP (DexCons I.core) d'
+    go (inl c) = svm.Trace.invoke-keeps (DexCons I.core) (coreRun P.fresh) me cix d d' c.inv a (λ p2 h3. core-keepsP I P.fresh cix d p2 h3 c.pc a)
+    go (inr t) = svm.Trace.foreign-keeps (base I P) I.core (DexCons I.core) (dexCons-guarded I.core) (core-mem I P) d d'
+      (svm.Trace.foreign-callee-ok (base I P) me P.fc cix d d' t.inv).0 a
 
 pub world-keeps : (I : Ids) (P : Params) → svm.Trace.RunKeeps (world I P) (DexCons I.core)
 unfolding world
