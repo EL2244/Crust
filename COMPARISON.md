@@ -51,15 +51,19 @@ for a user promise. The `Scope` column in the tables below marks each row. All r
 
 1. The runtime is the svm-antt model: the Agave account rules (`ForeignOk`, `Frame`, CPI rules),
    reaping, and "PDAs are off-curve" (`signersOk`).
-2. `SplSpec`, on every foreign instruction. A **165-byte token account** may lose tokens or lamports, change
-   its owner, delegate or close authority, be resized, or leave the token program only with the authority of
-   its owner, its delegate or its close authority. Each of these may be a signer, the PDA of a foreign
-   program, or a token multisig (whose signer set is arbitrary).
+2. `SplSpec`, on every foreign instruction. An **initialized 165-byte token account** (state ≠ 0) may lose
+   tokens or lamports, change its owner, delegate or close authority, be resized, be de-initialized, or
+   leave the token program only with the authority of its owner, its delegate or its close authority. Each
+   of these may be a signer, the PDA of a foreign program, or a token multisig (whose signer set is
+   arbitrary). A freeze (state 1 to 2, by the mint's freeze authority) is allowed without them.
 
-   Mints and multisigs are not covered; their layouts differ. An earlier version applied the guard to every
-   token-owned account. That is false for real SPL: `MintTo` changes a mint's supply under the mint
-   authority, at bytes the token-account layout reads as its owner field. This was caught in review and
-   fixed; the INV-2 vault is a 165-byte account.
+   Mints, multisigs and uninitialized accounts are not covered. Earlier versions were false for real SPL in
+   two ways, both caught in review and fixed:
+   * `MintTo` changes a mint's supply under the mint authority, at bytes the token-account layout reads as
+     its owner field.
+   * `InitializeAccount` writes an uninitialized account's owner field with no signature.
+
+   The INV-2 vault is an initialized 165-byte account (`VaultFacts` pins state ≠ 0).
 3. Not used yet: the oracle push is the Pyth value; keeper and user liveness.
 
 **Proved once, generic (svm-antt Trace):**
@@ -216,7 +220,7 @@ partial registry; "partly" means the AnTT statement covers part of the LOST list
 
 | story (WEAKER rows) | LOST items the AnTT port addresses | AnTT theorem(s) | status |
 |---|---|---|---|
-| S03 vault LP (90) | queue non-interference (#134), share-ledger traces incl. Op 9 (#198): a vault receipt changes only by its owner or the settle bound to its owner; owner-signer checks for vault Ops 5/6 | `vault-receipt-safe` (TRACE), `settle-promise`, `settle-linked` (STEP) | partly (bytes; Ops 2/3/7/8, NAV, no-dilution not ported) |
+| S03 vault LP (90) | queue non-interference (#134), on the receipt side only: a vault receipt's bytes change only by its owner's op or by the settle bound to its owner. Owner-signer checks for vault Ops 5/6. **Not addressed:** #198 share-ledger traces, since no theorem relates receipt shares to `totalShares`. | `vault-receipt-safe` (TRACE), `settle-promise`, `settle-linked` (STEP) | partly (receipt bytes; Ops 2/3/7/8, NAV and no-dilution not ported) |
 | S01 insurance LP exit (45) / S02 buffer pool LP exit (13) | compiled share-ledger trace invariants (receipt side); forward existence of withdraw through Core with no mid-run premises (#228/#230) | `ins-receipt-safe` (TRACE), `ins-withdraw-live` (STEP), `withdraw-succeeds` | partly (TRACE liveness to do: binding Inv) |
 | S07 exact Core rules / PnL solvency / market sums (18) | market sums: every Dex total bounds any set of its markets' / portfolios' cash; five-bucket conservation over traces | `buckets-trace` (INV-3), `dex-conservation-trace` (INV-1) | partly (cash buckets only; PnL/trade not ported) |
 | S10 flat exit / genesis / owner NI / multi-DEX (20) | multi-DEX: per-Dex conservation and backing with distinct vaults; owner non-interference for LP receipts | INV-1, `backing-trace` (INV-2), the receipt SAFE theorems | partly |
