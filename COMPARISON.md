@@ -155,8 +155,9 @@ directly, not `world.run`. **To do:** a world-level fixture with a pool in the N
 **Irreducible premises reported (for the EXIT theorems still to come):**
 
 * The vault Op 9 settle (`settle-succeeds-any`, STEP) also depends on the unported NAV scan (`VaultEnv.settleNav`) and on Core op 7's
-  leg-freshness requires (`Params.fresh`). Its liveness theorem would need "these succeed" premises until
-  those are ported.
+  leg-freshness requires. The leg loop is now ported (`legsFresh`: refresh slot, lock and bankrupt mark of
+  every open leg); only the per-leg live-market check (`Params.legMkt`) is not. A flat portfolio passes with
+  no requires.
 * The quote mint's freeze authority (USDC has one) can freeze the Dex vault or a user's token account and
   block every exit. It is not on the owner's trust list.
 
@@ -250,7 +251,8 @@ CPI's signers. These traces are real: Lean `InitPool` (InsuranceModule.lean:436-
   * `Ids`: the three program ids, with the checkable facts that Ins/Vault are not Core and none of
     them is a token program;
   * `Params`:
-    * `fresh`: Core op 7's leg-freshness requires, a read-only requires list (any);
+    * `legMkt`: Core op 7's per-open-leg live-market check (`verifyLegMktFresh`, not ported), any requires list;
+      the leg loop around it (`legsFresh`) is ported;
     * `env`: the vault NAV scan (any);
     * `isPda`/`pdaOf`: any PDA classification;
     * `fc`: any third-party CPI callee.
