@@ -1,0 +1,225 @@
+-- Core op 10 RefreshLeg (TradeAndLiqOps.lean `handleRefreshLeg`, Kernels.lean `settleAndRefreshLeg`,
+-- `settleFirewallLoss`, `creditMarketFromLoser`, `realizeWinnerPnl`, `syncLegMargins`, `freeLegIfEmpty`),
+-- ported as a functional model over the exact layouts. Permissionless; accounts 0 dex, 1 market,
+-- 2 portfolio (all writable); data [10, optFlag?]. No CPI: one own-data step of the three accounts.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use leb, ltb, eqb
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from svm.Bytes use rd
+from svm.Account use Db, Ix, key, isWritable, nAccs, ixLen, fld, Res, ok, err
+from svm.Contract use Eff, wfield, step
+from perc.CoreOps use insufficientMargin
+from perc.Errors use arithmeticOverflow, invalidParams, invalidMagic, invalidAccountData, illegalOwner, dexMismatch, marketMismatch, invalidStatus, aliasedAccounts, notEnoughAccountKeys
+
+-- ---- constants (Layout.lean)
+abbrev pub U64 : ℕ
+U64 = 2 ^ 64
+abbrev pub MAXU : ℕ
+MAXU = 2 ^ 64 - 1
+abbrev pub POS_SCALE : ℕ
+POS_SCALE = 1000000
+abbrev pub K_SCALE : ℕ
+K_SCALE = 10000
+abbrev pub BPS_DEN : ℕ
+BPS_DEN = 10000
+
+-- ---- the u64 kernels as numbers, each with the condition under which it does not abort
+-- `mulDiv64` (lean-svm Math.lean): floor(a*b/d); aborts when d = 0 or the quotient overflows
+abbrev pub md : ℕ → ℕ → ℕ → ℕ
+md a b d = a * b / d
+unfoldable pub mdOk : ℕ → ℕ → ℕ → Bool
+mdOk a b d = not (eqb d 0) && (eqb a 0 || eqb b 0 || ltb (a * b / d) U64)
+-- `mulDiv64Ceil`: ceiling; also aborts when q + 1 overflows
+unfoldable pub mdc : ℕ → ℕ → ℕ → ℕ
+mdc a b d = cond (eqb (a * b % d) 0) (a * b / d) (a * b / d + 1)
+unfoldable pub mdcOk : ℕ → ℕ → ℕ → Bool
+mdcOk a b d = mdOk a b d && (eqb (a * b % d) 0 || ltb (a * b / d + 1) U64)
+-- `mulDiv64Sat` / `mulDiv64CeilSat`: saturate at u64::MAX when the high word reaches the divisor
+unfoldable pub mdSat : ℕ → ℕ → ℕ → ℕ
+mdSat a b d = cond (leb d (a * b / U64)) MAXU (a * b / d)
+unfoldable pub mdcSat : ℕ → ℕ → ℕ → ℕ
+mdcSat a b d = cond (leb d (a * b / U64)) MAXU (cond (eqb (a * b / d) MAXU) MAXU (mdc a b d))
+
+-- `effQtyCeil` (ceil(rawB*oi/raw), or rawB on an unreduced side, 0 on an empty side) and its abort condition
+unfoldable pub effQ : ℕ → ℕ → ℕ → ℕ
+effQ rawB oi raw = cond (eqb raw 0) 0 (cond (leb raw oi) rawB (mdc rawB oi raw))
+unfoldable pub effQOk : ℕ → ℕ → ℕ → Bool
+effQOk rawB oi raw = eqb raw 0 || leb raw oi || mdcOk rawB oi raw
+
+-- `adlDustMargin`, `computeMarginReq`, `computeMarginWithAdlFloor`
+unfoldable pub adlDust : ℕ → ℕ → ℕ → ℕ
+adlDust eff oi raw = cond (eqb raw 0 || leb raw oi || eqb eff 0) 0 ((eff - 1) / 2000000 + 1)
+unfoldable pub mreq : ℕ → ℕ → ℕ → ℕ
+mreq eff mark bps = cond (eqb eff 0) 0 (mdc (mdc eff mark POS_SCALE) bps BPS_DEN)
+unfoldable pub mreqOk : ℕ → ℕ → ℕ → Bool
+mreqOk eff mark bps = eqb eff 0 || (mdcOk eff mark POS_SCALE && mdcOk (mdc eff mark POS_SCALE) bps BPS_DEN)
+unfoldable pub marg : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+marg eff oi raw mark bps floor = cond (eqb eff 0) 0
+  (cond (ltb (mreq eff mark bps + adlDust eff oi raw) floor) floor (mreq eff mark bps + adlDust eff oi raw))
+unfoldable pub margOk : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+margOk eff oi raw mark bps floor = eqb eff 0 || (mreqOk eff mark bps && ltb (mreq eff mark bps + adlDust eff oi raw) U64)
+
+-- min, as the kernels write it (`if a < b then a else b`)
+abbrev pub mn : ℕ → ℕ → ℕ
+mn a b = cond (ltb a b) a b
+
+-- ---- the portfolio's leg slots (144-byte header, 104-byte legs)
+abbrev pub legB : ℕ → ℕ
+legB i = 144 + i * 104
+
+-- `findLegLoop`: the first active leg slot whose marketId is `mid`, else 8
+unfoldable pub legHit : Db → ℕ → ℕ → ℕ → Bool
+legHit db f mid i = not (eqb (fld 1 db f (legB i)) 0) && eqb (fld 8 db f (legB i + 8)) mid
+unfoldable pub findLeg : Db → ℕ → ℕ → ℕ
+findLeg db f mid = cond (legHit db f mid 0) 0 (cond (legHit db f mid 1) 1 (cond (legHit db f mid 2) 2 (cond (legHit db f mid 3) 3
+  (cond (legHit db f mid 4) 4 (cond (legHit db f mid 5) 5 (cond (legHit db f mid 6) 6 (cond (legHit db f mid 7) 7 8)))))))
+
+-- ---- `settleAndRefreshLeg` (allowBankrupt = false) + `freeLegIfEmpty` on leg slot `j` of portfolio `F`
+-- of market `M` and Dex `D`, at slot `slot`: every written field's FINAL value, and whether no step aborted
+pub record RV : Type 0 where
+  pub C : ℕ
+  pub I : ℕ
+  pub R : ℕ
+  pub rp : ℕ
+  pub ins : ℕ
+  pub tp : ℕ
+  pub fr : ℕ
+  pub cf : ℕ
+  pub cr : ℕ
+  pub tl : ℕ
+  pub cap : ℕ
+  pub tMm : ℕ
+  pub tIm : ℕ
+  pub entry : ℕ
+  pub pos : ℕ
+  pub cMm : ℕ
+  pub cIm : ℕ
+  pub postOr : ℕ
+  pub lock : ℕ
+  pub free : Bool
+  pub cs : List (Bool × ℕ)
+
+unfoldable pub refreshV : Db → ℕ → ℕ → ℕ → ℕ → ℕ → RV
+refreshV db D M F j slot =
+  let lb = legB j in
+  let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in let entry0 = fld 8 db F (lb + 56) in let pos0 = fld 8 db F (lb + 64) in
+  let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
+  let kSide = fld 8 db M (cond isLong 256 264) in
+  let C0 = fld 8 db D 96 in let I0 = fld 8 db D 104 in let R0 = fld 8 db D 112 in
+  let rp0 = fld 8 db M 176 in let ins0 = fld 8 db M 184 in let tp0 = fld 8 db M 192 in let fr0 = fld 8 db M 360 in
+  let cf0 = fld 8 db M 440 in let cr0 = fld 8 db M 448 in
+  let tl0 = fld 8 db F 16 in let cap0 = fld 8 db F 88 in let lock0 = fld 8 db F (lb + 96) in
+  let gainB = act && ltb entry0 kSide in let lossB = act && ltb kSide entry0 in
+  -- gain: `creditSatGain` of the saturating `mulDiv64Sat`
+  let gain = mn (mdSat rawB (kSide - entry0) (POS_SCALE * K_SCALE)) (mn (MAXU - pos0) (MAXU - tp0)) in
+  -- loss: `settleFirewallLoss` (posPnl, then free capital, then this leg's lock; no shortfall allowed)
+  let loss = mdcSat rawB (entry0 - kSide) (POS_SCALE * K_SCALE) in
+  let burned = mn loss pos0 in let rem1 = loss - burned in let freeDeb = mn rem1 cap0 in let rem2 = rem1 - freeDeb in
+  let lockDeb = mn rem2 lock0 in let sf = rem2 - lockDeb in let capDeb = freeDeb + lockDeb in
+  let repay = mn capDeb fr0 in let toR = capDeb - repay in
+  let pos1 = cond gainB (pos0 + gain) (cond lossB (pos0 - burned) pos0) in
+  let tp1 = cond gainB (tp0 + gain) (cond lossB (tp0 - burned) tp0) in
+  let cap1 = cond lossB (cap0 - freeDeb) cap0 in let lock1 = cond lossB (lock0 - lockDeb) lock0 in let tl1 = cond lossB (tl0 - lockDeb) tl0 in
+  let C1 = cond lossB (C0 - capDeb) C0 in let fr1 = cond lossB (fr0 - repay) fr0 in let ins1 = cond lossB (ins0 + repay) ins0 in
+  let I1 = cond lossB (I0 + repay) I0 in let cr1 = cond lossB ((cr0 + repay) % U64) cr0 in
+  let rp1 = cond lossB (rp0 + toR) rp0 in let R1 = cond lossB (R0 + toR) R0 in
+  let nl = not lossB in
+  let csSettle = [ (nl || leb burned tp0, arithmeticOverflow), (nl || leb lockDeb tl0, arithmeticOverflow), (nl || eqb sf 0, insufficientMargin)
+    , (nl || leb capDeb C0, arithmeticOverflow), (nl || ltb (ins0 + repay) U64, arithmeticOverflow), (nl || ltb (I0 + repay) U64, arithmeticOverflow)
+    , (nl || ltb (rp0 + toR) U64, arithmeticOverflow), (nl || ltb (R0 + toR) U64, arithmeticOverflow) ] in
+  -- `realizeWinnerPnl` on the market state after the settle
+  let st = fld 1 db M 4 in let mfb = fld 2 db M 6 in
+  let live = ltb 0 pos1 && eqb st 0 in
+  let rPath = live && leb tp1 rp1 && ltb 0 tp1 in
+  let fPre = live && not (leb tp1 rp1 && ltb 0 tp1) && ltb 0 mfb && ltb 0 tp1 in
+  let nav = cond (ltb (MAXU - fr1) ins1) MAXU (ins1 + fr1) in
+  let capIns = cond (eqb mfb BPS_DEN) nav (md nav mfb BPS_DEN) in
+  let availIns = cond (ltb fr1 capIns) (mn (capIns - fr1) ins1) 0 in
+  let fPath = fPre && leb tp1 (rp1 + availIns) && leb pos1 tp1 in
+  let fromR = mn pos1 rp1 in let fromIns = pos1 - fromR in
+  let realized = rPath || fPath in
+  let nr = not rPath in let nf = not fPre in let np = not fPath in
+  let csReal = [ (nr || leb pos1 rp1, arithmeticOverflow), (nr || leb pos1 R1, arithmeticOverflow), (nr || ltb (cap1 + pos1) U64, arithmeticOverflow)
+    , (nr || ltb (C1 + pos1) U64, arithmeticOverflow), (nr || leb pos1 tp1, arithmeticOverflow)
+    , (nf || eqb mfb BPS_DEN || mdOk nav mfb BPS_DEN, arithmeticOverflow), (nf || ltb (rp1 + availIns) U64, arithmeticOverflow)
+    , (np || leb fromR R1, arithmeticOverflow), (np || leb fromIns ins1, arithmeticOverflow), (np || leb fromIns I1, arithmeticOverflow)
+    , (np || ltb (fr1 + fromIns) U64, arithmeticOverflow), (np || ltb (cap1 + pos1) U64, arithmeticOverflow), (np || ltb (C1 + pos1) U64, arithmeticOverflow) ] in
+  let pos2 = cond realized 0 pos1 in
+  let rp2 = cond rPath (rp1 - pos1) (cond fPath (rp1 - fromR) rp1) in let R2 = cond rPath (R1 - pos1) (cond fPath (R1 - fromR) R1) in
+  let ins2 = cond fPath (ins1 - fromIns) ins1 in let I2 = cond fPath (I1 - fromIns) I1 in
+  let fr2 = cond fPath (fr1 + fromIns) fr1 in let cf2 = cond fPath ((cf0 + fromIns) % U64) cf0 in
+  let cap2 = cond realized (cap1 + pos1) cap1 in let C2 = cond realized (C1 + pos1) C1 in let tp2 = cond realized (tp1 - pos1) tp1 in
+  -- `syncLegMargins`
+  let oi = fld 8 db M (cond isLong 208 216) in let raw = fld 8 db M (cond isLong 224 232) in
+  let mark = fld 8 db M 80 in let minMm = fld 8 db M 296 in let mmB = fld 8 db M 136 in let imB = fld 8 db M 128 in
+  let eff = cond act (effQ rawB oi raw) 0 in
+  let nMm0 = marg eff oi raw mark mmB minMm in let nIm0 = marg eff oi raw mark imB minMm in
+  let nMm = cond (act && ltb nMm0 minMm) minMm nMm0 in let nIm = cond (act && ltb nIm0 minMm) minMm nIm0 in
+  let oldMm = fld 8 db F (lb + 72) in let oldIm = fld 8 db F (lb + 80) in let tMm0 = fld 8 db F 96 in let tIm0 = fld 8 db F 104 in
+  let tMm1 = cond (leb oldMm tMm0) (tMm0 - oldMm) 0 + nMm in let tIm1 = cond (leb oldIm tIm0) (tIm0 - oldIm) 0 + nIm in
+  let csSync = [ (not act || effQOk rawB oi raw, arithmeticOverflow), (margOk eff oi raw mark mmB minMm, arithmeticOverflow)
+    , (margOk eff oi raw mark imB minMm, arithmeticOverflow), (ltb tMm1 U64, arithmeticOverflow), (ltb tIm1 U64, arithmeticOverflow) ] in
+  -- lock rebalance against free capital
+  let relB = ltb nMm lock1 in let rel = lock1 - nMm in
+  let topUp = mn (nMm - lock1) cap2 in let topB = not relB && ltb lock1 nMm && ltb 0 topUp in
+  let lock3 = cond relB nMm (cond topB (lock1 + topUp) lock1) in
+  let tl3 = cond relB (tl1 - rel) (cond topB (tl1 + topUp) tl1) in
+  let cap3 = cond relB (cap2 + rel) (cond topB (cap2 - topUp) cap2) in
+  let csLock = [ (not relB || leb rel tl1, arithmeticOverflow), (not relB || ltb (cap2 + rel) U64, arithmeticOverflow)
+    , (not topB || ltb (tl1 + topUp) U64, arithmeticOverflow) ] in
+  let freeB = not (eqb (fld 1 db F lb) 0) && eqb side 0 && eqb rawB 0 && eqb pos2 0 && eqb lock3 0 in
+  record { C = C2 ; I = I2 ; R = R2 ; rp = rp2 ; ins = ins2 ; tp = tp2 ; fr = fr2 ; cf = cf2 ; cr = cr1
+    ; tl = tl3 ; cap = cap3 ; tMm = tMm1 ; tIm = tIm1 ; entry = cond act kSide entry0 ; pos = pos2 ; cMm = nMm ; cIm = nIm
+    ; postOr = cond (eqb (fld 8 db M 88) slot) 1 0 ; lock = lock3 ; free = freeB
+    ; cs = std.List.◌++◌ csSettle (std.List.◌++◌ csReal (std.List.◌++◌ csSync csLock)) }
+
+-- the writes: the Dex's three totals, the market's six fields, the portfolio header, and the leg (or the
+-- leg zeroed when it ends empty)
+unfoldable pub zeroLeg : ℕ → ℕ → List Eff
+zeroLeg F lb = [ wfield 8 F lb 0, wfield 8 F (lb + 8) 0, wfield 8 F (lb + 16) 0, wfield 8 F (lb + 24) 0, wfield 8 F (lb + 32) 0
+  , wfield 8 F (lb + 40) 0, wfield 8 F (lb + 48) 0, wfield 8 F (lb + 56) 0, wfield 8 F (lb + 64) 0, wfield 8 F (lb + 72) 0
+  , wfield 8 F (lb + 80) 0, wfield 8 F (lb + 88) 0, wfield 8 F (lb + 96) 0 ]
+
+unfoldable pub refreshEffects : ℕ → ℕ → ℕ → ℕ → ℕ → RV → List Eff
+refreshEffects D M F j slot v = let lb = legB j in
+  wfield 8 D 96 v.C ∷ wfield 8 D 104 v.I ∷ wfield 8 D 112 v.R
+  ∷ wfield 8 M 176 v.rp ∷ wfield 8 M 184 v.ins ∷ wfield 8 M 192 v.tp ∷ wfield 8 M 360 v.fr ∷ wfield 8 M 440 v.cf ∷ wfield 8 M 448 v.cr
+  ∷ wfield 8 F 16 v.tl ∷ wfield 8 F 88 v.cap ∷ wfield 8 F 96 v.tMm ∷ wfield 8 F 104 v.tIm
+  ∷ cond v.free (zeroLeg F lb)
+      [ wfield 8 F (lb + 56) v.entry, wfield 8 F (lb + 64) v.pos, wfield 8 F (lb + 72) v.cMm, wfield 8 F (lb + 80) v.cIm
+      , wfield 8 F (lb + 88) slot, wfield 1 F (lb + 2) 0, wfield 1 F (lb + 3) v.postOr, wfield 8 F (lb + 96) v.lock ]
+
+abbrev pub legNotFound : ℕ
+legNotFound = 125
+abbrev pub positionHealthy : ℕ
+positionHealthy = 116
+
+-- `checkDexMarketPortfolio` and the binding of market and portfolio to the Dex
+unfoldable pub dmpChecks : Ix → Db → List (Bool × ℕ)
+dmpChecks ix db = let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  std.List.◌++◌ ((leb 3 (nAccs ix), notEnoughAccountKeys) ∷ perc.Ins.Module.nonDup ix 0 3)
+  [ (isWritable ix 0, invalidAccountData), (isWritable ix 1, invalidAccountData), (isWritable ix 2, invalidAccountData)
+  , (eqb (db D).owner ix.prog, illegalOwner), (eqb (perc.Ins.Module.len db D) perc.Core.DEX_SIZE, invalidAccountData), (eqb (fld 4 db D 0) perc.Core.MAGIC_DEX, invalidMagic)
+  , (eqb (db M).owner ix.prog, illegalOwner), (eqb (perc.Ins.Module.len db M) perc.Core.MKT_SIZE, invalidAccountData), (eqb (fld 4 db M 0) perc.Core.MAGIC_MARKET, invalidMagic)
+  , (eqb (db F).owner ix.prog, illegalOwner), (eqb (perc.Ins.Module.len db F) perc.Core.PFL_SIZE, invalidAccountData), (eqb (fld 4 db F 0) perc.Core.MAGIC_PORTFOLIO, invalidMagic)
+  , (eqb (fld 32 db M 16) D, dexMismatch), (eqb (fld 32 db F 24) D, dexMismatch)
+  , (eqb (fld 1 db M 4) 0 || eqb (fld 1 db M 4) 1, invalidStatus) ]
+
+-- OP 10 RefreshLeg: find the market's leg; optFlag 2 probes and marks a bankrupt leg; optFlag 0 settles it
+unfoldable pub refreshLeg : Ix → Db → Res Db
+refreshLeg ix db =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let flag = cond (leb 2 (ixLen ix)) (rd 1 ix.ixd 1) 0 in
+  let j = findLeg db F (fld 8 db M 8) in let lb = legB j in
+  let head = std.List.◌++◌ (dmpChecks ix db) [ (ltb j 8, legNotFound), (eqb (fld 32 db F (lb + 16)) M, marketMismatch) ] in
+  cond (eqb flag 2)
+    (let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in let entryK = fld 8 db F (lb + 56) in
+     let kSide = fld 8 db M (cond (eqb side 1) 256 264) in
+     let loss = mdcSat rawB (entryK - kSide) (POS_SCALE * K_SCALE) in
+     let a1 = fld 8 db F (lb + 64) + fld 8 db F 88 in let a2 = a1 + fld 8 db F (lb + 96) in
+     step (std.List.◌++◌ head [ (not (eqb side 0) && ltb 0 rawB, positionHealthy), (ltb kSide entryK, positionHealthy)
+          , (ltb a1 U64, arithmeticOverflow), (ltb a2 U64, arithmeticOverflow), (ltb a2 loss, positionHealthy) ])
+       [ wfield 1 F (lb + 2) 1, wfield 8 F (lb + 88) ix.slot ] db)
+    (let v = refreshV db D M F j ix.slot in
+     step (std.List.◌++◌ head ((eqb flag 0, invalidParams) ∷ v.cs)) (refreshEffects D M F j ix.slot v) db)
