@@ -239,3 +239,60 @@ nv-inv3 =
 
 pub nv-trace-inv3 : perc.Buckets.Inv3 CORE st1.db
 nv-trace-inv3 = perc.Buckets.buckets-trace I0 P0 st0 st1 nv-inv3 nv-reach
+
+-- ---- an InsuranceModule withdrawal through the WORLD (the generated `fx-linked` state: Ins id 100,
+-- Core id 102), so `ins-receipt-safe`'s owner-signed branch and the liveness witness run end to end
+
+abbrev pub I1 : Ids
+I1 = record { core = 102; ins = 100; vault = 3
+  ; coreNotTok = (eqb-eq-false_iff _ _).0 refl ; coreNotTok22 = (eqb-eq-false_iff _ _).0 refl
+  ; insNotTok = (eqb-eq-false_iff _ _).0 refl ; insNotTok22 = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok22 = (eqb-eq-false_iff _ _).0 refl
+  ; insNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotIns = (eqb-eq-false_iff _ _).0 refl }
+
+abbrev pub P1 : Params
+P1 = record { fresh = λ ix db. []
+  ; env = record { settleNav = λ ix db. err 0; requestNav = λ ix db. err 0; trail = λ ix db. [] }
+  ; isPda = λ k. false ; pdaOf = λ k. 0 ; fc = λ ix db. err 0 }
+
+unfolding K2 = (errOf, fromOk, world, perc.Global.coreCallee, perc.Global.base, perc.Global.coreRun, perc.Global.coreCash, svm.Trace.sigOk, svm.Trace.allK,
+  svm.Trace.regPda, svm.Trace.foreignCallee, perc.CoreOps.coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.coreDebit, perc.CoreOps.cwChecks,
+  perc.CoreOps.cwEffects, perc.CoreOps.cwTransfer, perc.Ins.Module.dispatch, perc.Ins.Module.withdraw, perc.Ins.Module.kindOf, perc.Ins.Module.cashOff,
+  perc.Ins.Module.withdrawOp, perc.Ins.Module.liveMkt, perc.Ins.Module.coreIx, perc.Ins.Module.qOf, perc.Ins.Module.wCash, perc.Ins.Module.wCapLimit,
+  perc.Ins.Module.livePay, perc.Ins.Module.payout, perc.Ins.Module.withdrawChecks, perc.Ins.Module.wLocal, perc.Ins.Module.wQueue,
+  perc.Ins.Module.withdrawEffects, perc.Ins.Module.payChecks, perc.Ins.Module.withdrawCpi, perc.Ins.Module.poolChecks, perc.Ins.Module.receiptChecks,
+  perc.Ins.Module.mulDivOk,
+  svm.Account.key, svm.Account.isSigner, svm.Account.isWritable, svm.Account.isDup, svm.Account.mem,
+  svm.Account.fld, svm.Account.put, svm.Account.setData, svm.Account.upd, svm.Bytes.rd, svm.Bytes.wr, svm.Bytes.byte,
+  svm.Account.guard, svm.Account.allOk, svm.Contract.step, svm.Contract.apply, svm.Contract.apply1, svm.Cpi.invoke, svm.Cpi.okAll,
+  svm.Cpi.okChange, svm.Cpi.beqL, svm.Cpi.restrict, native.List.replicate, perc.Ins.Module.len, perc.Ins.Module.nonDup,
+  perc.Ins.Module.tokProgOk, svm.Spl.tokenProgram, svm.Spl.transferChecked, svm.Spl.tcChecks, svm.Spl.tcEffects)
+
+-- the LP's withdrawal runs through the world and succeeds, paying the destination
+pub nv-ins-withdraw : (errOf ((world I1 P1).run 100 perc.Abi.ixWithdraw perc.Abi.dbWithdrawCore) ≡ 0)
+  × (svm.Spl.amount (fromOk ((world I1 P1).run 100 perc.Abi.ixWithdraw perc.Abi.dbWithdrawCore)) 5 ≡ svm.Spl.amount perc.Abi.dbWithdrawCore 5 + 658)
+  × (svm.Spl.amount (fromOk ((world I1 P1).run 100 perc.Abi.ixWithdraw perc.Abi.dbWithdrawCore)) 5 ≡ svm.Spl.amount perc.Abi.dbWithdrawCore 5
+       + perc.Liveness.wPay perc.Abi.ixWithdraw perc.Abi.dbWithdrawCore)
+unfolding K2
+nv-ins-withdraw = (refl, refl, refl)
+
+-- the same withdrawal WITHOUT the owner's signature is refused (missingRequiredSignature)
+abbrev pub ixWithdrawUnsigned : Ix
+ixWithdrawUnsigned = record perc.Abi.ixWithdraw { signers = [] }
+
+pub nv-ins-withdraw-unsigned : errOf ((world I1 P1).run 100 ixWithdrawUnsigned perc.Abi.dbWithdrawCore) ≡ perc.Errors.missingRequiredSignature
+unfolding K2
+nv-ins-withdraw-unsigned = refl
+
+-- an InsuranceModule DEPOSIT of 100 through the world: the module's CPI reaches Core op 8 (DepositInsurance)
+abbrev pub ixDeposit : Ix
+ixDeposit = record perc.Abi.ixWithdraw { ixd = wr 8 (wr 1 (replicate 9 0) 0 1) 1 100 }
+
+unfolding K3 = (K2, perc.Ins.Module.deposit, perc.Ins.Module.depositChecks, perc.Ins.Module.depositEffects, perc.Ins.Module.depositCpi,
+  perc.Ins.Module.depositOp, perc.Ins.Module.dNav, perc.Ins.Module.minted, perc.Ins.Module.newTotal,
+  perc.CoreOps.depositPool, perc.CoreOps.coreCredit, perc.CoreOps.ciChecks, perc.CoreOps.crHead, perc.CoreOps.crDex, perc.CoreOps.crVault,
+  perc.CoreOps.crTransfer, perc.CoreOps.crAdds, perc.CoreOps.crEffects)
+
+pub nv-ins-deposit : (errOf ((world I1 P1).run 100 ixDeposit perc.Abi.dbWithdrawCore) ≡ 0)
+  × (svm.Spl.amount (fromOk ((world I1 P1).run 100 ixDeposit perc.Abi.dbWithdrawCore)) 7 ≡ svm.Spl.amount perc.Abi.dbWithdrawCore 7 + 100)
+unfolding K3
+nv-ins-deposit = (refl, refl)

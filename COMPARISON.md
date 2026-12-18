@@ -173,6 +173,14 @@ Because InitDex/InitPool are not ported, the genesis state is any state that sat
   vaultBalance (`nv-moved`).
 * Both TRACE theorems apply to it (`nv-trace-inv1/2`).
 * Mutation check: a deposit of 60, more than the user holds, makes `nv-err`/`nv-run` fail.
+* InsuranceModule ops through `world.run`, on the generated `fx-linked` state (Ins id 100, Core id 102):
+  * an LP **Withdraw** succeeds and pays exactly `wPay` (`nv-ins-withdraw`). This exercises `coreCallee`,
+    `sigOk`, Core op 9 through `coreRun`, and the token CPI; it is the owner-signed branch of
+    `ins-receipt-safe` and the liveness witness.
+  * the same withdrawal **without the owner's signature** is refused with `missingRequiredSignature`
+    (`nv-ins-withdraw-unsigned`).
+  * an Ins **Deposit** of 100 succeeds through the module's CPI into Core op 8, and the vault gains exactly
+    100 (`nv-ins-deposit`). So the Deposit row is no longer vacuous.
 
 **Third-party CPI callees are modeled, as leaves.** A CPI from Ins/Vault goes to Core when addressed to Core.
 Otherwise it goes to **any** program `P.fc` (∀-quantified in `Params`), via svm-antt `foreignCallee`. **Not
