@@ -70,6 +70,10 @@ antt check --no-cache src   # exit 0: every declaration admitted, no holes, no a
 python3 tools/gen_abi.py    # regenerates src/Abi.antt from tools/ts_ix.json
 python3 tools/gen_abi.py --check   # read-only: prints SHA-256 of expected vs on-disk src/Abi.antt;
                                    # exit 0 match / 1 stale-or-missing / 2 error; never writes
+python3 tools/check_op9_fixture.py --check   # read-only: Vault Op 9 shared positive-path fixture
+                                   # (tools/fixtures/op9/); re-derives the expected post-state from
+                                   # the pre-state bytes and cross-checks the fx-pv-settle-* bytes;
+                                   # exit 0 agree / 1 mismatch / 2 error; never writes
 ```
 
 Fixture provenance (generator, inputs, digests) lives in `tools/fixtures/`.
