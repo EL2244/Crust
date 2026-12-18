@@ -1,0 +1,100 @@
+-- Core op 17 ClaimResolved (TradeAndLiqOps.lean `handleClaimResolved`, Kernels.lean `sweepResolvedDust`),
+-- ported as a final-values model over the exact layouts. Permissionless; accounts 0 dex, 1 market (RESOLVED),
+-- 2 portfolio; data [17]. Pays the flat leg's posPnl at the resolution ratio from realizedPool into capital,
+-- then sweeps the market's dust and orphan balances. No CPI: one own-data step of the three accounts.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use leb, ltb, eqb
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
+from svm.Bytes use rd
+from svm.Account use Db, Ix, key, fld, Res, ok, err, allOk, mem
+from svm.Contract use Eff, wfield, step
+from perc.Errors use arithmeticOverflow, marketMismatch
+from perc.CoreRefresh use U64, md, mdOk, legB, findLeg, dmpChecks, legNotFound, zeroLeg, bsp
+
+abbrev pub nonzeroOi : ℕ
+nonzeroOi = 118
+
+-- the statuses a claim accepts: RESOLVED
+abbrev pub resSt : ℕ → Bool
+resSt st = eqb st 2
+
+-- the claim of leg slot `j` and the sweep: every written field's FINAL value, and the requires in order
+pub record CV : Type 0 where
+  pub C : ℕ
+  pub I : ℕ
+  pub R : ℕ
+  pub Rew : ℕ
+  pub B : ℕ
+  pub rp : ℕ
+  pub ins : ℕ
+  pub tp : ℕ
+  pub fr : ℕ
+  pub rew : ℕ
+  pub buf : ℕ
+  pub cap : ℕ
+  pub pay : ℕ
+  pub free : Bool
+  pub cs : List (Bool × ℕ)
+
+unfoldable pub claimV : Db → ℕ → ℕ → ℕ → ℕ → CV
+claimV db D M F j =
+  let lb = legB j in
+  let pos0 = fld 8 db F (lb + 64) in let num = fld 8 db M 272 in let den = fld 8 db M 280 in
+  let noPay = eqb den 0 || eqb pos0 0 in
+  let pay = cond noPay 0 (md pos0 num den) in
+  let C0 = fld 8 db D 96 in let I0 = fld 8 db D 104 in let R0 = fld 8 db D 112 in let Rew0 = fld 8 db D 120 in let B0 = fld 8 db D 128 in
+  let rp0 = fld 8 db M 176 in let ins0 = fld 8 db M 184 in let tp0 = fld 8 db M 192 in let rew0 = fld 8 db M 304 in
+  let buf0 = fld 8 db M 400 in let cap0 = fld 8 db F 88 in
+  let rp1 = rp0 - pay in let R1 = R0 - pay in let cap1 = cap0 + pay in let C1 = C0 + pay in
+  let tp1 = cond (ltb 0 pos0) (tp0 - pos0) tp0 in
+  -- `sweepResolvedDust` (the market is RESOLVED)
+  let insA = not (eqb (fld 32 db M 368) 0) in let rewA = not (eqb (fld 32 db M 312) 0) in let bufA = not (eqb (fld 32 db M 408) 0) in
+  let sw = eqb tp1 0 in
+  let dB = sw && ltb 0 rp1 in let toIns = insA || not rewA in
+  let rp2 = cond dB 0 rp1 in let R2 = cond dB (R1 - rp1) R1 in
+  let ins2 = cond (dB && toIns) (ins0 + rp1) ins0 in let I2 = cond (dB && toIns) (I0 + rp1) I0 in
+  let rew2 = cond (dB && not toIns) (rew0 + rp1) rew0 in let Rew2 = cond (dB && not toIns) (Rew0 + rp1) Rew0 in
+  let oI = sw && not insA && rewA && ltb 0 ins2 in
+  let ins3 = cond oI 0 ins2 in let I3 = cond oI (I2 - ins2) I2 in let rew3 = cond oI (rew2 + ins2) rew2 in let Rew3 = cond oI (Rew2 + ins2) Rew2 in
+  let oB = sw && not bufA && ltb 0 buf0 in let oBr = oB && rewA in let oBi = oB && not rewA && insA in
+  let buf4 = cond (oBr || oBi) 0 buf0 in let B4 = cond (oBr || oBi) (B0 - buf0) B0 in
+  let rew4 = cond oBr (rew3 + buf0) rew3 in let Rew4 = cond oBr (Rew3 + buf0) Rew3 in
+  let ins4 = cond oBi (ins3 + buf0) ins3 in let I4 = cond oBi (I3 + buf0) I3 in
+  record
+  { C = C1 ; I = I4 ; R = R2 ; Rew = Rew4 ; B = B4 ; rp = rp2 ; ins = ins4 ; tp = tp1 ; fr = cond sw 0 (fld 8 db M 360)
+  ; rew = rew4 ; buf = buf4 ; cap = cap1 ; pay = pay
+  ; free = not (eqb (fld 1 db F lb) 0) && eqb (fld 1 db F (lb + 1)) 0 && eqb (fld 8 db F (lb + 48)) 0 && eqb (fld 8 db F (lb + 96)) 0
+  ; cs = [ (noPay || mdOk pos0 num den, arithmeticOverflow)
+    , (leb pay rp0, arithmeticOverflow), (leb pay R0, arithmeticOverflow), (ltb cap1 U64, arithmeticOverflow), (ltb C1 U64, arithmeticOverflow)
+    , (eqb pos0 0 || leb pos0 tp0, arithmeticOverflow)
+    , (not dB || leb rp1 R1, arithmeticOverflow)
+    , (not (dB && toIns) || (ltb (ins0 + rp1) U64 && ltb (I0 + rp1) U64), arithmeticOverflow)
+    , (not (dB && not toIns) || (ltb (rew0 + rp1) U64 && ltb (Rew0 + rp1) U64), arithmeticOverflow)
+    , (not oI || (leb ins2 I2 && ltb (rew2 + ins2) U64 && ltb (Rew2 + ins2) U64), arithmeticOverflow)
+    , (not (oBr || oBi) || leb buf0 B0, arithmeticOverflow)
+    , (not oBr || (ltb (rew3 + buf0) U64 && ltb (Rew3 + buf0) U64), arithmeticOverflow)
+    , (not oBi || (ltb (ins3 + buf0) U64 && ltb (I3 + buf0) U64), arithmeticOverflow) ] }
+
+-- the writes: the Dex's five totals, the market's dust / insurance / pnl / fronted / rewards / buffer, the
+-- portfolio's capital, and the leg (posPnl 0, or the leg zeroed when it ends empty)
+unfoldable pub claimEffects : ℕ → ℕ → ℕ → ℕ → CV → List Eff
+claimEffects D M F j v = let lb = legB j in
+  wfield 8 D 96 v.C ∷ wfield 8 D 104 v.I ∷ wfield 8 D 112 v.R ∷ wfield 8 D 120 v.Rew ∷ wfield 8 D 128 v.B
+  ∷ wfield 8 M 176 v.rp ∷ wfield 8 M 184 v.ins ∷ wfield 8 M 192 v.tp ∷ wfield 8 M 360 v.fr ∷ wfield 8 M 304 v.rew ∷ wfield 8 M 400 v.buf
+  ∷ wfield 8 F 88 v.cap
+  ∷ cond v.free (zeroLeg F lb) [ wfield 8 F (lb + 64) 0 ]
+
+-- OP 17 ClaimResolved
+unfoldable pub claimResolved : Ix → Db → Res Db
+claimResolved ix db =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let j = findLeg db F (fld 8 db M 8) in let lb = legB j in
+  let v = claimV db D M F j in
+  step (std.List.◌++◌ (dmpChecks resSt ix db)
+         ((ltb j 8, legNotFound) ∷ (eqb (fld 32 db F (lb + 16)) M, marketMismatch)
+          ∷ (eqb (fld 1 db F (lb + 1)) 0 && eqb (fld 8 db F (lb + 48)) 0, nonzeroOi) ∷ v.cs))
+       (claimEffects D M F j v) db
