@@ -466,7 +466,7 @@ vault Op 9 through Core op 7 (owner's token account, Dex vault, portfolio, Dex).
 **Slice 4 snapshot.** The slice-4 TRACE machinery and its five TRACE theorems (plus the STEP liveness lemma)
 add the following:
 
-* svm-antt `Trace.antt`: 1112 lines, all generic. It holds the trace model, the invariant lifters,
+* svm-antt `Trace.antt`: 1009 lines, all generic. It holds the trace model, the invariant lifters,
   `watch-step`, the third-party callee, frames, sums, and the SPL shape lemmas.
 * perc:
   * `Global` 617 (INV-1, plus the generic Ins/Vault preservation `ins-keepsI`/`vault-keepsI`);
