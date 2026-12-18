@@ -112,3 +112,136 @@ unfolding isDex stateOf
 ck-same core mk cO tO db post c =
   ( λ k s. svm.Account.fld-bytes 8 db post k cO (c.0 k ((eqb-eq-true_iff _ _).0 (grind_qf s))).0
   , λ k d. svm.Account.fld-bytes 8 db post k tO (c.0 k ((eqb-eq-true_iff _ _).0 (grind_qf d))).0 )
+
+-- ---- Core's cash ops: they write ONLY the cash field `cO` of one state `k1` and the total `tO` and
+-- vaultBalance (88) of its Dex `k0`
+
+pub record CoreWrite (core : ℕ) (db post : Db) (k0 k1 cO tO : ℕ) : Type 0 where
+  pub own : (k : ℕ) → (post k).owner ≡ (db k).owner
+  pub len : (k : ℕ) → (db k).owner ≡ core → length (post k).bytes ≡ length (db k).bytes
+  pub rest : (k : ℕ) → (db k).owner ≡ core → (k ≡ k0 → ⊥) → (k ≡ k1 → ⊥) → (post k).bytes ≡ (db k).bytes
+  pub at1 : (w o : ℕ) → (o + w ≤ cO) ⊎ (cO + 8 ≤ o) → fld w post k1 o ≡ fld w db k1 o
+  pub at0 : (w o : ℕ) → (o + w ≤ tO) ⊎ (tO + 8 ≤ o) → (o + w ≤ 88) ⊎ (96 ≤ o) → fld w post k0 o ≡ fld w db k0 o
+  pub n01 : k0 ≡ k1 → ⊥
+
+-- the kinds and links of Core's accounts survive such a write
+pub cw-frozen : (core : ℕ) (db post : Db) (k0 k1 cO tO : ℕ) → CoreWrite core db post k0 k1 cO tO
+  → ((mk : Bool) → (cO + 8 ≤ linkOf mk) ⊎ (linkOf mk + 32 ≤ cO)) → 4 ≤ cO → 96 ≤ tO
+  → Frozen core db post
+unfolding isDex stateOf
+cw-frozen core db post k0 k1 cO tO c lk c4 t96 k =
+  let o : (post k).owner ≡ (db k).owner = c.own k in
+  ( λ d. let oc : (db k).owner ≡ core = sym o ∙ (eqb-eq-true_iff _ _).0 (grind_qf d) in
+      let l = c.len k oc in
+      let m : svm.Bytes.rd 4 (post k).bytes 0 ≡ svm.Bytes.rd 4 (db k).bytes 0 = bsplit (eqb k k0)
+        (λ e. rw ((eqb-eq-true_iff _ _).0 e) (unfold fld in c.at0 4 0 (inl omega) (inl omega)))
+        (λ e. bsplit (eqb k k1) (λ e1. rw ((eqb-eq-true_iff _ _).0 e1) (unfold fld in c.at1 4 0 (inl omega)))
+          (λ e1. ap (λ bs. svm.Bytes.rd 4 bs 0) (c.rest k oc ((eqb-eq-false_iff _ _).0 e) ((eqb-eq-false_iff _ _).0 e1)))) in
+      rw (← o, ← l, ← m) d
+  , λ mk s. let oc : (db k).owner ≡ core = sym o ∙ (eqb-eq-true_iff _ _).0 (grind_qf s) in
+      let l = c.len k oc in
+      let fx : (w p : ℕ) → (p + w ≤ cO) ⊎ (cO + 8 ≤ p) → p + w ≤ 88 → fld w post k p ≡ fld w db k p = λ w p h1 h2. bsplit (eqb k k0)
+        (λ e. rw ((eqb-eq-true_iff _ _).0 e) (c.at0 w p (inl (omega (h2, t96))) (inl h2)))
+        (λ e. bsplit (eqb k k1) (λ e1. rw ((eqb-eq-true_iff _ _).0 e1) (c.at1 w p h1))
+          (λ e1. svm.Account.fld-bytes w db post k p (c.rest k oc ((eqb-eq-false_iff _ _).0 e) ((eqb-eq-false_iff _ _).0 e1)))) in
+      let m : svm.Bytes.rd 4 (post k).bytes 0 ≡ svm.Bytes.rd 4 (db k).bytes 0 = unfold fld in fx 4 0 (inl c4) omega in
+      ( rw (← o, ← l, ← m) s, fx 32 (linkOf mk) (sw (lk mk)) (lk88 mk) ) )
+  where
+    sw : {a b : ℕ} → (b + 8 ≤ a) ⊎ (a + 32 ≤ b) → (a + 32 ≤ b) ⊎ (b + 8 ≤ a)
+    sw (inl x) = inr x
+    sw (inr x) = inl x
+    lk88 : (mk : Bool) → linkOf mk + 32 ≤ 88
+    lk88 true = unfold linkOf in omega
+    lk88 false = unfold linkOf in omega
+
+-- a Dex is no state and a state is no Dex (by size)
+pub dex-not-state : (core : ℕ) (mk : Bool) (a : Account) → isDex core a ≡ true → stateOf core mk a ≡ true → ⊥
+unfolding isDex stateOf
+dex-not-state core mk a d s = bsplit mk (λ t. let s2 = rw t at s in grind_qf (d, s2)) (λ t. let s2 = rw t at s in grind_qf (d, s2))
+
+-- the MOVED bucket
+pub cw-bstep : (core : ℕ) (db post : Db) (k0 k1 : ℕ) (mk : Bool) (cO tO dn up : ℕ) → CoreWrite core db post k0 k1 cO tO
+  → fld 8 post k1 cO + dn ≡ fld 8 db k1 cO + up → fld 8 post k0 tO + dn ≡ fld 8 db k0 tO + up
+  → Member core mk db k0 k1 → isDex core (db k0) ≡ true → dn ≤ fld 8 db k1 cO
+  → BStep core mk cO tO db post k1 k0 dn up
+unfolding isDex stateOf
+cw-bstep core db post k0 k1 mk cO tO dn up c v1 v0 mem dk le = record
+  { sameS = λ k s n. bsplit (eqb k k0)
+      (λ e. absurd (dex-not-state core mk (db k) (rw ((eqb-eq-true_iff _ _).0 e) dk) s))
+      (λ e. svm.Account.fld-bytes 8 db post k cO (c.rest k ((eqb-eq-true_iff _ _).0 (grind_qf s)) ((eqb-eq-false_iff _ _).0 e) n))
+  ; sameD = λ k d n. bsplit (eqb k k1)
+      (λ e. absurd (dex-not-state core mk (db k) d (rw ((eqb-eq-true_iff _ _).0 e) mem.0)))
+      (λ e. svm.Account.fld-bytes 8 db post k tO (c.rest k ((eqb-eq-true_iff _ _).0 (grind_qf d)) n ((eqb-eq-false_iff _ _).0 e)))
+  ; moveS = v1 ; moveD = v0 ; anchor = (mem, dk, le) }
+
+-- ANOTHER bucket, whose fields the write misses
+pub cw-bsame : (core : ℕ) (db post : Db) (k0 k1 : ℕ) (mk0 mk : Bool) (cO tO c t : ℕ) → CoreWrite core db post k0 k1 cO tO
+  → stateOf core mk0 (db k1) ≡ true → isDex core (db k0) ≡ true
+  → (stateOf core mk (db k1) ≡ true → (c + 8 ≤ cO) ⊎ (cO + 8 ≤ c)) → (t + 8 ≤ tO) ⊎ (tO + 8 ≤ t) → (t + 8 ≤ 88) ⊎ (96 ≤ t)
+  → BSame core mk c t db post
+unfolding isDex stateOf
+cw-bsame core db post k0 k1 mk0 mk cO tO c t cw s1 dk dc dt d88 =
+  ( λ k s. bsplit (eqb k k0)
+      (λ e. absurd (dex-not-state core mk (db k) (rw ((eqb-eq-true_iff _ _).0 e) dk) s))
+      (λ e. bsplit (eqb k k1) (λ e1. let kk : k ≡ k1 = (eqb-eq-true_iff _ _).0 e1 in rw kk (cw.at1 8 c (dc (rw kk at s))))
+        (λ e1. svm.Account.fld-bytes 8 db post k c (cw.rest k ((eqb-eq-true_iff _ _).0 (grind_qf s)) ((eqb-eq-false_iff _ _).0 e) ((eqb-eq-false_iff _ _).0 e1))))
+  , λ k d. bsplit (eqb k k1)
+      (λ e. absurd (dex-not-state core mk0 (db k) d (rw ((eqb-eq-true_iff _ _).0 e) s1)))
+      (λ e. bsplit (eqb k k0) (λ e0. rw ((eqb-eq-true_iff _ _).0 e0) (cw.at0 8 t dt d88))
+        (λ e0. svm.Account.fld-bytes 8 db post k t (cw.rest k ((eqb-eq-true_iff _ _).0 (grind_qf d)) ((eqb-eq-false_iff _ _).0 e0) ((eqb-eq-false_iff _ _).0 e)))) )
+
+pub two-kinds : (core : ℕ) (a : Account) → stateOf core true a ≡ true → stateOf core false a ≡ true → ⊥
+unfolding stateOf
+two-kinds core a x y = grind_qf (x, y)
+
+-- INV-3: all three buckets
+abbrev pub Inv3 : ℕ → Db → Type 0
+Inv3 core db = InvB core true perc.Core.M_insurance perc.Core.D_totalInsurance db × InvB core true perc.Core.M_buffer perc.Core.D_totalBuffer db
+  × InvB core false perc.Core.F_cap perc.Core.D_totalCapital db
+
+pub cw-frz : (core : ℕ) (db post : Db) (k0 k1 cO tO : ℕ) → CoreWrite core db post k0 k1 cO tO
+  → (cO ≡ perc.Core.M_insurance) ⊎ ((cO ≡ perc.Core.M_buffer) ⊎ (cO ≡ perc.Core.F_cap)) → 96 ≤ tO → Frozen core db post
+cw-frz core db post k0 k1 cO tO c oc t = cw-frozen core db post k0 k1 cO tO c (λ mk. go mk oc) (g4 oc) t
+  where
+    g4 : {x : ℕ} → (x ≡ perc.Core.M_insurance) ⊎ ((x ≡ perc.Core.M_buffer) ⊎ (x ≡ perc.Core.F_cap)) → 4 ≤ x
+    g4 (inl e) = rw e omega
+    g4 (inr (inl e)) = rw e omega
+    g4 (inr (inr e)) = rw e omega
+    go : (mk : Bool) → (cO ≡ perc.Core.M_insurance) ⊎ ((cO ≡ perc.Core.M_buffer) ⊎ (cO ≡ perc.Core.F_cap)) → (cO + 8 ≤ linkOf mk) ⊎ (linkOf mk + 32 ≤ cO)
+    go true (inl e) = rw e (unfold linkOf in inr omega)
+    go true (inr (inl e)) = rw e (unfold linkOf in inr omega)
+    go true (inr (inr e)) = rw e (unfold linkOf in inr omega)
+    go false (inl e) = rw e (unfold linkOf in inr omega)
+    go false (inr (inl e)) = rw e (unfold linkOf in inr omega)
+    go false (inr (inr e)) = rw e (unfold linkOf in inr omega)
+
+-- A CORE CASH OP ON THE INSURANCE / BUFFER / CAPITAL BUCKET KEEPS INV-3
+pub cw-inv3-ins : (core : ℕ) (db post : Db) (k0 k1 dn up : ℕ) → CoreWrite core db post k0 k1 perc.Core.M_insurance perc.Core.D_totalInsurance
+  → fld 8 post k1 perc.Core.M_insurance + dn ≡ fld 8 db k1 perc.Core.M_insurance + up
+  → fld 8 post k0 perc.Core.D_totalInsurance + dn ≡ fld 8 db k0 perc.Core.D_totalInsurance + up
+  → Member core true db k0 k1 → isDex core (db k0) ≡ true → dn ≤ fld 8 db k1 perc.Core.M_insurance → Inv3 core db → Inv3 core post
+cw-inv3-ins core db post k0 k1 dn up c v1 v0 m dk le i =
+  let fz = cw-frz core db post k0 k1 _ _ c (inl refl) omega in
+  ( invB-keeps core true _ _ db post k1 k0 dn up fz (cw-bstep core db post k0 k1 true _ _ dn up c v1 v0 m dk le) i.0
+  , invB-same core true _ _ db post fz (cw-bsame core db post k0 k1 true true _ _ _ _ c m.0 dk (λ s. inr omega) (inr omega) (inr omega)) i.1
+  , invB-same core false _ _ db post fz (cw-bsame core db post k0 k1 true false _ _ _ _ c m.0 dk (λ s. absurd (two-kinds core _ m.0 s)) (inl omega) (inr omega)) i.2 )
+
+pub cw-inv3-buf : (core : ℕ) (db post : Db) (k0 k1 dn up : ℕ) → CoreWrite core db post k0 k1 perc.Core.M_buffer perc.Core.D_totalBuffer
+  → fld 8 post k1 perc.Core.M_buffer + dn ≡ fld 8 db k1 perc.Core.M_buffer + up
+  → fld 8 post k0 perc.Core.D_totalBuffer + dn ≡ fld 8 db k0 perc.Core.D_totalBuffer + up
+  → Member core true db k0 k1 → isDex core (db k0) ≡ true → dn ≤ fld 8 db k1 perc.Core.M_buffer → Inv3 core db → Inv3 core post
+cw-inv3-buf core db post k0 k1 dn up c v1 v0 m dk le i =
+  let fz = cw-frz core db post k0 k1 _ _ c (inr (inl refl)) omega in
+  ( invB-same core true _ _ db post fz (cw-bsame core db post k0 k1 true true _ _ _ _ c m.0 dk (λ s. inl omega) (inl omega) (inr omega)) i.0
+  , invB-keeps core true _ _ db post k1 k0 dn up fz (cw-bstep core db post k0 k1 true _ _ dn up c v1 v0 m dk le) i.1
+  , invB-same core false _ _ db post fz (cw-bsame core db post k0 k1 true false _ _ _ _ c m.0 dk (λ s. absurd (two-kinds core _ m.0 s)) (inl omega) (inr omega)) i.2 )
+
+pub cw-inv3-cap : (core : ℕ) (db post : Db) (k0 k1 dn up : ℕ) → CoreWrite core db post k0 k1 perc.Core.F_cap perc.Core.D_totalCapital
+  → fld 8 post k1 perc.Core.F_cap + dn ≡ fld 8 db k1 perc.Core.F_cap + up
+  → fld 8 post k0 perc.Core.D_totalCapital + dn ≡ fld 8 db k0 perc.Core.D_totalCapital + up
+  → Member core false db k0 k1 → isDex core (db k0) ≡ true → dn ≤ fld 8 db k1 perc.Core.F_cap → Inv3 core db → Inv3 core post
+cw-inv3-cap core db post k0 k1 dn up c v1 v0 m dk le i =
+  let fz = cw-frz core db post k0 k1 _ _ c (inr (inr refl)) omega in
+  ( invB-same core true _ _ db post fz (cw-bsame core db post k0 k1 false true _ _ _ _ c m.0 dk (λ s. absurd (two-kinds core _ s m.0)) (inr omega) (inr omega)) i.0
+  , invB-same core true _ _ db post fz (cw-bsame core db post k0 k1 false true _ _ _ _ c m.0 dk (λ s. absurd (two-kinds core _ s m.0)) (inr omega) (inr omega)) i.1
+  , invB-keeps core false _ _ db post k1 k0 dn up fz (cw-bstep core db post k0 k1 false _ _ dn up c v1 v0 m dk le) i.2 )
