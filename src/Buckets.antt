@@ -361,57 +361,40 @@ cash-inv3 core db post k0 k1 (inl c) i = cw-inv3-ins core db post k0 k1 c.dn c.u
 cash-inv3 core db post k0 k1 (inr (inl c)) i = cw-inv3-buf core db post k0 k1 c.dn c.up c.cw c.v1 c.v0 c.mm c.dk c.le i
 cash-inv3 core db post k0 k1 (inr (inr c)) i = cw-inv3-cap core db post k0 k1 c.dn c.up c.cw c.v1 c.v0 c.mm c.dk c.le i
 
+pub b-tsep : {mk : Bool} {cO tO : ℕ} → perc.Global.Bucket mk cO tO → (tO + 8 ≤ 88) ⊎ (96 ≤ tO)
+b-tsep (inl x) = rw x.2 (inr omega)
+b-tsep (inr (inl x)) = rw x.2 (inr omega)
+b-tsep (inr (inr x)) = rw x.2 (inr omega)
+
+pub b-t136 : {mk : Bool} {cO tO : ℕ} → perc.Global.Bucket mk cO tO → (96 ≤ tO) × (tO + 8 ≤ 136)
+b-t136 (inl x) = rw x.2 (omega, omega)
+b-t136 (inr (inl x)) = rw x.2 (omega, omega)
+b-t136 (inr (inr x)) = rw x.2 (omega, omega)
+
+-- a write on the eliminator's bucket is a write on one of the three named buckets
+pub pick : (core : ℕ) (db post : Db) (k0 k1 : ℕ) {mk : Bool} {cO tO : ℕ} → perc.Global.Bucket mk cO tO → CashW core db post k0 k1 mk cO tO
+  → CoreCash core db post k0 k1
+pick core db post k0 k1 (inl x) w = inl (rw (x.0, x.1, x.2) at w)
+pick core db post k0 k1 (inr (inl x)) w = inr (inl (rw (x.0, x.1, x.2) at w))
+pick core db post k0 k1 (inr (inr x)) w = inr (inr (rw (x.0, x.1, x.2) at w))
+
 -- EVERY PORTED CORE OP IS SUCH A WRITE (on its Dex, account 0, and state, account 1)
 pub core-cash : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRun fresh ix db ≡ ok post → ix.prog ≡ core
   → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → CoreCash core db post (key ix 0) (key ix 1)
-unfolding perc.Global.coreRun perc.CoreOps.withdrawCollateral perc.CoreOps.coreWithdraw perc.Global.coreCash perc.CoreOps.depositCollateral perc.CoreOps.depositPool perc.CoreOps.coreProgram
-core-cash core fresh ix db post h pc nt n22 =
-  go0 (eqb (svm.Bytes.rd 1 ix.ixd 0) 7) (eqb (svm.Bytes.rd 1 ix.ixd 0) 6 || eqb (svm.Bytes.rd 1 ix.ixd 0) 8 || eqb (svm.Bytes.rd 1 ix.ixd 0) 24) h
+core-cash core fresh ix db post h pc nt n22 = go (perc.Global.core-elim core fresh ix db post h)
   where
-    dins : (h2 : perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix db perc.Core.M_insurance perc.Core.M_insuranceAuth perc.Core.D_totalInsurance) perc.Core.M_insurance perc.Core.D_totalInsurance ix db ≡ ok post) → CoreCash core db post (key ix 0) (key ix 1)
-    dins h2 = let c = debit-ok _ _ _ ix db post h2 in let E = perc.Linked.cw-enabled ix db _ _ _ c in
-      let mv = perc.Linked.debit-moves _ _ _ 464 ix db post h2 (perc.Linked.cw-enabled ix db _ _ _) omega (inr omega) omega in
-      let an = cw-anchor core ix db _ _ _ c pc in
-      inl (record { cw = debit-cw core _ _ _ 464 ix db post h2 pc (λ x. (perc.Linked.cw-enabled ix db _ _ _ x, perc.Global.cw-tp ix db _ _ _ x)) nt n22
-        ; dn = _ ; up = 0 ; v1 = omega mv.2 ; v0 = omega mv.3 ; mm = an.0 ; dk = an.1 ; le = E.8 })
-    dbuf : (h2 : perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix db perc.Core.M_buffer perc.Core.M_bufferAuth perc.Core.D_totalBuffer) perc.Core.M_buffer perc.Core.D_totalBuffer ix db ≡ ok post) → CoreCash core db post (key ix 0) (key ix 1)
-    dbuf h2 = let c = debit-ok _ _ _ ix db post h2 in let E = perc.Linked.cw-enabled ix db _ _ _ c in
-      let mv = perc.Linked.debit-moves _ _ _ 464 ix db post h2 (perc.Linked.cw-enabled ix db _ _ _) omega (inr omega) omega in
-      let an = cw-anchor core ix db _ _ _ c pc in
-      inr (inl (record { cw = debit-cw core _ _ _ 464 ix db post h2 pc (λ x. (perc.Linked.cw-enabled ix db _ _ _ x, perc.Global.cw-tp ix db _ _ _ x)) nt n22
-        ; dn = _ ; up = 0 ; v1 = omega mv.2 ; v0 = omega mv.3 ; mm = an.0 ; dk = an.1 ; le = E.8 }))
-    dcap : (h2 : perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.wcChecks fresh ix db) perc.Core.F_cap perc.Core.D_totalCapital ix db ≡ ok post) → CoreCash core db post (key ix 0) (key ix 1)
-    dcap h2 = let c = debit-ok _ _ _ ix db post h2 in let E = perc.Linked.wc-enabled fresh ix db c in
-      let mv = perc.Linked.debit-moves _ _ _ 976 ix db post h2 (perc.Linked.wc-enabled fresh ix db) omega (inr omega) omega in
-      let an = wc-anchor core fresh ix db c pc in
-      inr (inr (record { cw = debit-cw core _ _ _ 976 ix db post h2 pc (λ x. (perc.Linked.wc-enabled fresh ix db x, perc.Global.wc-tp fresh ix db x)) nt n22
-        ; dn = _ ; up = 0 ; v1 = omega mv.2 ; v0 = omega mv.3 ; mm = an.0 ; dk = an.1 ; le = E.8 }))
-    cash : (a b : Bool) → cond a (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.dcChecks ix db) perc.Core.F_cap perc.Core.D_totalCapital ix db)
-        (cond b (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix db) perc.Core.M_insurance perc.Core.D_totalInsurance ix db)
-          (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix db) perc.Core.M_buffer perc.Core.D_totalBuffer ix db)) ≡ ok post → CoreCash core db post (key ix 0) (key ix 1)
-    cash true b h2 = let c = credit-ok _ _ _ ix db post h2 in let an = dc-anchor core ix db c pc in
-      let v = credit-vals core _ _ _ 976 ix db post h2 pc (perc.Global.dc-enabled ix db) nt n22 omega omega omega in
-      inr (inr (record { cw = credit-cw core _ _ _ 976 ix db post h2 pc (perc.Global.dc-enabled ix db) nt n22
-        ; dn = 0 ; up = _ ; v1 = v.0 ; v0 = v.1 ; mm = an.0 ; dk = an.1 ; le = omega }))
-    cash false true h2 = let c = credit-ok _ _ _ ix db post h2 in let an = ci-anchor core ix db c pc in
-      let v = credit-vals core _ _ _ 464 ix db post h2 pc (perc.Global.ci-enabled ix db) nt n22 omega omega omega in
-      inl (record { cw = credit-cw core _ _ _ 464 ix db post h2 pc (perc.Global.ci-enabled ix db) nt n22
+    go : perc.Global.DCase core ix db post ⊎ perc.Global.CCase core ix db post → CoreCash core db post (key ix 0) (key ix 1)
+    go (inl d) =
+      let c = debit-ok d.cs d.cO d.tO ix db post d.run in let F = d.facts c in let an = F.3 pc in
+      let mv = perc.Linked.debit-moves d.cs d.cO d.tO d.L ix db post d.run (λ x. (d.facts x).0) d.cL (b-tsep d.bk) (b-t136 d.bk).1 in
+      pick core db post _ _ d.bk (record { cw = debit-cw core d.cs d.cO d.tO d.L ix db post d.run pc (λ x. ((d.facts x).0, (d.facts x).1)) nt n22
+        ; dn = _ ; up = 0 ; v1 = omega mv.2 ; v0 = omega mv.3 ; mm = an.0 ; dk = an.1 ; le = F.0.8 })
+    go (inr cc0) =
+      let c = credit-ok cc0.cs cc0.cO cc0.tO ix db post cc0.run in let an = (cc0.facts c).1 pc in
+      let tb = b-t136 cc0.bk in
+      let v = credit-vals core cc0.cs cc0.cO cc0.tO cc0.L ix db post cc0.run pc (λ x. (cc0.facts x).0) nt n22 cc0.cL tb.0 tb.1 in
+      pick core db post _ _ cc0.bk (record { cw = credit-cw core cc0.cs cc0.cO cc0.tO cc0.L ix db post cc0.run pc (λ x. (cc0.facts x).0) nt n22
         ; dn = 0 ; up = _ ; v1 = v.0 ; v0 = v.1 ; mm = an.0 ; dk = an.1 ; le = omega })
-    cash false false h2 = let c = credit-ok _ _ _ ix db post h2 in let an = ci-anchor core ix db c pc in
-      let v = credit-vals core _ _ _ 464 ix db post h2 pc (perc.Global.ci-enabled ix db) nt n22 omega omega omega in
-      inr (inl (record { cw = credit-cw core _ _ _ 464 ix db post h2 pc (perc.Global.ci-enabled ix db) nt n22
-        ; dn = 0 ; up = _ ; v1 = v.0 ; v0 = v.1 ; mm = an.0 ; dk = an.1 ; le = omega }))
-    debit : (b c : Bool) → cond b (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix db perc.Core.M_insurance perc.Core.M_insuranceAuth perc.Core.D_totalInsurance) perc.Core.M_insurance perc.Core.D_totalInsurance ix db)
-          (cond c (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix db perc.Core.M_buffer perc.Core.M_bufferAuth perc.Core.D_totalBuffer) perc.Core.M_buffer perc.Core.D_totalBuffer ix db) (err perc.Errors.invalidInstruction)) ≡ ok post
-      → CoreCash core db post (key ix 0) (key ix 1)
-    debit true c h2 = dins h2
-    debit false true h2 = dbuf h2
-    debit false false h2 = absurd cc
-    go0 : (a c : Bool) → cond a (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.wcChecks fresh ix db) perc.Core.F_cap perc.Core.D_totalCapital ix db)
-        (cond c (perc.Global.coreCash fresh ix db) (perc.CoreOps.coreProgram svm.Spl.tokenProgram ix db)) ≡ ok post → CoreCash core db post (key ix 0) (key ix 1)
-    go0 true c h2 = dcap h2
-    go0 false true h2 = cash (eqb (svm.Bytes.rd 1 ix.ixd 0) 6) (eqb (svm.Bytes.rd 1 ix.ixd 0) 8) h2
-    go0 false false h2 = debit (eqb (svm.Bytes.rd 1 ix.ixd 0) 9) (eqb (svm.Bytes.rd 1 ix.ixd 0) 25) h2
 
 -- EVERY PORTED CORE OP KEEPS INV-3
 pub core-inv3 : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRun fresh ix db ≡ ok post → ix.prog ≡ core
@@ -465,26 +448,11 @@ local-inv3 core p nc cs es d d' h w a =
                     , λ k n o. absurd (n (sym (ot k) ∙ o)) ) a
 
 pub core-n7 : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRun fresh ix db ≡ ok post → 7 ≤ svm.Account.nAccs ix
-unfolding perc.Global.coreRun perc.CoreOps.withdrawCollateral perc.CoreOps.coreWithdraw perc.Global.coreCash perc.CoreOps.depositCollateral perc.CoreOps.depositPool perc.CoreOps.coreProgram
-core-n7 fresh ix db post h = go0 (eqb (svm.Bytes.rd 1 ix.ixd 0) 7) (eqb (svm.Bytes.rd 1 ix.ixd 0) 6 || eqb (svm.Bytes.rd 1 ix.ixd 0) 8 || eqb (svm.Bytes.rd 1 ix.ixd 0) 24) h
+core-n7 fresh ix db post h = go (perc.Global.core-elim 0 fresh ix db post h)
   where
-    cash : (a b : Bool) → cond a (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.dcChecks ix db) perc.Core.F_cap perc.Core.D_totalCapital ix db)
-        (cond b (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix db) perc.Core.M_insurance perc.Core.D_totalInsurance ix db)
-          (perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix db) perc.Core.M_buffer perc.Core.D_totalBuffer ix db)) ≡ ok post → 7 ≤ svm.Account.nAccs ix
-    cash true b h2 = perc.Solvency.credit-n7 _ _ _ _ ix db post h2 (perc.Global.dc-enabled ix db)
-    cash false true h2 = perc.Solvency.credit-n7 _ _ _ _ ix db post h2 (perc.Global.ci-enabled ix db)
-    cash false false h2 = perc.Solvency.credit-n7 _ _ _ _ ix db post h2 (perc.Global.ci-enabled ix db)
-    debit : (b c : Bool) → cond b (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix db perc.Core.M_insurance perc.Core.M_insuranceAuth perc.Core.D_totalInsurance) perc.Core.M_insurance perc.Core.D_totalInsurance ix db)
-          (cond c (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix db perc.Core.M_buffer perc.Core.M_bufferAuth perc.Core.D_totalBuffer) perc.Core.M_buffer perc.Core.D_totalBuffer ix db) (err perc.Errors.invalidInstruction)) ≡ ok post
-      → 7 ≤ svm.Account.nAccs ix
-    debit true c h2 = perc.Solvency.debit-n7 _ _ _ 464 ix db post h2 (perc.Linked.cw-enabled ix db _ _ _)
-    debit false true h2 = perc.Solvency.debit-n7 _ _ _ 464 ix db post h2 (perc.Linked.cw-enabled ix db _ _ _)
-    debit false false h2 = absurd cc
-    go0 : (a c : Bool) → cond a (perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.wcChecks fresh ix db) perc.Core.F_cap perc.Core.D_totalCapital ix db)
-        (cond c (perc.Global.coreCash fresh ix db) (perc.CoreOps.coreProgram svm.Spl.tokenProgram ix db)) ≡ ok post → 7 ≤ svm.Account.nAccs ix
-    go0 true c h2 = perc.Solvency.debit-n7 _ _ _ 976 ix db post h2 (perc.Linked.wc-enabled fresh ix db)
-    go0 false true h2 = cash (eqb (svm.Bytes.rd 1 ix.ixd 0) 6) (eqb (svm.Bytes.rd 1 ix.ixd 0) 8) h2
-    go0 false false h2 = debit (eqb (svm.Bytes.rd 1 ix.ixd 0) 9) (eqb (svm.Bytes.rd 1 ix.ixd 0) 25) h2
+    go : perc.Global.DCase 0 ix db post ⊎ perc.Global.CCase 0 ix db post → 7 ≤ svm.Account.nAccs ix
+    go (inl d) = (d.facts (debit-ok d.cs d.cO d.tO ix db post d.run)).0.0
+    go (inr c) = (c.facts (credit-ok c.cs c.cO c.tO ix db post c.run)).0.0
 
 -- a module CPI (to Core or any third party) keeps INV-3
 pub callee-inv3 : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) → perc.Global.CalleeI (Inv3 I.core) (perc.Global.coreCallee I P me) me
