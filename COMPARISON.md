@@ -66,6 +66,26 @@ for a user promise. The `Scope` column in the tables below marks each row. All r
 
    The INV-2 vault is an initialized 165-byte account (`VaultFacts` pins state ≠ 0).
 3. Not used yet: the oracle push is the Pyth value; keeper and user liveness.
+4. **Loads past `data_len` fault** (mainnet SIMD-0460 + account-data direct mapping; percolator-lean
+   #234). `rd` / `fld` are total (0 past the end), so each handler model lists every load the program makes
+   before any size require on that account as an svm-antt `Account.loads` guard
+   (`ACCOUNT_DATA_TOO_SMALL`). The model then fails exactly where the program faults. Which loads need a
+   guard is a modelling obligation, checked by hand against the Lean source. The TCB track will check it
+   against the binary. Guards today:
+   * Ins Withdraw / RequestWithdraw: the market's magic and marketId. The live-market test binds every
+     `(← load)` before its `if`.
+   * Vault Op 9: the Dex's quoteMint and the vault portfolio's totalIm.
+   * Every other ported handler requires the size of each account before it reads it.
+
+   **Finding (mirrors #234), proved:** `withdraw-closed-market-faults` / `request-closed-market-faults`.
+   * Against a market shorter than 16 bytes these Ins ops never succeed. A closed market is reaped to 0
+     bytes.
+   * The real Core op 19 closes a resolved, empty market permissionlessly (any signer). After that, the
+     pool's LPs cannot burn their shares or close their receipts.
+   * Their NAV is 0 at that point, since the close requires insurance = fronted = buffer = 0. The loss is
+     the receipt rent, not principal.
+   * `ins-exit-trace` is unaffected: its exit (`LpExit.mkt`) is from a live market.
+   * Op 19 is not ported yet, so no ported op shrinks a market in this world today.
 
 **Proved once, generic (svm-antt Trace):**
 

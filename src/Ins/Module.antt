@@ -83,6 +83,10 @@ depositOp k = cond (eqb k 0) OP_DEPOSIT_INSURANCE OP_DEPOSIT_BUFFER
 unfoldable pub withdrawOp : ℕ → ℕ
 withdrawOp k = cond (eqb k 0) OP_WITHDRAW_INSURANCE OP_WITHDRAW_BUFFER
 
+-- the loads the live-market test makes whatever the market's size (magic, marketId)
+unfoldable pub mktLoads : Db → ℕ → List (Bool × ℕ)
+mktLoads db m = svm.Account.loads db [ (m, M_magic, 4), (m, M_marketId, 8) ]
+
 -- a live Core market matching the pool's bound market instance (reincarnation guard)
 unfoldable pub liveMkt : Db → ℕ → ℕ → ℕ → Bool
 liveMkt db m percProg p = eqb (db m).owner percProg && leb MKT_SIZE (len db m)
@@ -220,7 +224,7 @@ withdrawChecks k ix db =
   , (eqb (key ix 3) (fld 32 db p P_dex), dexMismatchI)
   , (eqb (key ix 4) (fld 32 db p P_market), mktMismatch)
   , (eqb (key ix 6) (fld 32 db p P_quoteMint), mintMismatchI) ]
-  (std.List.◌++◌ (receiptChecks ix db r p (key ix 2))
+  (std.List.◌++◌ (receiptChecks ix db r p (key ix 2)) (std.List.◌++◌
   [ (ltb 0 burn, invalidParams)
   , (leb curSh S, nonzeroState)
   , (leb burn curSh, insufficientFunds)
@@ -230,9 +234,12 @@ withdrawChecks k ix db =
   , (eqb delay 0 || ltb 0 q.pending, withdrawNotRequested)
   , (eqb delay 0 || leb burn q.pending, withdrawExceedsRequest)
   , (eqb delay 0 || leb q.unlock ix.slot, withdrawTimerActive)
-  , (eqb delay 0 || mulDivOk burn q.cap q.pending, arithmeticOverflow)
-  , (mulDivOk burn (wCash k ix db) S, arithmeticOverflow)
-  , (leb minPay (payout k ix db), minPayoutNotMet) ]))))
+  , (eqb delay 0 || mulDivOk burn q.cap q.pending, arithmeticOverflow) ]
+  -- the live-market test loads the market's magic and marketId unconditionally (`(← …) && (← …)` binds
+  -- every load before the `if`): on a market shorter than 16 bytes (closed, reaped) they fault (SIMD-0460)
+  (std.List.◌++◌ (mktLoads db (key ix 4))
+  [ (mulDivOk burn (wCash k ix db) S, arithmeticOverflow)
+  , (leb minPay (payout k ix db), minPayoutNotMet) ]))))))
 
 -- the share burn
 unfoldable pub wLocal : Ix → Db → List Eff
@@ -305,16 +312,17 @@ requestChecks k ix db =
   [ (leb 9 (ixLen ix), invalidInstructionData)
   , (isWritable ix 1, invalidAccountData)
   , (isSigner ix 2, missingRequiredSignature) ]
-  (std.List.◌++◌ (poolChecks ix db p) (std.List.◌++◌ (receiptChecks ix db r p (key ix 2))
+  (std.List.◌++◌ (poolChecks ix db p) (std.List.◌++◌ (receiptChecks ix db r p (key ix 2)) (std.List.◌++◌
   [ (ltb 0 req, invalidParams)
   , (ltb 0 delay, invalidParams)
   , (eqb (key ix 3) (fld 32 db p P_market), mktMismatch)
   , (ltb 0 S, nonzeroState)
   , (leb req (fld 8 db r R_shares), insufficientFunds)
-  , (eqb (fld 8 db r R_pending) 0, withdrawAlreadyPending)
-  , (not (live && eqb k 0) || ltb (dNav k db (key ix 3)) U64, arithmeticOverflow)
+  , (eqb (fld 8 db r R_pending) 0, withdrawAlreadyPending) ]
+  (std.List.◌++◌ (mktLoads db (key ix 3))
+  [ (not (live && eqb k 0) || ltb (dNav k db (key ix 3)) U64, arithmeticOverflow)
   , (mulDivOk req (reqNav k ix db) S, arithmeticOverflow)
-  , (ltb (ix.slot + delay) U64, arithmeticOverflow) ])))
+  , (ltb (ix.slot + delay) U64, arithmeticOverflow) ])))))
 
 unfoldable pub requestEffects : ℕ → Ix → Db → List Eff
 requestEffects k ix db = let p = key ix 0 in let r = key ix 1 in let req = rd 8 ix.ixd 1 in
