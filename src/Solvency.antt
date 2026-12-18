@@ -291,3 +291,83 @@ local-move core p w cs es db post k0 t0 nc nt h c =
     (λ t v. let kt = ko t (λ x. nt (sym x ∙ v.0)) in
       ( ( kt.1 ∙ v.0, svm.Account.fld-bytes 32 db post t T_owner kt.0 ∙ v.1, svm.Account.fld-bytes 4 db post t T_delegateOpt kt.0 ∙ v.2, v.3, omega (v.4, kt.2) )
       , rw (svm.Account.fld-bytes 8 db post t svm.Spl.T_amount kt.0) omega ))
+
+-- ---- INV-2 along every trace
+
+pub reaps-inv2 : (core : ℕ) (w : World) (ws : List ℕ) (db : Db) → Inv2 core w db → Inv2 core w (svm.Trace.reapWs ws db)
+reaps-inv2 core w ws db i = (bk, ds)
+  where
+    same : (k : ℕ) → isDex core (svm.Trace.reapWs ws db k) ≡ true → svm.Trace.reapWs ws db k ≡ db k
+    same k d = go (svm.Trace.reapWs-cases ws db k)
+      where
+        go : (svm.Trace.reapWs ws db k ≡ db k) ⊎ (svm.Trace.reapWs ws db k ≡ svm.Account.empty) → svm.Trace.reapWs ws db k ≡ db k
+        go (inl e) = e
+        go (inr e) = absurd (let d2 : isDex core svm.Account.empty ≡ true = rw e at d in unfold isDex in grind_qf d2)
+    bk : Backed core w (svm.Trace.reapWs ws db)
+    bk k d =
+      let e = same k d in
+      let b = i.0 k (rw e at d) in
+      let lv = svm.Trace.reapWs-live ws db (vaultKey db k) b.0.4 in
+      let vk : vaultKey (svm.Trace.reapWs ws db) k ≡ vaultKey db k = unfold vaultKey fld in rw e refl in
+      rw vk (unfold fld in rw (lv, e) b)
+    ds : Distinct core (svm.Trace.reapWs ws db)
+    ds k j dk dj ev = let ek = same k dk in let ej = same j dj in
+      let ev2 : svm.Bytes.rd 32 (svm.Trace.reapWs ws db k).bytes D_vaultPda ≡ svm.Bytes.rd 32 (svm.Trace.reapWs ws db j).bytes D_vaultPda = unfold vaultKey fld in ev in
+      let ev3 : svm.Bytes.rd 32 (db k).bytes D_vaultPda ≡ svm.Bytes.rd 32 (db j).bytes D_vaultPda = rw (ek, ej) at ev2 in
+      i.1 k j (rw ek at dk) (rw ej at dj) (unfold vaultKey fld in ev3)
+
+-- a Core CPI keeps INV-2
+pub callee-inv2 : (I : perc.Global.Ids) (w : World) (fresh : Ix → Db → List (Bool × ℕ)) (me : ℕ) → perc.Global.CalleeI (Inv2 I.core w) (perc.Global.coreCallee I fresh) me
+unfolding perc.Global.coreCallee key
+callee-inv2 I w fresh me cix d d' h a =
+  let q = svm.Cpi.invoke-ok _ me cix d d' h in
+  rw (← q.3) (go (eqb cix.prog I.core) refl q.0 q.1)
+  where
+    go : (b : Bool) → eqb cix.prog I.core ≡ b → (cp : Db) → cond b (perc.Global.coreRun fresh cix d) (err svm.Cpi.CPI_VIOLATION) ≡ ok cp
+      → Inv2 I.core w (svm.Cpi.restrict cix.accs d cp)
+    go true e cp hc =
+      let m = core-move I.core w fresh cix d cp hc ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 in
+      moves-keeps I.core w d _ _ _ _ (moves-restrict I.core w d cp _ _ _ cix.accs m.0 (svm.Serial.mem-get cix.accs 0 (omega m.1))) a
+    go false e cp hc = absurd cc
+
+-- an own-data step of another program keeps INV-2
+pub local-inv2 : (core p : ℕ) (w : World) → (p ≡ core → ⊥) → (p ≡ TOKEN_PROGRAM → ⊥) → perc.Global.LocalI (Inv2 core w) p
+local-inv2 core p w nc nt cs es d d' h c a = moves-keeps core w d d' 0 0 0 (local-move core p w cs es d d' 0 0 nc nt h c) a
+
+pub world-inv2 : (I : perc.Global.Ids) (fresh : Ix → Db → List (Bool × ℕ)) (env : perc.Vault.Module.VaultEnv) (isPda : ℕ → Bool) (pdaOf : ℕ → ℕ)
+  → svm.Trace.RelKeeps (perc.Global.world I fresh env isPda pdaOf) (Inv2 I.core (perc.Global.world I fresh env isPda pdaOf))
+unfolding perc.Global.world
+world-inv2 I fresh env isPda pdaOf = record
+  { ours = λ ix db post m s h fr a. go ix db post m (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h a
+  ; foreign = λ ix db post m s f sp fr a. moves-keeps I.core W db post 0 0 0 (moves-foreign I.core W ix db post 0 0 cr s f sp) a
+  ; reaps = λ ws db a. reaps-inv2 I.core W ws db a
+  ; ext = λ d d' e a. rw (std.Path.fun_ext e) a }
+  where
+    W : World
+    W = perc.Global.world I fresh env isPda pdaOf
+    cr : mem I.core W.regIds ≡ true
+    cr = unfold mem in grind_qf (eqb-refl I.core)
+    go : (ix : Ix) (db post : Db) → mem ix.prog W.regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
+      → cond t (perc.Global.coreRun fresh ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I fresh) ix db)
+          (perc.Global.vaultRun env (perc.Global.coreCallee I fresh) ix db)) ≡ ok post → Inv2 I.core W db → Inv2 I.core W post
+    go ix db post m true u e e2 h a =
+      moves-keeps I.core W db post _ _ _ (core-move I.core W fresh ix db post h ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22).0 a
+    go ix db post m false true e e2 h a =
+      perc.Global.ins-keepsI (Inv2 I.core W) perc.Global.noInit (perc.Global.coreCallee I fresh) ix db post
+        (local-inv2 I.core ix.prog W ((eqb-eq-false_iff _ _).0 e) (λ x. I.insNotTok (sym ((eqb-eq-true_iff _ _).0 e2) ∙ x)))
+        (callee-inv2 I W fresh ix.prog) (λ hi. absurd cc) h a
+    go ix db post m false false e e2 h a =
+      let ev : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (m, e, e2)) in
+      perc.Global.vault-keepsI (Inv2 I.core W) env (perc.Global.coreCallee I fresh) ix db post
+        (local-inv2 I.core ix.prog W ((eqb-eq-false_iff _ _).0 e) (λ x. I.vaultNotTok (sym ev ∙ x)))
+        (callee-inv2 I W fresh ix.prog) h a
+
+-- ==== TRACE THEOREM (INV-2, BACKING): from any state where every Dex is backed by its vault, after ANY
+-- finite sequence of ANY transactions, every Dex still is: vaultBalance <= the vault's SPL balance, the
+-- vault is a classic SPL account with itself as authority, a PDA of a deployed program, no delegate,
+-- and no two Dexes share a vault
+pub backing-trace : (I : perc.Global.Ids) (fresh : Ix → Db → List (Bool × ℕ)) (env : perc.Vault.Module.VaultEnv) (isPda : ℕ → Bool) (pdaOf : ℕ → ℕ)
+  → (g d : svm.Trace.St) → Inv2 I.core (perc.Global.world I fresh env isPda pdaOf) g.db
+  → svm.Trace.Reach (perc.Global.world I fresh env isPda pdaOf) g d → Inv2 I.core (perc.Global.world I fresh env isPda pdaOf) d.db
+backing-trace I fresh env isPda pdaOf =
+  svm.Trace.rel-trace (perc.Global.world I fresh env isPda pdaOf) (Inv2 I.core (perc.Global.world I fresh env isPda pdaOf)) (world-inv2 I fresh env isPda pdaOf)
