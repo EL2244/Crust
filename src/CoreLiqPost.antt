@@ -33,6 +33,14 @@ pub allOk-tail : (c : Bool × ℕ) (cs : List (Bool × ℕ)) → allOk (c ∷ cs
 unfolding allOk
 allOk-tail c cs h = grind_qf h
 
+unfoldable pub getOk : svm.Account.Res Db → Db → Db
+getOk (ok d) z = d
+getOk (err e) z = z
+
+pub ok-inj : (a b : Db) → ok a ≡ ok b → a ≡ b
+unfolding getOk
+ok-inj a b p = ap (λ r. getOk r a) p
+
 -- accounts of different sizes are different accounts
 pub ne-len : (db : Db) (a b n m : ℕ) → length (db a).bytes ≡ n → length (db b).bytes ≡ m → (n ≡ m → ⊥) → eqb a b ≡ false
 ne-len db a b n m la lb nn = (eqb-eq-false_iff _ _).1 (λ e. nn (sym la ∙ ap (λ x. length (db x).bytes) e ∙ lb))
@@ -62,11 +70,11 @@ head-facts ix db h =
 
 -- ---- the mode-1 takeover: alloc, the liquidator's settle, the credit, its sync, its IM check
 pub liq-take : (ix : Ix) (db : Db) (sf side rc : ℕ) (db2 db3 : Db) → Kinds ix.prog db2 (key ix 0) (key ix 1) (key ix 2)
-  → fld 32 db2 (key ix 7) 56 ≡ fld 32 db (key ix 7) 56
+  → ((k : ℕ) → eqb k (key ix 0) ≡ false → eqb k (key ix 1) ≡ false → eqb k (key ix 2) ≡ false → db2 k ≡ db k)
   → perc.CoreLiq.takeover ix sf side rc db2 ≡ ok db3
   → (c : LC ix db db2 db3) × (dvs c ≡ 0) × Kinds ix.prog db3 (key ix 0) (key ix 1) (key ix 2) × (sf ≡ 0)
 unfolding perc.CoreLiq.takeover perc.CoreStage.sp-move
-liq-take ix db sf side rc db2 db3 kd eo h =
+liq-take ix db sf side rc db2 db3 kd fr h =
   let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let L = key ix 7 in let mid = fld 8 db2 M 8 in
   let k = perc.CoreLiq.slotOf db2 L mid in
   let b3 = bind-ok _ _ db3 h in
@@ -87,6 +95,9 @@ liq-take ix db sf side rc db2 db3 kd eo h =
       ; oD = kd.oD ; oM = kd.oM ; oF = (eqb-eq-true_iff _ _).0 T.3 ; lD = kd.lD ; lM = kd.lM ; lF = lL ; mD = kd.mD ; mM = kd.mM
       ; mF = (eqb-eq-true_iff _ _).0 T.5 ; kM = kd.kM ; kF = (eqb-eq-true_iff _ _).0 T.6 } in
   let fL : eqb F L ≡ false = T.2 in
+  let eo : fld 32 db2 L 56 ≡ fld 32 db L 56 = unfold fld in ap (λ a. svm.Bytes.rd 32 a.bytes 56)
+      (fr L (ne-len db2 L D 976 136 lL kd.lD (λ z. absurd cc)) (ne-len db2 L M 976 464 lL kd.lM (λ z. absurd cc))
+            ((eqb-eq-false_iff _ _).1 (λ e. let z : eqb F L ≡ true = (eqb-eq-true_iff _ _).1 (sym e) in let y : true ≡ false = rw z at fL in cc))) in
   let sg : mem (fld 32 db L 56) ix.signers ≡ true = rw (← eo) (svm.Contract.signed-by ix _ 8 T.1 T.7) in
   -- 1. alloc
   let ea = perc.CoreLiq.allocEffects db2 L M mid in
@@ -141,3 +152,158 @@ liq-take ix db sf side rc db2 db3 kd eo h =
       → e ≡ e' → MkK d e' (key ix 1) ⊎ LiqE ix
     sar-mk (inl x) p = inl (rw (← p) x)
     sar-mk (inr x) p = absurd (let z : false ≡ true = x.0 in cc)
+
+-- ---- the mode-0 close of the bankrupt leg's side on the market (one quiet market step)
+pub liq-adl : (ix : Ix) (db : Db) (side rc : ℕ) (db2 db3 : Db) → Kinds ix.prog db2 (key ix 0) (key ix 1) (key ix 2)
+  → perc.CoreLiq.adlStage ix side rc db2 ≡ ok db3
+  → (c : LC ix db db2 db3) × (dvs c ≡ 0) × Kinds ix.prog db3 (key ix 0) (key ix 1) (key ix 2)
+unfolding perc.CoreLiq.adlStage perc.CoreStage.sp-move
+liq-adl ix db side rc db2 db3 kd h =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let es = (perc.CoreLiq.adlV ix side rc db2).1 in
+  let r = step-ok _ es db2 db3 h in
+  let q : quiet es D M F ≡ true = unfold quiet perc.CoreLiq.adlV perc.CoreLiq.closeWD missesAll svm.Contract.misses in grind_qf (kd.dm, kd.df, kd.mf) in
+  let S = sp-quiet ix.prog db2 D M F es kd
+      (λ j a b c. unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD svm.Contract.foot svm.Contract.effKey mem in grind_qf b)
+      (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD svm.Serial.noLam in grind_qf)
+      q (perc.CoreStage.cv-miss es db2 F (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD missesAll svm.Contract.misses in grind_qf kd.mf)
+                                         (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD missesAll svm.Contract.misses in grind_qf kd.mf)) in
+  ( link db2 db3 db3 F (sp-move ix.prog db2 _ db3 D M F S.0 r.1) (inl (rw (← r.1) (quiet-mkt db2 D M F es q))) (λ z. absurd (omega (z, S.2))) (stop db3)
+  , unfold dvs in omega S.1, rw (← r.1) (kinds-next ix.prog db2 _ D M F S.0) )
+
+-- ---- the victim leg's debit, re-sync and free-if-empty (three quiet steps on D, M, F)
+pub liq-tail : (ix : Ix) (db : Db) (rc j : ℕ) (db3 db4 db5 db6 : Db) → Kinds ix.prog db3 (key ix 0) (key ix 1) (key ix 2) → j < 8
+  → step (perc.CoreLiq.debitChecks db3 (key ix 1) (key ix 2) j rc) (perc.CoreLiq.debitEffects db3 (key ix 1) (key ix 2) j rc) db3 ≡ ok db4
+  → perc.CoreLiq.syncStep (key ix 1) (key ix 2) j ix.slot db4 ≡ ok db5 → perc.CoreLiq.freeStep (key ix 2) j db5 ≡ ok db6
+  → (c : LC ix db db3 db6) × (dvs c ≡ 0)
+unfolding perc.CoreStage.sp-move
+liq-tail ix db rc j db3 db4 db5 db6 kd j8 h4 h5 h6 =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let lb = perc.CoreRefresh.legB j in
+  -- the debit
+  let es4 = perc.CoreLiq.debitEffects db3 M F j rc in
+  let r4 = step-ok _ es4 db3 db4 h4 in
+  let q4 : quiet es4 D M F ≡ true = unfold quiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.dm, kd.df, kd.mf, j8) in
+  let S4 = sp-quiet ix.prog db3 D M F es4 kd
+      (λ k a b c. unfold perc.CoreLiq.debitEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf (b, c))
+      (unfold perc.CoreLiq.debitEffects svm.Serial.noLam in grind_qf) q4
+      (perc.CoreStage.cv-miss es4 db3 F (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8))
+                                         (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8))) in
+  let k4 : Kinds ix.prog db4 D M F = rw (← r4.1) (kinds-next ix.prog db3 _ D M F S4.0) in
+  -- the sync
+  let r5 = step-ok (perc.CoreLiq.syncChecks db4 M F j) (perc.CoreLiq.syncEffects db4 M F j ix.slot) db4 db5 (unfold perc.CoreLiq.syncStep in h5) in
+  let S5 = sp-sync ix.prog db4 D M F j ix.slot k4 j8 r5.0 in
+  let k5 : Kinds ix.prog db5 D M F = rw (← r5.1) (kinds-next ix.prog db4 _ D M F S5.0) in
+  -- free if empty
+  let c6 : (c : LC ix db db5 db6) × (dvs c ≡ 0) = free6 k5 (unfold perc.CoreLiq.freeStep in h6) in
+  ( link db3 db4 db6 F (sp-move ix.prog db3 _ db4 D M F S4.0 r4.1) (inl (rw (← r4.1) (quiet-mkt db3 D M F es4 q4))) (λ z. absurd (omega (z, S4.2)))
+      (link db4 db5 db6 F (sp-move ix.prog db4 _ db5 D M F S5.0 r5.1) (inl (rw (← r5.1) S5.1)) (λ z. absurd (omega (z, S5.3))) c6.0)
+  , unfold dvs in omega (S4.1, S5.2, c6.1) )
+  where
+    free6 : Kinds ix.prog db5 (key ix 0) (key ix 1) (key ix 2)
+      → cond (not (eqb (fld 1 db5 (key ix 2) (perc.CoreRefresh.legB j)) 0) && eqb (fld 1 db5 (key ix 2) (perc.CoreRefresh.legB j + 1)) 0
+              && eqb (fld 8 db5 (key ix 2) (perc.CoreRefresh.legB j + 48)) 0 && eqb (fld 8 db5 (key ix 2) (perc.CoreRefresh.legB j + 64)) 0
+              && eqb (fld 8 db5 (key ix 2) (perc.CoreRefresh.legB j + 96)) 0)
+           (step [] (perc.CoreRefresh.zeroLeg (key ix 2) (perc.CoreRefresh.legB j)) db5) (ok db5) ≡ ok db6
+      → (c : LC ix db db5 db6) × (dvs c ≡ 0)
+    free6 k5 h = bsp (not (eqb (fld 1 db5 (key ix 2) (perc.CoreRefresh.legB j)) 0) && eqb (fld 1 db5 (key ix 2) (perc.CoreRefresh.legB j + 1)) 0
+              && eqb (fld 8 db5 (key ix 2) (perc.CoreRefresh.legB j + 48)) 0 && eqb (fld 8 db5 (key ix 2) (perc.CoreRefresh.legB j + 64)) 0
+              && eqb (fld 8 db5 (key ix 2) (perc.CoreRefresh.legB j + 96)) 0)
+      (λ e. let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+        let es = perc.CoreRefresh.zeroLeg F (perc.CoreRefresh.legB j) in
+        let r = step-ok [] es db5 db6 (rw e at h) in
+        let q : quiet es D M F ≡ true = unfold quiet perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf (k5.df, k5.mf) in
+        let S = sp-quiet ix.prog db5 D M F es k5
+            (λ k a b c. unfold perc.CoreRefresh.zeroLeg svm.Contract.foot svm.Contract.effKey mem in grind_qf c)
+            (unfold perc.CoreRefresh.zeroLeg svm.Serial.noLam in refl) q
+            (perc.CoreStage.cv-miss es db5 F (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf)
+                                              (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf)) in
+        ( link db5 db6 db6 F (sp-move ix.prog db5 _ db6 D M F S.0 r.1) (inl (rw (← r.1) (quiet-mkt db5 D M F es q))) (λ z. absurd (omega (z, S.2))) (stop db6)
+        , unfold dvs in omega S.1 ))
+      (λ e. let p : db5 ≡ db6 = let x : ok db5 ≡ ok db6 = rw e at h in ok-inj db5 db6 x in
+        (rw (← p) (stop db5), unfold dvs in refl))
+
+-- ---- THE WHOLE OP
+pub record LPost (ix : Ix) (db post : Db) : Type 0 where
+  pub hd : HeadF ix db
+  pub mid : Db
+  pub ch : LC ix db db mid
+  pub fee : ℕ
+  pub feeEq : dvs ch ≡ fee
+  pub tr : ((fee ≡ 0) × (post ≡ mid)) ⊎ ((0 < fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db fee) mid ≡ ok post))
+
+pub fee-split : (ix : Ix) (sf j : ℕ) (db1 : Db) → let f = perc.CoreLiq.feeV ix sf j db1 in
+  (f.feeFree ≤ fld 8 db1 (key ix 2) 88) × (f.fee ≡ f.feeFree + f.feeLock)
+unfolding perc.CoreLiq.feeV
+fee-split ix sf j db1 = grind
+
+pub fee-facts : (ix : Ix) (sf j : ℕ) (db1 : Db) → allOk (perc.CoreLiq.feeCs (perc.CoreLiq.feeV ix sf j db1)) ≡ true → let f = perc.CoreLiq.feeV ix sf j db1 in
+  (f.feeLock ≤ fld 8 db1 (key ix 2) 16) × (f.fee ≤ fld 8 db1 (key ix 0) 96) × (f.fee ≤ fld 8 db1 (key ix 0) 88)
+fee-facts ix sf j db1 h =
+  let f = perc.CoreLiq.feeV ix sf j db1 in
+  let a : (allOk f.cf && allOk f.ct) ≡ true = rw (svm.Contract.allOk-append f.cf f.ct) at h in
+  let b : allOk f.ct ≡ true = grind_qf a in
+  tail3 b
+  where
+    tail3 : allOk (perc.CoreLiq.feeV ix sf j db1).ct ≡ true → ((perc.CoreLiq.feeV ix sf j db1).feeLock ≤ fld 8 db1 (key ix 2) 16)
+      × ((perc.CoreLiq.feeV ix sf j db1).fee ≤ fld 8 db1 (key ix 0) 96) × ((perc.CoreLiq.feeV ix sf j db1).fee ≤ fld 8 db1 (key ix 0) 88)
+    tail3 b = unfold perc.CoreLiq.feeV allOk in grind b
+
+pub liq-post : (ix : Ix) (db post : Db) → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → LPost ix db post
+unfolding perc.CoreLiq.liquidate perc.CoreStage.sp-move perc.CoreLiq.feeEffects perc.CoreStage.feeEs
+liq-post ix db post h =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = jOf ix db in let lb = perc.CoreRefresh.legB j in
+  let side = fld 1 db F (lb + 1) in let v = perc.CoreLiq.vOf ix db in let ab = eqb (modeOf ix) 0 in
+  -- 1. the victim's settle
+  let b1 = bind-ok (step (std.List.◌++◌ (perc.CoreLiq.liqHead ix db) v.cs) (perc.CoreLiq.sarEffects D M F j ix.slot v) db) _ post h in
+  let q1 = step-ok _ _ db b1.0 b1.1 in
+  let a1 : (allOk (perc.CoreLiq.liqHead ix db) && allOk v.cs) ≡ true = rw (svm.Contract.allOk-append _ _) at q1.0 in
+  let H = head-facts ix db (grind_qf a1) in
+  let S1 = sp-sar ix.prog db D M F j ix.slot ab H.kd H.j8 (grind_qf a1) in
+  let R1 = sp-move ix.prog db _ b1.0 D M F S1.sp q1.1 in
+  let k1 : Kinds ix.prog b1.0 D M F = kinds-next ix.prog db b1.0 D M F R1 in
+  -- 2. the fee
+  let f = perc.CoreLiq.feeV ix v.sf j b1.0 in
+  let b2 = bind-ok (step (perc.CoreLiq.feeCs f) (perc.CoreLiq.feeEffects ix j b1.0 f) b1.0) _ post b1.2 in
+  let q2 = step-ok _ _ b1.0 b2.0 b2.1 in
+  let a2 : allOk (perc.CoreLiq.feeCs f) ≡ true = q2.0 in
+  let FT = fee-facts ix v.sf j b1.0 a2 in
+  let FS = fee-split ix v.sf j b1.0 in
+  let S2 = sp-fee ix.prog b1.0 D M F lb f.feeFree f.feeLock f.fee k1 (unfold perc.CoreRefresh.legB in omega) (unfold perc.CoreRefresh.legB in omega H.j8)
+      FS.0 FT.0 FS.1 FT.1 FT.2 in
+  let R2 = sp-move ix.prog b1.0 _ b2.0 D M F S2.0 q2.1 in
+  let k2 : Kinds ix.prog b2.0 D M F = kinds-next ix.prog b1.0 b2.0 D M F R2 in
+  -- 3. the takeover or the bankrupt side's close
+  let b3 = bind-ok (cond (eqb (modeOf ix) 1) (perc.CoreLiq.takeover ix v.sf side f.rawClose b2.0) (perc.CoreLiq.adlStage ix side f.rawClose b2.0)) _ post b2.2 in
+  let fr2 : (k : ℕ) → eqb k D ≡ false → eqb k M ≡ false → eqb k F ≡ false → b2.0 k ≡ db k = λ k x y z. R2.frame k x y z ∙ R1.frame k x y z in
+  let C3 = st3 v.sf side f.rawClose b2.0 b3.0 k2 fr2 (eqb (modeOf ix) 1) refl b3.1 in
+  -- 4. the victim's debit, sync and free
+  let b4 = bind-ok (step (perc.CoreLiq.debitChecks b3.0 M F j f.rawClose) (perc.CoreLiq.debitEffects b3.0 M F j f.rawClose) b3.0) _ post b3.2 in
+  let b5 = bind-ok (perc.CoreLiq.syncStep M F j ix.slot b4.0) _ post b4.2 in
+  let b6 = bind-ok (perc.CoreLiq.freeStep F j b5.0) _ post b5.2 in
+  let C4 = liq-tail ix db f.rawClose j b3.0 b4.0 b5.0 b6.0 C3.2 H.j8 b4.1 b5.1 b6.1 in
+  -- the chain
+  let mk1 : MkK db b1.0 M ⊎ LiqE ix = smk S1.mkt q1.1 in
+  let mk2 : MkK b1.0 b2.0 M = rw (← q2.1) (omega (S2.4, S2.5), S2.6) in
+  let c12 : LC ix db db b2.0 = link db b1.0 b2.0 F R1 mk1 (λ z. inl refl) (link b1.0 b2.0 b2.0 F R2 (inl mk2) (λ z. inl refl) (stop b2.0)) in
+  let c34 = chain-app C3.0 C4.0 in
+  let call = chain-app c12 c34.0 in
+  record { hd = H ; mid = b6.0 ; ch = call.0 ; fee = f.fee
+    ; feeEq = unfold dvs in omega (call.1, c34.1, C3.1, C4.1, S1.dv0, S2.1)
+    ; tr = fin b6.0 f.fee (ltb 0 f.fee) refl b6.2 }
+  where
+    smk : {d e e' : Db} → (MkK d e (key ix 1) ⊎ ((eqb (modeOf ix) 0 ≡ true) × (fld 8 e (key ix 1) 184 + fld 8 e (key ix 1) 360 ≡ fld 8 d (key ix 1) 184 + fld 8 d (key ix 1) 360)
+        × (fld 8 e (key ix 1) 400 ≤ fld 8 d (key ix 1) 400))) → e ≡ e' → MkK d e' (key ix 1) ⊎ LiqE ix
+    smk (inl x) p = inl (rw (← p) x)
+    smk (inr x) p = inr ((eqb-eq-true_iff _ _).0 x.0)
+    st3 : (sf sd rc : ℕ) (d2 d3 : Db) → Kinds ix.prog d2 (key ix 0) (key ix 1) (key ix 2)
+      → ((k : ℕ) → eqb k (key ix 0) ≡ false → eqb k (key ix 1) ≡ false → eqb k (key ix 2) ≡ false → d2 k ≡ db k)
+      → (b : Bool) → eqb (modeOf ix) 1 ≡ b
+      → cond b (perc.CoreLiq.takeover ix sf sd rc d2) (perc.CoreLiq.adlStage ix sd rc d2) ≡ ok d3
+      → (c : LC ix db d2 d3) × (dvs c ≡ 0) × Kinds ix.prog d3 (key ix 0) (key ix 1) (key ix 2)
+    st3 sf sd rc d2 d3 k fr true e h3 = let T = liq-take ix db sf sd rc d2 d3 k fr h3 in (T.0, T.1, T.2)
+    st3 sf sd rc d2 d3 k fr false e h3 = liq-adl ix db sd rc d2 d3 k h3
+    fin : (d6 : Db) (fee : ℕ) (b : Bool) → ltb 0 fee ≡ b → cond b (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db fee) d6) (ok d6) ≡ ok post
+      → ((fee ≡ 0) × (post ≡ d6)) ⊎ ((0 < fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db fee) d6 ≡ ok post))
+    fin d6 fee true e h7 = inr ((ltb-eq-true_iff _ _).0 e, h7)
+    fin d6 fee false e h7 = inl (omega ((native.Bool.ltb-eq-false_iff _ _).0 e), sym (ok-inj d6 post h7))

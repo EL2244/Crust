@@ -197,7 +197,8 @@ pub record FeeV : Type 0 where
   pub fee : ℕ
   pub feeFree : ℕ
   pub feeLock : ℕ
-  pub cs : List (Bool × ℕ)
+  pub cf : List (Bool × ℕ)
+  pub ct : List (Bool × ℕ)
 
 unfoldable pub feeV : Ix → ℕ → ℕ → Db → FeeV
 feeV ix sf j db1 =
@@ -217,7 +218,8 @@ feeV ix sf j db1 =
   let feeFree = mn fee freeCap in let feeLock = fee - feeFree in
   let mkts = key ix 1 ∷ trail ix (cond (eqb mode 1) 9 7) in
   record { rawClose = rawClose ; fee = fee ; feeFree = feeFree ; feeLock = feeLock
-    ; cs = std.List.◌++◌ (freshAt ix.prog mkts db1 F ix.slot false)
+    ; cf = freshAt ix.prog mkts db1 F ix.slot false
+    ; ct =
       [ (ltb avail U64, arithmeticOverflow), (ltb eqv U64, arithmeticOverflow)
       , (ltb 0 sf || ltb eqv legMm, positionHealthy), (eqb mode 1 || ltb 0 sf, invalidParams)
       , (effQOk rawClose oi raw, arithmeticOverflow), (mdcOk closeEff mark POS_SCALE, arithmeticOverflow)
@@ -227,6 +229,9 @@ feeV ix sf j db1 =
       , (eqb remRaw 0 || (ltb 0 remCap && ltb 0 remEff && ltb 0 postAvail && leb remMm (postAvail + pos) && leb minMm remMm), invalidParams)
       , (leb feeLock (fld 8 db1 F 16), arithmeticOverflow), (leb fee (fld 8 db1 D 96), arithmeticOverflow)
       , (leb fee (fld 8 db1 D 88), arithmeticOverflow) ] }
+
+abbrev pub feeCs : FeeV → List (Bool × ℕ)
+feeCs f = std.List.◌++◌ f.cf f.ct
 
 unfoldable pub feeEffects : Ix → ℕ → Db → FeeV → List Eff
 feeEffects ix j db1 f = let D = key ix 0 in let F = key ix 2 in let lb = legB j in
@@ -303,8 +308,9 @@ closeWD db M side rc = let oi = fld 8 db M (oiO side) in let r = fld 8 db M (raw
   ( [ (leb rc r, arithmeticOverflow), (eqb oi 0 || eqb r 0 || eqb rc r || mdOk rc oi r, arithmeticOverflow), (leb red oi, arithmeticOverflow) ]
   , [ wfield 8 M (oiO side) (oi - red), wfield 8 M (rawO side) (r - rc), wfield 8 M (adlO side) (adlOf (oi - red) (r - rc)) ] )
 
-unfoldable pub adlStage : Ix → ℕ → ℕ → Db → Res Db
-adlStage ix side rc db2 =
+-- (its requires and writes; on a WINDDOWN market only the single-side close)
+unfoldable pub adlV : Ix → ℕ → ℕ → Db → (List (Bool × ℕ) × List Eff)
+adlV ix side rc db2 =
   let M = key ix 1 in let isL = eqb side 1 in
   let oiL = fld 8 db2 M 208 in let oiS = fld 8 db2 M 216 in let rL = fld 8 db2 M 224 in let rS = fld 8 db2 M 232 in
   let minOi = mn oiL oiS in let oiSide = cond isL oiL oiS in let rawSide = cond isL rL rS in
@@ -313,14 +319,17 @@ adlStage ix side rc db2 =
   let remOi = minOi - eff in let same = cond isL rL2 rS2 in
   let below = (eqb eff minOi && ltb 0 same) || (ltb eff minOi && ((ltb 0 rL2 && ltb (adlOf remOi rL2) ADL_MIN) || (ltb 0 rS2 && ltb (adlOf remOi rS2) ADL_MIN))) in
   let wd = closeWD db2 M side rc in
-  cond (eqb (fld 1 db2 M 4) 1) (step wd.0 wd.1 db2)
-    (step (std.List.◌++◌
+  cond (eqb (fld 1 db2 M 4) 1) wd
+    ( std.List.◌++◌
         [ (propOiOk rc oiSide rawSide, arithmeticOverflow), (leb (cond isL rc 0) rL, arithmeticOverflow), (leb (cond isL 0 rc) rS, arithmeticOverflow)
         , (adlOk remOi rL2 && adlOk remOi rS2, arithmeticOverflow) ]
-        (cond below wd.0 [ (leb (oiL - eff) rL2 && leb (oiS - eff) rS2, invalidParams), (adlOk (oiL - eff) rL2 && adlOk (oiS - eff) rS2, arithmeticOverflow) ]))
-      (cond below (wfield 1 M 4 1 ∷ wd.1)
+        (cond below wd.0 [ (leb (oiL - eff) rL2 && leb (oiS - eff) rS2, invalidParams), (adlOk (oiL - eff) rL2 && adlOk (oiS - eff) rS2, arithmeticOverflow) ])
+    , cond below (wfield 1 M 4 1 ∷ wd.1)
         [ wfield 8 M 208 (oiL - eff), wfield 8 M 216 (oiS - eff), wfield 8 M 224 rL2, wfield 8 M 232 rS2
-        , wfield 8 M 240 (adlOf (oiL - eff) rL2), wfield 8 M 248 (adlOf (oiS - eff) rS2) ]) db2)
+        , wfield 8 M 240 (adlOf (oiL - eff) rL2), wfield 8 M 248 (adlOf (oiS - eff) rS2) ] )
+
+unfoldable pub adlStage : Ix → ℕ → ℕ → Db → Res Db
+adlStage ix side rc db2 = step (adlV ix side rc db2).0 (adlV ix side rc db2).1 db2
 
 -- ---- stage 4: `debitLegRaw` of the victim (before its sync)
 unfoldable pub debitChecks : Db → ℕ → ℕ → ℕ → ℕ → List (Bool × ℕ)
@@ -345,7 +354,7 @@ liquidate tok ix db =
   let side = fld 1 db F (legB j + 1) in let v = vOf ix db in
   bind (step (std.List.◌++◌ (liqHead ix db) v.cs) (sarEffects D M F j ix.slot v) db) (λ db1.
     let f = feeV ix v.sf j db1 in
-    bind (step f.cs (feeEffects ix j db1 f) db1) (λ db2.
+    bind (step (feeCs f) (feeEffects ix j db1 f) db1) (λ db2.
       bind (cond (eqb (modeOf ix) 1) (takeover ix v.sf side f.rawClose db2) (adlStage ix side f.rawClose db2)) (λ db3.
         bind (step (debitChecks db3 M F j f.rawClose) (debitEffects db3 M F j f.rawClose) db3) (λ db4.
           bind (syncStep M F j ix.slot db4) (λ db5.
