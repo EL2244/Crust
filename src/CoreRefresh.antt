@@ -9,7 +9,7 @@ from std.List use List, [], ◌∷◌
 from native.List use length
 from svm.Bytes use rd
 from svm.Account use Db, Ix, key, isWritable, nAccs, ixLen, fld, Res, ok, err, allOk, mem
-from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from std.Logic use ◌⊎◌, inl, inr
 from svm.Contract use Eff, wfield, step
 from perc.CoreOps use insufficientMargin
@@ -457,6 +457,7 @@ pub record DMP (ix : Ix) (db : Db) : Type 0 where
   pub mF : fld 4 db (key ix 2) 0 ≡ perc.Core.MAGIC_PORTFOLIO
   pub kM : fld 32 db (key ix 1) 16 ≡ key ix 0
   pub kF : fld 32 db (key ix 2) 24 ≡ key ix 0
+  pub n3 : 3 ≤ nAccs ix
 
 pub dmp-facts : (ix : Ix) (db : Db) → allOk (dmpChecks ix db) ≡ true → DMP ix db
 unfolding dmpChecks perc.Ins.Module.nonDup allOk perc.Ins.Module.len
@@ -470,7 +471,8 @@ dmp-facts ix db h =
     ; oD = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; oM = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; oF = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)
     ; lD = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; lM = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; lF = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)
     ; mD = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; mM = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; mF = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)
-    ; kM = sym ((native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)) ; kF = sym ((native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)) }
+    ; kM = sym ((native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)) ; kF = sym ((native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h))
+    ; n3 = (native.Bool.leb-eq-true_iff _ _).0 (grind_qf h) }
 
 abbrev pub jOf : Ix → Db → ℕ
 jOf ix db = findLeg db (key ix 2) (fld 8 db (key ix 1) 8)
@@ -497,3 +499,79 @@ refresh-split ix db post h =
       let a : (allOk hd && allOk ((eqb (cond (leb 2 (ixLen ix)) (rd 1 ix.ixd 1) 0) 0, invalidParams) ∷ (refreshV db (key ix 0) (key ix 1) (key ix 2) j ix.slot).cs)) ≡ true
         = rw (svm.Contract.allOk-append hd _) at q.0 in
       let f = hdOk (grind_qf a) in (f.0, f.1, inr (unfold allOk in grind_qf a, sym q.1)))
+
+-- ==== WHAT A SUCCESSFUL REFRESH DID (probe or settle), in the terms the invariants read
+pub record RPost (ix : Ix) (db post : Db) : Type 0 where
+  pub dmp : DMP ix db
+  pub frame : (k : ℕ) → eqb k (key ix 0) ≡ false → eqb k (key ix 1) ≡ false → eqb k (key ix 2) ≡ false → post k ≡ db k
+  pub own : (k : ℕ) → (post k).owner ≡ (db k).owner
+  pub len : (k : ℕ) → length (post k).bytes ≡ length (db k).bytes
+  pub lam : (k : ℕ) → (post k).lamports ≡ (db k).lamports
+  pub keep : let p = post in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+      (fld 4 p D 0 ≡ fld 4 db D 0) × (fld 32 p D 8 ≡ fld 32 db D 8) × (fld 32 p D 40 ≡ fld 32 db D 40) × (fld 8 p D 88 ≡ fld 8 db D 88)
+    × (fld 8 p D 120 ≡ fld 8 db D 120) × (fld 8 p D 128 ≡ fld 8 db D 128)
+    × (fld 4 p M 0 ≡ fld 4 db M 0) × (fld 32 p M 16 ≡ fld 32 db M 16) × (fld 32 p M 368 ≡ fld 32 db M 368) × (fld 8 p M 400 ≡ fld 8 db M 400)
+    × (fld 32 p M 408 ≡ fld 32 db M 408)
+    × (fld 4 p F 0 ≡ fld 4 db F 0) × (fld 32 p F 24 ≡ fld 32 db F 24) × (fld 32 p F 56 ≡ fld 32 db F 56)
+  pub capDeb : ℕ
+  pub amt : ℕ
+  pub sumCIR : fld 8 post (key ix 0) 96 + fld 8 post (key ix 0) 104 + fld 8 post (key ix 0) 112 ≡ fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112
+  pub capF : fld 8 post (key ix 2) 88 + fld 8 post (key ix 2) 16 + capDeb ≡ fld 8 db (key ix 2) 88 + fld 8 db (key ix 2) 16 + amt
+  pub capD : fld 8 post (key ix 0) 96 + capDeb ≡ fld 8 db (key ix 0) 96 + amt
+  pub capLe : capDeb ≤ fld 8 db (key ix 2) 88 + fld 8 db (key ix 2) 16
+  pub insFr : fld 8 post (key ix 1) 184 + fld 8 post (key ix 1) 360 ≡ fld 8 db (key ix 1) 184 + fld 8 db (key ix 1) 360
+  pub insI : fld 8 post (key ix 0) 104 + fld 8 db (key ix 1) 184 ≡ fld 8 db (key ix 0) 104 + fld 8 post (key ix 1) 184
+
+pub refresh-post : (ix : Ix) (db post : Db) → refreshLeg ix db ≡ ok post → RPost ix db post
+refresh-post ix db post h = go (refresh-split ix db post h)
+  where
+    go : DMP ix db × (jOf ix db < 8)
+      × ((post ≡ svm.Contract.apply [ wfield 1 (key ix 2) (legB (jOf ix db) + 2) 1, wfield 8 (key ix 2) (legB (jOf ix db) + 88) ix.slot ] db)
+        ⊎ ((allOk (refreshV db (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot).cs ≡ true)
+           × (post ≡ svm.Contract.apply (refreshEffects (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot (refreshV db (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot)) db)))
+      → RPost ix db post
+    go (T, j8, inl pe) =
+      let es = [ wfield 1 (key ix 2) (legB (jOf ix db) + 2) 1, wfield 8 (key ix 2) (legB (jOf ix db) + 88) ix.slot ] in
+      let fr : (k : ℕ) → eqb k (key ix 2) ≡ false → post k ≡ db k = λ k n. rw pe (svm.Contract.apply-frame es db k (unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf n)) in
+      let fD : post (key ix 0) ≡ db (key ix 0) = fr _ T.df in
+      let fM : post (key ix 1) ≡ db (key ix 1) = fr _ T.mf in
+      let fF : (fld 4 post (key ix 2) 0 ≡ fld 4 db (key ix 2) 0) × (fld 32 post (key ix 2) 24 ≡ fld 32 db (key ix 2) 24)
+          × (fld 32 post (key ix 2) 56 ≡ fld 32 db (key ix 2) 56) × (fld 8 post (key ix 2) 88 ≡ fld 8 db (key ix 2) 88) × (fld 8 post (key ix 2) 16 ≡ fld 8 db (key ix 2) 16)
+        = rw pe (simp (svm.Contract.fx, T.lF) (grind j8)) in
+      let dF : (w o : ℕ) → fld w post (key ix 0) o ≡ fld w db (key ix 0) o = λ w o. unfold fld in rw fD refl in
+      let mF : (w o : ℕ) → fld w post (key ix 1) o ≡ fld w db (key ix 1) o = λ w o. unfold fld in rw fM refl in
+      record { dmp = T ; frame = λ k a b c. fr k c ; own = λ k. rw pe (svm.Contract.apply-owner es db k) ; len = λ k. rw pe (svm.Contract.apply-length es db k)
+        ; lam = λ k. rw pe (svm.Serial.apply-lamports es db k (unfold svm.Serial.noLam in refl))
+        ; keep = (dF 4 0, dF 32 8, dF 32 40, dF 8 88, dF 8 120, dF 8 128, mF 4 0, mF 32 16, mF 32 368, mF 8 400, mF 32 408, fF.0, fF.1, fF.2)
+        ; capDeb = 0 ; amt = 0
+        ; sumCIR = rw (dF 8 96, dF 8 104, dF 8 112) refl ; capF = rw (fF.3, fF.4) refl ; capD = rw (dF 8 96) refl ; capLe = omega
+        ; insFr = rw (mF 8 184, mF 8 360) refl ; insI = rw (dF 8 104, mF 8 184) refl }
+    go (T, j8, inr (okc, pe)) =
+      let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = jOf ix db in
+      let r = refreshV db D M F j ix.slot in
+      let RF = refresh-facts db D M F j ix.slot okc in
+      let es = refreshEffects D M F j ix.slot r in
+      let tot = refresh-post-totals db D M F j ix.slot r T.dm T.df T.mf T.md T.fd T.fm T.lD T.lM T.lF RF.bC RF.bI RF.bR RF.bIns RF.bFr RF.bCap RF.bTl in
+      let kp = refresh-post-keeps db D M F j ix.slot r T.dm T.df T.mf T.md T.fd T.fm T.lD T.lM T.lF j8 in
+      record { dmp = T ; frame = λ k a b c. rw pe (refresh-frame db D M F j ix.slot r k a b c)
+        ; own = λ k. rw pe (svm.Contract.apply-owner es db k) ; len = λ k. rw pe (svm.Contract.apply-length es db k)
+        ; lam = λ k. rw pe (svm.Serial.apply-lamports es db k (refresh-nolam D M F j ix.slot r))
+        ; keep = rw pe kp
+        ; capDeb = RF.capDeb ; amt = RF.amt
+        ; sumCIR = rw (pe, tot.0, tot.1, tot.2) RF.sumCIR ; capF = rw (pe, tot.5, tot.6) RF.capF ; capD = rw (pe, tot.0) RF.capD ; capLe = RF.capLe
+        ; insFr = rw (pe, tot.3, tot.4) RF.insFr ; insI = rw (pe, tot.1, tot.3) RF.insI }
+
+-- AS A CPI CALLEE, A REFRESH'S RESULT STANDS AS IS (it writes only accounts it was passed)
+pub refresh-invoke : (me : ℕ) (cix : Ix) (d d' : Db) → svm.Cpi.invoke refreshLeg me cix d ≡ ok d' → refreshLeg cix d ≡ ok d'
+refresh-invoke me cix d d' h =
+  let q = svm.Cpi.invoke-ok _ me cix d d' h in
+  let R = refresh-post cix d q.0 q.1 in
+  let mk : (i : ℕ) → i < 3 → mem (key cix i) cix.accs ≡ true = λ i p. unfold key in svm.Serial.mem-get cix.accs i (unfold nAccs in omega (p, R.dmp.n3)) in
+  let e : q.0 ≡ d' = std.Path.fun_ext (λ k. bsp (mem k cix.accs)
+      (λ m. sym (svm.Cpi.restrict-in cix.accs d q.0 k m) ∙ ap (λ x. x k) q.3)
+      (λ m. let ne : (i : ℕ) → i < 3 → eqb k (key cix i) ≡ false = λ i p. bsp (eqb k (key cix i))
+              (λ x. absurd (let y : mem (key cix i) cix.accs ≡ false = rw ((native.Bool.eqb-eq-true_iff _ _).0 x) at m in let z : true ≡ false = rw (mk i p) at y in cc))
+              (λ x. x) in
+        let ro : svm.Cpi.restrict cix.accs d q.0 k ≡ d k = unfold svm.Cpi.restrict in rw m refl in
+        R.frame k (ne 0 omega) (ne 1 omega) (ne 2 omega) ∙ sym ro ∙ ap (λ x. x k) q.3)) in
+  rw (← e) q.1

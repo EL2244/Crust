@@ -406,7 +406,7 @@ pick core db post k0 k1 (inr (inl x)) w = inr (inl (rw (x.0, x.1, x.2) at w))
 pick core db post k0 k1 (inr (inr x)) w = inr (inr (rw (x.0, x.1, x.2) at w))
 
 -- EVERY PORTED CORE OP IS SUCH A WRITE (on its Dex, account 0, and state, account 1)
-pub core-cash : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRun fresh ix db ≡ ok post → ix.prog ≡ core
+pub core-cash : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRunC fresh ix db ≡ ok post → ix.prog ≡ core
   → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → CoreCash core db post (key ix 0) (key ix 1)
 core-cash core fresh ix db post h pc nt n22 = go (perc.Global.core-elim core fresh ix db post h)
   where
@@ -424,9 +424,99 @@ core-cash core fresh ix db post h pc nt n22 = go (perc.Global.core-elim core fre
         ; dn = 0 ; up = _ ; v1 = v.0 ; v0 = v.1 ; mm = an.0 ; dk = an.1 ; le = omega })
 
 -- EVERY PORTED CORE OP KEEPS INV-3
-pub core-inv3 : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRun fresh ix db ≡ ok post → ix.prog ≡ core
+pub core-inv3 : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRunC fresh ix db ≡ ok post → ix.prog ≡ core
   → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → Inv3 core db → Inv3 core post
 core-inv3 core fresh ix db post h pc nt n22 = cash-inv3 core db post _ _ (core-cash core fresh ix db post h pc nt n22)
+
+-- A REFRESH KEEPS INV-3: its market's insurance moves exactly as its Dex's totalInsurance, its portfolio's
+-- capital + lock exactly as the Dex's totalCapital, buffers stay; kinds and links stay
+pub refresh-inv3 : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreRefresh.refreshLeg ix db ≡ ok post → ix.prog ≡ core → Inv3 core db → Inv3 core post
+unfolding isDex stateOf
+refresh-inv3 core ix db post h pc i =
+  ( invB-keeps core true (rd8 perc.Core.M_insurance) perc.Core.D_totalInsurance db post M D _ _ fz bIns i.0
+  , invB-same core true (rd8 perc.Core.M_buffer) perc.Core.D_totalBuffer db post fz bBuf i.1
+  , invB-keeps core false capVal perc.Core.D_totalCapital db post F D _ _ fz bCap i.2 )
+  where
+    R : perc.CoreRefresh.RPost ix db post
+    R = perc.CoreRefresh.refresh-post ix db post h
+    D : ℕ
+    D = key ix 0
+    M : ℕ
+    M = key ix 1
+    F : ℕ
+    F = key ix 2
+    oc : (k : ℕ) → (db k).owner ≡ ix.prog → (db k).owner ≡ core
+    oc k o = o ∙ pc
+    -- the three accounts keep their kind (owner, size, magic) and links
+    kd : (k : ℕ) → (post k).owner ≡ (db k).owner → length (post k).bytes ≡ length (db k).bytes → svm.Bytes.rd 4 (post k).bytes 0 ≡ svm.Bytes.rd 4 (db k).bytes 0
+      → ((mk : Bool) → stateOf core mk (post k) ≡ true → fld 32 post k (linkOf mk) ≡ fld 32 db k (linkOf mk))
+      → (isDex core (post k) ≡ true → isDex core (db k) ≡ true)
+        × ((mk : Bool) → stateOf core mk (post k) ≡ true → (stateOf core mk (db k) ≡ true) × (fld 32 post k (linkOf mk) ≡ fld 32 db k (linkOf mk)))
+    kd k o l m lk = (λ d. rw (← o, ← l, ← m) d, λ mk st. (rw (← o, ← l, ← m) st, lk mk st))
+    notMkt : (a : Account) (n : ℕ) → length a.bytes ≡ n → (n ≡ 464 → ⊥) → stateOf core true a ≡ true → ⊥
+    notMkt a n l n1 st = let x : length a.bytes ≡ 464 = (eqb-eq-true_iff _ _).0 (grind_qf st) in n1 (sym l ∙ x)
+    notPfl : (a : Account) (n : ℕ) → length a.bytes ≡ n → (n ≡ 976 → ⊥) → stateOf core false a ≡ true → ⊥
+    notPfl a n l n2 st = let x : length a.bytes ≡ 976 = (eqb-eq-true_iff _ _).0 (grind_qf st) in n2 (sym l ∙ x)
+    fz : Frozen core db post
+    fz k = bsplit (eqb k D)
+      (λ e0. let kk = (eqb-eq-true_iff _ _).0 e0 in rw kk (kd D (R.own D) (R.len D) (unfold fld in R.keep.0)
+        (λ mk st. absurd (bsplit mk (λ t. notMkt (post D) 136 (R.len D ∙ R.dmp.lD) (λ z. absurd cc) (rw t at st))
+                                  (λ t. notPfl (post D) 136 (R.len D ∙ R.dmp.lD) (λ z. absurd cc) (rw t at st))))))
+      (λ e0. bsplit (eqb k M)
+        (λ e1. let kk = (eqb-eq-true_iff _ _).0 e1 in rw kk (kd M (R.own M) (R.len M) (unfold fld in R.keep.6)
+          (λ mk st. bsplit mk (λ t. rw t (unfold linkOf in R.keep.7)) (λ t. absurd (notPfl (post M) 464 (R.len M ∙ R.dmp.lM) (λ z. absurd cc) (rw t at st))))))
+        (λ e1. bsplit (eqb k F)
+          (λ e2. let kk = (eqb-eq-true_iff _ _).0 e2 in rw kk (kd F (R.own F) (R.len F) (unfold fld in R.keep.11)
+            (λ mk st. bsplit mk (λ t. absurd (notMkt (post F) 976 (R.len F ∙ R.dmp.lF) (λ z. absurd cc) (rw t at st))) (λ t. rw t (unfold linkOf in R.keep.12)))))
+          (λ e2. let f = R.frame k e0 e1 e2 in (λ d. rw (← f) d, λ mk s2. (rw (← f) s2, unfold fld in rw f refl)))))
+    sD : isDex core (db D) ≡ true
+    sD = let m : svm.Bytes.rd 4 (db D).bytes 0 ≡ perc.Core.MAGIC_DEX = unfold fld in R.dmp.mD in
+      grind_qf ((eqb-eq-true_iff _ _).1 (R.dmp.oD ∙ pc), (eqb-eq-true_iff _ _).1 R.dmp.lD, (eqb-eq-true_iff _ _).1 m)
+    sM : stateOf core true (db M) ≡ true
+    sM = let m : svm.Bytes.rd 4 (db M).bytes 0 ≡ perc.Core.MAGIC_MARKET = unfold fld in R.dmp.mM in
+      grind_qf ((eqb-eq-true_iff _ _).1 (R.dmp.oM ∙ pc), (eqb-eq-true_iff _ _).1 R.dmp.lM, (eqb-eq-true_iff _ _).1 m)
+    sF : stateOf core false (db F) ≡ true
+    sF = let m : svm.Bytes.rd 4 (db F).bytes 0 ≡ perc.Core.MAGIC_PORTFOLIO = unfold fld in R.dmp.mF in
+      grind_qf ((eqb-eq-true_iff _ _).1 (R.dmp.oF ∙ pc), (eqb-eq-true_iff _ _).1 R.dmp.lF, (eqb-eq-true_iff _ _).1 m)
+    -- an account of the wrong size is no Dex / market / portfolio
+    noDex : (k : ℕ) (n : ℕ) → length (db k).bytes ≡ n → (n ≡ 136 → ⊥) → isDex core (db k) ≡ true → ⊥
+    noDex k n l n1 d = let x : length (db k).bytes ≡ 136 = (eqb-eq-true_iff _ _).0 (grind_qf d) in n1 (sym l ∙ x)
+    bIns : BStep core true (rd8 perc.Core.M_insurance) perc.Core.D_totalInsurance db post M D (fld 8 db M 184) (fld 8 post M 184)
+    bIns = record
+      { sameS = λ k st n. bsplit (eqb k D) (λ e0. absurd (notMkt (db k) 136 (rw ((eqb-eq-true_iff _ _).0 e0) R.dmp.lD) (λ z. absurd cc) st))
+          (λ e0. bsplit (eqb k M) (λ e1. absurd (n ((eqb-eq-true_iff _ _).0 e1)))
+            (λ e1. bsplit (eqb k F) (λ e2. absurd (notMkt (db k) 976 (rw ((eqb-eq-true_iff _ _).0 e2) R.dmp.lF) (λ z. absurd cc) st))
+              (λ e2. rw (R.frame k e0 e1 e2) refl)))
+      ; sameD = λ k d n. bsplit (eqb k D) (λ e0. absurd (n ((eqb-eq-true_iff _ _).0 e0)))
+          (λ e0. bsplit (eqb k M) (λ e1. absurd (noDex k 464 (rw ((eqb-eq-true_iff _ _).0 e1) R.dmp.lM) (λ z. absurd cc) d))
+            (λ e1. bsplit (eqb k F) (λ e2. absurd (noDex k 976 (rw ((eqb-eq-true_iff _ _).0 e2) R.dmp.lF) (λ z. absurd cc) d))
+              (λ e2. unfold fld in rw (R.frame k e0 e1 e2) refl)))
+      ; moveS = unfold fld rd8 in omega
+      ; moveD = R.insI
+      ; anchor = ((sM, unfold linkOf in R.dmp.kM), sD, unfold fld rd8 in omega) }
+    bBuf : BSame core true (rd8 perc.Core.M_buffer) perc.Core.D_totalBuffer db post
+    bBuf =
+      ( λ k st. bsplit (eqb k M) (λ e1. rw ((eqb-eq-true_iff _ _).0 e1) (unfold fld rd8 in R.keep.9))
+          (λ e1. bsplit (eqb k D) (λ e0. absurd (notMkt (db k) 136 (rw ((eqb-eq-true_iff _ _).0 e0) R.dmp.lD) (λ z. absurd cc) st))
+            (λ e0. bsplit (eqb k F) (λ e2. absurd (notMkt (db k) 976 (rw ((eqb-eq-true_iff _ _).0 e2) R.dmp.lF) (λ z. absurd cc) st))
+              (λ e2. rw (R.frame k e0 e1 e2) refl)))
+      , λ k d. bsplit (eqb k D) (λ e0. rw ((eqb-eq-true_iff _ _).0 e0) R.keep.5)
+          (λ e0. bsplit (eqb k M) (λ e1. absurd (noDex k 464 (rw ((eqb-eq-true_iff _ _).0 e1) R.dmp.lM) (λ z. absurd cc) d))
+            (λ e1. bsplit (eqb k F) (λ e2. absurd (noDex k 976 (rw ((eqb-eq-true_iff _ _).0 e2) R.dmp.lF) (λ z. absurd cc) d))
+              (λ e2. unfold fld in rw (R.frame k e0 e1 e2) refl))) )
+    bCap : BStep core false capVal perc.Core.D_totalCapital db post F D (capVal (db F).bytes) (capVal (post F).bytes)
+    bCap = record
+      { sameS = λ k st n. bsplit (eqb k D) (λ e0. absurd (notPfl (db k) 136 (rw ((eqb-eq-true_iff _ _).0 e0) R.dmp.lD) (λ z. absurd cc) st))
+          (λ e0. bsplit (eqb k M) (λ e1. absurd (notPfl (db k) 464 (rw ((eqb-eq-true_iff _ _).0 e1) R.dmp.lM) (λ z. absurd cc) st))
+            (λ e1. bsplit (eqb k F) (λ e2. absurd (n ((eqb-eq-true_iff _ _).0 e2)))
+              (λ e2. rw (R.frame k e0 e1 e2) refl)))
+      ; sameD = λ k d n. bsplit (eqb k D) (λ e0. absurd (n ((eqb-eq-true_iff _ _).0 e0)))
+          (λ e0. bsplit (eqb k M) (λ e1. absurd (noDex k 464 (rw ((eqb-eq-true_iff _ _).0 e1) R.dmp.lM) (λ z. absurd cc) d))
+            (λ e1. bsplit (eqb k F) (λ e2. absurd (noDex k 976 (rw ((eqb-eq-true_iff _ _).0 e2) R.dmp.lF) (λ z. absurd cc) d))
+              (λ e2. unfold fld in rw (R.frame k e0 e1 e2) refl)))
+      ; moveS = omega
+      ; moveD = unfold capVal fld in omega (R.capF, R.capD)
+      ; anchor = ((sF, unfold linkOf in R.dmp.kF), sD, omega) }
 
 -- ---- through a CPI boundary (the callee's result is kept only on the accounts it was passed)
 
@@ -474,7 +564,7 @@ local-inv3 core p nc cs es d d' h w a =
   inv3-ck core d d' ( λ k o. svm.Trace.step-others p cs es d d' h w k (λ x. nc (sym x ∙ o))
                     , λ k n o. absurd (n (sym (ot k) ∙ o)) ) a
 
-pub core-n7 : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRun fresh ix db ≡ ok post → 7 ≤ svm.Account.nAccs ix
+pub core-n7 : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRunC fresh ix db ≡ ok post → 7 ≤ svm.Account.nAccs ix
 core-n7 fresh ix db post h = go (perc.Global.core-elim 0 fresh ix db post h)
   where
     go : perc.Global.DCase 0 ix db post ⊎ perc.Global.CCase 0 ix db post → 7 ≤ svm.Account.nAccs ix
@@ -487,11 +577,15 @@ unfolding key
 callee-inv3 I P me outer cix d d' h a = go (perc.Global.callee-elim I P me outer cix d d' h)
   where
     go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → Inv3 I.core d'
-    go (inl c) =
-      let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
-      let n7 = core-n7 (perc.Global.freshOf P) cix d q.0 q.1 in
-      rw (← q.3) (cash-inv3 I.core d _ _ _ (cash-restrict I.core d q.0 _ _ cix.accs (core-cash I.core (perc.Global.freshOf P) cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22)
-        (svm.Serial.mem-get cix.accs 0 (omega n7)) (svm.Serial.mem-get cix.accs 1 (omega n7))) a)
+    go (inl c) = sp c (perc.Global.invoke-run-split (perc.Global.freshOf P) me cix d d' c.inv)
+      where
+        sp : perc.Global.CoreCall I P me outer cix d d' → (perc.CoreRefresh.refreshLeg cix d ≡ ok d') ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv3 I.core d'
+        sp c (inl rf) = refresh-inv3 I.core cix d d' rf c.pc a
+        sp c (inr ic) =
+          let q = svm.Cpi.invoke-ok _ me cix d d' ic in
+          let n7 = core-n7 (perc.Global.freshOf P) cix d q.0 q.1 in
+          rw (← q.3) (cash-inv3 I.core d _ _ _ (cash-restrict I.core d q.0 _ _ cix.accs (core-cash I.core (perc.Global.freshOf P) cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22)
+            (svm.Serial.mem-get cix.accs 0 (omega n7)) (svm.Serial.mem-get cix.accs 1 (omega n7))) a)
     go (inr t) = inv3-ck I.core d d' (ck-foreign I.core (perc.Global.base I P) d d' (perc.Global.core-mem I P)
       (svm.Trace.foreign-callee-ok (perc.Global.base I P) me outer P.fc cix d d' t.inv).0) a
 
@@ -531,7 +625,11 @@ world-inv3 I P = record
     go : (ix : Ix) (db post : Db) → mem ix.prog W.regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
       → cond t (perc.Global.coreRun (perc.Global.freshOf P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → Inv3 I.core db → Inv3 I.core post
-    go ix db post m true u e e2 h a = core-inv3 I.core (perc.Global.freshOf P) ix db post h ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
+    go ix db post m true u e e2 h a = sp (perc.Global.run-split (perc.Global.freshOf P) ix db post h)
+      where
+        sp : ((svm.Bytes.rd 1 ix.ixd 0 ≡ 10) × (perc.CoreRefresh.refreshLeg ix db ≡ ok post)) ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv3 I.core post
+        sp (inl r) = refresh-inv3 I.core ix db post r.1 ((eqb-eq-true_iff _ _).0 e) a
+        sp (inr c) = core-inv3 I.core (perc.Global.freshOf P) ix db post c ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
     go ix db post m false true e e2 h a =
       let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in
       perc.Global.ins-keepsI (Inv3 I.core) perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db post
