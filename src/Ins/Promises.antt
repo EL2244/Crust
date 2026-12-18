@@ -6,18 +6,21 @@ from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Bytes use rd, rd-lt
-from svm.Account use runTx, runTx-ok, commit-reaped, commit-lamports, empty, isWritable, Account, Db, Ix, key, isSigner, isDup, nAccs, nonDup-ne, fld, put, mem, Res, ok, err, bind, bind-ok, bind-ok-id, allOk, fld-put, put-length, eqb-refl, ltb-of-lt, fld-lt
+from svm.Account use fld-bytes, runTx, runTx-ok, commit-reaped, commit-lamports, empty, isWritable, Account, Db, Ix, key, isSigner, isDup, nAccs, nonDup-ne, fld, put, mem, Res, ok, err, bind, bind-ok, bind-ok-id, allOk, fld-put, put-length, eqb-refl, ltb-of-lt, fld-lt
 from svm.Contract use close-lamports, Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond, apply-length, signed-by, missesAll, misses, fld-apply-miss
 from svm.Queue use muldiv-le
 from perc.SharePool use exit-keeps-cash-per-share
 from native.Nat use div-mul-le_self
-from svm.Cpi use invoke, tail-fld, invoke-keeps-fld
+from svm.Cpi use invoke, tail-fld, invoke-keeps-fld, invoke-passed
+from svm.Spl use amount
+from svm.Bytes use rd-wr, rd-wr_same
+from native.List use replicate
 from perc.Core use STATUS_ACTIVE, BPS_DEN, M_status, M_insFronted, M_maxFrontBps, M_marketId
 from perc.Ins.Layout use P_marketId
 from svm.Account use ixLen
 from svm.Queue use Q, consume, capLimit, matured, consume-le, consume-drained
 from perc.Ins.Layout use DEAD_INS_SHARES, R_magic, MAGIC_CLOSED, P_totalShares, P_withdrawDelaySlots, R_shares, R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
-from perc.Ins.Module use coreIx, deposit, depositChecks, depositEffects, depositCpi, dNav, minted, newTotal, closeReceipt, closeChecks,
+from perc.Ins.Module use cashOff, coreIx, deposit, depositChecks, depositEffects, depositCpi, dNav, minted, newTotal, closeReceipt, closeChecks,
     cancel, cancelChecks, cancelEffects, withdraw, withdrawChecks, withdrawEffects, kindOf, payout, livePay,
     wCash, wCapLimit, qOf, poolChecks, receiptChecks, nonDup, len, mulDivOk, withdrawCpi, payChecks, coreIx, wLocal, wQueue, liveMkt, requestWithdraw, requestChecks, requestEffects, reqNav
 
@@ -227,3 +230,63 @@ withdraw-staying core ix db db' h ne =
   let w = withdraw-promise core ix db db' h ne in
   let E = withdraw-enabled _ ix db (withdraw-split core ix db db' h ne).0 in
   exit-keeps-cash-per-share _ _ _ _ (omega) w.2
+
+-- The one thing assumed of Core for payouts (Lean: the linked Core Op 9 / Op 25 call): a successful
+-- Core withdrawal credits its 4th account, the destination token account, with the amount it was
+-- asked for. (Satisfiable: `Abi.coreRef`.)
+pub record CorePays (core : Ix → Db → Res Db) : Type 0 where
+  pub pays : (cix : Ix) (d d' : Db) → core cix d ≡ ok d' → amount d' (key cix 3) ≡ amount d (key cix 3) + rd 8 cix.ixd 1
+
+-- the amount field of the Core call is the payout
+pub coreIx-amount : (ix : Ix) (prog : ℕ) (accs w s : List ℕ) (op amt : ℕ) → amt < 2 ^ 64 → rd 8 (coreIx ix prog accs w s op amt).ixd 1 ≡ amt
+unfolding coreIx replicate
+coreIx-amount ix prog accs w s op amt h = rw (rd-wr 8 1 _ 0 op 1) (rw (rd-wr_same 8 (replicate 9 0) 1 amt omega h) refl)
+
+-- PAYOUT DELIVERED: when a withdrawal pays, the LP's destination token account is credited with
+-- exactly the payout (given only `CorePays` of the Core program)
+pub withdraw-delivers : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → withdraw core ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥)
+  → CorePays core → 0 < payout (kindOf ix db) ix db → amount db' (key ix 5) ≡ amount db (key ix 5) + payout (kindOf ix db) ix db
+unfolding withdraw
+withdraw-delivers core ix db db' h ne cp pos =
+  let E = withdraw-enabled _ ix db (withdraw-split core ix db db' h ne).0 in
+  let d5 : isDup ix 5 ≡ false = unfold withdrawChecks poolChecks receiptChecks nonDup allOk in grind_qf (withdraw-split core ix db db' h ne).0 in
+  let E2 = withdraw-enabled2 _ ix db (withdraw-split core ix db db' h ne).0 in
+  let n50 : eqb (key ix 5) (key ix 0) ≡ false = (eqb-eq-false_iff _ _).1 (nonDup-ne ix 5 0 d5 omega omega) in
+  let n51 : eqb (key ix 5) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (nonDup-ne ix 5 1 d5 omega omega) in
+  let pl : payout (kindOf ix db) ix db < 2 ^ 64 = omega ((withdraw-promise core ix db db' h ne).1, wcash-lt) in
+  let t = rw (ltb-of-lt pos) at b.2 in
+  let b2 = bind-ok (step (payChecks ix) [] b.0) (λ db2. invoke core ix.prog (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db2) db' t in
+  let e2 : b.0 ≡ b2.0 = unfold apply in (step-ok _ [] b.0 b2.0 b2.1).1 in
+  let ip = invoke-passed core ix.prog (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) b2.0 db' (key ix 5) b2.2
+             (unfold withdrawCpi coreIx mem in grind_qf (eqb-refl (key ix 5))) in
+  let pc = cp.pays (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) b2.0 ip.0 ip.1 in
+  let W = withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db) in
+  let f1 : amount db' (key ix 5) ≡ amount ip.0 (key ix 5) = fld-bytes 8 ip.0 db' (key ix 5) 64 (ap (λ a. a.bytes) ip.2) in
+  let kc : key W 3 ≡ key ix 5 = unfold withdrawCpi coreIx key in refl in
+  let pc2 : amount ip.0 (key ix 5) ≡ amount b2.0 (key ix 5) + rd 8 W.ixd 1 = rw kc at pc in
+  let am : rd 8 W.ixd 1 ≡ payout (kindOf ix db) ix db = unfold withdrawCpi in coreIx-amount ix _ _ _ _ _ _ pl in
+  let fr : amount b.0 (key ix 5) ≡ amount db (key ix 5) =
+        rw (← (step-ok _ _ db b.0 b.1).1) (fld-bytes 8 db _ (key ix 5) 64 (ap (λ a. a.bytes) (apply-frame (withdrawEffects ix db) db (key ix 5)
+             (unfold withdrawEffects wLocal wQueue foot effKey mem in grind_qf (n50, n51))))) in
+  f1 ∙ pc2 ∙ rw (am, ← e2, fr) refl
+  where
+    b : (db1 : Db) × (step (withdrawChecks (kindOf ix db) ix db) (withdrawEffects ix db) db ≡ ok db1)
+      × (cond (ltb 0 (payout (kindOf ix db) ix db)) (bind (step (payChecks ix) [] db1) (λ db2. invoke core ix.prog (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db2)) (ok db1) ≡ ok db')
+    b = bind-ok _ _ db' h
+    wcash-lt : wCash (kindOf ix db) ix db < 2 ^ 64
+    wcash-lt = unfold wCash in grind (fld-lt 8 db (key ix 4) (cashOff (kindOf ix db)))
+
+-- a reference Core withdrawal (Op 9 / 25 credit leg only) that meets `CorePays`: the assumption is satisfiable
+unfoldable pub coreRef : Ix → Db → Res Db
+coreRef cix d = let dst = key cix 3 in let v = amount d dst + rd 8 cix.ixd 1 in
+  cond (leb 72 (length (d dst).bytes) && ltb v (2 ^ 64)) (ok (put 8 d dst 64 v)) (err 1)
+
+pub coreRef-pays : CorePays coreRef
+coreRef-pays = record { pays = λ cix d d' h. go cix d d' (leb 72 (length (d (key cix 3)).bytes) && ltb (amount d (key cix 3) + rd 8 cix.ixd 1) (2 ^ 64)) refl h }
+  where
+    go : (cix : Ix) (d d' : Db) (t : Bool) → (leb 72 (length (d (key cix 3)).bytes) && ltb (amount d (key cix 3) + rd 8 cix.ixd 1) (2 ^ 64)) ≡ t
+      → coreRef cix d ≡ ok d' → amount d' (key cix 3) ≡ amount d (key cix 3) + rd 8 cix.ixd 1
+    go cix d d' true e h = let h2 : ok (put 8 d (key cix 3) 64 (amount d (key cix 3) + rd 8 cix.ixd 1)) ≡ ok d' = unfold coreRef in rw e at h in
+      let x : put 8 d (key cix 3) 64 (amount d (key cix 3) + rd 8 cix.ixd 1) ≡ d' = cc in
+      rw (← x) (simp (fld-put, eqb-refl) (grind_qf e))
+    go cix d d' false e h = let h2 : err 1 ≡ ok d' = unfold coreRef in rw e at h in absurd cc

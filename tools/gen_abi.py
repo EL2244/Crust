@@ -55,6 +55,7 @@ from std.Path use refl, ◌≡◌
 from svm.Account use Account, Db, Ix, Res, ok, err, empty
 from perc.Ins.Module use deposit, withdraw, requestWithdraw, cancel, closeReceipt
 from perc.Vault.Module use VaultEnv, requestW, cancelW, settle
+from perc.Ins.Promises use coreRef
 
 unfoldable pub bytesOf : Res Db → ℕ → List ℕ
 bytesOf (ok d) k = (d k).bytes
@@ -89,7 +90,7 @@ unfolding K = (bytesOf, lamOf, codeOf,
   perc.Vault.Module.cancelChecks, perc.Vault.Module.cancelEffects, cancelW, perc.Vault.Module.settleChecks1,
   perc.Vault.Module.sLive, perc.Vault.Module.sPay, perc.Vault.Module.settleChecks2, perc.Vault.Module.settleEffects,
   perc.Vault.Module.settleCpi, perc.Vault.Module.exitGate, perc.Vault.Module.settlePay, perc.Vault.Module.settleTail,
-  perc.Vault.Module.settleAfterNav, settle)
+  perc.Vault.Module.settleAfterNav, settle, coreRef)
 
 -- a Core program that accepts every CPI and changes nothing
 abbrev pub coreNop : Ix → Db → Res Db
@@ -100,9 +101,9 @@ abbrev pub coreFail : Ix → Db → Res Db
 coreFail cix d = err 1
 """]
 RL, PL, OL = 1_837_440, 2_060_160, 1_000_000_000
-def insdb(name, rec, mkt=None, pl=None):
+def insdb(name, rec, mkt=None, pl=None, extra=()):
     accts = [(P, acc(PL, MOD, pl or pool())), (1, acc(RL, MOD, rec)), (2, acc(OL, 0, buf(0))),
-             (4, acc(1, PERC, mkt or market()))]
+             (4, acc(1, PERC, mkt or market()))] + list(extra)
     return db(name, accts)
 
 # CancelWithdraw (op 5)
@@ -131,6 +132,16 @@ out += [ixlit("ixWithdraw", ix["insWithdrawNoMin"]), ixlit("ixWithdrawMin", ix["
         f"fx-ins-withdraw-pool : bytesOf (withdraw coreFail ixWithdraw dbWithdrawDead) {P} ≡ {lit(ep)}\nunfolding K\nfx-ins-withdraw-pool = refl\n",
         "-- the same withdrawal with minPayout = 7 pays 0: IErr.minPayoutNotMet = 515\n"
         "fx-ins-withdraw-min : codeOf (withdraw coreFail ixWithdrawMin dbWithdrawDead) ≡ 515\nunfolding K\nfx-ins-withdraw-min = refl\n"]
+
+# Withdraw (op 2) against the live market, paid through the reference Core (Ins.Promises.coreRef):
+# payout = min(floor(1234 * 40000 / 10000), floor(1234 * 800 / 1500)) = 658, credited to destToken (key 5)
+def tok165(mint, owner, amount):
+    b = buf(165); key(b, 0, mint); key(b, 32, owner); u64(b, 64, amount); u8(b, 108, 1); return b
+pay = min(burn * 40_000 // 10_000, burn * cap // pend)
+dt = tok165(6, 2, 1_000); edt = bytearray(dt); u64(edt, 64, 1_000 + pay)
+out += [insdb("dbWithdrawLive", receipt(), extra=[(5, acc(2_039_280, TOKEN, dt))]),
+        f"fx-ins-withdraw-paid : bytesOf (withdraw coreRef ixWithdraw dbWithdrawLive) 5 ≡ {lit(edt)}\nunfolding K\nfx-ins-withdraw-paid = refl\n",
+        f"fx-ins-withdraw-paid-receipt : bytesOf (withdraw coreRef ixWithdraw dbWithdrawLive) 1 ≡ {lit(er)}\nunfolding K\nfx-ins-withdraw-paid-receipt = refl\n"]
 
 # Deposit (op 1): S = 10000, nav = 40000, amount 5_000_000 -> minted 1_250_000; Core accepts the CPI
 amt = 5_000_000; minted = amt * 10_000 // 40_000
