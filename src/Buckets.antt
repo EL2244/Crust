@@ -89,3 +89,26 @@ invB-keeps core mk cO tO db post m0 d0 dn up fz b i d dd S nd mems =
           let l1 : fld 32 db m0 (linkOf mk) ≡ d = rw es at (mdb s ms).1 in
           (eqb-eq-false_iff _ _).0 e (sym l1 ∙ x.0.1) in
         rw (fr nm, b.sameD d ddb ((eqb-eq-false_iff _ _).0 e)) base)
+
+-- ---- transitions that leave every Core account as it was (all non-Core programs, foreign code)
+
+abbrev pub CoreKept : ℕ → Db → Db → Type 0
+CoreKept core db post = ((k : ℕ) → (db k).owner ≡ core → Kept (db k) (post k))
+  × ((k : ℕ) → ((db k).owner ≡ core → ⊥) → (post k).owner ≡ core → svm.Trace.zeros (post k).bytes ≡ true)
+
+pub ck-frozen : (core : ℕ) (db post : Db) → CoreKept core db post → Frozen core db post
+unfolding isDex stateOf
+ck-frozen core db post c k = bsplit (eqb (db k).owner core)
+  (λ e. let kp = c.0 k ((eqb-eq-true_iff _ _).0 e) in
+    ( λ d. rw (← kp.0, ← kp.1) d
+    , λ mk s. (rw (← kp.0, ← kp.1) s, svm.Account.fld-bytes 32 db post k (linkOf mk) kp.0) ))
+  (λ e. let z : (post k).owner ≡ core → (svm.Bytes.rd 4 (post k).bytes 0 ≡ 0) = λ o. svm.Trace.rd-zeros-of 4 (post k).bytes 0 (c.1 k ((eqb-eq-false_iff _ _).0 e) o) in
+    ( λ d. absurd (let o : (post k).owner ≡ core = (eqb-eq-true_iff _ _).0 (grind_qf d) in let m = z o in grind_qf (d, m))
+    , λ mk s. absurd (let o : (post k).owner ≡ core = (eqb-eq-true_iff _ _).0 (grind_qf s) in let m = z o in
+        bsplit mk (λ t. let s2 = rw t at s in grind_qf (s2, m)) (λ t. let s2 = rw t at s in grind_qf (s2, m))) ))
+
+pub ck-same : (core : ℕ) (mk : Bool) (cO tO : ℕ) (db post : Db) → CoreKept core db post → BSame core mk cO tO db post
+unfolding isDex stateOf
+ck-same core mk cO tO db post c =
+  ( λ k s. svm.Account.fld-bytes 8 db post k cO (c.0 k ((eqb-eq-true_iff _ _).0 (grind_qf s))).0
+  , λ k d. svm.Account.fld-bytes 8 db post k tO (c.0 k ((eqb-eq-true_iff _ _).0 (grind_qf d))).0 )
