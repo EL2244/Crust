@@ -6,9 +6,11 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, �
 from native.Bool use leb, ltb, eqb
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
+from native.List use length
 from svm.Bytes use rd
-from svm.Account use Db, Ix, key, isWritable, nAccs, ixLen, fld, Res, ok, err, allOk
+from svm.Account use Db, Ix, key, isWritable, nAccs, ixLen, fld, Res, ok, err, allOk, mem
 from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
 from svm.Contract use Eff, wfield, step
 from perc.CoreOps use insufficientMargin
 from perc.Errors use arithmeticOverflow, invalidParams, invalidMagic, invalidAccountData, illegalOwner, dexMismatch, marketMismatch, invalidStatus, aliasedAccounts, notEnoughAccountKeys
@@ -389,3 +391,109 @@ refresh-facts db D M F j slot h =
     ; insFr = omega (S.3, Z.3) ; insI = omega (S.4, Z.4)
     ; bC = ZB.0 ; bI = ZB.1 ; bR = ZB.2 ; bIns = ZB.3 ; bFr = ZB.4 ; bRp = ZB.5 ; bCap = YB.0 ; bTl = YB.1 ; bTp = ZB.7 ; bCf = ZB.8
     ; bLock = YB.2 ; bTMm = YB.3 ; bTIm = YB.4 }
+
+-- the written totals, read back from the post state
+pub refresh-post-totals : (db : Db) (D M F j slot : ℕ) (r : RV) → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false
+  → eqb M D ≡ false → eqb F D ≡ false → eqb F M ≡ false
+  → length (db D).bytes ≡ 136 → length (db M).bytes ≡ 464 → length (db F).bytes ≡ 976
+  → r.C < U64 → r.I < U64 → r.R < U64 → r.ins < U64 → r.fr < U64 → r.cap < U64 → r.tl < U64 →
+  let p = svm.Contract.apply (refreshEffects D M F j slot r) db in
+    (fld 8 p D 96 ≡ r.C) × (fld 8 p D 104 ≡ r.I) × (fld 8 p D 112 ≡ r.R)
+  × (fld 8 p M 184 ≡ r.ins) × (fld 8 p M 360 ≡ r.fr) × (fld 8 p F 88 ≡ r.cap) × (fld 8 p F 16 ≡ r.tl)
+unfolding refreshEffects zeroLeg
+refresh-post-totals db D M F j slot r dm df mf md fd fm lD lM lF b1 b2 b3 b4 b5 b6 b7 =
+  simp (svm.Contract.fx, svm.Contract.apply-cond, svm.Contract.fld-cond, dm, df, mf, md, fd, fm, lD, lM, lF) (grind (b1, b2, b3, b4, b5, b6, b7))
+
+-- what the refresh leaves alone on its three accounts: the Dex's kind, mint, vault, vaultBalance, rewards
+-- and buffer totals; the market's kind, Dex link, auths and buffer; the portfolio's kind, Dex link and owner
+pub refresh-post-keeps : (db : Db) (D M F j slot : ℕ) (r : RV) → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false
+  → eqb M D ≡ false → eqb F D ≡ false → eqb F M ≡ false
+  → length (db D).bytes ≡ 136 → length (db M).bytes ≡ 464 → length (db F).bytes ≡ 976 → j < 8 →
+  let p = svm.Contract.apply (refreshEffects D M F j slot r) db in
+    (fld 4 p D 0 ≡ fld 4 db D 0) × (fld 32 p D 8 ≡ fld 32 db D 8) × (fld 32 p D 40 ≡ fld 32 db D 40) × (fld 8 p D 88 ≡ fld 8 db D 88)
+  × (fld 8 p D 120 ≡ fld 8 db D 120) × (fld 8 p D 128 ≡ fld 8 db D 128)
+  × (fld 4 p M 0 ≡ fld 4 db M 0) × (fld 32 p M 16 ≡ fld 32 db M 16) × (fld 32 p M 368 ≡ fld 32 db M 368) × (fld 8 p M 400 ≡ fld 8 db M 400)
+  × (fld 32 p M 408 ≡ fld 32 db M 408)
+  × (fld 4 p F 0 ≡ fld 4 db F 0) × (fld 32 p F 24 ≡ fld 32 db F 24) × (fld 32 p F 56 ≡ fld 32 db F 56)
+unfolding refreshEffects zeroLeg
+refresh-post-keeps db D M F j slot r dm df mf md fd fm lD lM lF j8 =
+  simp (svm.Contract.fx, svm.Contract.apply-cond, svm.Contract.fld-cond, dm, df, mf, md, fd, fm, lD, lM, lF) (grind j8)
+
+-- the refresh writes only data (no lamports) and only its three accounts
+pub refresh-nolam : (D M F j slot : ℕ) (r : RV) → svm.Serial.noLam (refreshEffects D M F j slot r) ≡ true
+unfolding refreshEffects zeroLeg svm.Serial.noLam
+refresh-nolam D M F j slot r = bsp r.free (λ e. rw e refl) (λ e. rw e refl)
+
+pub refresh-frame : (db : Db) (D M F j slot : ℕ) (r : RV) (k : ℕ) → eqb k D ≡ false → eqb k M ≡ false → eqb k F ≡ false
+  → svm.Contract.apply (refreshEffects D M F j slot r) db k ≡ db k
+refresh-frame db D M F j slot r k a b c = svm.Contract.apply-frame _ db k
+  (unfold refreshEffects zeroLeg svm.Contract.foot svm.Contract.effKey mem in bsp r.free (λ e. rw e (grind_qf (a, b, c))) (λ e. rw e (grind_qf (a, b, c))))
+
+-- and it writes only data of accounts the program owns (`ownedBy`, for the Agave account rules)
+pub refresh-owned : (db : Db) (p D M F j slot : ℕ) (r : RV) → (db D).owner ≡ p → (db M).owner ≡ p → (db F).owner ≡ p
+  → svm.Trace.ownedBy db p (svm.Trace.dataFoot (refreshEffects D M F j slot r)) ≡ true
+unfolding refreshEffects zeroLeg svm.Trace.dataFoot svm.Trace.ownedBy
+refresh-owned db p D M F j slot r oD oM oF =
+  let a : eqb (db D).owner p ≡ true = rw oD (svm.Account.eqb-refl p) in let b : eqb (db M).owner p ≡ true = rw oM (svm.Account.eqb-refl p) in
+  let c : eqb (db F).owner p ≡ true = rw oF (svm.Account.eqb-refl p) in
+  bsp r.free (λ e. rw e (grind_qf (a, b, c))) (λ e. rw e (grind_qf (a, b, c)))
+
+-- what the refresh's head requires give: three distinct Core accounts of the right kinds, bound to the Dex
+pub record DMP (ix : Ix) (db : Db) : Type 0 where
+  pub dm : eqb (key ix 0) (key ix 1) ≡ false
+  pub df : eqb (key ix 0) (key ix 2) ≡ false
+  pub mf : eqb (key ix 1) (key ix 2) ≡ false
+  pub md : eqb (key ix 1) (key ix 0) ≡ false
+  pub fd : eqb (key ix 2) (key ix 0) ≡ false
+  pub fm : eqb (key ix 2) (key ix 1) ≡ false
+  pub oD : (db (key ix 0)).owner ≡ ix.prog
+  pub oM : (db (key ix 1)).owner ≡ ix.prog
+  pub oF : (db (key ix 2)).owner ≡ ix.prog
+  pub lD : length (db (key ix 0)).bytes ≡ 136
+  pub lM : length (db (key ix 1)).bytes ≡ 464
+  pub lF : length (db (key ix 2)).bytes ≡ 976
+  pub mD : fld 4 db (key ix 0) 0 ≡ perc.Core.MAGIC_DEX
+  pub mM : fld 4 db (key ix 1) 0 ≡ perc.Core.MAGIC_MARKET
+  pub mF : fld 4 db (key ix 2) 0 ≡ perc.Core.MAGIC_PORTFOLIO
+  pub kM : fld 32 db (key ix 1) 16 ≡ key ix 0
+  pub kF : fld 32 db (key ix 2) 24 ≡ key ix 0
+
+pub dmp-facts : (ix : Ix) (db : Db) → allOk (dmpChecks ix db) ≡ true → DMP ix db
+unfolding dmpChecks perc.Ins.Module.nonDup allOk perc.Ins.Module.len
+dmp-facts ix db h =
+  let n10 = svm.Account.nonDup-ne ix 1 0 (grind_qf h) omega (grind_qf h) in
+  let n20 = svm.Account.nonDup-ne ix 2 0 (grind_qf h) omega (grind_qf h) in
+  let n21 = svm.Account.nonDup-ne ix 2 1 (grind_qf h) omega (grind_qf h) in
+  record { dm = (native.Bool.eqb-eq-false_iff _ _).1 (λ e. n10 (sym e)) ; df = (native.Bool.eqb-eq-false_iff _ _).1 (λ e. n20 (sym e))
+    ; mf = (native.Bool.eqb-eq-false_iff _ _).1 (λ e. n21 (sym e)) ; md = (native.Bool.eqb-eq-false_iff _ _).1 n10
+    ; fd = (native.Bool.eqb-eq-false_iff _ _).1 n20 ; fm = (native.Bool.eqb-eq-false_iff _ _).1 n21
+    ; oD = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; oM = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; oF = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)
+    ; lD = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; lM = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; lF = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)
+    ; mD = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; mM = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h) ; mF = (native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)
+    ; kM = sym ((native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)) ; kF = sym ((native.Bool.eqb-eq-true_iff _ _).0 (grind_qf h)) }
+
+abbrev pub jOf : Ix → Db → ℕ
+jOf ix db = findLeg db (key ix 2) (fld 8 db (key ix 1) 8)
+
+-- A SUCCESSFUL REFRESH is the bankrupt probe (two leg fields) or the settle with all its requires passed
+pub refresh-split : (ix : Ix) (db post : Db) → refreshLeg ix db ≡ ok post →
+  DMP ix db × (jOf ix db < 8)
+  × ((post ≡ svm.Contract.apply [ wfield 1 (key ix 2) (legB (jOf ix db) + 2) 1, wfield 8 (key ix 2) (legB (jOf ix db) + 88) ix.slot ] db)
+    ⊎ ((allOk (refreshV db (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot).cs ≡ true)
+       × (post ≡ svm.Contract.apply (refreshEffects (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot (refreshV db (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot)) db)))
+unfolding refreshLeg
+refresh-split ix db post h =
+  let j = jOf ix db in let lb = legB j in
+  let hd = std.List.◌++◌ (dmpChecks ix db) [ (ltb j 8, legNotFound), (eqb (fld 32 db (key ix 2) (lb + 16)) (key ix 1), marketMismatch) ] in
+  let hdOk : allOk hd ≡ true → DMP ix db × (j < 8) = λ x.
+    let y : (allOk (dmpChecks ix db) && allOk [ (ltb j 8, legNotFound), (eqb (fld 32 db (key ix 2) (lb + 16)) (key ix 1), marketMismatch) ]) ≡ true
+      = rw (svm.Contract.allOk-append (dmpChecks ix db) _) at x in
+    (dmp-facts ix db (grind_qf y), (native.Bool.ltb-eq-true_iff _ _).0 (unfold allOk in grind_qf y)) in
+  bsp (eqb (cond (leb 2 (ixLen ix)) (rd 1 ix.ixd 1) 0) 2)
+    (λ e. let h2 = rw e at h in let q = svm.Contract.step-ok _ _ db post h2 in
+      let a : (allOk hd && allOk _) ≡ true = rw (svm.Contract.allOk-append hd _) at q.0 in
+      let f = hdOk (grind_qf a) in (f.0, f.1, inl (sym q.1)))
+    (λ e. let h2 = rw e at h in let q = svm.Contract.step-ok _ _ db post h2 in
+      let a : (allOk hd && allOk ((eqb (cond (leb 2 (ixLen ix)) (rd 1 ix.ixd 1) 0) 0, invalidParams) ∷ (refreshV db (key ix 0) (key ix 1) (key ix 2) j ix.slot).cs)) ≡ true
+        = rw (svm.Contract.allOk-append hd _) at q.0 in
+      let f = hdOk (grind_qf a) in (f.0, f.1, inr (unfold allOk in grind_qf a, sym q.1)))
