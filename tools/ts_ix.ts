@@ -16,6 +16,7 @@ const a = { market: k(4), receipt: k(1), owner: k(2), percolatorProgram: PERC, p
 const pv = { vault: k(20), receipt: k(21), owner: k(22), vaultPortfolio: k(25), percolatorProgram: PERC };
 console.log(JSON.stringify([
   out("insDeposit", insDeposit(MOD, v, { ...a, sourceToken: k(5), amount: 5_000_000n, minShares: 4_000n })),
+  out("insDepositFresh", insDeposit(MOD, v, { ...a, sourceToken: k(5), amount: 5_000_000n, receiptSigner: true })),
   out("insWithdraw", insWithdraw(MOD, v, { ...a, destToken: k(5), burnShares: 1_234n, minPayout: 7n })),
   out("insWithdrawNoMin", insWithdraw(MOD, v, { ...a, destToken: k(5), burnShares: 1_234n })),
   out("insRequestWithdraw", insRequestWithdraw(MOD, { ...a, shares: 600n })),

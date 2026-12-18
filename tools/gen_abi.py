@@ -51,10 +51,10 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from native.Bool use eqb
 from std.Bool use cond, false
 from std.List use List, [], ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.Path use refl, ◌≡◌\nfrom svm.Account use Ix
 from svm.Account use Account, Db, Ix, Res, ok, err, empty
-from perc.Ins.Module use deposit, withdraw, requestWithdraw, cancel, closeReceipt
-from perc.Vault.Module use VaultEnv, requestW, cancelW, settle
+from perc.Ins.Module use deposit, withdraw, requestWithdraw, cancel, closeReceipt, depositCpi, withdrawCpi
+from perc.Vault.Module use VaultEnv, requestW, cancelW, settle, settleCpi
 from perc.Ins.Promises use coreRef
 
 unfoldable pub bytesOf : Res Db → ℕ → List ℕ
@@ -152,6 +152,25 @@ out += [ixlit("ixDeposit", ix["insDeposit"]), insdb("dbDeposit", rd_),
         f"fx-ins-deposit-receipt : bytesOf (deposit coreNop ixDeposit dbDeposit) 1 ≡ {lit(er)}\nunfolding K\nfx-ins-deposit-receipt = refl\n",
         f"fx-ins-deposit-pool : bytesOf (deposit coreNop ixDeposit dbDeposit) {P} ≡ {lit(ep)}\nunfolding K\nfx-ins-deposit-pool = refl\n"]
 
+# Deposit (op 1) into a FRESH receipt (all zero, signed by the receipt key): zero-init, magic, pool, owner
+fr = buf(136); ef = buf(136); u32(ef, 0, 0x52534E49); key(ef, 16, P); key(ef, 48, 2); u64(ef, 8, minted)
+u32(ef, 4, (SLOT >> 4) & 0xFFFFFFFF); u64(ef, 80, SLOT); u64(ef, 104, SLOT); u64(ef, 128, minted)
+out += [ixlit("ixDepositFresh", ix["insDepositFresh"]), insdb("dbDepositFresh", fr),
+        f"fx-ins-deposit-fresh : bytesOf (deposit coreNop ixDepositFresh dbDepositFresh) 1 ≡ {lit(ef)}\nunfolding K\nfx-ins-deposit-fresh = refl\n",
+        "-- the same fresh receipt without its signature: missingRequiredSignature\n"
+        "fx-ins-deposit-fresh-unsigned : codeOf (deposit coreNop ixDeposit dbDepositFresh) ≡ 34359738368\nunfolding K\nfx-ins-deposit-fresh-unsigned = refl\n"]
+
+# The CPIs the handlers make, against the Lean call sites (`cpiDepositInsurance`, `cpiWithdrawInsurance`,
+# `cpiVaultTransfer7`): program, account order, writable and signer metas, data [op, amount u64]
+def cpi_data(op, amt):
+    d = buf(9); u8(d, 0, op); u64(d, 1, amt); return d
+def L(xs): return "[ " + ", ".join(str(x) for x in xs) + " ]"
+dep = ix["insDeposit"]; kk = [int(k["key"]) for k in dep["keys"]]
+out += [f"fx-cpi-deposit : (depositCpi 0 ixDeposit).accs ≡ {L([kk[3], kk[4], kk[2], kk[5], kk[6], kk[7], kk[8]])}\nunfolding K\nfx-cpi-deposit = refl\n",
+        f"fx-cpi-deposit-meta : ((depositCpi 0 ixDeposit).prog ≡ {kk[9]}) × ((depositCpi 0 ixDeposit).writable ≡ {L([kk[3], kk[4], kk[5], kk[7]])}) × ((depositCpi 0 ixDeposit).signers ≡ {L([kk[2]])}) × ((depositCpi 0 ixDeposit).ixd ≡ {lit(cpi_data(8, 5_000_000))})\nunfolding K\nfx-cpi-deposit-meta = (refl, refl, refl, refl)\n",
+        f"fx-cpi-withdraw : (withdrawCpi 0 ixWithdraw {pay}).accs ≡ {L([kk[3], kk[4], kk[0], kk[5], kk[6], kk[7], kk[8]])}\nunfolding K\nfx-cpi-withdraw = refl\n",
+        f"fx-cpi-withdraw-meta : ((withdrawCpi 0 ixWithdraw {pay}).writable ≡ {L([kk[3], kk[4], kk[5], kk[7]])}) × ((withdrawCpi 0 ixWithdraw {pay}).signers ≡ {L([kk[0]])}) × ((withdrawCpi 0 ixWithdraw {pay}).ixd ≡ {lit(cpi_data(9, pay))}) × ((withdrawCpi 1 ixWithdraw {pay}).ixd ≡ {lit(cpi_data(25, pay))})\nunfolding K\nfx-cpi-withdraw-meta = (refl, refl, refl, refl)\n"]
+
 # CloseReceipt (op 3) of an empty receipt: zeroed + "DEAD", rent to the owner
 rc = receipt(shares=0, pending=0); er = buf(136); u32(er, 0, 0x44454144)
 out += [ixlit("ixClose", ix["insCloseReceipt"]), insdb("dbClose", rc),
@@ -217,4 +236,7 @@ out += [ixlit("ixPvSettle", ix["pvSettleMaturedWithdraw"]), vdb("dbPvMatured", v
         "-- right after a settle the queue is empty: VErr.withdrawNotRequested = 512\n",
         vdb("dbPvSettled", ev, er),
         "fx-pv-settle-twice : codeOf (settle env0 coreNop ixPvSettle dbPvSettled) ≡ 512\nunfolding K\nfx-pv-settle-twice = refl\n"]
+st = ix["pvSettleMaturedWithdraw"]; sk = [int(k["key"]) for k in st["keys"]]
+out += [f"fx-cpi-settle : (settleCpi env0 ixPvSettle dbPvMatured 1800).accs ≡ {L([sk[4], sk[5], sk[6], sk[3], sk[7], sk[8], sk[9]])}\nunfolding K\nfx-cpi-settle = refl\n",
+        f"fx-cpi-settle-meta : ((settleCpi env0 ixPvSettle dbPvMatured 1800).prog ≡ {sk[10]}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).writable ≡ {L([sk[4], sk[5], sk[3], sk[8]])}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).signers ≡ {L([sk[6]])}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).ixd ≡ {lit(cpi_data(7, 1800))})\nunfolding K\nfx-cpi-settle-meta = (refl, refl, refl, refl)\n"]
 open(os.path.join(HERE, "..", "src", "Abi.antt"), "w").write("\n".join(out))

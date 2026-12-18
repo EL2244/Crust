@@ -7,20 +7,20 @@ from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Bytes use rd, rd-lt
 from svm.Account use fld-bytes, runTx, runTx-ok, commit-reaped, commit-lamports, empty, isWritable, Account, Db, Ix, key, isSigner, isDup, nAccs, nonDup-ne, fld, put, mem, Res, ok, err, bind, bind-ok, bind-ok-id, allOk, fld-put, put-length, eqb-refl, ltb-of-lt, fld-lt
-from svm.Contract use close-lamports, Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond, apply-length, signed-by, missesAll, misses, fld-apply-miss
+from svm.Contract use OpContract, stepContract, runTx-frame, Clean, close-lamports, Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond, apply-length, signed-by, missesAll, misses, fld-apply-miss
 from svm.Queue use muldiv-le
 from perc.SharePool use exit-keeps-cash-per-share
 from native.Nat use div-mul-le_self
 from svm.Cpi use invoke, tail-fld, invoke-keeps-fld, invoke-passed
 from svm.Spl use amount
-from svm.Bytes use rd-wr, rd-wr_same
+from svm.Bytes use rd-wr, rd-wr_same, length-wr
 from native.List use replicate
 from perc.Core use STATUS_ACTIVE, BPS_DEN, M_status, M_insFronted, M_maxFrontBps, M_marketId
 from perc.Ins.Layout use P_marketId, P_percolatorProg
 from svm.Account use ixLen
-from svm.Queue use Q, consume, capLimit, matured, consume-le, consume-drained
+from svm.Queue use Q, consume, capLimit, matured, consume-le, consume-drained, drain-idle, capLimit-le, matured-timer
 from perc.Ins.Layout use DEAD_INS_SHARES, R_magic, MAGIC_CLOSED, P_totalShares, P_withdrawDelaySlots, R_shares, R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
-from perc.Ins.Module use cashOff, coreIx, deposit, depositChecks, depositEffects, depositCpi, dNav, minted, newTotal, closeReceipt, closeChecks,
+from perc.Ins.Module use withdrawOp, cashOff, coreIx, deposit, depositChecks, depositEffects, depositCpi, dNav, minted, newTotal, closeReceipt, closeChecks,
     cancel, cancelChecks, cancelEffects, withdraw, withdrawChecks, withdrawEffects, kindOf, payout, livePay,
     wCash, wCapLimit, qOf, poolChecks, receiptChecks, nonDup, len, mulDivOk, withdrawCpi, payChecks, coreIx, wLocal, wQueue, liveMkt, requestWithdraw, requestChecks, requestEffects, reqNav
 
@@ -196,7 +196,7 @@ pub deposit-promise : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → 
   × ((eqb k 0 ≡ true) → fld 8 db m M_insFronted ≤ nav * fld 2 db m M_maxFrontBps / BPS_DEN)
   × (cond (leb 17 (ixLen ix)) (rd 8 ix.ixd 9) 0 ≤ minted S nav amt)
   × (0 < S → minted S nav amt * nav ≤ amt * S)
-  × (S ≡ 0 → (minted S nav amt + DEAD_INS_SHARES ≡ amt) × (newTotal S nav amt ≡ nav + amt))
+  × (S ≡ 0 → (0 < minted S nav amt) × (minted S nav amt + DEAD_INS_SHARES ≡ amt) × (newTotal S nav amt ≡ nav + amt))
   × (fld 8 db' p P_totalShares ≡ newTotal S nav amt)
   × (fld 8 db' r R_shares ≡ cond (eqb (fld 4 db r R_magic) 0) 0 (fld 8 db r R_shares) + minted S nav amt)
   × (fld 8 db' r R_startSlot ≡ ix.slot)
@@ -214,7 +214,7 @@ deposit-promise core ix db db' h ne =
          (rw (← q.1, apply-owner (depositEffects (kindOf ix db) ix db) db j) own) (unfold depositCpi coreIx in ne)) in
   ( E.7, E.8, E.9, E.10
   , λ s. unfold minted in rw ((eqb-eq-false_iff _ _).1 (λ e. absurd omega)) (div-mul-le_self _ _)
-  , λ s. unfold minted newTotal in rw s (let a = E.12 s in (omega, refl))
+  , λ s. unfold minted newTotal in rw s (let a = E.12 s in (omega, omega, refl))
   , rw (keep (key ix 0) 8 16 E.3) (unfold depositEffects in rw (apply-append _ _ db)
       (unfold apply apply1 in simp (fld-put, put-length, apply-length, eqb-refl, pr, lp, ltb-of-lt E.13) refl))
   , rw (keep (key ix 1) 8 8 E.4) (unfold depositEffects in rw (apply-append _ _ db)
@@ -232,10 +232,16 @@ withdraw-staying core ix db db' h ne =
   exit-keeps-cash-per-share _ _ _ _ (omega) w.2
 
 -- The one thing assumed of Core for payouts (Lean: the linked Core Op 9 / Op 25 call): a successful
--- Core withdrawal credits its 4th account, the destination token account, with the amount it was
--- asked for. (Satisfiable: `Abi.coreRef`.)
+-- Core WithdrawInsurance (op 9) or WithdrawBuffer (op 25) credits its 4th account, the destination
+-- token account, with the amount it was asked for. (Satisfiable: `coreRef`.)
 pub record CorePays (core : Ix → Db → Res Db) : Type 0 where
-  pub pays : (cix : Ix) (d d' : Db) → core cix d ≡ ok d' → amount d' (key cix 3) ≡ amount d (key cix 3) + rd 8 cix.ixd 1
+  pub pays : (cix : Ix) (d d' : Db) → core cix d ≡ ok d' → (eqb (rd 1 cix.ixd 0) 9 || eqb (rd 1 cix.ixd 0) 25) ≡ true
+    → amount d' (key cix 3) ≡ amount d (key cix 3) + rd 8 cix.ixd 1
+
+-- the opcode byte of the Core call
+pub coreIx-op : (ix : Ix) (prog : ℕ) (accs w s : List ℕ) (op amt : ℕ) → op < 256 → rd 1 (coreIx ix prog accs w s op amt).ixd 0 ≡ op
+unfolding coreIx replicate
+coreIx-op ix prog accs w s op amt h = rd-wr_same 1 _ 0 op (rw (length-wr 8 (replicate 9 0) 1 amt) omega) h
 
 -- the amount field of the Core call is the payout
 pub coreIx-amount : (ix : Ix) (prog : ℕ) (accs w s : List ℕ) (op amt : ℕ) → amt < 2 ^ 64 → rd 8 (coreIx ix prog accs w s op amt).ixd 1 ≡ amt
@@ -259,7 +265,9 @@ withdraw-delivers core ix db db' h ne cp pos =
   let e2 : b.0 ≡ b2.0 = unfold apply in (step-ok _ [] b.0 b2.0 b2.1).1 in
   let ip = invoke-passed core ix.prog (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) b2.0 db' (key ix 5) b2.2
              (unfold withdrawCpi coreIx mem in grind_qf (eqb-refl (key ix 5))) in
-  let pc = cp.pays (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) b2.0 ip.0 ip.1 in
+  let opk : (eqb (rd 1 (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)).ixd 0) 9 || eqb (rd 1 (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)).ixd 0) 25) ≡ true
+        = unfold withdrawCpi in rw (coreIx-op ix _ _ _ _ _ _ (unfold withdrawOp in grind_qf)) (unfold withdrawOp in grind_qf) in
+  let pc = cp.pays (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) b2.0 ip.0 ip.1 opk in
   let W = withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db) in
   let f1 : amount db' (key ix 5) ≡ amount ip.0 (key ix 5) = fld-bytes 8 ip.0 db' (key ix 5) 64 (ap (λ a. a.bytes) ip.2) in
   let kc : key W 3 ≡ key ix 5 = unfold withdrawCpi coreIx key in refl in
@@ -282,7 +290,7 @@ coreRef cix d = let dst = key cix 3 in let v = amount d dst + rd 8 cix.ixd 1 in
   cond (leb 72 (length (d dst).bytes) && ltb v (2 ^ 64)) (ok (put 8 d dst 64 v)) (err 1)
 
 pub coreRef-pays : CorePays coreRef
-coreRef-pays = record { pays = λ cix d d' h. go cix d d' (leb 72 (length (d (key cix 3)).bytes) && ltb (amount d (key cix 3) + rd 8 cix.ixd 1) (2 ^ 64)) refl h }
+coreRef-pays = record { pays = λ cix d d' h o. go cix d d' (leb 72 (length (d (key cix 3)).bytes) && ltb (amount d (key cix 3) + rd 8 cix.ixd 1) (2 ^ 64)) refl h }
   where
     go : (cix : Ix) (d d' : Db) (t : Bool) → (leb 72 (length (d (key cix 3)).bytes) && ltb (amount d (key cix 3) + rd 8 cix.ixd 1) (2 ^ 64)) ≡ t
       → coreRef cix d ≡ ok d' → amount d' (key cix 3) ≡ amount d (key cix 3) + rd 8 cix.ixd 1
@@ -295,3 +303,84 @@ coreRef-pays = record { pays = λ cix d d' h. go cix d d' (leb 72 (length (d (ke
 pub request-dead-market : (ix : Ix) (db : Db) → liveMkt db (key ix 3) (fld 32 db (key ix 0) P_percolatorProg) (key ix 0) ≡ false
   → rd 8 ix.ixd 1 * reqNav (kindOf ix db) ix db / fld 8 db (key ix 0) P_totalShares ≡ 0
 request-dead-market ix db d = unfold reqNav in rw d (grind)
+
+-- FRAME through the CPI: no other account this program owns (any other pool or receipt) changes
+pub withdraw-frame : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → withdraw core ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥)
+  → (j w o : ℕ) → (db j).owner ≡ ix.prog → (j ≡ key ix 0 → ⊥) → (j ≡ key ix 1 → ⊥) → fld w db' j o ≡ fld w db j o
+withdraw-frame core ix db db' h ne j w o own n0 n1 =
+  (withdraw-split core ix db db' h ne).1 j w o own ∙ fld-apply-miss _ db j o w
+    (unfold withdrawEffects wLocal wQueue missesAll misses in grind_qf ((eqb-eq-false_iff _ _).1 n0, (eqb-eq-false_iff _ _).1 n1))
+
+pub deposit-frame : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → deposit core ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥)
+  → (j w o : ℕ) → (db j).owner ≡ ix.prog → (j ≡ key ix 0 → ⊥) → (j ≡ key ix 1 → ⊥) → fld w db' j o ≡ fld w db j o
+unfolding deposit
+deposit-frame core ix db db' h ne j w o own n0 n1 =
+  let b = bind-ok _ _ db' h in
+  let q = step-ok _ _ db b.0 b.1 in
+  let l1 : fld w db' j o ≡ fld w b.0 j o =
+        invoke-keeps-fld core ix.prog _ b.0 db' j w o b.2 (rw (← q.1, apply-owner (depositEffects (kindOf ix db) ix db) db j) own) (unfold depositCpi coreIx in ne) in
+  let l2 : fld w b.0 j o ≡ fld w db j o = rw (← q.1) (fld-apply-miss _ db j o w
+      (unfold depositEffects missesAll misses in grind_qf ((eqb-eq-false_iff _ _).1 n0, (eqb-eq-false_iff _ _).1 n1))) in
+  l1 ∙ l2
+
+-- NO DOUBLE CLAIM (insurance queue): after a withdrawal that drains a request, the same receipt
+-- cannot withdraw from that pool again until a new request is made
+pub ins-no-double-claim : (core core' : Ix → Db → Res Db) (ix ix' : Ix) (db db' db'' : Db)
+  → withdraw core ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥) → 0 < fld 8 db (key ix 0) P_withdrawDelaySlots
+  → rd 8 ix.ixd 1 ≡ (qOf db (key ix 1)).pending
+  → withdraw core' ix' db' ≡ ok db'' → (key ix' 9 ≡ ix'.prog → ⊥) → key ix' 0 ≡ key ix 0 → key ix' 1 ≡ key ix 1 → ⊥
+ins-no-double-claim core core' ix ix' db db' db'' h ne d full h' ne' e0 e1 =
+  let W = withdraw-queue core ix db db' h ne d in
+  let E2 = withdraw-enabled2 _ ix db (withdraw-split core ix db db' h ne).0 in
+  let z : fld 8 db' (key ix 1) R_pending ≡ 0 = W.3 ∙ rw (full, drain-idle (qOf db (key ix 1))) refl in
+  let rp : key ix 1 ≡ key ix 0 → ⊥ = nonDup-ne ix 1 0 E2.0 omega omega in
+  let dl : fld 8 db' (key ix 0) P_withdrawDelaySlots ≡ fld 8 db (key ix 0) P_withdrawDelaySlots =
+        (withdraw-split core ix db db' h ne).1 (key ix 0) 8 152 E2.2 ∙ fld-apply-miss _ db (key ix 0) 152 8
+          (unfold withdrawEffects wLocal wQueue missesAll misses in grind_qf ((eqb-eq-false_iff _ _).1 (λ e. rp (sym e)), eqb-refl (key ix 0))) in
+  let W' = withdraw-queue core' ix' db' db'' h' ne' (rw (e0, dl) d) in
+  let pz : (qOf db' (key ix' 1)).pending ≡ fld 8 db' (key ix 1) R_pending = unfold qOf in rw e1 refl in
+  absurd (omega ((matured-timer (qOf db' (key ix' 1)) ix'.slot W'.0).0, pz, z))
+
+pub request-nodup : (ix : Ix) (db db' : Db) → requestWithdraw ix db ≡ ok db' → (isDup ix 1 ≡ false) × (1 < nAccs ix)
+unfolding requestWithdraw
+request-nodup ix db db' h = unfold requestChecks poolChecks receiptChecks nonDup allOk in grind_qf (step-ok _ _ db db' h).0
+
+-- REQUEST THEN WITHDRAW: a queued exit pays no earlier than `delay` slots after the request, and
+-- at most the cap snapshotted at request time, whatever happened to the NAV in between
+pub request-then-withdraw : (core : Ix → Db → Res Db) (ix1 ix2 : Ix) (db0 db1 db2 : Db)
+  → requestWithdraw ix1 db0 ≡ ok db1 → withdraw core ix2 db1 ≡ ok db2 → (key ix2 9 ≡ ix2.prog → ⊥)
+  → key ix2 0 ≡ key ix1 0 → key ix2 1 ≡ key ix1 1 →
+    (ix1.slot + fld 8 db0 (key ix1 0) P_withdrawDelaySlots ≤ ix2.slot)
+  × (payout (kindOf ix2 db1) ix2 db1 ≤ rd 8 ix1.ixd 1 * reqNav (kindOf ix1 db0) ix1 db0 / fld 8 db0 (key ix1 0) P_totalShares)
+request-then-withdraw core ix1 ix2 db0 db1 db2 h1 h2 ne e0 e1 =
+  let R = request-promise ix1 db0 db1 h1 in
+  let rp : key ix1 0 ≡ key ix1 1 → ⊥ = λ e. nonDup-ne ix1 1 0 (request-nodup ix1 db0 db1 h1).0 omega (omega ((request-nodup ix1 db0 db1 h1).1)) (sym e) in
+  let dl : fld 8 db1 (key ix1 0) P_withdrawDelaySlots ≡ fld 8 db0 (key ix1 0) P_withdrawDelaySlots = fld-bytes 8 db0 db1 _ _ (ap (λ a. a.bytes) (R.7 (key ix1 0) rp)) in
+  let W = withdraw-queue core ix2 db1 db2 h2 ne (rw (e0, dl) R.1) in
+  let cl = capLimit-le (qOf db1 (key ix2 1)) (rd 8 ix2.ixd 1) W.1 in
+  let qu : (qOf db1 (key ix2 1)).unlock ≡ fld 8 db1 (key ix1 1) R_unlock = unfold qOf in rw e1 refl in
+  let qc : (qOf db1 (key ix2 1)).cap ≡ fld 8 db1 (key ix1 1) R_exitCap = unfold qOf in rw e1 refl in
+  ( omega ((matured-timer (qOf db1 (key ix2 1)) ix2.slot W.0).1, qu, R.5)
+  , omega (W.2, cl, qc, R.6) )
+
+-- the generic handler contract, instantiated: CancelWithdraw and RequestWithdraw are guarded
+-- handlers, so svm-antt's `runTx-frame` gives their committed frame with no proof of its own
+abbrev pub cancelC : OpContract
+cancelC = stepContract cancelChecks cancelEffects
+
+abbrev pub requestC : OpContract
+requestC = stepContract (λ ix db. requestChecks (kindOf ix db) ix db) (λ ix db. requestEffects (kindOf ix db) ix db)
+
+-- COMMITTED FRAME: on a clean database, a committed CancelWithdraw / RequestWithdraw leaves every
+-- account but the receipt exactly as it was
+pub cancel-tx-frame : (ix : Ix) (db db' : Db) (k : ℕ) → Clean db → cancel ix db ≡ ok db' → (k ≡ key ix 0 → ⊥)
+  → runTx cancel ix db k ≡ db k
+unfolding cancel
+cancel-tx-frame ix db db' k cl h n = runTx-frame cancelC ix db db' k cl h
+  (unfold cancelEffects foot effKey mem in grind_qf ((eqb-eq-false_iff _ _).1 n))
+
+pub request-tx-frame : (ix : Ix) (db db' : Db) (k : ℕ) → Clean db → requestWithdraw ix db ≡ ok db' → (k ≡ key ix 1 → ⊥)
+  → runTx requestWithdraw ix db k ≡ db k
+unfolding requestWithdraw
+request-tx-frame ix db db' k cl h n = runTx-frame requestC ix db db' k cl h
+  (unfold requestEffects foot effKey mem in grind_qf ((eqb-eq-false_iff _ _).1 n))
