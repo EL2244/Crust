@@ -225,8 +225,9 @@ input, slot headers, trailer, duplicate stub).
 | Ins RequestWithdraw: committed frame (and all of `request-promise` via R1) | `ins-request-bytes`, `ins-request-bytes-frame` | **byte level** |
 | Ins CloseReceipt: receipt deleted, owner credited in full | `ins-close-bytes`, `ins-close-bytes-rent` | **byte level** |
 | Vault CancelWithdrawVault | `pv-cancel-bytes` | **byte level** |
-| Ins Deposit / Withdraw, Vault Op 9 / Request | the local requires+effects step is a contract step, so `execB-apply`/R1 apply to it; the Core CPI and the vault NAV environment are not byte-modeled | model level (local step lowerable, not stated) |
-| Core ops 9/25 (slice 3) | its local requires+effects step is a contract step (same as above); the nested token CPI is model level | model level |
+| Ins Deposit / Withdraw: the local step (requires + pool/receipt writes) | `ins-deposit-local-bytes`, `ins-withdraw-local-bytes`: whenever the requires hold, the byte writes on the serialized input give the serialization of the model's local post state (so every pool/receipt field promise of `deposit-promise` / `withdraw-promise` reads the same at the serialized addresses, by R1) | **local step byte level**; the Core CPI is model level |
+| Core ops 9/25: the local step (market + Dex debits) | `core-local-bytes` | **local step byte level**; the nested token CPI is model level |
+| Vault Op 9 / Request | their NAV environment is abstract | model level |
 
 Premise of the byte-level theorems: every account of the pre state fits its serialized widths
 (`Fits`: lamports < 2^64, owner < 2^256, data length < 2^64), which any real account does.
@@ -238,7 +239,7 @@ each primitive read they use is the byte read at its address, but the requires a
 as a byte-level program — and the addresses come from `dataAddr` (the theorem says which bytes
 change, not that some machine code computes those addresses).
 
-Cold check now: `ANTT_CACHE_DIR=$(mktemp -d) antt check src` — percolator-rattle 2.1 s (everything
+Cold check times: see the table at the top. (At the time of slice 2: percolator-rattle 2.1 s (everything
 included), svm-antt 1.7 s.
 
 ## Slice 3: the ported Core debit path
