@@ -100,35 +100,73 @@ pub record RV : Type 0 where
   pub free : Bool
   pub cs : List (Bool × ℕ)
 
-unfoldable pub refreshV : Db → ℕ → ℕ → ℕ → ℕ → ℕ → RV
-refreshV db D M F j slot =
+-- stage 1, the settle of k into the leg (`creditSatGain` / `settleFirewallLoss` + `creditMarketFromLoser`)
+pub record SV : Type 0 where
+  pub pos : ℕ
+  pub tp : ℕ
+  pub cap : ℕ
+  pub lock : ℕ
+  pub tl : ℕ
+  pub C : ℕ
+  pub fr : ℕ
+  pub ins : ℕ
+  pub I : ℕ
+  pub cr : ℕ
+  pub rp : ℕ
+  pub R : ℕ
+  pub capDeb : ℕ
+  pub repay : ℕ
+  pub entry : ℕ
+  pub cs : List (Bool × ℕ)
+
+unfoldable pub settleV : Db → ℕ → ℕ → ℕ → ℕ → SV
+settleV db D M F j =
   let lb = legB j in
   let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in let entry0 = fld 8 db F (lb + 56) in let pos0 = fld 8 db F (lb + 64) in
   let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
   let kSide = fld 8 db M (cond isLong 256 264) in
   let C0 = fld 8 db D 96 in let I0 = fld 8 db D 104 in let R0 = fld 8 db D 112 in
-  let rp0 = fld 8 db M 176 in let ins0 = fld 8 db M 184 in let tp0 = fld 8 db M 192 in let fr0 = fld 8 db M 360 in
-  let cf0 = fld 8 db M 440 in let cr0 = fld 8 db M 448 in
+  let rp0 = fld 8 db M 176 in let ins0 = fld 8 db M 184 in let tp0 = fld 8 db M 192 in let fr0 = fld 8 db M 360 in let cr0 = fld 8 db M 448 in
   let tl0 = fld 8 db F 16 in let cap0 = fld 8 db F 88 in let lock0 = fld 8 db F (lb + 96) in
   let gainB = act && ltb entry0 kSide in let lossB = act && ltb kSide entry0 in
-  -- gain: `creditSatGain` of the saturating `mulDiv64Sat`
   let gain = mn (mdSat rawB (kSide - entry0) (POS_SCALE * K_SCALE)) (mn (MAXU - pos0) (MAXU - tp0)) in
-  -- loss: `settleFirewallLoss` (posPnl, then free capital, then this leg's lock; no shortfall allowed)
   let loss = mdcSat rawB (entry0 - kSide) (POS_SCALE * K_SCALE) in
   let burned = mn loss pos0 in let rem1 = loss - burned in let freeDeb = mn rem1 cap0 in let rem2 = rem1 - freeDeb in
   let lockDeb = mn rem2 lock0 in let sf = rem2 - lockDeb in let capDeb = freeDeb + lockDeb in
   let repay = mn capDeb fr0 in let toR = capDeb - repay in
-  let pos1 = cond gainB (pos0 + gain) (cond lossB (pos0 - burned) pos0) in
-  let tp1 = cond gainB (tp0 + gain) (cond lossB (tp0 - burned) tp0) in
-  let cap1 = cond lossB (cap0 - freeDeb) cap0 in let lock1 = cond lossB (lock0 - lockDeb) lock0 in let tl1 = cond lossB (tl0 - lockDeb) tl0 in
-  let C1 = cond lossB (C0 - capDeb) C0 in let fr1 = cond lossB (fr0 - repay) fr0 in let ins1 = cond lossB (ins0 + repay) ins0 in
-  let I1 = cond lossB (I0 + repay) I0 in let cr1 = cond lossB ((cr0 + repay) % U64) cr0 in
-  let rp1 = cond lossB (rp0 + toR) rp0 in let R1 = cond lossB (R0 + toR) R0 in
   let nl = not lossB in
-  let csSettle = [ (nl || leb burned tp0, arithmeticOverflow), (nl || leb lockDeb tl0, arithmeticOverflow), (nl || eqb sf 0, insufficientMargin)
+  record
+  { pos = cond gainB (pos0 + gain) (cond lossB (pos0 - burned) pos0)
+  ; tp = cond gainB (tp0 + gain) (cond lossB (tp0 - burned) tp0)
+  ; cap = cond lossB (cap0 - freeDeb) cap0 ; lock = cond lossB (lock0 - lockDeb) lock0 ; tl = cond lossB (tl0 - lockDeb) tl0
+  ; C = cond lossB (C0 - capDeb) C0 ; fr = cond lossB (fr0 - repay) fr0 ; ins = cond lossB (ins0 + repay) ins0
+  ; I = cond lossB (I0 + repay) I0 ; cr = cond lossB ((cr0 + repay) % U64) cr0
+  ; rp = cond lossB (rp0 + toR) rp0 ; R = cond lossB (R0 + toR) R0
+  ; capDeb = cond lossB capDeb 0 ; repay = cond lossB repay 0 ; entry = cond act kSide entry0
+  ; cs = [ (nl || leb burned tp0, arithmeticOverflow), (nl || leb lockDeb tl0, arithmeticOverflow), (nl || eqb sf 0, insufficientMargin)
     , (nl || leb capDeb C0, arithmeticOverflow), (nl || ltb (ins0 + repay) U64, arithmeticOverflow), (nl || ltb (I0 + repay) U64, arithmeticOverflow)
-    , (nl || ltb (rp0 + toR) U64, arithmeticOverflow), (nl || ltb (R0 + toR) U64, arithmeticOverflow) ] in
-  -- `realizeWinnerPnl` on the market state after the settle
+    , (nl || ltb (rp0 + toR) U64, arithmeticOverflow), (nl || ltb (R0 + toR) U64, arithmeticOverflow) ] }
+
+-- stage 2, `realizeWinnerPnl` on the market state after the settle
+pub record ZV : Type 0 where
+  pub pos : ℕ
+  pub rp : ℕ
+  pub R : ℕ
+  pub ins : ℕ
+  pub I : ℕ
+  pub fr : ℕ
+  pub cf : ℕ
+  pub cap : ℕ
+  pub C : ℕ
+  pub tp : ℕ
+  pub amt : ℕ
+  pub fromIns : ℕ
+  pub cs : List (Bool × ℕ)
+
+unfoldable pub realizeV : Db → ℕ → SV → ZV
+realizeV db M v =
+  let pos1 = v.pos in let tp1 = v.tp in let rp1 = v.rp in let R1 = v.R in let ins1 = v.ins in let I1 = v.I in let fr1 = v.fr in
+  let cap1 = v.cap in let C1 = v.C in let cf0 = fld 8 db M 440 in
   let st = fld 1 db M 4 in let mfb = fld 2 db M 6 in
   let live = ltb 0 pos1 && eqb st 0 in
   let rPath = live && leb tp1 rp1 && ltb 0 tp1 in
@@ -140,17 +178,35 @@ refreshV db D M F j slot =
   let fromR = mn pos1 rp1 in let fromIns = pos1 - fromR in
   let realized = rPath || fPath in
   let nr = not rPath in let nf = not fPre in let np = not fPath in
-  let csReal = [ (nr || leb pos1 rp1, arithmeticOverflow), (nr || leb pos1 R1, arithmeticOverflow), (nr || ltb (cap1 + pos1) U64, arithmeticOverflow)
+  record
+  { pos = cond realized 0 pos1
+  ; rp = cond rPath (rp1 - pos1) (cond fPath (rp1 - fromR) rp1) ; R = cond rPath (R1 - pos1) (cond fPath (R1 - fromR) R1)
+  ; ins = cond fPath (ins1 - fromIns) ins1 ; I = cond fPath (I1 - fromIns) I1
+  ; fr = cond fPath (fr1 + fromIns) fr1 ; cf = cond fPath ((cf0 + fromIns) % U64) cf0
+  ; cap = cond realized (cap1 + pos1) cap1 ; C = cond realized (C1 + pos1) C1 ; tp = cond realized (tp1 - pos1) tp1
+  ; amt = cond realized pos1 0 ; fromIns = cond fPath fromIns 0
+  ; cs = [ (nr || leb pos1 rp1, arithmeticOverflow), (nr || leb pos1 R1, arithmeticOverflow), (nr || ltb (cap1 + pos1) U64, arithmeticOverflow)
     , (nr || ltb (C1 + pos1) U64, arithmeticOverflow), (nr || leb pos1 tp1, arithmeticOverflow)
     , (nf || eqb mfb BPS_DEN || mdOk nav mfb BPS_DEN, arithmeticOverflow), (nf || ltb (rp1 + availIns) U64, arithmeticOverflow)
     , (np || leb fromR R1, arithmeticOverflow), (np || leb fromIns ins1, arithmeticOverflow), (np || leb fromIns I1, arithmeticOverflow)
-    , (np || ltb (fr1 + fromIns) U64, arithmeticOverflow), (np || ltb (cap1 + pos1) U64, arithmeticOverflow), (np || ltb (C1 + pos1) U64, arithmeticOverflow) ] in
-  let pos2 = cond realized 0 pos1 in
-  let rp2 = cond rPath (rp1 - pos1) (cond fPath (rp1 - fromR) rp1) in let R2 = cond rPath (R1 - pos1) (cond fPath (R1 - fromR) R1) in
-  let ins2 = cond fPath (ins1 - fromIns) ins1 in let I2 = cond fPath (I1 - fromIns) I1 in
-  let fr2 = cond fPath (fr1 + fromIns) fr1 in let cf2 = cond fPath ((cf0 + fromIns) % U64) cf0 in
-  let cap2 = cond realized (cap1 + pos1) cap1 in let C2 = cond realized (C1 + pos1) C1 in let tp2 = cond realized (tp1 - pos1) tp1 in
-  -- `syncLegMargins`
+    , (np || ltb (fr1 + fromIns) U64, arithmeticOverflow), (np || ltb (cap1 + pos1) U64, arithmeticOverflow), (np || ltb (C1 + pos1) U64, arithmeticOverflow) ] }
+
+-- stage 3, `syncLegMargins` and the lock rebalance against free capital
+pub record YV : Type 0 where
+  pub cMm : ℕ
+  pub cIm : ℕ
+  pub tMm : ℕ
+  pub tIm : ℕ
+  pub lock : ℕ
+  pub tl : ℕ
+  pub cap : ℕ
+  pub cs : List (Bool × ℕ)
+
+unfoldable pub syncV : Db → ℕ → ℕ → ℕ → SV → ZV → YV
+syncV db M F j v z =
+  let lb = legB j in
+  let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
+  let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
   let oi = fld 8 db M (cond isLong 208 216) in let raw = fld 8 db M (cond isLong 224 232) in
   let mark = fld 8 db M 80 in let minMm = fld 8 db M 296 in let mmB = fld 8 db M 136 in let imB = fld 8 db M 128 in
   let eff = cond act (effQ rawB oi raw) 0 in
@@ -158,21 +214,29 @@ refreshV db D M F j slot =
   let nMm = cond (act && ltb nMm0 minMm) minMm nMm0 in let nIm = cond (act && ltb nIm0 minMm) minMm nIm0 in
   let oldMm = fld 8 db F (lb + 72) in let oldIm = fld 8 db F (lb + 80) in let tMm0 = fld 8 db F 96 in let tIm0 = fld 8 db F 104 in
   let tMm1 = cond (leb oldMm tMm0) (tMm0 - oldMm) 0 + nMm in let tIm1 = cond (leb oldIm tIm0) (tIm0 - oldIm) 0 + nIm in
-  let csSync = [ (not act || effQOk rawB oi raw, arithmeticOverflow), (margOk eff oi raw mark mmB minMm, arithmeticOverflow)
-    , (margOk eff oi raw mark imB minMm, arithmeticOverflow), (ltb tMm1 U64, arithmeticOverflow), (ltb tIm1 U64, arithmeticOverflow) ] in
-  -- lock rebalance against free capital
+  let lock1 = v.lock in let tl1 = v.tl in let cap2 = z.cap in
   let relB = ltb nMm lock1 in let rel = lock1 - nMm in
   let topUp = mn (nMm - lock1) cap2 in let topB = not relB && ltb lock1 nMm && ltb 0 topUp in
-  let lock3 = cond relB nMm (cond topB (lock1 + topUp) lock1) in
-  let tl3 = cond relB (tl1 - rel) (cond topB (tl1 + topUp) tl1) in
-  let cap3 = cond relB (cap2 + rel) (cond topB (cap2 - topUp) cap2) in
-  let csLock = [ (not relB || leb rel tl1, arithmeticOverflow), (not relB || ltb (cap2 + rel) U64, arithmeticOverflow)
-    , (not topB || ltb (tl1 + topUp) U64, arithmeticOverflow) ] in
-  let freeB = not (eqb (fld 1 db F lb) 0) && eqb side 0 && eqb rawB 0 && eqb pos2 0 && eqb lock3 0 in
-  record { C = C2 ; I = I2 ; R = R2 ; rp = rp2 ; ins = ins2 ; tp = tp2 ; fr = fr2 ; cf = cf2 ; cr = cr1
-    ; tl = tl3 ; cap = cap3 ; tMm = tMm1 ; tIm = tIm1 ; entry = cond act kSide entry0 ; pos = pos2 ; cMm = nMm ; cIm = nIm
-    ; postOr = cond (eqb (fld 8 db M 88) slot) 1 0 ; lock = lock3 ; free = freeB
-    ; cs = std.List.◌++◌ csSettle (std.List.◌++◌ csReal (std.List.◌++◌ csSync csLock)) }
+  record
+  { cMm = nMm ; cIm = nIm ; tMm = tMm1 ; tIm = tIm1
+  ; lock = cond relB nMm (cond topB (lock1 + topUp) lock1)
+  ; tl = cond relB (tl1 - rel) (cond topB (tl1 + topUp) tl1)
+  ; cap = cond relB (cap2 + rel) (cond topB (cap2 - topUp) cap2)
+  ; cs = [ (not act || effQOk rawB oi raw, arithmeticOverflow), (margOk eff oi raw mark mmB minMm, arithmeticOverflow)
+    , (margOk eff oi raw mark imB minMm, arithmeticOverflow), (ltb tMm1 U64, arithmeticOverflow), (ltb tIm1 U64, arithmeticOverflow)
+    , (not relB || leb rel tl1, arithmeticOverflow), (not relB || ltb (cap2 + rel) U64, arithmeticOverflow)
+    , (not topB || ltb (tl1 + topUp) U64, arithmeticOverflow) ] }
+
+unfoldable pub refreshV : Db → ℕ → ℕ → ℕ → ℕ → ℕ → RV
+refreshV db D M F j slot =
+  let lb = legB j in
+  let v = settleV db D M F j in let z = realizeV db M v in let y = syncV db M F j v z in
+  let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
+  record { C = z.C ; I = z.I ; R = z.R ; rp = z.rp ; ins = z.ins ; tp = z.tp ; fr = z.fr ; cf = z.cf ; cr = v.cr
+    ; tl = y.tl ; cap = y.cap ; tMm = y.tMm ; tIm = y.tIm ; entry = v.entry ; pos = z.pos ; cMm = y.cMm ; cIm = y.cIm
+    ; postOr = cond (eqb (fld 8 db M 88) slot) 1 0 ; lock = y.lock
+    ; free = not (eqb (fld 1 db F lb) 0) && eqb side 0 && eqb rawB 0 && eqb z.pos 0 && eqb y.lock 0
+    ; cs = std.List.◌++◌ v.cs (std.List.◌++◌ z.cs y.cs) }
 
 -- the writes: the Dex's three totals, the market's six fields, the portfolio header, and the leg (or the
 -- leg zeroed when it ends empty)
