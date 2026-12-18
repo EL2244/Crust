@@ -31,6 +31,8 @@ abbrev pub VAULT : ℕ
 VAULT = 15
 abbrev pub REC : ℕ
 REC = 16
+abbrev pub VREC : ℕ
+VREC = 17
 
 abbrev pub acc : ℕ → ℕ → List ℕ → Account
 acc lam own bs = record { lamports = lam; owner = own; executable = false; bytes = bs }
@@ -54,9 +56,13 @@ mintA = acc 1 TOKEN_PROGRAM (wr 1 (wr 1 (replicate 82 0) 44 6) 45 1)
 abbrev pub recA : Account
 recA = acc 1 2 (wr 8 (wr 32 (wr 4 (replicate 136 0) 0 0x52534E49) 48 USER) 8 7)
 
+-- a live vault receipt of the user (PercolatorVault id 3): magic, owner field USER
+abbrev pub vrecA : Account
+vrecA = acc 1 3 (wr 32 (wr 4 (replicate 152 0) 0 0x524C5650) 40 USER)
+
 abbrev pub g0 : Db
 g0 k = cond (eqb k DEX) dexA (cond (eqb k MKT) mktA (cond (eqb k SRC) (tokA USER 50)
-  (cond (eqb k MINT) mintA (cond (eqb k VAULT) (tokA VAULT 100) (cond (eqb k REC) recA svm.Account.empty)))))
+  (cond (eqb k MINT) mintA (cond (eqb k VAULT) (tokA VAULT 100) (cond (eqb k REC) recA (cond (eqb k VREC) vrecA svm.Account.empty))))))
 
 abbrev pub I0 : Ids
 I0 = record { core = CORE; ins = 2; vault = 3
@@ -135,9 +141,9 @@ pub nv-reach : svm.Trace.Reach W0 st0 st1
 nv-reach = svm.Trace.next svm.Trace.here nv-step
 
 pub nd : (isDex CORE mktA ≡ false) × (isDex CORE (tokA USER 50) ≡ false) × (isDex CORE mintA ≡ false) × (isDex CORE (tokA VAULT 100) ≡ false)
-  × (isDex CORE svm.Account.empty ≡ false) × (isDex CORE recA ≡ false)
+  × (isDex CORE svm.Account.empty ≡ false) × (isDex CORE recA ≡ false) × (isDex CORE vrecA ≡ false)
 unfolding K isDex
-nd = (refl, refl, refl, refl, refl, refl)
+nd = (refl, refl, refl, refl, refl, refl, refl)
 
 pub no : {a : Account} → isDex CORE a ≡ false → isDex CORE a ≡ true → ⊥
 no f t = let x : true ≡ false = sym t ∙ f in absurd cc
@@ -150,7 +156,8 @@ g0-dex k d = perc.Solvency.bsplit (eqb k DEX) (λ e. (eqb-eq-true_iff _ _).0 e)
       (λ e2. perc.Solvency.bsplit (eqb k MINT) (λ e3. absurd (no nd.2 (rw (e, e1, e2, e3) at d)))
         (λ e3. perc.Solvency.bsplit (eqb k VAULT) (λ e4. absurd (no nd.3 (rw (e, e1, e2, e3, e4) at d)))
           (λ e4. perc.Solvency.bsplit (eqb k REC) (λ e5. absurd (no nd.5 (rw (e, e1, e2, e3, e4, e5) at d)))
-            (λ e5. absurd (no nd.4 (rw (e, e1, e2, e3, e4, e5) at d))))))))
+            (λ e5. perc.Solvency.bsplit (eqb k VREC) (λ e6. absurd (no nd.6 (rw (e, e1, e2, e3, e4, e5, e6) at d)))
+              (λ e6. absurd (no nd.4 (rw (e, e1, e2, e3, e4, e5, e6) at d)))))))))
 
 pub dex0 : DexCons CORE (g0 DEX)
 unfolding K
@@ -182,3 +189,11 @@ nv-rec = (refl, omega)
 
 pub nv-rec-safe : svm.Trace.Kept (g0 REC) (st1.db REC) ⊎ svm.Trace.stepHas nv-step (perc.Receipts.OwnerIns I0 (g0 REC) REC)
 nv-rec-safe = perc.Receipts.ins-receipt-safe I0 P0 st0 st1 nv-step REC nv-rec.0 nv-rec.1
+
+-- the premises of `vault-receipt-safe` hold for the user's vault receipt at this state, and on this step
+pub nv-vrec : (perc.Receipts.liveVRec I0 (g0 VREC) ≡ true) × (0 < (g0 VREC).lamports)
+unfolding K perc.Receipts.liveVRec
+nv-vrec = (refl, omega)
+
+pub nv-vrec-safe : svm.Trace.Kept (g0 VREC) (st1.db VREC) ⊎ svm.Trace.stepHas nv-step (perc.Receipts.VaultOnRec I0 (g0 VREC) VREC)
+nv-vrec-safe = perc.Receipts.vault-receipt-safe I0 P0 st0 st1 nv-step VREC nv-vrec.0 nv-vrec.1
