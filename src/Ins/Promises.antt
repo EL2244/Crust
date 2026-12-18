@@ -7,7 +7,7 @@ from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Bytes use rd, rd-lt
 from svm.Account use fld-bytes, runTx, runTx-ok, commit-reaped, commit-lamports, empty, isWritable, Account, Db, Ix, key, isSigner, isDup, nAccs, nonDup-ne, fld, put, mem, Res, ok, err, bind, bind-ok, bind-ok-id, allOk, fld-put, put-length, eqb-refl, ltb-of-lt, fld-lt
-from svm.Contract use OpContract, stepContract, runTx-frame, Clean, close-lamports, Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond, apply-length, signed-by, missesAll, misses, fld-apply-miss
+from svm.Contract use fx, OpContract, stepContract, runTx-frame, Clean, close-lamports, Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond, apply-length, signed-by, missesAll, misses, fld-apply-miss
 from svm.Queue use muldiv-le
 from perc.SharePool use exit-keeps-cash-per-share
 from native.Nat use div-mul-le_self
@@ -384,3 +384,22 @@ pub request-tx-frame : (ix : Ix) (db db' : Db) (k : ℕ) → Clean db → reques
 unfolding requestWithdraw
 request-tx-frame ix db db' k cl h n = runTx-frame requestC ix db db' k cl h
   (unfold requestEffects foot effKey mem in grind_qf ((eqb-eq-false_iff _ _).1 n))
+
+-- CANCEL: only the receipt's owner can cancel; the queue is cleared and the risk clock restarts at
+-- the current slot; no other account changes.
+pub cancel-promise : (ix : Ix) (db db' : Db) → cancel ix db ≡ ok db' →
+  (mem (fld 32 db (key ix 0) R_owner) ix.signers ≡ true)
+  × (fld 8 db' (key ix 0) R_pending ≡ 0) × (fld 8 db' (key ix 0) R_unlock ≡ 0)
+  × (fld 8 db' (key ix 0) R_exitCap ≡ 0) × (fld 8 db' (key ix 0) R_requestSlot ≡ 0)
+  × (fld 8 db' (key ix 0) R_startSlot ≡ ix.slot)
+  × ((k : ℕ) → (k ≡ key ix 0 → ⊥) → db' k ≡ db k)
+unfolding cancel
+cancel-promise ix db db' h =
+  let q = step-ok _ _ db db' h in
+  let c : (isSigner ix 1 ≡ true) × (eqb (fld 32 db (key ix 0) R_owner) (key ix 1) ≡ true) × (length (db (key ix 0)).bytes ≡ 136)
+        = unfold cancelChecks nonDup allOk len in grind_qf q.0 in
+  rw (← q.1) ( signed-by ix _ 1 c.0 c.1
+  , unfold cancelEffects in simp (fx, c.2) refl, unfold cancelEffects in simp (fx, c.2) refl
+  , unfold cancelEffects in simp (fx, c.2) refl, unfold cancelEffects in simp (fx, c.2) refl
+  , unfold cancelEffects in simp (fx, c.2, ltb-of-lt ix.slot_ok) refl
+  , λ k n. apply-frame _ db k (unfold cancelEffects foot effKey mem in grind_qf ((eqb-eq-false_iff _ _).1 n)) )
