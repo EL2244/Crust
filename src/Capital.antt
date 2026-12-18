@@ -119,7 +119,7 @@ Op7On I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 7) × (key cix 1 �
 -- the first instruction that breaks `CapR` for a portfolio: the owner acted, through a Core op 7 on `r`
 -- (the instruction itself, or a module's CPI), and until then the portfolio was `CapR`
 abbrev pub CapFirst : perc.Global.Ids → perc.Global.Params → Account → ℕ → Ix → Db → Db → Type 0
-CapFirst I P a0 r ix d p = OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix) × CapR a0 (d r)
+CapFirst I P a0 r ix d p = OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix) × CapR a0 (d r) × (svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true)
 
 -- a module CPI (to Core or any third party) moves a Core portfolio only along `CapR`, unless its owner
 -- signed the module's instruction or is the module's PDA
@@ -165,41 +165,42 @@ pub cap-watch : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (a0 : A
   → svm.Trace.WatchR (perc.Global.world I P) r a0 CapR (CapFirst I P a0 r)
 unfolding perc.Global.world
 cap-watch I P r a0 o0 l0 = record
-  { ours = λ ix db post m so h k0. go ix db post m (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h k0
+  { ours = λ ix db post m so h k0. go ix db post m so (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h k0
   ; foreign = λ ix db post m so f sp k0. inl (kept-cap (db r) (post r) (f.others r (rw (k0.0 ∙ o0) (unfold mem in grind_qf (eqb-refl I.core))))) }
   where
-    fin : (ix : Ix) (db post : Db) → CapR a0 (db r) → CapR (db r) (post r) ⊎ (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix))
+    fin : (ix : Ix) (db post : Db) → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true → CapR a0 (db r)
+      → CapR (db r) (post r) ⊎ (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix))
       → CapR (db r) (post r) ⊎ CapFirst I P a0 r ix db post
-    fin ix db post k0 (inl c) = inl c
-    fin ix db post k0 (inr x) = inr (x.0, x.1, k0)
+    fin ix db post so k0 (inl c) = inl c
+    fin ix db post so k0 (inr x) = inr (x.0, x.1, k0, so)
     toX : (ix : Ix) (db : Db) → CapR a0 (db r) → (q : ℕ) → q ≡ ix.prog → (cix : Ix) → Op7On I r cix
       → (mem (rd 32 (db r).bytes F_owner) ix.signers ≡ true) ⊎ ((P.isPda (rd 32 (db r).bytes F_owner) ≡ true) × (P.pdaOf (rd 32 (db r).bytes F_owner) ≡ q))
       → OwnerAct P a0 ix × ((c : Ix) × Op7On I r c)
     toX ix db k0 q e cix o7 (inl x) = (inl (rw (← k0.3) x), (cix, o7))
     toX ix db k0 q e cix o7 (inr x) = (inr (rw (← k0.3) x.0, rw (← k0.3) (x.1 ∙ e)), (cix, o7))
-    go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
+    go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
       → cond t (perc.Global.coreRun P.fresh ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post
       → CapR a0 (db r) → CapR (db r) (post r) ⊎ CapFirst I P a0 r ix db post
-    go ix db post m true u e e2 h k0 =
+    go ix db post m so true u e e2 h k0 =
       let pc : ix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
-      fin ix db post k0 (sw (core-cap I.core P.fresh ix db post r h pc I.coreNotTok I.coreNotTok22 (k0.0 ∙ o0) (k0.1 ∙ l0)))
+      fin ix db post so k0 (sw (core-cap I.core P.fresh ix db post r h pc I.coreNotTok I.coreNotTok22 (k0.0 ∙ o0) (k0.1 ∙ l0)))
       where
         sw : CapR (db r) (post r) ⊎ ((r ≡ key ix 1) × (rd 1 ix.ixd 0 ≡ 7) × (mem (fld 32 db r F_owner) ix.signers ≡ true))
           → CapR (db r) (post r) ⊎ (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix))
         sw (inl c) = inl c
         sw (inr x) = inr (inl (rw (← k0.3) (unfold fld in x.2)), (ix, ((eqb-eq-true_iff _ _).0 e, x.1, sym x.0)))
-    go ix db post m false true e e2 h k0 =
+    go ix db post m so false true e e2 h k0 =
       let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in
       let a1 = db r in
-      fin ix db post k0 (perc.Global.ins-keepsI (λ d. CapR a1 (d r) ⊎ (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix))) perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db post
+      fin ix db post so k0 (perc.Global.ins-keepsI (λ d. CapR a1 (d r) ⊎ (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix))) perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db post
         (local-cap I ix.prog r a1 (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix)) (k0.0 ∙ o0) ((eqb-eq-false_iff _ _).0 e))
         (λ cix d d' hc j. callee-cap I P I.ins ix.signers r a1 (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix)) (k0.0 ∙ o0) (k0.1 ∙ l0) (toX ix db k0 I.ins (sym pi)) cix d d' (rw pi at hc) j)
         (λ hi. absurd cc) h (inl (cap-pre.rf a1)))
-    go ix db post m false false e e2 h k0 =
+    go ix db post m so false false e e2 h k0 =
       let pv : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (m, e, e2)) in
       let a1 = db r in
-      fin ix db post k0 (perc.Global.vault-keepsI (λ d. CapR a1 (d r) ⊎ (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix))) P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post
+      fin ix db post so k0 (perc.Global.vault-keepsI (λ d. CapR a1 (d r) ⊎ (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix))) P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post
         (local-cap I ix.prog r a1 (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix)) (k0.0 ∙ o0) ((eqb-eq-false_iff _ _).0 e))
         (λ cix d d' hc j. callee-cap I P I.vault ix.signers r a1 (OwnerAct P a0 ix × ((cix : Ix) × Op7On I r cix)) (k0.0 ∙ o0) (k0.1 ∙ l0) (toX ix db k0 I.vault (sym pv)) cix d d' (rw pv at hc) j)
         h (inl (cap-pre.rf a1)))
@@ -214,3 +215,19 @@ pub capital-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Tr
   → (g.db r).owner ≡ I.core → length (g.db r).bytes ≡ PFL_SIZE → 0 < (g.db r).lamports
   → CapR (g.db r) (d.db r) ⊎ svm.Trace.reachHas rc (CapFirst I P (g.db r) r)
 capital-trace I P g d rc r o l lp = svm.Trace.watch-reach (perc.Global.world I P) r CapR (CapFirst I P (g.db r) r) cap-pre g d (cap-watch I P r (g.db r) o l) lp rc
+
+-- COROLLARY: when the portfolio's recorded owner (at `g`) is the PDA of a registry program `q` (as the
+-- vault's own portfolio is the vault's), the instruction that lowers its capital is `q`'s instruction
+pub cap-pda-only : (I : perc.Global.Ids) (P : perc.Global.Params) (a0 : Account) (r : ℕ) (ix : Ix) (d p : Db) (q : ℕ)
+  → mem q (perc.Global.world I P).regIds ≡ true → P.isPda (rd 32 a0.bytes F_owner) ≡ true → P.pdaOf (rd 32 a0.bytes F_owner) ≡ q
+  → CapFirst I P a0 r ix d p → ix.prog ≡ q
+unfolding perc.Global.world
+cap-pda-only I P a0 r ix d p q mq pd po m = go m.0
+  where
+    go : OwnerAct P a0 ix → ix.prog ≡ q
+    go (inr x) = sym x.1 ∙ po
+    go (inl x) =
+      let rp : svm.Trace.regPda (perc.Global.world I P) (rd 32 a0.bytes F_owner) ≡ true
+        = unfold svm.Trace.regPda in rw (pd, po) (grind_qf mq) in
+      let y = svm.Trace.signersOk-pda (perc.Global.world I P) ix.signers _ m.3 rp in
+      absurd (let z : true ≡ false = rw x at y in cc)
