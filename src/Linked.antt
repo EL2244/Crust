@@ -14,7 +14,12 @@ from svm.Cpi use invoke, invoke-passed, invoke-unpassed
 from svm.Spl use amount, tokenProgram, transferChecked, tc-moves, T_amount, tokenProgram-tc
 from perc.Core use M_magic, D_vaultBalance
 from perc.Ins.Module use nonDup, len
-from perc.CoreOps use coreWithdraw, cwChecks, cwEffects, cwTransfer
+from perc.CoreOps use coreWithdraw, cwChecks, cwEffects, cwTransfer, coreProgram, authOff, totOff
+from perc.Core use M_insurance, M_insuranceAuth, M_buffer, M_bufferAuth, D_totalInsurance, D_totalBuffer
+from perc.Errors use invalidInstruction
+from svm.Account use Res, err
+from perc.Ins.Module use withdraw, withdrawCpi, withdrawOp, cashOff, coreIx, payout, kindOf, withdrawChecks, withdrawEffects, payChecks
+from perc.Ins.Promises use coreIx-op, coreIx-amount, withdraw-split, withdraw-enabled2
 
 -- what Core's requires give
 pub cw-enabled : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (cwChecks ix db cO aO tO) ≡ true →
@@ -93,3 +98,80 @@ core-moves cO aO tO ix db post h hc ht hd =
       ∙ rw (← q.1) (unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) tO, E.9)))
   , ap (λ x. x + amt) (fld-bytes 8 b.0 post (key ix 0) D_vaultBalance (ap (λ a. a.bytes) u0))
       ∙ rw (← q.1) (unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) 88, E.10))) )
+
+-- the module's Core call reaches Core op 9 (insurance pool) or op 25 (buffer pool)
+pub coreProgram-W : (tok : Ix → Db → Res Db) (k : ℕ) (ix : Ix) (amt : ℕ) (d : Db)
+  → coreProgram tok (withdrawCpi k ix amt) d ≡ coreWithdraw tok (cashOff k) (authOff k) (totOff k) (withdrawCpi k ix amt) d
+unfolding coreProgram
+coreProgram-W tok k ix amt d =
+  let op : rd 1 (withdrawCpi k ix amt).ixd 0 ≡ withdrawOp k = unfold withdrawCpi in coreIx-op ix _ _ _ _ (withdrawOp k) amt (unfold withdrawOp in grind_qf) in
+  rw op (go (eqb k 0) refl)
+  where
+    go : (t : Bool) → eqb k 0 ≡ t → cond (eqb (withdrawOp k) 9) (coreWithdraw tok M_insurance M_insuranceAuth D_totalInsurance (withdrawCpi k ix amt) d)
+        (cond (eqb (withdrawOp k) 25) (coreWithdraw tok M_buffer M_bufferAuth D_totalBuffer (withdrawCpi k ix amt) d) (err invalidInstruction))
+      ≡ coreWithdraw tok (cashOff k) (authOff k) (totOff k) (withdrawCpi k ix amt) d
+    go true e = unfold withdrawOp cashOff authOff totOff in rw e refl
+    go false e = unfold withdrawOp cashOff authOff totOff in rw e refl
+
+pub tot-sep : (k : ℕ) → (totOff k + 8 ≤ 88) ⊎ (96 ≤ totOff k)
+unfolding totOff
+tot-sep k = go (eqb k 0)
+  where
+    go : (t : Bool) → (cond t D_totalInsurance D_totalBuffer + 8 ≤ 88) ⊎ (96 ≤ cond t D_totalInsurance D_totalBuffer)
+    go true = inr omega
+    go false = inr omega
+
+pub wd-nodup : (k : ℕ) (ix : Ix) (db : Db) → allOk (withdrawChecks k ix db) ≡ true →
+  (isDup ix 3 ≡ false) × (isDup ix 4 ≡ false) × (isDup ix 5 ≡ false) × (isDup ix 7 ≡ false) × (10 ≤ nAccs ix)
+unfolding withdrawChecks perc.Ins.Module.poolChecks perc.Ins.Module.receiptChecks nonDup allOk
+wd-nodup k ix db h = grind_qf
+
+-- PAYOUT DELIVERED, END TO END, NO CORE ASSUMPTION: when a withdrawal pays, Core debits the
+-- market's cash bucket (insurance or buffer), the Dex total and the Dex vault balance by exactly the
+-- payout, the Dex vault token account loses exactly the payout, and the LP's destination gains it.
+pub withdraw-linked : (ix : Ix) (db db' : Db) → withdraw (coreProgram tokenProgram) ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥)
+  → 0 < payout (kindOf ix db) ix db →
+    (amount db' (key ix 5) ≡ amount db (key ix 5) + payout (kindOf ix db) ix db)
+  × (amount db' (key ix 7) + payout (kindOf ix db) ix db ≡ amount db (key ix 7))
+  × (fld 8 db' (key ix 4) (cashOff (kindOf ix db)) + payout (kindOf ix db) ix db ≡ fld 8 db (key ix 4) (cashOff (kindOf ix db)))
+  × (fld 8 db' (key ix 3) (totOff (kindOf ix db)) + payout (kindOf ix db) ix db ≡ fld 8 db (key ix 3) (totOff (kindOf ix db)))
+  × (fld 8 db' (key ix 3) D_vaultBalance + payout (kindOf ix db) ix db ≡ fld 8 db (key ix 3) D_vaultBalance)
+unfolding withdraw
+withdraw-linked ix db db' h ne pos =
+  let k = kindOf ix db in let P = payout k ix db in let W = withdrawCpi k ix P in
+  let core = coreProgram tokenProgram in
+  let q = step-ok _ _ db b.0 b.1 in
+  let nd = wd-nodup k ix db q.0 in
+  let t = rw (ltb-of-lt pos) at b.2 in
+  let b2 = bind-ok (svm.Contract.step (payChecks ix) [] b.0) (λ d. invoke core ix.prog W d) db' t in
+  let e2 : b.0 ≡ b2.0 = unfold apply in (step-ok _ [] b.0 b2.0 b2.1).1 in
+  let io = svm.Cpi.invoke-ok core ix.prog W b2.0 db' b2.2 in
+  let cw = rw (coreProgram-W tokenProgram k ix P b2.0) at io.1 in
+  let M = core-moves (cashOff k) (authOff k) (totOff k) W b2.0 io.0 cw
+            (unfold cashOff in grind_qf) (tot-sep k) (unfold totOff in grind_qf) in
+  let wl : perc.Ins.Module.wCash k ix db < 2 ^ 64 = unfold perc.Ins.Module.wCash in grind (fld-lt 8 db (key ix 4) (cashOff k)) in
+  let pl : P < 2 ^ 64 = omega ((perc.Ins.Promises.withdraw-promise (coreProgram tokenProgram) ix db db' h ne).1, wl) in
+  let amW : rd 8 W.ixd 1 ≡ P = unfold withdrawCpi in coreIx-amount ix _ _ _ _ _ P pl in
+  let k0 : key W 0 ≡ key ix 3 = unfold withdrawCpi coreIx svm.Account.key in refl in
+  let k1 : key W 1 ≡ key ix 4 = unfold withdrawCpi coreIx svm.Account.key in refl in
+  let k3 : key W 3 ≡ key ix 5 = unfold withdrawCpi coreIx svm.Account.key in refl in
+  let k5 : key W 5 ≡ key ix 7 = unfold withdrawCpi coreIx svm.Account.key in refl in
+  let dp : (x w o : ℕ) → mem x W.accs ≡ true → fld w db' x o ≡ fld w io.0 x o =
+        λ x w o m. fld-bytes w io.0 db' x o (ap (λ a. a.bytes) (sym (ap (λ d. d x) io.3) ∙ svm.Cpi.restrict-in W.accs b2.0 io.0 x m)) in
+  let fr : (j w o : ℕ) → isDup ix j ≡ false → 1 < j → j < nAccs ix → fld w b2.0 (key ix j) o ≡ fld w db (key ix j) o =
+        λ j w o dj p1 p2. rw (← e2, ← q.1) (fld-bytes w db _ (key ix j) o (ap (λ a. a.bytes) (apply-frame (withdrawEffects ix db) db (key ix j)
+          (unfold withdrawEffects perc.Ins.Module.wLocal perc.Ins.Module.wQueue foot effKey mem in
+            grind_qf ((eqb-eq-false_iff _ _).1 (nonDup-ne ix j 0 dj omega omega), (eqb-eq-false_iff _ _).1 (nonDup-ne ix j 1 dj omega omega)))))) in
+  let m3 : mem (key ix 3) W.accs ≡ true = unfold withdrawCpi coreIx mem in grind_qf (eqb-refl (key ix 3)) in
+  let m4 : mem (key ix 4) W.accs ≡ true = unfold withdrawCpi coreIx mem in grind_qf (eqb-refl (key ix 4)) in
+  let m5 : mem (key ix 5) W.accs ≡ true = unfold withdrawCpi coreIx mem in grind_qf (eqb-refl (key ix 5)) in
+  let m7 : mem (key ix 7) W.accs ≡ true = unfold withdrawCpi coreIx mem in grind_qf (eqb-refl (key ix 7)) in
+  ( dp (key ix 5) 8 64 m5 ∙ rw (k3, amW) at M.0 ∙ ap (λ x. x + P) (fr 5 8 64 nd.2 omega omega)
+  , ap (λ x. x + P) (dp (key ix 7) 8 64 m7) ∙ rw (k5, amW) at M.1 ∙ fr 7 8 64 nd.3 omega omega
+  , ap (λ x. x + P) (dp (key ix 4) 8 _ m4) ∙ rw (k1, amW) at M.2 ∙ fr 4 8 _ nd.1 omega omega
+  , ap (λ x. x + P) (dp (key ix 3) 8 _ m3) ∙ rw (k0, amW) at M.3 ∙ fr 3 8 _ nd.0 omega omega
+  , ap (λ x. x + P) (dp (key ix 3) 8 _ m3) ∙ rw (k0, amW) at M.4 ∙ fr 3 8 _ nd.0 omega omega )
+  where
+    b : (db1 : Db) × (svm.Contract.step (withdrawChecks (kindOf ix db) ix db) (withdrawEffects ix db) db ≡ ok db1)
+      × (cond (ltb 0 (payout (kindOf ix db) ix db)) (svm.Account.bind (svm.Contract.step (payChecks ix) [] db1) (λ db2. invoke (coreProgram tokenProgram) ix.prog (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db2)) (ok db1) ≡ ok db')
+    b = bind-ok _ _ db' h
