@@ -3,8 +3,10 @@
 percolator TypeScript client (tools/ts_ix.json, from tools/ts_ix.ts) against accounts laid out here
 with Python's struct at the offsets of percolator-lean (InsuranceModule.lean InsPoolOff/InsRecOff,
 PercolatorVault.lean PvOff/PvRecOff, Layout.lean MktOff), and compare the post-state bytes with the
-bytes this script computes by following the Lean handler code. Nothing here comes from the AnTT text."""
-import json, struct, os
+bytes this script computes by following the Lean handler code. Nothing here comes from the AnTT text.
+With --check, nothing is written: the expected content is regenerated in memory and its SHA-256
+digest is compared with the on-disk src/Abi.antt (exit 0 match / 1 stale-or-missing / 2 error)."""
+import json, struct, os, hashlib, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ix = {x["name"]: x for x in json.load(open(os.path.join(HERE, "ts_ix.json")))}
 
@@ -239,4 +241,44 @@ out += [ixlit("ixPvSettle", ix["pvSettleMaturedWithdraw"]), vdb("dbPvMatured", v
 st = ix["pvSettleMaturedWithdraw"]; sk = [int(k["key"]) for k in st["keys"]]
 out += [f"fx-cpi-settle : (settleCpi env0 ixPvSettle dbPvMatured 1800).accs ≡ {L([sk[4], sk[5], sk[6], sk[3], sk[7], sk[8], sk[9]])}\nunfolding K\nfx-cpi-settle = refl\n",
         f"fx-cpi-settle-meta : ((settleCpi env0 ixPvSettle dbPvMatured 1800).prog ≡ {sk[10]}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).writable ≡ {L([sk[4], sk[5], sk[3], sk[8]])}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).signers ≡ {L([sk[6]])}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).ixd ≡ {lit(cpi_data(7, 1800))})\nunfolding K\nfx-cpi-settle-meta = (refl, refl, refl, refl)\n"]
-open(os.path.join(HERE, "..", "src", "Abi.antt"), "w").write("\n".join(out))
+GENERATED = "\n".join(out)
+TARGET = os.path.join(HERE, "..", "src", "Abi.antt")
+
+def sha256_hex(data):
+    return hashlib.sha256(data).hexdigest()
+
+def check(target):
+    """Read-only fixture check, in the shape of lean-solana-client's
+    scripts/attest_programs.py: regenerate the expected content in memory,
+    print SHA-256 digests of expected vs on-disk, and never write.
+    Exit codes: 0 = match, 1 = stale or missing fixture, 2 = error."""
+    expected = GENERATED.encode("utf-8")
+    print(f"expected  sha256 {sha256_hex(expected)}  ({len(expected)} bytes, regenerated in memory)")
+    if not os.path.exists(target):
+        print(f"on-disk   MISSING  {target}")
+        print("check: FAIL - fixture is missing (not recreated; run without --check to regenerate)")
+        return 1
+    with open(target, "rb") as f:
+        actual = f.read()
+    print(f"on-disk   sha256 {sha256_hex(actual)}  ({len(actual)} bytes, {target})")
+    if actual == expected:
+        print("check: OK - fixture matches the generator output byte-for-byte")
+        return 0
+    print("check: FAIL - fixture is stale (left untouched; run without --check to regenerate)")
+    return 1
+
+def main(argv):
+    if argv == ["--check"]:
+        try:
+            return check(TARGET)
+        except Exception as e:
+            print(f"check: ERROR - {e}", file=sys.stderr)
+            return 2
+    if argv == []:
+        open(TARGET, "w").write(GENERATED)
+        return 0
+    print("usage: gen_abi.py [--check]", file=sys.stderr)
+    return 2
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
