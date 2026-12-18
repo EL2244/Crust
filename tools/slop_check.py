@@ -116,7 +116,6 @@ LP_FIELDS = {
   "auth": "binding: the market's auth is the pool", "authNz": "binding", "mint": "binding: quote mint", "vault": "binding: Dex vault key",
   "mintOwn": "mint account", "mintLen": "mint account", "mintInit": "mint account", "mintDec": "mint account",
   "vaultState": "IRREDUCIBLE: the Dex vault is not frozen (freeze authority)",
-  "vaultMint": "IRREDUCIBLE (model gap): the vault holds the quote mint",
   "dstOwn": "destination", "dstLen": "destination", "dstState": "destination", "dstMint": "destination", "dstNotVault": "destination",
   "dstRoom": "destination", "dstFunded": "destination" }
 PREFACT_RECORDS = [("Exit", "LpExit")]

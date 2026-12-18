@@ -55,7 +55,8 @@ for a user promise. The `Scope` column in the tables below marks each row. All r
    tokens or lamports, change its owner, delegate or close authority, be resized, be de-initialized, or
    leave the token program only with the authority of its owner, its delegate or its close authority. Each
    of these may be a signer, the PDA of a foreign program, or a token multisig (whose signer set is
-   arbitrary). A freeze (state 1 to 2, by the mint's freeze authority) is allowed without them.
+   arbitrary). A freeze (state 1 to 2, by the mint's freeze authority) is allowed without them. No
+   instruction changes an initialized account's mint field (`tokSafe` pins `T_mint`).
 
    Mints, multisigs and uninitialized accounts are not covered. Earlier versions were false for real SPL in
    two ways, both caught in review and fixed:
@@ -112,9 +113,12 @@ Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on ev
   * its pool's binding: the market is a Core market of the Dex, and the market's auth is the pool;
   * the quote mint and Dex vault keys, the mint account, and its destination token account.
 * **IRREDUCIBLE** (outside the LP's control, guarded by no deployed program):
-  * `vaultState` (the Dex vault is not frozen: the USDC freeze authority can freeze it);
-  * `vaultMint` (the vault holds the quote mint; the SPL trust spec does not pin a token account's mint
-    field).
+  * `vaultState` (the Dex vault is not frozen: the USDC freeze authority can freeze it). This is the only
+    one.
+
+  An earlier `vaultMint` premise ("the vault holds the quote mint") was a model gap, not a real
+  irreducible: `tokSafe` now pins `T_mint`, and INV-2 (`Backed`) carries "the vault's mint = the Dex's
+  `quoteMint`" across every step, so the exit derives it.
 
 `ins-withdraw-live` (below) is the STEP lemma it rests on.
 
@@ -122,7 +126,7 @@ Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on ev
 `totalCapital` so that V = C + I. On it:
 
 * INV-1/2/3 hold (`G-inv1/2/3`);
-* every `LpExit` field holds for the LP's withdrawal (`G-lp`), including the two irreducible ones;
+* every `LpExit` field holds for the LP's withdrawal (`G-lp`), including the irreducible one;
 * `ins-exit-trace` applies and yields a `Step` that pays exactly `wPay`.
 
 **Earlier plan for TRACE liveness (done as above):** `Reach` + Inv + receipt-level facts ⊢ ∃ ix. The premises split three
