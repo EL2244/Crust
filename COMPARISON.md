@@ -135,6 +135,50 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
   abstract queue, not over handler traces.
 * No i64 codec yet (none of the ported handlers reads one).
 
+## Matched pairs: lines and check time
+
+For each AnTT promise: the Lean theorem it is matched with (percolator-lean `origin/main`, file:line),
+the verdict, lines on both sides, and check time.
+
+* **AnTT lines** — *own*: the theorem's own declaration; *+proof helpers*: plus the
+  `Promises`/`SharePool` lemmas it uses, transitively; *svm-antt share*: the svm-antt declarations
+  it uses, transitively (lemmas and the runtime definitions they mention). Computed by a name scan
+  over the AnTT sources (`tools/` in the session, exact for AnTT's explicit names).
+* **Lean lines** — *own*: the theorem's declaration (several compiled ones are 2–5-line projections
+  of a long `withdrawalRun`/`depositRun` lemma); *Verify closure*: the `Percolator/Verify`
+  declarations it names, transitively, by a heuristic name scan (only names that are unique and at
+  least 6 characters long are followed). **lean-svm is not charged**: its tactics (`svm_symexec`,
+  `svm_peel_*`) and Verify library are invisible to a name scan, so the Lean column is a lower bound
+  on the generic share and not like-for-like with the svm-antt column.
+* **Check time, cold.** AnTT: `ANTT_CACHE_DIR=$(mktemp -d) antt check src` takes **1.7 s for the
+  whole of percolator-rattle**, svm-antt and the AnTT std/native libraries included (svm-antt alone:
+  1.3 s), on this aarch64 host. Lean: the build time of the theorem's *module* (not of the theorem)
+  from the `proofs-*.log` build logs, mean and range over the logs that rebuilt it. The handler
+  modules themselves build in 2.1 s (`InsuranceModule`) and 4.0 s (`PercolatorVault`).
+* **Level.** Every Lean row is a theorem about the byte-level handler (`SvmState` memory, the code
+  lean-svm compiles to a certified ELF), except the pure-arithmetic `*_preserves_both` and
+  `ins_lp_claims_le_nav`. Every AnTT row is about the functional `Db` model.
+
+| AnTT promise (file:line) | Lean theorem (file:line) | verdict | AnTT lines own / +helpers / svm-antt share | Lean lines own / Verify closure | Lean module build |
+|---|---|---|---|---|---|
+| `cancel-promise` (Ins/Promises.antt:390) | `compiled_cancelWithdraw_resets_start_slot` (Verify/AbstractInsuranceSpecs.lean:919) | STRONGER (adds owner-signed, frame) | 16 / 16 / 196 | 19 / 627 | 122 s (65–181) |
+| `cancel-tx-frame` (Ins/Promises.antt:376) | `compiled_cancelWithdraw_resets_start_slot` (Verify/AbstractInsuranceSpecs.lean:919) | NEW (committed-tx frame) | 5 / 7 / 132 | 19 / 627 | 122 s (65–181) |
+| `request-promise` (Ins/Promises.antt:131) | `compiled_requestWithdraw_locks_timer` (Verify/AbstractInsuranceSpecs.lean:868) | STRONGER (frame; both pool kinds) | 22 / 22 / 175 | 42 / 656 | 122 s (65–181) |
+| `request-dead-market` (Ins/Promises.antt:303) | `insuranceModule_requestWithdraw_mismatched_marketId_zero_cap` (Verify/AbstractInsuranceSpecs.lean:1093) | SAME | 3 / 3 / 27 | 16 / 650 | 122 s (65–181) |
+| `withdraw-promise` (Ins/Promises.antt:61) | `compiled_withdraw_exact_payout (+ withdraw_cash_only_le_I_and_liveness, InsuranceModule.lean:174, 15 lines)` (Verify/AbstractInsuranceSpecs.lean:838) | SAME | 27 / 52 / 286 | 5 / 1500 | 122 s (65–181) |
+| `withdraw-queue` (Ins/Promises.antt:97) | `compiled_withdraw_timer_gate / compiled_withdraw_consumes_pending` (Verify/AbstractInsuranceSpecs.lean:833/835) | SAME | 22 / 51 / 283 | 5 / 1484 | 122 s (65–181) |
+| `withdraw-dead-market` (Ins/Promises.antt:122) | `insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi` (Verify/AbstractInsuranceSpecs.lean:1080) | SAME | 6 / 6 / 111 | 6 / 1475 | 122 s (65–181) |
+| `request-then-withdraw` (Ins/Promises.antt:350) | `ins_delayed_withdraw_pays_at_most_cap_compiled` (Verify/PromiseInsuranceLp.lean:179) | SAME (two-step composition) | 15 / 118 / 364 | 27 / 1675 | 3.8 s (2.5–4.8) |
+| `withdraw-delivers` (Ins/Promises.antt:253) | `linked_withdraw` (Verify/PromiseInsBufWithdrawFwd.lean:785) | WEAKER (Core assumed: CorePays) | 33 / 94 / 311 | 57 / 1756 | 30 s (21–36) |
+| `close-promise` (Ins/Promises.antt:156) | `compiled_closeReceipt_auth` (Verify/AbstractInsuranceSpecsModel.lean:196) | STRONGER (deletion + full refund at commit) | 15 / 15 / 130 | 16 / 18 | 11 s (3–17) |
+| `deposit-promise` (Ins/Promises.antt:192) | `compiled_deposit_minShares_and_latest_startSlot (+ compiled_deposit_binds_marketId :488, ins_deposit_requires_active_and_front_cap PromiseInsuranceLp:117)` (Verify/AbstractInsuranceSpecs.lean:356) | SAME content, fewer premises (any Core) | 32 / 46 / 246 | 56 / 1340 | 122 s (65–181) |
+| `claims-le-nav` (SharePool.antt:45) | `ins_lp_claims_le_nav` (Verify/PromiseInsuranceLp.lean:61) | SAME | 2 / 18 / 3 | 17 / 532 | 3.8 s (2.5–4.8) |
+| `mint-no-dilution` (SharePool.antt:13) | `deposit_at_combined_nav_preserves_both` (Verify/AbstractInsuranceSpecsModel.lean:137) | SAME | 2 / 2 / 0 | 4 / 4 | 11 s (3–17) |
+| `exit-keeps-cash-per-share` (SharePool.antt:18) | `withdraw_cash_only_preserves_both` (Verify/AbstractInsuranceSpecsModel.lean:141) | SAME | 3 / 3 / 3 | 10 / 10 | 11 s (3–17) |
+| `cancel-promise` (Vault/Promises.antt:148) | `pvCancel_requires_owner_signer` (Verify/PromiseCompBackwardSafety.lean:269) | STRONGER (queue, counter, frame) | 28 / 28 / 210 | 15 / 17 | 33 s (25–47) |
+| `settle-promise` (Vault/Promises.antt:69) | `— (no Lean theorem for Op 9)` (—) | NEW | 32 / 64 / 312 | — / — | — |
+| `no-double-settle` (Vault/Promises.antt:108) | `—` (—) | NEW | 6 / 73 / 312 | — / — | — |
+
 ## Lines
 
 Raw line counts (`wc -l`), comments included on both sides.
