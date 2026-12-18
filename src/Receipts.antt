@@ -234,8 +234,8 @@ unfoldable pub liveRec : perc.Global.Ids → Account → Bool
 liveRec I a = eqb a.owner I.ins && eqb (length a.bytes) perc.Ins.Layout.REC_SIZE && eqb (svm.Bytes.rd 4 a.bytes perc.Ins.Layout.R_magic) perc.Ins.Layout.MAGIC_INS_RECPT
 
 -- an InsuranceModule instruction on receipt `r` (its account 0 or 1), signed by the owner recorded in `a`
-abbrev pub OwnerIns : perc.Global.Ids → Account → ℕ → Ix → Type 0
-OwnerIns I a r ix = (ix.prog ≡ I.ins) × (mem (svm.Bytes.rd 32 a.bytes perc.Ins.Layout.R_owner) ix.signers ≡ true) × ((r ≡ key ix 0) ⊎ (r ≡ key ix 1))
+abbrev pub OwnerIns : perc.Global.Ids → Account → ℕ → Ix → Db → Db → Type 0
+OwnerIns I a r ix d p = (ix.prog ≡ I.ins) × (mem (svm.Bytes.rd 32 a.bytes perc.Ins.Layout.R_owner) ix.signers ≡ true) × ((r ≡ key ix 0) ⊎ (r ≡ key ix 1))
 
 pub rec-watch : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (a0 : Account) → liveRec I a0 ≡ true
   → svm.Trace.Watch (perc.Global.world I P) r a0 (OwnerIns I a0 r)
@@ -249,7 +249,7 @@ rec-watch I P r a0 lv = record
     go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
       → cond t (coreRun P.fresh ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault) ix db)) ≡ ok post
-      → Kept a0 (db r) → Kept (db r) (post r) ⊎ OwnerIns I a0 r ix
+      → Kept a0 (db r) → Kept (db r) (post r) ⊎ OwnerIns I a0 r ix db post
     go ix db post m true u e e2 h k0 =
       let pc : ix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
       let or : (db r).owner ≡ I.ins = k0.1 ∙ o0 in
@@ -262,7 +262,7 @@ rec-watch I P r a0 lv = record
       sw b (ins-receipt I P ix db post r pi h or (rw k0.0 ((eqb-eq-true_iff _ _).0 (grind_qf lv))) (unfold fld in rw k0.0 ((eqb-eq-true_iff _ _).0 (grind_qf lv))))
       where
         sw : svm.Bytes.rd 32 (db r).bytes perc.Ins.Layout.R_owner ≡ svm.Bytes.rd 32 a0.bytes perc.Ins.Layout.R_owner
-          → Kept (db r) (post r) ⊎ signedBy ix db r → Kept (db r) (post r) ⊎ OwnerIns I a0 r ix
+          → Kept (db r) (post r) ⊎ signedBy ix db r → Kept (db r) (post r) ⊎ OwnerIns I a0 r ix db post
         sw b (inl k) = inl k
         sw b (inr s) = inr ((eqb-eq-true_iff _ _).0 e2, rw (← b) (unfold fld in s.0), s.1)
     go ix db post m false false e e2 h k0 =
@@ -438,8 +438,8 @@ liveVRec I a = eqb a.owner I.vault && eqb (length a.bytes) perc.Vault.Layout.VRE
 
 -- a PercolatorVault instruction on receipt `r` (its account 1), signed by the owner recorded in `a`, or the
 -- permissionless settle whose account 2 is that owner
-abbrev pub VaultOnRec : perc.Global.Ids → Account → ℕ → Ix → Type 0
-VaultOnRec I a r ix = (ix.prog ≡ I.vault) × (r ≡ key ix 1) × ((mem (svm.Bytes.rd 32 a.bytes perc.Vault.Layout.VR_owner) ix.signers ≡ true)
+abbrev pub VaultOnRec : perc.Global.Ids → Account → ℕ → Ix → Db → Db → Type 0
+VaultOnRec I a r ix d p = (ix.prog ≡ I.vault) × (r ≡ key ix 1) × ((mem (svm.Bytes.rd 32 a.bytes perc.Vault.Layout.VR_owner) ix.signers ≡ true)
   ⊎ ((svm.Bytes.rd 1 ix.ixd 0 ≡ 9) × (svm.Bytes.rd 32 a.bytes perc.Vault.Layout.VR_owner ≡ key ix 2)))
 
 pub vrec-watch : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (a0 : Account) → liveVRec I a0 ≡ true
@@ -454,7 +454,7 @@ vrec-watch I P r a0 lv = record
     go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
       → cond t (coreRun P.fresh ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault) ix db)) ≡ ok post
-      → Kept a0 (db r) → Kept (db r) (post r) ⊎ VaultOnRec I a0 r ix
+      → Kept a0 (db r) → Kept (db r) (post r) ⊎ VaultOnRec I a0 r ix db post
     go ix db post m true u e e2 h k0 =
       let pc : ix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
       let or : (db r).owner ≡ I.vault = k0.1 ∙ o0 in
@@ -477,7 +477,7 @@ vrec-watch I P r a0 lv = record
       sw b ev (vault-receipt I P ix db post r ev h or (rw k0.0 ((eqb-eq-true_iff _ _).0 (grind_qf lv))))
       where
         sw : svm.Bytes.rd 32 (db r).bytes perc.Vault.Layout.VR_owner ≡ svm.Bytes.rd 32 a0.bytes perc.Vault.Layout.VR_owner → ix.prog ≡ I.vault
-          → Kept (db r) (post r) ⊎ vTouched ix db r → Kept (db r) (post r) ⊎ VaultOnRec I a0 r ix
+          → Kept (db r) (post r) ⊎ vTouched ix db r → Kept (db r) (post r) ⊎ VaultOnRec I a0 r ix db post
         sw b ev (inl k) = inl k
         sw b ev (inr s) = inr (ev, s.0, sw2 s.1)
           where

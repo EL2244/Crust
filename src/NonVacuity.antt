@@ -420,16 +420,20 @@ pub G1-run : (world I2 P2).run perc.Abi.ixWithdraw.prog perc.Abi.ixWithdraw stG1
 unfolding K2 svm.Account.commit
 G1-run = refl
 
--- `ins-queue-trace` applies on that trace: the receipt was queued at `stG` (pending 1500, cap 800,
--- unlock 90, delay pool) and the withdrawal at `stG1` is bounded by that snapshot (or the owner acted)
-pub nv-queue : ((svm.Queue.matured (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)) perc.Abi.ixWithdraw.slot ≡ true)
-      × (svm.Bytes.rd 8 perc.Abi.ixWithdraw.ixd 1 ≤ (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)).pending)
-      × (perc.Ins.Module.payout (perc.Ins.Module.kindOf perc.Abi.ixWithdraw stG1.db) perc.Abi.ixWithdraw stG1.db
-          ≤ svm.Queue.capLimit (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)) (svm.Bytes.rd 8 perc.Abi.ixWithdraw.ixd 1)))
-    ⊎ svm.Trace.reachHas reachG1 (perc.Receipts.OwnerIns I2 (G (key perc.Abi.ixWithdraw 1)) (key perc.Abi.ixWithdraw 1))
-unfolding K2 svm.Account.commit perc.Receipts.liveRec
-nv-queue = perc.Queue.ins-queue-trace I2 P2 stG stG1 reachG1 (key perc.Abi.ixWithdraw 1) refl omega perc.Abi.ixWithdraw _
-  refl refl refl (λ z. absurd cc) omega G1-run
+-- `ins-queue-trace` applies on that trace, for the LP's queued receipt (pending 1500, cap 800, unlock 90)
+pub nv-queue : svm.Trace.Kept (G (key perc.Abi.ixWithdraw 1)) (stG1.db (key perc.Abi.ixWithdraw 1))
+    ⊎ svm.Trace.reachHas reachG1 (perc.Queue.QFirst I2 P2 G (key perc.Abi.ixWithdraw 1))
+unfolding K2 perc.Receipts.liveRec
+nv-queue = perc.Queue.ins-queue-trace I2 P2 stG stG1 reachG1 (key perc.Abi.ixWithdraw 1) refl omega
+
+-- and the queue bound itself, for the LP's withdrawal at the later state (instruction-level, as the trace
+-- theorem records it): it is matured, burns ≤ pending, and pays ≤ the snapshot's cap share
+pub nv-queue-bound : (svm.Queue.matured (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)) perc.Abi.ixWithdraw.slot ≡ true)
+    × (svm.Bytes.rd 8 perc.Abi.ixWithdraw.ixd 1 ≤ (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)).pending)
+    × (perc.Ins.Module.payout (perc.Ins.Module.kindOf perc.Abi.ixWithdraw stG1.db) perc.Abi.ixWithdraw stG1.db
+        ≤ svm.Queue.capLimit (perc.Ins.Module.qOf G (key perc.Abi.ixWithdraw 1)) (svm.Bytes.rd 8 perc.Abi.ixWithdraw.ixd 1))
+unfolding K2 svm.Account.commit
+nv-queue-bound = perc.Queue.queue-bound I2 P2 (key perc.Abi.ixWithdraw 1) G perc.Abi.ixWithdraw stG1.db _ G1-run (refl, refl, omega) refl refl refl (λ z. absurd cc) omega
 
 -- the LP's facts at the later state, and `ins-exit-trace` across the step (INV-1/2/3 carried by the trace theorems)
 pub G1-lp : perc.Exit.LpExit I2 P2 stG1 perc.Abi.ixWithdraw
