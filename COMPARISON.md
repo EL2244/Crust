@@ -51,9 +51,10 @@ for a user promise. The `Scope` column in the tables below marks each row. All r
 
 1. The runtime is the svm-antt model: the Agave account rules (`ForeignOk`, `Frame`, CPI rules),
    reaping, and "PDAs are off-curve" (`signersOk`).
-2. `SplSpec`, on every foreign instruction: a token account loses tokens or lamports, changes its owner or
-   delegate, or leaves the token program only with its owner's authority (a signer, or the PDA of a
-   foreign program), or, for a pure debit, its delegate's.
+2. `SplSpec`, on every foreign instruction. A token account may lose tokens or lamports, change its owner,
+   delegate or close authority, be resized, or leave the token program only with the authority of its
+   owner, its delegate or its close authority. Each of these may be a signer, the PDA of a foreign program,
+   or a token multisig (whose signer set is arbitrary).
 3. Not used yet: the oracle push is the Pyth value; keeper and user liveness.
 
 **Proved once, generic (svm-antt Trace):**
@@ -74,7 +75,7 @@ Supporting lemmas:
 | Promise | AnTT TRACE theorem | Statement | Premises (slop audit) | Scope |
 |---|---|---|---|---|
 | Core conservation (Lean `core_five_bucket_conservation`, PromiseCoreConservation; Lean: Dex-local, per handler) | `dex-conservation-trace` (src/Global.antt) | INV-1: for every Dex at every reachable state, `vaultBalance = totalCapital + totalInsurance + totalResidual + totalRewards + totalBuffer` | Inv at genesis; `Reach` | **TRACE** (from any Inv state, partial registry) |
-| Vault backing (no Lean counterpart) | `backing-trace` (src/Solvency.antt) | INV-2: for every Dex at every reachable state, `vaultBalance ≤` the SPL balance of its vault. The vault is a classic SPL account whose authority is itself, a PDA of a deployed program, has no delegate and stays funded, and no two Dexes share a vault | Inv at genesis; `Reach` | **TRACE** (from any Inv state, partial registry) |
+| Vault backing (no Lean counterpart) | `backing-trace` (src/Solvency.antt) | INV-2: for every Dex at every reachable state, `vaultBalance ≤` the SPL balance of its vault. The vault is a classic 165-byte SPL account whose authority is itself, a PDA of a deployed program, with no delegate and no close authority, and it stays funded. No two Dexes share a vault | Inv at genesis; `Reach` | **TRACE** (from any Inv state, partial registry) |
 
 Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on every reachable state.**
 
@@ -84,7 +85,9 @@ gives `SPL > V` with nothing lost. The monitor's `conservation()` (`ok = V === S
 then report FAIL. The invariant that holds over all sequences is `V == C+I+R+Rew+B ≤ SPL`, i.e. INV-1 + INV-2.
 
 **Partial registry (why "from any Inv state, partial registry").** Not modeled, so the theorems say
-nothing about traces that use them:
+nothing about traces that use them. In particular **Ins Deposit never succeeds in the model yet**: its
+Core CPI is op 8/24, which is not ported. So no trace credits a Dex, and INV-2 is exercised only in the
+debit direction. Not modeled:
 
 * Core ops other than 7/9/25: InitDex, deposit, trade, liquidation, resolve and the rest, which are rejected in the model.
 * Ins InitPool.
@@ -95,9 +98,11 @@ Because InitDex/InitPool are not ported, the genesis state is any state that sat
 (premise class (b)). **Still to do:** a non-vacuity fixture for these two rows (a concrete Inv state with a
 funded Dex and a paying transaction step from it).
 
-A CPI from Ins/Vault reaches Core only when addressed to Core (`coreCallee`); a CPI to any other program is not
-modeled. The plan is to close this with the invariant "every pool's and vault's `percolatorProg` is Core":
-Ins/Vault check the CPI target against that field.
+A CPI from Ins/Vault reaches Core only when addressed to Core (`coreCallee`). A CPI to any other program is
+**not modeled**, so traces in which an Ins pool or a vault names another program as its `percolatorProg` are
+excluded. Such pools are real: Lean `InitPool` (InsuranceModule.lean:436-473) accepts any `percProg` that
+owns the given market and dex, and the CPI carries the pool PDA's signature. **To do:** a ∀-quantified
+foreign callee whose result passes a decidable Agave + SPL check, receiving the caller's PDA signatures.
 
 **Slop audit (tools/slop_check.py, run on every TRACE row; exit 0).**
 
