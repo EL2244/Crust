@@ -5,16 +5,16 @@ from native.List use length
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
-from svm.Bytes use rd
-from svm.Account use Account, Db, Ix, key, isSigner, isDup, nAccs, nonDup-ne, fld, put, mem, Res, ok, err, bind, bind-ok, allOk, fld-put, put-length, eqb-refl, ltb-of-lt, fld-lt
-from svm.Contract use Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, signed-by, missesAll, misses, fld-apply-miss
+from svm.Bytes use rd, rd-lt
+from svm.Account use runTx, runTx-ok, commit-reaped, commit-lamports, empty, isWritable, Account, Db, Ix, key, isSigner, isDup, nAccs, nonDup-ne, fld, put, mem, Res, ok, err, bind, bind-ok, bind-ok-id, allOk, fld-put, put-length, eqb-refl, ltb-of-lt, fld-lt
+from svm.Contract use close-lamports, Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond, apply-length, signed-by, missesAll, misses, fld-apply-miss
 from svm.Queue use muldiv-le
 from svm.Cpi use invoke, tail-fld
-from svm.Queue use Q, consume, capLimit
-from perc.Ins.Layout use P_totalShares, P_withdrawDelaySlots, R_shares, R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
-from perc.Ins.Module use
+from svm.Queue use Q, consume, capLimit, matured, consume-le, consume-drained
+from perc.Ins.Layout use MAGIC_CLOSED, P_totalShares, P_withdrawDelaySlots, R_shares, R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
+from perc.Ins.Module use closeReceipt, closeChecks,
     cancel, cancelChecks, cancelEffects, withdraw, withdrawChecks, withdrawEffects, kindOf, payout, livePay,
-    wCash, wCapLimit, qOf, poolChecks, receiptChecks, nonDup, len, mulDivOk, withdrawCpi, payChecks, coreIx, wLocal, wQueue
+    wCash, wCapLimit, qOf, poolChecks, receiptChecks, nonDup, len, mulDivOk, withdrawCpi, payChecks, coreIx, wLocal, wQueue, liveMkt, requestWithdraw, requestChecks, requestEffects, reqNav
 
 -- what a successful Withdraw's requires give
 pub withdraw-enabled : (k : ℕ) (ix : Ix) (db : Db) → allOk (withdrawChecks k ix db) ≡ true →
@@ -77,3 +77,86 @@ withdraw-promise core ix db db' h ne =
     wq j o w m = unfold withdrawEffects in rw (apply-append (wLocal ix db) (wQueue ix db) db) (fld-apply-miss (wQueue ix db) _ j o w m)
     sub-lt : {a b c : ℕ} → a < c → a - b < c
     sub-lt h = omega
+
+-- what Withdraw's requires give on a pool with a queue
+pub withdraw-enabled-q : (k : ℕ) (ix : Ix) (db : Db) → allOk (withdrawChecks k ix db) ≡ true → 0 < fld 8 db (key ix 0) P_withdrawDelaySlots →
+    (0 < (qOf db (key ix 1)).pending) × (rd 8 ix.ixd 1 ≤ (qOf db (key ix 1)).pending) × ((qOf db (key ix 1)).unlock ≤ ix.slot)
+unfolding withdrawChecks poolChecks receiptChecks nonDup allOk
+withdraw-enabled-q k ix db h d = grind_qf
+
+-- QUEUED WITHDRAW: on a pool with a delay, a withdrawal needs a matured request covering the burn,
+-- pays at most that request's cap share, and consumes the request (svm-antt `Queue.consume`).
+pub withdraw-queue : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → withdraw core ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥)
+  → 0 < fld 8 db (key ix 0) P_withdrawDelaySlots →
+    (matured (qOf db (key ix 1)) ix.slot ≡ true) × (rd 8 ix.ixd 1 ≤ (qOf db (key ix 1)).pending)
+  × (payout (kindOf ix db) ix db ≤ capLimit (qOf db (key ix 1)) (rd 8 ix.ixd 1))
+  × (fld 8 db' (key ix 1) R_pending ≡ (consume (qOf db (key ix 1)) (rd 8 ix.ixd 1)).pending)
+  × (fld 8 db' (key ix 1) R_exitCap ≡ (consume (qOf db (key ix 1)) (rd 8 ix.ixd 1)).cap)
+withdraw-queue core ix db db' h ne d =
+  let sp = withdraw-split core ix db db' h ne in
+  let E = withdraw-enabled _ ix db sp.0 in
+  let E2 = withdraw-enabled2 _ ix db sp.0 in
+  let Q = withdraw-enabled-q _ ix db sp.0 d in
+  let lr : length (db (key ix 1)).bytes ≡ 136 = unfold len in E.2 in
+  let dz : eqb (fld 8 db (key ix 0) P_withdrawDelaySlots) 0 ≡ false = (eqb-eq-false_iff _ _).1 (λ e. absurd omega) in
+  ( grind (Q.0, Q.2), Q.1
+  , unfold payout wCapLimit in grind_qf (ltb-of-lt d)
+  , rw (sp.1 (key ix 1) 8 88 E2.3) (unfold withdrawEffects in rw (apply-append (wLocal ix db) (wQueue ix db) db)
+      (unfold wQueue apply apply1 in simp (dz, apply-cond, fld-cond, fld-put, apply-length, eqb-refl, lr) (grind (cl.0))))
+  , rw (sp.1 (key ix 1) 8 120 E2.3) (unfold withdrawEffects in rw (apply-append (wLocal ix db) (wQueue ix db) db)
+      (unfold wQueue apply apply1 in simp (dz, apply-cond, fld-cond, fld-put, put-length, apply-length, eqb-refl, lr) (grind (cl.1, consume-drained (qOf db (key ix 1)) (rd 8 ix.ixd 1))))) )
+  where
+    cl : ((consume (qOf db (key ix 1)) (rd 8 ix.ixd 1)).pending < 2 ^ 64) × ((consume (qOf db (key ix 1)) (rd 8 ix.ixd 1)).cap < 2 ^ 64)
+    cl = let c = consume-le (qOf db (key ix 1)) (rd 8 ix.ixd 1) in unfold qOf in (omega (c.0, fld-lt 8 db (key ix 1) 88), omega (c.1, fld-lt 8 db (key ix 1) 120))
+
+-- REINCARNATION GUARD: against a closed, foreign or re-created market (marketId differs from the
+-- pool's), a withdrawal pays nothing and makes no CPI; it still burns, so the receipt can be closed.
+pub withdraw-dead-market : (core : Ix → Db → Res Db) (ix : Ix) (db : Db) → liveMkt db (key ix 4) (key ix 9) (key ix 0) ≡ false →
+  (payout (kindOf ix db) ix db ≡ 0) × (withdraw core ix db ≡ step (withdrawChecks (kindOf ix db) ix db) (withdrawEffects ix db) db)
+withdraw-dead-market core ix db d = (z, unfold withdraw in rw z (bind-ok-id _))
+  where
+    z : payout (kindOf ix db) ix db ≡ 0
+    z = unfold payout livePay wCash in rw d (grind_qf)
+
+-- REQUEST: only the owner; needs a delay pool and no request pending; locks the shares' exit at
+-- `slot + delay` with the cap floor(req * NAV / S) snapshotted now; nothing else changes.
+pub request-promise : (ix : Ix) (db db' : Db) → requestWithdraw ix db ≡ ok db' →
+    (mem (fld 32 db (key ix 1) R_owner) ix.signers ≡ true)
+  × (0 < fld 8 db (key ix 0) P_withdrawDelaySlots) × (fld 8 db (key ix 1) R_pending ≡ 0)
+  × (fld 8 db' (key ix 1) R_pending ≡ rd 8 ix.ixd 1)
+  × (fld 8 db' (key ix 1) R_requestSlot ≡ ix.slot)
+  × (fld 8 db' (key ix 1) R_unlock ≡ ix.slot + fld 8 db (key ix 0) P_withdrawDelaySlots)
+  × (fld 8 db' (key ix 1) R_exitCap ≡ rd 8 ix.ixd 1 * reqNav (kindOf ix db) ix db / fld 8 db (key ix 0) P_totalShares)
+  × ((k : ℕ) → (k ≡ key ix 1 → ⊥) → db' k ≡ db k)
+unfolding requestWithdraw
+request-promise ix db db' h =
+  let q = step-ok _ _ db db' h in
+  let c : (isSigner ix 2 ≡ true) × (eqb (fld 32 db (key ix 1) R_owner) (key ix 2) ≡ true) × (length (db (key ix 1)).bytes ≡ 136)
+        × (0 < fld 8 db (key ix 0) P_withdrawDelaySlots) × (fld 8 db (key ix 1) R_pending ≡ 0)
+        × (ix.slot + fld 8 db (key ix 0) P_withdrawDelaySlots < 2 ^ 64)
+        × (rd 8 ix.ixd 1 * reqNav (kindOf ix db) ix db / fld 8 db (key ix 0) P_totalShares < 2 ^ 64)
+        = unfold requestChecks poolChecks receiptChecks nonDup allOk mulDivOk len in grind_qf q.0 in
+  rw (← q.1) (signed-by ix _ 2 c.0 c.1, c.3, c.4,
+    unfold requestEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok, ltb-of-lt c.5, ltb-of-lt c.6, ltb-of-lt (rd-lt 8 ix.ixd 1)),
+    unfold requestEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok, ltb-of-lt c.5, ltb-of-lt c.6, ltb-of-lt (rd-lt 8 ix.ixd 1)),
+    unfold requestEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok, ltb-of-lt c.5, ltb-of-lt c.6, ltb-of-lt (rd-lt 8 ix.ixd 1)),
+    unfold requestEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok, ltb-of-lt c.5, ltb-of-lt c.6, ltb-of-lt (rd-lt 8 ix.ixd 1)),
+    λ k n. apply-frame _ db k (unfold requestEffects foot effKey mem in grind_qf ((eqb-eq-false_iff _ _).1 n)))
+
+-- CLOSE RECEIPT (rent reclaimable): only the owner, only an empty receipt; the committed
+-- transaction deletes the receipt and credits the owner with all of its lamports.
+pub close-promise : (ix : Ix) (db db' : Db) → closeReceipt ix db ≡ ok db' →
+    (mem (fld 32 db (key ix 0) R_owner) ix.signers ≡ true) × (fld 8 db (key ix 0) R_shares ≡ 0)
+  × (runTx closeReceipt ix db (key ix 0) ≡ empty)
+  × ((runTx closeReceipt ix db (key ix 1)).lamports ≡ (db (key ix 1)).lamports + (db (key ix 0)).lamports)
+unfolding closeReceipt
+close-promise ix db db' h =
+  let q = step-ok _ _ db db' h in
+  let c : (isSigner ix 1 ≡ true) × (eqb (fld 32 db (key ix 0) R_owner) (key ix 1) ≡ true) × (fld 8 db (key ix 0) R_shares ≡ 0)
+        × (isWritable ix 0 ≡ true) × (isWritable ix 1 ≡ true) × (isDup ix 1 ≡ false) × (2 ≤ nAccs ix)
+        = unfold closeChecks nonDup allOk in grind_qf q.0 in
+  let ro : key ix 0 ≡ key ix 1 → ⊥ = λ e. nonDup-ne ix 1 0 c.5 omega omega (sym e) in
+  let L = close-lamports db (key ix 0) (key ix 1) MAGIC_CLOSED ro in
+  ( signed-by ix _ 1 c.0 c.1, c.2
+  , rw (runTx-ok _ ix db db' h) (commit-reaped _ db db' (key ix 0) (unfold isWritable in c.3) (rw (← q.1) L.1))
+  , rw (runTx-ok _ ix db db' h, commit-lamports _ db db' (key ix 1) (unfold isWritable in c.4)) (rw (← q.1) L.0) )
