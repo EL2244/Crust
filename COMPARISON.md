@@ -28,7 +28,7 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 
 | Lean theorem (file) | Lean level | AnTT theorem (`src/…`) | Verdict | Notes |
 |---|---|---|---|---|
-| `firstDeposit_locks_dead_shares` (InsuranceModule.lean) | Model | `deposit-promise` (Ins/Promises) | STRONGER | Stated of the handler's post state: `S = 0 ⇒ minted + DEAD_INS_SHARES = amount` and new supply `= nav + amount`. |
+| `firstDeposit_locks_dead_shares` (InsuranceModule.lean) | Model | `deposit-promise` (Ins/Promises) | STRONGER | Stated of the handler's post state: `S = 0 ⇒ minted > 0`, `minted + DEAD_INS_SHARES = amount`, new supply `= nav + amount`. |
 | `subsequent_deposit_zero_dilution` (InsuranceModule.lean) | Model | `deposit-promise`; `mint-no-dilution` (SharePool) | STRONGER | At the NAV the handler actually read; `mint-no-dilution` also gives NAV/share non-decrease `nav·(S+m) ≤ (nav+amt)·S`. |
 | `withdraw_cash_only_le_I_and_liveness` (InsuranceModule.lean) | Model | `withdraw-promise` | SAME (payout half) / NOT PORTED (liveness half) | `payout ≤ I` and `payout ≤ ⌊burn·I/S⌋` of the handler's payout. The "S − burn ≥ DEAD" half is a premise in Lean, not a handler check; not restated. |
 | `staying_lp_cash_per_share_non_decreasing` (InsuranceModule.lean) | Model | `exit-keeps-cash-per-share` (SharePool), `withdraw-staying` | STRONGER | Holds for any capped payout `p ≤ ⌊b·I/S⌋`, and as a handler corollary. |
@@ -39,13 +39,15 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 | `compiled_withdraw_exact_payout` / `compiled_insWithdraw_refines_gen` (AbstractInsuranceSpecs) | Compiled | `withdraw-promise`, `withdraw-queue`, `withdraw-delivers` | SAME | `payout = min(⌊burn·I/S⌋, ⌊burn·cap/pending⌋)` is the model's `payout`; the theorems bound it and show it is what reaches the LP. |
 | `compiled_withdraw_timer_gate` (AbstractInsuranceSpecs) | Compiled | `withdraw-queue` | SAME | delay > 0 ⇒ matured (`0 < pending`, `unlock ≤ slot`) and `burn ≤ pending`. |
 | `compiled_withdraw_consumes_pending` (AbstractInsuranceSpecs) | Compiled | `withdraw-queue` | SAME | post queue = `Queue.consume`. |
-| `ins_capped_payout_le_cap`, `ins_delayed_withdraw_pays_at_most_cap_compiled` (PromiseInsuranceLp) | Model / Compiled | `withdraw-queue` + `paid-le-cap` (svm-antt Queue) | STRONGER | Also over any sequence of settles from one request: total paid ≤ request-time cap. |
+| `ins_capped_payout_le_cap`, `ins_delayed_withdraw_pays_at_most_cap_compiled` (PromiseInsuranceLp) | Model / Compiled | `withdraw-queue`, `request-then-withdraw` | SAME | `request-then-withdraw` composes the two handlers: paid ≤ the cap snapshotted at request time, and not before `slot + delay`. The multi-settle bound `paid-le-cap` (svm-antt Queue) is proved on the abstract queue only, not yet connected to handler traces. |
 | `insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi` (AbstractInsuranceSpecs) | Compiled | `withdraw-dead-market` | SAME | Payout 0 and the handler is exactly its local step (no CPI). |
 | `insuranceModule_withdrawK_payout_requires_live_matching_marketId`, `compiled_withdraw_live_binds_marketId` | Compiled | `withdraw-dead-market` (contrapositive) | SAME | |
 | `insuranceModule_requestWithdraw_mismatched_marketId_zero_cap` | Compiled | `request-dead-market` | SAME | |
-| `paying_withdraw`, `linked_withdraw`, `delayed_settlement` (PromiseInsBufWithdrawFwd) | Compiled | `withdraw-delivers` + `coreRef-pays` | WEAKER | AnTT assumes `CorePays` of Core (credit to the destination); Lean proves the debit and SPL credit from the linked Core code, and that the paying path is reachable. `coreRef-pays` only shows the assumption is satisfiable. |
-| `compiled_requestWithdraw_locks_timer`, `compiled_requestWithdraw_requires_delay`, `ins_request_locks_cap_compiled` | Compiled | `request-promise` | STRONGER | Owner signed, delay > 0, no pending request, `pending = req`, `unlock = slot + delay`, cap snapshot, **and frame** (no other account changes). Lean: kind 0 only. |
-| `compiled_cancelWithdraw_resets_start_slot` | Compiled | `cancel-promise` | STRONGER | Adds owner-signed and frame. |
+| `paying_withdraw`, `linked_withdraw`, `delayed_settlement` (PromiseInsBufWithdrawFwd) | Compiled | `withdraw-delivers` + `coreRef-pays` | WEAKER | AnTT assumes `CorePays` of Core (a successful Core op 9 / 25 credits its destination account); Lean proves the debit and the SPL credit from the linked Core code, and that the paying path is reachable. `coreRef-pays` only shows the assumption is satisfiable. |
+| — | — | `withdraw-frame`, `deposit-frame` | NEW | Through the Core CPI, no other account this program owns (other pools, other receipts) changes. |
+| — | — | `ins-no-double-claim` | NEW | A withdrawal that drains a request leaves the receipt unable to withdraw from that delay pool again until it requests anew. |
+| `compiled_requestWithdraw_locks_timer`, `compiled_requestWithdraw_requires_delay`, `ins_request_locks_cap_compiled` | Compiled | `request-promise`, `request-tx-frame`, `request-then-withdraw` | STRONGER | Owner signed, delay > 0, no pending request, `pending = req`, `unlock = slot + delay`, cap snapshot, **frame** (also of the committed transaction, through the generic `stepContract`/`runTx-frame`), and the two-step request→withdraw promise. Lean: kind 0 only. |
+| `compiled_cancelWithdraw_resets_start_slot` | Compiled | `cancel-promise`, `cancel-tx-frame` | STRONGER | Adds owner-signed and frame (handler and committed transaction). |
 | `compiled_closeReceipt_auth` (AbstractInsuranceSpecsModel) | Compiled | `close-promise` | STRONGER | Adds the committed outcome: the receipt is **deleted** at commit and the owner is credited with **all** its lamports. |
 | `ins_lp_claims_le_nav` (PromiseInsuranceLp) | Model | `claims-le-nav` (SharePool) | SAME | |
 | `deposit_at_combined_nav_preserves_both`, `withdraw_cash_only_preserves_both`, `withdraw_capped_preserves_both` (AbstractInsuranceSpecsModel) | Model | `mint-no-dilution`, `exit-keeps-cash-per-share` | SAME | |
@@ -57,8 +59,9 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 
 | Lean theorem (file) | Lean level | AnTT theorem | Verdict | Notes |
 |---|---|---|---|---|
-| — (no Lean theorem for Op 9 `SettleMaturedWithdrawVault`) | — | `settle-promise` (Vault/Promises) | NEW | Permissionless, but: only a matured request; burns exactly the queued shares; payout ≤ request cap and ≤ live pro rata; paid into a token account of the vault's quote mint **whose owner field is the receipt's owner**; queue cleared; vault supply and pending counter drop by exactly the burn; exit gate holds after the payout. For **any** NAV environment and **any** Core. |
+| — (no Lean theorem for Op 9 `SettleMaturedWithdrawVault`) | — | `settle-promise` (Vault/Promises) | NEW | Permissionless, but: only a matured request; burns exactly the queued shares; payout ≤ request cap and ≤ live pro rata; paid into a token account of the quote mint of the vault's own dex (`key 4 = vault.dex`) **whose owner field is the receipt's owner**; queue cleared; vault supply and pending counter drop by exactly the burn; exit gate holds after the payout. For **any** NAV environment and **any** Core. |
 | — | — | `no-double-settle` | NEW | Right after a settle the same receipt cannot be settled again, by anyone. |
+| — | — | `settle-frame` | NEW | No other vault or receipt changes, through the Core CPI. |
 | `pvCancel_requires_owner_signer` (PromiseCompBackwardSafety) | Compiled | `cancel-promise` (Vault) | STRONGER | Adds: queue cleared, pending counter drops by exactly the cancelled shares, `startSlot = slot`, frame. |
 | — | — | `request-promise` (Vault) | NEW | Owner only, no pending request, `0 < req ≤ shares`, dead-share floor kept, `pending = req`, `unlock = slot + delay`, pending counter `+ req`, frame. |
 | `vault_request_withdraw_exists`, `vault_cancel_withdraw_exists`, `vault_request_matures_after_delay`, `vault_cancel_and_rerequest_exists` (PromiseVaultDelayedExitFwd) | Compiled (forward) | fixtures `fx-pv-*` | WEAKER | Concrete runs only. |
@@ -73,7 +76,7 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 | `commitTx_readOnly_eq` (Verify/World) | `commit-readonly` (Account) | SAME | |
 | `commitTx_single_writable_reaped` / `_live` (Verify/World) | `commit-reaped`, `commit-live`, `commit-lamports` | SAME | Any number of accounts, not just one. |
 | byte read/write lemmas (`byteArrayReadU64_readByteArray`, …) | `rd-wr_same`, `rd-wr_other`, `byte-wr_out`, `rd-wr`, `rd-lt` (Bytes) | SAME | One lemma set for every width. |
-| account frame / footprint automation (`AccountFrameAuto`, `HandlerFootprint`, `Footprint`) | `apply-frame`, `apply-byte`, `fld-apply-miss`, `stepContract`, `runTx-frame` (Contract) | SAME (model level) | Proved once for every requires+effects handler. |
+| account frame / footprint automation (`AccountFrameAuto`, `HandlerFootprint`, `Footprint`) | `apply-frame`, `apply-byte`, `fld-apply-miss`, `stepContract`, `runTx-frame` (Contract) | SAME (model level) | Proved once for every requires+effects handler; used by every frame row above (`cancelC`, `requestC` instantiate `stepContract`). |
 | `CpiCallerFrame` / Agave CPI rules (`sysInvokeSignedC`) | `invoke-caller-owned`, `invoke-unpassed`, `tail-fld` (Cpi) | SAME (model level) | Lets every promise above hold for any Core. |
 | SPL transfer specs (`SplTokenSpecs`, `SplTransferAuto`) | `transfer-conserves` (Spl) | WEAKER | Owner authority only (no delegates, no Token-2022 extensions). |
 
@@ -81,45 +84,81 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 
 | rule (our reading) | AnTT | Verdict |
 |---|---|---|
-| (a) no double claim: a request pays at most once and at most its cap | `no-double-settle`; `withdraw-queue` + `paid-le-cap`; `idle-not-matured`, `drain-idle` | NEW |
-| (b) claim without exit: a matured request is paid without the owner acting (Op 9, no signature, paid to the owner's token account); a partial insurance withdrawal keeps the receipt | `settle-promise`; `withdraw-promise` (exact burn) | NEW |
-| (c) rent reclaimable | `close-promise` (Ins: deleted at commit, all lamports to the owner); Op 9 / vault withdraw auto-close via `closeEffs` + `close-lamports` | STRONGER than `compiled_closeReceipt_auth` |
+| (a) no double claim: a request pays at most once and at most its cap | `no-double-settle` (vault Op 9), `ins-no-double-claim`, `request-then-withdraw`; generic `idle-not-matured`, `drain-idle` | NEW |
+| (b) claim without exit — **our reading, to be confirmed**: a matured request is paid without the owner acting (Op 9, no signature, paid to the owner's token account); a partial insurance withdrawal keeps the receipt | `settle-promise`; `withdraw-promise` (exact burn) | NEW |
+| (c) rent reclaimable | `close-promise` (Ins: deleted at commit, all lamports to the owner) | STRONGER than `compiled_closeReceipt_auth`. The vault's auto-close on a full Op 9 uses the same `closeEffs`, but no handler-level theorem restates it, and vault Withdraw (Op 3) is not ported. |
 
 ## Coverage
 
-* 14 handler-level promise theorems (Ins 10: `cancel-promise`, `withdraw-promise`, `withdraw-queue`,
-  `withdraw-dead-market`, `withdraw-staying`, `withdraw-delivers`, `request-promise`,
-  `request-dead-market`, `close-promise`, `deposit-promise`, and `coreRef-pays` for non-vacuity; Vault 4:
-  `settle-promise`, `no-double-settle`, `request-promise`, `cancel-promise`) bundling about 70
-  individual conjuncts, plus 3 share-pool and ~30 generic svm-antt theorems.
+* 22 handler-level promise theorems — Ins 16: `deposit-promise`, `deposit-frame`, `withdraw-promise`,
+  `withdraw-queue`, `withdraw-dead-market`, `withdraw-staying`, `withdraw-delivers`, `withdraw-frame`,
+  `ins-no-double-claim`, `request-promise`, `request-dead-market`, `request-tx-frame`,
+  `request-then-withdraw`, `cancel-promise`, `cancel-tx-frame`, `close-promise` (and `coreRef-pays`
+  for non-vacuity); Vault 5: `settle-promise`, `settle-frame`, `no-double-settle`, `request-promise`,
+  `cancel-promise` — bundling about 90 individual conjuncts; plus 3 share-pool theorems and ~30
+  generic svm-antt theorems.
+* Verdicts by row: Ins — STRONGER 6, SAME 13 (two of them partial: one half not ported, one field
+  not restated), WEAKER 3, NEW 2, NOT PORTED 2; Vault —
+  STRONGER 1, SAME 1, WEAKER 1, NEW 4, NOT PORTED 2; generic — SAME 5, WEAKER 1; receipt rules NEW 2,
+  STRONGER 1. Every AnTT row is model level; of the Lean rows it is compared with, most are compiled.
 * Premises assumed: `percProg ≠ this program` (Ins Deposit/Withdraw, Vault Op 9: the Core program
-  is not the caller); `CorePays core` (only `withdraw-delivers`). The vault NAV scan is an arbitrary
-  `VaultEnv` (∀-quantified, not assumed correct). Op 0 `InitPool` is a parameter of the dispatcher.
-* ABI evidence (`src/Abi.antt`, generated by `tools/gen_abi.py`): 23 `refl` fixtures run the AnTT
+  is not the caller); `CorePays core` (only `withdraw-delivers`); `Clean db` (no live 0-lamport
+  account, for the committed frames). The vault NAV scan is an arbitrary `VaultEnv`
+  (∀-quantified, not assumed correct). Op 0 `InitPool` is a parameter of the dispatcher.
+* ABI evidence (`src/Abi.antt`, generated by `tools/gen_abi.py`): 31 `refl` fixtures run the AnTT
   handlers on instructions built **by the percolator TypeScript client** (`tools/ts_ix.ts` →
   `tools/ts_ix.json`: account order, signer/writable flags, data encoding, the client-derived pool
   PDA and token program id) against accounts laid out **with Python `struct` at the Lean offsets**,
   and compare post-state bytes, lamports and error codes with what the script computes by following
-  the Lean handler code: Ins Deposit (through a no-op Core), Withdraw (dead market: no CPI; live
-  market: paid through the reference Core, destination credited), RequestWithdraw, CancelWithdraw,
-  CloseReceipt, error codes 509/514/515; Vault Request, Cancel, Settle (paying, through Core), error
-  codes 512/514/515. A wrong expected value is refused (checked by mutation).
+  the Lean handler code: Ins Deposit into an existing and into a fresh receipt (zero-init, 32-byte
+  key writes; unsigned fresh receipt refused), Withdraw (dead market: no CPI; live market: paid
+  through the reference Core, destination credited), RequestWithdraw, CancelWithdraw, CloseReceipt,
+  error codes 509/514/515 and missingRequiredSignature; Vault Request, Cancel, Settle (paying,
+  through Core), error codes 512/514/515; and the three CPIs the handlers build (program, account
+  order, writable/signer metas, `[op, amount u64]`, op 8/9/25/7) against the Lean call sites. A wrong
+  expected value is refused (checked by mutation).
 * Found while porting: the TS client's error-name tables (`INS_MODULE_ERRORS`, `LEAN_ERRORS`) stop at
   514 and have no entry for the module's 515 `minPayoutNotMet` (the client's own doc comment mentions
   515).
+
+## Gaps (slice 1)
+
+* SBF: nothing reaches bytecode (see README).
+* Not ported: Ins Op 0 `InitPool` (System CPIs, PDA derivation); vault ops 0–4, 7, 8 (incl. Withdraw
+  Op 3); the vault NAV scan; Core; `ins_lp_share_conservation` over Core's fronting/repay/resolve
+  steps; all forward (existence/liveness) theorems (only concrete fixtures).
+* PDA seeds (`ins_pool` / `buf_pool`, 4- and 5-seed forms, `pvlt`) are neither modeled nor
+  fixtured: the model takes the pool / vault-authority keys as given and "signs" for them.
+* No theorem yet that a fresh receipt is bound to the signing depositor (keys are unbounded ℕ; a
+  `< 2^256` invariant on `Ix` keys is needed first); the fresh-deposit fixture shows it on one run.
+* `paid-le-cap` (all payouts from one request ≤ its cap, over any number of settles) is proved on the
+  abstract queue, not over handler traces.
+* No i64 codec yet (none of the ported handlers reads one).
 
 ## Lines
 
 Raw line counts (`wc -l`), comments included on both sides.
 
+**Like for like** — only Lean files that hold a row judged SAME or STRONGER, against everything the
+AnTT proofs rest on (svm-antt included in full):
+
 | | Lean | AnTT |
 |---|---|---|
-| handler code ported (Ins ops 1–5 + dispatch; Vault ops 5/6/9 + helpers, offsets, error codes) | `InsuranceModule.lean` 872 (incl. ~80 lines of share-pool theorems and InitPool, not ported) + ≈453 of `PercolatorVault.lean` (of 1905) ≈ **1325** | `Ins/Module` 358 + `Ins/Layout` 106 + `Vault/Module` 230 + `Vault/Layout` 92 + `Core` 55 + `Errors` 49 + module stubs = **898** |
-| user-promise proofs for the slice | `AbstractInsuranceSpecs` 1107 + `AbstractInsuranceSpecsModel` 687 + `AbstractInsuranceSpecsTrace` 104 + `PromiseInsBufWithdrawFwd` 767 + `PromiseInsBufDelayedExitFwd` 474 + `PromiseInsuranceLp` 277 + `PromiseVaultDelayedExitFwd` 1013 + `PromiseVaultLp` 280 + `PromiseDelayedExitFwdKit` 12 = **4721**, plus ≈400 lines of share-pool theorems inside the two handler files | `Ins/Promises` 297 + `Vault/Promises` 173 + `SharePool` 46 = **516** |
-| generic runtime library | lean-svm: not attributable line by line (333k lines in all; `Verify/World.lean` alone 1997, `SplTokenSpecs` 5219, `TxCommitFrame` 852) | svm-antt: **920** in all |
-| ABI fixtures | — | `Abi.antt` 304 (generated) |
+| promise proofs | `AbstractInsuranceSpecs` 1107 + `AbstractInsuranceSpecsModel` 687 + `PromiseInsuranceLp` 277 + the share-pool theorems of `InsuranceModule.lean` 81 + `pvCancel_requires_owner_signer` 16 = **2168** | `Ins/Promises` 386 + `Vault/Promises` 182 + `SharePool` 46 = **614** |
+| generic library the proofs rest on | lean-svm: not counted (333k lines in all; `Verify/World.lean` alone 1997, `SplTokenSpecs` 5219, `TxCommitFrame` 852) | svm-antt **920** (all of it, runtime model included) |
+| **total** | **2168** (+ lean-svm) | **1534** |
 
-So for the slice: about **10× fewer proof lines** (516 vs ≈5100), and **2.3k lines in all** (2.6k with
-the generated fixtures) against ≈6.4k Lean lines before counting anything of lean-svm, for more stated promises (the NEW and STRONGER rows) — but at the model level
-only: most of the Lean proof text is symbolic execution of the compiled handler over memory, which
-the AnTT model does not have to do because it starts from a hand-transcribed functional model.
+So ≈1.4× fewer lines like for like *before* lean-svm is counted, for more stated promises (the NEW
+and STRONGER rows) — but at the model level only. Most of the Lean text is symbolic execution of the
+compiled handler over memory, which the AnTT proofs skip because they start from a hand-transcribed
+functional model. Lean files whose rows are WEAKER or NOT PORTED here are left out above:
+`PromiseInsBufWithdrawFwd` 767, `PromiseInsBufDelayedExitFwd` 474, `PromiseVaultDelayedExitFwd` 1013,
+`PromiseVaultLp` 280, `AbstractInsuranceSpecsTrace` 104, `PromiseDelayedExitFwdKit` 12, and the vault
+share-pool theorems 323 (2 of 11 ported) — 2973 lines.
+
+**Models**:
+
+| | Lean | AnTT |
+|---|---|---|
+| handler code ported (Ins ops 1–5 + dispatch; Vault ops 5/6/9 + helpers, offsets, error codes) | `InsuranceModule.lean` 872 (incl. ~80 lines of theorems and InitPool, not ported) + ≈453 of `PercolatorVault.lean` ≈ **1325** | `Ins/Module` 358 + `Ins/Layout` 106 + `Vault/Module` 230 + `Vault/Layout` 92 + `Core` 55 + `Errors` 49 + stubs = **898** |
+| ABI fixtures | — | `Abi.antt` 349 (generated) |

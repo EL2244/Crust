@@ -36,10 +36,17 @@ preview). Generic runtime lemmas live in [svm-antt](https://github.com/aeyakoven
 * Assumed in statements: the Core program is not the calling program (`key ix 9 ≠ ix.prog`, Ins;
   `key ix 10 ≠ ix.prog`, Vault Op 9); `withdraw-delivers` assumes `CorePays` (a successful Core
   withdrawal credits the destination), shown satisfiable by `coreRef`.
+* Not modeled: PDA derivation and seeds (`ins_pool` / `buf_pool`, `pvlt`); an i64 codec (no ported
+  handler reads one); see the gap list in COMPARISON.md.
 * Level: these are **model-level** theorems. The Lean proofs are mostly about the compiled handler
   code, which lean-svm compiles to SBF with certificates; nothing here reaches SBF. Doing so would
   need a verified SBF backend for Rattle, or an SBF ISA model in AnTT and a refinement proof from
   these models to the deployed bytecode.
+
+## Versions
+
+Checked with the AnTT checker of rattle `3237c14` (research preview) against svm-antt `main`;
+ported from percolator-lean `f216be7` and lean-svm `ce3aca1`.
 
 ## Check
 

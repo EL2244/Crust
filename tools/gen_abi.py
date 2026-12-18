@@ -51,7 +51,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from native.Bool use eqb
 from std.Bool use cond, false
 from std.List use List, [], ◌∷◌
-from std.Path use refl, ◌≡◌\nfrom svm.Account use Ix
+from std.Path use refl, ◌≡◌
 from svm.Account use Account, Db, Ix, Res, ok, err, empty
 from perc.Ins.Module use deposit, withdraw, requestWithdraw, cancel, closeReceipt, depositCpi, withdrawCpi
 from perc.Vault.Module use VaultEnv, requestW, cancelW, settle, settleCpi
