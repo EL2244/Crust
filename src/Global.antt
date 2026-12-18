@@ -1,0 +1,37 @@
+-- The global invariant over every trace (svm-antt `Trace`): the deployed programs are the
+-- InsuranceModule, the PercolatorVault and Core (ported ops 7, 9, 25); every other program is foreign.
+-- INV-1 (conservation of each Dex): vaultBalance = totalCapital + totalInsurance + totalResidual
+--   + totalRewards + totalBuffer (Lean `V = C + I + R + F + B`).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length, replicate
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Bytes use rd
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eqb-refl
+from svm.Trace use Guarded, zeros
+from perc.Core use MAGIC_DEX, D_vaultBalance, D_totalCapital, D_totalInsurance, D_totalBuffer
+
+abbrev pub D_totalResidual : ℕ
+D_totalResidual = 112
+abbrev pub D_totalRewards : ℕ
+D_totalRewards = 120
+
+-- account `a` is a Dex of Core program `core`
+unfoldable pub isDex : ℕ → Account → Bool
+isDex core a = eqb a.owner core && eqb (length a.bytes) 136 && eqb (rd 4 a.bytes 0) MAGIC_DEX
+
+-- INV-1 for one account
+abbrev pub DexCons : ℕ → Account → Type 0
+DexCons core a = isDex core a ≡ true →
+  rd 8 a.bytes D_vaultBalance ≡ rd 8 a.bytes D_totalCapital + rd 8 a.bytes D_totalInsurance + rd 8 a.bytes D_totalResidual
+    + rd 8 a.bytes D_totalRewards + rd 8 a.bytes D_totalBuffer
+
+pub dexCons-guarded : (core : ℕ) → Guarded core (DexCons core)
+unfolding isDex
+dexCons-guarded core = record
+  { other = λ a n d. absurd (n ((eqb-eq-true_iff _ _).0 (unfold isDex in grind_qf d)))
+  ; zero = λ a z d. absurd (let m : rd 4 a.bytes 0 ≡ 0 = svm.Trace.rd-zeros-of 4 a.bytes 0 z in unfold isDex in grind_qf (d, m))
+  ; same = λ a b eb eo p d. rw eb (p (rw (eb, eo) at d)) }
