@@ -77,7 +77,21 @@ Supporting lemmas:
 | Core conservation (Lean `core_five_bucket_conservation`, PromiseCoreConservation; Lean: Dex-local, per handler) | `dex-conservation-trace` (src/Global.antt) | INV-1: for every Dex at every reachable state, `vaultBalance = totalCapital + totalInsurance + totalResidual + totalRewards + totalBuffer` | Inv at genesis; `Reach` | **TRACE** (from any Inv state, partial registry) |
 | Vault backing (no Lean counterpart) | `backing-trace` (src/Solvency.antt) | INV-2: for every Dex at every reachable state, `vaultBalance ≤` the SPL balance of its vault. The vault is a classic 165-byte SPL account whose authority is itself, a PDA of a deployed program, with no delegate and no close authority, and it stays funded. No two Dexes share a vault | Inv at genesis; `Reach` | **TRACE** (from any Inv state, partial registry) |
 
+| Insurance / buffer LP receipt is the owner's alone (owner rule F4/F5 SAFE; Lean: per-handler signer requires only) | `ins-receipt-safe` (src/Receipts.antt) | At **every** transaction from **any** state, a live InsuranceModule receipt keeps its data (shares, queue, pool and owner binding) and loses no lamports, unless the transaction contains an InsuranceModule instruction signed by the owner the receipt records. No other program, signer or third-party CPI can change it. | pre-state facts (the receipt is live and funded); the `Step` | **TRACE** (every step; partial registry) |
+
 Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on every reachable state.**
+
+`ins-receipt-safe` rests on these generic pieces:
+
+* svm-antt `watch-step`: watches one account across any transaction. Either every instruction kept it, or
+  some instruction satisfied `A`, and reaping cannot take a funded account.
+* `core-others`: every ported Core op changes only Core- and token-owned accounts.
+* `callee-own` / `callee-other`: module CPIs, to Core or to any third party, keep other programs' accounts.
+* Per-op `touch-*` lemmas: an InsuranceModule op writes a live receipt only with its owner's signature.
+  This holds for deposit, withdraw, request, cancel and close. A fresh all-zero receipt is not live.
+
+Its non-vacuity is shown in `nv-rec`/`nv-rec-safe`: a live user receipt in the funded genesis, and the theorem
+applied to the deposit step.
 
 **FINDING (conservation line).** `V == SPL` is **not** a trace invariant, and Lean's five-bucket
 conservation is Dex-local too. Anyone can SPL-transfer tokens **into** a Dex vault (a donation), which

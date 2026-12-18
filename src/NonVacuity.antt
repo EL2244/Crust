@@ -8,6 +8,7 @@ from native.List use length, replicate
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌
 from svm.Bytes use rd, wr
 from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, eqb-refl
 from svm.Spl use TOKEN_PROGRAM
@@ -28,6 +29,8 @@ abbrev pub MINT : ℕ
 MINT = 14
 abbrev pub VAULT : ℕ
 VAULT = 15
+abbrev pub REC : ℕ
+REC = 16
 
 abbrev pub acc : ℕ → ℕ → List ℕ → Account
 acc lam own bs = record { lamports = lam; owner = own; executable = false; bytes = bs }
@@ -47,15 +50,19 @@ tokA ownerField amt = acc 1 TOKEN_PROGRAM (wr 1 (wr 8 (wr 32 (wr 32 (replicate 1
 abbrev pub mintA : Account
 mintA = acc 1 TOKEN_PROGRAM (wr 1 (wr 1 (replicate 82 0) 44 6) 45 1)
 
+-- a live insurance receipt of the user (InsuranceModule id 2): magic, owner field USER, 7 shares
+abbrev pub recA : Account
+recA = acc 1 2 (wr 8 (wr 32 (wr 4 (replicate 136 0) 0 0x52534E49) 48 USER) 8 7)
+
 abbrev pub g0 : Db
 g0 k = cond (eqb k DEX) dexA (cond (eqb k MKT) mktA (cond (eqb k SRC) (tokA USER 50)
-  (cond (eqb k MINT) mintA (cond (eqb k VAULT) (tokA VAULT 100) svm.Account.empty))))
+  (cond (eqb k MINT) mintA (cond (eqb k VAULT) (tokA VAULT 100) (cond (eqb k REC) recA svm.Account.empty)))))
 
 abbrev pub I0 : Ids
 I0 = record { core = CORE; ins = 2; vault = 3
   ; coreNotTok = (eqb-eq-false_iff _ _).0 refl ; coreNotTok22 = (eqb-eq-false_iff _ _).0 refl
-  ; insNotTok = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok = (eqb-eq-false_iff _ _).0 refl
-  ; insNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotCore = (eqb-eq-false_iff _ _).0 refl }
+  ; insNotTok = (eqb-eq-false_iff _ _).0 refl ; insNotTok22 = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok = (eqb-eq-false_iff _ _).0 refl
+  ; insNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotIns = (eqb-eq-false_iff _ _).0 refl }
 
 abbrev pub P0 : Params
 P0 = record { fresh = λ ix db. []
@@ -116,15 +123,21 @@ nv-frame k m = perc.Solvency.credit-frame _ _ _ 464 ix0 g0 g1 nv-credit (perc.Gl
 abbrev pub st0 : svm.Trace.St
 st0 = record { db = g0; slot = 5 }
 
--- A ONE-TRANSACTION TRACE THROUGH THE WORLD
-pub nv-reach : svm.Trace.Reach W0 st0 (record { db = svm.Account.commit (std.List.◌++◌ ix0.writable []) g0 g1; slot = 5 })
-nv-reach = svm.Trace.next svm.Trace.here (svm.Trace.step omega
-  (svm.Trace.tours ix0 g1 refl (unfold world mem in refl) (unfold world svm.Trace.signersOk svm.Trace.regPda mem in refl) nv-run nv-frame svm.Trace.tnil))
+abbrev pub st1 : svm.Trace.St
+st1 = record { db = svm.Account.commit (std.List.◌++◌ ix0.writable []) g0 g1; slot = 5 }
+
+-- ONE TRANSACTION THROUGH THE WORLD
+pub nv-step : svm.Trace.Step W0 st0 st1
+nv-step = svm.Trace.step omega
+  (svm.Trace.tours ix0 g1 refl (unfold world mem in refl) (unfold world svm.Trace.signersOk svm.Trace.regPda mem in refl) nv-run nv-frame svm.Trace.tnil)
+
+pub nv-reach : svm.Trace.Reach W0 st0 st1
+nv-reach = svm.Trace.next svm.Trace.here nv-step
 
 pub nd : (isDex CORE mktA ≡ false) × (isDex CORE (tokA USER 50) ≡ false) × (isDex CORE mintA ≡ false) × (isDex CORE (tokA VAULT 100) ≡ false)
-  × (isDex CORE svm.Account.empty ≡ false)
+  × (isDex CORE svm.Account.empty ≡ false) × (isDex CORE recA ≡ false)
 unfolding K isDex
-nd = (refl, refl, refl, refl, refl)
+nd = (refl, refl, refl, refl, refl, refl)
 
 pub no : {a : Account} → isDex CORE a ≡ false → isDex CORE a ≡ true → ⊥
 no f t = let x : true ≡ false = sym t ∙ f in absurd cc
@@ -136,7 +149,8 @@ g0-dex k d = perc.Solvency.bsplit (eqb k DEX) (λ e. (eqb-eq-true_iff _ _).0 e)
     (λ e1. perc.Solvency.bsplit (eqb k SRC) (λ e2. absurd (no nd.1 (rw (e, e1, e2) at d)))
       (λ e2. perc.Solvency.bsplit (eqb k MINT) (λ e3. absurd (no nd.2 (rw (e, e1, e2, e3) at d)))
         (λ e3. perc.Solvency.bsplit (eqb k VAULT) (λ e4. absurd (no nd.3 (rw (e, e1, e2, e3, e4) at d)))
-          (λ e4. absurd (no nd.4 (rw (e, e1, e2, e3, e4) at d)))))))
+          (λ e4. perc.Solvency.bsplit (eqb k REC) (λ e5. absurd (no nd.5 (rw (e, e1, e2, e3, e4, e5) at d)))
+            (λ e5. absurd (no nd.4 (rw (e, e1, e2, e3, e4, e5) at d))))))))
 
 pub dex0 : DexCons CORE (g0 DEX)
 unfolding K
@@ -155,8 +169,16 @@ nv-inv2 = ( λ k d. rw (g0-dex k d) vault0
           , λ k j dk dj ev. g0-dex k dk ∙ sym (g0-dex j dj) )
 
 -- and so, along that trace, both conclusions apply (instances, not new facts)
-pub nv-trace-inv1 : AllP (DexCons CORE) (svm.Account.commit (std.List.◌++◌ ix0.writable []) g0 g1)
-nv-trace-inv1 = perc.Global.dex-conservation-trace I0 P0 st0 _ nv-inv1 nv-reach
+pub nv-trace-inv1 : AllP (DexCons CORE) st1.db
+nv-trace-inv1 = perc.Global.dex-conservation-trace I0 P0 st0 st1 nv-inv1 nv-reach
 
-pub nv-trace-inv2 : Inv2 CORE W0 (svm.Account.commit (std.List.◌++◌ ix0.writable []) g0 g1)
-nv-trace-inv2 = perc.Solvency.backing-trace I0 P0 st0 _ nv-inv2 nv-reach
+pub nv-trace-inv2 : Inv2 CORE W0 st1.db
+nv-trace-inv2 = perc.Solvency.backing-trace I0 P0 st0 st1 nv-inv2 nv-reach
+
+-- the premises of `ins-receipt-safe` hold for the user's receipt at this state, and on this trace step
+pub nv-rec : (perc.Receipts.liveRec I0 (g0 REC) ≡ true) × (0 < (g0 REC).lamports)
+unfolding K perc.Receipts.liveRec
+nv-rec = (refl, omega)
+
+pub nv-rec-safe : svm.Trace.Kept (g0 REC) (st1.db REC) ⊎ svm.Trace.stepHas nv-step (perc.Receipts.OwnerIns I0 (g0 REC))
+nv-rec-safe = perc.Receipts.ins-receipt-safe I0 P0 st0 st1 nv-step REC nv-rec.0 nv-rec.1

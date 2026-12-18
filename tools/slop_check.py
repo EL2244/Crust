@@ -19,7 +19,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SVM = ROOT.parent / "svm-antt"
 ALLOWED_DATA = [r"ℕ", r"Bool", r"Ix", r"Db", r"(svm\.Trace\.)?St", r"(perc\.Global\.)?Ids", r"(perc\.Global\.)?Params"]
 ALLOWED_INV = [r"AllP \(DexCons I\.core\) g\.db", r"Inv2 I\.core \((perc\.Global\.)?world I P\) g\.db"]
-ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g d"]
+ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g d", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
+# (a) pre-state facts a user or client can check on the state before the transaction
+ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports"]
 
 def source(mod):
     parts = mod.split(".")
@@ -60,11 +62,12 @@ for line in (ROOT / "tools" / "promises.txt").read_text().splitlines():
     for p in prems:
         bs, rest = binders(p)
         for names, ty in bs:
-            ok = full(ALLOWED_DATA, ty.strip())
-            rows.append((qual, f"∀ {names.strip()} : {ty.strip()}", "parameter" if ok else "NOT ALLOWED"))
-            bad += not ok
+            kind = "parameter" if full(ALLOWED_DATA, ty.strip()) else "trace" if full(ALLOWED_TRACE, ty.strip()) else None
+            rows.append((qual, f"∀ {names.strip()} : {ty.strip()}", kind or "NOT ALLOWED"))
+            bad += kind is None
         if rest:
-            kind = "Inv at genesis" if full(ALLOWED_INV, rest) else "trace" if full(ALLOWED_TRACE, rest) else None
+            kind = ("Inv at genesis" if full(ALLOWED_INV, rest) else "trace" if full(ALLOWED_TRACE, rest)
+                    else "pre-state fact" if full(ALLOWED_PRE, rest) else None)
             rows.append((qual, rest, kind or "NOT ALLOWED"))
             bad += kind is None
 for q, p, k in rows:
