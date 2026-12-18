@@ -84,12 +84,18 @@ conservation is Dex-local too. Anyone can SPL-transfer tokens **into** a Dex vau
 gives `SPL > V` with nothing lost. The monitor's `conservation()` (`ok = V === SPL && SPL === sum`) would
 then report FAIL. The invariant that holds over all sequences is `V == C+I+R+Rew+B ≤ SPL`, i.e. INV-1 + INV-2.
 
-**Partial registry (why "from any Inv state, partial registry").** Not modeled, so the theorems say
-nothing about traces that use them. In particular **Ins Deposit never succeeds in the model yet**: its
-Core CPI is op 8/24, which is not ported. So no trace credits a Dex, and INV-2 is exercised only in the
-debit direction. Not modeled:
+**Partial registry (why "from any Inv state, partial registry").** Core is ported for its cash ops:
 
-* Core ops other than 7/9/25: InitDex, deposit, trade, liquidation, resolve and the rest, which are rejected in the model.
+* 6 DepositCollateral, 7 WithdrawCollateral;
+* 8 DepositInsurance, 9 WithdrawInsurance;
+* 24 DepositBuffer, 25 WithdrawBuffer.
+
+So deposits credit a Dex and its vault (INV-1 `credit-keeps`; INV-2 `Credits` / `credit-move`), withdrawals
+debit them (`Moves` / `debit-move`), and Ins Deposit now reaches Core op 8/24. Not modeled, so the theorems
+say nothing about traces that use them:
+
+* the other Core ops: InitDex/CreateMarket/InitPortfolio, trade, refresh/settle, liquidation, ADL, resolve
+  and the rest, which are rejected in the model.
 * Ins InitPool.
 * Vault ops other than 5/6/9.
 * Token-2022 transfers: Core's transfer CPI runs the classic model; INV-2 pins the vault to classic SPL.

@@ -3,7 +3,7 @@
 -- INV-1 (conservation of each Dex): vaultBalance = totalCapital + totalInsurance + totalResidual
 --   + totalRewards + totalBuffer (Lean `V = C + I + R + F + B`).
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, ltb-eq-true_iff
 from native.List use length, replicate
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
@@ -18,7 +18,7 @@ from perc.CoreOps use cwEffects, coreDebit, cwTransfer, cwChecks, wcChecks, wcPr
 from perc.Core use F_cap, M_insurance, M_insuranceAuth, M_buffer, M_bufferAuth
 from perc.Errors use invalidInstruction
 from perc.Ins.Module use nonDup
-from perc.Ins.Module use tokProgOk
+from perc.Ins.Module use tokProgOk, U64
 from svm.Spl use tokenProgram, TOKEN_PROGRAM, TOKEN_2022_PROGRAM
 from svm.Contract use apply, fx, step-ok, apply-frame, foot, effKey
 from svm.Account use nonDup-ne, isDup, fld-lt
@@ -46,6 +46,11 @@ dexCons-guarded core = record
   ; zero = λ a z d. absurd (let m : rd 4 a.bytes 0 ≡ 0 = svm.Trace.rd-zeros-of 4 a.bytes 0 z in unfold isDex in grind_qf (d, m))
   ; same = λ a b eb eo p d. rw eb (p (rw (eb, eo) at d)) }
 
+-- every account satisfies P
+abbrev pub AllP : (Account → Type 0) → Db → Type 0
+AllP P d = (k : ℕ) → P (d k)
+
+-- a program keeps P whenever it runs as a program other than `q`
 -- ---- Core's debit (ops 7, 9, 25) keeps INV-1: the Dex total and vaultBalance fall by the same amount
 abbrev pub tO-cases : ℕ → Type 0
 tO-cases tO = (tO ≡ D_totalCapital) ⊎ ((tO ≡ D_totalInsurance) ⊎ (tO ≡ D_totalBuffer))
@@ -139,10 +144,114 @@ debit-keeps core cs cO tO L ix db post h facts nL tc nt n22 a =
     eff E k true e = rw ((eqb-eq-true_iff _ _).0 e) (debit-dex core cO tO L ix db E tc (a (key ix 0)))
     eff E k false e = eff1 E k e (eqb k (key ix 1)) refl
 
--- the ported Core program: ops 7 (WithdrawCollateral), 9 and 25 (pool withdrawals); every other
--- opcode is rejected (NOT YET PORTED: see COMPARISON.md, partial registry)
+-- ---- Core's credits (ops 6, 8, 24): the facts their requires give
+abbrev pub CreditT : Ix → Db → ℕ → Type 0
+CreditT ix db L =
+    (7 ≤ svm.Account.nAccs ix) × (isDup ix 1 ≡ false) × (isDup ix 3 ≡ false) × (isDup ix 5 ≡ false)
+  × (len db (key ix 0) ≡ 136) × (len db (key ix 1) ≡ L)
+  × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (db (key ix 1)).owner ix.prog ≡ true)
+  × (eqb (fld 4 db (key ix 0) D_magic) MAGIC_DEX ≡ true) × (eqb (key ix 5) (fld 32 db (key ix 0) perc.Core.D_vaultPda) ≡ true)
+  × (tokProgOk (key ix 6) ≡ true) × (eqb (key ix 3) (key ix 5) ≡ false) × (svm.Account.isSigner ix 2 ≡ true)
+
+pub ci-enabled : (ix : Ix) (db : Db) → allOk (perc.CoreOps.ciChecks ix db) ≡ true → CreditT ix db 464
+unfolding perc.CoreOps.ciChecks perc.CoreOps.crHead perc.CoreOps.crDex perc.CoreOps.crVault nonDup allOk
+ci-enabled ix db h = grind_qf
+
+pub dc-enabled : (ix : Ix) (db : Db) → allOk (perc.CoreOps.dcChecks ix db) ≡ true → CreditT ix db 976
+unfolding perc.CoreOps.dcChecks perc.CoreOps.crHead perc.CoreOps.crDex perc.CoreOps.crVault nonDup allOk
+dc-enabled ix db h = grind_qf
+
+pub tO-ge96 : (tO : ℕ) → tO-cases tO → 96 ≤ tO
+tO-ge96 tO (inl e) = rw e omega
+tO-ge96 tO (inr (inl e)) = rw e omega
+tO-ge96 tO (inr (inr e)) = rw e omega
+
+pub credit-sum : (cO tO : ℕ) (ix : Ix) (db : Db) → (eqb (key ix 0) (key ix 1) ≡ false) → length (db (key ix 0)).bytes ≡ 136 → tO-cases tO
+  → fld 8 db (key ix 0) tO + rd 8 ix.ixd 1 < U64
+  → (fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 96 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 104 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 112 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 120 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 128) ≡ (fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112 + fld 8 db (key ix 0) 120 + fld 8 db (key ix 0) 128) + rd 8 ix.ixd 1
+credit-sum cO tO ix db n01 l0 (inl e) u = go (rw e at u)
+  where
+    go : fld 8 db (key ix 0) 96 + rd 8 ix.ixd 1 < U64 → (fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 96 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 104 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 112 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 120 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 128) ≡ (fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112 + fld 8 db (key ix 0) 120 + fld 8 db (key ix 0) 128) + rd 8 ix.ixd 1
+    go u2 = rw e (unfold perc.CoreOps.crEffects in simp (fx, n01, l0) (grind (u2, fld-lt 8 db (key ix 0) 96)))
+credit-sum cO tO ix db n01 l0 (inr (inl e)) u = go (rw e at u)
+  where
+    go : fld 8 db (key ix 0) 104 + rd 8 ix.ixd 1 < U64 → (fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 96 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 104 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 112 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 120 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 128) ≡ (fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112 + fld 8 db (key ix 0) 120 + fld 8 db (key ix 0) 128) + rd 8 ix.ixd 1
+    go u2 = rw e (unfold perc.CoreOps.crEffects in simp (fx, n01, l0) (grind (u2, fld-lt 8 db (key ix 0) 104)))
+credit-sum cO tO ix db n01 l0 (inr (inr e)) u = go (rw e at u)
+  where
+    go : fld 8 db (key ix 0) 128 + rd 8 ix.ixd 1 < U64 → (fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 96 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 104 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 112 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 120 + fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 128) ≡ (fld 8 db (key ix 0) 96 + fld 8 db (key ix 0) 104 + fld 8 db (key ix 0) 112 + fld 8 db (key ix 0) 120 + fld 8 db (key ix 0) 128) + rd 8 ix.ixd 1
+    go u2 = rw e (unfold perc.CoreOps.crEffects in simp (fx, n01, l0) (grind (u2, fld-lt 8 db (key ix 0) 128)))
+
+-- the Dex after a credit's adds: same magic and vault, vaultBalance and the total up by `amount`
+pub credit-k0 : (cO tO : ℕ) (ix : Ix) (db : Db) → (eqb (key ix 0) (key ix 1) ≡ false) → length (db (key ix 0)).bytes ≡ 136 → tO-cases tO
+  → allOk (perc.CoreOps.crAdds ix db cO tO) ≡ true →
+    (fld 4 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) 0 ≡ fld 4 db (key ix 0) 0)
+  × (fld 32 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) perc.Core.D_vaultPda ≡ fld 32 db (key ix 0) perc.Core.D_vaultPda)
+  × (fld 8 (apply (perc.CoreOps.crEffects ix db cO tO) db) (key ix 0) D_vaultBalance ≡ fld 8 db (key ix 0) D_vaultBalance + rd 8 ix.ixd 1)
+  × (sumB (apply (perc.CoreOps.crEffects ix db cO tO) db (key ix 0)) ≡ sumB (db (key ix 0)) + rd 8 ix.ixd 1)
+credit-k0 cO tO ix db n01 l0 tc c =
+  let g = tO-ge96 tO tc in
+  let u : (fld 8 db (key ix 0) tO + rd 8 ix.ixd 1 < U64) × (fld 8 db (key ix 0) D_vaultBalance + rd 8 ix.ixd 1 < U64)
+    = unfold perc.CoreOps.crAdds allOk in let x : (ltb (fld 8 db (key ix 0) tO + rd 8 ix.ixd 1) U64 ≡ true) × (ltb (fld 8 db (key ix 0) D_vaultBalance + rd 8 ix.ixd 1) U64 ≡ true) = grind_qf c in
+      ((ltb-eq-true_iff _ _).0 x.0, (ltb-eq-true_iff _ _).0 x.1) in
+  ( unfold perc.CoreOps.crEffects in simp (fx, n01, l0) (grind g)
+  , unfold perc.CoreOps.crEffects in simp (fx, n01, l0) (grind g)
+  , unfold perc.CoreOps.crEffects in simp (fx, n01, l0) (grind (u.1, g))
+  , unfold fld in credit-sum cO tO ix db n01 l0 tc u.0 )
+
+-- CORE'S CREDIT (ops 6, 8, 24) KEEPS INV-1: the token CPI cannot touch a Core account; then the Dex
+-- total and vaultBalance rise by the same amount
+pub credit-keeps : (core : ℕ) (cs : List (Bool × ℕ)) (cO tO L : ℕ) (ix : Ix) (db post : Db)
+  → perc.CoreOps.coreCredit tokenProgram cs cO tO ix db ≡ ok post → ix.prog ≡ core → (allOk cs ≡ true → CreditT ix db L)
+  → (L ≡ 136 → ⊥) → tO-cases tO → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥)
+  → AllP (DexCons core) db → AllP (DexCons core) post
+unfolding perc.CoreOps.coreCredit
+credit-keeps core cs cO tO L ix db post h pc facts nL tc nt n22 a =
+  let T = perc.CoreOps.crTransfer ix db in
+  let b1 = bind-ok _ _ post h in
+  let g1 = svm.Account.guard-ok cs db b1.0 b1.1 in
+  let F = facts g1.0 in
+  let b2 = bind-ok (svm.Cpi.invoke tokenProgram ix.prog T db) _ post b1.2 in
+  let tp : T.prog ≡ core → ⊥ = λ e. let e2 : key ix 6 ≡ core = unfold perc.CoreOps.crTransfer in e in
+    let t6 : tokProgOk core ≡ true = rw e2 at F.10 in
+    unfold tokProgOk in grind_qf (t6, (eqb-eq-false_iff _ _).1 nt, (eqb-eq-false_iff _ _).1 n22) in
+  let a1 : AllP (DexCons core) b2.0 = svm.Trace.invoke-keeps (DexCons core) tokenProgram ix.prog T db b2.0 b2.1 a
+    (λ p hp k. svm.Trace.tokenProgram-keeps core (DexCons core) (dexCons-guarded core) T db p tp hp a k) in
+  let kp : (j : ℕ) → eqb (db j).owner ix.prog ≡ true → svm.Trace.Kept (db j) (b2.0 j)
+    = λ j o. svm.Cpi.invoke-caller-owned tokenProgram ix.prog T db b2.0 j b2.1 ((eqb-eq-true_iff _ _).0 o) (λ x. tp (x ∙ pc)) in
+  let q = step-ok _ _ b2.0 post b2.2 in
+  let n01 : eqb (key ix 0) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 1 0 F.1 omega omega (sym e)) in
+  let k0 = kp (key ix 0) F.6 in
+  let k1 = kp (key ix 1) F.7 in
+  let l0 : length (b2.0 (key ix 0)).bytes ≡ 136 = rw k0.0 (unfold len in F.4) in
+  let l1 : length (b2.0 (key ix 1)).bytes ≡ L = rw k1.0 (unfold len in F.5) in
+  λ k. rw (← q.1) (eff b2.0 a1 n01 l0 l1 q.0 k (eqb k (key ix 0)) refl (eqb k (key ix 1)) refl)
+  where
+    eff : (d : Db) → AllP (DexCons core) d → (eqb (key ix 0) (key ix 1) ≡ false) → length (d (key ix 0)).bytes ≡ 136 → length (d (key ix 1)).bytes ≡ L
+      → allOk (perc.CoreOps.crAdds ix d cO tO) ≡ true → (k : ℕ) → (b : Bool) → eqb k (key ix 0) ≡ b → (c : Bool) → eqb k (key ix 1) ≡ c
+      → DexCons core (apply (perc.CoreOps.crEffects ix d cO tO) d k)
+    eff d ad n01 l0 l1 c k true e0 x e1 =
+      let f = credit-k0 cO tO ix d n01 l0 tc c in
+      rw ((eqb-eq-true_iff _ _).0 e0) (dexCons-move core (d (key ix 0)) _ (rd 8 ix.ixd 1) 0
+        (svm.Contract.apply-owner _ d _) (svm.Contract.apply-length _ d _) (unfold fld in f.0) (unfold fld in omega f.2) (omega f.3) (ad (key ix 0)))
+    eff d ad n01 l0 l1 c k false e0 true e1 = λ dd.
+      let l : length (apply (perc.CoreOps.crEffects ix d cO tO) d k).bytes ≡ L = svm.Contract.apply-length _ d k ∙ rw ((eqb-eq-true_iff _ _).0 e1) l1 in
+      absurd (nL (sym l ∙ (eqb-eq-true_iff _ _).0 (unfold isDex in grind_qf dd)))
+    eff d ad n01 l0 l1 c k false e0 false e1 =
+      rw (apply-frame _ d k (unfold perc.CoreOps.crEffects foot effKey mem in grind_qf (e0, e1))) (ad k)
+
+-- the Core program's collateral and pool cash ops beyond the debits 9/25: 6 DepositCollateral,
+-- 7 WithdrawCollateral, 8 DepositInsurance, 24 DepositBuffer
+unfoldable pub coreCash : (Ix → Db → List (Bool × ℕ)) → Ix → Db → svm.Account.Res Db
+coreCash fresh ix db = cond (eqb (rd 1 ix.ixd 0) 6) (perc.CoreOps.depositCollateral tokenProgram ix db)
+  (cond (eqb (rd 1 ix.ixd 0) 8) (perc.CoreOps.depositPool tokenProgram M_insurance D_totalInsurance ix db)
+  (perc.CoreOps.depositPool tokenProgram M_buffer D_totalBuffer ix db))
+
+-- the ported Core program: ops 6, 7, 8, 24 (collateral / pool deposits and collateral withdrawal), 9 and
+-- 25 (pool withdrawals); every other opcode is rejected (NOT YET PORTED: see COMPARISON.md)
 unfoldable pub coreRun : (Ix → Db → List (Bool × ℕ)) → Ix → Db → svm.Account.Res Db
-coreRun fresh ix db = cond (eqb (rd 1 ix.ixd 0) 7) (withdrawCollateral tokenProgram fresh ix db) (coreProgram tokenProgram ix db)
+coreRun fresh ix db = cond (eqb (rd 1 ix.ixd 0) 7) (withdrawCollateral tokenProgram fresh ix db)
+  (cond (eqb (rd 1 ix.ixd 0) 6 || eqb (rd 1 ix.ixd 0) 8 || eqb (rd 1 ix.ixd 0) 24) (coreCash fresh ix db) (coreProgram tokenProgram ix db))
 
 pub cw-tp : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (cwChecks ix db cO aO tO) ≡ true → tokProgOk (key ix 6) ≡ true
 unfolding cwChecks nonDup allOk
@@ -163,20 +272,38 @@ cwd-keeps core cO aO tO ix db post h tc nt n22 =
   debit-keeps core _ cO tO 464 ix db post h (λ c. (perc.Linked.cw-enabled ix db cO aO tO c, cw-tp ix db cO aO tO c)) (λ e. absurd cc) tc nt n22
 
 -- CORE KEEPS INV-1 (every ported op)
-pub core-keeps : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRun fresh ix db ≡ ok post
-  → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
-unfolding coreRun coreProgram withdrawCollateral
-core-keeps core fresh ix db post h nt n22 = go (eqb (rd 1 ix.ixd 0) 7) (eqb (rd 1 ix.ixd 0) 9) (eqb (rd 1 ix.ixd 0) 25) h
+pub cash-keeps : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreCash fresh ix db ≡ ok post → ix.prog ≡ core
+  → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → AllP (DexCons core) db → AllP (DexCons core) post
+unfolding coreCash perc.CoreOps.depositCollateral perc.CoreOps.depositPool
+cash-keeps core fresh ix db post h pc nt n22 = go (eqb (rd 1 ix.ixd 0) 6) (eqb (rd 1 ix.ixd 0) 8) h
   where
-    go : (a b c : Bool) → cond a (withdrawCollateral tokenProgram fresh ix db)
-        (cond b (coreWithdraw tokenProgram M_insurance M_insuranceAuth D_totalInsurance ix db)
-          (cond c (coreWithdraw tokenProgram M_buffer M_bufferAuth D_totalBuffer ix db) (err invalidInstruction))) ≡ ok post
-      → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
-    go true b c h2 = debit-keeps core _ F_cap D_totalCapital 976 ix db post (unfold withdrawCollateral in h2)
-      (λ x. (perc.Linked.wc-enabled fresh ix db x, wc-tp fresh ix db x)) (λ e. absurd cc) (inl refl) nt n22
-    go false true c h2 = cwd-keeps core _ _ _ ix db post h2 (inr (inl refl)) nt n22
-    go false false true h2 = cwd-keeps core _ _ _ ix db post h2 (inr (inr refl)) nt n22
-    go false false false h2 = absurd cc
+    go : (a b : Bool) → cond a (perc.CoreOps.coreCredit tokenProgram (perc.CoreOps.dcChecks ix db) F_cap D_totalCapital ix db)
+        (cond b (perc.CoreOps.coreCredit tokenProgram (perc.CoreOps.ciChecks ix db) M_insurance D_totalInsurance ix db)
+          (perc.CoreOps.coreCredit tokenProgram (perc.CoreOps.ciChecks ix db) M_buffer D_totalBuffer ix db)) ≡ ok post
+      → AllP (DexCons core) db → AllP (DexCons core) post
+    go true b h2 = credit-keeps core _ F_cap D_totalCapital 976 ix db post h2 pc (dc-enabled ix db) (λ e. absurd cc) (inl refl) nt n22
+    go false true h2 = credit-keeps core _ M_insurance D_totalInsurance 464 ix db post h2 pc (ci-enabled ix db) (λ e. absurd cc) (inr (inl refl)) nt n22
+    go false false h2 = credit-keeps core _ M_buffer D_totalBuffer 464 ix db post h2 pc (ci-enabled ix db) (λ e. absurd cc) (inr (inr refl)) nt n22
+
+pub core-keeps : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRun fresh ix db ≡ ok post → ix.prog ≡ core
+  → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
+unfolding coreRun
+core-keeps core fresh ix db post h pc nt n22 a =
+  go0 (eqb (rd 1 ix.ixd 0) 7) (eqb (rd 1 ix.ixd 0) 6 || eqb (rd 1 ix.ixd 0) 8 || eqb (rd 1 ix.ixd 0) 24) h a
+  where
+    go0 : (a c : Bool) → cond a (withdrawCollateral tokenProgram fresh ix db) (cond c (coreCash fresh ix db) (coreProgram tokenProgram ix db)) ≡ ok post
+      → AllP (DexCons core) db → AllP (DexCons core) post
+    go0 true c h2 a2 = debit-keeps core _ F_cap D_totalCapital 976 ix db post (unfold withdrawCollateral in h2)
+      (λ x. (perc.Linked.wc-enabled fresh ix db x, wc-tp fresh ix db x)) (λ e. absurd cc) (inl refl) nt n22 a2
+    go0 false true h2 a2 = cash-keeps core fresh ix db post h2 pc nt n22 a2
+    go0 false false h2 a2 = unfold coreProgram in go (eqb (rd 1 ix.ixd 0) 9) (eqb (rd 1 ix.ixd 0) 25) h2 a2
+      where
+        go : (b c : Bool) → cond b (coreWithdraw tokenProgram M_insurance M_insuranceAuth D_totalInsurance ix db)
+            (cond c (coreWithdraw tokenProgram M_buffer M_bufferAuth D_totalBuffer ix db) (err invalidInstruction)) ≡ ok post
+          → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
+        go true c h3 = cwd-keeps core _ _ _ ix db post h3 (inr (inl refl)) nt n22
+        go false true h3 = cwd-keeps core _ _ _ ix db post h3 (inr (inr refl)) nt n22
+        go false false h3 = absurd cc
 
 -- ---- the InsuranceModule and the PercolatorVault keep every Core-guarded invariant: their own
 -- writes land only in accounts they own, and their CPIs reach the (modeled) Core
@@ -286,11 +413,6 @@ lam-v-settle ix db c =
       (svm.Contract.apply-owner acc _ (key ix 1) ∙ svm.Account.put-owner _ db _ _ _ (key ix 1) ∙ (eqb-eq-true_iff _ _).0 u.1)
       (svm.Serial.apply-lamports acc _ (key ix 2) (unfold perc.Vault.Module.accrue svm.Serial.noLam in refl) ∙ svm.Account.put-lamports _ db _ _ _ (key ix 2))))
 
--- every account satisfies P
-abbrev pub AllP : (Account → Type 0) → Db → Type 0
-AllP P d = (k : ℕ) → P (d k)
-
--- a program keeps P whenever it runs as a program other than `q`
 abbrev pub KeepsP : ℕ → (Account → Type 0) → (Ix → Db → svm.Account.Res Db) → Type 0
 KeepsP q P f = (ix : Ix) (db post : Db) → (ix.prog ≡ q → ⊥) → f ix db ≡ ok post → AllP P db → AllP P post
 
@@ -425,9 +547,11 @@ unfoldable pub base : Ids → Params → svm.Trace.World
 base I P = record { regIds = [ I.ins, I.vault, I.core ]; run = λ p ix db. err 0; isPda = P.isPda; pdaOf = P.pdaOf }
 
 -- the callee of a CPI by the InsuranceModule / PercolatorVault (`me`): Core when addressed to Core,
--- else ANY third-party program `P.fc`, standing only if the runtime's checks pass
+-- else ANY third-party program `P.fc`, standing only if the runtime's checks pass. Either way the
+-- runtime lets the CPI through only if `me` signs with signers it received or its own PDAs
 unfoldable pub coreCallee : Ids → Params → ℕ → Ix → Db → svm.Account.Res Db
-coreCallee I P me cix d = cond (eqb cix.prog I.core) (coreRun P.fresh cix d) (svm.Trace.foreignCallee (base I P) me P.fc cix d)
+coreCallee I P me cix d = cond (svm.Trace.sigOk (base I P) me cix.signers)
+  (cond (eqb cix.prog I.core) (coreRun P.fresh cix d) (svm.Trace.foreignCallee (base I P) me P.fc cix d)) (err svm.Cpi.CPI_VIOLATION)
 
 -- the world: the three deployed programs
 unfoldable pub world : Ids → Params → svm.Trace.World
@@ -437,9 +561,9 @@ world I P = record
       (cond (eqb p I.ins) (perc.Ins.Module.dispatch noInit (coreCallee I P I.ins) ix db) (vaultRun P.env (coreCallee I P I.vault) ix db))
   ; isPda = P.isPda ; pdaOf = P.pdaOf }
 
-pub core-keepsP : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (cix : Ix) (d p : Db) → coreRun fresh cix d ≡ ok p
+pub core-keepsP : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (cix : Ix) (d p : Db) → coreRun fresh cix d ≡ ok p → cix.prog ≡ I.core
   → AllP (DexCons I.core) d → AllP (DexCons I.core) p
-core-keepsP I fresh cix d p h a = core-keeps I.core fresh cix d p h I.coreNotTok I.coreNotTok22 a
+core-keepsP I fresh cix d p h pc a = core-keeps I.core fresh cix d p h pc I.coreNotTok I.coreNotTok22 a
 
 pub core-mem : (I : Ids) (P : Params) → mem I.core (base I P).regIds ≡ true
 unfolding base mem
@@ -449,13 +573,18 @@ core-mem I P = grind_qf (eqb-refl I.core)
 pub callee-keepsP : (I : Ids) (P : Params) (me : ℕ) → CalleeI (AllP (DexCons I.core)) (coreCallee I P me) me
 unfolding coreCallee
 callee-keepsP I P me cix d d' h a =
-  go (eqb cix.prog I.core) (rw (svm.Trace.invoke-cond (λ x. eqb x I.core) _ _ me cix d) at h)
+  let h1 = rw (svm.Trace.invoke-cond (λ c. svm.Trace.sigOk (base I P) me c.signers) _ _ me cix d) at h in
+  go0 (svm.Trace.sigOk (base I P) me cix.signers) h1
   where
-    go : (b : Bool) → cond b (svm.Cpi.invoke (coreRun P.fresh) me cix d) (svm.Cpi.invoke (svm.Trace.foreignCallee (base I P) me P.fc) me cix d) ≡ ok d'
+    go : (b : Bool) → eqb cix.prog I.core ≡ b → cond b (svm.Cpi.invoke (coreRun P.fresh) me cix d) (svm.Cpi.invoke (svm.Trace.foreignCallee (base I P) me P.fc) me cix d) ≡ ok d'
       → AllP (DexCons I.core) d'
-    go true h2 = svm.Trace.invoke-keeps (DexCons I.core) (coreRun P.fresh) me cix d d' h2 a (λ p2 h3. core-keepsP I P.fresh cix d p2 h3 a)
-    go false h2 = svm.Trace.foreign-keeps (base I P) I.core (DexCons I.core) (dexCons-guarded I.core) (core-mem I P) d d'
+    go true e h2 = svm.Trace.invoke-keeps (DexCons I.core) (coreRun P.fresh) me cix d d' h2 a (λ p2 h3. core-keepsP I P.fresh cix d p2 h3 ((eqb-eq-true_iff _ _).0 e) a)
+    go false e h2 = svm.Trace.foreign-keeps (base I P) I.core (DexCons I.core) (dexCons-guarded I.core) (core-mem I P) d d'
       (svm.Trace.foreign-callee-ok (base I P) me P.fc cix d d' h2).0 a
+    go0 : (s : Bool) → cond s (svm.Cpi.invoke (λ c x. cond (eqb c.prog I.core) (coreRun P.fresh c x) (svm.Trace.foreignCallee (base I P) me P.fc c x)) me cix d)
+        (svm.Cpi.invoke (λ c x. err svm.Cpi.CPI_VIOLATION) me cix d) ≡ ok d' → AllP (DexCons I.core) d'
+    go0 true h2 = go (eqb cix.prog I.core) refl (rw (svm.Trace.invoke-cond (λ c. eqb c.prog I.core) _ _ me cix d) at h2)
+    go0 false h2 = absurd (svm.Trace.invoke-err me _ cix d d' h2)
 
 pub world-keeps : (I : Ids) (P : Params) → svm.Trace.RunKeeps (world I P) (DexCons I.core)
 unfolding world
@@ -465,7 +594,7 @@ world-keeps I P ix db post m h a = go (eqb ix.prog I.core) (eqb ix.prog I.ins) r
     loc q ne cs es d d' hs w ad = svm.Trace.step-keeps-own I.core q (DexCons I.core) (dexCons-guarded I.core) ne cs es d d' hs (λ c. (w c).0) ad
     go : (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u → cond t (coreRun P.fresh ix db)
         (cond u (perc.Ins.Module.dispatch noInit (coreCallee I P I.ins) ix db) (vaultRun P.env (coreCallee I P I.vault) ix db)) ≡ ok post → AllP (DexCons I.core) post
-    go true u e e2 h2 = core-keepsP I P.fresh ix db post h2 a
+    go true u e e2 h2 = core-keepsP I P.fresh ix db post h2 ((eqb-eq-true_iff _ _).0 e) a
     go false true e e2 h2 =
       let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in
       ins-keepsI (AllP (DexCons I.core)) noInit (coreCallee I P I.ins) ix db post (loc ix.prog ((eqb-eq-false_iff _ _).0 e))
