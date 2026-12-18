@@ -355,6 +355,18 @@ wc-tp fresh ix db h =
   let a : allOk (wcPre ix db) ≡ true = grind_qf s in
   unfold wcPre nonDup allOk in grind_qf a
 
+-- Core op 7 (WithdrawCollateral) is signed by the portfolio's recorded owner
+pub wc-owner-sig : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db : Db) → allOk (perc.CoreOps.wcChecks fresh ix db) ≡ true
+  → mem (fld 32 db (key ix 1) perc.Core.F_owner) ix.signers ≡ true
+wc-owner-sig fresh ix db h =
+  let h0 : allOk (std.List.◌++◌ (perc.CoreOps.wcPre ix db) (std.List.◌++◌ (fresh ix db) (perc.CoreOps.wcPost ix db))) ≡ true = unfold perc.CoreOps.wcChecks in h in
+  let s : (allOk (perc.CoreOps.wcPre ix db) && (allOk (fresh ix db) && allOk (perc.CoreOps.wcPost ix db))) ≡ true
+        = rw (svm.Contract.allOk-append (perc.CoreOps.wcPre ix db) _, svm.Contract.allOk-append (fresh ix db) _) at h0 in
+  let a : allOk (perc.CoreOps.wcPre ix db) ≡ true = grind_qf s in
+  let b : (mem (key ix 2) ix.signers ≡ true) × (eqb (key ix 2) (fld 32 db (key ix 1) perc.Core.F_owner) ≡ true)
+        = unfold perc.CoreOps.wcPre perc.Ins.Module.nonDup allOk svm.Account.isSigner in grind_qf a in
+  rw (← (eqb-eq-true_iff _ _).0 b.1) b.0
+
 -- ==== THE CORE ELIMINATOR: every successful ported Core op is a DEBIT or a CREDIT of one bucket of one
 -- state (account 1) and its Dex (account 0), with the facts its requires give. Every invariant cases on
 -- this once instead of on the opcodes.
@@ -375,6 +387,7 @@ pub record DCase (core : ℕ) (ix : Ix) (db post : Db) : Type 0 where
   pub nL : L ≡ 136 → ⊥
   pub cL : cO + 8 ≤ L
   pub bk : Bucket mk cO tO
+  pub sig : mk ≡ false → allOk cs ≡ true → mem (fld 32 db (key ix 1) perc.Core.F_owner) ix.signers ≡ true
 
 pub record CCase (core : ℕ) (ix : Ix) (db post : Db) : Type 0 where
   pub cs : List (Bool × ℕ)
@@ -414,16 +427,16 @@ core-elim core fresh ix db post h =
       → DCase core ix db post ⊎ CCase core ix db post
     debit true c h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
       ; facts = λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-tp ix db _ _ _ x, cw-x ix db _ _ _ x, cw-anchor core ix db _ _ _ x)
-      ; nL = λ e. absurd cc ; cL = omega ; bk = inl (refl, refl, refl) })
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inl (refl, refl, refl) ; sig = λ e x. absurd cc })
     debit false true h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
       ; facts = λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-tp ix db _ _ _ x, cw-x ix db _ _ _ x, cw-anchor core ix db _ _ _ x)
-      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inl (refl, refl, refl)) })
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inl (refl, refl, refl)) ; sig = λ e x. absurd cc })
     debit false false h2 = absurd cc
     go0 : (a c : Bool) → cond a (coreDebit tokenProgram (wcChecks fresh ix db) F_cap D_totalCapital ix db)
         (cond c (coreCash fresh ix db) (coreProgram tokenProgram ix db)) ≡ ok post → DCase core ix db post ⊎ CCase core ix db post
     go0 true c h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 976 ; mk = false ; run = h2
       ; facts = λ x. (perc.Linked.wc-enabled fresh ix db x, wc-tp fresh ix db x, wc-x fresh ix db x, wc-anchor core fresh ix db x)
-      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inr (refl, refl, refl)) })
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inr (refl, refl, refl)) ; sig = λ e x. wc-owner-sig fresh ix db x })
     go0 false true h2 = cash (eqb (rd 1 ix.ixd 0) 6) (eqb (rd 1 ix.ixd 0) 8) h2
     go0 false false h2 = debit (eqb (rd 1 ix.ixd 0) 9) (eqb (rd 1 ix.ixd 0) 25) h2
 

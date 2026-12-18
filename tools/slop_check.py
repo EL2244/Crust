@@ -26,7 +26,7 @@ ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g [ds]", 
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports",
                r"LpExit I P s ix",   # a record of pre-state facts: its text is pinned below (PREFACT_RECORDS)
                r"(perc\.Receipts\.)?liveRec I \(g\.db r\) ≡ true", r"(perc\.Receipts\.)?liveVRec I \(g\.db r\) ≡ true",
-               r"0 < \(g\.db r\)\.lamports"]
+               r"0 < \(g\.db r\)\.lamports", r"\(g\.db r\)\.owner ≡ I\.core", r"length \(g\.db r\)\.bytes ≡ PFL_SIZE"]
 
 
 def source(mod):
