@@ -24,7 +24,7 @@ ALLOWED_INV = [r"(perc\.Global\.)?AllP \((perc\.Global\.)?DexCons I\.core\) g\.d
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g [ds]", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports",
-               r"LpExit I P s ix",   # a record of pre-state facts: its text is pinned below (PREFACT_RECORDS)
+               r"LpExit I P s ix", r"CollExit I P s ix",   # records of pre-state facts: text pinned, fields classified below
                r"(perc\.Receipts\.)?liveRec I \(g\.db r\) ≡ true", r"(perc\.Receipts\.)?liveVRec I \(g\.db r\) ≡ true",
                r"0 < \(g\.db r\)\.lamports", r"\(g\.db r\)\.owner ≡ I\.core", r"length \(g\.db r\)\.bytes ≡ PFL_SIZE", r"length \(g\.db r\)\.bytes ≡ MKT_SIZE"]
 
@@ -120,12 +120,24 @@ LP_FIELDS = {
   "vaultState": "IRREDUCIBLE: the Dex vault is not frozen (freeze authority)",
   "dstOwn": "destination", "dstLen": "destination", "dstState": "destination", "dstMint": "destination", "dstNotVault": "destination",
   "dstRoom": "destination", "dstFunded": "destination" }
-PREFACT_RECORDS = [("Exit", "LpExit")]
+COLL_FIELDS = {
+  "prog": "instruction", "op7": "instruction", "tok6": "instruction", "slot": "instruction",
+  "sig": "instruction (signers are no registry PDA)", "shape": "instruction (accounts, data length, signer, writable)",
+  "dex": "binding: the portfolio's Dex is a Core Dex", "pfl": "own portfolio is a Core portfolio", "link": "binding: portfolio -> Dex",
+  "owner": "own portfolio records the signer as owner", "mint": "binding: quote mint", "vault": "binding: Dex vault key",
+  "mintOwn": "mint account", "mintLen": "mint account", "mintInit": "mint account", "mintDec": "mint account",
+  "vaultState": "IRREDUCIBLE: the Dex vault is not frozen (freeze authority)",
+  "dstOwn": "destination", "dstLen": "destination", "dstState": "destination (IRREDUCIBLE: not frozen)", "dstMint": "destination",
+  "dstNotVault": "destination", "dstRoom": "destination", "dstFunded": "destination",
+  "pos": "instruction amount > 0", "flat": "own portfolio is flat (no open leg)", "cap": "own free capital covers the amount",
+  "room": "own portfolio arithmetic", "margin": "own portfolio initial margin after the withdrawal" }
+FIELD_CLASSES = {"LpExit": LP_FIELDS, "CollExit": COLL_FIELDS}
+PREFACT_RECORDS = [("Exit", "LpExit"), ("CoreExit", "CollExit")]
 for mod, name in PREFACT_RECORDS:
     t = (ROOT / "src" / (mod + ".antt")).read_text()
     m = re.search(r"^pub record " + name + r"\b.*?(?=\n\S)", t, re.S | re.M)
     for f in re.findall(r"^  pub ([\w-]+) :", m.group(0), re.M):
-        cat = LP_FIELDS.get(f)
+        cat = FIELD_CLASSES[name].get(f)
         print(f"{'LP fact' if cat else 'UNCLASSIFIED':16} perc.{mod}.{name}.{f}: {cat or '-'}")
         bad += cat is None
 for mod, name in PREFACT_RECORDS:
