@@ -98,7 +98,11 @@ VFirst I P g0 r ix d p = perc.Receipts.VaultOnRec I (g0 r) r ix d p × Kept (g0 
      → (fld 32 d (key ix 3) svm.Spl.T_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner)
        × (svm.Queue.matured (perc.Vault.Module.vq g0 r) ix.slot ≡ true)
        × ((nav : ℕ) × (P.env.settleNav ix d ≡ ok nav) × (perc.Vault.Module.sPay ix d nav ≤ fld 8 g0 r perc.Vault.Layout.VR_exitCap))
-       × (fld 8 p r perc.Vault.Layout.VR_pending ≡ 0))
+       × (fld 8 p r perc.Vault.Layout.VR_pending ≡ 0)
+       × ((((fld 8 g0 r perc.Vault.Layout.VR_shares - fld 8 g0 r perc.Vault.Layout.VR_pending) ≡ 0) × (fld 4 p r 0 ≡ perc.Ins.Layout.MAGIC_CLOSED))
+       ⊎ (((fld 8 g0 r perc.Vault.Layout.VR_shares - fld 8 g0 r perc.Vault.Layout.VR_pending) ≡ 0 → ⊥)
+          × (fld 8 p r perc.Vault.Layout.VR_shares + fld 8 g0 r perc.Vault.Layout.VR_pending ≡ fld 8 g0 r perc.Vault.Layout.VR_shares)
+          × (fld 32 p r perc.Vault.Layout.VR_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner) × (fld 32 p r perc.Vault.Layout.VR_vault ≡ fld 32 g0 r perc.Vault.Layout.VR_vault))))
 
 pub settle-first : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (g0 : Db) (ix : Ix) (db post : Db)
   → (perc.Global.world I P).run ix.prog ix db ≡ ok post → Kept (g0 r) (db r) → ix.prog ≡ I.vault → r ≡ key ix 1
@@ -107,7 +111,16 @@ pub settle-first : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (g0 
     × (svm.Queue.matured (perc.Vault.Module.vq g0 r) ix.slot ≡ true)
     × ((nav : ℕ) × (P.env.settleNav ix db ≡ ok nav) × (perc.Vault.Module.sPay ix db nav ≤ fld 8 g0 r perc.Vault.Layout.VR_exitCap))
     × (fld 8 post r perc.Vault.Layout.VR_pending ≡ 0)
+    × ((((fld 8 g0 r perc.Vault.Layout.VR_shares - fld 8 g0 r perc.Vault.Layout.VR_pending) ≡ 0) × (fld 4 post r 0 ≡ perc.Ins.Layout.MAGIC_CLOSED))
+       ⊎ (((fld 8 g0 r perc.Vault.Layout.VR_shares - fld 8 g0 r perc.Vault.Layout.VR_pending) ≡ 0 → ⊥)
+          × (fld 8 post r perc.Vault.Layout.VR_shares + fld 8 g0 r perc.Vault.Layout.VR_pending ≡ fld 8 g0 r perc.Vault.Layout.VR_shares)
+          × (fld 32 post r perc.Vault.Layout.VR_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner) × (fld 32 post r perc.Vault.Layout.VR_vault ≡ fld 32 g0 r perc.Vault.Layout.VR_vault)))
 settle-first I P r g0 ix db post h k0 pv rk op ne =
+  let SR : ((fld 8 db (key ix 1) perc.Vault.Layout.VR_shares - fld 8 db (key ix 1) perc.Vault.Layout.VR_pending ≡ 0) × (fld 4 post (key ix 1) 0 ≡ perc.Ins.Layout.MAGIC_CLOSED))
+        ⊎ ((fld 8 db (key ix 1) perc.Vault.Layout.VR_shares - fld 8 db (key ix 1) perc.Vault.Layout.VR_pending ≡ 0 → ⊥)
+           × (fld 8 post (key ix 1) perc.Vault.Layout.VR_shares + fld 8 db (key ix 1) perc.Vault.Layout.VR_pending ≡ fld 8 db (key ix 1) perc.Vault.Layout.VR_shares)
+           × (fld 32 post (key ix 1) perc.Vault.Layout.VR_owner ≡ fld 32 db (key ix 1) perc.Vault.Layout.VR_owner) × (fld 32 post (key ix 1) perc.Vault.Layout.VR_vault ≡ fld 32 db (key ix 1) perc.Vault.Layout.VR_vault))
+    = perc.Vault.Promises.settle-residual P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post (vault-run-op9 I P ix db post pv op h) ne in
   let S = perc.Vault.Promises.settle-promise P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post (vault-run-op9 I P ix db post pv op h) ne in
   let fo : fld 32 db r perc.Vault.Layout.VR_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner = unfold fld in rw k0.0 refl in
   let fc : fld 8 db r perc.Vault.Layout.VR_exitCap ≡ fld 8 g0 r perc.Vault.Layout.VR_exitCap = unfold fld in rw k0.0 refl in
@@ -115,7 +128,23 @@ settle-first I P r g0 ix db post h k0 pv rk op ne =
   ( rw (← rk) at S.0 ∙ fo
   , rw qv at (rw (← rk) at S.4)
   , (S.5.0, S.5.1, rw fc at (rw (← rk) at S.5.2))
-  , rw (← rk) at S.8 )
+  , rw (← rk) at S.8
+  , res (rw (← rk) at SR) )
+  where
+    fs : fld 8 db r perc.Vault.Layout.VR_shares ≡ fld 8 g0 r perc.Vault.Layout.VR_shares
+    fs = unfold fld in rw k0.0 refl
+    fp : fld 8 db r perc.Vault.Layout.VR_pending ≡ fld 8 g0 r perc.Vault.Layout.VR_pending
+    fp = unfold fld in rw k0.0 refl
+    res : ((fld 8 db r perc.Vault.Layout.VR_shares - fld 8 db r perc.Vault.Layout.VR_pending ≡ 0) × (fld 4 post r 0 ≡ perc.Ins.Layout.MAGIC_CLOSED))
+        ⊎ ((fld 8 db r perc.Vault.Layout.VR_shares - fld 8 db r perc.Vault.Layout.VR_pending ≡ 0 → ⊥)
+           × (fld 8 post r perc.Vault.Layout.VR_shares + fld 8 db r perc.Vault.Layout.VR_pending ≡ fld 8 db r perc.Vault.Layout.VR_shares)
+           × (fld 32 post r perc.Vault.Layout.VR_owner ≡ fld 32 db r perc.Vault.Layout.VR_owner) × (fld 32 post r perc.Vault.Layout.VR_vault ≡ fld 32 db r perc.Vault.Layout.VR_vault))
+      → ((((fld 8 g0 r perc.Vault.Layout.VR_shares - fld 8 g0 r perc.Vault.Layout.VR_pending) ≡ 0) × (fld 4 post r 0 ≡ perc.Ins.Layout.MAGIC_CLOSED))
+       ⊎ (((fld 8 g0 r perc.Vault.Layout.VR_shares - fld 8 g0 r perc.Vault.Layout.VR_pending) ≡ 0 → ⊥)
+          × (fld 8 post r perc.Vault.Layout.VR_shares + fld 8 g0 r perc.Vault.Layout.VR_pending ≡ fld 8 g0 r perc.Vault.Layout.VR_shares)
+          × (fld 32 post r perc.Vault.Layout.VR_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner) × (fld 32 post r perc.Vault.Layout.VR_vault ≡ fld 32 g0 r perc.Vault.Layout.VR_vault)))
+    res (inl x) = inl (rw (← fs, ← fp) x.0, x.1)
+    res (inr x) = inr (λ z. x.0 (rw (fs, fp) z), rw (← fs, ← fp) x.1, x.2 ∙ (unfold fld in rw k0.0 refl), x.3 ∙ (unfold fld in rw k0.0 refl))
 
 pub vfirst-watch : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (g0 : Db) → perc.Receipts.liveVRec I (g0 r) ≡ true
   → svm.Trace.Watch (perc.Global.world I P) r (g0 r) (VFirst I P g0 r)
@@ -132,7 +161,11 @@ vfirst-watch I P r g0 lv = record
           → (fld 32 db (key ix 3) svm.Spl.T_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner)
             × (svm.Queue.matured (perc.Vault.Module.vq g0 r) ix.slot ≡ true)
             × ((nav : ℕ) × (P.env.settleNav ix db ≡ ok nav) × (perc.Vault.Module.sPay ix db nav ≤ fld 8 g0 r perc.Vault.Layout.VR_exitCap))
-            × (fld 8 post r perc.Vault.Layout.VR_pending ≡ 0))
+            × (fld 8 post r perc.Vault.Layout.VR_pending ≡ 0)
+            × ((((fld 8 g0 r perc.Vault.Layout.VR_shares - fld 8 g0 r perc.Vault.Layout.VR_pending) ≡ 0) × (fld 4 post r 0 ≡ perc.Ins.Layout.MAGIC_CLOSED))
+       ⊎ (((fld 8 g0 r perc.Vault.Layout.VR_shares - fld 8 g0 r perc.Vault.Layout.VR_pending) ≡ 0 → ⊥)
+          × (fld 8 post r perc.Vault.Layout.VR_shares + fld 8 g0 r perc.Vault.Layout.VR_pending ≡ fld 8 g0 r perc.Vault.Layout.VR_shares)
+          × (fld 32 post r perc.Vault.Layout.VR_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner) × (fld 32 post r perc.Vault.Layout.VR_vault ≡ fld 32 g0 r perc.Vault.Layout.VR_vault))))
       → Kept (db r) (post r) ⊎ perc.Receipts.VaultOnRec I (g0 r) r ix db post → Kept (db r) (post r) ⊎ VFirst I P g0 r ix db post
     up ix db post k0 b (inl k) = inl k
     up ix db post k0 b (inr o) = inr (o, k0, b o)

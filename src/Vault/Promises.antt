@@ -12,6 +12,8 @@ from svm.Account use runTx, runTx-ok, commit-reaped, commit-lamports, empty, isW
 from svm.Contract use Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond,
     apply-length, signed-by, missesAll, misses, fld-apply-miss, closeEffs, fx
 from svm.Cpi use invoke, tail-fld
+from std.Logic use ◌⊎◌, inl, inr
+from perc.Vault.Layout use VR_vault
 from svm.Spl use T_owner, T_mint
 from svm.Queue use Q, capLimit, matured, capLimit-le
 from perc.Core use D_quoteMint
@@ -180,3 +182,28 @@ pub settle-frame : (env : VaultEnv) (core : Ix → Db → Res Db) (ix : Ix) (db 
 settle-frame env core ix db db' h ne j w o own n0 n1 =
   (settle-split env core ix db db' h ne).5 j w o own ∙ fld-apply-miss _ db j o w
     (unfold settleEffects accrue closeEffs missesAll misses in grind_qf ((eqb-eq-false_iff _ _).1 n0, (eqb-eq-false_iff _ _).1 n1))
+
+pub bsplitV : {X : Type 0} (b : Bool) → (b ≡ true → X) → (b ≡ false → X) → X
+bsplitV true f g = f refl
+bsplitV false f g = g refl
+
+-- WHAT A SETTLE LEAVES IN THE RECEIPT: if shares remain, exactly the queued burn is gone and the owner
+-- and vault bindings are kept; if none remain, the receipt is closed (tombstone magic)
+pub settle-residual : (env : VaultEnv) (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → settle env core ix db ≡ ok db' → (key ix 10 ≡ ix.prog → ⊥) →
+  let r = key ix 1 in let burn = fld 8 db r VR_pending in let sh = fld 8 db r VR_shares in
+    ((sh - burn ≡ 0) × (fld 4 db' r 0 ≡ perc.Ins.Layout.MAGIC_CLOSED))
+  ⊎ ((sh - burn ≡ 0 → ⊥) × (fld 8 db' r VR_shares + burn ≡ sh) × (fld 32 db' r VR_owner ≡ fld 32 db r VR_owner) × (fld 32 db' r VR_vault ≡ fld 32 db r VR_vault))
+settle-residual env core ix db db' h ne =
+  let sp = settle-split env core ix db db' h ne in
+  let E = settle-enabled ix db sp.2 in
+  let E2 = settle-enabled2 ix db sp.0 sp.3 in
+  let rv : key ix 1 ≡ key ix 0 → ⊥ = nonDup-ne ix 1 0 E.6 omega omega in
+  let rq : eqb (key ix 1) (key ix 0) ≡ false = (eqb-eq-false_iff _ _).1 rv in
+  let lr : length (db (key ix 1)).bytes ≡ 152 = unfold len in E.11 in
+  bsplitV (eqb (fld 8 db (key ix 1) VR_shares - fld 8 db (key ix 1) VR_pending) 0)
+    (λ e0. inl ((eqb-eq-true_iff _ _).0 e0,
+      rw (sp.5 (key ix 1) 4 0 E.9) (unfold settleEffects accrue closeEffs in simp (fx, apply-cond, fld-cond, rq, lr, e0) grind_qf)))
+    (λ e0. inr ((eqb-eq-false_iff _ _).0 e0,
+      rw (sp.5 (key ix 1) 8 VR_shares E.9) (unfold settleEffects accrue closeEffs in simp (fx, apply-cond, fld-cond, rq, lr, e0) (grind (E2.0, svm.Account.fld-lt 8 db (key ix 1) VR_shares))),
+      rw (sp.5 (key ix 1) 32 VR_owner E.9) (unfold settleEffects accrue closeEffs in simp (fx, apply-cond, fld-cond, rq, lr, e0) grind_qf),
+      rw (sp.5 (key ix 1) 32 VR_vault E.9) (unfold settleEffects accrue closeEffs in simp (fx, apply-cond, fld-cond, rq, lr, e0) grind_qf)))
