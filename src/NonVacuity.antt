@@ -402,8 +402,8 @@ nv-exit = perc.Exit.ins-exit-trace I2 P2 stG stG G-inv1 G-inv2 G-inv3 svm.Trace.
 pub nv-rec-trace : svm.Trace.Kept (g0 REC) (st1.db REC) ⊎ svm.Trace.reachHas nv-reach (perc.Receipts.OwnerIns I0 (g0 REC) REC)
 nv-rec-trace = perc.Receipts.ins-receipt-trace I0 P0 st0 st1 nv-reach REC nv-rec.0 nv-rec.1
 
-pub nv-vrec-trace : svm.Trace.Kept (g0 VREC) (st1.db VREC) ⊎ svm.Trace.reachHas nv-reach (perc.Receipts.VaultOnRec I0 (g0 VREC) VREC)
-nv-vrec-trace = perc.Receipts.vault-receipt-trace I0 P0 st0 st1 nv-reach VREC nv-vrec.0 nv-vrec.1
+pub nv-vrec-trace : svm.Trace.Kept (g0 VREC) (st1.db VREC) ⊎ svm.Trace.reachHas nv-reach (perc.Queue.VFirst I0 P0 g0 VREC)
+nv-vrec-trace = perc.Queue.vault-receipt-trace I0 P0 st0 st1 nv-reach VREC nv-vrec.0 nv-vrec.1
 
 -- ---- a later state of the `fx-linked` trace: one more transaction (here an empty one) after `stG`
 abbrev pub stG1 : svm.Trace.St
@@ -455,3 +455,40 @@ unfolding K perc.Vault.Module.settleChecks1 perc.Vault.Module.vaultChecks perc.V
 nv-settle = perc.VaultLive.settle-succeeds-any perc.Abi.env0 (λ i d. []) (perc.CoreOps.coreProgram7 svm.Spl.tokenProgram (λ i d. [])) perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000
   (λ d. refl) refl refl refl omega refl refl refl (λ d h. refl) (λ k m. absurd (let x : false ≡ true = m in cc))
   (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) refl
+
+-- ---- the vault receipt's settle branch of `vault-receipt-trace`, at the generated `fx-pv-linked` state,
+-- through the world (vault 101, Core 102, the NAV environment of the fixtures)
+abbrev pub I3 : Ids
+I3 = record { core = 102; ins = 100; vault = 101
+  ; coreNotTok = (eqb-eq-false_iff _ _).0 refl ; coreNotTok22 = (eqb-eq-false_iff _ _).0 refl
+  ; insNotTok = (eqb-eq-false_iff _ _).0 refl ; insNotTok22 = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok22 = (eqb-eq-false_iff _ _).0 refl
+  ; insNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotIns = (eqb-eq-false_iff _ _).0 refl }
+
+abbrev pub P3 : Params
+P3 = record { fresh = λ ix db. [] ; env = perc.Abi.env0 ; isPda = λ k. false ; pdaOf = λ k. 0 ; fc = λ ix db. err 0 }
+
+-- the world's Core callee acts as the reference Core op 7 on the settle's CPI (signer rule passes, op 7)
+pub G3-ce : (d : Db) → perc.Global.coreCallee I3 P3 101 (perc.VaultLive.SC perc.Abi.env0 perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000) d
+    ≡ perc.CoreOps.coreProgram7 svm.Spl.tokenProgram (λ i d. []) (perc.VaultLive.SC perc.Abi.env0 perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000) d
+unfolding K perc.Vault.Module.settleChecks1 perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks perc.Vault.Module.settleChecks2 perc.Ins.Module.mulDivOk perc.Vault.Module.sPay perc.Vault.Module.sLive perc.Vault.Module.vCapPay perc.Vault.Module.vq perc.CoreOps.wcChecks perc.CoreOps.wcPre perc.Vault.Module.settleCpi perc.CoreOps.wcPost perc.CoreOps.cwTransfer perc.VaultLive.exitGateP perc.Global.coreCallee perc.Global.base svm.Trace.sigOk svm.Trace.allK svm.Trace.regPda perc.Global.coreRun perc.CoreOps.coreProgram7
+G3-ce d = refl
+
+pub G3-settle : (db' : Db) × (perc.Vault.Module.settle perc.Abi.env0 (perc.Global.coreCallee I3 P3 101) perc.Abi.ixPvSettle perc.Abi.dbPvCore ≡ ok db')
+unfolding K perc.Vault.Module.settleChecks1 perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks perc.Vault.Module.settleChecks2 perc.Ins.Module.mulDivOk perc.Vault.Module.sPay perc.Vault.Module.sLive perc.Vault.Module.vCapPay perc.Vault.Module.vq perc.CoreOps.wcChecks perc.CoreOps.wcPre perc.Vault.Module.settleCpi perc.CoreOps.wcPost perc.CoreOps.cwTransfer perc.VaultLive.exitGateP
+G3-settle = perc.VaultLive.settle-succeeds-any perc.Abi.env0 (λ i d. []) (perc.Global.coreCallee I3 P3 101) perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000
+  G3-ce refl refl refl omega refl refl refl (λ d h. refl) (λ k m. absurd (let x : false ≡ true = m in cc))
+  (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) refl
+
+pub G3-run : (world I3 P3).run perc.Abi.ixPvSettle.prog perc.Abi.ixPvSettle perc.Abi.dbPvCore ≡ ok G3-settle.0
+unfolding world perc.Global.vaultRun rd perc.Vault.Module.settle svm.Bytes.byte svm.Account.guard
+G3-run = G3-settle.1
+
+-- the settle of the user's matured vault receipt (account 21) pays its owner's token account, against the
+-- snapshotted queue, and clears the queue — the facts `VFirst` records for a settle
+pub nv-settle-first : (fld 32 perc.Abi.dbPvCore (key perc.Abi.ixPvSettle 3) svm.Spl.T_owner ≡ fld 32 perc.Abi.dbPvCore 21 perc.Vault.Layout.VR_owner)
+    × (svm.Queue.matured (perc.Vault.Module.vq perc.Abi.dbPvCore 21) perc.Abi.ixPvSettle.slot ≡ true)
+    × ((nav : ℕ) × (P3.env.settleNav perc.Abi.ixPvSettle perc.Abi.dbPvCore ≡ ok nav)
+        × (perc.Vault.Module.sPay perc.Abi.ixPvSettle perc.Abi.dbPvCore nav ≤ fld 8 perc.Abi.dbPvCore 21 perc.Vault.Layout.VR_exitCap))
+    × (fld 8 G3-settle.0 21 perc.Vault.Layout.VR_pending ≡ 0)
+unfolding K2
+nv-settle-first = perc.Queue.settle-first I3 P3 21 perc.Abi.dbPvCore perc.Abi.ixPvSettle perc.Abi.dbPvCore _ G3-run (refl, refl, omega) refl refl refl (λ z. absurd cc)

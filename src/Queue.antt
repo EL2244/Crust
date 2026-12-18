@@ -73,3 +73,77 @@ pub ins-queue-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.
   → perc.Receipts.liveRec I (g.db r) ≡ true → 0 < (g.db r).lamports
   → Kept (g.db r) (d.db r) ⊎ svm.Trace.reachHas rc (QFirst I P g.db r)
 ins-queue-trace I P g d rc r lv lp = svm.Trace.watch-reach (perc.Global.world I P) r Kept (QFirst I P g.db r) svm.Trace.kept-pre g d (qrec-watch I P r g.db lv) lp rc
+
+-- ==== the PercolatorVault's receipts: every change, characterized
+
+-- the world runs a PercolatorVault opcode-9 instruction as the vault's `settle` (CPIs through the world's
+-- Core callee)
+pub vault-run-op9 : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → ix.prog ≡ I.vault → svm.Bytes.rd 1 ix.ixd 0 ≡ 9
+  → (perc.Global.world I P).run ix.prog ix db ≡ ok post → perc.Vault.Module.settle P.env (perc.Global.coreCallee I P I.vault) ix db ≡ ok post
+vault-run-op9 I P ix db post pv op h =
+  unfold perc.Global.world perc.Global.vaultRun in rw (c1, c2, op) at h
+  where
+    c1 : eqb ix.prog I.core ≡ false
+    c1 = rw pv ((eqb-eq-false_iff _ _).1 I.vaultNotCore)
+    c2 : eqb ix.prog I.ins ≡ false
+    c2 = rw pv ((eqb-eq-false_iff _ _).1 I.vaultNotIns)
+
+-- what the first instruction that changes a live vault receipt `r` is: a PercolatorVault instruction on
+-- `r` (signed by its owner, or the permissionless Op 9 settle naming that owner), run while `r` was still
+-- as at `g` — and, if it is the settle: matured against `g`'s queue, paying at most `g`'s snapshotted cap
+-- into a token account whose owner field is `r`'s owner, and clearing the queue
+abbrev pub VFirst : perc.Global.Ids → perc.Global.Params → Db → ℕ → Ix → Db → Db → Type 0
+VFirst I P g0 r ix d p = perc.Receipts.VaultOnRec I (g0 r) r ix d p × Kept (g0 r) (d r)
+  × ((svm.Bytes.rd 1 ix.ixd 0 ≡ 9) → (key ix 10 ≡ ix.prog → ⊥)
+     → (fld 32 d (key ix 3) svm.Spl.T_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner)
+       × (svm.Queue.matured (perc.Vault.Module.vq g0 r) ix.slot ≡ true)
+       × ((nav : ℕ) × (P.env.settleNav ix d ≡ ok nav) × (perc.Vault.Module.sPay ix d nav ≤ fld 8 g0 r perc.Vault.Layout.VR_exitCap))
+       × (fld 8 p r perc.Vault.Layout.VR_pending ≡ 0))
+
+pub settle-first : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (g0 : Db) (ix : Ix) (db post : Db)
+  → (perc.Global.world I P).run ix.prog ix db ≡ ok post → Kept (g0 r) (db r) → ix.prog ≡ I.vault → r ≡ key ix 1
+  → (svm.Bytes.rd 1 ix.ixd 0 ≡ 9) → (key ix 10 ≡ ix.prog → ⊥)
+  → (fld 32 db (key ix 3) svm.Spl.T_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner)
+    × (svm.Queue.matured (perc.Vault.Module.vq g0 r) ix.slot ≡ true)
+    × ((nav : ℕ) × (P.env.settleNav ix db ≡ ok nav) × (perc.Vault.Module.sPay ix db nav ≤ fld 8 g0 r perc.Vault.Layout.VR_exitCap))
+    × (fld 8 post r perc.Vault.Layout.VR_pending ≡ 0)
+settle-first I P r g0 ix db post h k0 pv rk op ne =
+  let S = perc.Vault.Promises.settle-promise P.env (perc.Global.coreCallee I P I.vault) ix db post (vault-run-op9 I P ix db post pv op h) ne in
+  let fo : fld 32 db r perc.Vault.Layout.VR_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner = unfold fld in rw k0.0 refl in
+  let fc : fld 8 db r perc.Vault.Layout.VR_exitCap ≡ fld 8 g0 r perc.Vault.Layout.VR_exitCap = unfold fld in rw k0.0 refl in
+  let qv : perc.Vault.Module.vq db r ≡ perc.Vault.Module.vq g0 r = unfold perc.Vault.Module.vq fld in rw k0.0 refl in
+  ( rw (← rk) at S.0 ∙ fo
+  , rw qv at (rw (← rk) at S.4)
+  , (S.5.0, S.5.1, rw fc at (rw (← rk) at S.5.2))
+  , rw (← rk) at S.8 )
+
+pub vfirst-watch : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (g0 : Db) → perc.Receipts.liveVRec I (g0 r) ≡ true
+  → svm.Trace.Watch (perc.Global.world I P) r (g0 r) (VFirst I P g0 r)
+vfirst-watch I P r g0 lv = record
+  { ours = λ ix db post m so h k0. up ix db post k0 (λ o op ne. settle-first I P r g0 ix db post h k0 o.0 o.1 op ne) (W.ours ix db post m so h k0)
+  ; foreign = λ ix db post m so f sp k0. up ix db post k0 (λ o op ne. absurd (let x : true ≡ false = rw (o.0, vm) at m in cc)) (W.foreign ix db post m so f sp k0) }
+  where
+    W : svm.Trace.Watch (perc.Global.world I P) r (g0 r) (perc.Receipts.VaultOnRec I (g0 r) r)
+    W = perc.Receipts.vrec-watch I P r (g0 r) lv
+    vm : mem I.vault (perc.Global.world I P).regIds ≡ true
+    vm = unfold perc.Global.world mem in grind_qf (eqb-refl I.vault)
+    up : (ix : Ix) (db post : Db) → Kept (g0 r) (db r)
+      → (perc.Receipts.VaultOnRec I (g0 r) r ix db post → (svm.Bytes.rd 1 ix.ixd 0 ≡ 9) → (key ix 10 ≡ ix.prog → ⊥)
+          → (fld 32 db (key ix 3) svm.Spl.T_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner)
+            × (svm.Queue.matured (perc.Vault.Module.vq g0 r) ix.slot ≡ true)
+            × ((nav : ℕ) × (P.env.settleNav ix db ≡ ok nav) × (perc.Vault.Module.sPay ix db nav ≤ fld 8 g0 r perc.Vault.Layout.VR_exitCap))
+            × (fld 8 post r perc.Vault.Layout.VR_pending ≡ 0))
+      → Kept (db r) (post r) ⊎ perc.Receipts.VaultOnRec I (g0 r) r ix db post → Kept (db r) (post r) ⊎ VFirst I P g0 r ix db post
+    up ix db post k0 b (inl k) = inl k
+    up ix db post k0 b (inr o) = inr (o, k0, b o)
+
+-- ==== TRACE THEOREM (SAFE, vault LP receipts): from ANY state `g` with a live vault receipt `r`, along ANY
+-- trace to ANY `d`: `r` is unchanged at `d` (same bytes, no fewer lamports), or the FIRST instruction that
+-- changed it was a PercolatorVault instruction on `r`, run while `r` was still as at `g`, that is signed by
+-- `r`'s owner or is the permissionless Op 9 settle — and that settle was matured against `g`'s queue,
+-- paid at most `g`'s snapshotted cap into a token account whose owner field is `r`'s owner, and cleared
+-- the queue. (Any later change is characterized the same way from that state.)
+pub vault-receipt-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) (rc : svm.Trace.Reach (perc.Global.world I P) g d) (r : ℕ)
+  → perc.Receipts.liveVRec I (g.db r) ≡ true → 0 < (g.db r).lamports
+  → Kept (g.db r) (d.db r) ⊎ svm.Trace.reachHas rc (VFirst I P g.db r)
+vault-receipt-trace I P g d rc r lv lp = svm.Trace.watch-reach (perc.Global.world I P) r Kept (VFirst I P g.db r) svm.Trace.kept-pre g d (vfirst-watch I P r g.db lv) lp rc
