@@ -353,45 +353,86 @@ wc-tp fresh ix db h =
   let a : allOk (wcPre ix db) ≡ true = grind_qf s in
   unfold wcPre nonDup allOk in grind_qf a
 
-pub cwd-keeps : (core cO aO tO : ℕ) (ix : Ix) (db post : Db) → coreWithdraw tokenProgram cO aO tO ix db ≡ ok post → tO-cases tO
-  → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
-unfolding coreWithdraw
-cwd-keeps core cO aO tO ix db post h tc nt n22 =
-  debit-keeps core _ cO tO 464 ix db post h (λ c. (perc.Linked.cw-enabled ix db cO aO tO c, cw-tp ix db cO aO tO c)) (λ e. absurd cc) tc nt n22
+-- ==== THE CORE ELIMINATOR: every successful ported Core op is a DEBIT or a CREDIT of one bucket of one
+-- state (account 1) and its Dex (account 0), with the facts its requires give. Every invariant cases on
+-- this once instead of on the opcodes.
 
--- CORE KEEPS INV-1 (every ported op)
-pub cash-keeps : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreCash fresh ix db ≡ ok post → ix.prog ≡ core
-  → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → AllP (DexCons core) db → AllP (DexCons core) post
-unfolding coreCash perc.CoreOps.depositCollateral perc.CoreOps.depositPool
-cash-keeps core fresh ix db post h pc nt n22 = go (eqb (rd 1 ix.ixd 0) 6) (eqb (rd 1 ix.ixd 0) 8) h
+-- the bucket: insurance (markets), buffer (markets) or capital (portfolios)
+abbrev pub Bucket : Bool → ℕ → ℕ → Type 0
+Bucket mk cO tO = ((mk ≡ true) × (cO ≡ M_insurance) × (tO ≡ D_totalInsurance))
+  ⊎ (((mk ≡ true) × (cO ≡ M_buffer) × (tO ≡ D_totalBuffer)) ⊎ ((mk ≡ false) × (cO ≡ F_cap) × (tO ≡ D_totalCapital)))
+
+pub record DCase (core : ℕ) (ix : Ix) (db post : Db) : Type 0 where
+  pub cs : List (Bool × ℕ)
+  pub cO : ℕ
+  pub tO : ℕ
+  pub L : ℕ
+  pub mk : Bool
+  pub run : coreDebit tokenProgram cs cO tO ix db ≡ ok post
+  pub facts : allOk cs ≡ true → DebitT ix db cO tO L × (tokProgOk (key ix 6) ≡ true) × DebitX ix db × Anchor core mk ix db
+  pub nL : L ≡ 136 → ⊥
+  pub cL : cO + 8 ≤ L
+  pub bk : Bucket mk cO tO
+
+pub record CCase (core : ℕ) (ix : Ix) (db post : Db) : Type 0 where
+  pub cs : List (Bool × ℕ)
+  pub cO : ℕ
+  pub tO : ℕ
+  pub L : ℕ
+  pub mk : Bool
+  pub run : perc.CoreOps.coreCredit tokenProgram cs cO tO ix db ≡ ok post
+  pub facts : allOk cs ≡ true → CreditT ix db L × Anchor core mk ix db
+  pub nL : L ≡ 136 → ⊥
+  pub cL : cO + 8 ≤ L
+  pub bk : Bucket mk cO tO
+
+pub bucket-tO : {mk : Bool} {cO tO : ℕ} → Bucket mk cO tO → tO-cases tO
+bucket-tO (inl x) = inr (inl x.2)
+bucket-tO (inr (inl x)) = inr (inr x.2)
+bucket-tO (inr (inr x)) = inl x.2
+
+pub core-elim : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRun fresh ix db ≡ ok post
+  → DCase core ix db post ⊎ CCase core ix db post
+unfolding coreRun withdrawCollateral coreWithdraw coreCash perc.CoreOps.depositCollateral perc.CoreOps.depositPool coreProgram
+core-elim core fresh ix db post h =
+  go0 (eqb (rd 1 ix.ixd 0) 7) (eqb (rd 1 ix.ixd 0) 6 || eqb (rd 1 ix.ixd 0) 8 || eqb (rd 1 ix.ixd 0) 24) h
   where
-    go : (a b : Bool) → cond a (perc.CoreOps.coreCredit tokenProgram (perc.CoreOps.dcChecks ix db) F_cap D_totalCapital ix db)
+    cash : (a b : Bool) → cond a (perc.CoreOps.coreCredit tokenProgram (perc.CoreOps.dcChecks ix db) F_cap D_totalCapital ix db)
         (cond b (perc.CoreOps.coreCredit tokenProgram (perc.CoreOps.ciChecks ix db) M_insurance D_totalInsurance ix db)
           (perc.CoreOps.coreCredit tokenProgram (perc.CoreOps.ciChecks ix db) M_buffer D_totalBuffer ix db)) ≡ ok post
-      → AllP (DexCons core) db → AllP (DexCons core) post
-    go true b h2 = credit-keeps core _ F_cap D_totalCapital 976 ix db post h2 pc (dc-enabled ix db) (λ e. absurd cc) (inl refl) nt n22
-    go false true h2 = credit-keeps core _ M_insurance D_totalInsurance 464 ix db post h2 pc (ci-enabled ix db) (λ e. absurd cc) (inr (inl refl)) nt n22
-    go false false h2 = credit-keeps core _ M_buffer D_totalBuffer 464 ix db post h2 pc (ci-enabled ix db) (λ e. absurd cc) (inr (inr refl)) nt n22
+      → DCase core ix db post ⊎ CCase core ix db post
+    cash true b h2 = inr (record { cs = _ ; cO = _ ; tO = _ ; L = 976 ; mk = false ; run = h2
+      ; facts = λ c. (dc-enabled ix db c, dc-anchor core ix db c) ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inr (refl, refl, refl)) })
+    cash false true h2 = inr (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
+      ; facts = λ c. (ci-enabled ix db c, ci-anchor core ix db c) ; nL = λ e. absurd cc ; cL = omega ; bk = inl (refl, refl, refl) })
+    cash false false h2 = inr (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
+      ; facts = λ c. (ci-enabled ix db c, ci-anchor core ix db c) ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inl (refl, refl, refl)) })
+    debit : (b c : Bool) → cond b (coreDebit tokenProgram (cwChecks ix db M_insurance M_insuranceAuth D_totalInsurance) M_insurance D_totalInsurance ix db)
+          (cond c (coreDebit tokenProgram (cwChecks ix db M_buffer M_bufferAuth D_totalBuffer) M_buffer D_totalBuffer ix db) (err invalidInstruction)) ≡ ok post
+      → DCase core ix db post ⊎ CCase core ix db post
+    debit true c h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
+      ; facts = λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-tp ix db _ _ _ x, cw-x ix db _ _ _ x, cw-anchor core ix db _ _ _ x)
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inl (refl, refl, refl) })
+    debit false true h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 464 ; mk = true ; run = h2
+      ; facts = λ x. (perc.Linked.cw-enabled ix db _ _ _ x, cw-tp ix db _ _ _ x, cw-x ix db _ _ _ x, cw-anchor core ix db _ _ _ x)
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inl (refl, refl, refl)) })
+    debit false false h2 = absurd cc
+    go0 : (a c : Bool) → cond a (coreDebit tokenProgram (wcChecks fresh ix db) F_cap D_totalCapital ix db)
+        (cond c (coreCash fresh ix db) (coreProgram tokenProgram ix db)) ≡ ok post → DCase core ix db post ⊎ CCase core ix db post
+    go0 true c h2 = inl (record { cs = _ ; cO = _ ; tO = _ ; L = 976 ; mk = false ; run = h2
+      ; facts = λ x. (perc.Linked.wc-enabled fresh ix db x, wc-tp fresh ix db x, wc-x fresh ix db x, wc-anchor core fresh ix db x)
+      ; nL = λ e. absurd cc ; cL = omega ; bk = inr (inr (refl, refl, refl)) })
+    go0 false true h2 = cash (eqb (rd 1 ix.ixd 0) 6) (eqb (rd 1 ix.ixd 0) 8) h2
+    go0 false false h2 = debit (eqb (rd 1 ix.ixd 0) 9) (eqb (rd 1 ix.ixd 0) 25) h2
 
+-- CORE KEEPS INV-1 (every ported op)
 pub core-keeps : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRun fresh ix db ≡ ok post → ix.prog ≡ core
   → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
-unfolding coreRun
-core-keeps core fresh ix db post h pc nt n22 a =
-  go0 (eqb (rd 1 ix.ixd 0) 7) (eqb (rd 1 ix.ixd 0) 6 || eqb (rd 1 ix.ixd 0) 8 || eqb (rd 1 ix.ixd 0) 24) h a
+core-keeps core fresh ix db post h pc nt n22 a = go (core-elim core fresh ix db post h)
   where
-    go0 : (a c : Bool) → cond a (withdrawCollateral tokenProgram fresh ix db) (cond c (coreCash fresh ix db) (coreProgram tokenProgram ix db)) ≡ ok post
-      → AllP (DexCons core) db → AllP (DexCons core) post
-    go0 true c h2 a2 = debit-keeps core _ F_cap D_totalCapital 976 ix db post (unfold withdrawCollateral in h2)
-      (λ x. (perc.Linked.wc-enabled fresh ix db x, wc-tp fresh ix db x)) (λ e. absurd cc) (inl refl) nt n22 a2
-    go0 false true h2 a2 = cash-keeps core fresh ix db post h2 pc nt n22 a2
-    go0 false false h2 a2 = unfold coreProgram in go (eqb (rd 1 ix.ixd 0) 9) (eqb (rd 1 ix.ixd 0) 25) h2 a2
-      where
-        go : (b c : Bool) → cond b (coreWithdraw tokenProgram M_insurance M_insuranceAuth D_totalInsurance ix db)
-            (cond c (coreWithdraw tokenProgram M_buffer M_bufferAuth D_totalBuffer ix db) (err invalidInstruction)) ≡ ok post
-          → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
-        go true c h3 = cwd-keeps core _ _ _ ix db post h3 (inr (inl refl)) nt n22
-        go false true h3 = cwd-keeps core _ _ _ ix db post h3 (inr (inr refl)) nt n22
-        go false false h3 = absurd cc
+    go : DCase core ix db post ⊎ CCase core ix db post → (k : ℕ) → DexCons core (post k)
+    go (inl d) = debit-keeps core d.cs d.cO d.tO d.L ix db post d.run (λ x. ((d.facts x).0, (d.facts x).1)) d.nL (bucket-tO d.bk) nt n22 a
+    go (inr c) = credit-keeps core c.cs c.cO c.tO c.L ix db post c.run pc (λ x. (c.facts x).0) c.nL (bucket-tO c.bk) nt n22 a
 
 -- ---- the InsuranceModule and the PercolatorVault keep every Core-guarded invariant: their own
 -- writes land only in accounts they own, and their CPIs reach the (modeled) Core
