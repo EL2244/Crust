@@ -263,15 +263,19 @@ abbrev pub positionHealthy : ℕ
 positionHealthy = 116
 
 -- `checkDexMarketPortfolio` and the binding of market and portfolio to the Dex
-unfoldable pub dmpChecks : Ix → Db → List (Bool × ℕ)
-dmpChecks ix db = let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+unfoldable pub dmpChecks : (ℕ → Bool) → Ix → Db → List (Bool × ℕ)
+dmpChecks stOk ix db = let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
   std.List.◌++◌ ((leb 3 (nAccs ix), notEnoughAccountKeys) ∷ perc.Ins.Module.nonDup ix 0 3)
   [ (isWritable ix 0, invalidAccountData), (isWritable ix 1, invalidAccountData), (isWritable ix 2, invalidAccountData)
   , (eqb (db D).owner ix.prog, illegalOwner), (eqb (perc.Ins.Module.len db D) perc.Core.DEX_SIZE, invalidAccountData), (eqb (fld 4 db D 0) perc.Core.MAGIC_DEX, invalidMagic)
   , (eqb (db M).owner ix.prog, illegalOwner), (eqb (perc.Ins.Module.len db M) perc.Core.MKT_SIZE, invalidAccountData), (eqb (fld 4 db M 0) perc.Core.MAGIC_MARKET, invalidMagic)
   , (eqb (db F).owner ix.prog, illegalOwner), (eqb (perc.Ins.Module.len db F) perc.Core.PFL_SIZE, invalidAccountData), (eqb (fld 4 db F 0) perc.Core.MAGIC_PORTFOLIO, invalidMagic)
   , (eqb (fld 32 db M 16) D, dexMismatch), (eqb (fld 32 db F 24) D, dexMismatch)
-  , (eqb (fld 1 db M 4) 0 || eqb (fld 1 db M 4) 1, invalidStatus) ]
+  , (stOk (fld 1 db M 4), invalidStatus) ]
+
+-- the statuses a refresh accepts: ACTIVE or WINDDOWN
+abbrev pub liveSt : ℕ → Bool
+liveSt st = eqb st 0 || eqb st 1
 
 -- OP 10 RefreshLeg: find the market's leg; optFlag 2 probes and marks a bankrupt leg; optFlag 0 settles it
 unfoldable pub refreshLeg : Ix → Db → Res Db
@@ -279,7 +283,7 @@ refreshLeg ix db =
   let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
   let flag = cond (leb 2 (ixLen ix)) (rd 1 ix.ixd 1) 0 in
   let j = findLeg db F (fld 8 db M 8) in let lb = legB j in
-  let head = std.List.◌++◌ (dmpChecks ix db) [ (ltb j 8, legNotFound), (eqb (fld 32 db F (lb + 16)) M, marketMismatch) ] in
+  let head = std.List.◌++◌ (dmpChecks liveSt ix db) [ (ltb j 8, legNotFound), (eqb (fld 32 db F (lb + 16)) M, marketMismatch) ] in
   cond (eqb flag 2)
     (let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in let entryK = fld 8 db F (lb + 56) in
      let kSide = fld 8 db M (cond (eqb side 1) 256 264) in
@@ -459,9 +463,9 @@ pub record DMP (ix : Ix) (db : Db) : Type 0 where
   pub kF : fld 32 db (key ix 2) 24 ≡ key ix 0
   pub n3 : 3 ≤ nAccs ix
 
-pub dmp-facts : (ix : Ix) (db : Db) → allOk (dmpChecks ix db) ≡ true → DMP ix db
+pub dmp-facts : (stOk : ℕ → Bool) (ix : Ix) (db : Db) → allOk (dmpChecks stOk ix db) ≡ true → DMP ix db
 unfolding dmpChecks perc.Ins.Module.nonDup allOk perc.Ins.Module.len
-dmp-facts ix db h =
+dmp-facts stOk ix db h =
   let n10 = svm.Account.nonDup-ne ix 1 0 (grind_qf h) omega (grind_qf h) in
   let n20 = svm.Account.nonDup-ne ix 2 0 (grind_qf h) omega (grind_qf h) in
   let n21 = svm.Account.nonDup-ne ix 2 1 (grind_qf h) omega (grind_qf h) in
@@ -486,11 +490,11 @@ pub refresh-split : (ix : Ix) (db post : Db) → refreshLeg ix db ≡ ok post �
 unfolding refreshLeg
 refresh-split ix db post h =
   let j = jOf ix db in let lb = legB j in
-  let hd = std.List.◌++◌ (dmpChecks ix db) [ (ltb j 8, legNotFound), (eqb (fld 32 db (key ix 2) (lb + 16)) (key ix 1), marketMismatch) ] in
+  let hd = std.List.◌++◌ (dmpChecks liveSt ix db) [ (ltb j 8, legNotFound), (eqb (fld 32 db (key ix 2) (lb + 16)) (key ix 1), marketMismatch) ] in
   let hdOk : allOk hd ≡ true → DMP ix db × (j < 8) = λ x.
-    let y : (allOk (dmpChecks ix db) && allOk [ (ltb j 8, legNotFound), (eqb (fld 32 db (key ix 2) (lb + 16)) (key ix 1), marketMismatch) ]) ≡ true
-      = rw (svm.Contract.allOk-append (dmpChecks ix db) _) at x in
-    (dmp-facts ix db (grind_qf y), (native.Bool.ltb-eq-true_iff _ _).0 (unfold allOk in grind_qf y)) in
+    let y : (allOk (dmpChecks liveSt ix db) && allOk [ (ltb j 8, legNotFound), (eqb (fld 32 db (key ix 2) (lb + 16)) (key ix 1), marketMismatch) ]) ≡ true
+      = rw (svm.Contract.allOk-append (dmpChecks liveSt ix db) _) at x in
+    (dmp-facts liveSt ix db (grind_qf y), (native.Bool.ltb-eq-true_iff _ _).0 (unfold allOk in grind_qf y)) in
   bsp (eqb (cond (leb 2 (ixLen ix)) (rd 1 ix.ixd 1) 0) 2)
     (λ e. let h2 = rw e at h in let q = svm.Contract.step-ok _ _ db post h2 in
       let a : (allOk hd && allOk _) ≡ true = rw (svm.Contract.allOk-append hd _) at q.0 in
