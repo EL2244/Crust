@@ -15,11 +15,12 @@ from svm.Cpi use invoke
 from perc.Errors use
     invalidInstructionData, invalidAccountData, missingRequiredSignature, notEnoughAccountKeys,
     illegalOwner, invalidMagic, aliasedAccounts, invalidParams, insufficientFunds, invalidTokenProg,
-    arithmeticOverflow, dexMismatch, mintMismatch, vaultMismatchP, invalidInstruction
+    arithmeticOverflow, dexMismatch, mintMismatch, vaultMismatchP, invalidInstruction, ownerMismatch
 from perc.Core use
     MAGIC_DEX, MAGIC_MARKET, MKT_SIZE, DEX_SIZE, M_magic, M_dex, M_insurance, M_insuranceAuth, M_buffer,
-    M_bufferAuth, D_magic, D_quoteMint, D_vaultPda, D_decimals, D_vaultBalance, D_totalInsurance, D_totalBuffer
-from perc.Ins.Module use len, nonDup, tokProgOk
+    M_bufferAuth, D_magic, D_quoteMint, D_vaultPda, D_decimals, D_vaultBalance, D_totalInsurance, D_totalBuffer,
+    MAGIC_PORTFOLIO, PFL_SIZE, F_magic, F_lockedMm, F_dex, F_owner, F_cap, F_im, D_totalCapital
+from perc.Ins.Module use len, nonDup, tokProgOk, U64
 
 abbrev pub unauthorized : ℕ
 unauthorized = 102
@@ -89,3 +90,53 @@ authOff k = cond (eqb k 0) M_insuranceAuth M_bufferAuth
 
 unfoldable pub totOff : ℕ → ℕ
 totOff k = cond (eqb k 0) D_totalInsurance D_totalBuffer
+
+-- ---- Op 7 WithdrawCollateral (VaultOps.lean `handleWithdrawCollateral`). Accounts: 0 dex (W),
+-- 1 portfolio (W), 2 owner (S), 3 destTok, 4 mint, 5 vaultPda, 6 tokProg, then the open legs'
+-- markets. The per-leg freshness loop `checkAllLegsFreshLoop` (legs refreshed this slot, locked
+-- margin, live markets) is not ported: it is the read-only requires list `fresh`.
+abbrev pub insufficientMargin : ℕ
+insufficientMargin = 107
+
+unfoldable pub wcPre : Ix → Db → List (Bool × ℕ)
+wcPre ix db =
+  let dex = key ix 0 in let pfl = key ix 1 in let dst = key ix 3 in let mint = key ix 4 in
+  let vp = key ix 5 in let tp = key ix 6 in let amt = rd 8 ix.ixd 1 in
+  std.List.◌++◌ ((native.Bool.leb 7 (nAccs ix), notEnoughAccountKeys) ∷ nonDup ix 0 7)
+  [ (leb 9 (ixLen ix), invalidInstructionData)
+  , (isSigner ix 2, missingRequiredSignature)
+  , (isWritable ix 0, invalidAccountData)
+  , (isWritable ix 1, invalidAccountData)
+  , (eqb (db dex).owner ix.prog, illegalOwner)
+  , (eqb (len db dex) DEX_SIZE, invalidAccountData)
+  , (eqb (fld 4 db dex D_magic) MAGIC_DEX, invalidMagic)
+  , (eqb (db pfl).owner ix.prog, illegalOwner)
+  , (eqb (len db pfl) PFL_SIZE, invalidAccountData)
+  , (eqb (fld 4 db pfl F_magic) MAGIC_PORTFOLIO, invalidMagic)
+  , (eqb dex (fld 32 db pfl F_dex), dexMismatch)
+  , (eqb (key ix 2) (fld 32 db pfl F_owner), ownerMismatch)
+  , (tokProgOk tp, invalidTokenProg)
+  , (eqb mint (fld 32 db dex D_quoteMint), mintMismatch)
+  , (eqb vp (fld 32 db dex D_vaultPda), vaultMismatchP)
+  , (eqb (db mint).owner tp, invalidTokenProg)
+  , (eqb (db vp).owner tp, invalidTokenProg)
+  , (not (eqb dst vp), aliasedAccounts)
+  , (ltb 0 amt, invalidParams) ]
+
+unfoldable pub wcPost : Ix → Db → List (Bool × ℕ)
+wcPost ix db = let pfl = key ix 1 in let dex = key ix 0 in let amt = rd 8 ix.ixd 1 in let cap = fld 8 db pfl F_cap in
+  [ (leb amt cap, insufficientFunds)
+  , (ltb (cap - amt + fld 8 db pfl F_lockedMm) U64, arithmeticOverflow)
+  , (leb (fld 8 db pfl F_im) (cap - amt + fld 8 db pfl F_lockedMm), insufficientMargin)
+  , (leb amt (fld 8 db dex D_totalCapital), arithmeticOverflow)
+  , (leb amt (fld 8 db dex D_vaultBalance), arithmeticOverflow) ]
+
+unfoldable pub wcChecks : (Ix → Db → List (Bool × ℕ)) → Ix → Db → List (Bool × ℕ)
+wcChecks fresh ix db = std.List.◌++◌ (wcPre ix db) (std.List.◌++◌ (fresh ix db) (wcPost ix db))
+
+unfoldable pub withdrawCollateral : (Ix → Db → Res Db) → (Ix → Db → List (Bool × ℕ)) → Ix → Db → Res Db
+withdrawCollateral tok fresh ix db = coreDebit tok (wcChecks fresh ix db) F_cap D_totalCapital ix db
+
+-- Core as the vault's callee: op 7 only
+unfoldable pub coreProgram7 : (Ix → Db → Res Db) → (Ix → Db → List (Bool × ℕ)) → Ix → Db → Res Db
+coreProgram7 tok fresh ix db = cond (eqb (rd 1 ix.ixd 0) 7) (withdrawCollateral tok fresh ix db) (err invalidInstruction)

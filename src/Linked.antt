@@ -14,8 +14,8 @@ from svm.Cpi use invoke, invoke-passed, invoke-unpassed
 from svm.Spl use amount, tokenProgram, transferChecked, tc-moves, T_amount, tokenProgram-tc
 from perc.Core use M_magic, D_vaultBalance
 from perc.Ins.Module use nonDup, len
-from perc.CoreOps use coreDebit, coreWithdraw, cwChecks, cwEffects, cwTransfer, coreProgram, authOff, totOff
-from perc.Core use M_insurance, M_insuranceAuth, M_buffer, M_bufferAuth, D_totalInsurance, D_totalBuffer
+from perc.CoreOps use wcChecks, wcPre, wcPost, withdrawCollateral, coreProgram7, coreDebit, coreWithdraw, cwChecks, cwEffects, cwTransfer, coreProgram, authOff, totOff
+from perc.Core use F_cap, D_totalCapital, M_insurance, M_insuranceAuth, M_buffer, M_bufferAuth, D_totalInsurance, D_totalBuffer
 from perc.Errors use invalidInstruction
 from svm.Account use Res, err
 from perc.Ins.Module use withdraw, withdrawCpi, withdrawOp, cashOff, coreIx, payout, kindOf, withdrawChecks, withdrawEffects, payChecks
@@ -343,3 +343,24 @@ withdraw-succeeds ix db h1 h2 pos h4 h5 n89 n9p n8p =
   ( svm.Cpi.restrict W.accs db1 cs.0
   , rw (svm.Contract.step-all _ _ db h1, ltb-of-lt pos, svm.Contract.step-all (payChecks ix) [] db1 h2)
       (unfold invoke apply in rw (cp, okA) refl) )
+
+-- ---- the vault's Core call: Op 7 WithdrawCollateral
+
+pub wc-enabled : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db : Db) → allOk (wcChecks fresh ix db) ≡ true
+  → DebitT ix db F_cap D_totalCapital 976
+wc-enabled fresh ix db h =
+  let h0 : allOk (std.List.◌++◌ (wcPre ix db) (std.List.◌++◌ (fresh ix db) (wcPost ix db))) ≡ true = unfold wcChecks in h in
+  let s : (allOk (wcPre ix db) && (allOk (fresh ix db) && allOk (wcPost ix db))) ≡ true
+        = rw (svm.Contract.allOk-append (wcPre ix db) _, svm.Contract.allOk-append (fresh ix db) _) at h0 in
+  let a : allOk (wcPre ix db) ≡ true = grind_qf s in
+  let b : allOk (wcPost ix db) ≡ true = grind_qf s in
+  unfold wcPre wcPost nonDup allOk in grind_qf (a, b)
+
+pub collateral-moves : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → withdrawCollateral tokenProgram fresh ix db ≡ ok post →
+    (amount post (key ix 3) ≡ amount db (key ix 3) + rd 8 ix.ixd 1)
+  × (amount post (key ix 5) + rd 8 ix.ixd 1 ≡ amount db (key ix 5))
+  × (fld 8 post (key ix 1) F_cap + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 1) F_cap)
+  × (fld 8 post (key ix 0) D_totalCapital + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 0) D_totalCapital)
+  × (fld 8 post (key ix 0) D_vaultBalance + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 0) D_vaultBalance)
+unfolding withdrawCollateral
+collateral-moves fresh ix db post h = debit-moves _ F_cap D_totalCapital 976 ix db post h (wc-enabled fresh ix db) omega (inr omega) omega
