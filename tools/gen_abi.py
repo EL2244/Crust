@@ -56,7 +56,7 @@ from svm.Account use Account, Db, Ix, Res, ok, err, empty
 from perc.Ins.Module use deposit, withdraw, requestWithdraw, cancel, closeReceipt, depositCpi, withdrawCpi
 from perc.Vault.Module use VaultEnv, requestW, cancelW, settle, settleCpi
 from perc.Ins.Promises use coreRef
-from perc.CoreOps use coreProgram
+from perc.CoreOps use coreProgram, coreProgram7
 from svm.Spl use tokenProgram
 from svm.Serial use image
 from native.List use take, drop, length
@@ -95,7 +95,7 @@ unfolding K = (bytesOf, lamOf, codeOf,
   perc.Vault.Module.sLive, perc.Vault.Module.sPay, perc.Vault.Module.settleChecks2, perc.Vault.Module.settleEffects,
   perc.Vault.Module.settleCpi, perc.Vault.Module.exitGate, perc.Vault.Module.settlePay, perc.Vault.Module.settleTail,
   perc.Vault.Module.settleAfterNav, settle, coreRef,
-  coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.coreDebit, perc.CoreOps.cwChecks, perc.CoreOps.cwEffects, perc.CoreOps.cwTransfer,
+  coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.coreDebit, coreProgram7, perc.CoreOps.withdrawCollateral, perc.CoreOps.wcChecks, perc.CoreOps.wcPre, perc.CoreOps.wcPost, perc.CoreOps.cwChecks, perc.CoreOps.cwEffects, perc.CoreOps.cwTransfer,
   tokenProgram, svm.Spl.transferChecked, svm.Spl.tcChecks, svm.Spl.tcEffects)
 
 -- a Core program that accepts every CPI and changes nothing
@@ -259,6 +259,23 @@ out += [ixlit("ixPvSettle", ix["pvSettleMaturedWithdraw"]), vdb("dbPvMatured", v
         "-- right after a settle the queue is empty: VErr.withdrawNotRequested = 512\n",
         vdb("dbPvSettled", ev, er),
         "fx-pv-settle-twice : codeOf (settle env0 coreNop ixPvSettle dbPvSettled) ≡ 512\nunfolding K\nfx-pv-settle-twice = refl\n"]
+# Op 9 through the PORTED Core op 7 WithdrawCollateral and SPL TransferChecked (no open legs)
+dexv = buf(136); u32(dexv, 0, 0x58454450); u8(dexv, 6, 6); key(dexv, 8, 27); key(dexv, 40, 28)
+u64(dexv, 88, 1_000_000); u64(dexv, 96, 500_000)
+pflv = buf(976); u32(pflv, 0, 0x4F4C4650); key(pflv, 24, 24); key(pflv, 56, AUTH); u64(pflv, 88, 40_000)
+vtv = tokacc(27, 28, 1_000_000); mintv = buf(82); u8(mintv, 44, 6); u8(mintv, 45, 1)
+edv = bytearray(dexv); u64(edv, 88, 1_000_000 - 1800); u64(edv, 96, 500_000 - 1800)
+epf = bytearray(pflv); u64(epf, 88, 40_000 - 1800)
+evv = bytearray(vtv); u64(evv, 64, 1_000_000 - 1800)
+edst = tokacc(27, 22, 1800)
+out += [db("dbPvCore", [(20, acc(3_000_000, VP, vault())), (21, acc(2_143_680, VP, vrec())), (22, acc(OL, 0, buf(0))),
+            (23, acc(2_039_280, TOKEN, tokacc(27, 22, 0))), (24, acc(1, PERC, dexv)), (25, acc(1, PERC, pflv)),
+            (28, acc(2_039_280, TOKEN, vtv)), (27, acc(1_461_600, TOKEN, mintv))]),
+        "abbrev core7 : Ix → Db → Res Db\ncore7 = coreProgram7 tokenProgram (λ i d. [])\n",
+        f"fx-pv-linked-dest : bytesOf (settle env0 core7 ixPvSettle dbPvCore) 23 ≡ {lit(edst)}\nunfolding K\nfx-pv-linked-dest = refl\n",
+        f"fx-pv-linked-vault : bytesOf (settle env0 core7 ixPvSettle dbPvCore) 28 ≡ {lit(evv)}\nunfolding K\nfx-pv-linked-vault = refl\n",
+        f"fx-pv-linked-portfolio : bytesOf (settle env0 core7 ixPvSettle dbPvCore) 25 ≡ {lit(epf)}\nunfolding K\nfx-pv-linked-portfolio = refl\n",
+        f"fx-pv-linked-dex : bytesOf (settle env0 core7 ixPvSettle dbPvCore) 24 ≡ {lit(edv)}\nunfolding K\nfx-pv-linked-dex = refl\n"]
 st = ix["pvSettleMaturedWithdraw"]; sk = [int(k["key"]) for k in st["keys"]]
 out += [f"fx-cpi-settle : (settleCpi env0 ixPvSettle dbPvMatured 1800).accs ≡ {L([sk[4], sk[5], sk[6], sk[3], sk[7], sk[8], sk[9]])}\nunfolding K\nfx-cpi-settle = refl\n",
         f"fx-cpi-settle-meta : ((settleCpi env0 ixPvSettle dbPvMatured 1800).prog ≡ {sk[10]}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).writable ≡ {L([sk[4], sk[5], sk[3], sk[8]])}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).signers ≡ {L([sk[6]])}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).ixd ≡ {lit(cpi_data(7, 1800))})\nunfolding K\nfx-cpi-settle-meta = (refl, refl, refl, refl)\n"]
