@@ -51,10 +51,15 @@ for a user promise. The `Scope` column in the tables below marks each row. All r
 
 1. The runtime is the svm-antt model: the Agave account rules (`ForeignOk`, `Frame`, CPI rules),
    reaping, and "PDAs are off-curve" (`signersOk`).
-2. `SplSpec`, on every foreign instruction. A token account may lose tokens or lamports, change its owner,
-   delegate or close authority, be resized, or leave the token program only with the authority of its
-   owner, its delegate or its close authority. Each of these may be a signer, the PDA of a foreign program,
-   or a token multisig (whose signer set is arbitrary).
+2. `SplSpec`, on every foreign instruction. A **165-byte token account** may lose tokens or lamports, change
+   its owner, delegate or close authority, be resized, or leave the token program only with the authority of
+   its owner, its delegate or its close authority. Each of these may be a signer, the PDA of a foreign
+   program, or a token multisig (whose signer set is arbitrary).
+
+   Mints and multisigs are not covered; their layouts differ. An earlier version applied the guard to every
+   token-owned account. That is false for real SPL: `MintTo` changes a mint's supply under the mint
+   authority, at bytes the token-account layout reads as its owner field. This was caught in review and
+   fixed; the INV-2 vault is a 165-byte account.
 3. Not used yet: the oracle push is the Pyth value; keeper and user liveness.
 
 **Proved once, generic (svm-antt Trace):**
