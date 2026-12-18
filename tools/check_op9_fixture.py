@@ -52,6 +52,21 @@ def key_at(b, o):
     return int.from_bytes(b[o:o + 32], "little")
 
 
+_P = 2**255 - 19
+_D = -121665 * pow(121666, -1, _P) % _P
+
+
+def ed25519_on_curve(key32):
+    """True if the 32 little-endian bytes decompress to an ed25519 point.
+    A PDA must be OFF-curve (sol_create_program_address rejects on-curve)."""
+    y = int.from_bytes(key32, "little") & ((1 << 255) - 1)
+    if y >= _P:
+        return False
+    u, v = (y * y - 1) % _P, (_D * y * y + 1) % _P
+    x2 = u * pow(v, -1, _P) % _P
+    return x2 == 0 or pow(x2, (_P - 1) // 2, _P) == 1
+
+
 def sha256_hex(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -194,6 +209,12 @@ def check():
         if derived["cpi"][field] != exp["cpi"][field]:
             fails.append(f"expected.cpi.{field}: fixture says {exp['cpi'][field]}, "
                          f"derivation says {derived['cpi'][field]}")
+
+    # 2b. the vaultAuthPda key must be off-curve (regression guard for the
+    # 254 -> 253 bump fix: an on-curve key cannot be a PDA).
+    for a in fx["instruction"]["accounts"]:
+        if a["role"] == "vaultAuthPda" and ed25519_on_curve(int(a["key"]).to_bytes(32, "little")):
+            fails.append("vaultAuthPda key is on the ed25519 curve; it cannot be a PDA")
 
     # 3. cross-check derived post-state vs the Abi.antt settle fixtures
     keys = [a["key"] for a in sorted(fx["instruction"]["accounts"], key=lambda a: a["idx"])]
