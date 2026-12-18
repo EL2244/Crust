@@ -290,14 +290,16 @@ cwTransfer-cong ix d d' e0 = rw e0 refl
 -- requires, its paying-branch requires, Core's requires and the token transfer's requires, all on
 -- the PRE state, and the three program ids distinct — the paying withdrawal succeeds (and then
 -- `withdraw-linked` gives its exact debits and credit).
-pub withdraw-succeeds : (ix : Ix) (db : Db)
+-- (for any Core callee that acts as the ported Core on this CPI)
+pub withdraw-succeeds-any : (core : Ix → Db → Res Db) (ix : Ix) (db : Db)
+  → ((d : Db) → core (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) d ≡ coreProgram tokenProgram (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) d)
   → allOk (withdrawChecks (kindOf ix db) ix db) ≡ true → allOk (payChecks ix) ≡ true → 0 < payout (kindOf ix db) ix db
   → allOk (cwChecks (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db (cashOff (kindOf ix db)) (authOff (kindOf ix db)) (totOff (kindOf ix db))) ≡ true
   → allOk (svm.Spl.tcChecks (cwTransfer (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db) db) ≡ true
   → (key ix 8 ≡ key ix 9 → ⊥) → (key ix 9 ≡ ix.prog → ⊥) → (key ix 8 ≡ ix.prog → ⊥)
-  → (db' : Db) × (withdraw (coreProgram tokenProgram) ix db ≡ ok db')
+  → (db' : Db) × (withdraw core ix db ≡ ok db')
 unfolding withdraw
-withdraw-succeeds ix db h1 h2 pos h4 h5 n89 n9p n8p =
+withdraw-succeeds-any core ix db ce h1 h2 pos h4 h5 n89 n9p n8p =
   let k = kindOf ix db in let P = payout k ix db in let W = withdrawCpi k ix P in
   let db1 = apply (withdrawEffects ix db) db in
   let nd = wd-nodup k ix db h1 in
@@ -318,7 +320,7 @@ withdraw-succeeds ix db h1 h2 pos h4 h5 n89 n9p n8p =
         rw (cwTransfer-cong W db db1 (rw kw.0 (fr 3 nd.0 omega omega)),
             svm.Spl.tcChecks-cong T db db1 (rw kt.0 (fr 7 nd.3 omega omega)) (rw kt.1 (fr 6 nd.5 omega omega)) (rw kt.2 (fr 5 nd.2 omega omega))) h5 in
   let cs = core-succeeds (cashOff k) (authOff k) (totOff k) W db1 cw1 tc1 (rw (kw.6, kw.7) n89) in
-  let cp : coreProgram tokenProgram W db1 ≡ ok cs.0 = coreProgram-W tokenProgram k ix P db1 ∙ cs.1 in
+  let cp : core W db1 ≡ ok cs.0 = ce db1 ∙ coreProgram-W tokenProgram k ix P db1 ∙ cs.1 in
   let cf = core-frame (cashOff k) (authOff k) (totOff k) W db1 cs.0 cs.1 in
   let p0 : cs.0 (key ix 0) ≡ db1 (key ix 0) = rw kw.2 at cf.0 in
   let p6 : cs.0 (key ix 6) ≡ db1 (key ix 6) = rw kw.4 at cf.1 in
@@ -343,6 +345,14 @@ withdraw-succeeds ix db h1 h2 pos h4 h5 n89 n9p n8p =
   ( svm.Cpi.restrict W.accs db1 cs.0
   , rw (svm.Contract.step-all _ _ db h1, ltb-of-lt pos, svm.Contract.step-all (payChecks ix) [] db1 h2)
       (unfold invoke apply in rw (cp, okA) refl) )
+
+pub withdraw-succeeds : (ix : Ix) (db : Db)
+  → allOk (withdrawChecks (kindOf ix db) ix db) ≡ true → allOk (payChecks ix) ≡ true → 0 < payout (kindOf ix db) ix db
+  → allOk (cwChecks (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db (cashOff (kindOf ix db)) (authOff (kindOf ix db)) (totOff (kindOf ix db))) ≡ true
+  → allOk (svm.Spl.tcChecks (cwTransfer (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db) db) ≡ true
+  → (key ix 8 ≡ key ix 9 → ⊥) → (key ix 9 ≡ ix.prog → ⊥) → (key ix 8 ≡ ix.prog → ⊥)
+  → (db' : Db) × (withdraw (coreProgram tokenProgram) ix db ≡ ok db')
+withdraw-succeeds ix db = withdraw-succeeds-any (coreProgram tokenProgram) ix db (λ d. refl)
 
 -- ---- the vault's Core call: Op 7 WithdrawCollateral
 

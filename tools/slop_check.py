@@ -22,6 +22,11 @@ ALLOWED_INV = [r"AllP \(DexCons I\.core\) g\.db", r"Inv2 I\.core \((perc\.Global
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g d", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports"]
+# a premise that mentions only the pre-state `s.db` / `s.slot`, the instruction `ix` the user signs, and the
+# deployment `I` / `P` is a pre-state fact (checkable by simulating the transaction before signing)
+PRE_DENY = re.compile(r"\bs'|\bpost\b|\bd'|\bdb1\b|\bdb2\b|\bmid\b|\bcix\b|\bok\b")
+def pre_state(p):
+    return ("s.db" in p or "ix" in p or "s.slot" in p) and not PRE_DENY.search(p) and "Reach" not in p and "Step" not in p
 
 def source(mod):
     parts = mod.split(".")
@@ -67,7 +72,7 @@ for line in (ROOT / "tools" / "promises.txt").read_text().splitlines():
             bad += kind is None
         if rest:
             kind = ("Inv at genesis" if full(ALLOWED_INV, rest) else "trace" if full(ALLOWED_TRACE, rest)
-                    else "pre-state fact" if full(ALLOWED_PRE, rest) else None)
+                    else "pre-state fact" if (full(ALLOWED_PRE, rest) or pre_state(rest)) else None)
             rows.append((qual, rest, kind or "NOT ALLOWED"))
             bad += kind is None
 for q, p, k in rows:

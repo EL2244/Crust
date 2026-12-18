@@ -79,7 +79,28 @@ Supporting lemmas:
 
 | Insurance / buffer LP receipt is the owner's alone (owner rule F4/F5 SAFE; Lean: per-handler signer requires only) | `ins-receipt-safe` (src/Receipts.antt) | At **every** transaction from **any** state, a live InsuranceModule receipt keeps its data (shares, queue, pool and owner binding) and loses no lamports, unless the transaction contains an InsuranceModule instruction signed by the owner the receipt records. No other program, signer or third-party CPI can change it. | pre-state facts (the receipt is live and funded); the `Step` | **TRACE** (every step; partial registry) |
 
+| Insurance / buffer LP can always exit (owner rule F4/F5 EXIT; Lean `paying_withdraw` / `linked_withdraw` need mid-run `AtCore`/`CoreCaller`/`DebitInputs`, #228/#230) | `ins-withdraw-live` (src/Liveness.antt) | From **any** state, an LP whose withdrawal requires hold has a transaction they sign that **succeeds through the world** and pays **exactly** the module's payout into their destination token account. The requires are the module's, Core's and SPL's, all on the pre-state and checkable by simulation before signing. The trace may involve any third-party programs and any PDA classification. | pre-state facts only (the requires; the instruction the LP signs; the pool key is Ins's own PDA or no registry PDA; the destination is funded) | **TRACE** (forward existence; partial registry) |
+
 Together: **every token the Dex books (`V = C+I+R+Rew+B`) is in its vault, on every reachable state.**
+
+`ins-withdraw-live` builds the transaction and its `Step` from:
+
+* `withdraw-succeeds-any`: STEP success for any Core callee that acts as the ported Core on the CPI.
+* `callee-W`: the world's callee is the ported Core on that CPI.
+* `withdraw-eq`: a withdrawal depends on its callee only through that CPI.
+* `ins-withdraw-frame`: Agave's writable frame, since every changed account is required writable.
+* `withdraw-lam`: no lamports move, so the destination is not reaped.
+
+The non-vacuity of its premises is shown at STEP level by the `fx-linked-*` fixtures, which satisfy exactly
+these requires. **To do:** a TRACE-level fixture, which needs `gen_abi.py` to export the fixture states.
+
+**Irreducible premises reported (for the EXIT theorems still to come):**
+
+* The vault Op 9 settle also depends on the unported NAV scan (`VaultEnv.settleNav`) and on Core op 7's
+  leg-freshness requires (`Params.fresh`). Its liveness theorem would need "these succeed" premises until
+  those are ported.
+* The quote mint's freeze authority (USDC has one) can freeze the Dex vault or a user's token account and
+  block every exit. It is not on the owner's trust list.
 
 `ins-receipt-safe` rests on these generic pieces:
 
