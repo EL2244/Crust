@@ -509,11 +509,14 @@ add the following:
 
 That is ≈2800 lines of app proof for five TRACE theorems over Core 6/7/8/9/24/25 + Ins + Vault + any
 foreign programs. Lean has no trace-level counterpart to compare against (#200: the corresponding
-stories are WEAKER or MODEL in Lean). Known duplication to remove before widening Core:
+stories are WEAKER or MODEL in Lean). Widening Core is now cheaper because of two eliminators:
 
-* the five per-op case splits over `coreRun` (`core-keeps`, `core-move`, `core-others`, `core-cash`,
-  `core-n7`) and the five `coreCallee` splits, to become one eliminator each;
-* INV-1 and the Dex half of INV-2 should follow from `CoreCash`.
+* `core-elim`: every ported Core op is a debit or a credit of one bucket, with its facts.
+* `callee-elim`: every module CPI went to Core or to the third-party callee, under the signer rule.
+
+Each invariant cases on these once, instead of five per-opcode and five per-callee splits. A new Core cash
+op is one more `core-elim` case. Still to merge: INV-1 and the Dex half of INV-2 should follow from
+`CoreCash`.
 
 **Slice 1–3 tables (below).** Raw line counts (`wc -l`), comments included on both sides.
 
