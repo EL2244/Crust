@@ -220,7 +220,11 @@ with the pool PDA's signature forwarded). `fChk` rejects any callee result that 
 account, so such nested paths are excluded from the traces, though Agave allows them.
 Its result stands only if the runtime's checks pass:
 
-* Agave's signer rule: a program signs only with signers it received or with its own PDAs (`sigOk`).
+* Agave's signer rule: a program signs a CPI only with keys that signed its own instruction or with its
+  own PDAs (`sigOk w me outer ss`; the module's instruction signers are threaded into `coreCallee`).
+  Until 12-18 the model let a module sign with any key that was not another registry program's PDA. That
+  over-approximation was sound for the safety rows but too weak for owner-signature promises. Two
+  fixtures relied on it and now use PDAs: the pool in `P1` and the vault portfolio owner in `P3`.
 * The Agave account rules and the SPL spec, at every account it was passed (`fChk`).
 
 `foreign-callee-ok` proves such a callee obeys exactly what a top-level foreign instruction obeys, with the

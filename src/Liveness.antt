@@ -35,8 +35,8 @@ debit-frame-all cs cO tO L ix db post h facts k e0 e1 e3 e5 =
 
 -- the module's withdrawal CPI, addressed to Core and signed only by the pool, is run by the ported Core
 pub callee-W : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (k amt : ℕ)
-  → svm.Trace.sigOk (perc.Global.base I P) I.ins [ key ix 0 ] ≡ true → key ix 9 ≡ I.core
-  → (d : Db) → perc.Global.coreCallee I P I.ins (perc.Ins.Module.withdrawCpi k ix amt) d ≡ coreProgram tokenProgram (perc.Ins.Module.withdrawCpi k ix amt) d
+  → svm.Trace.sigOk (perc.Global.base I P) I.ins ix.signers [ key ix 0 ] ≡ true → key ix 9 ≡ I.core
+  → (d : Db) → perc.Global.coreCallee I P I.ins ix.signers (perc.Ins.Module.withdrawCpi k ix amt) d ≡ coreProgram tokenProgram (perc.Ins.Module.withdrawCpi k ix amt) d
 unfolding perc.Global.coreCallee perc.Global.coreRun
 callee-W I P ix k amt so k9 d =
   let W = perc.Ins.Module.withdrawCpi k ix amt in
@@ -44,7 +44,7 @@ callee-W I P ix k amt so k9 d =
   let pg : W.prog ≡ key ix 9 = unfold perc.Ins.Module.withdrawCpi perc.Ins.Module.coreIx in refl in
   let op : svm.Bytes.rd 1 W.ixd 0 ≡ perc.Ins.Module.withdrawOp k = unfold perc.Ins.Module.withdrawCpi in
     perc.Ins.Promises.coreIx-op ix _ _ _ _ (perc.Ins.Module.withdrawOp k) amt (unfold perc.Ins.Module.withdrawOp in grind_qf) in
-  let c1 : svm.Trace.sigOk (perc.Global.base I P) I.ins W.signers ≡ true = rw sg so in
+  let c1 : svm.Trace.sigOk (perc.Global.base I P) I.ins ix.signers W.signers ≡ true = rw sg so in
   let c2 : eqb W.prog I.core ≡ true = rw (pg, k9) (eqb-refl I.core) in
   let wo : (perc.Ins.Module.withdrawOp k ≡ 9) ⊎ (perc.Ins.Module.withdrawOp k ≡ 25) = unfold perc.Ins.Module.withdrawOp in bsplit (eqb k 0) (λ e. inl (rw e refl)) (λ e. inr (rw e refl)) in
   let c3 : eqb (svm.Bytes.rd 1 W.ixd 0) 7 ≡ false = rw op (sel3 wo) in
@@ -168,7 +168,7 @@ wPay ix db = perc.Ins.Module.payout (perc.Ins.Module.kindOf ix db) ix db
 -- PDA classification) and pays EXACTLY the module's payout into their destination token account.
 pub ins-withdraw-live : (I : perc.Global.Ids) (P : perc.Global.Params) (s : svm.Trace.St) (ix : Ix)
   → ix.prog ≡ I.ins → key ix 9 ≡ I.core → s.slot ≤ ix.slot → svm.Bytes.rd 1 ix.ixd 0 ≡ 2
-  → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true → svm.Trace.sigOk (perc.Global.base I P) I.ins [ key ix 0 ] ≡ true
+  → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true → svm.Trace.sigOk (perc.Global.base I P) I.ins ix.signers [ key ix 0 ] ≡ true
   → allOk (perc.Ins.Module.withdrawChecks (perc.Ins.Module.kindOf ix s.db) ix s.db) ≡ true → allOk (perc.Ins.Module.payChecks ix) ≡ true
   → 0 < wPay ix s.db
   → allOk (perc.CoreOps.cwChecks (wCpi ix s.db) s.db (perc.Ins.Module.cashOff (perc.Ins.Module.kindOf ix s.db))
@@ -180,7 +180,7 @@ unfolding fld
 ins-withdraw-live I P s ix pi k9 sl op so sg h1 h2 pos h4 h5 n89 n8p lp =
   let db = s.db in
   let kd = perc.Ins.Module.kindOf ix db in
-  let cal = perc.Global.coreCallee I P I.ins in
+  let cal = perc.Global.coreCallee I P I.ins ix.signers in
   let ce = callee-W I P ix kd (wPay ix db) sg k9 in
   let n9p : key ix 9 ≡ ix.prog → ⊥ = λ e. I.insNotCore (sym pi ∙ sym e ∙ k9) in
   let ws = perc.Linked.withdraw-succeeds-any cal ix db ce h1 h2 pos h4 h5 n89 n9p n8p in

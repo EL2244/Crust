@@ -456,16 +456,17 @@ reaps-inv2 core w ws db i = (bk, ds)
       i.1 k j (rw ek at dk) (rw ej at dj) (unfold vaultKey fld in ev3)
 
 -- a CPI by a module `me` (to Core, or to ANY third-party program) keeps INV-2
-pub callee-inv2 : (I : perc.Global.Ids) (P : perc.Global.Params) (w : World) (me : ℕ) → (me ≡ I.core → ⊥)
+pub callee-inv2 : (I : perc.Global.Ids) (P : perc.Global.Params) (w : World) (me : ℕ) (outer : List ℕ) → (me ≡ I.core → ⊥)
   → (perc.Global.base I P).regIds ≡ w.regIds → (perc.Global.base I P).isPda ≡ w.isPda → (perc.Global.base I P).pdaOf ≡ w.pdaOf
-  → perc.Global.CalleeI (Inv2 I.core w) (perc.Global.coreCallee I P me) me
+  → svm.Trace.signersOk (perc.Global.base I P) outer ≡ true
+  → perc.Global.CalleeI (Inv2 I.core w) (perc.Global.coreCallee I P me outer) me
 unfolding key
-callee-inv2 I P w me nc er ei ep cix d d' h a = go (perc.Global.callee-elim I P me cix d d' h)
+callee-inv2 I P w me outer nc er ei ep sok cix d d' h a = go (perc.Global.callee-elim I P me outer cix d d' h)
   where
-    nsig : svm.Trace.sigOk (perc.Global.base I P) me cix.signers ≡ true → (t : ℕ) → VaultFacts I.core w d t → mem t cix.signers ≡ false
-    nsig so t v = svm.Trace.sigOk-not (perc.Global.base I P) me t cix.signers so (svm.Trace.regPda-eq (perc.Global.base I P) w t er ei ep ∙ v.3)
+    nsig : svm.Trace.sigOk (perc.Global.base I P) me outer cix.signers ≡ true → (t : ℕ) → VaultFacts I.core w d t → mem t cix.signers ≡ false
+    nsig so t v = svm.Trace.sigOk-not-reg (perc.Global.base I P) me outer t cix.signers so sok (svm.Trace.regPda-eq (perc.Global.base I P) w t er ei ep ∙ v.3)
       (λ x. nc (sym x ∙ (ap (λ g. g t) ep ∙ v.7)))
-    go : perc.Global.CoreCall I P me cix d d' ⊎ perc.Global.ThirdCall I P me cix d d' → Inv2 I.core w d'
+    go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → Inv2 I.core w d'
     go (inl c) =
       let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
       let m = core-move I.core w P.fresh cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22 (nsig c.so) in
@@ -476,9 +477,9 @@ callee-inv2 I P w me nc er ei ep cix d d' h a = go (perc.Global.callee-elim I P 
         pickR p (inr cr, n7) = credits-keeps I.core w d _ _ _ _ (credits-restrict I.core w d p _ _ _ cix.accs cr (svm.Serial.mem-get cix.accs 5 (omega n7))) a
     go (inr t) =
       let B = perc.Global.base I P in
-      let f = svm.Trace.foreign-callee-ok B me P.fc cix d d' t.inv in
+      let f = svm.Trace.foreign-callee-ok B me outer P.fc cix d d' t.inv in
       moves-keeps I.core w d d' 0 0 0 (moves-foreign I.core w cix d d' 0 0 (rw (← er) (perc.Global.core-mem I P))
-        (λ tt v. svm.Trace.sigOk-not B me tt cix.signers f.2 (svm.Trace.regPda-eq B w tt er ei ep ∙ v.3)
+        (λ tt v. svm.Trace.sigOk-not-reg B me outer tt cix.signers f.2 sok (svm.Trace.regPda-eq B w tt er ei ep ∙ v.3)
           (λ x. nc (sym x ∙ (ap (λ g. g tt) ep ∙ v.7)))) (svm.Trace.foreignOk-to B w d d' er f.0) (svm.Trace.splSpec-to B w cix d d' er ei ep f.1)) a
 
 -- an own-data step of another program keeps INV-2
@@ -498,27 +499,28 @@ world-inv2 I P = record
     W = perc.Global.world I P
     cr : mem I.core W.regIds ≡ true
     cr = unfold mem in grind_qf (eqb-refl I.core)
-    cal : (me : ℕ) → (me ≡ I.core → ⊥) → perc.Global.CalleeI (Inv2 I.core W) (perc.Global.coreCallee I P me) me
-    cal me nc = callee-inv2 I P W me nc (unfold perc.Global.base in refl) (unfold perc.Global.base in refl) (unfold perc.Global.base in refl)
+    cal : (me : ℕ) (outer : List ℕ) → (me ≡ I.core → ⊥) → svm.Trace.signersOk W outer ≡ true → perc.Global.CalleeI (Inv2 I.core W) (perc.Global.coreCallee I P me outer) me
+    cal me outer nc so = callee-inv2 I P W me outer nc (unfold perc.Global.base in refl) (unfold perc.Global.base in refl) (unfold perc.Global.base in refl)
+      (svm.Trace.signersOk-eq (perc.Global.base I P) W outer (unfold perc.Global.base in refl) (unfold perc.Global.base in refl) (unfold perc.Global.base in refl) ∙ so)
     pickT : (db post : Db) (ix : Ix) → CoreMove I.core W db post ix → Inv2 I.core W db → Inv2 I.core W post
     pickT db post ix (inl mv, n7) a = moves-keeps I.core W db post _ _ _ mv a
     pickT db post ix (inr cr, n7) a = credits-keeps I.core W db post _ _ _ cr a
     go : (ix : Ix) (db post : Db) → mem ix.prog W.regIds ≡ true → svm.Trace.signersOk W ix.signers ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
-      → cond t (perc.Global.coreRun P.fresh ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins) ix db)
-          (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault) ix db)) ≡ ok post → Inv2 I.core W db → Inv2 I.core W post
+      → cond t (perc.Global.coreRun P.fresh ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+          (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → Inv2 I.core W db → Inv2 I.core W post
     go ix db post m s true u e e2 h a =
       pickT db post ix (core-move I.core W P.fresh ix db post h ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22
         (λ t v. svm.Trace.signersOk-pda W ix.signers t s v.3)) a
     go ix db post m s false true e e2 h a =
       let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in
-      perc.Global.ins-keepsI (Inv2 I.core W) perc.Global.noInit (perc.Global.coreCallee I P I.ins) ix db post
+      perc.Global.ins-keepsI (Inv2 I.core W) perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db post
         (local-inv2 I.core ix.prog W ((eqb-eq-false_iff _ _).0 e) (λ x. I.insNotTok (sym pi ∙ x)))
-        (rw pi (cal I.ins I.insNotCore)) (λ hi. absurd cc) h a
+        (rw pi (cal I.ins ix.signers I.insNotCore s)) (λ hi. absurd cc) h a
     go ix db post m s false false e e2 h a =
       let ev : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (m, e, e2)) in
-      perc.Global.vault-keepsI (Inv2 I.core W) P.env (perc.Global.coreCallee I P I.vault) ix db post
+      perc.Global.vault-keepsI (Inv2 I.core W) P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post
         (local-inv2 I.core ix.prog W ((eqb-eq-false_iff _ _).0 e) (λ x. I.vaultNotTok (sym ev ∙ x)))
-        (rw ev (cal I.vault I.vaultNotCore)) h a
+        (rw ev (cal I.vault ix.signers I.vaultNotCore s)) h a
 
 -- ==== TRACE THEOREM (INV-2, BACKING): from any state where every Dex is backed by its vault, after ANY
 -- finite sequence of ANY transactions (any programs, any signers, any slots, any third-party CPI

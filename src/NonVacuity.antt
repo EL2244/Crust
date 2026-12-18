@@ -250,10 +250,11 @@ I1 = record { core = 102; ins = 100; vault = 3
   ; insNotTok = (eqb-eq-false_iff _ _).0 refl ; insNotTok22 = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok = (eqb-eq-false_iff _ _).0 refl ; vaultNotTok22 = (eqb-eq-false_iff _ _).0 refl
   ; insNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotIns = (eqb-eq-false_iff _ _).0 refl }
 
+-- the pool (the withdrawal's account 0) is the InsuranceModule's PDA: the module signs Core's CPI with it
 abbrev pub P1 : Params
 P1 = record { fresh = λ ix db. []
   ; env = record { settleNav = λ ix db. err 0; requestNav = λ ix db. err 0; trail = λ ix db. [] }
-  ; isPda = λ k. false ; pdaOf = λ k. 0 ; fc = λ ix db. err 0 }
+  ; isPda = λ k. eqb k 46308117147849155319388016926022440967534434148014751788959810133800608144317 ; pdaOf = λ k. 100 ; fc = λ ix db. err 0 }
 
 unfolding K2 = (errOf, fromOk, world, perc.Global.coreCallee, perc.Global.base, perc.Global.coreRun, perc.Global.coreCash, svm.Trace.sigOk, svm.Trace.allK,
   svm.Trace.regPda, svm.Trace.foreignCallee, perc.CoreOps.coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.coreDebit, perc.CoreOps.cwChecks,
@@ -465,17 +466,18 @@ I3 = record { core = 102; ins = 100; vault = 101
   ; insNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotCore = (eqb-eq-false_iff _ _).0 refl ; vaultNotIns = (eqb-eq-false_iff _ _).0 refl }
 
 abbrev pub P3 : Params
-P3 = record { fresh = λ ix db. [] ; env = perc.Abi.env0 ; isPda = λ k. false ; pdaOf = λ k. 0 ; fc = λ ix db. err 0 }
+P3 = record { fresh = λ ix db. [] ; env = perc.Abi.env0 ; isPda = λ k. eqb k (key perc.Abi.ixPvSettle 6) ; pdaOf = λ k. 101 ; fc = λ ix db. err 0 }
 
--- the world's Core callee acts as the reference Core op 7 on the settle's CPI (signer rule passes, op 7)
-pub G3-ce : (d : Db) → perc.Global.coreCallee I3 P3 101 (perc.VaultLive.SC perc.Abi.env0 perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000) d
+-- the world's Core callee acts as the reference Core op 7 on the settle's CPI (the vault portfolio's
+-- owner, account 6, is the vault program's PDA, so the vault may sign with it; op 7)
+pub G3-ce : (d : Db) → perc.Global.coreCallee I3 P3 101 perc.Abi.ixPvSettle.signers (perc.VaultLive.SC perc.Abi.env0 perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000) d
     ≡ perc.CoreOps.coreProgram7 svm.Spl.tokenProgram (λ i d. []) (perc.VaultLive.SC perc.Abi.env0 perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000) d
 unfolding K perc.Vault.Module.settleChecks1 perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks perc.Vault.Module.settleChecks2 perc.Ins.Module.mulDivOk perc.Vault.Module.sPay perc.Vault.Module.sLive perc.Vault.Module.vCapPay perc.Vault.Module.vq perc.CoreOps.wcChecks perc.CoreOps.wcPre perc.Vault.Module.settleCpi perc.CoreOps.wcPost perc.CoreOps.cwTransfer perc.VaultLive.exitGateP perc.Global.coreCallee perc.Global.base svm.Trace.sigOk svm.Trace.allK svm.Trace.regPda perc.Global.coreRun perc.CoreOps.coreProgram7
 G3-ce d = refl
 
-pub G3-settle : (db' : Db) × (perc.Vault.Module.settle perc.Abi.env0 (perc.Global.coreCallee I3 P3 101) perc.Abi.ixPvSettle perc.Abi.dbPvCore ≡ ok db')
+pub G3-settle : (db' : Db) × (perc.Vault.Module.settle perc.Abi.env0 (perc.Global.coreCallee I3 P3 101 perc.Abi.ixPvSettle.signers) perc.Abi.ixPvSettle perc.Abi.dbPvCore ≡ ok db')
 unfolding K perc.Vault.Module.settleChecks1 perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks perc.Vault.Module.settleChecks2 perc.Ins.Module.mulDivOk perc.Vault.Module.sPay perc.Vault.Module.sLive perc.Vault.Module.vCapPay perc.Vault.Module.vq perc.CoreOps.wcChecks perc.CoreOps.wcPre perc.Vault.Module.settleCpi perc.CoreOps.wcPost perc.CoreOps.cwTransfer perc.VaultLive.exitGateP
-G3-settle = perc.VaultLive.settle-succeeds-any perc.Abi.env0 (λ i d. []) (perc.Global.coreCallee I3 P3 101) perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000
+G3-settle = perc.VaultLive.settle-succeeds-any perc.Abi.env0 (λ i d. []) (perc.Global.coreCallee I3 P3 101 perc.Abi.ixPvSettle.signers) perc.Abi.ixPvSettle perc.Abi.dbPvCore 40000
   G3-ce refl refl refl omega refl refl refl (λ d h. refl) (λ k m. absurd (let x : false ≡ true = m in cc))
   (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) refl
 

@@ -11,7 +11,7 @@ from svm.Trace use Kept
 -- the world runs an InsuranceModule opcode-2 instruction as the module's `withdraw` (CPIs through the
 -- world's Core callee)
 pub ins-run-op2 : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → ix.prog ≡ I.ins → svm.Bytes.rd 1 ix.ixd 0 ≡ 2
-  → (perc.Global.world I P).run ix.prog ix db ≡ ok post → perc.Ins.Module.withdraw (perc.Global.coreCallee I P I.ins) ix db ≡ ok post
+  → (perc.Global.world I P).run ix.prog ix db ≡ ok post → perc.Ins.Module.withdraw (perc.Global.coreCallee I P I.ins ix.signers) ix db ≡ ok post
 ins-run-op2 I P ix db post pi op h =
   go (leb 1 (svm.Account.ixLen ix)) refl
   where
@@ -19,7 +19,7 @@ ins-run-op2 I P ix db post pi op h =
     c1 = rw pi ((eqb-eq-false_iff _ _).1 I.insNotCore)
     c2 : eqb ix.prog I.ins ≡ true
     c2 = rw pi (eqb-refl I.ins)
-    go : (b : Bool) → leb 1 (svm.Account.ixLen ix) ≡ b → perc.Ins.Module.withdraw (perc.Global.coreCallee I P I.ins) ix db ≡ ok post
+    go : (b : Bool) → leb 1 (svm.Account.ixLen ix) ≡ b → perc.Ins.Module.withdraw (perc.Global.coreCallee I P I.ins ix.signers) ix db ≡ ok post
     go true e = unfold perc.Global.world perc.Ins.Module.dispatch in rw (c1, c2, e, op) at h
     go false e = absurd (let x : err perc.Errors.invalidInstructionData ≡ ok post = unfold perc.Global.world perc.Ins.Module.dispatch in rw (c1, c2, e) at h in cc)
 
@@ -31,7 +31,7 @@ pub queue-bound : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (g0 :
     × (perc.Ins.Module.payout (perc.Ins.Module.kindOf ix db) ix db ≤ svm.Queue.capLimit (perc.Ins.Module.qOf g0 r) (svm.Bytes.rd 8 ix.ixd 1))
 queue-bound I P r g0 ix db post h k0 pi op k1 ne dl =
   let qd : perc.Ins.Module.qOf db (key ix 1) ≡ perc.Ins.Module.qOf g0 r = unfold perc.Ins.Module.qOf fld in rw (k1, k0.0) refl in
-  let Wq = perc.Ins.Promises.withdraw-queue (perc.Global.coreCallee I P I.ins) ix db post (ins-run-op2 I P ix db post pi op h) ne dl in
+  let Wq = perc.Ins.Promises.withdraw-queue (perc.Global.coreCallee I P I.ins ix.signers) ix db post (ins-run-op2 I P ix db post pi op h) ne dl in
   (rw qd at Wq.0, rw qd at Wq.1, rw qd at Wq.2)
 
 -- what the first instruction that changes a live receipt `r` is: an InsuranceModule instruction on `r`
@@ -79,7 +79,7 @@ ins-queue-trace I P g d rc r lv lp = svm.Trace.watch-reach (perc.Global.world I 
 -- the world runs a PercolatorVault opcode-9 instruction as the vault's `settle` (CPIs through the world's
 -- Core callee)
 pub vault-run-op9 : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → ix.prog ≡ I.vault → svm.Bytes.rd 1 ix.ixd 0 ≡ 9
-  → (perc.Global.world I P).run ix.prog ix db ≡ ok post → perc.Vault.Module.settle P.env (perc.Global.coreCallee I P I.vault) ix db ≡ ok post
+  → (perc.Global.world I P).run ix.prog ix db ≡ ok post → perc.Vault.Module.settle P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db ≡ ok post
 vault-run-op9 I P ix db post pv op h =
   unfold perc.Global.world perc.Global.vaultRun in rw (c1, c2, op) at h
   where
@@ -108,7 +108,7 @@ pub settle-first : (I : perc.Global.Ids) (P : perc.Global.Params) (r : ℕ) (g0 
     × ((nav : ℕ) × (P.env.settleNav ix db ≡ ok nav) × (perc.Vault.Module.sPay ix db nav ≤ fld 8 g0 r perc.Vault.Layout.VR_exitCap))
     × (fld 8 post r perc.Vault.Layout.VR_pending ≡ 0)
 settle-first I P r g0 ix db post h k0 pv rk op ne =
-  let S = perc.Vault.Promises.settle-promise P.env (perc.Global.coreCallee I P I.vault) ix db post (vault-run-op9 I P ix db post pv op h) ne in
+  let S = perc.Vault.Promises.settle-promise P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post (vault-run-op9 I P ix db post pv op h) ne in
   let fo : fld 32 db r perc.Vault.Layout.VR_owner ≡ fld 32 g0 r perc.Vault.Layout.VR_owner = unfold fld in rw k0.0 refl in
   let fc : fld 8 db r perc.Vault.Layout.VR_exitCap ≡ fld 8 g0 r perc.Vault.Layout.VR_exitCap = unfold fld in rw k0.0 refl in
   let qv : perc.Vault.Module.vq db r ≡ perc.Vault.Module.vq g0 r = unfold perc.Vault.Module.vq fld in rw k0.0 refl in
