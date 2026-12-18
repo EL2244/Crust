@@ -9,10 +9,14 @@ from svm.Bytes use rd, rd-lt
 from svm.Account use runTx, runTx-ok, commit-reaped, commit-lamports, empty, isWritable, Account, Db, Ix, key, isSigner, isDup, nAccs, nonDup-ne, fld, put, mem, Res, ok, err, bind, bind-ok, bind-ok-id, allOk, fld-put, put-length, eqb-refl, ltb-of-lt, fld-lt
 from svm.Contract use close-lamports, Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond, apply-length, signed-by, missesAll, misses, fld-apply-miss
 from svm.Queue use muldiv-le
-from svm.Cpi use invoke, tail-fld
+from native.Nat use div-mul-le_self
+from svm.Cpi use invoke, tail-fld, invoke-keeps-fld
+from perc.Core use STATUS_ACTIVE, BPS_DEN, M_status, M_insFronted, M_maxFrontBps, M_marketId
+from perc.Ins.Layout use P_marketId
+from svm.Account use ixLen
 from svm.Queue use Q, consume, capLimit, matured, consume-le, consume-drained
-from perc.Ins.Layout use MAGIC_CLOSED, P_totalShares, P_withdrawDelaySlots, R_shares, R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
-from perc.Ins.Module use closeReceipt, closeChecks,
+from perc.Ins.Layout use DEAD_INS_SHARES, R_magic, MAGIC_CLOSED, P_totalShares, P_withdrawDelaySlots, R_shares, R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
+from perc.Ins.Module use coreIx, deposit, depositChecks, depositEffects, depositCpi, dNav, minted, newTotal, closeReceipt, closeChecks,
     cancel, cancelChecks, cancelEffects, withdraw, withdrawChecks, withdrawEffects, kindOf, payout, livePay,
     wCash, wCapLimit, qOf, poolChecks, receiptChecks, nonDup, len, mulDivOk, withdrawCpi, payChecks, coreIx, wLocal, wQueue, liveMkt, requestWithdraw, requestChecks, requestEffects, reqNav
 
@@ -160,3 +164,56 @@ close-promise ix db db' h =
   ( signed-by ix _ 1 c.0 c.1, c.2
   , rw (runTx-ok _ ix db db' h) (commit-reaped _ db db' (key ix 0) (unfold isWritable in c.3) (rw (← q.1) L.1))
   , rw (runTx-ok _ ix db db' h, commit-lamports _ db db' (key ix 1) (unfold isWritable in c.4)) (rw (← q.1) L.0) )
+
+-- what a successful Deposit's requires give
+pub deposit-enabled : (k : ℕ) (ix : Ix) (db : Db) → allOk (depositChecks k ix db) ≡ true →
+    (isSigner ix 2 ≡ true) × (isDup ix 1 ≡ false) × (10 ≤ nAccs ix)
+  × ((db (key ix 0)).owner ≡ ix.prog) × ((db (key ix 1)).owner ≡ ix.prog) × (length (db (key ix 1)).bytes ≡ 136) × (168 ≤ len db (key ix 0))
+  × (fld 1 db (key ix 4) M_status ≡ STATUS_ACTIVE) × (fld 8 db (key ix 0) P_marketId ≡ fld 8 db (key ix 4) M_marketId)
+  × ((eqb k 0 ≡ true) → fld 8 db (key ix 4) M_insFronted ≤ dNav k db (key ix 4) * fld 2 db (key ix 4) M_maxFrontBps / BPS_DEN)
+  × (cond (leb 17 (ixLen ix)) (rd 8 ix.ixd 9) 0 ≤ minted (fld 8 db (key ix 0) P_totalShares) (dNav k db (key ix 4)) (rd 8 ix.ixd 1))
+  × (0 < fld 8 db (key ix 0) P_totalShares → 0 < dNav k db (key ix 4))
+  × (fld 8 db (key ix 0) P_totalShares ≡ 0 → DEAD_INS_SHARES < rd 8 ix.ixd 1)
+  × (newTotal (fld 8 db (key ix 0) P_totalShares) (dNav k db (key ix 4)) (rd 8 ix.ixd 1) < 2 ^ 64)
+  × (cond (eqb (fld 4 db (key ix 1) R_magic) 0) 0 (fld 8 db (key ix 1) R_shares)
+       + minted (fld 8 db (key ix 0) P_totalShares) (dNav k db (key ix 4)) (rd 8 ix.ixd 1) < 2 ^ 64)
+  × ((fld 4 db (key ix 1) R_magic ≡ 0 → ⊥) → (eqb (fld 32 db (key ix 1) R_owner) (key ix 2) ≡ true))
+unfolding depositChecks poolChecks nonDup allOk mulDivOk len newTotal minted
+deposit-enabled k ix db h = grind_qf
+
+-- DEPOSIT: only into an active market under its front cap, bound to the pool's market instance;
+-- shares are minted at the combined NAV with NO DILUTION (minted * NAV ≤ amount * S), the first
+-- deposit locks DEAD_INS_SHARES for good, the slippage floor holds, and the pool supply and the
+-- receipt grow by exactly the minted shares (through the Core CPI, which cannot touch them).
+pub deposit-promise : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → deposit core ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥) →
+  let k = kindOf ix db in let p = key ix 0 in let r = key ix 1 in let m = key ix 4 in
+  let S = fld 8 db p P_totalShares in let nav = dNav k db m in let amt = rd 8 ix.ixd 1 in
+    (fld 1 db m M_status ≡ STATUS_ACTIVE) × (fld 8 db p P_marketId ≡ fld 8 db m M_marketId)
+  × ((eqb k 0 ≡ true) → fld 8 db m M_insFronted ≤ nav * fld 2 db m M_maxFrontBps / BPS_DEN)
+  × (cond (leb 17 (ixLen ix)) (rd 8 ix.ixd 9) 0 ≤ minted S nav amt)
+  × (0 < S → minted S nav amt * nav ≤ amt * S)
+  × (S ≡ 0 → (minted S nav amt + DEAD_INS_SHARES ≡ amt) × (newTotal S nav amt ≡ nav + amt))
+  × (fld 8 db' p P_totalShares ≡ newTotal S nav amt)
+  × (fld 8 db' r R_shares ≡ cond (eqb (fld 4 db r R_magic) 0) 0 (fld 8 db r R_shares) + minted S nav amt)
+  × (fld 8 db' r R_startSlot ≡ ix.slot)
+unfolding deposit
+deposit-promise core ix db db' h ne =
+  let b = bind-ok _ _ db' h in
+  let q = step-ok _ _ db b.0 b.1 in
+  let E = deposit-enabled _ ix db q.0 in
+  let rp : key ix 1 ≡ key ix 0 → ⊥ = nonDup-ne ix 1 0 E.1 omega omega in
+  let pr : eqb (key ix 0) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. rp (sym e)) in
+  let rq : eqb (key ix 1) (key ix 0) ≡ false = (eqb-eq-false_iff _ _).1 rp in
+  let lp : leb 24 (length (db (key ix 0)).bytes) ≡ true = (leb-eq-true_iff _ _).1 (unfold len in omega) in
+  let keep : (j w o : ℕ) → (db j).owner ≡ ix.prog → fld w db' j o ≡ fld w (apply (depositEffects (kindOf ix db) ix db) db) j o
+     = λ j w o own. rw q.1 (invoke-keeps-fld core _ b.0 db' j w o b.2
+         (rw (← q.1, apply-owner (depositEffects (kindOf ix db) ix db) db j, own) (unfold depositCpi coreIx in λ e. ne (sym e)))) in
+  ( E.7, E.8, E.9, E.10
+  , λ s. unfold minted in rw ((eqb-eq-false_iff _ _).1 (λ e. absurd omega)) (div-mul-le_self _ _)
+  , λ s. unfold minted newTotal in rw s (let a = E.12 s in (omega, refl))
+  , rw (keep (key ix 0) 8 16 E.3) (unfold depositEffects in rw (apply-append _ _ db)
+      (unfold apply apply1 in simp (fld-put, put-length, apply-length, eqb-refl, pr, lp, ltb-of-lt E.13) refl))
+  , rw (keep (key ix 1) 8 8 E.4) (unfold depositEffects in rw (apply-append _ _ db)
+      (unfold apply apply1 in simp (fld-put, put-length, apply-length, eqb-refl, rq, E.5, ltb-of-lt E.14) refl))
+  , rw (keep (key ix 1) 8 104 E.4) (unfold depositEffects in rw (apply-append _ _ db)
+      (unfold apply apply1 in simp (fld-put, put-length, apply-length, eqb-refl, rq, E.5, ltb-of-lt ix.slot_ok) refl)) )
