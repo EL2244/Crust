@@ -26,5 +26,5 @@ for n in sys.argv[2:]:
     s=set(); deps(n,s)
     gen=sum(decl[m][2] for m in s if decl[m][0].startswith('svm-antt'))
     loc=sum(decl[m][2] for m in s if m==n)
-    proof=sum(decl[m][2] for m in s if m.split(":")[0] in ("Ins/Promises","Vault/Promises","SharePool"))
+    proof=sum(decl[m][2] for m in s if m.split(":")[0] in ("Ins/Promises","Vault/Promises","SharePool","Linked","ByteLevel"))
     print(f"{n}|{decl[n][1]}|{decl[n][2]}|{proof}|{gen}")
