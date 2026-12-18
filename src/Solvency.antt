@@ -1,0 +1,105 @@
+-- INV-2 (BACKING): every Dex's vaultBalance is held by its vault token account — a classic SPL account
+-- whose authority is itself, a PDA of a deployed program, with no delegate — and distinct Dexes have
+-- distinct vaults. `V <= SPL`, not `V == SPL`: anyone may transfer tokens INTO a vault (a donation).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eqb-refl
+from svm.Spl use TOKEN_PROGRAM, amount, T_owner, T_delegateOpt
+from svm.Trace use World, regPda
+from perc.Core use D_vaultBalance, D_vaultPda
+from perc.Global use isDex
+
+unfoldable pub vaultKey : Db → ℕ → ℕ
+vaultKey db k = fld 32 db k D_vaultPda
+
+-- the vault token account `t`
+abbrev pub VaultFacts : World → Db → ℕ → Type 0
+VaultFacts w db t = ((db t).owner ≡ TOKEN_PROGRAM) × (fld 32 db t T_owner ≡ t) × (fld 4 db t T_delegateOpt ≡ 0)
+  × (regPda w t ≡ true) × (0 < (db t).lamports)
+
+abbrev pub Backed : ℕ → World → Db → Type 0
+Backed core w db = (k : ℕ) → isDex core (db k) ≡ true → VaultFacts w db (vaultKey db k) × (fld 8 db k D_vaultBalance ≤ amount db (vaultKey db k))
+
+abbrev pub Distinct : ℕ → Db → Type 0
+Distinct core db = (k j : ℕ) → isDex core (db k) ≡ true → isDex core (db j) ≡ true → vaultKey db k ≡ vaultKey db j → k ≡ j
+
+abbrev pub Inv2 : ℕ → World → Db → Type 0
+Inv2 core w db = Backed core w db × Distinct core db
+
+-- a transition that debits at most `amt` from ONE Dex `k0` and from its vault `t0`
+pub record Moves (core : ℕ) (w : World) (db post : Db) (k0 t0 amt : ℕ) : Type 0 where
+  pub anchor : (amt ≡ 0) ⊎ ((isDex core (db k0) ≡ true) × (vaultKey db k0 ≡ t0))
+  pub dex : (k : ℕ) → isDex core (post k) ≡ true → (isDex core (db k) ≡ true) × (vaultKey post k ≡ vaultKey db k)
+    × (fld 8 post k D_vaultBalance + cond (eqb k k0) amt 0 ≤ fld 8 db k D_vaultBalance)
+  pub tok : (t : ℕ) → VaultFacts w db t → VaultFacts w post t × (amount db t ≤ amount post t + cond (eqb t t0) amt 0)
+
+-- SUCH A TRANSITION KEEPS INV-2
+pub moves-keeps : (core : ℕ) (w : World) (db post : Db) (k0 t0 amt : ℕ) → Moves core w db post k0 t0 amt → Inv2 core w db → Inv2 core w post
+moves-keeps core w db post k0 t0 amt m i = (bk, ds)
+  where
+    sel : (k : ℕ) → isDex core (db k) ≡ true → (b : Bool) → eqb k k0 ≡ b → (c : Bool) → eqb (vaultKey db k) t0 ≡ c
+      → ((amt ≡ 0) ⊎ ((isDex core (db k0) ≡ true) × (vaultKey db k0 ≡ t0))) → cond c amt 0 ≤ cond b amt 0
+    sel k dk b eb false ec an = omega
+    sel k dk true eb true ec an = omega
+    sel k dk false eb true ec (inl z) = rw z omega
+    sel k dk false eb true ec (inr x) =
+      absurd ((eqb-eq-false_iff _ _).0 eb (i.1 k k0 dk x.0 ((eqb-eq-true_iff _ _).0 ec ∙ sym x.1)))
+    bk : Backed core w post
+    bk k d =
+      let a = m.dex k d in
+      let b = i.0 k a.0 in
+      let c = m.tok (vaultKey db k) b.0 in
+      let s = sel k a.0 (eqb k k0) refl (eqb (vaultKey db k) t0) refl m.anchor in
+      rw a.1 (c.0, omega (a.2, b.1, c.1, s))
+    ds : Distinct core post
+    ds k j dk dj e = let a = m.dex k dk in let b = m.dex j dj in i.1 k j a.0 b.0 (sym a.1 ∙ e ∙ b.1)
+
+pub cond00 : (b : Bool) → cond {A = ℕ} b 0 0 ≡ 0
+cond00 true = refl
+cond00 false = refl
+
+-- a transition that leaves every Core account's data and owner, admits no new Core account with
+-- data, and keeps every vault (only credits it) is a zero-debit move
+pub moves-id : (core : ℕ) (w : World) (db post : Db) (k0 t0 : ℕ)
+  → ((k : ℕ) → (db k).owner ≡ core → svm.Trace.Kept (db k) (post k))
+  → ((k : ℕ) → ((db k).owner ≡ core → ⊥) → (post k).owner ≡ core → svm.Trace.zeros (post k).bytes ≡ true)
+  → ((t : ℕ) → VaultFacts w db t → VaultFacts w post t × (amount db t ≤ amount post t))
+  → Moves core w db post k0 t0 0
+moves-id core w db post k0 t0 hc ha ht = record
+  { anchor = inl refl
+  ; dex = λ k d. go k d (eqb (db k).owner core) refl
+  ; tok = λ t v. let r = ht t v in (r.0, rw (cond00 (eqb t t0)) (omega r.1)) }
+  where
+    go : (k : ℕ) → isDex core (post k) ≡ true → (b : Bool) → eqb (db k).owner core ≡ b
+      → (isDex core (db k) ≡ true) × (vaultKey post k ≡ vaultKey db k) × (fld 8 post k D_vaultBalance + cond (eqb k k0) 0 0 ≤ fld 8 db k D_vaultBalance)
+    go k d true e = let kp = hc k ((eqb-eq-true_iff _ _).0 e) in
+      ( rw (← kp.0, ← kp.1) (unfold isDex in d)
+      , unfold vaultKey in svm.Account.fld-bytes 32 db post k D_vaultPda kp.0
+      , rw (svm.Account.fld-bytes 8 db post k D_vaultBalance kp.0, cond00 (eqb k k0)) omega )
+    go k d false e =
+      let o : (post k).owner ≡ core = (eqb-eq-true_iff _ _).0 (unfold isDex in grind_qf d) in
+      let z = ha k ((eqb-eq-false_iff _ _).0 e) o in
+      absurd (let m : svm.Bytes.rd 4 (post k).bytes 0 ≡ 0 = svm.Trace.rd-zeros-of 4 (post k).bytes 0 z in unfold isDex in grind_qf (d, m))
+
+-- A FOREIGN INSTRUCTION IS A ZERO-DEBIT MOVE (vaults can only be credited)
+pub moves-foreign : (core : ℕ) (w : World) (ix : Ix) (db post : Db) (k0 t0 : ℕ) → mem core w.regIds ≡ true
+  → svm.Trace.signersOk w ix.signers ≡ true → svm.Trace.ForeignOk w db post → svm.Trace.SplSpec w ix db post → Moves core w db post k0 t0 0
+moves-foreign core w ix db post k0 t0 cr so f sp = moves-id core w db post k0 t0
+  (λ k o. f.others k (rw o cr))
+  (λ k n o. go k n o (mem (db k).owner w.regIds) refl)
+  (λ t v. let s = svm.Trace.pda-token-safe w ix db post t so sp v.0 v.1 v.2 v.3 in
+    let u : (eqb (post t).owner TOKEN_PROGRAM ≡ true) × (native.Bool.leb (db t).lamports (post t).lamports ≡ true)
+          × (native.Bool.leb (amount db t) (amount post t) ≡ true) × (eqb (fld 32 post t T_owner) (fld 32 db t T_owner) ≡ true)
+          × (eqb (fld 4 post t T_delegateOpt) (fld 4 db t T_delegateOpt) ≡ true) = unfold svm.Trace.tokSafe in grind_qf s in
+    let lam : (db t).lamports ≤ (post t).lamports = (native.Bool.leb-eq-true_iff _ _).0 u.1 in
+    ( ( (eqb-eq-true_iff _ _).0 u.0, (eqb-eq-true_iff _ _).0 u.3 ∙ v.1, (eqb-eq-true_iff _ _).0 u.4 ∙ v.2, v.3, omega (v.4, lam) )
+    , (native.Bool.leb-eq-true_iff _ _).0 u.2 ))
+  where
+    go : (k : ℕ) → ((db k).owner ≡ core → ⊥) → (post k).owner ≡ core → (b : Bool) → mem (db k).owner w.regIds ≡ b → svm.Trace.zeros (post k).bytes ≡ true
+    go k n o true e = absurd (n (sym (f.others k e).1 ∙ o))
+    go k n o false e = f.assign k e (rw o cr)
