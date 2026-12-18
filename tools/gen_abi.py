@@ -95,7 +95,7 @@ unfolding K = (bytesOf, lamOf, codeOf,
   perc.Vault.Module.sLive, perc.Vault.Module.sPay, perc.Vault.Module.settleChecks2, perc.Vault.Module.settleEffects,
   perc.Vault.Module.settleCpi, perc.Vault.Module.exitGate, perc.Vault.Module.settlePay, perc.Vault.Module.settleTail,
   perc.Vault.Module.settleAfterNav, settle, coreRef,
-  coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.cwChecks, perc.CoreOps.cwEffects, perc.CoreOps.cwTransfer,
+  coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.coreDebit, perc.CoreOps.cwChecks, perc.CoreOps.cwEffects, perc.CoreOps.cwTransfer,
   tokenProgram, svm.Spl.transferChecked, svm.Spl.tcChecks, svm.Spl.tcEffects)
 
 -- a Core program that accepts every CPI and changes nothing

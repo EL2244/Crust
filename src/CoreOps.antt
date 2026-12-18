@@ -70,9 +70,13 @@ cwTransfer ix db = record
   ; ixd = wr 1 (wr 8 (wr 1 (replicate 10 0) 9 (fld 1 db (key ix 0) D_decimals)) 1 (rd 8 ix.ixd 1)) 0 12
   ; slot = ix.slot; slot_ok = ix.slot_ok }
 
+-- a Core debit: requires `cs`, debit of a state account's cash at `cO` and of the Dex total at
+-- `tO` and vault balance, then the vault-PDA-signed TransferChecked (Core ops 7, 9, 25 share it)
+unfoldable pub coreDebit : (Ix → Db → Res Db) → List (Bool × ℕ) → ℕ → ℕ → Ix → Db → Res Db
+coreDebit tok cs cO tO ix db = bind (step cs (cwEffects ix db cO tO) db) (λ db1. invoke tok ix.prog (cwTransfer ix db) db1)
+
 unfoldable pub coreWithdraw : (Ix → Db → Res Db) → ℕ → ℕ → ℕ → Ix → Db → Res Db
-coreWithdraw tok cO aO tO ix db =
-  bind (step (cwChecks ix db cO aO tO) (cwEffects ix db cO tO) db) (λ db1. invoke tok ix.prog (cwTransfer ix db) db1)
+coreWithdraw tok cO aO tO ix db = coreDebit tok (cwChecks ix db cO aO tO) cO tO ix db
 
 -- Core as a callee (ops 9 and 25 only), over a token program
 unfoldable pub coreProgram : (Ix → Db → Res Db) → Ix → Db → Res Db

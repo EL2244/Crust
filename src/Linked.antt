@@ -14,7 +14,7 @@ from svm.Cpi use invoke, invoke-passed, invoke-unpassed
 from svm.Spl use amount, tokenProgram, transferChecked, tc-moves, T_amount, tokenProgram-tc
 from perc.Core use M_magic, D_vaultBalance
 from perc.Ins.Module use nonDup, len
-from perc.CoreOps use coreWithdraw, cwChecks, cwEffects, cwTransfer, coreProgram, authOff, totOff
+from perc.CoreOps use coreDebit, coreWithdraw, cwChecks, cwEffects, cwTransfer, coreProgram, authOff, totOff
 from perc.Core use M_insurance, M_insuranceAuth, M_buffer, M_bufferAuth, D_totalInsurance, D_totalBuffer
 from perc.Errors use invalidInstruction
 from svm.Account use Res, err
@@ -22,6 +22,16 @@ from perc.Ins.Module use withdraw, withdrawCpi, withdrawOp, cashOff, coreIx, pay
 from perc.Ins.Promises use coreIx-op, coreIx-amount, withdraw-split, withdraw-enabled2
 
 -- what Core's requires give
+-- the facts a Core debit's requires give (state account of `L` bytes)
+abbrev pub DebitT : Ix → Db → ℕ → ℕ → ℕ → Type 0
+DebitT ix db cO tO L =
+    (7 ≤ nAccs ix) × (isDup ix 1 ≡ false) × (isDup ix 3 ≡ false) × (isDup ix 4 ≡ false) × (isDup ix 5 ≡ false)
+  × (len db (key ix 0) ≡ 136) × (len db (key ix 1) ≡ L)
+  × (0 < rd 8 ix.ixd 1) × (rd 8 ix.ixd 1 ≤ fld 8 db (key ix 1) cO) × (rd 8 ix.ixd 1 ≤ fld 8 db (key ix 0) tO)
+  × (rd 8 ix.ixd 1 ≤ fld 8 db (key ix 0) D_vaultBalance) × (eqb (key ix 3) (key ix 5) ≡ false)
+  × (eqb (db (key ix 5)).owner (key ix 6) ≡ true) × (eqb (db (key ix 4)).owner (key ix 6) ≡ true)
+  × (isDup ix 2 ≡ false) × (isDup ix 6 ≡ false) × (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (db (key ix 1)).owner ix.prog ≡ true)
+
 pub cw-enabled : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (cwChecks ix db cO aO tO) ≡ true →
     (7 ≤ nAccs ix) × (isDup ix 1 ≡ false) × (isDup ix 3 ≡ false) × (isDup ix 4 ≡ false) × (isDup ix 5 ≡ false)
   × (len db (key ix 0) ≡ 136) × (len db (key ix 1) ≡ 464)
@@ -44,19 +54,19 @@ cwT-op ix db = rd-wr_same 1 _ 0 12 (rw (length-wr 8 _ 1 _, length-wr 1 (replicat
 -- CORE MOVES (backward, exact): a successful Core withdrawal debits the market cash bucket, the
 -- Dex total and the Dex vault balance by `amount`, moves exactly `amount` of tokens from the Dex
 -- vault to the destination, and (by the CPI boundary) touches nothing else of its own.
-pub core-moves : (cO aO tO : ℕ) (ix : Ix) (db post : Db) → coreWithdraw tokenProgram cO aO tO ix db ≡ ok post
-  → cO + 8 ≤ 464 → (tO + 8 ≤ 88) ⊎ (96 ≤ tO) → tO + 8 ≤ 136 →
+pub debit-moves : (cs : List (Bool × ℕ)) (cO tO L : ℕ) (ix : Ix) (db post : Db) → coreDebit tokenProgram cs cO tO ix db ≡ ok post
+  → (allOk cs ≡ true → DebitT ix db cO tO L) → cO + 8 ≤ L → (tO + 8 ≤ 88) ⊎ (96 ≤ tO) → tO + 8 ≤ 136 →
     (amount post (key ix 3) ≡ amount db (key ix 3) + rd 8 ix.ixd 1)
   × (amount post (key ix 5) + rd 8 ix.ixd 1 ≡ amount db (key ix 5))
   × (fld 8 post (key ix 1) cO + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 1) cO)
   × (fld 8 post (key ix 0) tO + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 0) tO)
   × (fld 8 post (key ix 0) D_vaultBalance + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 0) D_vaultBalance)
-unfolding coreWithdraw
-core-moves cO aO tO ix db post h hc ht hd =
+unfolding coreDebit
+debit-moves cs cO tO L ix db post h facts hc ht hd =
   let T = cwTransfer ix db in
-  let b = bind-ok (svm.Contract.step (cwChecks ix db cO aO tO) (cwEffects ix db cO tO) db) (λ d. invoke tokenProgram ix.prog T d) post h in
+  let b = bind-ok (svm.Contract.step cs (cwEffects ix db cO tO) db) (λ d. invoke tokenProgram ix.prog T d) post h in
   let q = step-ok _ _ db b.0 b.1 in
-  let E = cw-enabled ix db cO aO tO q.0 in
+  let E = facts q.0 in
   let n31 : eqb (key ix 3) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (nonDup-ne ix 3 1 E.2 omega omega) in
   let n30 : eqb (key ix 3) (key ix 0) ≡ false = (eqb-eq-false_iff _ _).1 (nonDup-ne ix 3 0 E.2 omega omega) in
   let n51 : eqb (key ix 5) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (nonDup-ne ix 5 1 E.4 omega omega) in
@@ -90,7 +100,7 @@ core-moves cO aO tO ix db post h hc ht hd =
   let p5 : amount post (key ix 5) ≡ amount ip.0 (key ix 5) = fld-bytes 8 ip.0 post (key ix 5) 64 (ap (λ a. a.bytes) (rw pe at ip5.2)) in
   let u1 : post (key ix 1) ≡ b.0 (key ix 1) = invoke-unpassed tokenProgram ix.prog T b.0 post (key ix 1) b.2 (unfold cwTransfer mem in grind_qf (n01b, n41, n13)) in
   let u0 : post (key ix 0) ≡ b.0 (key ix 0) = invoke-unpassed tokenProgram ix.prog T b.0 post (key ix 0) b.2 (unfold cwTransfer mem in grind_qf (n05, n04, n03)) in
-  let l1 : native.List.length (db (key ix 1)).bytes ≡ 464 = unfold len in E.6 in
+  let l1 : native.List.length (db (key ix 1)).bytes ≡ L = unfold len in E.6 in
   let l0 : native.List.length (db (key ix 0)).bytes ≡ 136 = unfold len in E.5 in
   ( p3 ∙ mv1 ∙ ap (λ x. x + amt) fb3
   , ap (λ x. x + amt) p5 ∙ mv0 ∙ fb5
@@ -102,6 +112,16 @@ core-moves cO aO tO ix db post h hc ht hd =
       ∙ rw (← q.1) (unfold cwEffects in simp (fx, n01, l0) (grind (fld-lt 8 db (key ix 0) 88, E.10))) )
 
 -- the module's Core call reaches Core op 9 (insurance pool) or op 25 (buffer pool)
+pub core-moves : (cO aO tO : ℕ) (ix : Ix) (db post : Db) → coreWithdraw tokenProgram cO aO tO ix db ≡ ok post
+  → cO + 8 ≤ 464 → (tO + 8 ≤ 88) ⊎ (96 ≤ tO) → tO + 8 ≤ 136 →
+    (amount post (key ix 3) ≡ amount db (key ix 3) + rd 8 ix.ixd 1)
+  × (amount post (key ix 5) + rd 8 ix.ixd 1 ≡ amount db (key ix 5))
+  × (fld 8 post (key ix 1) cO + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 1) cO)
+  × (fld 8 post (key ix 0) tO + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 0) tO)
+  × (fld 8 post (key ix 0) D_vaultBalance + rd 8 ix.ixd 1 ≡ fld 8 db (key ix 0) D_vaultBalance)
+unfolding coreWithdraw
+core-moves cO aO tO ix db post h hc ht hd = debit-moves _ cO tO 464 ix db post h (cw-enabled ix db cO aO tO) hc ht hd
+
 pub coreProgram-W : (tok : Ix → Db → Res Db) (k : ℕ) (ix : Ix) (amt : ℕ) (d : Db)
   → coreProgram tok (withdrawCpi k ix amt) d ≡ coreWithdraw tok (cashOff k) (authOff k) (totOff k) (withdrawCpi k ix amt) d
 unfolding coreProgram
@@ -184,14 +204,13 @@ withdraw-linked ix db db' h ne pos =
 -- token transfer's requires hold on the pre state ("vault funded, destination live, mint and
 -- decimals match, the vault is its own authority"), and Core is not the token program, then the
 -- Core withdrawal succeeds.
-pub core-succeeds : (cO aO tO : ℕ) (ix : Ix) (db : Db)
-  → allOk (cwChecks ix db cO aO tO) ≡ true → allOk (svm.Spl.tcChecks (cwTransfer ix db) db) ≡ true → (key ix 6 ≡ ix.prog → ⊥)
-  → (post : Db) × (coreWithdraw tokenProgram cO aO tO ix db ≡ ok post)
-unfolding coreWithdraw
-core-succeeds cO aO tO ix db h1 h2 ne =
+pub debit-succeeds : (cs : List (Bool × ℕ)) (cO tO L : ℕ) (ix : Ix) (db : Db) → DebitT ix db cO tO L
+  → allOk cs ≡ true → allOk (svm.Spl.tcChecks (cwTransfer ix db) db) ≡ true → (key ix 6 ≡ ix.prog → ⊥)
+  → (post : Db) × (coreDebit tokenProgram cs cO tO ix db ≡ ok post)
+unfolding coreDebit
+debit-succeeds cs cO tO L ix db E h1 h2 ne =
   let T = cwTransfer ix db in
   let dbc = apply (cwEffects ix db cO tO) db in
-  let E = cw-enabled ix db cO aO tO h1 in
   let fr : (j : ℕ) → isDup ix j ≡ false → 1 < j → j < nAccs ix → dbc (key ix j) ≡ db (key ix j) =
         λ j dj p1 p2. apply-frame _ db (key ix j) (unfold cwEffects foot effKey mem in
           grind_qf ((eqb-eq-false_iff _ _).1 (nonDup-ne ix j 0 dj omega omega), (eqb-eq-false_iff _ _).1 (nonDup-ne ix j 1 dj omega omega))) in
@@ -219,14 +238,21 @@ core-succeeds cO aO tO ix db h1 h2 ne =
   , rw (svm.Contract.step-all _ _ db h1) (unfold invoke in rw (s2, ok) refl) )
 
 -- what Core leaves alone: the authority, the mint and the token program account
-pub core-frame : (cO aO tO : ℕ) (ix : Ix) (db post : Db) → coreWithdraw tokenProgram cO aO tO ix db ≡ ok post
-  → (post (key ix 2) ≡ db (key ix 2)) × (post (key ix 4) ≡ db (key ix 4)) × (post (key ix 6) ≡ db (key ix 6))
+pub core-succeeds : (cO aO tO : ℕ) (ix : Ix) (db : Db)
+  → allOk (cwChecks ix db cO aO tO) ≡ true → allOk (svm.Spl.tcChecks (cwTransfer ix db) db) ≡ true → (key ix 6 ≡ ix.prog → ⊥)
+  → (post : Db) × (coreWithdraw tokenProgram cO aO tO ix db ≡ ok post)
 unfolding coreWithdraw
-core-frame cO aO tO ix db post h =
+core-succeeds cO aO tO ix db h1 h2 ne = debit-succeeds _ cO tO 464 ix db (cw-enabled ix db cO aO tO h1) h1 h2 ne
+
+pub debit-frame : (cs : List (Bool × ℕ)) (cO tO L : ℕ) (ix : Ix) (db post : Db) → coreDebit tokenProgram cs cO tO ix db ≡ ok post
+  → (allOk cs ≡ true → DebitT ix db cO tO L)
+  → (post (key ix 2) ≡ db (key ix 2)) × (post (key ix 4) ≡ db (key ix 4)) × (post (key ix 6) ≡ db (key ix 6))
+unfolding coreDebit
+debit-frame cs cO tO L ix db post h facts =
   let T = cwTransfer ix db in
-  let b = bind-ok (svm.Contract.step (cwChecks ix db cO aO tO) (cwEffects ix db cO tO) db) (λ d. invoke tokenProgram ix.prog T d) post h in
+  let b = bind-ok (svm.Contract.step cs (cwEffects ix db cO tO) db) (λ d. invoke tokenProgram ix.prog T d) post h in
   let q = step-ok _ _ db b.0 b.1 in
-  let E = cw-enabled ix db cO aO tO q.0 in
+  let E = facts q.0 in
   let ne : (i j : ℕ) → isDup ix i ≡ false → j < i → i < 7 → eqb (key ix i) (key ix j) ≡ false = λ i j d p r. (eqb-eq-false_iff _ _).1 (nonDup-ne ix i j d p (omega E.0)) in
   let ne' : (i j : ℕ) → isDup ix i ≡ false → j < i → i < 7 → eqb (key ix j) (key ix i) ≡ false =
         λ i j d p r. (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix i j d p (omega E.0) (sym e)) in
@@ -246,6 +272,11 @@ core-frame cO aO tO ix db post h =
       ∙ fr 6 (ne 6 1 E.15 omega omega) (ne 6 0 E.15 omega omega) )
 
 -- Core's requires and transfer read only its dex, market, mint and vault accounts
+pub core-frame : (cO aO tO : ℕ) (ix : Ix) (db post : Db) → coreWithdraw tokenProgram cO aO tO ix db ≡ ok post
+  → (post (key ix 2) ≡ db (key ix 2)) × (post (key ix 4) ≡ db (key ix 4)) × (post (key ix 6) ≡ db (key ix 6))
+unfolding coreWithdraw
+core-frame cO aO tO ix db post h = debit-frame _ cO tO 464 ix db post h (cw-enabled ix db cO aO tO)
+
 pub cwChecks-cong : (ix : Ix) (d d' : Db) (cO aO tO : ℕ) → d' (key ix 0) ≡ d (key ix 0) → d' (key ix 1) ≡ d (key ix 1)
   → d' (key ix 4) ≡ d (key ix 4) → d' (key ix 5) ≡ d (key ix 5) → cwChecks ix d' cO aO tO ≡ cwChecks ix d cO aO tO
 unfolding cwChecks len fld
