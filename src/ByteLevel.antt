@@ -12,8 +12,8 @@ from svm.Account use Db, Ix, key, nAccs, fld, ok, runTx, allOk, eqb-refl, isDup
 from svm.Contract use apply, apply-length, step-ok
 from svm.Serial use runB, runB-refines, wfAll, wfE, inData, Fits, apply-fits, noLam, firstIdx-head, firstIdx-nodup,
     execB, lowerAll, execB-apply, image, dataAddr, slotAddr, slotAddr-cong, rd-data
-from perc.Ins.Module use cancel, cancelChecks, cancelEffects, nonDup, len, requestWithdraw, requestChecks, requestEffects, kindOf, poolChecks, receiptChecks
-from perc.Ins.Layout use R_pending, R_startSlot
+from perc.Ins.Module use closeReceipt, closeChecks, cancel, cancelChecks, cancelEffects, nonDup, len, requestWithdraw, requestChecks, requestEffects, kindOf, poolChecks, receiptChecks
+from perc.Ins.Layout use R_pending, R_startSlot, MAGIC_CLOSED
 from perc.Ins.Promises use cancel-promise
 
 -- CancelWithdraw: well-formed effects whenever its requires hold
@@ -79,3 +79,39 @@ unfolding perc.Vault.Module.cancelW
 pv-cancel-bytes ix db F k =
   runB-refines _ _ ix db (pv-cancel-wf ix db)
     (λ a j m. apply-fits _ db j (unfold perc.Vault.Module.cancelEffects perc.Vault.Module.accrue noLam in refl) (F j)) k
+
+-- CloseReceipt: the rent reclaim holds at byte level
+pub ins-close-wf : (ix : Ix) (db : Db) → allOk (closeChecks ix db) ≡ true
+  → wfAll ix db (svm.Contract.closeEffs db (key ix 0) (key ix 1) MAGIC_CLOSED) ≡ true
+ins-close-wf ix db a =
+  let c : (2 ≤ nAccs ix) × (isDup ix 1 ≡ false) × (native.List.length (db (key ix 0)).bytes ≡ 136)
+        = unfold closeChecks nonDup allOk len in grind_qf a in
+  let f0 = firstIdx-head ix omega in let f1 = firstIdx-nodup ix 1 c.1 omega in
+  unfold svm.Contract.closeEffs wfAll wfE inData svm.Contract.effKey in grind_qf (f0.0, f0.1, f1, c.1, c.2, eqb-refl (key ix 0), eqb-refl (key ix 1))
+
+pub ins-close-fits : (ix : Ix) (db : Db) → ((k : ℕ) → Fits (db k)) → allOk (closeChecks ix db) ≡ true
+  → (j : ℕ) → Fits (apply (svm.Contract.closeEffs db (key ix 0) (key ix 1) MAGIC_CLOSED) db j)
+ins-close-fits ix db F a j =
+  let c : (2 ≤ nAccs ix) × (isDup ix 1 ≡ false) × ((db (key ix 1)).lamports + (db (key ix 0)).lamports < 2 ^ 64)
+        = unfold closeChecks nonDup allOk in grind_qf a in
+  let ro : eqb (key ix 0) (key ix 1) ≡ false = (native.Bool.eqb-eq-false_iff _ _).1 (λ e. svm.Account.nonDup-ne ix 1 0 c.1 omega omega (sym e)) in
+  ( unfold svm.Contract.closeEffs apply svm.Contract.apply1 svm.Account.put svm.Account.setData svm.Account.upd in
+      grind_qf (c.2, (F j).0, (F (key ix 1)).0, ro)
+  , rw (svm.Contract.apply-owner _ db j) (F j).1
+  , rw (apply-length _ db j) (F j).2 )
+
+pub ins-close-bytes : (ix : Ix) (db : Db) → ((k : ℕ) → Fits (db k)) → (k : ℕ)
+  → runB closeChecks (λ i d. svm.Contract.closeEffs d (key i 0) (key i 1) MAGIC_CLOSED) ix db k ≡ runTx closeReceipt ix db k
+unfolding closeReceipt
+ins-close-bytes ix db F k = runB-refines _ _ ix db (ins-close-wf ix db) (λ a j m. ins-close-fits ix db F a j) k
+
+-- RENT RECLAIMABLE, at byte level: the byte-level run deletes the receipt and credits its owner
+-- with every lamport it held
+pub ins-close-bytes-rent : (ix : Ix) (db db' : Db) → closeReceipt ix db ≡ ok db' → ((k : ℕ) → Fits (db k)) →
+    (runB closeChecks (λ i d. svm.Contract.closeEffs d (key i 0) (key i 1) MAGIC_CLOSED) ix db (key ix 0) ≡ svm.Account.empty)
+  × ((runB closeChecks (λ i d. svm.Contract.closeEffs d (key i 0) (key i 1) MAGIC_CLOSED) ix db (key ix 1)).lamports
+       ≡ (db (key ix 1)).lamports + (db (key ix 0)).lamports)
+ins-close-bytes-rent ix db db' h F =
+  let P = perc.Ins.Promises.close-promise ix db db' h in
+  ( ins-close-bytes ix db F (key ix 0) ∙ P.2
+  , ap (λ a. a.lamports) (ins-close-bytes ix db F (key ix 1)) ∙ P.3 )
