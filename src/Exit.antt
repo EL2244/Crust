@@ -1,0 +1,101 @@
+-- LIVENESS (TRACE) for the insurance / buffer LP exit: from every reachable state, the LP's checkable
+-- facts about its OWN accounts (receipt, pool, market binding, mint, destination) give a transaction it
+-- signs that succeeds through the world and pays exactly the payout. Core's requires and the token
+-- program's are DERIVED here — from the invariants (INV-1/2/3) and those facts — not assumed.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, leb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eqb-refl, isDup, nonDup-ne
+from perc.Global use isDex
+from perc.Buckets use stateOf
+from perc.Solvency use bsplit
+
+abbrev pub kOf : Ix → Db → ℕ
+kOf ix db = perc.Ins.Module.kindOf ix db
+
+abbrev pub W : Ix → Db → Ix
+W ix db = perc.Ins.Module.withdrawCpi (kOf ix db) ix (perc.Ins.Module.payout (kOf ix db) ix db)
+
+-- CORE WILL HONOR THE POOL'S WITHDRAWAL: its requires, from the LP's binding facts and the amount bounds
+pub core-ready : (core : ℕ) (ix : Ix) (db : Db)
+  → allOk (perc.Ins.Module.withdrawChecks (kOf ix db) ix db) ≡ true → allOk (perc.Ins.Module.payChecks ix) ≡ true
+  → 0 < perc.Ins.Module.payout (kOf ix db) ix db → key ix 9 ≡ core
+  → isDex core (db (key ix 3)) ≡ true → stateOf core true (db (key ix 4)) ≡ true → fld 32 db (key ix 4) perc.Core.M_dex ≡ key ix 3
+  → fld 32 db (key ix 4) (perc.CoreOps.authOff (kOf ix db)) ≡ key ix 0 → (key ix 0 ≡ 0 → ⊥)
+  → key ix 6 ≡ fld 32 db (key ix 3) perc.Core.D_quoteMint → key ix 7 ≡ fld 32 db (key ix 3) perc.Core.D_vaultPda
+  → (db (key ix 6)).owner ≡ key ix 8 → (db (key ix 7)).owner ≡ key ix 8 → (key ix 5 ≡ key ix 7 → ⊥)
+  → perc.Ins.Module.payout (kOf ix db) ix db ≤ fld 8 db (key ix 4) (perc.Ins.Module.cashOff (kOf ix db))
+  → perc.Ins.Module.payout (kOf ix db) ix db ≤ fld 8 db (key ix 3) (perc.CoreOps.totOff (kOf ix db))
+  → perc.Ins.Module.payout (kOf ix db) ix db ≤ fld 8 db (key ix 3) perc.Core.D_vaultBalance
+  → allOk (perc.CoreOps.cwChecks (W ix db) db (perc.Ins.Module.cashOff (kOf ix db)) (perc.CoreOps.authOff (kOf ix db)) (perc.CoreOps.totOff (kOf ix db))) ≡ true
+unfolding perc.CoreOps.cwChecks perc.Ins.Module.nonDup allOk perc.Ins.Module.withdrawCpi perc.Ins.Module.coreIx svm.Account.isSigner svm.Account.isWritable isDup mem key svm.Bytes.wr native.List.replicate perc.Ins.Module.len fld perc.CoreOps.authOff
+core-ready core ix db h1 hp pos k9 dx mk lk au az qm vk mo vo dv c1 c2 c3 =
+  let P = perc.Ins.Module.payout (kOf ix db) ix db in
+  let nd = perc.Linked.wd-nodup (kOf ix db) ix db h1 in
+  let pl : P < 2 ^ 64 = omega (c1, svm.Account.fld-lt 8 db (key ix 4) (perc.Ins.Module.cashOff (kOf ix db))) in
+  let am : svm.Bytes.rd 8 (W ix db).ixd 1 ≡ P = perc.Ins.Promises.coreIx-amount ix (key ix 9) [ key ix 3, key ix 4, key ix 0, key ix 5, key ix 6, key ix 7, key ix 8 ]
+    [ key ix 3, key ix 4, key ix 5, key ix 7 ] [ key ix 0 ] (perc.Ins.Module.withdrawOp (kOf ix db)) P pl in
+  let dxf : (eqb (db (key ix 3)).owner core ≡ true) × (eqb (length (db (key ix 3)).bytes) perc.Core.DEX_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 3)).bytes 0) perc.Core.MAGIC_DEX ≡ true) = unfold isDex in grind_qf dx in
+  let mkf : (eqb (db (key ix 4)).owner core ≡ true) × (eqb (length (db (key ix 4)).bytes) perc.Core.MKT_SIZE ≡ true)
+      × (eqb (svm.Bytes.rd 4 (db (key ix 4)).bytes 0) perc.Core.MAGIC_MARKET ≡ true) = unfold stateOf in grind_qf mk in
+  let tp : perc.Ins.Module.tokProgOk (key ix 8) ≡ true = unfold perc.Ins.Module.payChecks in grind_qf hp in
+  let b1 : leb P (fld 8 db (key ix 4) (perc.Ins.Module.cashOff (kOf ix db))) ≡ true = (leb-eq-true_iff _ _).1 c1 in
+  let b2 : leb P (fld 8 db (key ix 3) (perc.CoreOps.totOff (kOf ix db))) ≡ true = (leb-eq-true_iff _ _).1 c2 in
+  let b3 : leb P (fld 8 db (key ix 3) perc.Core.D_vaultBalance) ≡ true = (leb-eq-true_iff _ _).1 c3 in
+  let lk2 : eqb (key ix 3) (fld 32 db (key ix 4) perc.Core.M_dex) ≡ true = rw lk (eqb-refl (key ix 3)) in
+  let au2 : eqb (key ix 0) (fld 32 db (key ix 4) (perc.CoreOps.authOff (kOf ix db))) ≡ true = rw au (eqb-refl (key ix 0)) in
+  let az2 : eqb (fld 32 db (key ix 4) (perc.CoreOps.authOff (kOf ix db))) 0 ≡ false = rw au ((eqb-eq-false_iff _ _).1 az) in
+  let qm2 : eqb (key ix 6) (fld 32 db (key ix 3) perc.Core.D_quoteMint) ≡ true = rw qm (eqb-refl _) in
+  let vk2 : eqb (key ix 7) (fld 32 db (key ix 3) perc.Core.D_vaultPda) ≡ true = rw vk (eqb-refl _) in
+  let mo2 : eqb (db (key ix 6)).owner (key ix 8) ≡ true = rw mo (eqb-refl _) in
+  let vo2 : eqb (db (key ix 7)).owner (key ix 8) ≡ true = rw vo (eqb-refl _) in
+  let dv2 : eqb (key ix 5) (key ix 7) ≡ false = (eqb-eq-false_iff _ _).1 dv in
+  let k92 : key ix 9 ≡ core = k9 in
+  rw (am, k92) (grind_qf (dxf, mkf, tp, b1, b2, b3, lk2, au2, az2, qm2, vk2, mo2, vo2, dv2, (native.Bool.ltb-eq-true_iff _ _).1 pos,
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 3 0 nd.0 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 3 0 nd.0 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 4 0 nd.1 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 4 0 nd.1 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 4 3 nd.1 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 4 3 nd.1 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 5 0 nd.2 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 5 0 nd.2 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 5 3 nd.2 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 5 3 nd.2 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 5 4 nd.2 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 5 4 nd.2 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 6 0 nd.5 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 6 0 nd.5 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 6 3 nd.5 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 6 3 nd.5 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 6 4 nd.5 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 6 4 nd.5 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 6 5 nd.5 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 6 5 nd.5 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 7 0 nd.3 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 7 0 nd.3 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 7 3 nd.3 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 7 3 nd.3 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 7 4 nd.3 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 7 4 nd.3 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 7 5 nd.3 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 7 5 nd.3 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 7 6 nd.3 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 7 6 nd.3 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 8 0 nd.6 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 8 0 nd.6 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 8 3 nd.6 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 8 3 nd.6 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 8 4 nd.6 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 8 4 nd.6 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 8 5 nd.6 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 8 5 nd.6 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 8 6 nd.6 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 8 6 nd.6 omega (omega nd.4) (sym e)),
+      (eqb-eq-false_iff _ _).1 (nonDup-ne ix 8 7 nd.6 omega (omega nd.4)),
+      (eqb-eq-false_iff _ _).1 (λ e. nonDup-ne ix 8 7 nd.6 omega (omega nd.4) (sym e))))
