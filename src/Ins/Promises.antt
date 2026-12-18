@@ -9,6 +9,7 @@ from svm.Bytes use rd, rd-lt
 from svm.Account use runTx, runTx-ok, commit-reaped, commit-lamports, empty, isWritable, Account, Db, Ix, key, isSigner, isDup, nAccs, nonDup-ne, fld, put, mem, Res, ok, err, bind, bind-ok, bind-ok-id, allOk, fld-put, put-length, eqb-refl, ltb-of-lt, fld-lt
 from svm.Contract use close-lamports, Eff, apply, apply1, foot, effKey, step, step-ok, apply-frame, apply-owner, apply-append, apply-cond, fld-cond, apply-length, signed-by, missesAll, misses, fld-apply-miss
 from svm.Queue use muldiv-le
+from perc.SharePool use exit-keeps-cash-per-share
 from native.Nat use div-mul-le_self
 from svm.Cpi use invoke, tail-fld, invoke-keeps-fld
 from perc.Core use STATUS_ACTIVE, BPS_DEN, M_status, M_insFronted, M_maxFrontBps, M_marketId
@@ -217,3 +218,12 @@ deposit-promise core ix db db' h ne =
       (unfold apply apply1 in simp (fld-put, put-length, apply-length, eqb-refl, rq, E.5, ltb-of-lt E.14) refl))
   , rw (keep (key ix 1) 8 104 E.4) (unfold depositEffects in rw (apply-append _ _ db)
       (unfold apply apply1 in simp (fld-put, put-length, apply-length, eqb-refl, rq, E.5, ltb-of-lt ix.slot_ok) refl)) )
+
+-- STAYING LPs: a withdrawal never lowers the live cash per remaining share
+pub withdraw-staying : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → withdraw core ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥) →
+  wCash (kindOf ix db) ix db * (fld 8 db (key ix 0) P_totalShares - rd 8 ix.ixd 1)
+    ≤ (wCash (kindOf ix db) ix db - payout (kindOf ix db) ix db) * fld 8 db (key ix 0) P_totalShares
+withdraw-staying core ix db db' h ne =
+  let w = withdraw-promise core ix db db' h ne in
+  let E = withdraw-enabled _ ix db (withdraw-split core ix db db' h ne).0 in
+  exit-keeps-cash-per-share _ _ _ _ (omega) w.2
