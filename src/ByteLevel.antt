@@ -12,7 +12,7 @@ from svm.Account use Db, Ix, key, nAccs, fld, ok, runTx, allOk, eqb-refl, isDup
 from svm.Contract use apply, apply-length, step-ok
 from svm.Serial use runB, runB-refines, wfAll, wfE, inData, Fits, apply-fits, noLam, firstIdx-head, firstIdx-nodup,
     execB, lowerAll, execB-apply, image, dataAddr, slotAddr, slotAddr-cong, rd-data
-from perc.Ins.Module use cancel, cancelChecks, cancelEffects, nonDup, len
+from perc.Ins.Module use cancel, cancelChecks, cancelEffects, nonDup, len, requestWithdraw, requestChecks, requestEffects, kindOf, poolChecks, receiptChecks
 from perc.Ins.Layout use R_pending, R_startSlot
 from perc.Ins.Promises use cancel-promise
 
@@ -47,3 +47,35 @@ ins-cancel-bytes-queue ix db db' h =
   let da : dataAddr ix db 0 ≡ dataAddr ix db' 0 = unfold dataAddr in ap (λ x. x + 88) (sym (slotAddr-cong ix db db' 0 (λ j. rw (← q.1) (apply-length _ db j)))) in
   rw (im, da) ( rd-data ix db' 0 8 R_pending omega f.1 (rw ln omega) ∙ P.1
               , rd-data ix db' 0 8 R_startSlot omega f.1 (rw ln omega) ∙ P.5 )
+
+-- RequestWithdraw
+pub ins-request-wf : (ix : Ix) (db : Db) → allOk (requestChecks (kindOf ix db) ix db) ≡ true
+  → wfAll ix db (requestEffects (kindOf ix db) ix db) ≡ true
+ins-request-wf ix db a =
+  let c : (4 ≤ nAccs ix) × (isDup ix 1 ≡ false) × (native.List.length (db (key ix 1)).bytes ≡ 136)
+        = unfold requestChecks poolChecks receiptChecks nonDup allOk len in grind_qf a in
+  let f = firstIdx-nodup ix 1 c.1 omega in
+  unfold requestEffects wfAll wfE inData svm.Contract.effKey in grind_qf (f, c.1, c.2, eqb-refl (key ix 1))
+
+pub ins-request-bytes : (ix : Ix) (db : Db) → ((k : ℕ) → Fits (db k)) → (k : ℕ)
+  → runB (λ i d. requestChecks (kindOf i d) i d) (λ i d. requestEffects (kindOf i d) i d) ix db k ≡ runTx requestWithdraw ix db k
+unfolding requestWithdraw
+ins-request-bytes ix db F k =
+  runB-refines _ _ ix db (ins-request-wf ix db) (λ a j m. apply-fits _ db j (unfold requestEffects noLam in refl) (F j)) k
+
+-- PercolatorVault CancelWithdrawVault
+pub pv-cancel-wf : (ix : Ix) (db : Db) → allOk (perc.Vault.Module.cancelChecks ix db) ≡ true
+  → wfAll ix db (perc.Vault.Module.cancelEffects ix db) ≡ true
+pv-cancel-wf ix db a =
+  let c : (3 ≤ nAccs ix) × (isDup ix 1 ≡ false) × (native.List.length (db (key ix 0)).bytes ≡ 304) × (native.List.length (db (key ix 1)).bytes ≡ 152)
+        = unfold perc.Vault.Module.cancelChecks perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks nonDup allOk len in grind_qf a in
+  let f0 = firstIdx-head ix omega in let f1 = firstIdx-nodup ix 1 c.1 omega in
+  unfold perc.Vault.Module.cancelEffects perc.Vault.Module.accrue wfAll wfE inData svm.Contract.effKey in
+    grind_qf (f0.0, f0.1, f1, c.1, c.2, c.3, eqb-refl (key ix 0), eqb-refl (key ix 1))
+
+pub pv-cancel-bytes : (ix : Ix) (db : Db) → ((k : ℕ) → Fits (db k)) → (k : ℕ)
+  → runB perc.Vault.Module.cancelChecks perc.Vault.Module.cancelEffects ix db k ≡ runTx perc.Vault.Module.cancelW ix db k
+unfolding perc.Vault.Module.cancelW
+pv-cancel-bytes ix db F k =
+  runB-refines _ _ ix db (pv-cancel-wf ix db)
+    (λ a j m. apply-fits _ db j (unfold perc.Vault.Module.cancelEffects perc.Vault.Module.accrue noLam in refl) (F j)) k
