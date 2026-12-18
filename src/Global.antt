@@ -10,11 +10,14 @@ from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Bytes use rd
-from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind-ok, allOk, eqb-refl
-from svm.Trace use Guarded, zeros
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, err, bind, bind-ok, allOk, eqb-refl
+from svm.Trace use Guarded, zeros, ownedBy, dataFoot, df, own
 from perc.Core use MAGIC_DEX, D_vaultBalance, D_totalCapital, D_totalInsurance, D_totalBuffer, D_magic
 from perc.Linked use DebitT
-from perc.CoreOps use cwEffects, coreDebit, cwTransfer
+from perc.CoreOps use cwEffects, coreDebit, cwTransfer, cwChecks, wcChecks, wcPre, wcPost, withdrawCollateral, coreProgram, coreWithdraw
+from perc.Core use F_cap, M_insurance, M_insuranceAuth, M_buffer, M_bufferAuth
+from perc.Errors use invalidInstruction
+from perc.Ins.Module use nonDup
 from perc.Ins.Module use tokProgOk
 from svm.Spl use tokenProgram, TOKEN_PROGRAM, TOKEN_2022_PROGRAM
 from svm.Contract use apply, fx, step-ok, apply-frame, foot, effKey
@@ -135,3 +138,121 @@ debit-keeps core cs cO tO L ix db post h facts nL tc nt n22 a =
     eff : DebitT ix db cO tO L → (k : ℕ) (t : Bool) → eqb k (key ix 0) ≡ t → DexCons core (apply (cwEffects ix db cO tO) db k)
     eff E k true e = rw ((eqb-eq-true_iff _ _).0 e) (debit-dex core cO tO L ix db E tc (a (key ix 0)))
     eff E k false e = eff1 E k e (eqb k (key ix 1)) refl
+
+-- the ported Core program: ops 7 (WithdrawCollateral), 9 and 25 (pool withdrawals); every other
+-- opcode is rejected (NOT YET PORTED: see COMPARISON.md, partial registry)
+unfoldable pub coreRun : (Ix → Db → List (Bool × ℕ)) → Ix → Db → svm.Account.Res Db
+coreRun fresh ix db = cond (eqb (rd 1 ix.ixd 0) 7) (withdrawCollateral tokenProgram fresh ix db) (coreProgram tokenProgram ix db)
+
+pub cw-tp : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (cwChecks ix db cO aO tO) ≡ true → tokProgOk (key ix 6) ≡ true
+unfolding cwChecks nonDup allOk
+cw-tp ix db cO aO tO h = grind_qf
+
+pub wc-tp : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db : Db) → allOk (wcChecks fresh ix db) ≡ true → tokProgOk (key ix 6) ≡ true
+wc-tp fresh ix db h =
+  let h0 : allOk (std.List.◌++◌ (wcPre ix db) (std.List.◌++◌ (fresh ix db) (wcPost ix db))) ≡ true = unfold wcChecks in h in
+  let s : (allOk (wcPre ix db) && (allOk (fresh ix db) && allOk (wcPost ix db))) ≡ true
+        = rw (svm.Contract.allOk-append (wcPre ix db) _, svm.Contract.allOk-append (fresh ix db) _) at h0 in
+  let a : allOk (wcPre ix db) ≡ true = grind_qf s in
+  unfold wcPre nonDup allOk in grind_qf a
+
+pub cwd-keeps : (core cO aO tO : ℕ) (ix : Ix) (db post : Db) → coreWithdraw tokenProgram cO aO tO ix db ≡ ok post → tO-cases tO
+  → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
+unfolding coreWithdraw
+cwd-keeps core cO aO tO ix db post h tc nt n22 =
+  debit-keeps core _ cO tO 464 ix db post h (λ c. (perc.Linked.cw-enabled ix db cO aO tO c, cw-tp ix db cO aO tO c)) (λ e. absurd cc) tc nt n22
+
+-- CORE KEEPS INV-1 (every ported op)
+pub core-keeps : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRun fresh ix db ≡ ok post
+  → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
+unfolding coreRun coreProgram withdrawCollateral
+core-keeps core fresh ix db post h nt n22 = go (eqb (rd 1 ix.ixd 0) 7) (eqb (rd 1 ix.ixd 0) 9) (eqb (rd 1 ix.ixd 0) 25) h
+  where
+    go : (a b c : Bool) → cond a (withdrawCollateral tokenProgram fresh ix db)
+        (cond b (coreWithdraw tokenProgram M_insurance M_insuranceAuth D_totalInsurance ix db)
+          (cond c (coreWithdraw tokenProgram M_buffer M_bufferAuth D_totalBuffer ix db) (err invalidInstruction))) ≡ ok post
+      → ((k : ℕ) → DexCons core (db k)) → (k : ℕ) → DexCons core (post k)
+    go true b c h2 = debit-keeps core _ F_cap D_totalCapital 976 ix db post (unfold withdrawCollateral in h2)
+      (λ x. (perc.Linked.wc-enabled fresh ix db x, wc-tp fresh ix db x)) (λ e. absurd cc) (inl refl) nt n22
+    go false true c h2 = cwd-keeps core _ _ _ ix db post h2 (inr (inl refl)) nt n22
+    go false false true h2 = cwd-keeps core _ _ _ ix db post h2 (inr (inr refl)) nt n22
+    go false false false h2 = absurd cc
+
+-- ---- the InsuranceModule and the PercolatorVault keep every Core-guarded invariant: their own
+-- writes land only in accounts they own, and their CPIs reach the (modeled) Core
+
+pub own-ins-cancel : (ix : Ix) (db : Db) → allOk (perc.Ins.Module.cancelChecks ix db) ≡ true
+  → ownedBy db ix.prog (dataFoot (perc.Ins.Module.cancelEffects ix db)) ≡ true
+unfolding perc.Ins.Module.cancelChecks perc.Ins.Module.cancelEffects dataFoot ownedBy nonDup allOk
+own-ins-cancel ix db c = grind_qf c
+
+pub own-ins-close : (ix : Ix) (db : Db) → allOk (perc.Ins.Module.closeChecks ix db) ≡ true
+  → ownedBy db ix.prog (dataFoot (svm.Contract.closeEffs db (key ix 0) (key ix 1) perc.Ins.Layout.MAGIC_CLOSED)) ≡ true
+unfolding perc.Ins.Module.closeChecks svm.Contract.closeEffs dataFoot ownedBy nonDup allOk
+own-ins-close ix db c = grind_qf c
+
+pub own-ins-request : (k : ℕ) (ix : Ix) (db : Db) → allOk (perc.Ins.Module.requestChecks k ix db) ≡ true
+  → ownedBy db ix.prog (dataFoot (perc.Ins.Module.requestEffects k ix db)) ≡ true
+unfolding perc.Ins.Module.requestChecks perc.Ins.Module.requestEffects perc.Ins.Module.receiptChecks perc.Ins.Module.poolChecks dataFoot ownedBy nonDup allOk
+own-ins-request k ix db c = grind_qf c
+
+pub own-ins-deposit : (k : ℕ) (ix : Ix) (db : Db) → allOk (perc.Ins.Module.depositChecks k ix db) ≡ true
+  → ownedBy db ix.prog (dataFoot (perc.Ins.Module.depositEffects k ix db)) ≡ true
+unfolding perc.Ins.Module.depositChecks perc.Ins.Module.depositEffects perc.Ins.Module.poolChecks ownedBy dataFoot nonDup allOk
+own-ins-deposit k ix db c = simp own (grind_qf c)
+
+pub own-ins-withdraw : (k : ℕ) (ix : Ix) (db : Db) → allOk (perc.Ins.Module.withdrawChecks k ix db) ≡ true
+  → ownedBy db ix.prog (dataFoot (perc.Ins.Module.withdrawEffects ix db)) ≡ true
+unfolding perc.Ins.Module.withdrawChecks perc.Ins.Module.withdrawEffects perc.Ins.Module.wLocal perc.Ins.Module.wQueue perc.Ins.Module.poolChecks perc.Ins.Module.receiptChecks ownedBy dataFoot nonDup allOk
+own-ins-withdraw k ix db c = simp own (grind_qf c)
+
+-- every account satisfies P
+abbrev pub AllP : (Account → Type 0) → Db → Type 0
+AllP P d = (k : ℕ) → P (d k)
+
+-- a program keeps P whenever it runs as a program other than `q`
+abbrev pub KeepsP : ℕ → (Account → Type 0) → (Ix → Db → svm.Account.Res Db) → Type 0
+KeepsP q P f = (ix : Ix) (db post : Db) → (ix.prog ≡ q → ⊥) → f ix db ≡ ok post → AllP P db → AllP P post
+
+pub step-nil : (cs : List (Bool × ℕ)) (db post : Db) → svm.Contract.step cs [] db ≡ ok post → post ≡ db
+unfolding apply
+step-nil cs db post h = sym (step-ok cs [] db post h).1
+
+-- THE INSURANCE MODULE KEEPS EVERY INVARIANT GUARDED BY ANOTHER PROGRAM, given that its Core callee does
+pub ins-keeps : (q : ℕ) (P : Account → Type 0) → Guarded q P → (init core : Ix → Db → svm.Account.Res Db)
+  → KeepsP q P init → ((cix : Ix) (d p : Db) → core cix d ≡ ok p → AllP P d → AllP P p)
+  → KeepsP q P (perc.Ins.Module.dispatch init core)
+unfolding perc.Ins.Module.dispatch perc.Ins.Module.withdraw perc.Ins.Module.deposit
+ins-keeps q P g init core ki kc ix db post ne h a =
+  go (leb 1 (svm.Account.ixLen ix)) (eqb (rd 1 ix.ixd 0) 0) (eqb (rd 1 ix.ixd 0) 1) (eqb (rd 1 ix.ixd 0) 2) (eqb (rd 1 ix.ixd 0) 3) (eqb (rd 1 ix.ixd 0) 4) (eqb (rd 1 ix.ixd 0) 5) h
+  where
+    sk : (cs : List (Bool × ℕ)) (es : List svm.Contract.Eff) (db1 p1 : Db) → svm.Contract.step cs es db1 ≡ ok p1
+      → (allOk cs ≡ true → ownedBy db1 ix.prog (dataFoot es) ≡ true) → AllP P db1 → AllP P p1
+    sk cs es db1 p1 hs w a1 = svm.Trace.step-keeps-own q ix.prog P g ne cs es db1 p1 hs w a1
+    inv : (cix : Ix) (d p : Db) → svm.Cpi.invoke core ix.prog cix d ≡ ok p → AllP P d → AllP P p
+    inv cix d p hi ad = svm.Trace.invoke-keeps P core ix.prog cix d p hi ad (λ p2 h2. kc cix d p2 h2 ad)
+    wt : (t : Bool) (d1 : Db) → AllP P d1 → cond t (bind (svm.Contract.step (perc.Ins.Module.payChecks ix) [] d1)
+        (λ d2. svm.Cpi.invoke core ix.prog (perc.Ins.Module.withdrawCpi (perc.Ins.Module.kindOf ix db) ix (perc.Ins.Module.payout (perc.Ins.Module.kindOf ix db) ix db)) d2)) (ok d1) ≡ ok post → AllP P post
+    wt true d1 a1 h2 = let b = bind-ok _ _ post h2 in inv _ b.0 post b.2 (rw (step-nil _ d1 b.0 b.1) a1)
+    wt false d1 a1 h2 = let e : d1 ≡ post = cc in rw (← e) a1
+    wd : perc.Ins.Module.withdraw core ix db ≡ ok post → AllP P post
+    wd hw =
+      let b = bind-ok _ _ post hw in
+      let a1 = sk _ _ db b.0 b.1 (own-ins-withdraw (perc.Ins.Module.kindOf ix db) ix db) a in
+      wt (ltb 0 (perc.Ins.Module.payout (perc.Ins.Module.kindOf ix db) ix db)) b.0 a1 b.2
+    dep : perc.Ins.Module.deposit core ix db ≡ ok post → AllP P post
+    dep hd =
+      let b = bind-ok _ _ post hd in
+      inv _ b.0 post b.2 (sk _ _ db b.0 b.1 (own-ins-deposit (perc.Ins.Module.kindOf ix db) ix db) a)
+    go : (l o0 o1 o2 o3 o4 o5 : Bool) → cond l (cond o0 (init ix db) (cond o1 (perc.Ins.Module.deposit core ix db)
+        (cond o2 (perc.Ins.Module.withdraw core ix db) (cond o3 (perc.Ins.Module.closeReceipt ix db)
+        (cond o4 (perc.Ins.Module.requestWithdraw ix db) (cond o5 (perc.Ins.Module.cancel ix db) (err invalidInstruction)))))))
+        (err perc.Errors.invalidInstructionData) ≡ ok post → AllP P post
+    go false o0 o1 o2 o3 o4 o5 hg = absurd cc
+    go true true o1 o2 o3 o4 o5 hg = ki ix db post ne hg a
+    go true false true o2 o3 o4 o5 hg = dep hg
+    go true false false true o3 o4 o5 hg = wd hg
+    go true false false false true o4 o5 hg = sk _ _ db post (unfold perc.Ins.Module.closeReceipt in hg) (own-ins-close ix db) a
+    go true false false false false true o5 hg = sk _ _ db post (unfold perc.Ins.Module.requestWithdraw in hg) (own-ins-request (perc.Ins.Module.kindOf ix db) ix db) a
+    go true false false false false false true hg = sk _ _ db post (unfold perc.Ins.Module.cancel in hg) (own-ins-cancel ix db) a
+    go true false false false false false false hg = absurd cc
