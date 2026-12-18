@@ -56,6 +56,8 @@ from svm.Account use Account, Db, Ix, Res, ok, err, empty
 from perc.Ins.Module use deposit, withdraw, requestWithdraw, cancel, closeReceipt, depositCpi, withdrawCpi
 from perc.Vault.Module use VaultEnv, requestW, cancelW, settle, settleCpi
 from perc.Ins.Promises use coreRef
+from svm.Serial use image
+from native.List use take, drop, length
 
 unfoldable pub bytesOf : Res Db → ℕ → List ℕ
 bytesOf (ok d) k = (d k).bytes
@@ -239,4 +241,35 @@ out += [ixlit("ixPvSettle", ix["pvSettleMaturedWithdraw"]), vdb("dbPvMatured", v
 st = ix["pvSettleMaturedWithdraw"]; sk = [int(k["key"]) for k in st["keys"]]
 out += [f"fx-cpi-settle : (settleCpi env0 ixPvSettle dbPvMatured 1800).accs ≡ {L([sk[4], sk[5], sk[6], sk[3], sk[7], sk[8], sk[9]])}\nunfolding K\nfx-cpi-settle = refl\n",
         f"fx-cpi-settle-meta : ((settleCpi env0 ixPvSettle dbPvMatured 1800).prog ≡ {sk[10]}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).writable ≡ {L([sk[4], sk[5], sk[3], sk[8]])}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).signers ≡ {L([sk[6]])}) × ((settleCpi env0 ixPvSettle dbPvMatured 1800).ixd ≡ {lit(cpi_data(7, 1800))})\nunfolding K\nfx-cpi-settle-meta = (refl, refl, refl, refl)\n"]
+
+# ---------------- the serialized input (svm-antt Serial.image) against lean-svm's serializer
+# (World.lean serializeMem / slotByte, ABI offsets; slot stride (data_len + 10343) & ~7)
+def ser(ixj, dbacc):
+    keys = [int(k["key"]) for k in ixj["keys"]]; sg = {int(k["key"]) for k in ixj["keys"] if k["s"]}
+    wr_ = {int(k["key"]) for k in ixj["keys"] if k["w"]}
+    b = bytearray(struct.pack("<Q", len(keys))); seen = []; offs = []
+    for k in keys:
+        offs.append(len(b))
+        if k in seen:
+            b += bytes([seen.index(k)]) + bytes(7); seen.append(k); continue
+        seen.append(k)
+        lam, owner, data = dbacc.get(k, (0, 0, b""))
+        h = bytearray([0xFF, int(k in sg), int(k in wr_), 0, 0, 0, 0, 0])
+        h += int(k).to_bytes(32, "little") + int(owner).to_bytes(32, "little") + struct.pack("<QQ", lam, len(data))
+        stride = (len(data) + 10343) & ~7
+        b += h + bytes(data) + bytes(stride - 88 - len(data) - 8) + struct.pack("<Q", 0)
+    data = bytes(ixj["data"])
+    b += struct.pack("<Q", len(data)) + data + int(ixj["prog"]).to_bytes(32, "little")
+    return b, offs
+r0 = receipt()
+img, offs = ser(ix["insCancelWithdraw"], {1: (RL, MOD, r0), 2: (OL, 0, b"")})
+out += [f"fx-image-length : length (image ixCancel dbCancel) ≡ {len(img)}\nunfolding K svm.Serial.image svm.Serial.slots svm.Serial.slotAt svm.Serial.fullSlot svm.Serial.slotHdr svm.Serial.slotTail svm.Bytes.le\nfx-image-length = refl\n",
+        f"fx-image-slot0 : take 120 (image ixCancel dbCancel) ≡ {lit(img[:120])}\nunfolding K svm.Serial.image svm.Serial.slots svm.Serial.slotAt svm.Serial.fullSlot svm.Serial.slotHdr svm.Serial.slotTail svm.Bytes.le\nfx-image-slot0 = refl\n",
+        f"fx-image-slot1 : take 96 (drop {offs[1]} (image ixCancel dbCancel)) ≡ {lit(img[offs[1]:offs[1]+96])}\nunfolding K svm.Serial.image svm.Serial.slots svm.Serial.slotAt svm.Serial.fullSlot svm.Serial.slotHdr svm.Serial.slotTail svm.Bytes.le\nfx-image-slot1 = refl\n",
+        f"fx-image-trailer : drop {len(img) - 41} (image ixCancel dbCancel) ≡ {lit(img[-41:])}\nunfolding K svm.Serial.image svm.Serial.slots svm.Serial.slotAt svm.Serial.fullSlot svm.Serial.slotHdr svm.Serial.slotTail svm.Bytes.le\nfx-image-trailer = refl\n"]
+# a repeated key serializes as an 8-byte stub naming its first slot
+dupix = {"prog": "100", "keys": [{"key": "1", "s": False, "w": True}, {"key": "2", "s": True, "w": False}, {"key": "1", "s": False, "w": True}], "data": [5]}
+img2, offs2 = ser(dupix, {1: (RL, MOD, r0), 2: (OL, 0, b"")})
+out += [ixlit("ixDupAcc", dupix),
+        f"fx-image-dup : take 16 (drop {offs2[2]} (image ixDupAcc dbCancel)) ≡ {lit(img2[offs2[2]:offs2[2]+16])}\nunfolding K svm.Serial.image svm.Serial.slots svm.Serial.slotAt svm.Serial.fullSlot svm.Serial.slotHdr svm.Serial.slotTail svm.Bytes.le svm.Serial.firstIdx\nfx-image-dup = refl\n"]
 open(os.path.join(HERE, "..", "src", "Abi.antt"), "w").write("\n".join(out))
