@@ -1,0 +1,49 @@
+-- The InsuranceModule handlers as executable functional models over the account database.
+-- Each handler is its `require`s in the Lean source order (first failure = the Lean error code),
+-- then its effects at the exact byte offsets (percolator-lean `Percolator/InsuranceModule.lean`).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use leb, ltb, eqb
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from svm.Bytes use rd
+from svm.Account use Account, Db, Ix, key, isSigner, isWritable, isDup, nAccs, ixLen, fld, Res, ok, err
+from svm.Contract use Eff, wfield, wlam, wzero, step
+from perc.Errors use
+    invalidInstructionData, invalidAccountData, missingRequiredSignature, notEnoughAccountKeys,
+    illegalOwner, invalidMagic, aliasedAccounts, ownerMismatch, invalidInstruction
+from perc.Ins.Layout use
+    MAGIC_INS_RECPT, REC_SIZE, R_magic, R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
+
+-- ---- Op 5 CancelWithdraw. Accounts: 0 receipt (W), 1 owner (S). Data [5].
+unfoldable pub cancelChecks : Ix → Db → List (Bool × ℕ)
+cancelChecks ix db = let r = key ix 0 in
+  [ (leb 2 (nAccs ix), notEnoughAccountKeys)
+  , (not (isDup ix 0), aliasedAccounts)
+  , (not (isDup ix 1), aliasedAccounts)
+  , (isWritable ix 0, invalidAccountData)
+  , (isSigner ix 1, missingRequiredSignature)
+  , (eqb (db r).owner ix.prog, illegalOwner)
+  , (eqb (nlen (db r)) REC_SIZE, invalidAccountData)
+  , (eqb (fld 4 db r R_magic) MAGIC_INS_RECPT, invalidMagic)
+  , (eqb (fld 32 db r R_owner) (key ix 1), ownerMismatch) ]
+  where
+    nlen : Account → ℕ
+    nlen a = native.List.length a.bytes
+
+unfoldable pub cancelEffects : Ix → Db → List Eff
+cancelEffects ix db = let r = key ix 0 in
+  [ wfield 8 r R_pending 0
+  , wfield 8 r R_requestSlot 0
+  , wfield 8 r R_unlock 0
+  , wfield 8 r R_exitCap 0
+  , wfield 8 r R_startSlot ix.slot ]
+
+unfoldable pub cancel : Ix → Db → Res Db
+cancel ix db = step (cancelChecks ix db) (cancelEffects ix db) db
+
+-- ---- dispatch on the first instruction byte
+unfoldable pub dispatch : Ix → Db → Res Db
+dispatch ix db = cond (leb 1 (ixLen ix)) (byOp (rd 1 ix.ixd 0)) (err invalidInstructionData)
+  where
+    byOp : ℕ → Res Db
+    byOp op = cond (eqb op 5) (cancel ix db) (err invalidInstruction)

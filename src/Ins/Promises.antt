@@ -1,0 +1,28 @@
+-- User promises of the InsuranceModule, proved on the executable model.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use leb, ltb, eqb
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Account, Db, Ix, key, isSigner, fld, put, mem, Res, ok, err, allOk, fld-put, put-length, eqb-refl, ltb-of-lt
+from svm.Contract use Eff, apply, apply1, foot, effKey, step-ok, apply-frame, signed-by
+from perc.Ins.Layout use R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
+from perc.Ins.Module use cancel, cancelChecks, cancelEffects
+
+-- CancelWithdraw: only the receipt's owner can cancel; the queue is cleared and the risk clock restarts
+-- at the current slot; no other account changes.
+pub cancel-promise : (ix : Ix) (db db' : Db) → cancel ix db ≡ ok db' →
+  (mem (fld 32 db (key ix 0) R_owner) ix.signers ≡ true)
+  × (fld 8 db' (key ix 0) R_pending ≡ 0) × (fld 8 db' (key ix 0) R_unlock ≡ 0)
+  × (fld 8 db' (key ix 0) R_exitCap ≡ 0) × (fld 8 db' (key ix 0) R_requestSlot ≡ 0)
+  × (fld 8 db' (key ix 0) R_startSlot ≡ ix.slot)
+  × ((k : ℕ) → (k ≡ key ix 0 → ⊥) → db' k ≡ db k)
+unfolding cancel
+cancel-promise ix db db' h = rw (← q.1) (signed-by ix _ 1 c.0 c.1, (unfold cancelEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok)), (unfold cancelEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok)), (unfold cancelEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok)), (unfold cancelEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok)), (unfold cancelEffects apply apply1 in simp (fld-put, put-length, eqb-refl, c.2, ltb-of-lt ix.slot_ok)),
+    λ k n. apply-frame _ db k (unfold cancelEffects foot effKey mem in grind_qf))
+  where
+    q : (allOk (cancelChecks ix db) ≡ true) × (apply (cancelEffects ix db) db ≡ db')
+    q = step-ok _ _ db db' h
+    c : (isSigner ix 1 ≡ true) × (eqb (fld 32 db (key ix 0) R_owner) (key ix 1) ≡ true) × (length (db (key ix 0)).bytes ≡ 136)
+    c = unfold cancelChecks allOk in grind_qf q.0
