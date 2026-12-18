@@ -244,3 +244,71 @@ core-frame cO aO tO ix db post h =
       ∙ fr 4 (ne 4 1 E.3 omega omega) (ne 4 0 E.3 omega omega)
   , invoke-unpassed tokenProgram ix.prog T b.0 post (key ix 6) b.2 (unfold cwTransfer mem in grind_qf (ne 6 5 E.15 omega omega, ne 6 4 E.15 omega omega, ne 6 3 E.15 omega omega))
       ∙ fr 6 (ne 6 1 E.15 omega omega) (ne 6 0 E.15 omega omega) )
+
+-- Core's requires and transfer read only its dex, market, mint and vault accounts
+pub cwChecks-cong : (ix : Ix) (d d' : Db) (cO aO tO : ℕ) → d' (key ix 0) ≡ d (key ix 0) → d' (key ix 1) ≡ d (key ix 1)
+  → d' (key ix 4) ≡ d (key ix 4) → d' (key ix 5) ≡ d (key ix 5) → cwChecks ix d' cO aO tO ≡ cwChecks ix d cO aO tO
+unfolding cwChecks len fld
+cwChecks-cong ix d d' cO aO tO e0 e1 e4 e5 = rw (e0, e1, e4, e5) refl
+
+pub cwTransfer-cong : (ix : Ix) (d d' : Db) → d' (key ix 0) ≡ d (key ix 0) → cwTransfer ix d' ≡ cwTransfer ix d
+unfolding cwTransfer fld
+cwTransfer-cong ix d d' e0 = rw e0 refl
+
+-- WITHDRAW SUCCEEDS AND PAYS (forward, end to end): from pre-state facts only — the module's own
+-- requires, its paying-branch requires, Core's requires and the token transfer's requires, all on
+-- the PRE state, and the three program ids distinct — the paying withdrawal succeeds (and then
+-- `withdraw-linked` gives its exact debits and credit).
+pub withdraw-succeeds : (ix : Ix) (db : Db)
+  → allOk (withdrawChecks (kindOf ix db) ix db) ≡ true → allOk (payChecks ix) ≡ true → 0 < payout (kindOf ix db) ix db
+  → allOk (cwChecks (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db (cashOff (kindOf ix db)) (authOff (kindOf ix db)) (totOff (kindOf ix db))) ≡ true
+  → allOk (svm.Spl.tcChecks (cwTransfer (withdrawCpi (kindOf ix db) ix (payout (kindOf ix db) ix db)) db) db) ≡ true
+  → (key ix 8 ≡ key ix 9 → ⊥) → (key ix 9 ≡ ix.prog → ⊥) → (key ix 8 ≡ ix.prog → ⊥)
+  → (db' : Db) × (withdraw (coreProgram tokenProgram) ix db ≡ ok db')
+unfolding withdraw
+withdraw-succeeds ix db h1 h2 pos h4 h5 n89 n9p n8p =
+  let k = kindOf ix db in let P = payout k ix db in let W = withdrawCpi k ix P in
+  let db1 = apply (withdrawEffects ix db) db in
+  let nd = wd-nodup k ix db h1 in
+  let fr : (j : ℕ) → isDup ix j ≡ false → 1 < j → j < 10 → db1 (key ix j) ≡ db (key ix j) =
+        λ j dj p1 p2. apply-frame (withdrawEffects ix db) db (key ix j)
+          (unfold withdrawEffects perc.Ins.Module.wLocal perc.Ins.Module.wQueue foot effKey mem in
+            grind_qf ((eqb-eq-false_iff _ _).1 (nonDup-ne ix j 0 dj omega (omega nd.4)), (eqb-eq-false_iff _ _).1 (nonDup-ne ix j 1 dj omega (omega nd.4)))) in
+  let kw : (key W 0 ≡ key ix 3) × (key W 1 ≡ key ix 4) × (key W 2 ≡ key ix 0) × (key W 3 ≡ key ix 5) × (key W 4 ≡ key ix 6)
+         × (key W 5 ≡ key ix 7) × (key W 6 ≡ key ix 8) × (W.prog ≡ key ix 9)
+       = unfold withdrawCpi coreIx svm.Account.key in (refl, refl, refl, refl, refl, refl, refl, refl) in
+  let cw1 : allOk (cwChecks W db1 (cashOff k) (authOff k) (totOff k)) ≡ true =
+        rw (cwChecks-cong W db db1 _ _ _ (rw kw.0 (fr 3 nd.0 omega omega)) (rw kw.1 (fr 4 nd.1 omega omega))
+              (rw kw.4 (fr 6 nd.5 omega omega)) (rw kw.5 (fr 7 nd.3 omega omega))) h4 in
+  let T = cwTransfer W db in
+  let kt : (key T 0 ≡ key ix 7) × (key T 1 ≡ key ix 6) × (key T 2 ≡ key ix 5) × (T.prog ≡ key ix 8)
+       = unfold cwTransfer withdrawCpi coreIx svm.Account.key in (refl, refl, refl, refl) in
+  let tc1 : allOk (svm.Spl.tcChecks (cwTransfer W db1) db1) ≡ true =
+        rw (cwTransfer-cong W db db1 (rw kw.0 (fr 3 nd.0 omega omega)),
+            svm.Spl.tcChecks-cong T db db1 (rw kt.0 (fr 7 nd.3 omega omega)) (rw kt.1 (fr 6 nd.5 omega omega)) (rw kt.2 (fr 5 nd.2 omega omega))) h5 in
+  let cs = core-succeeds (cashOff k) (authOff k) (totOff k) W db1 cw1 tc1 (rw (kw.6, kw.7) n89) in
+  let cp : coreProgram tokenProgram W db1 ≡ ok cs.0 = coreProgram-W tokenProgram k ix P db1 ∙ cs.1 in
+  let cf = core-frame (cashOff k) (authOff k) (totOff k) W db1 cs.0 cs.1 in
+  let p0 : cs.0 (key ix 0) ≡ db1 (key ix 0) = rw kw.2 at cf.0 in
+  let p6 : cs.0 (key ix 6) ≡ db1 (key ix 6) = rw kw.4 at cf.1 in
+  let p8 : cs.0 (key ix 8) ≡ db1 (key ix 8) = rw kw.6 at cf.2 in
+  let E = cw-enabled W db1 _ _ _ cw1 in
+  let kt' : (key (cwTransfer W db1) 2 ≡ key ix 5) × ((cwTransfer W db1).prog ≡ key ix 8)
+       = unfold cwTransfer withdrawCpi coreIx svm.Account.key in (refl, refl) in
+  let dO0 : eqb (db1 (key (cwTransfer W db1) 2)).owner (cwTransfer W db1).prog ≡ true = unfold svm.Spl.tcChecks allOk in grind_qf tc1 in
+  let dO : eqb (db1 (key ix 5)).owner (key ix 8) ≡ true = rw (kt'.0, kt'.1) at dO0 in
+  let own : (j : ℕ) → (q : ℕ) → eqb (db1 (key ix j)).owner q ≡ true → (q ≡ ix.prog → ⊥) → eqb (db1 (key ix j)).owner ix.prog ≡ false =
+        λ j q e n. (eqb-eq-false_iff _ _).1 (λ x. n (sym ((eqb-eq-true_iff _ _).0 e) ∙ x)) in
+  let o3 = own 3 (key ix 9) (rw (kw.0, kw.7) at E.16) n9p in
+  let o4 = own 4 (key ix 9) (rw (kw.1, kw.7) at E.17) n9p in
+  let o7 = own 7 (key ix 8) (rw (kw.5, kw.6) at E.12) n8p in
+  let o5 = own 5 (key ix 8) dO n8p in
+  let okA : svm.Cpi.okAll W.prog ix.prog W.accs W.writable db1 cs.0 ≡ true =
+        unfold withdrawCpi coreIx svm.Cpi.okAll svm.Cpi.okChange mem in rw (p0, p6, p8)
+          (grind_qf (o3, o4, o5, o7, eqb-refl (key ix 3), eqb-refl (key ix 4), eqb-refl (key ix 5), eqb-refl (key ix 7),
+            eqb-refl (db1 (key ix 0)).lamports, eqb-refl (db1 (key ix 0)).owner, svm.Cpi.beqL-refl (db1 (key ix 0)).bytes,
+            eqb-refl (db1 (key ix 6)).lamports, eqb-refl (db1 (key ix 6)).owner, svm.Cpi.beqL-refl (db1 (key ix 6)).bytes,
+            eqb-refl (db1 (key ix 8)).lamports, eqb-refl (db1 (key ix 8)).owner, svm.Cpi.beqL-refl (db1 (key ix 8)).bytes)) in
+  ( svm.Cpi.restrict W.accs db1 cs.0
+  , rw (svm.Contract.step-all _ _ db h1, ltb-of-lt pos, svm.Contract.step-all (payChecks ix) [] db1 h2)
+      (unfold invoke apply in rw (cp, okA) refl) )
