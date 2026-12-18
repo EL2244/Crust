@@ -31,8 +31,8 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 
 | repo | cold | contents checked |
 |---|---|---|
-| svm-antt | 1.17 s | 8 modules (Bytes, Account, Contract, Cpi, Spl, Queue, Serial, Lib) + the AnTT std/native libraries |
-| percolator-rattle | 1.48 s | 17 modules incl. ABI fixtures, ByteLevel, CoreOps, Linked, + svm-antt + std/native |
+| svm-antt | 1.16 s | 8 modules (Bytes, Account, Contract, Cpi, Spl, Queue, Serial, Lib) + the AnTT std/native libraries |
+| percolator-rattle | 1.55 s | 17 modules incl. ABI fixtures, ByteLevel, CoreOps, Linked, + svm-antt + std/native |
 
 ## Theorem table
 
@@ -76,6 +76,7 @@ or assumes more; **NEW** = no Lean theorem states it; **NOT PORTED**.
 | — | — | `settle-frame` | NEW | No other vault or receipt changes, through the Core CPI. |
 | `pvCancel_requires_owner_signer` (PromiseCompBackwardSafety) | Compiled | `cancel-promise` (Vault) — committed tx **lifted to byte level** (`pv-cancel-bytes`) | STRONGER | Adds: queue cleared, pending counter drops by exactly the cancelled shares, `startSlot = slot`, frame. |
 | — | — | `request-promise` (Vault) | NEW | Owner only, no pending request, `0 < req ≤ shares`, dead-share floor kept, `pending = req`, `unlock = slot + delay`, pending counter `+ req`, frame. |
+| `linked_withdraw` (PromiseVaultPayFwd.lean:856, for vault Op 3 WithdrawVault; its Core success is a hypothesis `ok` of the returned `Settlement`) | Compiled | `settle-linked` (Linked.antt:390) for **Op 9** through the ported Core op 7 `WithdrawCollateral` (CoreOps.antt) and SPL `TransferChecked` | analogous op, model level; no Core assumption | A paying Op 9 settle debits the vault portfolio's capital, the Dex total capital and the Dex vault balance by exactly the payout; the Dex vault token account loses it and the receipt owner's token account (pinned by `settle-promise`) gains it — for ANY NAV environment and ANY leg-freshness requires (Core op 7's `checkAllLegsFreshLoop` is not ported: it is a read-only requires list `fresh`). Vault Op 3 itself is not ported. |
 | `vault_request_withdraw_exists`, `vault_cancel_withdraw_exists`, `vault_request_matures_after_delay`, `vault_cancel_and_rerequest_exists` (PromiseVaultDelayedExitFwd) | Compiled (forward) | fixtures `fx-pv-*` | WEAKER | Concrete runs only. |
 | `pv_withdraw_le_capital`, `pv_sum_withdrawals_solvent` (PercolatorVault.lean) | Model | `muldiv-le` (svm-antt Queue), `claims-le-nav` | SAME | |
 | `loadFreshPvNav` / spot alignment facts (`fwd_nav`, `reqFresh_of_ready`, …) | Compiled | — | NOT PORTED | Taken as the abstract read-only environment `VaultEnv`; every vault theorem is ∀ env. |
@@ -186,7 +187,8 @@ the verdict, lines on both sides, and check time.
 | `withdraw-delivers` (Ins/Promises.antt:253) | `linked_withdraw` (Verify/PromiseInsBufWithdrawFwd.lean:765) | WEAKER (Core assumed: CorePays) | 33 / 94 / 311 | 57 / 1582 | 30 s (21–36) |
 | `withdraw-linked` (Linked.antt:135) | `linked_withdraw` (Verify/PromiseInsBufWithdrawFwd.lean:765) | STRONGER (no Core assumption; pre-state premises) | 46 / 147 / 347 | 57 / 1582 | 30 s (21–36) |
 | `withdraw-succeeds` (Linked.antt:262) | `delayed_settlement` / `paying_withdraw` (PromiseInsBufWithdrawFwd.lean:845 / :454) | STRONGER (forward success from pre-state facts) | 53 / 150 / 303 | 33 / 1152, 32 / 1416 | 30 s (21–36) |
-| `core-succeeds` (Linked.antt:187) | the missing #228 lemma (Ready ∧ funded ∧ keys ∧ registered → Core succeeds) | NEW | 33 / 45 / 197 | — | — |
+| `core-succeeds` → `debit-succeeds` (Linked.antt:207) | the missing #228 lemma (Ready ∧ funded ∧ keys ∧ registered → Core succeeds) | NEW | 32 / 43 / 193 | — | — |
+| `settle-linked` (Linked.antt:390) | vault `linked_withdraw` (Verify/PromiseVaultPayFwd.lean:856, Op 3) | analogous (Op 9), no Core assumption | 55 / 155 / 335 | 72 / — | — |
 | `close-promise` (Ins/Promises.antt:156) | `compiled_closeReceipt_auth` (Verify/AbstractInsuranceSpecsModel.lean:196) | STRONGER (deletion + full refund at commit) | 15 / 15 / 130 | 16 / 18 | 11 s (3–17) |
 | `deposit-promise` (Ins/Promises.antt:192) | `compiled_deposit_minShares_and_latest_startSlot (+ compiled_deposit_binds_marketId :488, ins_deposit_requires_active_and_front_cap PromiseInsuranceLp:117)` (Verify/AbstractInsuranceSpecs.lean:356) | SAME content, fewer premises (any Core) | 32 / 46 / 246 | 56 / 1340 | 122 s (65–181) |
 | `claims-le-nav` (SharePool.antt:45) | `ins_lp_claims_le_nav` (Verify/PromiseInsuranceLp.lean:61) | SAME | 2 / 18 / 3 | 17 / 532 | 3.8 s (2.5–4.8) |
@@ -244,13 +246,18 @@ included), svm-antt 1.7 s.
 
 ## Slice 3: the ported Core debit path
 
-`src/CoreOps.antt` (87 lines) ports Core's Op 9 `WithdrawInsurance` / Op 25 `WithdrawBuffer`
-(`Percolator/Core/VaultOps.lean:140,208`) with `checkOwnedMagic`, `checkDexVaultAndMint` and the
+`src/CoreOps.antt` (142 lines) ports Core's Op 9 `WithdrawInsurance` / Op 25 `WithdrawBuffer`
+(`Percolator/Core/VaultOps.lean:140,208`) and Op 7 `WithdrawCollateral` (`VaultOps.lean:60`, leg
+freshness loop abstract) with `checkOwnedMagic`, `checkDexVaultAndMint` and the
 vault-PDA-signed `tokenTransferCheckedSigned` (lean-svm `LeanSVM/CPI.lean:95`) as a byte-exact
-guarded handler plus a CPI into svm-antt's SPL `TransferChecked`. `src/Linked.antt` (314 lines)
-proves the linked theorems above. Concrete evidence: `fx-linked-*` in `src/Abi.antt` run the
+guarded handler plus a CPI into svm-antt's SPL `TransferChecked`; the three ops share one debit shape
+(`coreDebit`), so `debit-moves` / `debit-succeeds` / `debit-frame` are proved once and ops 9/25 and
+7 are instances. `src/Linked.antt` (444 lines) proves the linked theorems above (insurance/buffer
+withdraw: backward and forward; vault Op 9: backward). `src/ByteLevel.antt` also lifts the local
+steps of Deposit, Withdraw and Core ops 9/25 to the serialized input. Concrete evidence: `fx-linked-*` in `src/Abi.antt` run the
 TS-built Withdraw through the ported Core and token program on struct-laid-out accounts and check
-the destination, Dex vault, market and Dex bytes.
+the destination, Dex vault, market and Dex bytes; `fx-pv-linked-*` do the same for the TS-built
+vault Op 9 through Core op 7 (owner's token account, Dex vault, portfolio, Dex).
 
 ## Lines
 

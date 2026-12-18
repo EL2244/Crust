@@ -17,8 +17,11 @@ preview). Generic runtime lemmas live in [svm-antt](https://github.com/aeyakoven
     CancelWithdrawVault (op 6), SettleMaturedWithdrawVault (op 9, Issue #194). The portfolio NAV
     scan (`loadFreshPvNav`, spot alignment, market count) is an abstract read-only environment
     `VaultEnv`; every vault theorem holds for every such environment.
-  * Core is not modeled: Deposit/Withdraw/Settle call an **arbitrary** Core program through
-    svm-antt's CPI boundary.
+  * Core: ops 7 (WithdrawCollateral), 9 (WithdrawInsurance) and 25 (WithdrawBuffer) are ported
+    (`CoreOps`), with the vault-PDA-signed SPL TransferChecked; every other theorem still holds for
+    an **arbitrary** Core program through svm-antt's CPI boundary. `Linked` proves the payout paths
+    end to end with the ported Core (no assumption about Core); `ByteLevel` lifts the CPI-free
+    handlers and the local steps to the serialized input bytes.
 * **User promises** (`Ins/Promises`, `Vault/Promises`, `SharePool`): owner-only exits, no dilution,
   cash-only pro-rata payouts ≤ NAV, exact share burns, timer and cap of queued exits, no double
   claim, permissionless Op 9 paying only the receipt owner, rent fully reclaimable at commit, and
@@ -33,9 +36,10 @@ preview). Generic runtime lemmas live in [svm-antt](https://github.com/aeyakoven
 * Trusted: the AnTT checker with its native-ℕ extension; the hand transcription of the Lean
   handlers into the models (checked only by the fixtures); svm-antt's runtime model (see its
   README). **No axioms.**
-* Assumed in statements: the Core program is not the calling program (`key ix 9 ≠ ix.prog`, Ins;
-  `key ix 10 ≠ ix.prog`, Vault Op 9); `withdraw-delivers` assumes `CorePays` (a successful Core
-  withdrawal credits the destination), shown satisfiable by `coreRef`.
+* Assumed in statements: the program ids involved are distinct (module ≠ Core ≠ token program);
+  only the Core-agnostic `withdraw-delivers` assumes `CorePays` — the linked versions
+  (`withdraw-linked`, `withdraw-succeeds`, `settle-linked`) run the ported Core. Core op 7's
+  per-leg freshness loop and the vault NAV scan are read-only parameters.
 * Not modeled: PDA derivation and seeds (`ins_pool` / `buf_pool`, `pvlt`); an i64 codec (no ported
   handler reads one); see the gap list in COMPARISON.md.
 * Level: these are **model-level** theorems. The Lean proofs are mostly about the compiled handler
