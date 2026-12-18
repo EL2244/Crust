@@ -1,0 +1,49 @@
+-- The CPI-free handlers at byte level. svm-antt's `Serial.runB-refines` (proved once) says a guarded
+-- handler run on the Agave serialized input — requires, effects as byte writes at their serialized
+-- addresses, the runtime's commit read back from the serialized post state — equals the model's
+-- committed transaction. Instantiated here, every committed-state promise of these handlers holds of
+-- the byte-level run, and field promises hold of the serialized post state's bytes.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use eqb
+from std.Bool use Bool, true, false
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Bytes use rd
+from svm.Account use Db, Ix, key, nAccs, fld, ok, runTx, allOk, eqb-refl, isDup
+from svm.Contract use apply, apply-length, step-ok
+from svm.Serial use runB, runB-refines, wfAll, wfE, inData, Fits, apply-fits, noLam, firstIdx-head, firstIdx-nodup,
+    execB, lowerAll, execB-apply, image, dataAddr, slotAddr, slotAddr-cong, rd-data
+from perc.Ins.Module use cancel, cancelChecks, cancelEffects, nonDup, len
+from perc.Ins.Layout use R_pending, R_startSlot
+from perc.Ins.Promises use cancel-promise
+
+-- CancelWithdraw: well-formed effects whenever its requires hold
+pub ins-cancel-wf : (ix : Ix) (db : Db) → allOk (cancelChecks ix db) ≡ true → wfAll ix db (cancelEffects ix db) ≡ true
+ins-cancel-wf ix db a =
+  let c : (2 ≤ nAccs ix) × (native.List.length (db (key ix 0)).bytes ≡ 136) = unfold cancelChecks nonDup allOk len in grind_qf a in
+  let f = firstIdx-head ix omega in
+  unfold cancelEffects wfAll wfE inData svm.Contract.effKey in grind_qf (f.0, f.1, c.1, eqb-refl (key ix 0))
+
+-- the byte-level CancelWithdraw is the model's, account by account: every promise about
+-- `runTx cancel` (e.g. `cancel-tx-frame`) holds of the byte-level run
+pub ins-cancel-bytes : (ix : Ix) (db : Db) → ((k : ℕ) → Fits (db k)) → (k : ℕ)
+  → runB cancelChecks cancelEffects ix db k ≡ runTx cancel ix db k
+unfolding cancel
+ins-cancel-bytes ix db F k =
+  runB-refines cancelChecks cancelEffects ix db (ins-cancel-wf ix db) (λ a j m. apply-fits _ db j (unfold cancelEffects noLam in refl) (F j)) k
+
+-- and its field promises, read off the serialized input after the byte writes: the receipt's
+-- queue bytes are zero and its start slot is the Clock slot
+pub ins-cancel-bytes-queue : (ix : Ix) (db db' : Db) → cancel ix db ≡ ok db' →
+    (rd 8 (execB (lowerAll ix db (cancelEffects ix db)) (image ix db)) (dataAddr ix db 0 + R_pending) ≡ 0)
+  × (rd 8 (execB (lowerAll ix db (cancelEffects ix db)) (image ix db)) (dataAddr ix db 0 + R_startSlot) ≡ ix.slot)
+unfolding cancel
+ins-cancel-bytes-queue ix db db' h =
+  let q = step-ok _ _ db db' h in
+  let c : (2 ≤ nAccs ix) × (native.List.length (db (key ix 0)).bytes ≡ 136) = unfold cancelChecks nonDup allOk len in grind_qf q.0 in
+  let f = firstIdx-head ix omega in
+  let P = cancel-promise ix db db' h in
+  let im : execB (lowerAll ix db (cancelEffects ix db)) (image ix db) ≡ image ix db' = execB-apply ix _ db (ins-cancel-wf ix db q.0) ∙ ap (image ix) q.1 in
+  let ln : native.List.length (db' (key ix 0)).bytes ≡ 136 = rw (← q.1, apply-length (cancelEffects ix db) db (key ix 0)) c.1 in
+  let da : dataAddr ix db 0 ≡ dataAddr ix db' 0 = unfold dataAddr in ap (λ x. x + 88) (sym (slotAddr-cong ix db db' 0 (λ j. rw (← q.1) (apply-length _ db j)))) in
+  rw (im, da) ( rd-data ix db' 0 8 R_pending omega f.1 (rw ln omega) ∙ P.1
+              , rd-data ix db' 0 8 R_startSlot omega f.1 (rw ln omega) ∙ P.5 )
