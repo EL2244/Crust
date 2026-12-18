@@ -361,3 +361,83 @@ pub dex-conservation-trace : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)
 dex-conservation-trace I fresh env isPda pdaOf =
   svm.Trace.guarded-trace (world I fresh env isPda pdaOf) I.core (DexCons I.core) (dexCons-guarded I.core)
     (unfold world mem in grind_qf (eqb-refl I.core)) (world-keeps I fresh env isPda pdaOf)
+
+-- ---- lamport writes of the InsuranceModule and the PercolatorVault (only closes, into another account)
+
+pub lam-ins-cancel : (ix : Ix) (db : Db) → svm.Trace.lamOk db ix.prog (perc.Ins.Module.cancelEffects ix db) ≡ true
+lam-ins-cancel ix db = svm.Trace.noLam-lamOk ix.prog _ db (unfold perc.Ins.Module.cancelEffects svm.Serial.noLam in refl)
+
+pub lam-ins-request : (k : ℕ) (ix : Ix) (db : Db) → svm.Trace.lamOk db ix.prog (perc.Ins.Module.requestEffects k ix db) ≡ true
+lam-ins-request k ix db = svm.Trace.noLam-lamOk ix.prog _ db (unfold perc.Ins.Module.requestEffects svm.Serial.noLam in refl)
+
+pub lam-ins-deposit : (k : ℕ) (ix : Ix) (db : Db) → svm.Trace.lamOk db ix.prog (perc.Ins.Module.depositEffects k ix db) ≡ true
+unfolding perc.Ins.Module.depositEffects svm.Serial.noLam
+lam-ins-deposit k ix db = svm.Trace.noLam-lamOk ix.prog _ db (simp svm.Trace.nolam (grind_qf))
+
+pub lam-ins-withdraw : (ix : Ix) (db : Db) → svm.Trace.lamOk db ix.prog (perc.Ins.Module.withdrawEffects ix db) ≡ true
+unfolding perc.Ins.Module.withdrawEffects perc.Ins.Module.wLocal perc.Ins.Module.wQueue svm.Serial.noLam
+lam-ins-withdraw ix db = svm.Trace.noLam-lamOk ix.prog _ db (simp svm.Trace.nolam (grind_qf))
+
+pub lam-ins-close : (ix : Ix) (db : Db) → allOk (perc.Ins.Module.closeChecks ix db) ≡ true
+  → svm.Trace.lamOk db ix.prog (svm.Contract.closeEffs db (key ix 0) (key ix 1) perc.Ins.Layout.MAGIC_CLOSED) ≡ true
+lam-ins-close ix db c =
+  let u : (isDup ix 1 ≡ false) × (2 ≤ svm.Account.nAccs ix) × (eqb (db (key ix 0)).owner ix.prog ≡ true) = unfold perc.Ins.Module.closeChecks nonDup allOk in grind_qf c in
+  svm.Trace.close-lamOk db ix.prog (key ix 0) (key ix 1) _ ((eqb-eq-false_iff _ _).1 (nonDup-ne ix 1 0 u.0 omega (omega u.1))) ((eqb-eq-true_iff _ _).0 u.2)
+
+pub lam-v-request : (ix : Ix) (db : Db) (nav : ℕ) → svm.Trace.lamOk db ix.prog (perc.Vault.Module.requestEffects ix db nav) ≡ true
+lam-v-request ix db nav = svm.Trace.noLam-lamOk ix.prog _ db (unfold perc.Vault.Module.requestEffects perc.Vault.Module.accrue svm.Serial.noLam in refl)
+
+pub lam-v-cancel : (ix : Ix) (db : Db) → svm.Trace.lamOk db ix.prog (perc.Vault.Module.cancelEffects ix db) ≡ true
+lam-v-cancel ix db = svm.Trace.noLam-lamOk ix.prog _ db (unfold perc.Vault.Module.cancelEffects perc.Vault.Module.accrue svm.Serial.noLam in refl)
+
+unfoldable pub vRem : Ix → Db → ℕ
+vRem ix db = fld 8 db (key ix 1) perc.Vault.Layout.VR_shares - fld 8 db (key ix 1) perc.Vault.Layout.VR_pending
+
+unfoldable pub vWf : Ix → Db → svm.Contract.Eff
+vWf ix db = svm.Contract.wfield 8 (key ix 0) perc.Vault.Layout.V_totalShares (fld 8 db (key ix 0) perc.Vault.Layout.V_totalShares - fld 8 db (key ix 1) perc.Vault.Layout.VR_pending)
+
+unfoldable pub vKeep : Ix → Db → List svm.Contract.Eff
+vKeep ix db = let r = key ix 1 in let rem = vRem ix db in let oldMin = fld 8 db r perc.Vault.Layout.VR_minShares in
+    [ svm.Contract.wfield 8 r perc.Vault.Layout.VR_shares rem
+    , svm.Contract.wfield 8 r perc.Vault.Layout.VR_minShares (cond (leb oldMin rem) oldMin rem)
+    , svm.Contract.wfield 8 r perc.Vault.Layout.VR_pending 0
+    , svm.Contract.wfield 8 r perc.Vault.Layout.VR_requestSlot 0
+    , svm.Contract.wfield 8 r perc.Vault.Layout.VR_unlock 0
+    , svm.Contract.wfield 8 r perc.Vault.Layout.VR_exitCap 0 ]
+
+pub settleEffects-split : (ix : Ix) (db : Db) → perc.Vault.Module.settleEffects ix db
+  ≡ svm.Contract.wfield 8 (key ix 0) perc.Vault.Layout.V_totalPendingShares (fld 8 db (key ix 0) perc.Vault.Layout.V_totalPendingShares - fld 8 db (key ix 1) perc.Vault.Layout.VR_pending)
+    ∷ std.List.◌++◌ (perc.Vault.Module.accrue db (key ix 1) ix.slot)
+      (vWf ix db ∷ cond (eqb (vRem ix db) 0) (svm.Contract.closeEffs db (key ix 1) (key ix 2) perc.Ins.Layout.MAGIC_CLOSED) (vKeep ix db))
+unfolding perc.Vault.Module.settleEffects vWf vKeep vRem
+settleEffects-split ix db = refl
+
+pub lam-v-tail : (ix : Ix) (db d : Db) → eqb (key ix 2) (key ix 1) ≡ false → (d (key ix 1)).owner ≡ ix.prog
+  → (d (key ix 2)).lamports ≡ (db (key ix 2)).lamports
+  → svm.Trace.lamOk d ix.prog (vWf ix db ∷ cond (eqb (vRem ix db) 0) (svm.Contract.closeEffs db (key ix 1) (key ix 2) perc.Ins.Layout.MAGIC_CLOSED) (vKeep ix db)) ≡ true
+unfolding svm.Trace.lamOk vWf
+lam-v-tail ix db d ne o l = go (eqb (vRem ix db) 0)
+  where
+    d1 : Db
+    d1 = svm.Contract.apply1 (vWf ix db) d
+    o1 : (d1 (key ix 1)).owner ≡ ix.prog
+    o1 = unfold vWf svm.Contract.apply1 in svm.Account.put-owner _ d _ _ _ (key ix 1) ∙ o
+    l1 : (d1 (key ix 2)).lamports ≡ (db (key ix 2)).lamports
+    l1 = unfold vWf svm.Contract.apply1 in svm.Account.put-lamports _ d _ _ _ (key ix 2) ∙ l
+    go : (b : Bool) → svm.Trace.lamOk d1 ix.prog (cond b (svm.Contract.closeEffs db (key ix 1) (key ix 2) perc.Ins.Layout.MAGIC_CLOSED) (vKeep ix db)) ≡ true
+    go true = svm.Trace.close-lamOk2 db d1 ix.prog (key ix 1) (key ix 2) _ ne o1 (omega l1)
+    go false = svm.Trace.noLam-lamOk ix.prog (vKeep ix db) d1 (unfold vKeep svm.Serial.noLam in refl)
+
+pub lam-v-settle : (ix : Ix) (db : Db) → allOk (perc.Vault.Module.settleChecks1 ix db) ≡ true
+  → svm.Trace.lamOk db ix.prog (perc.Vault.Module.settleEffects ix db) ≡ true
+unfolding perc.Vault.Module.settleEffects svm.Trace.lamOk svm.Contract.apply1
+lam-v-settle ix db c =
+  let u : (eqb (key ix 1) (key ix 2) ≡ false) × (eqb (db (key ix 1)).owner ix.prog ≡ true)
+        = unfold perc.Vault.Module.settleChecks1 perc.Vault.Module.vaultChecks perc.Vault.Module.vrecChecks nonDup allOk in grind_qf c in
+  let ne : eqb (key ix 2) (key ix 1) ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 u.0 (sym e)) in
+  let acc = perc.Vault.Module.accrue db (key ix 1) ix.slot in
+  rw (settleEffects-split ix db) (svm.Trace.lamOk-app-true ix.prog acc _ _
+    (svm.Trace.noLam-lamOk ix.prog acc _ (unfold perc.Vault.Module.accrue svm.Serial.noLam in refl))
+    (lam-v-tail ix db _ ne
+      (svm.Contract.apply-owner acc _ (key ix 1) ∙ svm.Account.put-owner _ db _ _ _ (key ix 1) ∙ (eqb-eq-true_iff _ _).0 u.1)
+      (svm.Serial.apply-lamports acc _ (key ix 2) (unfold perc.Vault.Module.accrue svm.Serial.noLam in refl) ∙ svm.Account.put-lamports _ db _ _ _ (key ix 2))))
