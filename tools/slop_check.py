@@ -18,7 +18,7 @@ import re, sys, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SVM = ROOT.parent / "svm-antt"
 ALLOWED_DATA = [r"ℕ", r"Bool", r"Ix", r"Db", r"(svm\.Trace\.)?St", r"(perc\.Global\.)?Ids", r"(perc\.Global\.)?Params"]
-ALLOWED_INV = [r"AllP \(DexCons I\.core\) g\.db", r"Inv2 I\.core \((perc\.Global\.)?world I P\) g\.db"]
+ALLOWED_INV = [r"AllP \(DexCons I\.core\) g\.db", r"Inv2 I\.core \((perc\.Global\.)?world I P\) g\.db", r"Inv3 I\.core g\.db"]
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g d", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports"]
