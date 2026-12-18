@@ -118,7 +118,7 @@ LP_FIELDS = {
   "auth": "binding: the market's auth is the pool", "authNz": "binding", "mint": "binding: quote mint", "vault": "binding: Dex vault key",
   "mintOwn": "mint account", "mintLen": "mint account", "mintInit": "mint account", "mintDec": "mint account",
   "vaultState": "IRREDUCIBLE: the Dex vault is not frozen (freeze authority)",
-  "dstOwn": "destination", "dstLen": "destination", "dstState": "destination", "dstMint": "destination", "dstNotVault": "destination",
+  "dstOwn": "destination", "dstLen": "destination", "dstState": "destination (IRREDUCIBLE: not frozen)", "dstMint": "destination", "dstNotVault": "destination",
   "dstRoom": "destination", "dstFunded": "destination" }
 COLL_FIELDS = {
   "prog": "instruction", "op7": "instruction", "tok6": "instruction", "slot": "instruction",
