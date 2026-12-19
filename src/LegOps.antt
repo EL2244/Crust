@@ -936,3 +936,55 @@ kinds-sf prog db D M F k = let m : rd 4 (db F).bytes 0 ≡ perc.Core.MAGIC_PORTF
 pub kinds-sm : (prog : ℕ) (db : Db) (D M F : ℕ) → perc.CoreOwn.Kinds prog db D M F → perc.LegSum.SM prog db M
 kinds-sm prog db D M F k = let m : rd 4 (db M).bytes 0 ≡ perc.Core.MAGIC_MARKET = unfold fld in k.mM in
   unfold perc.Global.stateOf in grind_qf ((eqb-eq-true_iff _ _).1 k.oM, (eqb-eq-true_iff _ _).1 k.lM, (eqb-eq-true_iff _ _).1 m)
+
+-- ---- A STEP CONFINED TO ONE SLOT j OF F (and to other accounts' non-leg fields) that leaves that slot
+-- uncounted before and after (a flat leg's refresh or free) moves no sum
+pub slot-same : (core i : ℕ) → RawI i → (es : List Eff) (d : Db) (F j : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976
+  → perc.LegSum.confined es F j ≡ true → above4 es ≡ true
+  → ((k : ℕ) → native.List.length (d k).bytes ≡ 976 → eqb k F ≡ false → (j2 : ℕ) → j2 < 8
+      → (missesAll es k (legB j2) 1 ≡ true) × (missesAll es k (legB j2 + 1) 1 ≡ true) × (missesAll es k (legB j2 + 16) 32 ≡ true)
+        × (missesAll es k (legB j2 + 48) 8 ≡ true) × (missesAll es k (legB j2 + iLo i) (iW i) ≡ true))
+  → ((M2 : ℕ) → (d M2).owner ≡ core → native.List.length (d M2).bytes ≡ 464 → missesAll es M2 (iTot i) 8 ≡ true)
+  → ((M2 : ℕ) → perc.LegSum.slotV (iLo i) (iW i) (d F).bytes M2 (iSide i) j ≡ 0)
+  → ((M2 : ℕ) → perc.LegSum.slotV (iLo i) (iW i) (apply es d F).bytes M2 (iSide i) j ≡ 0)
+  → (Flat core d → (d F).owner ≡ core → fld 1 (apply es d) F (legB j + 1) ≡ 0 → fld 8 (apply es d) F (legB j + 48) ≡ 0)
+  → Same core i d (apply es d)
+slot-same core i ri es d F j j8 lF cf a4 oth mm pre post at = record
+  { own = λ k. svm.Contract.apply-owner es d k ; len = λ k. svm.Contract.apply-length es d k
+  ; pf = λ k M2 o l. bsp (eqb k F)
+      (λ y. let kF : k ≡ F = (eqb-eq-true_iff _ _).0 y in
+        let st = perc.LegSum.legV-step es d F (iLo i) (iW i) M2 (iSide i) j j8 (perc.LegSum.confined-osm es F (iLo i) (iW i) j cf j8 (lw104 i ri)) in
+        rw kF (omega (st, pre M2, post M2)))
+      (λ y. legV-quiet es d k (iLo i) (iW i) M2 (iSide i) (λ j2 h2. let q = oth k l y j2 h2 in (q.0, q.1, q.2, q.4)))
+  ; mk = λ M2 o l. svm.Contract.fld-apply-miss es d M2 (iTot i) 8 (mm M2 o l)
+  ; fz = flat-slot core es d F j
+      (λ k j2 l h2 y. bsp (eqb k F) (λ y1. conf-ms es F j j8 cf k j2 h2 y1 y)
+        (λ y1. let q = oth k l y1 j2 h2 in (q.1, q.3)))
+      at
+  ; mg = mg-of es d a4 }
+
+-- a fact about the counted field (lo, w) of instance i, from the two shapes it takes
+pub cnt-or : (i : ℕ) → RawI i → (Q : ℕ → ℕ → Type 0) → Q 48 8 → Q 0 1 → Q (iLo i) (iW i)
+cnt-or i (inl e) Q a b = rw e a
+cnt-or i (inr (inl e)) Q a b = rw e a
+cnt-or i (inr (inr e)) Q a b = rw e b
+
+-- a zeroed slot reads 0 in its in-use byte, side and raw basis
+pub zero-reads : (d : Db) (F j : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976
+  → (fld 1 (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F (legB j) ≡ 0) × (fld 1 (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F (legB j + 1) ≡ 0)
+    × (fld 8 (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F (legB j + 48) ≡ 0)
+zero-reads d F j j8 lF =
+  let lb = legB j in
+  let w0 = svm.Contract.wfield 8 F lb 0 in
+  let R = [ svm.Contract.wfield 8 F (lb + 8) 0, svm.Contract.wfield 8 F (lb + 16) 0, svm.Contract.wfield 8 F (lb + 24) 0, svm.Contract.wfield 8 F (lb + 32) 0
+    , svm.Contract.wfield 8 F (lb + 40) 0, svm.Contract.wfield 8 F (lb + 48) 0, svm.Contract.wfield 8 F (lb + 56) 0, svm.Contract.wfield 8 F (lb + 64) 0
+    , svm.Contract.wfield 8 F (lb + 72) 0, svm.Contract.wfield 8 F (lb + 80) 0, svm.Contract.wfield 8 F (lb + 88) 0, svm.Contract.wfield 8 F (lb + 96) 0 ] in
+  let e : apply (perc.CoreRefresh.zeroLeg F lb) d ≡ apply R (svm.Contract.apply1 w0 d) = unfold perc.CoreRefresh.zeroLeg in svm.Contract.apply-cons w0 R d in
+  let bnd : lb + 8 ≤ native.List.length (d F).bytes = rw lF (unfold legB in omega j8) in
+  let in0 : fld 1 (svm.Contract.apply1 w0 d) F lb ≡ 0 = unfold svm.Contract.apply1 in
+    (svm.Account.fld-put_raw 1 8 d F lb 0 F lb ∙ rw (svm.Account.eqb-refl F) (svm.Bytes.rd-wr0-in 1 8 (d F).bytes lb lb omega omega bnd)) in
+  let in1 : fld 1 (svm.Contract.apply1 w0 d) F (lb + 1) ≡ 0 = unfold svm.Contract.apply1 in
+    (svm.Account.fld-put_raw 1 8 d F lb 0 F (lb + 1) ∙ rw (svm.Account.eqb-refl F) (svm.Bytes.rd-wr0-in 1 8 (d F).bytes lb (lb + 1) omega omega bnd)) in
+  ( rw e (svm.Contract.fld-apply-miss R (svm.Contract.apply1 w0 d) F lb 1 (unfold missesAll misses in grind_qf) ∙ in0)
+  , rw e (svm.Contract.fld-apply-miss R (svm.Contract.apply1 w0 d) F (lb + 1) 1 (unfold missesAll misses in grind_qf) ∙ in1)
+  , unfold perc.CoreRefresh.zeroLeg in simp (svm.Contract.fx, lF) (grind j8) )
