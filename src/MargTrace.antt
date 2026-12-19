@@ -1666,3 +1666,68 @@ open-mo a A B db post kA0 kB0 ab W oir cfg h I =
   -- 12. the IM checks (no writes)
   let q13 = svm.Contract.step-ok _ [] b12.0 post b12.2 in
   rw (← q13.1, svm.Contract.apply-nil b12.0, ← e12) I12'
+
+-- the market facts carried by MktO
+pub mko-carry : (d e : Db) (M : ℕ) → perc.MarketOi.MktO (d M) (e M) → perc.CoreRefresh.OiR d M → perc.MarketOi.MarketCfg (d M)
+  → perc.CoreRefresh.OiR e M × perc.MarketOi.MarketCfg (e M)
+mko-carry d e M m o c = (perc.MarketOi.of-oia e M (m.3 (perc.MarketOi.to-oia d M o)), (rw m.5.0 c.0, rw m.5.2 c.1, rw m.5.1 c.2, rw m.5.3 c.3))
+
+-- ==== MODE 4 (netted): a close, a hand-off, an open, each maybe empty; each keeps the bundle the next needs
+abbrev pub NB : perc.CoreTrade.TA → Db → ℕ → ℕ → Type 0
+NB a d B S = perc.LegTrade.LegW a.prog d × perc.CoreOwn.Kinds a.prog d a.D a.M B × perc.CoreOwn.Kinds a.prog d a.D a.M S
+  × perc.CoreRefresh.OiR d a.M × perc.MarketOi.MarketCfg (d a.M) × MO a.prog d
+
+pub nb-eq : (a : perc.CoreTrade.TA) (d e : Db) (B S : ℕ) → d ≡ e → NB a d B S → NB a e B S
+nb-eq a d e B S p x = rw (← p) x
+
+pub net-mo : (a : perc.CoreTrade.TA) (B S : ℕ) (db post : Db) → eqb B S ≡ false → NB a db B S
+  → perc.CoreTrade.tradeNet a B S db ≡ ok post → MO a.prog post
+unfolding perc.CoreTrade.tradeNet
+net-mo a B S db post bs N0 h =
+  let M = a.M in
+  let both = perc.CoreRefresh.mn a.qty (perc.CoreRefresh.mn (perc.CoreTrade.closeCapOf db M B 2) (perc.CoreTrade.closeCapOf db M S 1)) in
+  let b0 = bind-ok _ _ post h in
+  let e0 : db ≡ b0.0 = sym (svm.Contract.apply-nil db) ∙ (svm.Contract.step-ok _ [] db b0.0 b0.1).1 in
+  let b1 = bind-ok (cond (ltb 0 both) (perc.CoreTrade.tradeClose (perc.CoreTrade.withQ a both) S B b0.0) (ok b0.0)) _ post b0.2 in
+  let N1 = c1 (ltb 0 both) b0.0 b1.0 (nb-eq a db b0.0 B S e0 N0) b1.1 in
+  let d1 = b1.0 in
+  let rem1 = a.qty - both in
+  let rS = perc.CoreTrade.closeCapOf d1 M S 1 in let rB = perc.CoreTrade.closeCapOf d1 M B 2 in
+  let b1b = bind-ok _ _ post b1.2 in
+  let e1 : d1 ≡ b1b.0 = sym (svm.Contract.apply-nil d1) ∙ (svm.Contract.step-ok _ [] d1 b1b.0 b1b.1).1 in
+  let hS = perc.CoreRefresh.mn rem1 rS in let hB = perc.CoreRefresh.mn rem1 rB in
+  let b2 = bind-ok (cond (eqb rem1 0) (ok b1b.0) (cond (ltb 0 rS) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hS) 2 S B b1b.0)
+      (cond (ltb 0 rB) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hB) 3 B S b1b.0) (ok b1b.0)))) _ post b1b.2 in
+  let N2 = c2 (eqb rem1 0) (ltb 0 rS) (ltb 0 rB) hS hB b1b.0 b2.0 (nb-eq a d1 b1b.0 B S e1 N1) b2.1 in
+  let rem2 = cond (eqb rem1 0) 0 (cond (ltb 0 rS) (rem1 - hS) (cond (ltb 0 rB) (rem1 - hB) rem1)) in
+  c3 (ltb 0 rem2) rem2 b2.0 post N2 b2.2
+  where
+    sb : eqb S B ≡ false
+    sb = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 bs (sym x))
+    c1 : (x : Bool) (d e : Db) → NB a d B S
+      → cond x (perc.CoreTrade.tradeClose (perc.CoreTrade.withQ a (perc.CoreRefresh.mn a.qty (perc.CoreRefresh.mn (perc.CoreTrade.closeCapOf db a.M B 2) (perc.CoreTrade.closeCapOf db a.M S 1)))) S B d) (ok d) ≡ ok e
+      → NB a e B S
+    c1 true d e N hc =
+      let r = perc.CoreTradePost.close-seg (perc.CoreTrade.withQ a _) S B {E = perc.LegTrade.Tv} {CE = perc.LegTrade.Tv} {FS = perc.LegTrade.Tv} d e N.2 N.1 sb refl refl refl refl refl hc in
+      let mc = mko-carry d e a.M (perc.MarketOi.chain-mko a.prog a.D a.M r.0.0 N.1.lM) N.3 N.4 in
+      ( perc.LegTrade.close-all (perc.CoreTrade.withQ a _) S B d e N.2 N.1 sb N.0 hc, r.2, r.1, mc.0, mc.1
+      , close-mo (perc.CoreTrade.withQ a _) S B d e N.2 N.1 sb N.0 N.3 N.4 hc N.5 )
+    c1 false d e N hc = nb-eq a d e B S (perc.CoreLiqPost.ok-inj d e hc) N
+    c2 : (x y z : Bool) (qS qB : ℕ) (d e : Db) → NB a d B S
+      → cond x (ok d) (cond y (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a qS) 2 S B d) (cond z (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a qB) 3 B S d) (ok d))) ≡ ok e
+      → NB a e B S
+    c2 true y z qS qB d e N hc = nb-eq a d e B S (perc.CoreLiqPost.ok-inj d e hc) N
+    c2 false true z qS qB d e N hc =
+      let r = perc.CoreTradePost.hand-seg (perc.CoreTrade.withQ a qS) 2 S B {E = perc.LegTrade.Tv} {CE = perc.LegTrade.Tv} {FS = perc.LegTrade.Tv} d e N.2 N.1 sb refl refl refl refl refl hc in
+      let mc = mko-carry d e a.M (perc.MarketOi.chain-mko a.prog a.D a.M r.0.0 N.1.lM) N.3 N.4 in
+      ( perc.LegTrade.hand-all (perc.CoreTrade.withQ a qS) 2 S B d e N.2 N.1 sb N.0 hc, r.2, r.1, mc.0, mc.1
+      , hand-mo (perc.CoreTrade.withQ a qS) 2 S B d e (inl refl) N.2 N.1 sb N.0 N.3 N.4 hc N.5 )
+    c2 false false true qS qB d e N hc =
+      let r = perc.CoreTradePost.hand-seg (perc.CoreTrade.withQ a qB) 3 B S {E = perc.LegTrade.Tv} {CE = perc.LegTrade.Tv} {FS = perc.LegTrade.Tv} d e N.1 N.2 bs refl refl refl refl refl hc in
+      let mc = mko-carry d e a.M (perc.MarketOi.chain-mko a.prog a.D a.M r.0.0 N.1.lM) N.3 N.4 in
+      ( perc.LegTrade.hand-all (perc.CoreTrade.withQ a qB) 3 B S d e N.1 N.2 bs N.0 hc, r.1, r.2, mc.0, mc.1
+      , hand-mo (perc.CoreTrade.withQ a qB) 3 B S d e (inr refl) N.1 N.2 bs N.0 N.3 N.4 hc N.5 )
+    c2 false false false qS qB d e N hc = nb-eq a d e B S (perc.CoreLiqPost.ok-inj d e hc) N
+    c3 : (x : Bool) (q : ℕ) (d e : Db) → NB a d B S → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.withQ a q) B S d) (ok d) ≡ ok e → MO a.prog e
+    c3 true q d e N hc = open-mo (perc.CoreTrade.withQ a q) B S d e N.1 N.2 bs N.0 N.3 N.4 hc N.5
+    c3 false q d e N hc = rw (← perc.CoreLiqPost.ok-inj d e hc) N.5
