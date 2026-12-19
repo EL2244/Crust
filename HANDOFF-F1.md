@@ -33,7 +33,6 @@ This is an experimental port and has not been audited. The state below is at the
 - `pb-sp`, `sar-mq`, `sf-eq` and `pair-cap-sp` carry B's bounds across A's refresh.
 - **`PB2`** (with `pb2-of`) is the pair facts: from LS / Inv3 over the list [A, B].
 - **`second-refresh`**: B's refresh after A's, from facts at the pre-state.
-- **`red-eq`**: the reduce's checks read only state that neither refresh touches.
 - **`debit-sync-pass`** and **`close-mid`** (steps 3-7).
 - **`CloseAt`** is the record of facts a close needs; all of them can be checked at the starting state.
 - **`close-run`**: `tradeClose` steps 1-7 pass and reduce to `closeRest`.
@@ -64,7 +63,7 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
   `marg-room` turns that into `Room`. `CloseAt` now takes `mo : MO core d0` (an invariant) instead of `roomA` / `roomB`.
   `AllMkt` (every Core market's `OiR` + `MarketCfg`) is a genesis premise of the trace theorem. Non-vacuity: `MargFx`
   (`nv-marg-trace`: MargW at the end of the op-23 open, legs open on both sides); `CloseRunFx.crx-mo`.
-- **Config premises** (done: `MarketOi.MarketCfg` genesis clause, kept by `market-cfg-trace`: `MktO` now carries
+- **Config premises** (done: `MarketOi.MarketCfg` genesis clause: `MktO` now carries
   `CfgEq`, `SP.keep` the four fields), as listed in `PB`. Put them in ONE genesis clause `MarketCfg` (maxFrontBps ≤ 10000, MM/IM bps ≤ 10000, minMm ≤ 1e17, the OI cap), plus a frame lemma that no ported op writes those fields.
   - Upstream init only requires minMm > 0.
 

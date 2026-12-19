@@ -79,12 +79,27 @@ All verdicts are at model level. The Lean rows were compiled-level (see "Level" 
 
 ### Lines per theorem (closure)
 
-From `tools/showcase_tloc.py`: the declaration-level transitive closure of each theorem, matched by name. Where bare
-names collide this is an over-approximation. Refreshed after op 13 entered the world (db6fe7d). The svm-antt column also
-grew; since the tool matches bare names, part of that is svm-antt's own growth (the sBPF compiler) colliding by name.
+From `tools/closure_loc.py` (re-measured after the prune, svm-antt afda59b): the import-bounded, name-based
+declaration closure of each theorem, comments stripped. Name collisions can only add lines, so each figure is an
+upper bound. The repo column is all of percolator-antt (the Showcase and the models it rests on); the svm-antt column
+is the runtime / trace library it uses. These supersede the earlier showcase_tloc.py figures (no import bound).
 
-| theorem | own lines | closure: Showcase | closure: rest of percolator-antt | closure: svm-antt |
+| theorem | own lines | closure: percolator-antt | closure: svm-antt | total |
 |---|---:|---:|---:|---:|
+| `pnl-trace` (W1) | 3 | 7,294 | 944 | 8,238 |
+| `resolved-cover-trace` (W2a) | 8 | 7,317 | 944 | 8,261 |
+| `winner-exit-trace` (W2b) | 106 | 9,357 | 1,181 | 10,538 |
+| `winner-claim-trace` (W2c) | 54 | 8,235 | 1,097 | 9,332 |
+| `winner-realize-exit-trace` (W3, pool) | 89 | 9,346 | 1,178 | 10,524 |
+| `winner-front-exit-trace` (W3, fronted) | 91 | 9,402 | 1,181 | 10,583 |
+| `counter-trace` (S06b) | 4 | 6,584 | 930 | 7,514 |
+| `counter-sum-trace` (S06c) | 4 | 6,693 | 874 | 7,567 |
+| `frontedDebtInv-unc-trace` (entry #3) | 7 | 15,439 | 970 | 16,409 |
+| `frontedDebtInv-fresh-trace` (entry #3) | 6 | 15,448 | 970 | 16,418 |
+| `resolve-fronted-trace` (entry #3) | 7 | 16,157 | 982 | 17,139 |
+| `marg-trace` (F1 infra: MarginSum, discharges HDR-ROOM) | 3 | 12,865 | 969 | 13,834 |
+
+---|---:|---:|---:|---:|
 | `pnl-trace` (W1) | 3 | 1761 | 5850 | 4682 |
 | `resolved-cover-trace` (W2a) | 8 | 1780 | 5850 | 4682 |
 | `winner-exit-trace` (W2b) | 106 | 2105 | 7641 | 4935 |
@@ -93,8 +108,6 @@ grew; since the tool matches bare names, part of that is svm-antt's own growth (
 | `winner-front-exit-trace` (W3, fronted) | 91 | 2165 | 7646 | 4935 |
 | `counter-trace` (S06b) | 4 | 1380 | 5492 | 4648 |
 | `counter-sum-trace` (S06c) | 4 | 1553 | 5433 | 4596 |
-| `refresh-debt` (entry #3) | 13 | 122 | 2417 | 3971 |
-| `resolve-haircut` (entry #3) | 9 | 104 | 2536 | 4158 |
 | `frontedDebtInv-unc-trace` (entry #3) | 7 | 6121 | 9672 | 4763 |
 | `frontedDebtInv-fresh-trace` (entry #3) | 6 | 6130 | 9672 | 4763 |
 | `resolve-fronted-trace` (entry #3) | 7 | 6799 | 9781 | 4775 |
@@ -322,22 +335,10 @@ On it, INV-1/2/3 and INV-W hold (`gW-inv1/2/3`, `gW-invW`), and every `WinExit` 
 * `nv-cover`: resolved-cover-trace applies.
 * `nv-trace-w`: INV-W still holds after the two transactions.
 
-### Lines and cold check time
+### Lines
 
-These are raw `wc -l` lines, comments included, from `tools/showcase_loc.py`. It computes the module-level import
-closure, so the "rest" column is an upper bound. It includes every handler model and the INV-1/2/3 machinery.
-
-| entry module | Showcase proof files | rest of percolator-antt (models, posts, INV-1/2/3, exits) | svm-antt share | cold check (64 cores) |
-|---|---:|---:|---:|---:|
-| `PnlTrace` (W1) | 1923 (PnlStep 1016, PnlInv 449, PnlTrace 351, PnlOps 107) | 9945 (29 modules) | 2797 (8 modules) | 23 s |
-| `Winner` (W2a, W2b) | 2325 (+ Winner 402) | 10647 (32 modules) | 2797 | 25 s |
-| `WinnerFx` (non-vacuity) | 2474 (+ WinnerFx 149) | 14323 (44 modules) | 2797 | |
-| `WinnerClaim` (W2c) | 2429 (+ WinnerClaim 104) | 10647 (32) | 2797 | 27 s |
-| `WinnerClaimFx` (`nv-claim`) | 2593 (+ WinnerClaimFx 15, WinnerFx 149) | 14323 (44) | 2797 | |
-| `CounterFx` (W1 counterexample) | 2057 (+ CounterFx 125, CounterGen 9) | 14323 (44) | 2797 | 23 s |
-| `Realize` (W3) | 2273 (+ Realize 210) | 9990 (29) | 2814 | 36 s |
-| `RealizeFx` (W3 non-vacuity) | 2405 (+ RealizeFx 132) | 14368 (44) | 2814 | |
-| whole repo | | | | 37 s wall (`antt check --no-cache src`, 88 modules, 2313 declarations) |
+The AnTT side is the closure table above (exact tool, upper bound). The earlier module-level `showcase_loc.py` table
+(raw `wc -l`, comments included) is withdrawn.
 
 The Lean side was measured at percolator-lean `1fe22d9`, the last commit before the S08 files were collapsed or
 removed. Files whose rows this entry is compared with:
@@ -352,7 +353,10 @@ removed. Files whose rows this entry is compared with:
 * `TypedResolved*` (6 files): 1445;
 * `TypedResolveWinner*` (5 files, counted at `0d8db03^`, before they were collapsed): 1093.
 
-lean-svm is not counted, and neither is its share. Lean module build times are not re-measured here.
+lean-svm is not counted, and neither is its share. **These Lean figures are raw file sums, not closures, and are not
+comparable with the AnTT closures above.** The exact tool (`tools/lean_closure.lean`, entry #4) needs a built tree;
+these files were removed upstream after 1fe22d9 and there is no build of that commit, so no exact Lean figure is given
+for this entry and no LOC win is claimed for it.
 
 **The two LOC columns are not like-for-like.**
 * The Lean files prove many rows this entry does not cover (see the count below).
@@ -553,18 +557,15 @@ How the equations are tied to the instruction (not to some internal states):
 * `LPost` (and `CPost13` for op 13) records the settle as the chain's first step, from the instruction's
   pre-state, with `head` giving its exact charge.
 * Every later step of the chain has an empty escape (`tail : … NoE …`). So it keeps the buffer, `chain-bufE`,
-  and the counter, `cb-kept`.
+  and the counter.
 * The fee transfer keeps the market's bytes.
 
 No other op can be the escape:
-* a step that keeps its market's buffer keeps its counter (`cb-kept`);
 * the trade and op-23 chains have no buffer escape;
 * a claim keeps the counter by its run;
 * cash ops, resolve, wind-down and oracle updates miss +456.
 
 **Op-level frames** (`Counter.antt`), each for every market r, buffer and counter exact:
-* `trade-frame`: op 11;
-* `match-frame`: op 23, including its matcher CPI;
 * `refresh-frame`: op 10.
 
 | premise | class |
@@ -594,12 +595,8 @@ So the top-level sum is complete. Every other instruction keeps the counter (`co
 `MI` (still a funded Core account of a market's size) is carried along, so the market is never reaped.
 
 Companions, each a fold over the history:
-* `reachSf`: the history's genuine shortfalls.
 * `reachUnc`: the uncovered shortfall `sf − charge` of each instruction, summed. This is the trace-defined U for
   ops 12 and 13.
-* `reach-chg-le`: Σ charges ≤ Σ shortfalls.
-* `reach-conservation`: Σ charged + Σ uncovered = Σ genuine shortfall, by induction over the history.
-* `reach-suff`: if every op-12 / op-13 event had sf ≤ buffer at its pre-state (`reachSuff`), then Σ charged = Σ genuine.
 
 `counter-trace`'s module-CPI escape branch is vacuous: module CPIs never issue an op 12 (`dep-op`, `wd-op`,
 `settle-op`). `counter-sum-trace` supersedes it.
@@ -640,10 +637,6 @@ The S06 row verdicts are in `tools/showcase_rows.tsv`. Of the 60 rows, 27 are pl
 | `CounterLiquidation.compiled_liquidation_charge_effect`, `transaction_settlement_origin` | covered: the liquidation's exact charge on its own pre- and post-state, sf at the transaction pre-state; mode 1 ⇒ sf = 0 | `liq-charge`, `LPost.head` / `tail` / `m1sf` |
 | `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered, stronger in scope: every change of the counter along any world trace is an op 12 with its exact equations | `counter-trace` |
 | `compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame` (counter-only statements) | covered, stronger in scope | `counter-trace`, `res-cr`, `claim-456` |
-| `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame`, `compiled_takeover_counter_frame`, `nonbankrupt_ops_never_charge_buffer` (buffer and counter) | covered (op-level frames for every market) | `refresh-frame`, `trade-frame`, `match-frame`, `liq1-frame` |
-| `counterTrace_modular`, `CompiledBufferTrace.counterTrace`, `counter_certificate_trace_conservation`, `buffer_shortfall_trace_conservation` | covered, stronger in scope: counter(d) = (counter(g) + Σ charges) mod 2^64 over any world trace (so < 2^64 ⇒ no wrap); Σ charged + Σ uncovered = Σ genuine; all shortfalls within the buffer ⇒ Σ charged = Σ genuine. The sums are per-instruction folds over the history. | `counter-sum-trace`, `reach-conservation`, `reach-suff` |
-| `event_trace_conservation`, `event_trace_sufficient_buffer` | covered over the history's events | `reach-conservation`, `reach-suff` |
-| `chargeEffect_zero`, `exhausted_buffer_counterexample` | covered | `sv-none` / `cb-kept`, `nv-exhausted` |
 | `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | covered (model): op 13's exact charge on its own pre- and post-state, and its summand in the trace sums | `clear-charge`, `core-sum`, `nv-clear-hist` |
 | `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
 
@@ -668,14 +661,12 @@ Notation:
 * The other legs' debt is Opos − Oneg, an arbitrary parameter.
 
 ```
-refresh-debt : allOk (settleVG ab …).cs → allOk (realizeV …).cs → NoSatLoss
+refresh-debt2 : allOk (settleVG ab …).cs → allOk (realizeV …).cs
   → (tp + fronted)·D + Oneg + dNeg ≤ (rp + U)·D + Opos + dPos                 -- before the settle of leg j
-  → (tp' + fronted')·D + Oneg ≤ (rp' + U + (sf − charge))·D + Opos            -- after settle + realize
-resolve-haircut : resolveMkt ix db ≡ ok post → tp + fronted ≤ rp + U → PotMutex
-  → tp − num(post) + fronted ≤ U ∧ num(post) ≤ tp ∧ (U = 0 → num = tp ∧ fronted = 0) ∧ fronted ≤ U
+  → (tp' + fronted')·D + Oneg ≤ (rp' + U + (sf − charge + sat))·D + Opos      -- after settle + realize
 ```
 
-How `refresh-debt` is proved:
+How `refresh-debt2` is proved:
 * On a loss, the settle books ceil(raw·(entry − k)/D) into realizedPool, the fronted repay, the burned posPnl and
   the uncovered shortfall. That covers the leg's debt (`ceil-ge`).
 * On a gain, it adds at most floor(raw·(k − entry)/D) to totalPosPnl (`floor-le`).
@@ -707,20 +698,18 @@ Lean's `FrontedDebtInv` induction for refresh, oracle and resolve.
     (tp + fronted)·D + kL·rawL + kS·rawS ≤ (rp + U)·D + Σ_S raw·entry
 
 * Every term is ℕ, so there are no sign cases.
-* `kmass-sum` turns Σ_S raw·k_side into the market's k mass, using the exact sums.
-* `fdi-legs` recovers Lean's per-leg signed form.
 * `fdi-flat` covers a flat market (resolve requires one): tp + fronted ≤ rp + U.
 
 Steps proved so far:
 * `fdi-oracle`: op 4 keeps FDI on every market. On its own market this needs OI balanced and within raw, via
   `oracle-kmass`.
 * `fdi-settle` / `fdi-rf`: the settle of an open leg (op 10, and every settle stage) keeps FDI, with U grown by
-  sf − charge. It combines `refresh-debt` with the `bridge` dPos + raw·k = dNeg + raw·entry.
+  sf − charge. It combines `refresh-debt2` with the `bridge` dPos + raw·k = dNeg + raw·entry.
 * `ei-conf`: a slot-confined step moves a portfolio's Σ raw·entry only by that slot's term.
 
 Stage library for the op compositions (slack form `FDIs`, inside one op):
 * `fdis-sar`: a settle;
-* `fdis-quiet` / `fdis-frame`: spread, fees, syncs;
+* `fdis-frame`: spread, fees, syncs;
 * `fdis-mkt`: openMkt, reduceMkt, ADL, single-side close;
 * `fdis-credit`: σ += rc·k;
 * `fdis-debit`: π += rc·entry.
@@ -797,7 +786,7 @@ and no carried invariant gives that.
   * `reachUnc` is CounterSum's history sum: op 12's `sf − min(sf, buffer)` at each instruction's own pre-state.
     These are the same summands S06 counts (`liqU-unc`).
   * `reachSat` is the history's u64 loss saturation. Each summand is `satOf`, the excess of a settle's loss over
-    the u64 value it is charged. `sat-zero` proves it is 0 whenever that loss is below u64::MAX (`mdcsat-id`).
+    the u64 value it is charged.
   * With `reachSat ≡ 0`, the statement is Lean's FrontedDebtInv with U = U0 + Σ uncovered.
   * To build this split, `rfD` was redefined as saturation alone, since a refresh never settles bankrupt.
   * Op 13 is in the world (since db6fe7d): its summand of `ixUnc` is its settle's `sf − min(sf, buffer)`
@@ -814,9 +803,6 @@ and no carried invariant gives that.
 
 | Lean row | verdict | by |
 |---|---|---|
-| `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | covered (STEP): the same pure statement, with FrontedDebtInv with no legs and PotMutex as premises, as in Lean | `haircut-bound` |
-| `TypedResolveWinnerHaircut.resolveMarket_winner_haircut_le_uncovered_debt`, `…dispatch_resolveMarket_winner_haircut_le_uncovered_debt`, `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` | partial. `resolve-haircut` takes the legs-free debt inequality and PotMutex as premises. Lean derives both from `MarketDebtHistory` and the resolve's requires, so the AnTT premise is stronger. | `resolve-haircut` |
-| `TypedResolveFrontedDebt.compiled_settleAndRefreshLeg_preserves_debt` | plumbing (a `Ptr`-level kernel lemma). Model analog: `refresh-debt`, which requires no loss-quotient saturation where Lean adds the excess to U. | `refresh-debt` |
 | `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | covered (TRACE), model-level. Same inequality over the legs, with U = U0 + Σ uncovered + Σ loss-saturation excess, as Lean adds that excess to U. Differences: carried while the market is not RESOLVED; the non-vacuity witness is flat. (Before db6fe7d op 13 was outside the world's dispatch.) | `frontedDebtInv-unc-trace` |
 | `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` (derived from the history, not a premise) | covered (TRACE): every top-level resolve runs with fronted ≤ the allowance at its own pre-state. Premises at genesis: the bundle and INV-W. | `resolve-fronted-trace` |
 

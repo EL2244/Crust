@@ -346,28 +346,3 @@ pub market-cash-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : sv
   → MktR (g.db r) (d.db r) ⊎ svm.Trace.reachHas rc (MktFirst I P (g.db r) r)
 market-cash-trace I P g d rc r o l lp = svm.Trace.watch-reach (perc.Global.world I P) r MktR (MktFirst I P (g.db r) r) mkt-pre g d (mkt-watch I P r (g.db r) o l) lp rc
 
--- COROLLARY: when both bucket auths of the market (as recorded at `g`) are InsuranceModule PDAs, as for an
--- LP's pool, the instruction that drains its cash is an InsuranceModule instruction
-abbrev pub InsPda : perc.Global.Ids → perc.Global.Params → ℕ → Type 0
-InsPda I P k = (P.isPda k ≡ true) × (P.pdaOf k ≡ I.ins)
-
-pub mkt-ins-only : (I : perc.Global.Ids) (P : perc.Global.Params) (a0 : Account) (r : ℕ) (ix : Ix) (d p : Db)
-  → InsPda I P (rd 32 a0.bytes M_insuranceAuth) → InsPda I P (rd 32 a0.bytes M_bufferAuth)
-  → MktFirst I P a0 r ix d p → (ix.prog ≡ I.ins) ⊎ ((cix : Ix) × ResOn I r cix)
-mkt-ins-only I P a0 r ix d p pi pb m = top m.0
-  where
-    top : MktX I P a0 r ix → (ix.prog ≡ I.ins) ⊎ ((cix : Ix) × ResOn I r cix)
-    top (inr c) = inr c
-    top (inl x) = inl (go x (sel x x.4) x.5)
-      where
-        sel : (y : AuthAct I P a0 r ix) → AuthOp y.0 y.1 → InsPda I P (rd 32 a0.bytes y.1)
-        sel y (inl z) = rw z.0 pi
-        sel y (inr z) = rw z.0 pb
-        go : (y : AuthAct I P a0 r ix) → InsPda I P (rd 32 a0.bytes y.1)
-          → (mem (rd 32 a0.bytes y.1) ix.signers ≡ true) ⊎ ((P.isPda (rd 32 a0.bytes y.1) ≡ true) × (P.pdaOf (rd 32 a0.bytes y.1) ≡ ix.prog)) → ix.prog ≡ I.ins
-        go y q (inr z) = sym z.1 ∙ q.1
-        go y q (inl z) =
-          let rp : svm.Trace.regPda (perc.Global.world I P) (rd 32 a0.bytes y.1) ≡ true
-            = unfold svm.Trace.regPda perc.Global.world mem in rw (q.0, q.1) (grind_qf (eqb-refl I.ins)) in
-          let w = svm.Trace.signersOk-pda (perc.Global.world I P) ix.signers _ m.2 rp in
-          absurd (let u : true ≡ false = rw z at w in cc)

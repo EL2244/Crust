@@ -36,61 +36,6 @@ unfoldable pub kS8 : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
 kS8 bs M kL kS zero = 0
 kS8 bs M kL kS (suc n) = kS8 bs M kL kS n + kSlot bs M kL kS n
 
--- with side bytes in {0, 1, 2}, a slot's k mass on M is kL·(its long raw) + kS·(its short raw)
-pub kgen : (f k : Bool) (s r kL kS : ℕ) → s ≤ 2
-  → cond ((f && k) && not (eqb s 0)) (r * cond (eqb s 1) kL kS) 0 ≡ kL * cond ((f && k) && eqb s 1) r 0 + kS * cond ((f && k) && eqb s 2) r 0
-kgen false k s r kL kS h = omega
-kgen true false s r kL kS h = omega
-kgen true true zero r kL kS h = omega
-kgen true true (suc zero) r kL kS h = omega
-kgen true true (suc (suc zero)) r kL kS h = omega
-kgen true true (suc (suc (suc s))) r kL kS h = absurd (omega h)
-
-pub kslot-split : (bs : List ℕ) (M kL kS j : ℕ) → rd 1 bs (legB j + 1) ≤ 2
-  → kSlot bs M kL kS j ≡ kL * perc.LegSum.slotV 48 8 bs M 1 j + kS * perc.LegSum.slotV 48 8 bs M 2 j
-kslot-split bs M kL kS j s2 = unfold kSlot perc.LegSum.slotV slotOn perc.LegSum.sideSel perc.LegSum.valOf in
-  kgen (not (eqb (rd 1 bs (legB j)) 0)) (eqb (rd 32 bs (legB j + 16)) M) (rd 1 bs (legB j + 1)) (rd 8 bs (legB j + 48)) kL kS s2
-
-pub ks8-split : (bs : List ℕ) (M kL kS n : ℕ) → ((j : ℕ) → j < n → rd 1 bs (legB j + 1) ≤ 2)
-  → kS8 bs M kL kS n ≡ kL * sumS 48 8 bs M 1 n + kS * sumS 48 8 bs M 2 n
-unfolding kS8 sumS
-ks8-split bs M kL kS zero h = omega
-ks8-split bs M kL kS (suc n) h =
-  let a = ks8-split bs M kL kS n (λ j hj. h j omega) in let b = kslot-split bs M kL kS n (h n omega) in
-  rw (a, b, mul-add kL (sumS 48 8 bs M 1 n) (perc.LegSum.slotV 48 8 bs M 1 n),
-      mul-add kS (sumS 48 8 bs M 2 n) (perc.LegSum.slotV 48 8 bs M 2 n)) omega
-
--- per portfolio: its k mass on M at the market's kL / kS
-abbrev pub kI : Db → ℕ → ℕ → ℕ → ℕ → ℕ
-kI d F M kL kS = kS8 (d F).bytes M kL kS 8
-
-pub ki-split : (core : ℕ) (d : Db) (F M kL kS : ℕ) → perc.LegOps.Flat core d → (d F).owner ≡ core → length (d F).bytes ≡ 976
-  → kI d F M kL kS ≡ kL * legI 0 d F M + kS * legI 1 d F M
-ki-split core d F M kL kS fl o l = ks8-split (d F).bytes M kL kS 8 (λ j hj. let q = fl F o l j hj in unfold fld in q.1)
-
-pub sumv-lin : (f g : Db → ℕ → ℕ) (a b : ℕ) (d : Db) (S : List ℕ)
-  → sumV (λ e F. a * f e F + b * g e F) d S ≡ a * sumV f d S + b * sumV g d S
-unfolding sumV
-sumv-lin f g a b d [] = omega
-sumv-lin f g a b d (s ∷ ss) = rw (sumv-lin f g a b d ss, mul-add a (f d s) (sumV f d ss), mul-add b (g d s) (sumV g d ss)) omega
-
-pub sumv-ext : (f g : Db → ℕ → ℕ) (d : Db) (S : List ℕ) → ((F : ℕ) → mem F S ≡ true → f d F ≡ g d F) → sumV f d S ≡ sumV g d S
-unfolding sumV mem
-sumv-ext f g d [] h = refl
-sumv-ext f g d (s ∷ ss) h = rw (h s (grind_qf (svm.Account.eqb-refl s)), sumv-ext f g d ss (λ F m. h F (grind_qf m))) refl
-
--- OVER A COVERING LIST: the portfolios' k mass is the market's, kL·rawL + kS·rawS (exact sums, both sides)
-pub kmass-sum : (core : ℕ) (db : Db) → perc.LegTrade.LegW core db → (M : ℕ) → SM core db M
-  → (S : List ℕ) → nodupL S ≡ true → perc.LegRev.OLs core db S → perc.LegRev.Cover core 0 db M S → perc.LegRev.Cover core 1 db M S
-  → sumV (λ d F. kI d F M (fld 8 d M 256) (fld 8 d M 264)) db S ≡ fld 8 db M 256 * fld 8 db M 224 + fld 8 db M 264 * fld 8 db M 232
-kmass-sum core db W M sm S nd ol c0 c1 =
-  let kL = fld 8 db M 256 in let kS = fld 8 db M 264 in
-  let fr : sumV (λ d F. kI d F M (fld 8 d M 256) (fld 8 d M 264)) db S ≡ sumV (λ d F. kL * legI 0 d F M + kS * legI 1 d F M) db S
-    = sumv-ext _ _ db S (λ F m. let q = perc.LegSum.sf-ol core db F (ol F m) in ki-split core db F M kL kS W.0.0 q.0 q.1) in
-  let e0 = perc.LegTrace.leg-exact core 0 db W (inl refl) M sm S nd ol c0 in
-  let e1 = perc.LegTrace.leg-exact core 1 db W (inr refl) M sm S nd ol c1 in
-  rw (fr, sumv-lin (λ d F. legI 0 d F M) (λ d F. legI 1 d F M) kL kS db S, e0, e1) refl
-
 -- ==== FRONTED DEBT, in the carried form, for market M and uncovered debt U
 abbrev pub DS : ℕ
 DS = perc.CoreRefresh.POS_SCALE * perc.CoreRefresh.K_SCALE
@@ -99,13 +44,6 @@ abbrev pub FDI : ℕ → ℕ → Db → ℕ → Type 0
 FDI core U db M = (S : List ℕ) → nodupL S ≡ true → perc.LegRev.OLs core db S → perc.LegRev.Cover core 0 db M S → perc.LegRev.Cover core 1 db M S
   → (fld 8 db M 192 + fld 8 db M 360) * DS + (fld 8 db M 256 * fld 8 db M 224 + fld 8 db M 264 * fld 8 db M 232)
     ≤ (fld 8 db M 176 + U) * DS + sumV (λ d F. eI d F M) db S
-
--- Lean's signed form over the legs: Σ raw·k_side on the liabilities side, Σ raw·entry on the assets side
-pub fdi-legs : (core U : ℕ) (db : Db) (M : ℕ) → perc.LegTrade.LegW core db → SM core db M → FDI core U db M
-  → (S : List ℕ) → nodupL S ≡ true → perc.LegRev.OLs core db S → perc.LegRev.Cover core 0 db M S → perc.LegRev.Cover core 1 db M S
-  → (fld 8 db M 192 + fld 8 db M 360) * DS + sumV (λ d F. kI d F M (fld 8 d M 256) (fld 8 d M 264)) db S
-    ≤ (fld 8 db M 176 + U) * DS + sumV (λ d F. eI d F M) db S
-fdi-legs core U db M W sm I S nd ol c0 c1 = rw (kmass-sum core db W M sm S nd ol c0 c1) (I S nd ol c0 c1)
 
 -- a FLAT market (both raw sums 0, as resolve requires): the empty list covers it, so tp + fronted ≤ rp + U
 pub fdi-flat : (core U : ℕ) (db : Db) (M : ℕ) → perc.LegTrade.LegW core db → SM core db M → FDI core U db M
@@ -487,26 +425,6 @@ fdis-frame core U db post M σ π bk fw ei l0 l1 eL eR I S nd ol c0 c1 =
   let h = I S nd old (λ G sg p. c0 G (fw G sg) (rw (l0 G sg) p)) (λ G sg p. c1 G (fw G sg) (rw (l1 G sg) p)) in
   let eL2 : lhsOf post M ≡ lhsOf db M = eL in
   rw (fS, eR) (omega (h, eL2))
-
--- at the effect level: the writes miss market M's FDI fields and every slot field FDI reads, of every account
-pub fdis-quiet : (core U : ℕ) (es : List svm.Contract.Eff) (db : Db) (M σ π : ℕ) → perc.LegOps.above4 es ≡ true
-  → ((o : ℕ) → (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 224) ⊎ ((o ≡ 232) ⊎ ((o ≡ 256) ⊎ (o ≡ 264)))))) → svm.Contract.missesAll es M o 8 ≡ true)
-  → ((k : ℕ) → SF core db k → (i : ℕ) → i < 8 → (svm.Contract.missesAll es k (legB i) 1 ≡ true) × (svm.Contract.missesAll es k (legB i + 1) 1 ≡ true)
-      × (svm.Contract.missesAll es k (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es k (legB i + 48) 8 ≡ true) × (svm.Contract.missesAll es k (legB i + 56) 8 ≡ true))
-  → FDIs core U db M σ π → FDIs core U (svm.Contract.apply es db) M σ π
-fdis-quiet core U es db M σ π a4 mm sm I =
-  let own = λ (k : ℕ). svm.Contract.apply-owner es db k in let len = λ (k : ℕ). svm.Contract.apply-length es db k in
-  let mg = perc.LegOps.mg-of es db a4 in
-  let fm = λ (o : ℕ) (h : (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 224) ⊎ ((o ≡ 232) ⊎ ((o ≡ 256) ⊎ (o ≡ 264))))))). svm.Contract.fld-apply-miss es db M o 8 (mm o h) in
-  let q4 : (k : ℕ) → SF core db k → (i : ℕ) → i < 8 → (svm.Contract.missesAll es k (legB i) 1 ≡ true) × (svm.Contract.missesAll es k (legB i + 1) 1 ≡ true)
-      × (svm.Contract.missesAll es k (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es k (legB i + 48) 8 ≡ true)
-    = λ k s i hi. let q = sm k s i hi in (q.0, q.1, q.2, q.3) in
-  fdis-frame core U db (svm.Contract.apply es db) M σ π (perc.LegOps.back-of core db _ own len mg) (perc.LegRev.fwd-of core db _ own len mg)
-    (λ k s. ei-quiet es db k M (sm k s))
-    (λ k s. perc.LegSum.legV-quiet es db k 48 8 M 1 (q4 k s)) (λ k s. perc.LegSum.legV-quiet es db k 48 8 M 2 (q4 k s))
-    (unfold lhsOf in rw (fm 192 (inr (inl refl)), fm 360 (inr (inr (inl refl))), fm 256 (inr (inr (inr (inr (inr (inl refl)))))),
-        fm 264 (inr (inr (inr (inr (inr (inr refl)))))), fm 224 (inr (inr (inr (inl refl)))), fm 232 (inr (inr (inr (inr (inl refl)))))) refl)
-    (fm 176 (inl refl)) I
 
 -- ==== A CREDIT (open, hand-off, takeover): the leg gains rc at entry k_side (a new leg gets entry := k; an open
 -- leg was settled, so its entry is k already): F's raw·entry sum rises by rc·k_side
@@ -1337,24 +1255,3 @@ pub satp-hit : (d : Db) (M L mid : ℕ) → perc.CoreRefresh.findLeg d L mid < 8
 unfolding satP
 satp-hit d M L mid h = rw ((ltb-eq-true_iff _ _).1 h) refl
 
--- ==== NO SATURATION, NO EXCESS: a loss below u64::MAX is charged in full (mdcSat = mdc), so satOf is 0
-pub mdcsat-id : (a b d : ℕ) → 0 < d → perc.CoreRefresh.mdc a b d < perc.CoreRefresh.MAXU → perc.CoreRefresh.mdcSat a b d ≡ perc.CoreRefresh.mdc a b d
-unfolding perc.CoreRefresh.mdcSat
-mdcsat-id a b d hd lt =
-  let q = a * b / d in
-  let ge : q ≤ perc.CoreRefresh.mdc a b d = unfold perc.CoreRefresh.mdc in bsp (eqb (a * b % d) 0) (λ t. rw t omega) (λ t. rw t omega) in
-  let h1 : leb d (a * b / perc.CoreRefresh.U64) ≡ false = bsp (leb d (a * b / perc.CoreRefresh.U64)) (λ t.
-      let x : d ≤ a * b / perc.CoreRefresh.U64 = (native.Bool.leb-eq-true_iff _ _).0 t in
-      let y : d * perc.CoreRefresh.U64 ≤ a * b = (native.Nat.le-div_iff_mul-le {k = perc.CoreRefresh.U64} {x = d} {y = a * b} omega).0 x in
-      let y2 : perc.CoreRefresh.U64 * d ≤ a * b = rw (native.Nat.mul_comm perc.CoreRefresh.U64 d) y in
-      let z : perc.CoreRefresh.U64 ≤ q = (native.Nat.le-div_iff_mul-le {k = d} {x = perc.CoreRefresh.U64} {y = a * b} hd).1 y2 in
-      absurd (omega (z, ge, lt))) (λ t. t) in
-  let h2 : eqb q perc.CoreRefresh.MAXU ≡ false = (eqb-eq-false_iff _ _).1 (λ e. omega (e, ge, lt)) in
-  rw (h1, h2) refl
-
-pub sat-zero : (db : Db) (M F j : ℕ)
-  → perc.CoreRefresh.mdc (fld 8 db F (legB j + 48)) (fld 8 db F (legB j + 56) - perc.Showcase.DebtStep.kOf db M F j) DS < perc.CoreRefresh.MAXU
-  → satOf db M F j ≡ 0
-sat-zero db M F j lt = unfold satOf in
-  rw (mdcsat-id (fld 8 db F (legB j + 48)) (fld 8 db F (legB j + 56) - perc.Showcase.DebtStep.kOf db M F j) DS (unfold DS perc.CoreRefresh.POS_SCALE perc.CoreRefresh.K_SCALE in omega) lt)
-    (bsp (perc.Showcase.DebtStep.actOf db F j && ltb (perc.Showcase.DebtStep.kOf db M F j) (fld 8 db F (legB j + 56))) (λ t. rw t omega) (λ t. rw t refl))

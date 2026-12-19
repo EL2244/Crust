@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Per-theorem declaration closure, one rule for AnTT and Lean (supersedes the LOC columns of showcase_tloc.py /
+# Per-theorem declaration closure, one rule for AnTT and Lean (supersedes the earlier LOC scripts,
 # lean_tloc.py, which linked across files with no import bound and read comments):
 #   * comments are stripped before scanning a declaration;
 #   * an identifier links (by its last dotted component) to every declaration of that name in the declaration's
