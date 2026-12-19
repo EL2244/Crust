@@ -448,7 +448,7 @@ inventory), then op 7. What discharges each of `tradeClose`'s requires (src/Clos
 | require | discharged by | status |
 |---|---|---|
 | qty > 0, status ∈ {active, wind-down}, both legs found / keyed / on their sides (`closePre`) | our leg: ours; the LP's opposite leg: AMM-QUOTE | premise |
-| the settles' rows: `burned ≤ tp`, `lockDeb ≤ tl`, `bc ≤ B`, `capDeb ≤ C`, ins / I / rp / R + repay < 2^64 | `settle-pass`: INV-W `LS` and `BR`, INV-3 buckets, `LockInv` (in `leg-trace`), `dex-sum` (INV-1) | **proved** (STEP, from invariants) |
+| the settles' rows: `burned ≤ tp`, `lockDeb ≤ tl`, `bc ≤ B`, `capDeb ≤ C`, ins / I / rp / R + repay < 2^64 | `settle-core` from the pointwise bounds `PB` (`pb-of`: INV-W `LS` and `BR`, INV-3 buckets, `LockInv` (in `leg-trace`), `dex-sum` (INV-1)) | **proved** (STEP, from invariants) |
 | the settle's `sf = 0` (no bankruptcy in op 10 / op 11 / op 23) | our leg not bankrupt once settled: ours; the LP's: AMM-QUOTE | premise |
 | the realize's rows | `realize-pass` (after `settle-after`): INV-W, INV-3, `dex-sum`; `mdOk nav maxFrontBps` needs **maxFrontBps ≤ 10000** (market config, init not ported) | **proved** (STEP); one config premise |
 | the sync's `effQOk`, `rel ≤ tl`, `cap + rel`, `tl + topUp` < 2^64 | `sync-pass` / `effq-pass`: leg raw ≤ market raw (`leg-trace`), `LockInv` (`settle-lock-le`), INV-3 + realize sums | **proved** (STEP); `refresh-pass` composes settle + realize + sync for one leg |
