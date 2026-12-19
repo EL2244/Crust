@@ -372,8 +372,8 @@ pub record CloseAt (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : �
   pub p2 : PB2 d0 a.D a.M A B kB
   pub nbA : (perc.CoreRefresh.settleVG false d0 a.D a.M A kA).sf ≡ 0
   pub nbB : (perc.CoreRefresh.settleVG false d0 a.D a.M B kB).sf ≡ 0
-  pub roomA : perc.CloseFwd.Room d0 A
-  pub roomB : perc.CloseFwd.Room d0 B
+  -- every Core portfolio's margin bookkeeping (MarginSum: a trace invariant, `MargTrace.marg-trace`) gives A and B room
+  pub mo : perc.MargTrace.MO core d0
   pub lA : perc.LockSum.LockAt d0 A
   pub lB : perc.LockSum.LockAt d0 B
   pub fA : eqb (fld 1 d0 A (legB kA)) 0 ≡ false
@@ -397,12 +397,14 @@ unfolding closeRest
 close-run core a d0 A B kA kB C =
   let D = a.D in let M = a.M in let slot = a.slot in let qty = a.qty in
   let kdA = C.kdA in let kdB = C.kdB in
+  let roomA : perc.CloseFwd.Room d0 A = perc.MargTrace.marg-room d0 A (C.mo A kdA.oF kdA.lF) in
+  let roomB : perc.CloseFwd.Room d0 B = perc.MargTrace.marg-room d0 B (C.mo B kdB.oF kdB.lF) in
   let ba : eqb B A ≡ false = perc.Showcase.PnlStep.flp C.ab in
   let bd : eqb B D ≡ false = perc.Showcase.PnlStep.flp kdB.df in let bm : eqb B M ≡ false = perc.Showcase.PnlStep.flp kdB.mf in
   let ad : eqb A D ≡ false = perc.Showcase.PnlStep.flp kdA.df in let am : eqb A M ≡ false = perc.Showcase.PnlStep.flp kdA.mf in
   -- 1. A's refresh
   let uA = perc.CoreRefresh.refreshVG false d0 D M A kA slot in
-  let hA : allOk uA.cs ≡ true = perc.CloseFwd.refresh-core false d0 D M A kA slot C.pA (inr C.nbA) C.roomA in
+  let hA : allOk uA.cs ≡ true = perc.CloseFwd.refresh-core false d0 D M A kA slot C.pA (inr C.nbA) roomA in
   let esA = perc.CoreLiq.sarEffects D M A kA slot uA in
   let d1 = svm.Contract.apply esA d0 in
   let h1 : allOk (std.List.◌++◌ (perc.CoreTrade.closePre a A B d0) uA.cs) ≡ true = rw (svm.Contract.allOk-append (perc.CoreTrade.closePre a A B d0) uA.cs, C.cp, hA) refl in
@@ -410,7 +412,7 @@ close-run core a d0 A B kA kB C =
   let qA = sar-mq D M A kA slot uA d0 kdA.dm kdA.mf C.ka8 in
   -- 2. B's refresh
   let uB = perc.CoreRefresh.refreshVG false d1 D M B kB slot in
-  let hB : allOk uB.cs ≡ true = second-refresh core d0 D M A kA B kB slot kdA C.ka8 hA (λ k. C.onA) C.nr bd bm ba C.k256 C.pB C.p2 C.nbB C.roomB in
+  let hB : allOk uB.cs ≡ true = second-refresh core d0 D M A kA B kB slot kdA C.ka8 hA (λ k. C.onA) C.nr bd bm ba C.k256 C.pB C.p2 C.nbB roomB in
   let esB = perc.CoreLiq.sarEffects D M B kB slot uB in
   let d2 = svm.Contract.apply esB d1 in
   let fB1 : d1 B ≡ d0 B = RA.frame B bd bm ba in
@@ -426,8 +428,8 @@ close-run core a d0 A B kA kB C =
   let LgA = sar-leg D M A kA slot uA d0 kA kdA.df kdA.mf in
   let LgB = sar-leg D M B kB slot uB d1 kB kdB1.df kdB1.mf in
   let lA1 : native.List.length (d1 A).bytes ≡ 976 = RA.len A ∙ kdA.lF in
-  let rsA1 = sar-rooms false d0 D M A kA slot C.ka8 kdA.lF kdA.df kdA.mf hA (perc.CloseFwd.room-s d0 A kA C.roomA) in
-  let rsB1 : perc.CloseFwd.RoomS d1 B kB = rw (gB 8 96, gB 8 104, gB 8 (legB kB + 72), gB 8 (legB kB + 80)) (perc.CloseFwd.room-s d0 B kB C.roomB) in
+  let rsA1 = sar-rooms false d0 D M A kA slot C.ka8 kdA.lF kdA.df kdA.mf hA (perc.CloseFwd.room-s d0 A kA roomA) in
+  let rsB1 : perc.CloseFwd.RoomS d1 B kB = rw (gB 8 96, gB 8 104, gB 8 (legB kB + 72), gB 8 (legB kB + 80)) (perc.CloseFwd.room-s d0 B kB roomB) in
   let rsB2 = sar-rooms false d1 D M B kB slot C.kb8 kdB1.lF kdB1.df kdB1.mf hB rsB1 in
   let LA1 = perc.LockSum.sar-lockat D M A kA slot uA d0 C.ka8 kdA.lF kdA.df kdA.mf C.fA (perc.LockSum.refresh-lock false d0 D M A kA slot hA)
       (perc.LockSum.refresh-tl false d0 D M A kA slot hA) C.lA in
