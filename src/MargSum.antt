@@ -177,3 +177,205 @@ allocL-sumat d L M mid j j8 lL hit S =
   slot-sumat es d L j j8 (perc.LegOps.allocL-conf L M mid j)
     (rw (t96, p72, q72) (bsp (leb 0 (fld 8 d L 96)) (λ z. rw z omega) (λ z. rw z (omega ((leb-eq-false_iff _ _).0 z)))))
     (rw (t104, p80, q80) (bsp (leb 0 (fld 8 d L 104)) (λ z. rw z omega) (λ z. rw z (omega ((leb-eq-false_iff _ _).0 z))))) S
+
+-- ---- FLAT SLOTS CARRY NO MARGIN: an in-use slot with side 0 has margins 0 (but for an exempt slot x: the one a
+-- debit has just flattened, until its sync)
+abbrev pub FlatEx : Db → ℕ → ℕ → Type 0
+FlatEx d k x = (j : ℕ) → j < 8 → (j ≡ x → ⊥) → eqb (fld 1 d k (legB j)) 0 ≡ false → fld 1 d k (legB j + 1) ≡ 0
+  → (fld 8 d k (legB j + 72) ≡ 0) × (fld 8 d k (legB j + 80) ≡ 0)
+
+abbrev pub FlatAt : Db → ℕ → Type 0
+FlatAt d k = FlatEx d k 8
+
+pub flat-ex : (d : Db) (k x : ℕ) → FlatAt d k → FlatEx d k x
+flat-ex d k x f j h n = f j h (λ e. absurd (omega (rw e at h)))
+
+pub flatex-eq : (d e : Db) (k x : ℕ) → e k ≡ d k → FlatEx d k x → FlatEx e k x
+flatex-eq d e k x p f = unfold fld in rw p (unfold fld in f)
+
+-- a step confined to F's slot x (header writes aside) keeps every other slot
+pub conf-flatex : (es : List svm.Contract.Eff) (d : Db) (F x : ℕ) → x < 8 → perc.LegSum.confined es F x ≡ true
+  → FlatEx d F x → FlatEx (apply es d) F x
+conf-flatex es d F x x8 cf f j hj nj =
+  let m = λ (c cw : ℕ) (l : c + cw ≤ 104). perc.LegSum.confined-miss es F x j c cw cf hj x8 nj l in
+  let e0 : fld 1 (apply es d) F (legB j) ≡ fld 1 d F (legB j) = svm.Contract.fld-apply-miss es d F (legB j) 1 (perc.LegSum.zero-off (missesAll es F) (legB j) (m 0 1 omega)) in
+  let e1 : fld 1 (apply es d) F (legB j + 1) ≡ fld 1 d F (legB j + 1) = svm.Contract.fld-apply-miss es d F (legB j + 1) 1 (m 1 1 omega) in
+  let e72 : fld 8 (apply es d) F (legB j + 72) ≡ fld 8 d F (legB j + 72) = svm.Contract.fld-apply-miss es d F (legB j + 72) 8 (m 72 8 omega) in
+  let e80 : fld 8 (apply es d) F (legB j + 80) ≡ fld 8 d F (legB j + 80) = svm.Contract.fld-apply-miss es d F (legB j + 80) 8 (m 80 8 omega) in
+  rw (e0, e1, e72, e80) (f j hj nj)
+
+-- a step missing F's slots' in-use bytes, sides and margins keeps it
+pub miss-flatex : (es : List svm.Contract.Eff) (d : Db) (F x : ℕ)
+  → ((i : ℕ) → i < 8 → (missesAll es F (legB i) 1 ≡ true) × (missesAll es F (legB i + 1) 1 ≡ true) × (missesAll es F (legB i + 72) 8 ≡ true) × (missesAll es F (legB i + 80) 8 ≡ true))
+  → FlatEx d F x → FlatEx (apply es d) F x
+miss-flatex es d F x ms f j hj nj =
+  let q = ms j hj in
+  rw (svm.Contract.fld-apply-miss es d F (legB j) 1 q.0, svm.Contract.fld-apply-miss es d F (legB j + 1) 1 q.1,
+      svm.Contract.fld-apply-miss es d F (legB j + 72) 8 q.2, svm.Contract.fld-apply-miss es d F (legB j + 80) 8 q.3) (f j hj nj)
+
+-- the sync of a flat slot computes margins 0
+pub syncN-flat : (db : Db) (M F j lock1 tl1 cap2 : ℕ) → fld 1 db F (legB j + 1) ≡ 0
+  → ((perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).cMm ≡ 0) × ((perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).cIm ≡ 0)
+unfolding perc.CoreRefresh.syncN perc.CoreRefresh.marg
+syncN-flat db M F j lock1 tl1 cap2 s0 = rw s0 (refl, refl)
+
+-- THE STANDALONE SYNC OF SLOT j restores the flat-slot fact for slot j
+pub sync-flat : (d : Db) (M F j slot : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976
+  → FlatEx d F j → FlatAt (apply (perc.CoreLiq.syncEffects d M F j slot) d) F
+sync-flat d M F j slot j8 lF f =
+  let lb = legB j in
+  let es = perc.CoreLiq.syncEffects d M F j slot in
+  let e = apply es d in
+  let y = perc.CoreRefresh.syncN d M F j (fld 8 d F (lb + 96)) (fld 8 d F 16) (fld 8 d F 88) in
+  let fo = conf-flatex es d F j j8 (perc.LegSum.sync-conf d M F j slot) f in
+  let sE : fld 1 e F (lb + 1) ≡ fld 1 d F (lb + 1) = svm.Contract.fld-apply-miss es d F (lb + 1) 1 (unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf) in
+  λ i hi ni fl sd. bsp (eqb i j)
+    (λ z. let ie : i ≡ j = (eqb-eq-true_iff _ _).0 z in
+      let s0 : fld 1 d F (lb + 1) ≡ 0 = sym sE ∙ rw ie at sd in
+      let Z = syncN-flat d M F j (fld 8 d F (lb + 96)) (fld 8 d F 16) (fld 8 d F 88) s0 in
+      let T : (fld 8 e F (lb + 72) ≡ y.cMm) × (fld 8 e F (lb + 80) ≡ y.cIm)
+        = unfold perc.CoreLiq.syncEffects in simp (svm.Contract.fx, lF) (grind (Z.0, Z.1, j8)) in
+      rw ie (T.0 ∙ Z.0, T.1 ∙ Z.1))
+    (λ z. fo i hi ((eqb-eq-false_iff _ _).0 z) fl sd)
+
+-- THE SETTLE-AND-REFRESH OF SLOT j: the same
+pub sar-flat : (ab : Bool) (D M F j slot : ℕ) (d : Db) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb D F ≡ false → eqb M F ≡ false
+  → FlatEx d F j → FlatAt (apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG ab d D M F j slot)) d) F
+sar-flat ab D M F j slot d j8 lF df mf f =
+  let lb = legB j in
+  let v = perc.CoreRefresh.refreshVG ab d D M F j slot in
+  let es = perc.CoreLiq.sarEffects D M F j slot v in
+  let e = apply es d in
+  let fd : eqb F D ≡ false = perc.Showcase.PnlStep.flp df in let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+  let fo = conf-flatex es d F j j8 (perc.LegSum.sar-conf D M F j slot v df mf) f in
+  let sE : fld 1 e F (lb + 1) ≡ fld 1 d F (lb + 1) = svm.Contract.fld-apply-miss es d F (lb + 1) 1 (unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (df, mf)) in
+  λ i hi ni fl sd. bsp (eqb i j)
+    (λ z. let ie : i ≡ j = (eqb-eq-true_iff _ _).0 z in
+      let s0 : fld 1 d F (lb + 1) ≡ 0 = sym sE ∙ rw ie at sd in
+      let sv = perc.CoreRefresh.settleVG ab d D M F j in let zv = perc.CoreRefresh.realizeV d M sv in
+      let Z = syncN-flat d M F j sv.lock sv.tl zv.cap s0 in
+      let Zc : (v.cMm ≡ 0) × (v.cIm ≡ 0) = unfold perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in Z in
+      let T : (fld 8 e F (lb + 72) ≡ v.cMm) × (fld 8 e F (lb + 80) ≡ v.cIm)
+        = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, lF, df, mf, fd, fm) (grind (Zc.0, Zc.1, j8)) in
+      rw ie (T.0 ∙ Zc.0, T.1 ∙ Zc.1))
+    (λ z. fo i hi ((eqb-eq-false_iff _ _).0 z) fl sd)
+
+-- a debit of slot j leaves every other slot (slot j becomes exempt until its sync)
+pub debit-flat : (d : Db) (M F j rc : ℕ) → j < 8 → eqb M F ≡ false → FlatAt d F → FlatEx (apply (perc.CoreLiq.debitEffects d M F j rc) d) F j
+debit-flat d M F j rc j8 mf f = conf-flatex _ d F j j8 (perc.LegSum.debit-conf d M F j rc mf) (flat-ex d F j f)
+
+-- a credit of slot j with side s ∈ {1, 2} leaves the slot non-flat
+pub credit-flat : (d : Db) (M F j s rc : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → std.Logic.◌⊎◌ (s ≡ 1) (s ≡ 2) → (eqb (fld 1 d F (legB j + 1)) 0 || eqb (fld 1 d F (legB j + 1)) s) ≡ true
+  → FlatAt d F → FlatAt (apply (perc.CoreLiq.creditEffects d M F j s rc) d) F
+credit-flat d M F j s rc j8 lF mf ss sd0 f =
+  let es = perc.CoreLiq.creditEffects d M F j s rc in
+  let fo = conf-flatex es d F j j8 (perc.LegSum.credit-conf d M F j s rc mf) (flat-ex d F j f) in
+  let sE = perc.LegOps.credit-side d M F j s rc j8 mf lF ss sd0 in
+  λ i hi ni fl sd. bsp (eqb i j)
+    (λ z. let ie : i ≡ j = (eqb-eq-true_iff _ _).0 z in
+      let s0 : s ≡ 0 = sym sE ∙ rw ie at sd in
+      absurd (go ss s0))
+    (λ z. fo i hi ((eqb-eq-false_iff _ _).0 z) fl sd)
+  where
+    go : std.Logic.◌⊎◌ (s ≡ 1) (s ≡ 2) → s ≡ 0 → ⊥
+    go (std.Logic.inl e) z = omega (e, z)
+    go (std.Logic.inr e) z = omega (e, z)
+
+-- zeroing slot j leaves it out of use
+pub zero-flat : (d : Db) (F j : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → FlatAt d F → FlatAt (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F
+zero-flat d F j j8 lF f =
+  let es = perc.CoreRefresh.zeroLeg F (legB j) in
+  let fo = conf-flatex es d F j j8 (perc.LegSum.zero-conf F j) (flat-ex d F j f) in
+  let zr = perc.LockSum.zero-reads d F j j8 lF in
+  λ i hi ni fl sd. bsp (eqb i j)
+    (λ z. let ie : i ≡ j = (eqb-eq-true_iff _ _).0 z in absurd (let y = rw (ie, zr.0) at fl in cc))
+    (λ z. fo i hi ((eqb-eq-false_iff _ _).0 z) fl sd)
+
+-- an alloc's new slot has margins 0
+pub allocL-flat : (d : Db) (L M mid j : ℕ) → j < 8 → native.List.length (d L).bytes ≡ 976 → FlatAt d L
+  → FlatAt (apply (perc.Showcase.PnlStep.allocL L M mid j) d) L
+allocL-flat d L M mid j j8 lL f =
+  let es = perc.Showcase.PnlStep.allocL L M mid j in
+  let fo = conf-flatex es d L j j8 (perc.LegOps.allocL-conf L M mid j) (flat-ex d L j f) in
+  let z72 : fld 8 (apply es d) L (legB j + 72) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lL) (grind j8) in
+  let z80 : fld 8 (apply es d) L (legB j + 80) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lL) (grind j8) in
+  λ i hi ni fl sd. bsp (eqb i j)
+    (λ z. let ie : i ≡ j = (eqb-eq-true_iff _ _).0 z in rw ie (z72, z80))
+    (λ z. fo i hi ((eqb-eq-false_iff _ _).0 z) fl sd)
+
+-- ==== A PORTFOLIO's MARGIN BOOKKEEPING: header totals within the slot sums, flat slots at margin 0
+abbrev pub MargAt : Db → ℕ → Type 0
+MargAt d k = SumAt d k × FlatAt d k
+
+pub margat-eq : (d e : Db) (k : ℕ) → e k ≡ d k → MargAt d k → MargAt e k
+margat-eq d e k p m = (sumat-eq d e k p m.0, flatex-eq d e k 8 p m.1)
+
+-- a free (of an empty slot: in use, flat, no raw / posPnl / lock) keeps it: the flat slot's margins are 0
+pub free-margat : (d e : Db) (F j : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → perc.CoreLiq.freeStep F j d ≡ svm.Account.ok e
+  → MargAt d F → MargAt e F
+free-margat d e F j j8 lF h m = bsp (not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 1 d F (legB j + 1)) 0 && eqb (fld 8 d F (legB j + 48)) 0
+        && eqb (fld 8 d F (legB j + 64)) 0 && eqb (fld 8 d F (legB j + 96)) 0)
+  (λ z. let fl : eqb (fld 1 d F (legB j)) 0 ≡ false = grind_qf z in
+    let sd : fld 1 d F (legB j + 1) ≡ 0 = (eqb-eq-true_iff _ _).0 (grind_qf z) in
+    let zz = m.1 j j8 (λ x. absurd (omega (rw x at j8))) fl sd in
+    let q = svm.Contract.step-ok [] _ d e (unfold perc.CoreLiq.freeStep in rw z at h) in
+    rw (← q.1) (zero-sumat d F j j8 lF zz.0 zz.1 m.0, zero-flat d F j j8 lF m.1))
+  (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (unfold perc.CoreLiq.freeStep in rw z at h) in rw (← p) m)
+
+-- the settle-and-refresh of an in-use slot keeps it
+pub sar-margat : (ab : Bool) (D M F j slot : ℕ) (d : Db) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb D F ≡ false → eqb M F ≡ false
+  → eqb (fld 1 d F (legB j)) 0 ≡ false → allOk (perc.CoreRefresh.refreshVG ab d D M F j slot).cs ≡ true
+  → MargAt d F → MargAt (apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG ab d D M F j slot)) d) F
+sar-margat ab D M F j slot d j8 lF df mf act h m =
+  (sar-sumat ab D M F j slot d j8 lF df mf act h m.0, sar-flat ab D M F j slot d j8 lF df mf (flat-ex d F j m.1))
+
+-- a debit of slot j and its sync keep it
+pub debit-sync-margat : (d : Db) (M F j rc slot : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → eqb (fld 1 d F (legB j)) 0 ≡ false
+  → allOk (perc.CoreLiq.syncChecks (apply (perc.CoreLiq.debitEffects d M F j rc) d) M F j) ≡ true
+  → MargAt d F
+  → MargAt (apply (perc.CoreLiq.syncEffects (apply (perc.CoreLiq.debitEffects d M F j rc) d) M F j slot) (apply (perc.CoreLiq.debitEffects d M F j rc) d)) F
+debit-sync-margat d M F j rc slot j8 lF mf act ck m =
+  let es = perc.CoreLiq.debitEffects d M F j rc in
+  let d4 = apply es d in
+  let rR = fld 8 d F (legB j + 48) - rc in
+  let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+  let S4 : SumAt d4 F = miss-sumat es d F (unfold perc.CoreLiq.debitEffects missesAll misses legB in bsp (eqb rR 0) (λ z. rw z (grind_qf fm)) (λ z. rw z (grind_qf fm))) (unfold perc.CoreLiq.debitEffects missesAll misses legB in bsp (eqb rR 0) (λ z. rw z (grind_qf fm)) (λ z. rw z (grind_qf fm)))
+    (λ i hi. ( (unfold perc.CoreLiq.debitEffects missesAll misses legB in bsp (eqb rR 0) (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi)))), (unfold perc.CoreLiq.debitEffects missesAll misses legB in bsp (eqb rR 0) (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi)))), (unfold perc.CoreLiq.debitEffects missesAll misses legB in bsp (eqb rR 0) (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi)))) )) m.0 in
+  let l4 : native.List.length (d4 F).bytes ≡ 976 = svm.Contract.apply-length es d F ∙ lF in
+  let a4 : eqb (fld 1 d4 F (legB j)) 0 ≡ false = rw (perc.LegOps.debit-flag d M F j rc mf) act in
+  ( sync-sumat d4 M F j slot j8 l4 mf a4 ck S4
+  , sync-flat d4 M F j slot j8 l4 (debit-flat d M F j rc j8 mf m.1) )
+
+-- a standalone sync of an in-use slot keeps it
+pub sync-margat : (d : Db) (M F j slot : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → eqb (fld 1 d F (legB j)) 0 ≡ false → allOk (perc.CoreLiq.syncChecks d M F j) ≡ true
+  → MargAt d F → MargAt (apply (perc.CoreLiq.syncEffects d M F j slot) d) F
+sync-margat d M F j slot j8 lF mf act ck m = (sync-sumat d M F j slot j8 lF mf act ck m.0, sync-flat d M F j slot j8 lF (flat-ex d F j m.1))
+
+-- a credit of slot j (side s ∈ {1, 2}) keeps it
+pub credit-margat : (d : Db) (M F j s rc : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → std.Logic.◌⊎◌ (s ≡ 1) (s ≡ 2) → (eqb (fld 1 d F (legB j + 1)) 0 || eqb (fld 1 d F (legB j + 1)) s) ≡ true
+  → MargAt d F → MargAt (apply (perc.CoreLiq.creditEffects d M F j s rc) d) F
+credit-margat d M F j s rc j8 lF mf ss sd m =
+  let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+  let es = perc.CoreLiq.creditEffects d M F j s rc in
+  let c = eqb (fld 1 d F (legB j + 1)) 0 in
+  ( miss-sumat es d F (unfold perc.CoreLiq.creditEffects missesAll misses legB in bsp c (λ z. rw z (grind_qf fm)) (λ z. rw z (grind_qf fm)))
+      (unfold perc.CoreLiq.creditEffects missesAll misses legB in bsp c (λ z. rw z (grind_qf fm)) (λ z. rw z (grind_qf fm)))
+      (λ i hi. ( unfold perc.CoreLiq.creditEffects missesAll misses legB in bsp c (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi)))
+               , unfold perc.CoreLiq.creditEffects missesAll misses legB in bsp c (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi)))
+               , unfold perc.CoreLiq.creditEffects missesAll misses legB in bsp c (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi))) )) m.0
+  , credit-flat d M F j s rc j8 lF mf ss sd m.1 )
+
+-- an alloc keeps it
+pub alloc-margat : (d : Db) (L M mid : ℕ) → native.List.length (d L).bytes ≡ 976 → allOk (perc.CoreLiq.allocChecks d L M mid) ≡ true
+  → MargAt d L → MargAt (apply (perc.CoreLiq.allocEffects d L M mid) d) L
+unfolding perc.CoreLiq.allocEffects
+alloc-margat d L M mid lL ac m = bsp (native.Bool.ltb (perc.CoreRefresh.findLeg d L mid) 8)
+  (λ e. rw e (margat-eq d (apply [] d) L (ap (λ x. x L) (svm.Contract.apply-nil d)) m))
+  (λ e. let j = perc.CoreLiq.findEmpty d L in
+    let j8 : j < 8 = (native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
+    let hit = perc.LegOps.findEmpty-hit d L j8 in
+    rw e (allocL-sumat d L M mid j j8 lL hit m.0, allocL-flat d L M mid j j8 lL m.1))
