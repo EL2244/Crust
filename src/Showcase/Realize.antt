@@ -1,0 +1,210 @@
+-- W3 (S08 live winner): on an ACTIVE market whose realizedPool covers its totalPosPnl, a flat winner leg
+-- (closed: side 0, no raw basis) with a pending posPnl is realized by ONE permissionless op 10 RefreshLeg, from
+-- EVERY reachable state, through the world: its portfolio's capital rises by exactly posPnl (plus the leg's
+-- released lock), the market's realizedPool and totalPosPnl fall by posPnl, and the leg is freed. Every Core
+-- require of the refresh is derived from the invariants at genesis, none assumed.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌, ◌^◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Bytes use rd
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, eqb-refl, allOk
+from perc.CoreRefresh use legB, U64
+from perc.Showcase.PnlInv use InvW
+
+-- ---- THE REFRESH'S ARITHMETIC on a flat leg with a pending gain, from the invariants' bounds
+pub realize-cs : (db : Db) (D M F j slot : ℕ)
+  → fld 1 db F (legB j + 1) ≡ 0 → fld 8 db F (legB j + 48) ≡ 0 → fld 1 db M 4 ≡ 0
+  → 0 < fld 8 db F (legB j + 64) → fld 8 db F (legB j + 64) ≤ fld 8 db M 192 → fld 8 db M 192 ≤ fld 8 db M 176
+  → fld 8 db D 88 ≡ fld 8 db D 96 + fld 8 db D 104 + fld 8 db D 112 + fld 8 db D 120 + fld 8 db D 128
+  → fld 8 db M 176 ≤ fld 8 db D 112 → fld 8 db F 88 + fld 8 db F 16 ≤ fld 8 db D 96
+  → fld 8 db F (legB j + 96) ≤ fld 8 db F 16
+  → (allOk (perc.CoreRefresh.refreshV db D M F j slot).cs ≡ true)
+    × ((perc.CoreRefresh.refreshV db D M F j slot).cap ≡ fld 8 db F 88 + fld 8 db F (legB j + 64) + fld 8 db F (legB j + 96))
+    × ((perc.CoreRefresh.refreshV db D M F j slot).tl ≡ fld 8 db F 16 - fld 8 db F (legB j + 96))
+    × ((perc.CoreRefresh.refreshV db D M F j slot).rp ≡ fld 8 db M 176 - fld 8 db F (legB j + 64))
+    × ((perc.CoreRefresh.refreshV db D M F j slot).tp ≡ fld 8 db M 192 - fld 8 db F (legB j + 64))
+    × ((perc.CoreRefresh.refreshV db D M F j slot).free ≡ not (eqb (fld 1 db F (legB j)) 0))
+unfolding perc.CoreRefresh.refreshV perc.CoreRefresh.refreshVG perc.CoreRefresh.settleVG perc.CoreRefresh.realizeV perc.CoreRefresh.syncV perc.CoreRefresh.syncN
+  perc.CoreRefresh.marg perc.CoreRefresh.margOk perc.CoreRefresh.mn allOk
+realize-cs db D M F j slot s0 r0 a0 pp pT tr vD rR cC lk =
+  let l = λ (k o : ℕ). svm.Account.fld-lt 8 db k o in
+  let lb = legB j in
+  grind (s0, r0, a0, pp, pT, tr, vD, rR, cC, lk, l D 88, l F 96, l F 104, l F (lb + 72), l F (lb + 80), l F 88, l F 16, l F (lb + 96)) steps 12800000
+
+-- the refresh's requires and effects (optFlag 0), as its handler lists them
+abbrev pub flagOf : Ix → ℕ
+flagOf ix = cond (leb 2 (svm.Account.ixLen ix)) (rd 1 ix.ixd 1) 0
+
+abbrev pub jR : Ix → Db → ℕ
+jR ix db = perc.CoreRefresh.findLeg db (key ix 2) (fld 8 db (key ix 1) 8)
+
+abbrev pub refreshCs : Ix → Db → List (Bool × ℕ)
+refreshCs ix db = let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = jR ix db in let lb = legB j in
+  std.List.◌++◌ (std.List.◌++◌ (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) [ (ltb j 8, perc.CoreRefresh.legNotFound), (eqb (fld 32 db F (lb + 16)) M, perc.Errors.marketMismatch) ])
+    ((eqb (flagOf ix) 0, perc.Errors.invalidParams) ∷ (perc.CoreRefresh.refreshV db D M F j ix.slot).cs)
+
+abbrev pub refreshEs : Ix → Db → List svm.Contract.Eff
+refreshEs ix db = perc.CoreRefresh.refreshEffects (key ix 0) (key ix 1) (key ix 2) (jR ix db) ix.slot (perc.CoreRefresh.refreshV db (key ix 0) (key ix 1) (key ix 2) (jR ix db) ix.slot)
+
+pub refresh-run : (ix : Ix) (db : Db) → flagOf ix ≡ 0 → allOk (refreshCs ix db) ≡ true → perc.CoreRefresh.refreshLeg ix db ≡ ok (svm.Contract.apply (refreshEs ix db) db)
+unfolding perc.CoreRefresh.refreshLeg
+refresh-run ix db f h = rw f (svm.Contract.step-all _ _ db (rw f at h))
+
+-- ONE STEP (from ANY state): an op 10 with optFlag 0 (accounts Dex, market, portfolio, all writable) whose
+-- requires hold succeeds through the world; the three accounts end as its effects leave them
+pub refresh-live : (I : perc.Global.Ids) (P : perc.Global.Params) (s : svm.Trace.St) (ix : Ix)
+  → ix.prog ≡ I.core → rd 1 ix.ixd 0 ≡ 10 → flagOf ix ≡ 0 → s.slot ≤ ix.slot → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true
+  → ix.writable ≡ [ key ix 0, key ix 1, key ix 2 ]
+  → allOk (refreshCs ix s.db) ≡ true → 0 < (s.db (key ix 0)).lamports → 0 < (s.db (key ix 1)).lamports → 0 < (s.db (key ix 2)).lamports
+  → (s' : svm.Trace.St) × svm.Trace.Step (perc.Global.world I P) s s' × (s'.slot ≡ ix.slot)
+    × ((k : ℕ) → (eqb k (key ix 0) ≡ true) ⊎ ((eqb k (key ix 1) ≡ true) ⊎ (eqb k (key ix 2) ≡ true)) → s'.db k ≡ svm.Contract.apply (refreshEs ix s.db) s.db k)
+    × ((k : ℕ) → eqb k (key ix 0) ≡ false → eqb k (key ix 1) ≡ false → eqb k (key ix 2) ≡ false → s'.db k ≡ s.db k)
+refresh-live I P s ix pc op fl sl so cw h l0 l1 l2 =
+  let db = s.db in
+  let es = refreshEs ix db in let post = svm.Contract.apply es db in
+  let run0 : perc.CoreRefresh.refreshLeg ix db ≡ ok post = refresh-run ix db fl h in
+  let RP = perc.CoreRefresh.refresh-post ix db post run0 in
+  let ws = std.List.◌++◌ ix.writable [] in
+  let wsE : ws ≡ [ key ix 0, key ix 1, key ix 2 ] = ap (λ x. std.List.◌++◌ x []) cw in
+  let fr : svm.Trace.Frame ix db post = λ k m.
+      let m2 : mem k [ key ix 0, key ix 1, key ix 2 ] ≡ false = rw cw at m in
+      RP.frame k (unfold mem in grind_qf m2) (unfold mem in grind_qf m2) (unfold mem in grind_qf m2) in
+  let c1 : eqb ix.prog I.core ≡ true = rw pc (eqb-refl I.core) in
+  let n4 : eqb (rd 1 ix.ixd 0) 4 ≡ false = rw op refl in
+  let run : (perc.Global.world I P).run ix.prog ix db ≡ ok post
+    = unfold perc.Global.world perc.Global.coreRun perc.CoreAll.ownRun in rw (c1, op) run0 in
+  let mr : mem ix.prog (perc.Global.world I P).regIds ≡ true = rw pc (unfold perc.Global.world mem in grind_qf (eqb-refl I.core)) in
+  let stp = svm.Trace.step {s = s} sl (svm.Trace.tours ix post refl mr so run fr svm.Trace.tnil) in
+  let lv : (i : ℕ) → 0 < (db (key ix i)).lamports → (post (key ix i)).lamports ≡ 0 → ⊥ = λ i p z. omega (z, RP.lam (key ix i), p) in
+  let live : (i : ℕ) → mem (key ix i) ws ≡ true → 0 < (db (key ix i)).lamports → svm.Account.commit ws db post (key ix i) ≡ post (key ix i)
+    = λ i m p. svm.Account.commit-live ws db post (key ix i) m (lv i p) in
+  let m0 : mem (key ix 0) ws ≡ true = rw wsE (unfold mem in grind_qf (eqb-refl (key ix 0))) in
+  let m1 : mem (key ix 1) ws ≡ true = rw wsE (unfold mem in grind_qf (eqb-refl (key ix 1))) in
+  let m2 : mem (key ix 2) ws ≡ true = rw wsE (unfold mem in grind_qf (eqb-refl (key ix 2))) in
+  let C0 = live 0 m0 l0 in let C1 = live 1 m1 l1 in let C2 = live 2 m2 l2 in
+  ( record { db = svm.Account.commit ws db post; slot = ix.slot }
+  , stp , refl
+  , λ k c. go3 k c C0 C1 C2
+  , λ k a b c. svm.Account.commit-readonly ws db post k (rw wsE (unfold mem in grind_qf (a, b, c))) )
+  where
+    W : List ℕ
+    W = std.List.◌++◌ ix.writable []
+    Q : Db
+    Q = svm.Contract.apply (refreshEs ix s.db) s.db
+    go3 : (k : ℕ) → (eqb k (key ix 0) ≡ true) ⊎ ((eqb k (key ix 1) ≡ true) ⊎ (eqb k (key ix 2) ≡ true))
+      → svm.Account.commit W s.db Q (key ix 0) ≡ Q (key ix 0) → svm.Account.commit W s.db Q (key ix 1) ≡ Q (key ix 1)
+      → svm.Account.commit W s.db Q (key ix 2) ≡ Q (key ix 2) → svm.Account.commit W s.db Q k ≡ Q k
+    go3 k (inl e) a b c = rw ((eqb-eq-true_iff _ _).0 e) a
+    go3 k (inr (inl e)) a b c = rw ((eqb-eq-true_iff _ _).0 e) b
+    go3 k (inr (inr e)) a b c = rw ((eqb-eq-true_iff _ _).0 e) c
+
+-- the refresh's head requires (accounts, kinds, links, a live market)
+pub live-dmp : (core : ℕ) (ix : Ix) (db : Db) → ix.prog ≡ core → (leb 3 (svm.Account.nAccs ix) && allOk (perc.Ins.Module.nonDup ix 0 3)) ≡ true
+  → ix.writable ≡ [ key ix 0, key ix 1, key ix 2 ]
+  → perc.Global.isDex core (db (key ix 0)) ≡ true → perc.Global.stateOf core true (db (key ix 1)) ≡ true → perc.Global.stateOf core false (db (key ix 2)) ≡ true
+  → fld 32 db (key ix 1) 16 ≡ key ix 0 → fld 32 db (key ix 2) 24 ≡ key ix 0 → fld 1 db (key ix 1) 4 ≡ 0
+  → allOk (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) ≡ true
+unfolding perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt perc.Global.isDex perc.Global.stateOf perc.Ins.Module.len allOk fld
+live-dmp core ix db pc sh cw dx mk pf l1 l2 rs =
+  let w : (i : ℕ) → i < 3 → svm.Account.isWritable ix i ≡ true = λ i h. unfold svm.Account.isWritable in rw cw (unfold mem in
+    perc.CoreRefresh.bsp (eqb i 0) (λ e. rw ((eqb-eq-true_iff _ _).0 e) (grind_qf (eqb-refl (key ix 0))))
+      (λ e. perc.CoreRefresh.bsp (eqb i 1) (λ e1. rw ((eqb-eq-true_iff _ _).0 e1) (grind_qf (eqb-refl (key ix 1))))
+        (λ e1. let q : i ≡ 2 = omega (h, (eqb-eq-false_iff _ _).0 e, (eqb-eq-false_iff _ _).0 e1) in rw q (grind_qf (eqb-refl (key ix 2)))))) in
+  let oc : (k : ℕ) → eqb (db k).owner core ≡ true → eqb (db k).owner ix.prog ≡ true = λ k o. rw pc o in
+  rw (svm.Contract.allOk-append _ _) (grind_qf (sh, w 0 omega, w 1 omega, w 2 omega, oc (key ix 0) (grind_qf dx), oc (key ix 1) (grind_qf mk), oc (key ix 2) (grind_qf pf),
+    dx, mk, pf, (eqb-eq-true_iff _ _).1 l1, (eqb-eq-true_iff _ _).1 l2, (eqb-eq-true_iff _ _).1 rs))
+
+-- the refresh's writes, read back on the portfolio's capital and the market's realizedPool / totalPosPnl
+pub refresh-reads : (db : Db) (D M F j slot : ℕ) (v : perc.CoreRefresh.RV) → j < 8
+  → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false → eqb M D ≡ false → eqb F D ≡ false → eqb F M ≡ false
+  → length (db D).bytes ≡ 136 → length (db M).bytes ≡ 464 → length (db F).bytes ≡ 976
+  → v.cap < U64 → v.rp < U64 → v.tp < U64
+  → let p = svm.Contract.apply (perc.CoreRefresh.refreshEffects D M F j slot v) db in
+    (fld 8 p F 88 ≡ v.cap) × (fld 8 p M 176 ≡ v.rp) × (fld 8 p M 192 ≡ v.tp)
+refresh-reads db D M F j slot v j8 dm df mf md fd fm lD lM lF bc br bt = perc.CoreRefresh.bsp v.free
+  (λ e. unfold perc.CoreRefresh.refreshEffects perc.CoreRefresh.zeroLeg legB in rw e (simp (svm.Contract.fx, dm, df, mf, md, fd, fm, lD, lM, lF) (grind (bc, br, bt, j8))))
+  (λ e. unfold perc.CoreRefresh.refreshEffects legB in rw e (simp (svm.Contract.fx, dm, df, mf, md, fd, fm, lD, lM, lF) (grind (bc, br, bt, j8))))
+
+-- ==== THE PRE-STATE FACTS of a live winner's realize (all on the current state), pinned by slop_check
+pub record WinRealize (I : perc.Global.Ids) (P : perc.Global.Params) (s : svm.Trace.St) (ix : Ix) : Type 0 where
+  -- the refresh instruction (op 10, optFlag 0)
+  pub rProg : ix.prog ≡ I.core
+  pub rOp : rd 1 ix.ixd 0 ≡ 10
+  pub rFlag : flagOf ix ≡ 0
+  pub rSlot : s.slot ≤ ix.slot
+  pub rSig : svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true
+  pub rShape : (leb 3 (svm.Account.nAccs ix) && allOk (perc.Ins.Module.nonDup ix 0 3)) ≡ true
+  pub rWr : ix.writable ≡ [ key ix 0, key ix 1, key ix 2 ]
+  -- the Dex, the ACTIVE market and the portfolio
+  pub dex : perc.Global.isDex I.core (s.db (key ix 0)) ≡ true
+  pub mkt : perc.Global.stateOf I.core true (s.db (key ix 1)) ≡ true
+  pub pfl : perc.Global.stateOf I.core false (s.db (key ix 2)) ≡ true
+  pub mLink : fld 32 s.db (key ix 1) 16 ≡ key ix 0
+  pub pLink : fld 32 s.db (key ix 2) 24 ≡ key ix 0
+  pub active : fld 1 s.db (key ix 1) 4 ≡ 0
+  pub cover : fld 8 s.db (key ix 1) 192 ≤ fld 8 s.db (key ix 1) 176
+  pub fund0 : 0 < (s.db (key ix 0)).lamports
+  pub fund1 : 0 < (s.db (key ix 1)).lamports
+  pub fund2 : 0 < (s.db (key ix 2)).lamports
+  -- the winner's leg: found, keyed to the market, closed (flat, no raw basis), with a pending gain; its lock
+  -- is part of the portfolio's locked margin
+  pub leg8 : jR ix s.db < 8
+  pub legKey : fld 32 s.db (key ix 2) (legB (jR ix s.db) + 16) ≡ key ix 1
+  pub legSide : fld 1 s.db (key ix 2) (legB (jR ix s.db) + 1) ≡ 0
+  pub legRaw : fld 8 s.db (key ix 2) (legB (jR ix s.db) + 48) ≡ 0
+  pub legPos : 0 < fld 8 s.db (key ix 2) (legB (jR ix s.db) + 64)
+  pub lockLe : fld 8 s.db (key ix 2) (legB (jR ix s.db) + 96) ≤ fld 8 s.db (key ix 2) 16
+
+-- ==== W3 TRACE LIVENESS: from EVERY reachable state, the live winner's realize succeeds through the world and
+-- pays exactly its posPnl (with its leg's lock released) into its capital; the market's realizedPool and
+-- totalPosPnl fall by the posPnl
+pub winner-realize-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g s : svm.Trace.St)
+  → perc.Global.AllP (perc.Global.DexCons I.core) g.db → perc.Buckets.Inv3 I.core g.db → InvW I.core g.db
+  → svm.Trace.Reach (perc.Global.world I P) g s → (ix : Ix) → WinRealize I P s ix
+  → (s1 : svm.Trace.St) × svm.Trace.Step (perc.Global.world I P) s s1
+    × (fld 8 s1.db (key ix 2) 88 ≡ fld 8 s.db (key ix 2) 88 + fld 8 s.db (key ix 2) (legB (jR ix s.db) + 64) + fld 8 s.db (key ix 2) (legB (jR ix s.db) + 96))
+    × (fld 8 s1.db (key ix 1) 176 ≡ fld 8 s.db (key ix 1) 176 - fld 8 s.db (key ix 2) (legB (jR ix s.db) + 64))
+    × (fld 8 s1.db (key ix 1) 192 ≡ fld 8 s.db (key ix 1) 192 - fld 8 s.db (key ix 2) (legB (jR ix s.db) + 64))
+winner-realize-trace I P g s ig1 ig3 igw r ix L =
+  let db = s.db in
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let j = jR ix db in let lb = legB j in
+  let i1 = perc.Global.dex-conservation-trace I P g s ig1 r in
+  let i3 = perc.Buckets.buckets-trace I P g s ig3 r in
+  let W = perc.Showcase.PnlTrace.pnl-trace I P g s igw r in
+  let mM : perc.Global.Member I.core true db D M = (L.mkt, unfold perc.Global.linkOf in L.mLink) in
+  let mF : perc.Global.Member I.core false db D F = (L.pfl, unfold perc.Global.linkOf in L.pLink) in
+  let n1 : (X : ℕ) → svm.Trace.nodupL [ X ] ≡ true = λ X. unfold svm.Trace.nodupL mem in refl in
+  let s1M : (s2 : ℕ) → mem s2 [ M ] ≡ true → perc.Global.Member I.core true db D s2 = λ s2 m. rw ((eqb-eq-true_iff s2 M).0 (unfold mem in grind_qf m)) mM in
+  let s1F : (s2 : ℕ) → mem s2 [ F ] ≡ true → perc.Global.Member I.core false db D s2 = λ s2 m. rw ((eqb-eq-true_iff s2 F).0 (unfold mem in grind_qf m)) mF in
+  let rR : fld 8 db M 176 ≤ fld 8 db D 112 =
+    let x = W.3 D L.dex [ M ] (n1 M) s1M in unfold svm.Trace.sumV perc.Buckets.vOf perc.Buckets.rd8 fld in omega x in
+  let cC : fld 8 db F 88 + fld 8 db F 16 ≤ fld 8 db D 96 =
+    let x = i3.2 D L.dex [ F ] (n1 F) s1F in unfold svm.Trace.sumV perc.Buckets.vOf perc.Buckets.capVal fld in omega x in
+  let vD : fld 8 db D 88 ≡ fld 8 db D 96 + fld 8 db D 104 + fld 8 db D 112 + fld 8 db D 120 + fld 8 db D 128 = unfold fld in i1 D L.dex in
+  let fl = perc.Showcase.PnlStep.findLeg-hit0 db F (fld 8 db M 8) L.leg8 in
+  let on : perc.Showcase.PnlStep.legOn db F j M ≡ true = perc.Showcase.PnlStep.legOn-of db F j M fl ((eqb-eq-true_iff _ _).1 L.legKey) in
+  let cj : perc.Showcase.PnlStep.cnt db F j M ≡ fld 8 db F (lb + 64) = unfold perc.Showcase.PnlStep.cnt in rw on refl in
+  let ls = W.0 M L.mkt [ F ] (n1 F) (λ s2 m. (s1F s2 m).0) in
+  let lsF : perc.Showcase.PnlStep.lsum db F M ≤ perc.Showcase.PnlStep.tp db M = unfold svm.Trace.sumV in omega ls in
+  let pT : fld 8 db F (lb + 64) ≤ fld 8 db M 192 = omega (cj, perc.Showcase.PnlStep.cnt-le-lsum db F M j L.leg8, lsF) in
+  let RC = realize-cs db D M F j ix.slot L.legSide L.legRaw L.active L.legPos pT L.cover vD rR cC L.lockLe in
+  let dmp = live-dmp I.core ix db L.rProg L.rShape L.rWr L.dex L.mkt L.pfl L.mLink L.pLink L.active in
+  let ccs : allOk (refreshCs ix db) ≡ true = rw (svm.Contract.allOk-append _ _, svm.Contract.allOk-append _ _) (unfold allOk in
+      grind_qf (dmp, (native.Bool.ltb-eq-true_iff _ _).1 L.leg8, (eqb-eq-true_iff _ _).1 L.legKey, (eqb-eq-true_iff _ _).1 L.rFlag, RC.0)) in
+  let RL = refresh-live I P s ix L.rProg L.rOp L.rFlag L.rSlot L.rSig L.rWr ccs L.fund0 L.fund1 L.fund2 in
+  let post = svm.Contract.apply (refreshEs ix db) db in
+  let T = perc.CoreRefresh.dmp-facts perc.CoreRefresh.liveSt ix db dmp in
+  let R = perc.CoreRefresh.refresh-facts db D M F j ix.slot RC.0 in
+  let v = perc.CoreRefresh.refreshV db D M F j ix.slot in
+  let PV = refresh-reads db D M F j ix.slot v L.leg8 T.dm T.df T.mf T.md T.fd T.fm T.lD T.lM T.lF R.bCap R.bRp R.bTp in
+  let sF : RL.0.db F ≡ post F = RL.3 F (inr (inr (eqb-refl F))) in
+  let sM : RL.0.db M ≡ post M = RL.3 M (inr (inl (eqb-refl M))) in
+  ( RL.0, RL.1
+  , svm.Account.fld-bytes 8 post RL.0.db F 88 (ap (λ a. a.bytes) sF) ∙ PV.0 ∙ RC.1
+  , svm.Account.fld-bytes 8 post RL.0.db M 176 (ap (λ a. a.bytes) sM) ∙ PV.1 ∙ RC.3
+  , svm.Account.fld-bytes 8 post RL.0.db M 192 (ap (λ a. a.bytes) sM) ∙ PV.2 ∙ RC.4 )

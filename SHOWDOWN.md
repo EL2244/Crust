@@ -181,6 +181,47 @@ claimed slot is either kept or zeroed.
 
 **Irreducible** (same as every exit): the Dex vault and the destination are not frozen.
 
+### W3: `perc.Showcase.Realize.winner-realize-trace` (TRACE liveness): a live winner is paid, exactly
+
+```
+winner-realize-trace : (I P) (g s : St) → AllP (DexCons I.core) g.db → Inv3 I.core g.db → InvW I.core g.db
+  → Reach (world I P) g s → (ix : Ix) → WinRealize I P s ix
+  → (s1 : St) × Step s s1
+    × capital(F, s1) ≡ capital(F, s) + posPnl + lock     -- the leg's pending gain, and its released lock
+    × realizedPool(M, s1) ≡ realizedPool(M, s) − posPnl
+    × totalPosPnl(M, s1)  ≡ totalPosPnl(M, s) − posPnl
+```
+
+From every reachable state, a closed winner leg (side 0, no raw basis) with a pending posPnl on an **ACTIVE**
+market gets paid. One permissionless op 10 RefreshLeg, through the world, pays it exactly. The condition is that
+the market's realizedPool covers its totalPosPnl, which holds once the losers have settled.
+
+Every Core require of the refresh is derived, none assumed (`realize-cs`):
+* posPnl ≤ totalPosPnl: from LS;
+* ≤ realizedPool: from the cover fact;
+* ≤ the Dex's residual: from BR;
+* capital + posPnl + lock fits in a u64: from INV-1 and INV-3;
+* the sync's lock release ≤ the header lock: the `lockLe` fact.
+
+`WinRealize` is a pinned pre-state record, every field classified by slop_check:
+* the refresh instruction;
+* the account kinds and links;
+* ACTIVE;
+* `cover`: tp ≤ rp, a **market fact**;
+* the funded accounts;
+* the leg found, keyed, closed, with posPnl > 0;
+* `lockLe`: the leg lock ≤ the portfolio's locked margin, an own-portfolio fact.
+
+**Non-vacuity** (`RealizeFx`, all computed):
+* The genesis satisfies INV-1/3/W: an ACTIVE market with rp 300 and tp 200, and a winner leg with posPnl 200.
+* `nv-realize`: one refresh through the world gives capital 1000 → 1200, rp 300 → 100, tp 200 → 0.
+* `nv-trace-r`: INV-W holds after it, so `pnl-trace` is exercised across a realize step.
+
+**Not covered by W3:**
+* The fronting path: tp > rp, with the insurance fronting the gap.
+* The open → close → realize chain. The losers' settles before the winner's realize are the `cover` premise here,
+  where Lean's `FlatWinnerSeqPre` builds them as a sequence.
+
 ### Non-vacuity (`src/Showcase/WinnerFx.antt`, all computed)
 
 The genesis `gW` is concrete and funded:
@@ -276,7 +317,9 @@ Of the 113 WEAKER rows of S06/S07/S08:
 | `TypedResolveDebtTrace.genesis_agaveTrace_establishes_marketDebtHistory`, `genesis_debtChainTrace_establishes_marketDebtHistory` | partial: of MarketDebtHistory = FrontedDebtInv ∧ PotMutex ∧ raw-basis sums, the PotMutex conjunct at TRACE scope. FrontedDebtInv (U) and the raw-basis sums are not covered (antt-port's LegSum targets raw basis). | `pnl-trace` (MX) |
 | `TypedPnlSolvent.typed_bounty_not_claimable_maxFront5000`, `typed_chain_…` | partial: the `insFronted > 0 → realizedPool = 0` conjunct (MX). The NAV bound and the unrealized terms are not covered. | `pnl-trace` (MX) |
 | `TypedMarketSumsTrace.programAgaveTrace_preserves_fullInv` | partial: the posPnl ↔ totalPosPnl market sum and the residual / rewards Dex buckets, over every trace. Lean's full invariant has more clauses (raw basis / OI sums …). | `pnl-trace` (LS, BR, BW) |
-| `TypedWinnerPayoutChain.winner_open_close_realise_withdraw_exact_payout` | partial: the resolved half (claim → withdraw, exact, from any reachable state). The open / close / realize chain is not covered (W3 pending; the op-23 OracleAmm path is not ported). | `winner-exit-trace` |
+| `TypedWinnerPayoutChain.winner_open_close_realise_withdraw_exact_payout` | partial: the realise step on an ACTIVE market (W3, exact, from any reachable state) and the resolved claim → withdraw. The open/close chain and the op-23 OracleAmm path are not covered. | `winner-realize-trace`, `winner-exit-trace` |
+| `TypedLiveWinnerSeq.permissionless_live_realize_flat_winner_exact_seq` | partial, stronger in scope for the winner's own step: a flat winner's realize from ANY reachable state pays exactly posPnl, given the cover fact. Lean builds the losers' refresh sequence that establishes the cover; here the cover is a market pre-state fact. | `winner-realize-trace` |
+| `TypedLiveRefresh.winner_exists`, `TypedLiveRefresh.dispatch_refreshLeg_active_exists` | covered at model level, forward existence through the world (the realize on the rPath, and the refresh run on an ACTIVE market from the pre-state facts) | `winner-realize-trace`, `refresh-live` |
 | `TypedResolveWinnerWitness.concrete_nonzero_debt_haircut_witness` | analog only. The Lean statement: MarketDebtHistory at a concrete chain, then compiled resolve (num 15 / den 20) and claim give capital 115. AnTT has a concrete through-the-world claim and withdrawal with a haircut, 200 → 120, but no debt history (U), and the market starts RESOLVED instead of resolving. | `nv-winner`, `nv-claim` |
 
 Not covered by this entry:
@@ -285,7 +328,7 @@ Not covered by this entry:
   `genesis_resolve_insLp_queued_payout_loss_bound`, `genesis_resolveMarket_claimResolved_zero_debt_full_payout`,
   `genesis_resolveMarket_claimTrace_winner_haircut_bound`, `concrete_zero_debt_full_payout_witness`,
   `concrete_genesis_zero_debt_resolve_witness`).
-* S08: the live-refresh / realize rows (`TypedLiveRefresh.*`, `TypedLiveWinnerSeq.*`): W3 is pending.
+* S08: `TypedLiveRefresh.settle_live_nonbankrupt_exists`: a refresh with a nonzero settle. W3 covers only the flat realize.
 * S08: the fronted op-23 chains (`TypedWinnerFronted*`).
 * S07: every `TypedCoreExactRules.*` row and `liquidation_dust_snap`.
 * S06: see Entry #2 for the S06 rows. Entry #1 itself covers none of them. The split of the 60 S06 rows is rough (by pattern on the statements, not audited one by one):
@@ -305,12 +348,14 @@ Not covered by this entry:
     charge carried through the chain record `SP`, which does not carry it, and that change was proposed to
     antt-port.
 
-**Count:**
-* 0 rows fully covered.
-* 12 rows partial, including the two whose stated parts are covered while other conjuncts are only proved
+**Count (entry #1, S07/S08):**
+* 2 rows covered at model level: the live refresh rows, by W3.
+* 13 rows partial, including the two whose stated parts are covered while other conjuncts are only proved
   internally.
 * 1 row analog: the concrete witness.
-* The other 100 rows are not covered by this entry. Entry #2 covers part of the S06 rows.
+* The remaining S07/S08 rows are not covered.
+
+Entry #2 covers the S06 rows.
 
 ### Where the Lean side stands on the same promises (ledger reasons)
 
