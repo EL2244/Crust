@@ -1,0 +1,59 @@
+-- What a successful Core op 11 Trade did, as a `CoreStage.Chain` of own-data steps (settles, market updates,
+-- leg debits / credits and syncs on the long side A = account 2 and the short side B = account 4, each an
+-- `SP`) and transfers (the spread, an `XP` from its payer). Both A's and B's recorded owners signed.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
+from svm.Account use Db, Ix, key, fld, mem, allOk, nAccs, ok, err, bind, bind-ok, isSigner
+from svm.Contract use Eff, wfield, apply, step, step-ok, missesAll
+from perc.CoreOwn use Kinds, SP, XP, cv
+from perc.CoreStage use Chain, stop, link, xlink, dvs, Seg, seg-stop, seg-app, seg-quiet, seg-sar, seg-sync, seg-tfee, seg-spread, quiet, pk-of, PK
+from perc.CoreLiqPost use bsp, allOk-tail, ok-inj, mem-key, ne-len, LFS
+
+-- the escapes a trade's steps carry: no market escape; a portfolio step lowers only A or B, whose recorded
+-- owner signed the instruction
+abbrev pub TE : ℕ → Type 0
+TE m = m ≡ m → ⊥
+abbrev pub TCE : Ix → Db → ℕ → Type 0
+TCE ix db F = ((F ≡ key ix 2) × (mem (fld 32 db (key ix 2) 56) ix.signers ≡ true)) ⊎ ((F ≡ key ix 4) × (mem (fld 32 db (key ix 4) 56) ix.signers ≡ true))
+abbrev pub TC : Ix → Db → Db → Db → Type 0
+TC ix db = Chain ix.prog (key ix 0) TE (TCE ix db) (LFS ix)
+abbrev pub TS : Ix → Db → Db → Db → Type 0
+TS ix db = Seg ix.prog (key ix 0) TE (TCE ix db) (LFS ix)
+
+-- ---- the head's requires
+pub record HeadT (ix : Ix) (db : Db) : Type 0 where
+  pub kA : Kinds ix.prog db (key ix 0) (key ix 1) (key ix 2)
+  pub kB : Kinds ix.prog db (key ix 0) (key ix 1) (key ix 4)
+  pub ab : eqb (key ix 2) (key ix 4) ≡ false
+  pub sA : mem (fld 32 db (key ix 2) 56) ix.signers ≡ true
+  pub sB : mem (fld 32 db (key ix 4) 56) ix.signers ≡ true
+  pub n6 : 6 ≤ nAccs ix
+
+pub head-t : (ix : Ix) (db : Db) → allOk (perc.CoreTrade.tradeHead ix db) ≡ true → HeadT ix db
+unfolding perc.CoreTrade.tradeHead perc.Ins.Module.nonDup allOk
+head-t ix db h =
+  let lD : length (db (key ix 0)).bytes ≡ 136 = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let lM : length (db (key ix 1)).bytes ≡ 464 = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let lA : length (db (key ix 2)).bytes ≡ 976 = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let lB : length (db (key ix 4)).bytes ≡ 976 = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let oD : (db (key ix 0)).owner ≡ ix.prog = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let oM : (db (key ix 1)).owner ≡ ix.prog = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let mD : fld 4 db (key ix 0) 0 ≡ perc.Core.MAGIC_DEX = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let mM : fld 4 db (key ix 1) 0 ≡ perc.Core.MAGIC_MARKET = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let kM : fld 32 db (key ix 1) 16 ≡ key ix 0 = (eqb-eq-true_iff _ _).0 (grind_qf h) in
+  let i3 : isSigner ix 3 ≡ true = grind_qf h in let i5 : isSigner ix 5 ≡ true = grind_qf h in
+  let o2 : eqb (fld 32 db (key ix 2) 56) (key ix 3) ≡ true = grind_qf h in let o4 : eqb (fld 32 db (key ix 4) 56) (key ix 5) ≡ true = grind_qf h in
+  record { kA = record { dm = ne-len db _ _ 136 464 lD lM (λ z. absurd cc) ; df = ne-len db _ _ 136 976 lD lA (λ z. absurd cc)
+        ; mf = ne-len db _ _ 464 976 lM lA (λ z. absurd cc) ; oD = oD ; oM = oM ; oF = (eqb-eq-true_iff _ _).0 (grind_qf h)
+        ; lD = lD ; lM = lM ; lF = lA ; mD = mD ; mM = mM ; mF = (eqb-eq-true_iff _ _).0 (grind_qf h) ; kM = kM ; kF = (eqb-eq-true_iff _ _).0 (grind_qf h) }
+    ; kB = record { dm = ne-len db _ _ 136 464 lD lM (λ z. absurd cc) ; df = ne-len db _ _ 136 976 lD lB (λ z. absurd cc)
+        ; mf = ne-len db _ _ 464 976 lM lB (λ z. absurd cc) ; oD = oD ; oM = oM ; oF = (eqb-eq-true_iff _ _).0 (grind_qf h)
+        ; lD = lD ; lM = lM ; lF = lB ; mD = mD ; mM = mM ; mF = (eqb-eq-true_iff _ _).0 (grind_qf h) ; kM = kM ; kF = (eqb-eq-true_iff _ _).0 (grind_qf h) }
+    ; ab = grind_qf h
+    ; sA = svm.Contract.signed-by ix _ 3 i3 o2 ; sB = svm.Contract.signed-by ix _ 5 i5 o4
+    ; n6 = (leb-eq-true_iff _ _).0 (grind_qf h) }
