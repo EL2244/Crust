@@ -164,3 +164,76 @@ same-ck core db post c =
     ; mk = λ X x. let o : eqb (db X).owner core ≡ true = grind_qf x in (f 8 X 192 o, f 8 X 176 o, f 8 X 272 o, f 8 X 280 o, f 8 X 360 o, f 1 X 4 o, f 8 X 304 o)
     ; pf = λ s x X. let o : eqb (db s).owner core ≡ true = grind_qf x in perc.Showcase.PnlStep.lsum-bytes db post s X (by s o)
     ; dx = λ d x. let o : eqb (db d).owner core ≡ true = grind_qf x in (f 8 d 112 o, f 8 d 120 o) }
+
+-- ---- Core's cash ops: one field (insurance 184 / buffer 400 of a market, capital 88 of a portfolio) and its
+-- Dex total (104 / 128 / 96) with vaultBalance (88)
+pub same-cw : (core : ℕ) (db post : Db) (k0 k1 cO tO : ℕ) (mk : Bool) → perc.Buckets.CoreWrite core db post k0 k1 cO tO
+  → ((cO ≡ 184) × (mk ≡ true)) ⊎ (((cO ≡ 400) × (mk ≡ true)) ⊎ ((cO ≡ 88) × (mk ≡ false))) → (tO ≡ 96) ⊎ ((tO ≡ 104) ⊎ (tO ≡ 128))
+  → stateOf core mk (db k1) ≡ true → isDex core (db k0) ≡ true → Same core db post
+unfolding stateOf isDex
+same-cw core db post k0 k1 cO tO mk c oc tc s1 d0 =
+  record { fz = perc.Buckets.cw-frz core db post k0 k1 cO tO c (oc3 oc) (t96 tc)
+    ; mk = λ X x. mfs X x
+    ; pf = λ s x X. perc.Showcase.PnlStep.lsum-fl db post s X (λ j j8. pfs s x j j8)
+    ; dx = λ d x. dfs d x }
+  where
+    oc3 : ((cO ≡ 184) × (mk ≡ true)) ⊎ (((cO ≡ 400) × (mk ≡ true)) ⊎ ((cO ≡ 88) × (mk ≡ false)))
+      → (cO ≡ perc.Core.M_insurance) ⊎ ((cO ≡ perc.Core.M_buffer) ⊎ (cO ≡ perc.Core.F_cap))
+    oc3 (inl x) = inl x.0
+    oc3 (inr (inl x)) = inr (inl x.0)
+    oc3 (inr (inr x)) = inr (inr x.0)
+    t96 : (tO ≡ 96) ⊎ ((tO ≡ 104) ⊎ (tO ≡ 128)) → 96 ≤ tO
+    t96 (inl x) = omega x
+    t96 (inr (inl x)) = omega x
+    t96 (inr (inr x)) = omega x
+    dj : (o w : ℕ) → ((o + w ≤ 184) ⊎ (192 ≤ o)) → ((o + w ≤ 400) ⊎ (408 ≤ o)) → ((o + w ≤ 88) ⊎ (96 ≤ o)) → (o + w ≤ cO) ⊎ (cO + 8 ≤ o)
+    dj o w a b c2 = go oc
+      where
+        go : ((cO ≡ 184) × (mk ≡ true)) ⊎ (((cO ≡ 400) × (mk ≡ true)) ⊎ ((cO ≡ 88) × (mk ≡ false))) → (o + w ≤ cO) ⊎ (cO + 8 ≤ o)
+        go (inl x) = rw x.0 a
+        go (inr (inl x)) = rw x.0 b
+        go (inr (inr x)) = rw x.0 c2
+    djT : (o : ℕ) → ((o + 8 ≤ 96) ⊎ (104 ≤ o)) → ((o + 8 ≤ 104) ⊎ (112 ≤ o)) → ((o + 8 ≤ 128) ⊎ (136 ≤ o)) → (o + 8 ≤ tO) ⊎ (tO + 8 ≤ o)
+    djT o a b c2 = go tc
+      where
+        go : (tO ≡ 96) ⊎ ((tO ≡ 104) ⊎ (tO ≡ 128)) → (o + 8 ≤ tO) ⊎ (tO + 8 ≤ o)
+        go (inl x) = rw x a
+        go (inr (inl x)) = rw x b
+        go (inr (inr x)) = rw x c2
+    -- one field of a Core account other than the Dex, read after the write
+    one : (k : ℕ) → (db k).owner ≡ core → (eqb k k0 ≡ false) → (w o : ℕ) → (o + w ≤ cO) ⊎ (cO + 8 ≤ o) → fld w post k o ≡ fld w db k o
+    one k oc2 n0 w o h = bsplit (eqb k k1)
+      (λ e. rw ((eqb-eq-true_iff _ _).0 e) (c.at1 w o h))
+      (λ e. svm.Account.fld-bytes w db post k o (c.rest k oc2 ((eqb-eq-false_iff _ _).0 n0) ((eqb-eq-false_iff _ _).0 e)))
+    mfs : (X : ℕ) → stateOf core true (db X) ≡ true → (tp post X ≡ tp db X) × (rp post X ≡ rp db X) × (num post X ≡ num db X)
+      × (den post X ≡ den db X) × (fr post X ≡ fr db X) × (st post X ≡ st db X) × (fld 8 post X 304 ≡ fld 8 db X 304)
+    mfs X x =
+      let oX : (db X).owner ≡ core = (eqb-eq-true_iff _ _).0 (grind_qf x) in
+      let n0 : eqb X k0 ≡ false = (eqb-eq-false_iff _ _).1 (λ e. perc.Buckets.dex-not-state core true (db X) (rw e d0) x) in
+      let f = one X oX n0 in
+      ( f 8 192 (dj 192 8 (inr omega) (inl omega) (inr omega)), f 8 176 (dj 176 8 (inl omega) (inl omega) (inr omega))
+      , f 8 272 (dj 272 8 (inr omega) (inl omega) (inr omega)), f 8 280 (dj 280 8 (inr omega) (inl omega) (inr omega))
+      , f 8 360 (dj 360 8 (inr omega) (inl omega) (inr omega)), f 1 4 (dj 4 1 (inl omega) (inl omega) (inl omega))
+      , f 8 304 (dj 304 8 (inr omega) (inl omega) (inr omega)) )
+    c88of : ((cO ≡ 184) × (mk ≡ true)) ⊎ (((cO ≡ 400) × (mk ≡ true)) ⊎ ((cO ≡ 88) × (mk ≡ false))) → stateOf core false (db k1) ≡ true → cO ≡ 88
+    c88of (inl y) z = absurd (two-kinds core (db k1) (rw y.1 at s1) z)
+    c88of (inr (inl y)) z = absurd (two-kinds core (db k1) (rw y.1 at s1) z)
+    c88of (inr (inr y)) z = y.0
+    pfs : (s : ℕ) → stateOf core false (db s) ≡ true → (j : ℕ) → j < 8 → (fld 1 post s (perc.CoreRefresh.legB j) ≡ fld 1 db s (perc.CoreRefresh.legB j))
+      × (fld 32 post s (perc.CoreRefresh.legB j + 16) ≡ fld 32 db s (perc.CoreRefresh.legB j + 16)) × (fld 8 post s (perc.CoreRefresh.legB j + 64) ≡ fld 8 db s (perc.CoreRefresh.legB j + 64))
+    pfs s x j j8 =
+      let oS : (db s).owner ≡ core = (eqb-eq-true_iff _ _).0 (grind_qf x) in
+      let n0 : eqb s k0 ≡ false = (eqb-eq-false_iff _ _).1 (λ e. perc.Buckets.dex-not-state core false (db s) (rw e d0) x) in
+      bsplit (eqb s k1)
+        (λ e. let q = (eqb-eq-true_iff _ _).0 e in
+          let c88 : cO ≡ 88 = c88of oc (rw q at x) in
+          let lb : 144 ≤ perc.CoreRefresh.legB j = omega in
+          rw q (c.at1 1 _ (rw c88 (inr omega)), c.at1 32 _ (rw c88 (inr omega)), c.at1 8 _ (rw c88 (inr omega))))
+        (λ e. let r = c.rest s oS ((eqb-eq-false_iff _ _).0 n0) ((eqb-eq-false_iff _ _).0 e) in
+          (svm.Account.fld-bytes 1 db post s _ r, svm.Account.fld-bytes 32 db post s _ r, svm.Account.fld-bytes 8 db post s _ r))
+    dfs : (d : ℕ) → isDex core (db d) ≡ true → (fld 8 post d 112 ≡ fld 8 db d 112) × (fld 8 post d 120 ≡ fld 8 db d 120)
+    dfs d x = bsplit (eqb d k0)
+      (λ e. rw ((eqb-eq-true_iff _ _).0 e) (c.at0 8 112 (djT 112 (inr omega) (inr omega) (inl omega)) (inr omega), c.at0 8 120 (djT 120 (inr omega) (inr omega) (inl omega)) (inr omega)))
+      (λ e. let oD : (db d).owner ≡ core = (eqb-eq-true_iff _ _).0 (grind_qf x) in
+        let n1 : (d ≡ k1 → ⊥) = λ q. perc.Buckets.dex-not-state core mk (db d) x (rw q s1) in
+        let r = c.rest d oD ((eqb-eq-false_iff _ _).0 e) n1 in (svm.Account.fld-bytes 8 db post d 112 r, svm.Account.fld-bytes 8 db post d 120 r))
