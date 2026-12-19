@@ -1,0 +1,39 @@
+-- O2 FOR THE DECLARED MODULE: the bytes the runtime loads from the shipped ELF (entryElf) are `compile entryD`, and on
+-- the metered machine they HALT with the declared entry's result (accounts imaged, r0 = 0) whenever that run succeeds
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+from svm.Account use Db, Ix, Res, ok
+
+pub entry-okS : svm.sBPF.CorrectS.okS true perc.Prog.InsWorld.entryD ≡ true
+unfolding svm.sBPF.CorrectS.okS svm.sBPF.CorrectI.postCl svm.sBPF.CorrectI.pureP svm.sBPF.CorrectI.noInv svm.sBPF.CorrectP.hasSys svm.sBPF.CorrectI.wfInvB svm.sBPF.CorrectP.wfP svm.sBPF.CorrectP.lgOk svm.sBPF.CorrectP.assigns svm.sBPF.Correct.wfV svm.sBPF.Correct.wfK svm.sBPF.Correct.isW svm.sBPF.Compile.cp svm.sBPF.Compile.cv svm.sBPF.Compile.kaddr svm.sBPF.Compile.opc svm.sBPF.Compile.lgArg svm.sBPF.Compile.cpInvoke svm.sBPF.Compile.cpMetas svm.sBPF.Compile.cpData svm.sBPF.Compile.cpSeeds svm.sBPF.Compile.dataLen svm.sBPF.Decl.DECL svm.sBPF.MulDivF.mulDivF svm.sBPF.MulDiv.mulDivP svm.sBPF.Examples.seqs svm.sBPF.CpiEnc.wfMs svm.sBPF.CpiEnc.wfDs svm.sBPF.CpiEnc.simpleV svm.sBPF.CpiEnc.wfSd
+entry-okS = refl
+
+pub entry-sys : svm.sBPF.MeterSim.sysAll svm.sBPF.MeterSim.A3 (svm.sBPF.Compile.compile perc.Prog.InsWorld.entryD) ≡ true
+unfolding svm.sBPF.MeterSim.sysAll svm.sBPF.Compile.compile svm.sBPF.Compile.cp svm.sBPF.Compile.cv svm.sBPF.Compile.kaddr svm.sBPF.Compile.opc svm.sBPF.Compile.lgArg svm.sBPF.Compile.cpInvoke svm.sBPF.Compile.cpMetas svm.sBPF.Compile.cpData svm.sBPF.Compile.cpSeeds svm.sBPF.Compile.dataLen svm.sBPF.Decl.DECL svm.sBPF.MulDivF.mulDivF svm.sBPF.MulDiv.mulDivP svm.sBPF.Examples.seqs
+entry-sys = refl
+
+-- the runtime loaded the shipped ELF of the declared entry: its code is `compile entryD`
+pub entry-code : (code : List svm.sBPF.Isa.Insn) → svm.sBPF.Elf.decText (svm.sBPF.Elf.textOf (svm.sBPF.Elf.elf (svm.sBPF.Compile.compile perc.Prog.InsWorld.entryD))) ≡ std.Option.some code
+  → code ≡ svm.sBPF.Compile.compile perc.Prog.InsWorld.entryD
+entry-code code h = svm.sBPF.ElfRt.loaded _ _ perc.Prog.InsWorld.entry-enc h
+
+-- THE BYTES: with the ELF loaded, the runtime's CPI stages passing along the run (OkAt: the one runtime premise, the
+-- analogue of InsRt/WdRt for insFull) and the static budget, the bytes HALT with r0 = 0 on the image of the declared
+-- entry's result whenever that run succeeds
+pub entry-bytes : (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ))
+  (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx) (g : Db)
+  → svm.sBPF.Elf.decText (svm.sBPF.Elf.textOf (svm.sBPF.Elf.elf (svm.sBPF.Compile.compile perc.Prog.InsWorld.entryD))) ≡ std.Option.some c.code
+  → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
+  → svm.sBPF.CorrectS.OkAt X S call tx stack perc.Prog.InsWorld.entryD X.db0 (λ m. 0)
+  → svm.sBPF.CorrectI.costP perc.Prog.InsWorld.entryD + svm.sBPF.CorrectS.stepsS X perc.Prog.InsWorld.entryD ≤ cu → svm.sBPF.MeterSim.CallLaw call
+  → svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X) perc.Prog.InsWorld.entryD X.db0 ≡ ok g
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X.ix g)
+    × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) call tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
+entry-bytes S clk c call tx stack cu X g ld ee ek wx lam nx hs ht oa kb cl run =
+  let r = svm.sBPF.Meter.runCodeM-S S clk c call tx stack cu X perc.Prog.InsWorld.entryD (entry-code c.code ld) ee ek wx lam nx hs ht oa entry-okS kb cl entry-sys in
+  let z = svm.sBPF.CorrectS.outS-ok X perc.Prog.InsWorld.entryD r.2 g r.3 run in
+  (r.0, r.2, z.0, z.1, z.2, r.4)
+
