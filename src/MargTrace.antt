@@ -1758,3 +1758,76 @@ trade-mo ix db post W oir cfg h I =
       hand-mo (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db post m23 H.kA H.kB H.ab W oir cfg h2 I
     go H false false false ez true h2 = net-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.ab (W, H.kA, H.kB, oir, cfg, I) h2
     go H false false false ez false h2 = absurd (let z : svm.Account.err perc.Errors.invalidParams ≡ ok post = h2 in cc)
+
+-- ==== EVERY CORE MARKET's OI / notional and config (carried across the matcher's legs, which touch several markets)
+abbrev pub AllMkt : ℕ → Db → Type 0
+AllMkt core d = (M : ℕ) → perc.LegSum.SM core d M → perc.CoreRefresh.OiR d M × perc.MarketOi.MarketCfg (d M)
+
+pub allmkt-mko : (core : ℕ) (d e : Db) → ((r : ℕ) → native.List.length (e r).bytes ≡ native.List.length (d r).bytes)
+  → ((r : ℕ) → native.List.length (d r).bytes ≡ 464 → perc.MarketOi.MktO (d r) (e r)) → AllMkt core d → AllMkt core e
+allmkt-mko core d e ln mk A M smE =
+  let ol = perc.LegSum.sm-ol core e M smE in
+  let l0 : native.List.length (d M).bytes ≡ 464 = sym (ln M) ∙ ol.1 in
+  let m = mk M l0 in
+  let smD : perc.LegSum.SM core d M = unfold perc.Global.stateOf in
+    let x : (eqb (e M).owner core && (eqb (native.List.length (e M).bytes) 464 && eqb (svm.Bytes.rd 4 (e M).bytes 0) perc.Core.MAGIC_MARKET)) ≡ true
+      = unfold perc.Global.stateOf in smE in
+    rw (← m.0, ← m.1, ← m.2) x in
+  let a = A M smD in
+  mko-carry d e M m a.0 a.1
+
+-- a step keeping every Core account
+pub allmkt-ck : (core : ℕ) (d e : Db) → perc.Buckets.CoreKept core d e → AllMkt core d → AllMkt core e
+allmkt-ck core d e c A M smE =
+  let ol = perc.LegSum.sm-ol core e M smE in
+  bsp (eqb (d M).owner core)
+    (λ z. let kp = c.0 M ((eqb-eq-true_iff _ _).0 z) in
+      let m = perc.MarketOi.kept-mko (d M) (e M) kp in
+      let smD : perc.LegSum.SM core d M = unfold perc.Global.stateOf in
+        let x : (eqb (e M).owner core && (eqb (native.List.length (e M).bytes) 464 && eqb (svm.Bytes.rd 4 (e M).bytes 0) perc.Core.MAGIC_MARKET)) ≡ true
+          = unfold perc.Global.stateOf in smE in
+        rw (← m.0, ← m.1, ← m.2) x in
+      let a = A M smD in mko-carry d e M m a.0 a.1)
+    (λ z. let zs = c.1 M ((eqb-eq-false_iff _ _).0 z) ol.0 in
+      let m4 : svm.Bytes.rd 4 (e M).bytes 0 ≡ 0 = svm.Trace.rd-zeros-of 4 (e M).bytes 0 zs in
+      let x : (eqb (e M).owner core && (eqb (native.List.length (e M).bytes) 464 && eqb (svm.Bytes.rd 4 (e M).bytes 0) perc.Core.MAGIC_MARKET)) ≡ true
+        = unfold perc.Global.stateOf in smE in
+      absurd (let y = rw m4 at x in grind_qf y))
+
+pub chain-len : (prog D : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
+  → (r : ℕ) → native.List.length (e r).bytes ≡ native.List.length (d r).bytes
+chain-len prog D (perc.CoreStage.stop d) r = refl
+chain-len prog D (perc.CoreStage.link d m e M F R mk ce fm fs rest) r = chain-len prog D rest r ∙ R.len r
+chain-len prog D (perc.CoreStage.xlink d m e F G X ce ff fg rest) r = chain-len prog D rest r ∙ X.len r
+
+-- ==== OP 23's legs: each an open, a close or a netted trade on its market
+pub trade3-mo : (a : perc.CoreTrade.TA) (A B md : ℕ) (d e : Db) → perc.CoreOwn.Kinds a.prog d a.D a.M A → perc.CoreOwn.Kinds a.prog d a.D a.M B → eqb A B ≡ false
+  → perc.LegTrade.LegW a.prog d → perc.CoreRefresh.OiR d a.M → perc.MarketOi.MarketCfg (d a.M)
+  → cond (eqb md 4) (perc.CoreTrade.tradeNet a A B d) (cond (eqb md 0) (perc.CoreTrade.tradeOpen a A B d) (perc.CoreTrade.tradeClose a A B d)) ≡ ok e
+  → MO a.prog d → MO a.prog e
+trade3-mo a A B md d e kA kB ab W oir cfg h I = go (eqb md 4) (eqb md 0) h
+  where
+    go : (x y : Bool) → cond x (perc.CoreTrade.tradeNet a A B d) (cond y (perc.CoreTrade.tradeOpen a A B d) (perc.CoreTrade.tradeClose a A B d)) ≡ ok e
+      → MO a.prog e
+    go true y h2 = net-mo a A B d e ab (W, kA, kB, oir, cfg, I) h2
+    go false true h2 = open-mo a A B d e kA kB ab W oir cfg h2 I
+    go false false h2 = close-mo a A B d e kA kB ab W oir cfg h2 I
+
+pub leg-mo : (ix : Ix) (i : ℕ) (d e : Db)
+  → perc.CoreOwn.Kinds ix.prog d (key ix 0) (perc.CoreMatch.mktL ix i) (key ix 1) → perc.CoreOwn.Kinds ix.prog d (key ix 0) (perc.CoreMatch.mktL ix i) (key ix 3)
+  → eqb (key ix 1) (key ix 3) ≡ false → perc.LegTrade.LegW ix.prog d → AllMkt ix.prog d → perc.CoreMatch.legRun ix i d ≡ ok e → MO ix.prog d → MO ix.prog e
+unfolding perc.CoreMatch.legRun
+leg-mo ix i d e kT kL tl W A h I =
+  let b = bind-ok _ _ e h in
+  let e1 : d ≡ b.0 = sym (svm.Contract.apply-nil d) ∙ (svm.Contract.step-ok _ [] d b.0 b.1).1 in
+  let x = eqb (perc.CoreMatch.longL ix i) 0 in
+  let K = λ (F : ℕ). perc.CoreOwn.Kinds ix.prog b.0 (key ix 0) (perc.CoreMatch.mktL ix i) F in
+  let kT1 : K (key ix 1) = perc.CoreMatchPost.kinds-eq ix.prog d b.0 _ _ _ e1 kT in let kL1 : K (key ix 3) = perc.CoreMatchPost.kinds-eq ix.prog d b.0 _ _ _ e1 kL in
+  let am = A (perc.CoreMatch.mktL ix i) (perc.LegOps.kinds-sm ix.prog d (key ix 0) _ _ kT) in
+  trade3-mo (perc.CoreMatch.legTA ix d i) (perc.CoreMatch.legL ix i) (perc.CoreMatch.legS ix i) (perc.CoreMatch.modeL ix i) b.0 e
+    (perc.CoreMatchPost.pick {P = K} x _ _ kL1 kT1) (perc.CoreMatchPost.pick {P = K} x _ _ kT1 kL1) (nx x) (perc.LegTrade.legw-eq ix.prog d b.0 e1 W)
+    (perc.CoreRefresh.oir-eq d b.0 _ (ap (λ y. y (perc.CoreMatch.mktL ix i)) (sym e1)) am.0) (rw (← e1) am.1) b.2 (rw (← e1) I)
+  where
+    nx : (y : Bool) → eqb (cond y (key ix 3) (key ix 1)) (cond y (key ix 1) (key ix 3)) ≡ false
+    nx true = perc.CoreMatchPost.sy (key ix 1) (key ix 3) tl
+    nx false = tl
