@@ -8,7 +8,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌
 from native.Bool use leb, ltb, eqb
 from native.List use length, replicate
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl, ◌≡◌
 from svm.Bytes use rd, wr
 from svm.Account use Account, Db, Ix, key, isSigner, isWritable, isDup, nAccs, ixLen, fld, Res, ok, err, bind
 from svm.Contract use Eff, wfield, wlam, wzero, step, closeEffs
@@ -342,24 +343,19 @@ requestEffects k ix db = let p = key ix 0 in let r = key ix 1 in let req = rd 8 
 unfoldable pub requestWithdraw : Ix → Db → Res Db
 requestWithdraw ix db = let k = kindOf ix db in step (requestChecks k ix db) (requestEffects k ix db) db
 
--- ---- Op 5 CancelWithdraw. Accounts: 0 receipt (W), 1 owner (S). Data [5].
+-- ---- Op 5 CancelWithdraw. Accounts: 0 receipt (W), 1 owner (S). Data [5]. THE PROG PROGRAM IS THE MODEL:
+-- the tests and effects are extracted from `perc.Prog.Ins.cancelP` (`perc.Prog.Sym`), not written by hand.
+abbrev pub envOf : Ix → svm.sBPF.Prog.Env
+envOf ix = record { ix = ix ; ts = 0 ; callee = λ i d. err 0 }
+
+unfoldable pub cancelS : Ix → Db → perc.Prog.Sym.SR
+cancelS ix db = perc.Prog.Sym.symP (envOf ix) db [] (λ j. 0) perc.Prog.Ins.cancelP
+
 unfoldable pub cancelChecks : Ix → Db → List (Bool × ℕ)
-cancelChecks ix db = let r = key ix 0 in
-  std.List.◌++◌ ((leb 2 (nAccs ix), notEnoughAccountKeys) ∷ nonDup ix 0 2)
-  [ (isWritable ix 0, invalidAccountData)
-  , (isSigner ix 1, missingRequiredSignature)
-  , (eqb (db r).owner ix.prog, illegalOwner)
-  , (eqb (len db r) REC_SIZE, invalidAccountData)
-  , (eqb (fld 4 db r R_magic) MAGIC_INS_RECPT, invalidMagic)
-  , (eqb (fld 32 db r R_owner) (key ix 1), ownerMismatch) ]
+cancelChecks ix db = (cancelS ix db).0
 
 unfoldable pub cancelEffects : Ix → Db → List Eff
-cancelEffects ix db = let r = key ix 0 in
-  [ wfield 8 r R_pending 0
-  , wfield 8 r R_requestSlot 0
-  , wfield 8 r R_unlock 0
-  , wfield 8 r R_exitCap 0
-  , wfield 8 r R_startSlot ix.slot ]
+cancelEffects ix db = (cancelS ix db).1
 
 unfoldable pub cancel : Ix → Db → Res Db
 cancel ix db = step (cancelChecks ix db) (cancelEffects ix db) db
@@ -372,3 +368,40 @@ dispatch init core ix db = cond (leb 1 (ixLen ix)) (byOp (rd 1 ix.ixd 0)) (err i
     byOp op = cond (eqb op 0) (init ix db) (cond (eqb op 1) (deposit core ix db) (cond (eqb op 2) (withdraw core ix db)
       (cond (eqb op 3) (closeReceipt ix db) (cond (eqb op 4) (requestWithdraw ix db) (cond (eqb op 5) (cancel ix db)
       (err invalidInstruction))))))
+
+-- ---- what the extracted Op 5 says, in the form the promises use
+pub unfolding SYM5 = (cancelS, perc.Prog.Sym.symP, perc.Prog.Sym.failP, perc.Prog.Ins.cancelP, svm.sBPF.Examples.seqs, perc.Prog.Sym.symV, perc.Prog.Sym.symK, svm.sBPF.Prog.binop, svm.sBPF.Prog.accChk, svm.sBPF.Prog.fits, svm.sBPF.Prog.b2n,
+  svm.sBPF.Prog.setL, svm.Contract.apply, svm.sBPF.Prog.canChange)
+
+pub cancel-effs : (ix : Ix) (db : Db) → cancelEffects ix db ≡ [ wfield 8 (key ix 0) 88 0, wfield 8 (key ix 0) 112 0
+  , wfield 8 (key ix 0) 96 0, wfield 8 (key ix 0) 120 0, wfield 8 (key ix 0) 104 ix.slot ]
+unfolding cancelEffects SYM5
+cancel-effs ix db = refl
+
+pub dup0 : (ix : Ix) → isDup ix 0 ≡ false
+unfolding isDup svm.Account.mem
+dup0 ix = refl
+
+pub or-false : (c : Bool) → (c || false) ≡ c
+or-false true = refl
+or-false false = refl
+
+-- account 1 is a duplicate iff its key is account 0's
+pub dup1 : (ix : Ix) → 2 ≤ nAccs ix → isDup ix 1 ≡ eqb (key ix 1) (key ix 0)
+unfolding isDup svm.Account.mem key
+dup1 ix h = go ix.accs h
+  where
+    go : (l : List ℕ) → 2 ≤ length l → svm.Account.mem (native.List.get_or l 1 0) (native.List.take 1 l) ≡ eqb (native.List.get_or l 1 0) (native.List.get_or l 0 0)
+    go [] h = absurd (omega h)
+    go (a ∷ []) h = absurd (omega h)
+    go (a ∷ (b ∷ r)) h = or-false (eqb b a)
+
+-- the requires a passing Op 5 meets (as the source states them), from the extracted tests
+pub cancel-req : (ix : Ix) (db : Db) → svm.Account.allOk (cancelChecks ix db) ≡ true
+  → svm.Account.allOk ((leb 2 (nAccs ix), notEnoughAccountKeys) ∷ nonDup ix 0 2 ++
+      [ (isWritable ix 0, invalidAccountData), (isSigner ix 1, missingRequiredSignature), (eqb (db (key ix 0)).owner ix.prog, illegalOwner)
+      , (eqb (len db (key ix 0)) REC_SIZE, invalidAccountData), (eqb (fld 4 db (key ix 0) R_magic) MAGIC_INS_RECPT, invalidMagic)
+      , (eqb (fld 32 db (key ix 0) R_owner) (key ix 1), ownerMismatch) ]) ≡ true
+unfolding cancelChecks SYM5 svm.Account.allOk nonDup len
+cancel-req ix db h =
+  let n2 : 2 ≤ nAccs ix = (native.Bool.leb-eq-true_iff 2 _).0 (grind_qf h) in grind_qf (h, dup1 ix n2, dup0 ix)
