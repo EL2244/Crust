@@ -7,7 +7,7 @@ from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
-from svm.Account use Db, fld
+from svm.Account use Db, fld, mem
 from svm.Contract use Eff, apply, missesAll, misses
 from perc.CoreRefresh use legB, bsp
 from perc.LegSum use legI, legV, iLo, iW, iSide, iTot, legV-quiet
@@ -218,3 +218,97 @@ free-quiet i ri d e F j M2 j8 lF h =
     lw (inl e2) = rw e2 omega
     lw (inr (inl e2)) = rw e2 omega
     lw (inr (inr e2)) = rw e2 omega
+
+-- ---- A STEP THAT MOVES NO LEG SUM AND NO MARKET TOTAL (for instance i)
+pub record Same (core i : ℕ) (d e : Db) : Type 0 where
+  pub own : (k : ℕ) → (e k).owner ≡ (d k).owner
+  pub len : (k : ℕ) → native.List.length (e k).bytes ≡ native.List.length (d k).bytes
+  pub pf : (k M2 : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → legI i e k M2 ≡ legI i d k M2
+  pub mk : (M2 : ℕ) → (d M2).owner ≡ core → native.List.length (d M2).bytes ≡ 464 → fld 8 e M2 (iTot i) ≡ fld 8 d M2 (iTot i)
+
+pub same-refl : (core i : ℕ) (d : Db) → Same core i d d
+same-refl core i d = record { own = λ k. refl ; len = λ k. refl ; pf = λ k M2 o l. refl ; mk = λ M2 o l. refl }
+
+pub same-trans : (core i : ℕ) (d e f : Db) → Same core i d e → Same core i e f → Same core i d f
+same-trans core i d e f x y = record { own = λ k. y.own k ∙ x.own k ; len = λ k. y.len k ∙ x.len k
+  ; pf = λ k M2 o l. y.pf k M2 (x.own k ∙ o) (x.len k ∙ l) ∙ x.pf k M2 o l
+  ; mk = λ M2 o l. y.mk M2 (x.own M2 ∙ o) (x.len M2 ∙ l) ∙ x.mk M2 o l }
+
+pub same-eq : (core i : ℕ) (d e : Db) → d ≡ e → Same core i d e
+same-eq core i d e p = rw (← p) (same-refl core i d)
+
+-- an effect list that misses, in every Core portfolio, every slot's counted fields, and in every Core
+-- market the total
+pub same-step : (core i : ℕ) (es : List Eff) (d : Db) → svm.Serial.noLam es ≡ true
+  → ((k : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → (j : ℕ) → j < 8
+      → (missesAll es k (legB j) 1 ≡ true) × (missesAll es k (legB j + 1) 1 ≡ true) × (missesAll es k (legB j + 16) 32 ≡ true) × (missesAll es k (legB j + iLo i) (iW i) ≡ true))
+  → ((M2 : ℕ) → (d M2).owner ≡ core → native.List.length (d M2).bytes ≡ 464 → missesAll es M2 (iTot i) 8 ≡ true)
+  → Same core i d (apply es d)
+same-step core i es d nl p m = record
+  { own = λ k. svm.Contract.apply-owner es d k ; len = λ k. svm.Contract.apply-length es d k
+  ; pf = λ k M2 o l. legV-quiet es d k (iLo i) (iW i) M2 (iSide i) (p k o l)
+  ; mk = λ M2 o l. svm.Contract.fld-apply-miss es d M2 (iTot i) 8 (m M2 o l) }
+
+pub ne-len : (d : Db) (a b n m : ℕ) → native.List.length (d a).bytes ≡ n → native.List.length (d b).bytes ≡ m → (n ≡ m → ⊥) → eqb a b ≡ false
+ne-len d a b n m la lb nn = (eqb-eq-false_iff _ _).1 (λ e. nn (sym la ∙ ap (λ x. native.List.length (d x).bytes) e ∙ lb))
+
+-- the settle of F's leg: no counted field, no market total
+pub sar-same : (core i : ℕ) → RawI i → (D M F k slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db)
+  → native.List.length (d D).bytes ≡ 136 → native.List.length (d M).bytes ≡ 464 → native.List.length (d F).bytes ≡ 976
+  → Same core i d (apply (perc.CoreLiq.sarEffects D M F k slot v) d)
+sar-same core i ri D M F k slot v d lD lM lF = go (rawi-lo i ri)
+  where
+    go : ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1)) → Same core i d (apply (perc.CoreLiq.sarEffects D M F k slot v) d)
+    go (inl x) = same-step core i _ d (unfold perc.CoreLiq.sarEffects svm.Serial.noLam in refl)
+      (λ k2 o l j hj. let a = ne-len d k2 D 976 136 l lD (λ z. absurd cc) in let b = ne-len d k2 M 976 464 l lM (λ z. absurd cc) in
+        rw (x.0, x.1) (unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (a, b) steps 12800000))
+      (λ M2 o l. let a = ne-len d M2 D 464 136 l lD (λ z. absurd cc) in let c = ne-len d M2 F 464 976 l lF (λ z. absurd cc) in
+        unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (a, c, ri) steps 12800000)
+    go (inr x) = same-step core i _ d (unfold perc.CoreLiq.sarEffects svm.Serial.noLam in refl)
+      (λ k2 o l j hj. let a = ne-len d k2 D 976 136 l lD (λ z. absurd cc) in let b = ne-len d k2 M 976 464 l lM (λ z. absurd cc) in
+        rw (x.0, x.1) (unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (a, b) steps 12800000))
+      (λ M2 o l. let a = ne-len d M2 D 464 136 l lD (λ z. absurd cc) in let c = ne-len d M2 F 464 976 l lF (λ z. absurd cc) in
+        unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (a, c, ri) steps 12800000)
+
+pub sync-same : (core i : ℕ) → RawI i → (d : Db) (M F k slot : ℕ) → native.List.length (d F).bytes ≡ 976
+  → Same core i d (apply (perc.CoreLiq.syncEffects d M F k slot) d)
+sync-same core i ri d M F k slot lF = go (rawi-lo i ri)
+  where
+    go : ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1)) → Same core i d (apply (perc.CoreLiq.syncEffects d M F k slot) d)
+    go (inl x) = same-step core i _ d (unfold perc.CoreLiq.syncEffects svm.Serial.noLam in refl)
+      (λ k2 o l j hj. rw (x.0, x.1) (unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf steps 12800000))
+      (λ M2 o l. let c = ne-len d M2 F 464 976 l lF (λ z. absurd cc) in unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf (c, ri))
+    go (inr x) = same-step core i _ d (unfold perc.CoreLiq.syncEffects svm.Serial.noLam in refl)
+      (λ k2 o l j hj. rw (x.0, x.1) (unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf steps 12800000))
+      (λ M2 o l. let c = ne-len d M2 F 464 976 l lF (λ z. absurd cc) in unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf (c, ri))
+
+pub spread-same : (core i : ℕ) → RawI i → (d : Db) (M A B qty exec : ℕ) → native.List.length (d A).bytes ≡ 976 → native.List.length (d B).bytes ≡ 976
+  → Same core i d (apply (perc.CoreTrade.spreadEffects d M A B qty exec) d)
+spread-same core i ri d M A B qty exec lA lB = go (rawi-lo i ri)
+  where
+    go : ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1)) → Same core i d (apply (perc.CoreTrade.spreadEffects d M A B qty exec) d)
+    go (inl x) = same-step core i _ d (unfold perc.CoreTrade.spreadEffects svm.Serial.noLam in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z refl) (λ z. rw z refl))
+      (λ k2 o l j hj. rw (x.0, x.1) (unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf hj)) (λ z. rw z (refl, refl, refl, refl))))
+      (λ M2 o l. let a = ne-len d M2 A 464 976 l lA (λ z. absurd cc) in let b = ne-len d M2 B 464 976 l lB (λ z. absurd cc) in
+        unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf (a, b))) (λ z. rw z refl))
+    go (inr x) = same-step core i _ d (unfold perc.CoreTrade.spreadEffects svm.Serial.noLam in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z refl) (λ z. rw z refl))
+      (λ k2 o l j hj. rw (x.0, x.1) (unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf hj)) (λ z. rw z (refl, refl, refl, refl))))
+      (λ M2 o l. let a = ne-len d M2 A 464 976 l lA (λ z. absurd cc) in let b = ne-len d M2 B 464 976 l lB (λ z. absurd cc) in
+        unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf (a, b))) (λ z. rw z refl))
+
+pub free-same : (core i : ℕ) → RawI i → (d e : Db) (F j : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976
+  → perc.CoreLiq.freeStep F j d ≡ svm.Account.ok e → Same core i d e
+free-same core i ri d e F j j8 lF h =
+  let fl = not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 1 d F (legB j + 1)) 0 && eqb (fld 8 d F (legB j + 48)) 0
+        && eqb (fld 8 d F (legB j + 64)) 0 && eqb (fld 8 d F (legB j + 96)) 0 in
+  let h1 : cond fl (svm.Contract.step [] (perc.CoreRefresh.zeroLeg F (legB j)) d) (svm.Account.ok d) ≡ svm.Account.ok e = unfold perc.CoreLiq.freeStep in h in
+  bsp fl
+    (λ z. let q = svm.Contract.step-ok [] _ d e (rw z at h1) in
+      let es = perc.CoreRefresh.zeroLeg F (legB j) in
+      let fr : (k : ℕ) → (k ≡ F → ⊥) → e k ≡ d k = λ k n. sym (ap (λ x. x k) q.1) ∙ svm.Contract.apply-frame es d k
+        (unfold perc.CoreRefresh.zeroLeg svm.Contract.foot svm.Contract.effKey mem in grind_qf ((eqb-eq-false_iff _ _).1 n)) in
+      record { own = λ k. rw (← q.1) (svm.Contract.apply-owner es d k) ; len = λ k. rw (← q.1) (svm.Contract.apply-length es d k)
+        ; pf = λ k M2 o l. bsp (eqb k F) (λ y. rw ((eqb-eq-true_iff _ _).0 y) (free-quiet i ri d e F j M2 j8 lF h))
+            (λ y. rw (fr k ((eqb-eq-false_iff _ _).0 y)) refl)
+        ; mk = λ M2 o l. unfold fld in rw (fr M2 (λ x. let z2 : 464 ≡ 976 = sym l ∙ ap (λ y. native.List.length (d y).bytes) x ∙ lF in absurd cc)) refl })
+    (λ z. same-eq core i d e (perc.CoreLiqPost.ok-inj d e (rw z at h1)))
