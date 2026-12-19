@@ -892,7 +892,12 @@ New for this entry: src/LpExitBytes.antt 614, src/ShareSum.antt 578, src/PoolWat
   - `NonVacuity.nv-exit` / `nv-exit1`: the exit step pays the LP through the world.
 * **Ledger premise is satisfiable:** `LpExitFx.fx-ss`. `ShareSum` holds at the withdrawal witness's genesis (pool
   totalShares 2100, receipt 1000).
-* **Not yet:** a single fixture running the whole chain (request → wait → withdraw → close) through the world.
+* **The clear win, applied** (`LpExitFx.nv-instant-sat`): `lp-exit-instant` at the withdrawal witness's genesis.
+  - All of its premises are proved there: INV-1/2/3 (`fx-inv1/2/3`), `ShareSum`, `WdTx0`, `WdCore`, and the runtime
+    records `InsRt` / `WdRt` of the bytes witness, under the satisfiable hash `wdSha`.
+  - Result: a world step paying the LP exactly `wPay` = 1000 > 0 (`nv-instant-pays`), on bytes that halt with r0 = 0
+    at 49,852 CU.
+* **Not yet:** a fixture for the request → wait → withdraw path, which needs a delay pool genesis.
 * **slop_check:** `lp-exit-bytes` is listed TRACE in tools/promises.txt. slop_check classifies its top-level
   premises: genesis invariants, Reach, the request's pre-state facts, and runtime trust (`InsRt`, `CallLaw`, `X1` is
   the request's input). It does not inspect the later transactions' premises inside the conclusion (`WdTx`, `WdCore`,
