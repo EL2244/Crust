@@ -33,8 +33,8 @@ mintD = when (vand (veq (loc 1) (lit 0)) (vlt (bin osub (lit UM) (loc 9)) (loc 8
 -- 7 vaultPda (W), 8 tokProg, 9 percProg. Data [1, amount u64 (, minShares u64)]. Locals: 1 kind, 2 slot, 3 ts,
 -- 4 amount, 6 S, 7 nav, 8/9 I/F, 10 minted, 11 new total, 12 receipt magic, 13 minShares, 14 old shares, 15 old min,
 -- 16 new shares, 17 max fronted bps / op, 18 den / new min, 19 cap.
-abbrev pub depositD : B
-depositD = blk
+abbrev pub depPre : B
+depPre = blk
   [ when (vle (lit 1) nacc) (blk [ when (vlt (lit 5) (dlen 0)) (blk [ def 1 (dat 0 1 (lit 5)) ]) bnil ]) bnil
   , chk (that (vand (vle (lit 10) nacc) (vor (veq ixlen (lit 9)) (vle (lit 17) ixlen)))) E_IXDATA
   , nodup 10 E_ALIAS
@@ -72,14 +72,21 @@ depositD = blk
   , put (fd 1 80 8) (loc 2), put (fd 1 104 8) (loc 2)
   , when (veq (loc 14) (lit 0)) (blk [ def 18 (loc 16) ])
       (blk [ when (vle (loc 15) (loc 16)) (blk [ def 18 (loc 15) ]) (blk [ def 18 (loc 16) ]) ])
-  , put (fd 1 128 8) (loc 18)
-  , when (veq (loc 1) (lit 0)) (blk [ def 17 (lit 8) ]) (blk [ def 17 (lit 24) ])
+  , put (fd 1 128 8) (loc 18) ]
+
+-- the Core CPI (op 8 insurance / 24 buffer, with the amount) and the event
+abbrev pub depTail : B
+depTail = blk
+  [ when (veq (loc 1) (lit 0)) (blk [ def 17 (lit 8) ]) (blk [ def 17 (lit 24) ])
   , cpi 9 (coreMetas 2) [ dv 1 (loc 17), dv 8 (loc 4) ] []
   , log (lit 52) (loc 4) (loc 10) (loc 11) (loc 7) ]
 
+abbrev pub depositD : B
+depositD = svm.sBPF.Decl.bapp depPre depTail
+
 -- well-formed (the mulDiv operands are bounded locals)
 pub deposit-wf : svm.sBPF.Decl.wB (λ j. true) depositD ≡ true
-unfolding svm.sBPF.Decl.wB svm.sBPF.Decl.wS svm.sBPF.Decl.bS svm.sBPF.Decl.bB svm.sBPF.Decl.setB svm.sBPF.Decl.bndV svm.sBPF.Decl.opBnd blk
+unfolding svm.sBPF.Decl.wB svm.sBPF.Decl.wS svm.sBPF.Decl.bS svm.sBPF.Decl.bB svm.sBPF.Decl.setB svm.sBPF.Decl.bndV svm.sBPF.Decl.opBnd blk svm.sBPF.Decl.bapp
 deposit-wf = refl
 
 -- THE DIFFTEST: the declared deposit observes as today's insFull deposit on the three deposit fixtures (codes with a
@@ -87,7 +94,7 @@ deposit-wf = refl
 pub deposit-diff : (perc.Prog.DeclDiff.obs (svm.sBPF.Decl.elab depositD) perc.Abi.ixDeposit perc.Abi.dbDeposit ≡ perc.Prog.DeclDiff.obs perc.Prog.InsFull.depositP perc.Abi.ixDeposit perc.Abi.dbDeposit)
   × (perc.Prog.DeclDiff.obs (svm.sBPF.Decl.elab depositD) perc.Abi.ixDepositFresh perc.Abi.dbDepositFresh ≡ perc.Prog.DeclDiff.obs perc.Prog.InsFull.depositP perc.Abi.ixDepositFresh perc.Abi.dbDepositFresh)
   × (perc.Prog.DeclDiff.obs (svm.sBPF.Decl.elab depositD) perc.Abi.ixDeposit perc.Abi.dbDepositFresh ≡ perc.Prog.DeclDiff.obs perc.Prog.InsFull.depositP perc.Abi.ixDeposit perc.Abi.dbDepositFresh)
-unfolding perc.Prog.DeclDiff.RUN perc.Prog.InsFull.depositP svm.sBPF.Decl.elab svm.sBPF.Decl.elabS svm.sBPF.Decl.cv blk svm.sBPF.Decl.dups svm.sBPF.Examples.orK svm.sBPF.MulDiv.mulDivP
+unfolding perc.Prog.DeclDiff.RUN perc.Prog.InsFull.depositP svm.sBPF.Decl.elab svm.sBPF.Decl.elabS svm.sBPF.Decl.cv blk svm.sBPF.Decl.dups svm.sBPF.Examples.orK svm.sBPF.MulDiv.mulDivP svm.sBPF.Decl.bapp
 deposit-diff = (refl, refl, refl)
 
 -- THE CHECKS, read off the declaration: a passing deposit had a module-owned pool of at least 168 bytes and a
@@ -95,7 +102,7 @@ deposit-diff = (refl, refl, refl)
 pub deposit-checks : (e : svm.sBPF.Prog.Env) (db : svm.Account.Db) → svm.Account.allOk (svm.sBPF.Decl.semB svm.sBPF.ProgSpecN.F0 e depositD (db, λ j. 0)).0 ≡ true
   → (native.Bool.eqb (db (svm.Account.key e.ix 0)).owner e.ix.prog ≡ true) × (native.Bool.leb 168 (native.List.length (db (svm.Account.key e.ix 0)).bytes) ≡ true)
     × (native.Bool.eqb (native.List.length (db (svm.Account.key e.ix 1)).bytes) 136 ≡ true)
-unfolding blk svm.sBPF.Decl.semB svm.sBPF.Decl.semS svm.sBPF.Decl.elabS svm.sBPF.Decl.elab svm.sBPF.ProgSpecN.SPECN svm.sBPF.Decl.cv svm.sBPF.Decl.dups svm.sBPF.Examples.orK svm.Account.allOk
+unfolding blk svm.sBPF.Decl.semB svm.sBPF.Decl.semS svm.sBPF.Decl.elabS svm.sBPF.Decl.elab svm.sBPF.ProgSpecN.SPECN svm.sBPF.Decl.cv svm.sBPF.Decl.dups svm.sBPF.Examples.orK svm.Account.allOk svm.sBPF.Decl.bapp
 deposit-checks e db h = grind_qf h steps 12800000
 
 -- ---- WHAT A DEPOSITOR / AUDITOR NEEDS, read off the declaration (runP-decl's tests)
@@ -112,6 +119,7 @@ pub deposit-facts : (e : svm.sBPF.Prog.Env) (db : svm.Account.Db) → svm.Accoun
   → (svm.Account.isSigner e.ix 2 ≡ true) × (native.Bool.eqb (db (svm.Account.key e.ix 0)).owner e.ix.prog ≡ true)
     × (native.Bool.eqb (db (svm.Account.key e.ix 1)).owner e.ix.prog ≡ true) × (native.Bool.eqb (native.List.length (db (svm.Account.key e.ix 1)).bytes) 136 ≡ true)
     × (native.Bool.eqb (amtOf e.ix) 0 ≡ false)
-unfolding blk svm.sBPF.Decl.semB svm.sBPF.Decl.semS svm.sBPF.Decl.elabS svm.sBPF.Decl.elab svm.sBPF.ProgSpecN.SPECN svm.sBPF.Decl.cv svm.sBPF.Decl.dups svm.sBPF.Examples.orK svm.Account.allOk
+unfolding blk svm.sBPF.Decl.semB svm.sBPF.Decl.semS svm.sBPF.Decl.elabS svm.sBPF.Decl.elab svm.sBPF.ProgSpecN.SPECN svm.sBPF.Decl.cv svm.sBPF.Decl.dups svm.sBPF.Examples.orK svm.Account.allOk svm.sBPF.Decl.bapp
 deposit-facts e db h = (grind_qf h steps 12800000, (deposit-checks e db h).0, grind_qf h steps 12800000, (deposit-checks e db h).2, grind_qf h steps 12800000)
+
 
