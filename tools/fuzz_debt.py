@@ -7,7 +7,17 @@ gen_refresh / gen_oracle, each an independent sequential port of the Lean code a
 with U the trace-defined debt: the sum, over the executed mode-0 liquidations of the market, of the uncovered
 shortfall sf - min(sf, buffer) (saturation excess is asserted absent). Ops: oracle updates (any move within the
 clamp), trades (open / close / hand-off / netted), refreshes, liquidations (mode 0 and mode 1). A failing op
-reverts. Usage: fuzz_debt.py [seeds] [steps]."""
+reverts. Also checked at every state, in the form the AnTT proof carries (exact per-side raw sums turn the signed
+sum into a market k mass and a sum of raw * entry): (tp + fronted) * D + kL * rawL + kS * rawS <= (rp + U) * D + E.
+TARGETED mode (`--targeted`): maxFrontBps 5000/10000, no buffer, oracle moves up to 50%. Each seed opens with a
+SCENARIO: a long winner realizes through fronting, then the last short is liquidated bankrupt (mode 0, uncovered
+shortfall into U); that winds the market down. Every 40 steps a FLATTEN phase closes legs bilaterally (qty at the
+close caps) or liquidates them; a flat market with fronted > 0 must have fronted <= U. Near the end a wind-down
+(status 1), after which every oracle update must fail (op 4 requires status 0: so oiL = oiS is needed only while
+ACTIVE). Limit: a wound-down market's legs close through the dead-leg clear, which has no Python port, so the
+"flat with fronted > 0" state is reached only in ACTIVE markets (rarely); resolve requires a flat market, where the
+AnTT side gets the legs-free inequality from `flat-zero`.
+Usage: fuzz_debt.py [seeds] [steps] [--targeted]."""
 import os, sys, random, copy
 HERE = os.path.dirname(os.path.abspath(__file__))
 NS = {"__file__": os.path.join(HERE, "gen_liq.py")}
@@ -103,6 +113,33 @@ def genesis(rng):
     for p in PF: accts[p] = (CORE, NS["mk_pfl"](OWN[p], caps[p], 0, 0, 0, []))
     return accts
 
+def eform(accts, U):
+    m = accts[M][1]; E = 0
+    for p in PF:
+        f = accts[p][1]
+        for i in range(8):
+            lp = LBf(i)
+            if g8(f, lp) == 0 or g8(f, lp + 1) == 0: continue
+            E += g64(f, lp + 48) * g64(f, lp + 56)
+    lhs = (g64(m, 192) + g64(m, 360)) * DP + g64(m, 256) * g64(m, 224) + g64(m, 264) * g64(m, 232)
+    return lhs <= (g64(m, 176) + U) * DP + E
+
+def legraw(accts, p, s):
+    f = accts[p][1]; r = 0
+    for i in range(8):
+        lp = LBf(i)
+        if g8(f, lp) != 0 and g8(f, lp + 1) == s: r += g64(f, lp + 48)
+    return r
+
+def sides(accts):
+    out = {1: [], 2: []}
+    for p in PF:
+        f = accts[p][1]
+        for i in range(8):
+            lp = LBf(i)
+            if g8(f, lp) != 0 and g8(f, lp + 1) in (1, 2) and g64(f, lp + 48) > 0: out[g8(f, lp + 1)].append(p)
+    return out
+
 def phi(accts, U):
     m = accts[M][1]; debt = 0; raws = {1: 0, 2: 0}
     for p in PF:
@@ -115,17 +152,64 @@ def phi(accts, U):
     rp, tp, fr = g64(m, 176), g64(m, 192), g64(m, 360)
     return (rp + U - tp - fr) * DP + debt, raws
 
+TARGETED = "--targeted" in sys.argv
 def run(seed, steps):
     rng = random.Random(seed); accts = genesis(rng); slot = 401; U = 0; stats = {}
+    if TARGETED: u16(accts[M][1], 6, rng.choice([5000, 10000])); u64(accts[M][1], 160, 5000); u64(accts[M][1], 400, 0)
     for step in range(steps):
         op = rng.choice(["oracle", "oracle", "open", "open", "close", "hand", "net", "refresh", "liq0", "liq1"])
+        if TARGETED and step % 40 >= 30: op = rng.choice(["flatten", "flatten", "liq0", "liq1", "refresh"])
+        if TARGETED and step % 40 == 20: op = "scenario"
+        if TARGETED and step < 2: op = "oracle"
+        if TARGETED and step == 2: op = "scenario"
+        if TARGETED and step == steps - 5: op = "winddown"
+        if TARGETED and step > steps - 5: op = "oracle"
         save = copy.deepcopy(accts); LOG["pending_uncov"] = 0
         m = accts[M][1]; mark = g64(m, 80)
         try:
-            if op == "oracle":
+            if op == "winddown":
+                m[4] = 1
+            elif op == "oracle":
                 slot += rng.choice([1, 2, 5]); u64(m, 88, g64(m, 88))
-                mv = rng.randint(-mark // 10, mark // 10)
-                OR["oracle"](m, slot, max(1, mark + mv), 0, 0, AUTH)
+                mv = rng.randint(-mark // 10, mark // 10) if not TARGETED else rng.randint(-mark // 2, mark // 2)
+                st0 = m[4]
+                OR["oracle"](m, slot, 50_000_000 if (TARGETED and step < 2) else max(1, mark + mv), 0, 0, AUTH)
+                if st0 != 0: return ("ORACLE-IN-WINDDOWN", seed, step, op, None, U, None, stats)
+            elif op == "scenario":
+                # a winner realizes through fronting, then the last loser goes bankrupt (mode 0, ADL hits the winners)
+                sd = sides(accts)
+                if sd[1] or sd[2]: raise Fail(0)
+                a, b = rng.sample(PF, 2); keys = [D, M, a, OWN[a], b, OWN[b]]
+                NS["trade"](accts, keys, 0, rng.choice([10_000, 50_000, 200_000]), mark, slot)
+                for _ in range(rng.choice([1, 2, 3])):
+                    slot += 1; mk = g64(m, 80)
+                    OR["oracle"](m, slot, mk + mk // 5, 0, 0, AUTH)
+                refresh_op(accts, a, slot)
+                NS["F"] = b; NS["L"] = a; NS["LO"] = OWN[a]
+                NS["liquidate"](accts, [D, M, b, T, MINT, V, 0, M], [OWN[a]], 0, 0, slot)
+                U += LOG["pending_uncov"]; LOG["pending_uncov"] = 0
+                # the bankrupt loss winds the market down; the winner's leg is then closed at the wind-down price
+                save2 = copy.deepcopy(accts)
+                try:
+                    NS["F"] = a; NS["L"] = b; NS["LO"] = OWN[b]
+                    NS["liquidate"](accts, [D, M, a, T, MINT, V, 0, M], [OWN[b]], 0, 0, slot)
+                except Fail:
+                    accts = save2
+            elif op == "flatten":
+                sd = sides(accts)
+                if sd[1] and sd[2]:
+                    a, b = rng.choice(sd[1]), rng.choice(sd[2])
+                    keys = [D, M, a, OWN[a], b, OWN[b]]
+                    q = min(legraw(accts, a, 1), legraw(accts, b, 2))
+                    for qq in (q, q // 2, q // 10):
+                        try:
+                            NS["trade"](accts, keys, 1, max(1, qq), mark, slot); break
+                        except Fail: pass
+                    else: raise Fail(103)
+                elif sd[1] or sd[2]:
+                    a = rng.choice(sd[1] or sd[2]); b = rng.choice([p for p in PF if p != a])
+                    NS["F"] = a; NS["L"] = b; NS["LO"] = OWN[b]
+                    NS["liquidate"](accts, [D, M, a, T, MINT, V, 0, M], [OWN[b]], 0, 0, slot)
             else:
                 a, b = rng.sample(PF, 2)
                 keys = [D, M, a, OWN[a], b, OWN[b]]
@@ -149,7 +233,10 @@ def run(seed, steps):
             accts = save
         P, raws = phi(accts, U); mm = accts[M][1]
         bal = (g64(mm, 208) == g64(mm, 216), raws[1] == g64(mm, 224), raws[2] == g64(mm, 232))
-        if not all(bal): LOG["unbal"] = LOG.get("unbal", 0) + 1
+        if not all(bal):
+            LOG["unbal"] = LOG.get("unbal", 0) + 1
+            if mm[4] == 0 and not bal[0]: LOG["unbal_active_oi"] = LOG.get("unbal_active_oi", 0) + 1
+            if not (bal[1] and bal[2]): return ("RAW-SUM-MISMATCH", seed, step, op, None, U, bal, stats)
         if not (g64(mm, 176) == 0 or g64(mm, 360) == 0): LOG["mutex"] = LOG.get("mutex", 0) + 1
         if raws[1] == 0 and raws[2] == 0:
             LOG["flat"] = LOG.get("flat", 0) + 1
@@ -157,11 +244,14 @@ def run(seed, steps):
             if g64(mm, 360) > 0: LOG["flat_fronted"] = LOG.get("flat_fronted", 0) + 1
         if P < 0:
             return ("FAIL", seed, step, op, P, U, bal, stats)
+        if all(bal) and not eform(accts, U):
+            return ("EFORM-FAIL", seed, step, op, None, U, bal, stats)
     return ("ok", seed, steps, None, None, U, None, stats)
 
 import struct; struct_error = struct.error
 if __name__ == "__main__":
-    seeds = int(sys.argv[1]) if len(sys.argv) > 1 else 200; steps = int(sys.argv[2]) if len(sys.argv) > 2 else 300
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    seeds = int(args[0]) if len(args) > 0 else 200; steps = int(args[1]) if len(args) > 1 else 300
     tot = {}; fails = 0; Us = 0
     for s in range(seeds):
         r = run(s, steps)
@@ -171,4 +261,5 @@ if __name__ == "__main__":
         if fails >= 5: break
     print("successful ops:", tot, "runs with U>0:", Us, "fronting realizes:", LOG.get("fronted", 0), "saturations:", LOG["sat"], "fails:", fails,
           "unbalanced states:", LOG.get("unbal", 0), "mutex breaks:", LOG.get("mutex", 0), "flat states:", LOG.get("flat", 0),
-          "flat states with fronted > 0 (fronted <= U checked):", LOG.get("flat_fronted", 0))
+          "flat states with fronted > 0 (fronted <= U checked):", LOG.get("flat_fronted", 0),
+          "OI unbalanced while ACTIVE:", LOG.get("unbal_active_oi", 0))
