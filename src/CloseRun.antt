@@ -334,3 +334,129 @@ pair-cap-sp prog d e D M F G R gd gm gf c =
   let fG : e G ≡ d G = R.frame G gd gm gf in
   let x : perc.CoreOwn.cv e G ≡ perc.CoreOwn.cv d G = unfold perc.CoreOwn.cv fld in rw fG refl in
   omega (x, R.capF, R.capD, c)
+
+-- ---- THE WHOLE CLOSE UP TO ITS SPREAD (`tradeClose`'s steps 1-7): what is left after B's sync
+unfoldable pub closeRest : perc.CoreTrade.TA → ℕ → ℕ → ℕ → ℕ → Db → svm.Account.Res Db
+closeRest a A B kA kB d7 =
+  let M = a.M in
+  svm.Account.bind (perc.CoreTrade.spreadStep M B A a.qty a.exec (std.Bool.not a.wide) d7) (λ d8.
+  let mark = fld 8 d8 M 80 in
+  let payer = cond (native.Bool.ltb mark a.exec) B A in
+  svm.Account.bind (svm.Contract.step (cond (eqb a.exec 0 std.Bool.|| eqb a.exec mark) [] (perc.CoreTrade.imCs a.prog a.mkts d8 payer a.slot)) [] d8) (λ d9.
+  svm.Account.bind (perc.CoreLiq.freeStep A kA d9) (λ d10. perc.CoreLiq.freeStep B kB d10)))
+
+-- what a close needs at the state it starts from (A the long leg kA, B the short leg kB of market a.M of Dex a.D):
+-- all of it observable there
+pub record CloseAt (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : ℕ) : Type 0 where
+  pub kdA : perc.CoreOwn.Kinds core d0 a.D a.M A
+  pub kdB : perc.CoreOwn.Kinds core d0 a.D a.M B
+  pub ab : eqb A B ≡ false
+  pub kAe : perc.CoreRefresh.findLeg d0 A (fld 8 d0 a.M 8) ≡ kA
+  pub kBe : perc.CoreRefresh.findLeg d0 B (fld 8 d0 a.M 8) ≡ kB
+  pub ka8 : kA < 8
+  pub kb8 : kB < 8
+  pub k256 : a.M < perc.Showcase.PnlStep.K256
+  pub onA : perc.Showcase.PnlStep.legOn d0 A kA a.M ≡ true
+  pub onB : perc.Showcase.PnlStep.legOn d0 B kB a.M ≡ true
+  pub nr : perc.Showcase.PnlStep.st d0 a.M ≡ 2 → ⊥
+  pub cp : allOk (perc.CoreTrade.closePre a A B d0) ≡ true
+  pub pA : PB d0 a.D a.M A kA
+  pub pB : PB d0 a.D a.M B kB
+  pub p2 : PB2 d0 a.D a.M A B kB
+  pub nbA : (perc.CoreRefresh.settleVG false d0 a.D a.M A kA).sf ≡ 0
+  pub nbB : (perc.CoreRefresh.settleVG false d0 a.D a.M B kB).sf ≡ 0
+  pub roomA : perc.CloseFwd.Room d0 A
+  pub roomB : perc.CloseFwd.Room d0 B
+  pub lA : perc.LockSum.LockAt d0 A
+  pub lB : perc.LockSum.LockAt d0 B
+  pub fA : eqb (fld 1 d0 A (legB kA)) 0 ≡ false
+  pub fB : eqb (fld 1 d0 B (legB kB)) 0 ≡ false
+  pub sA : fld 1 d0 A (legB kA + 1) ≡ 1
+  pub sB : fld 1 d0 B (legB kB + 1) ≡ 2
+  pub oir : perc.CoreRefresh.OiR d0 a.M
+  pub al : 2 ≤ fld 8 d0 a.M 288
+  pub pL : 0 < fld 8 d0 A (legB kA + 48)
+  pub pS : 0 < fld 8 d0 B (legB kB + 48)
+  pub qp : 0 < a.qty
+  pub cL : a.qty ≤ perc.CoreTrade.capOf (fld 8 d0 a.M 208) (fld 8 d0 a.M 224) (fld 8 d0 A (legB kA + 48))
+  pub cS : a.qty ≤ perc.CoreTrade.capOf (fld 8 d0 a.M 216) (fld 8 d0 a.M 232) (fld 8 d0 B (legB kB + 48))
+  pub rc : perc.CloseFwd.ResCap d0 a.M A B kA kB a.qty (perc.CoreTrade.redOf (fld 8 d0 a.M 208) (fld 8 d0 a.M 224) (fld 8 d0 A (legB kA + 48)) a.qty)
+      (perc.CoreTrade.redOf (fld 8 d0 a.M 216) (fld 8 d0 a.M 232) (fld 8 d0 B (legB kB + 48)) a.qty)
+
+-- THE CLOSE RUNS THROUGH B's SYNC: from those facts, `tradeClose` reduces to its rest at the computed state
+pub close-run : (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : ℕ) → CloseAt core a d0 A B kA kB
+  → (d7 : Db) × (perc.CoreTrade.tradeClose a A B d0 ≡ closeRest a A B kA kB d7)
+unfolding closeRest
+close-run core a d0 A B kA kB C =
+  let D = a.D in let M = a.M in let slot = a.slot in let qty = a.qty in
+  let kdA = C.kdA in let kdB = C.kdB in
+  let ba : eqb B A ≡ false = perc.Showcase.PnlStep.flp C.ab in
+  let bd : eqb B D ≡ false = perc.Showcase.PnlStep.flp kdB.df in let bm : eqb B M ≡ false = perc.Showcase.PnlStep.flp kdB.mf in
+  let ad : eqb A D ≡ false = perc.Showcase.PnlStep.flp kdA.df in let am : eqb A M ≡ false = perc.Showcase.PnlStep.flp kdA.mf in
+  -- 1. A's refresh
+  let uA = perc.CoreRefresh.refreshVG false d0 D M A kA slot in
+  let hA : allOk uA.cs ≡ true = perc.CloseFwd.refresh-core false d0 D M A kA slot C.pA (inr C.nbA) C.roomA in
+  let esA = perc.CoreLiq.sarEffects D M A kA slot uA in
+  let d1 = svm.Contract.apply esA d0 in
+  let h1 : allOk (std.List.◌++◌ (perc.CoreTrade.closePre a A B d0) uA.cs) ≡ true = rw (svm.Contract.allOk-append (perc.CoreTrade.closePre a A B d0) uA.cs, C.cp, hA) refl in
+  let RA = (perc.CoreStage.sp-sar core d0 D M A kA slot false kdA C.ka8 hA (λ k. C.onA) C.nr).sp in
+  let qA = sar-mq D M A kA slot uA d0 kdA.dm kdA.mf C.ka8 in
+  -- 2. B's refresh
+  let uB = perc.CoreRefresh.refreshVG false d1 D M B kB slot in
+  let hB : allOk uB.cs ≡ true = second-refresh core d0 D M A kA B kB slot kdA C.ka8 hA (λ k. C.onA) C.nr bd bm ba C.k256 C.pB C.p2 C.nbB C.roomB in
+  let esB = perc.CoreLiq.sarEffects D M B kB slot uB in
+  let d2 = svm.Contract.apply esB d1 in
+  let fB1 : d1 B ≡ d0 B = RA.frame B bd bm ba in
+  let kdB1 = perc.CoreStage.kinds-swap core d0 d1 D M A B RA kdB ba in
+  let onB1 : perc.Showcase.PnlStep.legOn d1 B kB M ≡ true = perc.Showcase.PnlStep.live-frame d0 d1 B kB M fB1 C.onB in
+  let nr1 : perc.Showcase.PnlStep.st d1 M ≡ 2 → ⊥ = λ z. C.nr (RA.pn.st2 z) in
+  let RB = (perc.CoreStage.sp-sar core d1 D M B kB slot false kdB1 C.kb8 hB (λ k. onB1) nr1).sp in
+  let qB = sar-mq D M B kB slot uB d1 kdB1.dm kdB1.mf C.kb8 in
+  let fA2 : d2 A ≡ d1 A = RB.frame A ad am C.ab in
+  -- the facts at d2 for the middle
+  let gA : (w o : ℕ) → fld w d2 A o ≡ fld w d1 A o = λ w o. unfold fld in rw fA2 refl in
+  let gB : (w o : ℕ) → fld w d1 B o ≡ fld w d0 B o = λ w o. unfold fld in rw fB1 refl in
+  let LgA = sar-leg D M A kA slot uA d0 kA kdA.df kdA.mf in
+  let LgB = sar-leg D M B kB slot uB d1 kB kdB1.df kdB1.mf in
+  let lA1 : native.List.length (d1 A).bytes ≡ 976 = RA.len A ∙ kdA.lF in
+  let rsA1 = sar-rooms false d0 D M A kA slot C.ka8 kdA.lF kdA.df kdA.mf hA (perc.CloseFwd.room-s d0 A kA C.roomA) in
+  let rsB1 : perc.CloseFwd.RoomS d1 B kB = rw (gB 8 96, gB 8 104, gB 8 (legB kB + 72), gB 8 (legB kB + 80)) (perc.CloseFwd.room-s d0 B kB C.roomB) in
+  let rsB2 = sar-rooms false d1 D M B kB slot C.kb8 kdB1.lF kdB1.df kdB1.mf hB rsB1 in
+  let LA1 = perc.LockSum.sar-lockat D M A kA slot uA d0 C.ka8 kdA.lF kdA.df kdA.mf C.fA (perc.LockSum.refresh-lock false d0 D M A kA slot hA)
+      (perc.LockSum.refresh-tl false d0 D M A kA slot hA) C.lA in
+  let LB1 = perc.LegOps.lockat-eq d0 d1 B fB1 C.lB in
+  let fB1' : eqb (fld 1 d1 B (legB kB)) 0 ≡ false = rw (gB 1 (legB kB)) C.fB in
+  let LB2 = perc.LockSum.sar-lockat D M B kB slot uB d1 C.kb8 kdB1.lF kdB1.df kdB1.mf fB1' (perc.LockSum.refresh-lock false d1 D M B kB slot hB)
+      (perc.LockSum.refresh-tl false d1 D M B kB slot hB) LB1 in
+  let m = λ (w o : ℕ) (x : fld w d2 M o ≡ fld w d1 M o) (y : fld w d1 M o ≡ fld w d0 M o). x ∙ y in
+  let e208 = m 8 208 qB.0 qA.0 in let e216 = m 8 216 qB.1 qA.1 in let e224 = m 8 224 qB.2 qA.2 in let e232 = m 8 232 qB.3 qA.3 in
+  let rawA : fld 8 d2 A (legB kA + 48) ≡ fld 8 d0 A (legB kA + 48) = gA 8 (legB kA + 48) ∙ LgA.0 in
+  let rawB : fld 8 d2 B (legB kB + 48) ≡ fld 8 d0 B (legB kB + 48) = LgB.0 ∙ gB 8 (legB kB + 48) in
+  let c1 = pair-cap-sp core d0 d1 D M A B RA bd bm ba C.p2.cap in
+  let c2 = pair-cap-sp core d1 d2 D M B A RB ad am C.ab (omega c1) in
+  let cb2 : fld 8 d2 D 96 < 2 ^ 64 = svm.Account.fld-lt 8 d2 D 96 in
+  let cvA : perc.CoreOwn.cv d2 A ≡ fld 8 d2 A 88 + fld 8 d2 A 16 = unfold perc.CoreOwn.cv in refl in
+  let cvB : perc.CoreOwn.cv d2 B ≡ fld 8 d2 B 88 + fld 8 d2 B 16 = unfold perc.CoreOwn.cv in refl in
+  let lLA : fld 8 d0 A (legB kA + 48) ≤ fld 8 d0 M 224 = rw C.sA at C.pA.raw in
+  let lSB : fld 8 d0 B (legB kB + 48) ≤ fld 8 d0 M 232 = rw C.sB at C.pB.raw in
+  let mid = close-mid d2 M A B kA kB qty slot (closeRest a A B kA kB) C.ka8 C.kb8
+    (rw fA2 lA1) (RB.len B ∙ kdB1.lF) (RB.len M ∙ kdB1.lM) kdA.mf kdB.mf C.ab
+    (rw (gA 1 (legB kA), LgA.2) C.fA) (rw (LgB.2, gB 1 (legB kB)) C.fB)
+    (gA 1 (legB kA + 1) ∙ LgA.1 ∙ C.sA) (LgB.1 ∙ gB 1 (legB kB + 1) ∙ C.sB)
+    (RB.oiR (RA.oiR C.oir)) (rw (m 8 136 qB.6 qA.6) C.pA.mmb) (rw (m 8 128 qB.7 qA.7) C.pA.imb) (rw (m 8 296 qB.8 qA.8) C.pA.mnb)
+    (rw (m 8 288 qB.11 qA.11) C.al)
+    (rw rawA C.pL) (rw (rawA, e224) lLA) (rw rawB C.pS) (rw (rawB, e232) lSB) C.qp
+    (rw (e208, e224, rawA) C.cL) (rw (e216, e232, rawB) C.cS) (rw (e208, e216, e224, e232, rawA, rawB) C.rc)
+    (rw (gA 8 96, gA 8 104, gA 8 (legB kA + 72), gA 8 (legB kA + 80)) rsA1) rsB2
+    (perc.LegOps.lockat-eq d1 d2 A fA2 LA1) LB2
+    (omega (c2, cb2, cvA, cvB)) (omega (c2, cb2, cvA, cvB)) in
+  let redL = perc.CoreTrade.redOf (fld 8 d2 M 208) (fld 8 d2 M 224) (fld 8 d2 A (legB kA + 48)) qty in
+  let redS = perc.CoreTrade.redOf (fld 8 d2 M 216) (fld 8 d2 M 232) (fld 8 d2 B (legB kB + 48)) qty in
+  let d3 = svm.Contract.apply (perc.CoreTrade.reduceMkt d2 M qty redL redS) d2 in
+  let d4 = svm.Contract.apply (perc.CoreLiq.debitEffects d3 M A kA redL) d3 in
+  let d5 = svm.Contract.apply (perc.CoreLiq.syncEffects d4 M A kA slot) d4 in
+  let d6 = svm.Contract.apply (perc.CoreLiq.debitEffects d5 M B kB redS) d5 in
+  let d7 = svm.Contract.apply (perc.CoreLiq.syncEffects d6 M B kB slot) d6 in
+  ( d7
+  , unfold perc.CoreTrade.tradeClose in
+      rw (C.kAe, C.kBe, svm.Contract.step-pass (std.List.◌++◌ (perc.CoreTrade.closePre a A B d0) uA.cs) esA d0 h1, svm.Contract.step-pass uB.cs esB d1 hB) mid )
