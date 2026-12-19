@@ -3,7 +3,7 @@
 -- lengths (svm.Shape.BL), and only accounts it was passed writable that the InsuranceModule does
 -- not own (svm.Shape.FPW). So svm-antt's CPI premises for Deposit (svm.sBPF.InsCpi.DepCall) hold
 -- whenever the CPI goes to Core: the certified-bytes theorem for Deposit is not conditional on them.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
@@ -154,3 +154,74 @@ dep-call I P X S call tx stack ec k9 ip nc n1 n2 db L t17 sm =
     callee-shape I P I.ins X.ix.signers cix db p (std.Path.subst (λ f. f cix db ≡ ok p) ec hp) k9 (tag-dat X db L t17) nc n1 n2 in
   ((λ post hp. svm.Shape.boundary-fpw cix X.ix.prog db post (std.Path.subst (λ m. FPW cix m db post) (sym ip) (sh post hp).1)),
    (λ d hd. svm.sBPF.InsCpi.keeps-of-bl X X.callee X.ix.prog cix db d mts hd (λ p hp. (sh p hp).0) refl sm))
+
+-- ==== THE SHIPPED INSURANCE MODULE ON A DEPOSIT INSTRUCTION, on antt-rt's machine (svm.Runtime.Machine
+-- .runCode): for all fuel past some N the run ends with the Prog handlers' result (accounts imaged,
+-- r0 = 0) or their error code, or aborts. Nothing is assumed of Core beyond its model: the CPI
+-- premises are discharged (dep-call). Client-checkable: account 9 is Core.
+pub deposit-runCode : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
+  (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
+  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
+  → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
+  → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
+  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectI.RtOutI X svm.sBPF.InsFull.insFull t
+    × ((m : ℕ) → svm.Runtime.Machine.runCode S clk c (N + m) (svm.Runtime.CpiStep.liftC X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
+deposit-runCode I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op =
+  svm.sBPF.CorrectI.insFull-runCode S clk c (svm.Runtime.CpiStep.liftC X.callee) tx stack cu X ec ee ek wx lam nx hs ht
+    (svm.sBPF.InsCpi.callRef-lift X.callee)
+    (svm.sBPF.InsCpi.insFull-callOk-dep X S (svm.Runtime.CpiStep.liftC X.callee) tx stack op
+      (dep-call I P X S (svm.Runtime.CpiStep.liftC X.callee) tx stack cal k9 ip I.insNotCore I.insNotTok I.insNotTok22) X.db0 (λ m. 0))
+
+-- ==== NON-VACUITY: a concrete Deposit instruction meeting every premise of deposit-runCode (program
+-- ids 1 / 2 / 3, ten instruction accounts with account 9 = Core, op byte 1)
+abbrev pub wI : perc.Global.Ids
+wI = record { core = 1; ins = 2; vault = 3
+  ; coreNotTok = λ e. absurd omega; coreNotTok22 = λ e. absurd omega; insNotTok = λ e. absurd omega
+  ; vaultNotTok = λ e. absurd omega; vaultNotTok22 = λ e. absurd omega; insNotTok22 = λ e. absurd omega
+  ; insNotCore = λ e. absurd omega; vaultNotCore = λ e. absurd omega; vaultNotIns = λ e. absurd omega }
+
+abbrev pub wP : perc.Global.Params
+wP = record { env = record { settleNav = λ ix db. err 0; requestNav = λ ix db. err 0; trail = λ ix db. [] }
+  ; isPda = λ k. false; pdaOf = λ k. 0; fc = λ ix db. err 0 }
+
+abbrev pub wIx : Ix
+wIx = record { prog = 2; accs = 10 ∷ 10 ∷ 10 ∷ 10 ∷ 10 ∷ 10 ∷ 10 ∷ 10 ∷ 10 ∷ 1 ∷ []; signers = 10 ∷ []; writable = 10 ∷ []
+  ; ixd = 1 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ 0 ∷ []; slot = 5; slot_ok = omega }
+
+abbrev pub wX : svm.sBPF.Sim.Ctx
+wX = record { ix = wIx; db0 = λ k. svm.Account.empty; ts = 7; callee = perc.Global.coreCallee wI wP 2 wIx.signers }
+
+pub dec-lt : (a b : ℕ) → ltb a b ≡ true → a < b
+dec-lt a b h = (native.Bool.ltb-eq-true_iff a b).0 h
+
+pub wKey : (i : ℕ) → i < 10 → key wIx i < 2 ^ 256
+unfolding key
+wKey i h = dec-lt _ _ (go i h)
+  where
+    go : (i : ℕ) → i < 10 → ltb (key wIx i) (2 ^ 256) ≡ true
+    go zero h = refl
+    go (suc zero) h = refl
+    go (suc (suc zero)) h = refl
+    go (suc (suc (suc zero))) h = refl
+    go (suc (suc (suc (suc zero)))) h = refl
+    go (suc (suc (suc (suc (suc zero))))) h = refl
+    go (suc (suc (suc (suc (suc (suc zero)))))) h = refl
+    go (suc (suc (suc (suc (suc (suc (suc zero))))))) h = refl
+    go (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h = refl
+    go (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h = refl
+    go (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc i)))))))))) h = absurd (omega h)
+
+pub wWf : svm.sBPF.Correct.WfX wX
+unfolding svm.Account.nAccs svm.Serial.image svm.Serial.slots svm.Serial.slotAt svm.Serial.slotHdr svm.Serial.slotTail svm.Serial.fullSlot svm.Account.isDup svm.Account.isSigner svm.Account.isWritable key svm.Account.ixLen mem svm.Bytes.le svm.Bytes.wr svm.Serial.firstIdx native.List.replicate
+wWf = (dec-lt _ _ refl, dec-lt _ _ refl, λ i h. wKey i h, omega, λ k. omega, omega)
+
+pub deposit-witness : (S : svm.Runtime.Pda.Sha) (tx stack : List ℕ) (cu : ℕ)
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectI.RtOutI wX svm.sBPF.InsFull.insFull t
+    × ((m : ℕ) → svm.Runtime.Machine.runCode S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) (record { code = svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull; ro = []; entry = 0 }) (N + m)
+         (svm.Runtime.CpiStep.liftC wX.callee) tx stack cu wX.ix wX.db0 ≡ svm.Runtime.Machine.endM wX.ix wX.db0 t)
+unfolding key svm.Bytes.rd svm.Bytes.byte
+deposit-witness S tx stack cu =
+  deposit-runCode wI wP S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) (record { code = svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull; ro = []; entry = 0 }) tx stack cu wX
+    refl refl refl wWf (λ k. omega) (λ k e. refl) omega omega refl refl refl refl
