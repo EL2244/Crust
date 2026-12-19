@@ -756,8 +756,12 @@ and no carried invariant gives that.
   * **Mid-transaction resolves.** `fronted-flat-trace` reads a Reach endpoint, so it does not directly cover a
     resolve that runs mid-transaction. `tx-fd` carries the bundle to every instruction's pre-state, but the
     corollary is not stated there.
-  * **No non-vacuity witness yet.** No fixture yet satisfies `B`: the W1 genesis `dbCx` fails the balance clause.
-    A balanced genesis fixture (a short portfolio holding the matching leg) is the next step.
+  * **Non-vacuity is shallow.** `DebtFx.nv-fdi-trace` runs the theorem on a FLAT genesis `dbZ`, through one real
+    op-4 transaction (`zfx-b` gives `B` at allowance 0).
+    * `dbZ` is an ACTIVE market with no OI, raw basis or leg, and no portfolio.
+    * So the premises are jointly satisfiable, but the leg terms are all zero there.
+    * A fixture with a long / short pair of open legs (the W1 genesis `dbCx` fails the balance clause) is still
+      to come.
   * **U is not yet Lean's sum.** U contains loss saturation (`satOf`) beyond Lean's uncovered sum. Matching
     `reachFD = reachUnc + reachSat` exactly is still open.
   * **Op 13 is out of scope** of the world's dispatch (see the scope list).
