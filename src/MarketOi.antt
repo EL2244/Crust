@@ -1,4 +1,6 @@
--- Market bookkeeping: each side of a Core market keeps OI ≤ raw basis and OI·mark ≤ 1e23 (its notional within
+-- Market bookkeeping: while ACTIVE (status 0) a market's two OI sides agree (every open adds qty to both, every
+-- close / ADL haircut removes the same amount from both; one-sided closes run only at status 1; a settle moves the
+-- status only 0 → 1); each side of a Core market keeps OI ≤ raw basis and OI·mark ≤ 1e23 (its notional within
 -- MAX_MKT_NOTIONAL: op 4 refuses a mark past it, an open an OI past it, every other write only lowers OI); OI ≤ raw
 -- because the source requires it at every write:
 -- the open and the close check it, the liquidation's wind-down close and the ADL haircut keep it by their
@@ -21,10 +23,12 @@ from perc.Solvency use bsplit
 from perc.Capital use core-lam
 from perc.MarketCash use not-mkt-pfl, not-mkt-dex
 
--- a market account's sides: OI ≤ raw basis, and OI·mark ≤ 1e23 (notional ≤ MAX_MKT_NOTIONAL)
+-- a market account's sides: OI ≤ raw basis, OI·mark ≤ 1e23 (notional ≤ MAX_MKT_NOTIONAL), and while ACTIVE (status 0)
+-- the two sides' OI agree
 abbrev pub OiA : Account → Type 0
 OiA a = (rd 8 a.bytes 208 ≤ rd 8 a.bytes 224) × (rd 8 a.bytes 216 ≤ rd 8 a.bytes 232)
   × (rd 8 a.bytes 208 * rd 8 a.bytes 80 ≤ perc.CoreRefresh.NT) × (rd 8 a.bytes 216 * rd 8 a.bytes 80 ≤ perc.CoreRefresh.NT)
+  × (rd 1 a.bytes 4 ≡ 0 → rd 8 a.bytes 208 ≡ rd 8 a.bytes 216)
 
 -- the relation: same owner program, size and magic; OI ≤ raw is kept; lamports never lower
 abbrev pub MktO : Account → Account → Type 0
@@ -52,9 +56,11 @@ bucket-oia db post M cO c at z = go c
     go : (cO ≡ 184) ⊎ (cO ≡ 400) → OiA (post M)
     go (inl e) = let f : (o : ℕ) → 192 ≤ o → rd 8 (post M).bytes o ≡ rd 8 (db M).bytes o = λ o h. unfold fld in at 8 o (inr (rw e h)) in
       let g : rd 8 (post M).bytes 80 ≡ rd 8 (db M).bytes 80 = unfold fld in at 8 80 (inl (rw e omega)) in
-      rw (f 208 omega, f 216 omega, f 224 omega, f 232 omega, g) z
+      let s4 : rd 1 (post M).bytes 4 ≡ rd 1 (db M).bytes 4 = unfold fld in at 1 4 (inl (rw e omega)) in
+      rw (f 208 omega, f 216 omega, f 224 omega, f 232 omega, g, s4) z
     go (inr e) = let f : (o : ℕ) → o + 8 ≤ 400 → rd 8 (post M).bytes o ≡ rd 8 (db M).bytes o = λ o h. unfold fld in at 8 o (inl (rw e h)) in
-      rw (f 208 omega, f 216 omega, f 224 omega, f 232 omega, f 80 omega) z
+      let s4 : rd 1 (post M).bytes 4 ≡ rd 1 (db M).bytes 4 = unfold fld in at 1 4 (inl (rw e omega)) in
+      rw (f 208 omega, f 216 omega, f 224 omega, f 232 omega, f 80 omega, s4) z
 
 -- WHAT ONE CASH OP DOES TO A MARKET: no cash op writes OI or raw basis
 pub core-mkoC : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post

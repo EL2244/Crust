@@ -368,6 +368,14 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
   * The market then has totalPosPnl 6,000,000 against realizedPool 10,000 + insurance 0 + insFronted 0
     (`cx-fails`).
   * INV-W still holds after both (`cx-invW1`, by `pnl-trace` over `cx-reach`).
+  * **Caveat (found 2026-12-19):** the genesis `dbCx` is not reachable. Its market is ACTIVE with OI long
+    3,000,000 and OI short 0, and it holds no short leg. Every trade opens both sides, so an ACTIVE market always
+    has equal OI on its two sides. `OiR` now carries that clause (status 0 → oiL = oiS) at TRACE scope, through
+    `market-oi-trace`, and `dbCx` fails it.
+    * The refutation still stands in substance: with a balanced market, the long's refresh still raises
+      totalPosPnl before any short settles.
+    * The fixture needs a short portfolio holding the matching short leg before `cx-fails` is a reachable
+      counterexample. Until then it is a counterexample over an INV-W state, not over a reachable one.
   * This is by design: the winner waits for the losers' settles to fill realizedPool. Lean's `FrontedDebtInv`
     makes the claim true by adding the unrealized loser debt U, and U is not on chain.
 * `insFronted ≤ uncovered winner debt` is **not covered**: it needs `FrontedDebtInv`. The pot mutex (MX) is proved;

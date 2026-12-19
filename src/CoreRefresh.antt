@@ -24,23 +24,50 @@ NT = 100000000000000000000000
 abbrev pub OiR : Db → ℕ → Type 0
 OiR db M = (fld 8 db M 208 ≤ fld 8 db M 224) × (fld 8 db M 216 ≤ fld 8 db M 232)
   × (fld 8 db M 208 * fld 8 db M 80 ≤ NT) × (fld 8 db M 216 * fld 8 db M 80 ≤ NT)
+  × (fld 1 db M 4 ≡ 0 → fld 8 db M 208 ≡ fld 8 db M 216)
+
+-- its first four clauses (OI ≤ raw and the notional bound), all that a refresh's own checks need
+abbrev pub OiR4 : Db → ℕ → Type 0
+OiR4 db M = (fld 8 db M 208 ≤ fld 8 db M 224) × (fld 8 db M 216 ≤ fld 8 db M 232)
+  × (fld 8 db M 208 * fld 8 db M 80 ≤ NT) × (fld 8 db M 216 * fld 8 db M 80 ≤ NT)
+
+pub oir4 : (db : Db) (M : ℕ) → OiR db M → OiR4 db M
+oir4 db M o = (o.0, o.1, o.2, o.3)
 
 -- a lower OI keeps the notional bound at the same mark
 pub nt-le : (a b m : ℕ) → a ≤ b → b * m ≤ NT → a * m ≤ NT
 nt-le a b m h n = let x : a * m ≤ b * m = native.Nat.mul-le-mul_right m h in omega (x, n)
 
--- a step that misses the market's OI, raw basis and mark keeps OiR
+-- a step that misses the market's OI, raw basis and mark, and turns no status into 0 (ACTIVE), keeps OiR
+unfoldable pub oiQuiet0 : List Eff → ℕ → Bool
+oiQuiet0 es M = svm.Contract.missesAll es M 208 8 && svm.Contract.missesAll es M 216 8 && svm.Contract.missesAll es M 224 8 && svm.Contract.missesAll es M 232 8
+  && svm.Contract.missesAll es M 80 8
+
 unfoldable pub oiQuiet : List Eff → ℕ → Bool
 oiQuiet es M = svm.Contract.missesAll es M 208 8 && svm.Contract.missesAll es M 216 8 && svm.Contract.missesAll es M 224 8 && svm.Contract.missesAll es M 232 8
-  && svm.Contract.missesAll es M 80 8
+  && svm.Contract.missesAll es M 80 8 && svm.Contract.missesAll es M 4 1
+
+pub oir-st : (es : List Eff) (db : Db) (M : ℕ) → oiQuiet0 es M ≡ true
+  → (fld 1 (svm.Contract.apply es db) M 4 ≡ 0 → fld 1 db M 4 ≡ 0) → OiR db M → OiR (svm.Contract.apply es db) M
+oir-st es db M h s o =
+  let x : (svm.Contract.missesAll es M 208 8 ≡ true) × (svm.Contract.missesAll es M 216 8 ≡ true) × (svm.Contract.missesAll es M 224 8 ≡ true) × (svm.Contract.missesAll es M 232 8 ≡ true)
+    × (svm.Contract.missesAll es M 80 8 ≡ true)
+    = unfold oiQuiet0 in grind_qf h in
+  let f = λ (o2 : ℕ) (h2 : svm.Contract.missesAll es M o2 8 ≡ true). svm.Contract.fld-apply-miss es db M o2 8 h2 in
+  let b : fld 1 (svm.Contract.apply es db) M 4 ≡ 0 → fld 8 (svm.Contract.apply es db) M 208 ≡ fld 8 (svm.Contract.apply es db) M 216
+    = λ z. rw (f 208 x.0, f 216 x.1) (o.4 (s z)) in
+  (rw (f 208 x.0, f 224 x.2) o.0, rw (f 216 x.1, f 232 x.3) o.1, rw (f 208 x.0, f 80 x.4) o.2, rw (f 216 x.1, f 80 x.4) o.3, b)
+
+-- a step that leaves the market non-ACTIVE
+pub oir-off : (es : List Eff) (db : Db) (M s : ℕ) → oiQuiet0 es M ≡ true → fld 1 (svm.Contract.apply es db) M 4 ≡ s → (s ≡ 0 → ⊥)
+  → OiR db M → OiR (svm.Contract.apply es db) M
+oir-off es db M s h e n o = oir-st es db M h (λ z. absurd (n (sym e ∙ z))) o
 
 pub oir-miss : (es : List Eff) (db : Db) (M : ℕ) → oiQuiet es M ≡ true → OiR db M → OiR (svm.Contract.apply es db) M
 oir-miss es db M h o =
   let x : (svm.Contract.missesAll es M 208 8 ≡ true) × (svm.Contract.missesAll es M 216 8 ≡ true) × (svm.Contract.missesAll es M 224 8 ≡ true) × (svm.Contract.missesAll es M 232 8 ≡ true)
-    × (svm.Contract.missesAll es M 80 8 ≡ true)
-    = unfold oiQuiet in grind_qf h in
-  let f = λ (o2 : ℕ) (h2 : svm.Contract.missesAll es M o2 8 ≡ true). svm.Contract.fld-apply-miss es db M o2 8 h2 in
-  rw (f 208 x.0, f 216 x.1, f 224 x.2, f 232 x.3, f 80 x.4) o
+    × (svm.Contract.missesAll es M 80 8 ≡ true) × (svm.Contract.missesAll es M 4 1 ≡ true) = unfold oiQuiet in grind_qf h in
+  oir-st es db M (unfold oiQuiet0 in grind_qf (x.0, x.1, x.2, x.3, x.4)) (λ z. rw (← svm.Contract.fld-apply-miss es db M 4 1 x.5) z) o
 
 pub oir-eq : (d e : Db) (M : ℕ) → e M ≡ d M → OiR d M → OiR e M
 oir-eq d e M p o = unfold fld in rw p (unfold fld in o)
@@ -301,6 +328,15 @@ refreshVG ab db D M F j slot =
     ; free = not (eqb (fld 1 db F lb) 0) && eqb side 0 && eqb rawB 0 && eqb z.pos 0 && eqb y.lock 0
     ; sf = v.sf ; bc = v.bc ; B = v.B ; buf = v.buf ; cbd = v.cbd ; st = v.st
     ; cs = std.List.◌++◌ v.cs (std.List.◌++◌ z.cs y.cs) }
+
+-- a settle sets the status to 1 or keeps it: a 0 after was a 0 before
+pub st-zero : (ab : Bool) (db : Db) (D M F j slot : ℕ) → (refreshVG ab db D M F j slot).st ≡ 0 → fld 1 db M 4 ≡ 0
+unfolding refreshVG settleVG
+st-zero ab db D M F j slot h = grind h
+
+pub st-lt : (ab : Bool) (db : Db) (D M F j slot : ℕ) → (refreshVG ab db D M F j slot).st < 256
+unfolding refreshVG settleVG
+st-lt ab db D M F j slot = grind (svm.Account.fld-lt 1 db M 4)
 
 unfoldable pub refreshV : Db → ℕ → ℕ → ℕ → ℕ → ℕ → RV
 refreshV db D M F j slot = refreshVG false db D M F j slot
