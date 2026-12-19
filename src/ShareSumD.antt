@@ -1,0 +1,92 @@
+-- THE SHARE LEDGER OVER THE DECLARED MODULE, BY VERIFICATION CONDITIONS (the VC-gen probe): ShareSum on every trace of
+-- worldD (the world running the declared insurance handlers), each op's step discharged by svm.sBPF.DeclVC's
+-- ledger-decl (frames, kinds, sum-delta inside) with one linear VC per op.
+from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from std.List use [], ◌∷◌
+from std.Bool use true, false, cond
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from svm.Account use Db, key
+from perc.Prog.InsDecl use depPre
+from perc.Prog.Ins use MAGIC_INS_POOL, MAGIC_INS_RECPT
+
+-- the ledger's layout: pools (168 bytes, magic at 0, total at 16), receipts (136 bytes, magic at 0, pool at 16, shares at 8)
+abbrev pub LSI : ℕ → svm.sBPF.DeclVC.LS
+LSI P = record { P = P; pLen = 168; pMo = 0; pMag = MAGIC_INS_POOL; tOff = 16; rLen = 136; rMo = 0; rMag = MAGIC_INS_RECPT; bOff = 16; vOff = 8 }
+
+pub dist2 : (e : svm.sBPF.Prog.Env) → eqb (key e.ix 1) (key e.ix 0) ≡ false → svm.sBPF.Decl.Dist e 2
+dist2 e n zero zero ne al bl = absurd (ne refl)
+dist2 e n zero (suc zero) ne al bl = perc.Showcase.PnlStep.flp n
+dist2 e n (suc zero) zero ne al bl = n
+dist2 e n (suc zero) (suc zero) ne al bl = absurd (ne refl)
+dist2 e n zero (suc (suc b)) ne al bl = absurd (omega bl)
+dist2 e n (suc zero) (suc (suc b)) ne al bl = absurd (omega bl)
+dist2 e n (suc (suc a)) b ne al bl = absurd (omega al)
+
+abbrev pub depT : svm.sBPF.Decl.B
+depT = svm.sBPF.Decl.bcons (svm.sBPF.Decl.cpi 9 (perc.Prog.InsFull.coreMetas 2) [ svm.sBPF.Prog.dv 1 (svm.sBPF.Prog.loc 17), svm.sBPF.Prog.dv 8 (svm.sBPF.Prog.loc 4) ] [])
+  (svm.sBPF.Decl.blk [ svm.sBPF.Decl.log (svm.sBPF.Prog.lit 52) (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.loc 10) (svm.sBPF.Prog.loc 11) (svm.sBPF.Prog.loc 7) ])
+
+-- ShareSum is the ledger invariant over that layout
+pub ss-is : (I : perc.Global.Ids) (d : Db) → (perc.ShareSum.ShareSum I d → svm.sBPF.DeclVC.LInvS (LSI I.ins) d) × (svm.sBPF.DeclVC.LInvS (LSI I.ins) d → perc.ShareSum.ShareSum I d)
+unfolding perc.ShareSum.isPool perc.ShareSum.recOf perc.Receipts.liveRec svm.sBPF.DeclVC.isPoolL svm.sBPF.DeclVC.recL
+ss-is I d = (λ A. A, λ A. A)
+
+-- a passing declared handler: its tests passed and its accounts are its declared state's
+pub decl-ok : (e : svm.sBPF.Prog.Env) (h : svm.sBPF.Decl.B) (db post : Db) → svm.sBPF.Decl.wB (λ j. true) h ≡ true
+  → perc.Prog.InsWorld.RunOk e (svm.sBPF.Decl.elab h) db post
+  → (svm.Account.allOk (svm.sBPF.Decl.semB svm.sBPF.ProgSpecN.F0 e h (db, λ j. 0)).0 ≡ true) × (post ≡ (svm.sBPF.Decl.semB svm.sBPF.ProgSpecN.F0 e h (db, λ j. 0)).1.0)
+unfolding svm.sBPF.Prog.runP
+decl-ok e h db post w r = let g = svm.sBPF.ProgSpec.gthen-ok _ _ post (sym (svm.sBPF.Decl.runP-decl e h db w) ∙ r) in (g.0, svm.sBPF.Decl.okI _ _ (sym g.1))
+
+-- request / cancel write only the receipt's queue (frame); close kills the receipt
+pub ss-req : (e : svm.sBPF.Prog.Env) (db post : Db) → perc.Prog.InsWorld.RunOk e (svm.sBPF.Decl.elab perc.Prog.InsDecl2.requestD) db post
+  → svm.sBPF.DeclVC.LInvS (LSI e.ix.prog) db → svm.sBPF.DeclVC.LInvS (LSI e.ix.prog) post
+unfolding svm.sBPF.Decl.DECL svm.sBPF.ProgSpecN.SPECN svm.sBPF.ProgSpec.SPEC svm.Contract.missOffs svm.Contract.missR svm.Contract.offMiss svm.sBPF.Decl.wB svm.sBPF.Decl.wS svm.sBPF.Decl.bS svm.sBPF.Decl.bB svm.sBPF.Decl.setB svm.sBPF.Decl.bndV svm.sBPF.Decl.opBnd
+ss-req e db post r A = let d = decl-ok e perc.Prog.InsDecl2.requestD db post perc.Prog.InsDecl2.decl2-wf.2 r in
+  rw d.1 (svm.sBPF.DeclVC.linv-frame-decl (LSI e.ix.prog) e perc.Prog.InsDecl2.requestD svm.sBPF.Decl.bnil db refl refl d.0 (let m : svm.Contract.missOffs (svm.sBPF.Decl.effB svm.sBPF.ProgSpecN.F0 e perc.Prog.InsDecl2.requestD (db, λ j. 0)) (svm.sBPF.DeclVC.rsL (LSI e.ix.prog)) ≡ true = grind_qf steps 12800000 in m) A)
+
+pub ss-cancel : (e : svm.sBPF.Prog.Env) (db post : Db) → perc.Prog.InsWorld.RunOk e (svm.sBPF.Decl.elab perc.Prog.InsDecl2.cancelD) db post
+  → svm.sBPF.DeclVC.LInvS (LSI e.ix.prog) db → svm.sBPF.DeclVC.LInvS (LSI e.ix.prog) post
+unfolding svm.sBPF.Decl.DECL svm.sBPF.ProgSpecN.SPECN svm.sBPF.ProgSpec.SPEC svm.Contract.missOffs svm.Contract.missR svm.Contract.offMiss svm.sBPF.Decl.wB svm.sBPF.Decl.wS svm.sBPF.Decl.bS svm.sBPF.Decl.bB svm.sBPF.Decl.setB svm.sBPF.Decl.bndV svm.sBPF.Decl.opBnd
+ss-cancel e db post r A = let d = decl-ok e perc.Prog.InsDecl2.cancelD db post perc.Prog.InsDecl2.decl2-wf.1 r in
+  rw d.1 (svm.sBPF.DeclVC.linv-frame-decl (LSI e.ix.prog) e perc.Prog.InsDecl2.cancelD svm.sBPF.Decl.bnil db refl refl d.0 refl A)
+
+
+-- ==== THE TRACE THEOREM over worldD, from each op's step (deposit, withdraw, close: their VCs; request, cancel: frames)
+abbrev pub OpKeeps : perc.Global.Ids → perc.Global.Params → svm.sBPF.Decl.B → Type 0
+OpKeeps I P h = (ix : svm.Account.Ix) (db post : Db) → ix.prog ≡ I.ins → perc.Prog.InsWorld.RunOk (perc.Prog.InsWorld.envD I P ix) (svm.sBPF.Decl.elab h) db post
+  → perc.ShareSum.ShareSum I db → perc.ShareSum.ShareSum I post
+
+pub frame-keeps : (I : perc.Global.Ids) (P : perc.Global.Params) (h : svm.sBPF.Decl.B)
+  → ((e : svm.sBPF.Prog.Env) (db post : Db) → perc.Prog.InsWorld.RunOk e (svm.sBPF.Decl.elab h) db post → svm.sBPF.DeclVC.LInvS (LSI e.ix.prog) db → svm.sBPF.DeclVC.LInvS (LSI e.ix.prog) post)
+  → OpKeeps I P h
+frame-keeps I P h k ix db post pi r a = (ss-is I post).1 (std.Path.subst (λ z. svm.sBPF.DeclVC.LInvS (LSI z) post) pi
+  (k (perc.Prog.InsWorld.envD I P ix) db post r (std.Path.subst (λ z. svm.sBPF.DeclVC.LInvS (LSI z) db) (sym pi) ((ss-is I db).0 a))))
+
+pub share-traceD : (I : perc.Global.Ids) (P : perc.Global.Params) → OpKeeps I P perc.Prog.InsDecl.depositD → OpKeeps I P perc.Prog.InsDecl2.withdrawD
+  → OpKeeps I P perc.Prog.InsDecl2.closeD → (g d : svm.Trace.St) → perc.ShareSum.ShareSum I g.db → svm.Trace.Reach (perc.Prog.InsWorld.worldD I P) g d → perc.ShareSum.ShareSum I d.db
+unfolding perc.Prog.InsWorld.worldD perc.Global.world
+share-traceD I P kd kw kc = svm.Trace.pinv-trace (perc.Prog.InsWorld.worldD I P) I.ins (perc.ShareSum.ShareSum I) (record
+  { loc = λ d e c a. perc.ShareSum.ss-ck I d e c a
+  ; own = λ ix db post pi s h fr a. let r2 : svm.sBPF.Prog.runP (perc.Prog.InsWorld.envD I P ix) perc.Prog.InsWorld.entryD db ≡ svm.Account.ok post
+        = rw ((eqb-eq-false_iff _ _).1 I.insNotCore, svm.Account.eqb-refl I.ins) at h in
+      perc.Prog.InsWorld.cs (λ q. kd ix db post pi q a) (perc.Prog.InsWorld.cs (λ q. kw ix db post pi q a) (perc.Prog.InsWorld.cs (λ q. kc ix db post pi q a)
+        (perc.Prog.InsWorld.cs (λ q. frame-keeps I P _ ss-req ix db post pi q a) (λ q. frame-keeps I P _ ss-cancel ix db post pi q a))))
+        (perc.Prog.InsWorld.entry-split I P ix db post r2)
+  ; others = λ ix db post m ni s h fr a. go ix db post m ni (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h a
+  ; reaps = λ ws db a. perc.ShareSum.ss-back I db _ (perc.Prog.Owned.reap-back I.ins ws db) a
+  ; reg = cr })
+  where
+    cr : svm.Account.mem I.ins (perc.Prog.InsWorld.worldD I P).regIds ≡ true
+    cr = unfold svm.Account.mem in grind_qf (svm.Account.eqb-refl I.ins)
+    go : (ix : svm.Account.Ix) (db post : Db) → svm.Account.mem ix.prog (perc.Prog.InsWorld.worldD I P).regIds ≡ true → (ix.prog ≡ I.ins → ⊥) → (t u : std.Bool.Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
+      → cond t (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db) (cond u (svm.sBPF.Prog.runP (perc.Prog.InsWorld.envD I P ix) perc.Prog.InsWorld.entryD db)
+          (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ svm.Account.ok post → perc.ShareSum.ShareSum I db → perc.ShareSum.ShareSum I post
+    go ix db post m ni true u e e2 h a = perc.ShareSum.ss-ck I db post (perc.ShareSum.core-ck I P ix db post h ((eqb-eq-true_iff _ _).0 e)) a
+    go ix db post m ni false true e e2 h a = absurd (ni ((eqb-eq-true_iff _ _).0 e2))
+    go ix db post m ni false false e e2 h a =
+      let ev : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold svm.Account.mem in grind_qf (m, e, e2)) in
+      perc.Global.vault-keepsI (perc.ShareSum.ShareSum I) P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post
+        (perc.ShareSum.local-ss I ix.prog (λ x. I.vaultNotIns (sym ev ∙ x)))
+        (λ cix d d' hc a1. perc.ShareSum.ss-ck I d d' (perc.ShareSum.callee-ck I P I.vault ix.signers cix d d' (rw ev at hc)) a1) h a
