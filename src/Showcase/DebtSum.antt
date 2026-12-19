@@ -774,3 +774,36 @@ cr-eslot db M F k s rc k8 mf lF ss act key sd fl en ov =
     sel : (s ≡ 1) ⊎ (s ≡ 2) → not (eqb s 0) ≡ true
     sel (inl e) = rw e refl
     sel (inr e) = rw e refl
+
+-- ==== A DEBIT (close, hand-off seller, liquidation victim): the leg loses rc ≤ raw at its entry
+pub db-eslot : (db : Db) (M F k rc : ℕ) → k < 8 → eqb M F ≡ false → length (db F).bytes ≡ 976
+  → slotOn (db F).bytes M 9 k ≡ true → rc ≤ fld 8 db F (legB k + 48)
+  → eSlot (svm.Contract.apply (perc.CoreLiq.debitEffects db M F k rc) db F).bytes M k + rc * fld 8 db F (legB k + 56) ≡ eSlot (db F).bytes M k
+db-eslot db M F k rc k8 mf lF on le =
+  let es = perc.CoreLiq.debitEffects db M F k rc in let p = svm.Contract.apply es db in
+  let raw = fld 8 db F (legB k + 48) in let en = fld 8 db F (legB k + 56) in
+  let pre-e : eSlot (db F).bytes M k ≡ rd 8 (db F).bytes (legB k + 48) * rd 8 (db F).bytes (legB k + 56) = unfold eSlot in rw on refl in
+  let msk : (o w : ℕ) → (o + w ≤ legB k + 1) ⊎ ((legB k + 2 ≤ o) × (o + w ≤ legB k + 48)) ⊎ (legB k + 56 ≤ o) → svm.Contract.missesAll es F o w ≡ true
+    = λ o w r. unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses in bsp (eqb (raw - rc) 0) (λ z. rw z (grind_qf (mf, r))) (λ z. rw z (grind_qf (mf, r))) in
+  let f0 : rd 1 (p F).bytes (legB k) ≡ rd 1 (db F).bytes (legB k) = unfold fld in svm.Contract.fld-apply-miss es db F (legB k) 1 (msk _ 1 (inl omega)) in
+  let f16 : rd 32 (p F).bytes (legB k + 16) ≡ rd 32 (db F).bytes (legB k + 16) = unfold fld in svm.Contract.fld-apply-miss es db F (legB k + 16) 32 (msk _ 32 (inr (inl (omega, omega)))) in
+  let f56 : rd 8 (p F).bytes (legB k + 56) ≡ rd 8 (db F).bytes (legB k + 56) = unfold fld in svm.Contract.fld-apply-miss es db F (legB k + 56) 8 (msk _ 8 (inr (inr omega))) in
+  let r48 : rd 8 (p F).bytes (legB k + 48) ≡ rd 8 (db F).bytes (legB k + 48) - rc
+    = unfold fld perc.CoreLiq.debitEffects in bsp (eqb (raw - rc) 0)
+        (λ z. rw z (simp (svm.Contract.fx, lF, mf) (grind (k8, mf, svm.Account.fld-lt 8 db F (legB k + 48)))))
+        (λ z. rw z (simp (svm.Contract.fx, lF, mf) (grind (k8, mf, svm.Account.fld-lt 8 db F (legB k + 48))))) in
+  bsp (eqb (raw - rc) 0)
+    (λ z. let s0 : rd 1 (p F).bytes (legB k + 1) ≡ 0 = unfold fld perc.CoreLiq.debitEffects in rw z (simp (svm.Contract.fx, lF, mf) (grind (k8, mf))) in
+      let post0 : eSlot (p F).bytes M k ≡ 0 = unfold eSlot slotOn perc.LegSum.sideSel in
+          rw s0 (bsp (not (eqb (rd 1 (p F).bytes (legB k)) 0) && eqb (rd 32 (p F).bytes (legB k + 16)) M) (λ t. rw t refl) (λ t. rw t refl)) in
+      let eq : rd 8 (db F).bytes (legB k + 48) ≡ rc = let zz = (eqb-eq-true_iff _ _).0 z in unfold fld in omega (zz, le) in
+      rw (post0, pre-e, eq) (unfold fld in omega))
+    (λ z. let s1 : rd 1 (p F).bytes (legB k + 1) ≡ rd 1 (db F).bytes (legB k + 1)
+          = unfold fld in svm.Contract.fld-apply-miss es db F (legB k + 1) 1 (unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses in rw z (grind_qf mf)) in
+      let on' : slotOn (p F).bytes M 9 k ≡ true = unfold slotOn in rw (f0, f16, s1) (unfold slotOn in on) in
+      let post-e : eSlot (p F).bytes M k ≡ rd 8 (p F).bytes (legB k + 48) * rd 8 (p F).bytes (legB k + 56) = unfold eSlot in rw on' refl in
+      let dist = native.Nat.add-mul (rd 8 (db F).bytes (legB k + 48) - rc) rc (rd 8 (db F).bytes (legB k + 56)) in
+      let le' : rc ≤ rd 8 (db F).bytes (legB k + 48) = unfold fld in le in
+      let sub : rd 8 (db F).bytes (legB k + 48) - rc + rc ≡ rd 8 (db F).bytes (legB k + 48) = omega le' in
+      let d2 = rw sub at dist in
+      rw (post-e, pre-e, r48, f56) (unfold fld in omega d2))
