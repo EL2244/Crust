@@ -363,6 +363,17 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
 
 ### Model artifacts and honest gaps
 
+* **AllMkt / MarketCfg (genesis premise of `MargTrace.marg-trace`).** The margin-sum trace theorem (F1 infra; it
+  discharges HDR-ROOM) assumes at genesis, besides `LegW` and `MO`, that every Core market has OI ≤ raw basis, OI·mark
+  ≤ 1e23, both sides' OI equal while ACTIVE (`OiR`), and maxFrontBps / MM bps / IM bps ≤ 10000, minMm ≤ 1e17
+  (`MarketCfg`). Upstream init enforces only minMm > 0, so `MarketCfg` is a genesis clause of ours, not a fact about
+  upstream's init. After genesis both are kept by every step (`world-m`); non-vacuity: `MargFx.nv-marg-trace`.
+* **hInv is derived, not assumed.** Upstream's `bilateralReduceCore_full_close_fwd` (ea503af / 5803a0d) takes the
+  Kernels.lean:921 require `oi − qty ≤ raw − red` (each side) as a premise. Ours is the standalone theorem
+  `CoreRed.red-room`: for ANY oi ≤ raw (no 0 < oi needed), leg raw ≤ raw, 0 < qty ≤ the leg's close cap (`capOf`),
+  `oi − qty ≤ raw − redOf …`, in both the snap case (qty = cap, red = the leg's whole raw) and the ceil case. It is a
+  theorem, not a premise, everywhere in the close chain (`reduce-pass`, `close-mid`); OI ≤ raw at the op boundary is
+  `market-oi-trace`.
 * **KB (keys < 2^256)** is a genesis clause that only the model needs. svm-antt account keys are unbounded ℕ.
   Without the bound, an alloc writes a market key mod 2^256, and a settle on that slot would move another market's
   posPnl sum. Real keys are 32 bytes.
