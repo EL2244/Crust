@@ -185,6 +185,7 @@ pub record PB (db : Db) (D M F j : ℕ) : Type 0 where
   pub mfb : fld 2 db M 6 ≤ 10000
   pub mmb : fld 8 db M 136 ≤ 10000
   pub imb : fld 8 db M 128 ≤ 10000
+  pub mnb : fld 8 db M 296 ≤ 100000000000000000
 
 -- THE SETTLE's REQUIRES from the pointwise bounds, and not bankrupt once settled unless bankruptcy is allowed
 pub settle-core : (ab : Bool) (db : Db) (D M F j : ℕ) → PB db D M F j
@@ -213,8 +214,9 @@ pub pb-of : (core : ℕ) (db : Db) (D M F j : ℕ) → j < 8
   → eqb (fld 1 db F (legB j)) 0 ≡ false → fld 32 db F (legB j + 16) ≡ M → perc.LockSum.LockAt db F
   → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
   → perc.CoreRefresh.OiR db M → fld 2 db M 6 ≤ 10000 → fld 8 db M 136 ≤ 10000 → fld 8 db M 128 ≤ 10000
+  → fld 8 db M 296 ≤ 100000000000000000
   → PB db D M F j
-pb-of core db D M F j j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb = record
+pb-of core db D M F j j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb mnb = record
   { pos = pos-le core db M F j j8 ls mM.0 mF.0 act key
   ; lock = lock-le db F j j8 act L
   ; cap = unfold fld in one-bucket core false perc.Buckets.capVal 96 db D F i3.2 dd mF
@@ -223,7 +225,7 @@ pb-of core db D M F j j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb = re
   ; rp = unfold fld in one-bucket core true (perc.Buckets.rd8 176) 112 db D M br dd mM
   ; sum = dex-sum core db D c1 dd ; raw = rle
   ; nt = bsp (eqb (fld 1 db F (legB j + 1)) 1) (λ z. rw z oir.2) (λ z. rw z oir.3)
-  ; mfb = mfb ; mmb = mmb ; imb = imb }
+  ; mfb = mfb ; mmb = mmb ; imb = imb ; mnb = mnb }
 
 -- the sync's effective-quantity require: a leg's raw basis is at most its side's market raw (`leg-trace`)
 pub effq-pass : (rawB oi raw : ℕ) → rawB ≤ raw → oi < 2 ^ 64 → perc.CoreRefresh.effQOk rawB oi raw ≡ true
@@ -360,12 +362,48 @@ pub settle-lock-le : (ab : Bool) (db : Db) (D M F j : ℕ) → allOk (perc.CoreR
 unfolding perc.CoreRefresh.settleVG allOk
 settle-lock-le ab db D M F j ck le = grind (ck, le, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
 
--- THE WHOLE REFRESH OF ONE LEG passes from its pointwise bounds, no shortfall, and the sync's header totals
-pub refresh-core : (ab : Bool) (db : Db) (D M F j slot : ℕ) → PB db D M F j
-  → (ab ≡ true) ⊎ ((perc.CoreRefresh.settleVG ab db D M F j).sf ≡ 0)
+-- ---- THE SYNC's HEADER MARGIN TOTALS from a bound on each leg's new margin: with the market's notional, its bps
+-- ≤ 10000 and its minMm ≤ 1e17 (configuration; upstream init only requires minMm > 0), a leg's margin is at most
+-- 2^61, so the header total fits when it had 2^61 of room
+abbrev pub BND : ℕ
+BND = 2305843009213693952
+
+pub marg-le : (eff oi raw mark bps floor : ℕ) → eff ≤ oi → oi < 2 ^ 64 → oi * mark ≤ perc.CoreRefresh.NT → bps ≤ 10000
+  → floor ≤ 100000000000000000 → perc.CoreRefresh.marg eff oi raw mark bps floor ≤ BND
+unfolding perc.CoreRefresh.marg perc.CoreRefresh.mreq perc.CoreRefresh.adlDust perc.CoreRefresh.POS_SCALE perc.CoreRefresh.BPS_DEN
+marg-le eff oi raw mark bps floor le ob nt bb fb =
+  let em : eff * mark ≤ perc.CoreRefresh.NT = perc.CoreRefresh.nt-le eff oi mark le nt in
+  let m1 = mdc-le17 eff mark em in
+  let m2 = mdc-bps (perc.CoreRefresh.mdc eff mark 1000000) bps m1 bb in
+  grind (m1, m2, le, ob, fb)
+
+pub tot-pass : (db : Db) (M F j : ℕ)
+  → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
+  → fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216) * fld 8 db M 80 ≤ perc.CoreRefresh.NT
+  → fld 8 db M 136 ≤ 10000 → fld 8 db M 128 ≤ 10000 → fld 8 db M 296 ≤ 100000000000000000
+  → fld 8 db F 96 + BND < 2 ^ 64 → fld 8 db F 104 + BND < 2 ^ 64
   → allOk (syncTotCs db M F j) ≡ true
+tot-pass db M F j le nt mmb imb mnb t1 t2 =
+  let lb = legB j in let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
+  let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
+  let oi = fld 8 db M (cond isLong 208 216) in let raw = fld 8 db M (cond isLong 224 232) in
+  let eff = cond act (perc.CoreRefresh.effQ rawB oi raw) 0 in
+  let ob = svm.Account.fld-lt 8 db M (cond isLong 208 216) in
+  let el : eff ≤ oi = bsp act (λ z. rw z (effq-le rawB oi raw le)) (λ z. rw z omega) in
+  let g0 = marg-le eff oi raw (fld 8 db M 80) (fld 8 db M 136) (fld 8 db M 296) el ob nt mmb mnb in
+  let g1 = marg-le eff oi raw (fld 8 db M 80) (fld 8 db M 128) (fld 8 db M 296) el ob nt imb mnb in
+  unfold syncTotCs allOk perc.CoreRefresh.U64 in grind (g0, g1, t1, t2, mnb)
+
+-- the header room a sync needs: each total has 2^61 to spare (observable; a margin-sum invariant is to come)
+abbrev pub Room : Db → ℕ → Type 0
+Room db F = (fld 8 db F 96 + BND < 2 ^ 64) × (fld 8 db F 104 + BND < 2 ^ 64)
+
+-- THE WHOLE REFRESH OF ONE LEG passes from its pointwise bounds, no shortfall, and the header room
+pub refresh-core : (ab : Bool) (db : Db) (D M F j slot : ℕ) → PB db D M F j
+  → (ab ≡ true) ⊎ ((perc.CoreRefresh.settleVG ab db D M F j).sf ≡ 0) → Room db F
   → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
-refresh-core ab db D M F j slot P nb mc =
+refresh-core ab db D M F j slot P nb rm =
+  let mc = tot-pass db M F j P.raw P.nt P.mmb P.imb P.mnb rm.0 rm.1 in
   let v = perc.CoreRefresh.settleVG ab db D M F j in
   let z = perc.CoreRefresh.realizeV db M v in
   let s1 : allOk v.cs ≡ true = settle-core ab db D M F j P nb in
@@ -388,8 +426,8 @@ pub refresh-pass : (ab : Bool) (core : ℕ) (db : Db) (D M F j slot : ℕ) → j
   → eqb (fld 1 db F (legB j)) 0 ≡ false → fld 32 db F (legB j + 16) ≡ M → perc.LockSum.LockAt db F
   → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
   → perc.CoreRefresh.OiR db M → fld 2 db M 6 ≤ 10000 → fld 8 db M 136 ≤ 10000 → fld 8 db M 128 ≤ 10000
-  → (ab ≡ true) ⊎ ((perc.CoreRefresh.settleVG ab db D M F j).sf ≡ 0)
-  → allOk (syncTotCs db M F j) ≡ true
+  → fld 8 db M 296 ≤ 100000000000000000
+  → (ab ≡ true) ⊎ ((perc.CoreRefresh.settleVG ab db D M F j).sf ≡ 0) → Room db F
   → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
-refresh-pass ab core db D M F j slot j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb nb mc =
-  refresh-core ab db D M F j slot (pb-of core db D M F j j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb) nb mc
+refresh-pass ab core db D M F j slot j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb mnb nb rm =
+  refresh-core ab db D M F j slot (pb-of core db D M F j j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb mnb) nb rm

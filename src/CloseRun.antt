@@ -46,7 +46,7 @@ pb-sp prog d e D M A B kB R bd bm ba kb q P P2 =
       (λ z. rw (z, q.2) (rw z at P.raw)) (λ z. rw (z, q.3) (rw z at P.raw)))
   ; nt = rw (fb 1 (legB kB + 1), q.4) (bsp (eqb (fld 1 d B (legB kB + 1)) 1)
       (λ z. rw (z, q.0) (rw z at P.nt)) (λ z. rw (z, q.1) (rw z at P.nt)))
-  ; mfb = rw q.5 P.mfb ; mmb = rw q.6 P.mmb ; imb = rw q.7 P.imb }
+  ; mfb = rw q.5 P.mfb ; mmb = rw q.6 P.mmb ; imb = rw q.7 P.imb ; mnb = rw q.8 P.mnb }
 
 -- A's refresh leaves those market fields
 pub sar-mq : (D M A j slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) → eqb D M ≡ false → eqb M A ≡ false → j < 8
@@ -79,15 +79,6 @@ sf-eq ab d e D M B j fB k1 k2 =
   rw (fb 1 (legB j + 1), fb 8 (legB j + 48), fb 8 (legB j + 56), fb 8 (legB j + 64), fb 8 88, fb 8 (legB j + 96))
     (bsp (eqb (fld 1 d B (legB j + 1)) 1) (λ z. rw (z, k1) refl) (λ z. rw (z, k2) refl))
 
--- B's header margin totals at its sync read only B's account and the market fields in `MQ`
-pub tot-eq : (d e : Db) (M B j : ℕ) → e B ≡ d B → MQ d e M
-  → perc.CloseFwd.syncTotCs e M B j ≡ perc.CloseFwd.syncTotCs d M B j
-unfolding perc.CloseFwd.syncTotCs
-tot-eq d e M B j fB q =
-  let fb : (w o : ℕ) → fld w e B o ≡ fld w d B o = λ w o. unfold fld in rw fB refl in
-  rw (fb 1 (legB j + 1), fb 8 (legB j + 48), fb 8 (legB j + 72), fb 8 (legB j + 80), fb 8 96, fb 8 104, q.4, q.6, q.7, q.8)
-    (bsp (eqb (fld 1 d B (legB j + 1)) 1) (λ z. rw (z, q.0, q.2) refl) (λ z. rw (z, q.1, q.3) refl))
-
 -- AT AN OP BOUNDARY the pair facts of two distinct Core portfolios of the Dex come from INV-W `LS` and INV-3
 pub pb2-of : (core : ℕ) (db : Db) (D M A B kB : ℕ) → kB < 8
   → perc.Showcase.PnlInv.LS core db → perc.Buckets.Inv3 core db → perc.Global.isDex core (db D) ≡ true
@@ -108,15 +99,15 @@ pb2-of core db D M A B kB k8 ls i3 dd mM mA mB ab act key =
 
 -- THE SECOND REFRESH OF A CLOSE (B's leg kB, after A's leg kA refreshed on the same market) passes from B's
 -- pointwise bounds and the pair facts at the state before A's refresh, B not bankrupt once settled there, and B's
--- header margin totals there: all observable at that state
+-- header room there: all observable at that state
 pub second-refresh : (prog : ℕ) (d0 : Db) (D M A kA B kB slot : ℕ) → perc.CoreOwn.Kinds prog d0 D M A → kA < 8
   → allOk (perc.CoreRefresh.refreshVG false d0 D M A kA slot).cs ≡ true
   → (M < perc.Showcase.PnlStep.K256 → perc.Showcase.PnlStep.legOn d0 A kA M ≡ true) → (perc.Showcase.PnlStep.st d0 M ≡ 2 → ⊥)
   → eqb B D ≡ false → eqb B M ≡ false → eqb B A ≡ false → M < perc.Showcase.PnlStep.K256
   → PB d0 D M B kB → PB2 d0 D M A B kB
-  → (perc.CoreRefresh.settleVG false d0 D M B kB).sf ≡ 0 → allOk (perc.CloseFwd.syncTotCs d0 M B kB) ≡ true
+  → (perc.CoreRefresh.settleVG false d0 D M B kB).sf ≡ 0 → perc.CloseFwd.Room d0 B
   → allOk (perc.CoreRefresh.refreshVG false (svm.Contract.apply (perc.CoreLiq.sarEffects D M A kA slot (perc.CoreRefresh.refreshVG false d0 D M A kA slot)) d0) D M B kB slot).cs ≡ true
-second-refresh prog d0 D M A kA B kB slot kd ka8 hA on nr bd bm ba kb P P2 nb0 mc0 =
+second-refresh prog d0 D M A kA B kB slot kd ka8 hA on nr bd bm ba kb P P2 nb0 rm0 =
   let uA = perc.CoreRefresh.refreshVG false d0 D M A kA slot in
   let d1 = svm.Contract.apply (perc.CoreLiq.sarEffects D M A kA slot uA) d0 in
   let R = (perc.CoreStage.sp-sar prog d0 D M A kA slot false kd ka8 hA on nr).sp in
@@ -124,8 +115,9 @@ second-refresh prog d0 D M A kA B kB slot kd ka8 hA on nr bd bm ba kb P P2 nb0 m
   let P1 = pb-sp prog d0 d1 D M A B kB R bd bm ba kb q P P2 in
   let fB : d1 B ≡ d0 B = R.frame B bd bm ba in
   let nb1 : (perc.CoreRefresh.settleVG false d1 D M B kB).sf ≡ 0 = sf-eq false d0 d1 D M B kB fB q.9 q.10 ∙ nb0 in
-  let mc1 : allOk (perc.CloseFwd.syncTotCs d1 M B kB) ≡ true = rw (tot-eq d0 d1 M B kB fB q) mc0 in
-  perc.CloseFwd.refresh-core false d1 D M B kB slot P1 (inr nb1) mc1
+  let fb : (w o : ℕ) → fld w d1 B o ≡ fld w d0 B o = λ w o. unfold fld in rw fB refl in
+  let rm1 : perc.CloseFwd.Room d1 B = rw (fb 8 96, fb 8 104) rm0 in
+  perc.CloseFwd.refresh-core false d1 D M B kB slot P1 (inr nb1) rm1
 
 -- a refresh writes no slot's active flag, side or raw basis
 pub sar-leg : (D M F k slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) (j : ℕ) → eqb D F ≡ false → eqb M F ≡ false
