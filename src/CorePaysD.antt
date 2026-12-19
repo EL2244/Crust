@@ -223,3 +223,58 @@ pub nv-claim-no-exit0 : perc.InsPromisesD.WdOk perc.Abi.ixWithdraw perc.ShareSum
 unfolding perc.ShareSumDFx.KD svm.Account.commit svm.Account.reap svm.Account.fld svm.Spl.amount perc.Global.isDex perc.Global.stateOf perc.Ins.Module.kindOf perc.Ins.Module.cashOff perc.CoreOps.authOff perc.CoreOps.totOff perc.Ins.Module.len svm.Trace.sigOk svm.Account.put svm.Account.setData svm.Account.upd
 nv-claim-no-exit0 = (perc.ShareSumDFx.nv-claim-no-exit.2, (refl, refl, refl, refl, refl, refl, refl, refl, λ e. omega e, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl,
   omega, omega, omega, omega))
+
+-- ==== LIVENESS IN THE WORLD: with the op byte, a passing handler run is the entry's run, and so the declared world's
+pub entry-of : (e : svm.sBPF.Prog.Env) (db : Db) (k : ℕ) → svm.Bytes.rd 1 e.ix.ixd 0 ≡ k → 1 ≤ svm.Account.ixLen e.ix
+  → svm.sBPF.Prog.exec e perc.Prog.InsWorld.entryD (db, λ j. 0)
+      ≡ std.Bool.cond (eqb k 1) (svm.sBPF.Prog.exec e (svm.sBPF.Decl.elab perc.Prog.InsDecl.depositD) (db, λ j. 0))
+        (std.Bool.cond (eqb k 2) (svm.sBPF.Prog.exec e (svm.sBPF.Decl.elab perc.Prog.InsDecl2.withdrawD) (db, λ j. 0))
+        (std.Bool.cond (eqb k 3) (svm.sBPF.Prog.exec e (svm.sBPF.Decl.elab perc.Prog.InsDecl2.closeD) (db, λ j. 0))
+        (std.Bool.cond (eqb k 4) (svm.sBPF.Prog.exec e (svm.sBPF.Decl.elab perc.Prog.InsDecl2.requestD) (db, λ j. 0))
+        (std.Bool.cond (eqb k 5) (svm.sBPF.Prog.exec e (svm.sBPF.Decl.elab perc.Prog.InsDecl2.cancelD) (db, λ j. 0)) (svm.Account.err perc.Prog.Ins.E_INSTR)))))
+unfolding svm.sBPF.Prog.exec svm.sBPF.Examples.req svm.sBPF.Prog.ev svm.sBPF.Prog.binop svm.sBPF.Prog.b2n
+entry-of e db k o l1 =
+  let L0 : svm.sBPF.Prog.Loc = λ j. 0 in
+  let lq : native.Bool.leb 1 (svm.Account.ixLen e.ix) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 l1 in
+  let EV : (j : ℕ) → svm.sBPF.Prog.ev e db L0 (perc.Prog.InsWorld.opIs j) ≡ ok (svm.sBPF.Prog.b2n (eqb k j)) = λ j.
+    perc.Prog.InsBridge.ev-eqlit e db L0 (svm.sBPF.Prog.ixd 1 (svm.sBPF.Prog.lit 0)) (svm.Bytes.rd 1 e.ix.ixd 0) j (perc.Prog.InsBridge.ev-ixd e db L0 1 0 l1)
+    ∙ ap (λ z. ok (svm.sBPF.Prog.b2n (eqb z j))) o in
+  rw (lq, svm.sBPF.MulDiv.ex-ite e (perc.Prog.InsWorld.opIs 1) _ _ db L0 (eqb k 1) (EV 1), svm.sBPF.MulDiv.ex-ite e (perc.Prog.InsWorld.opIs 2) _ _ db L0 (eqb k 2) (EV 2),
+      svm.sBPF.MulDiv.ex-ite e (perc.Prog.InsWorld.opIs 3) _ _ db L0 (eqb k 3) (EV 3), svm.sBPF.MulDiv.ex-ite e (perc.Prog.InsWorld.opIs 4) _ _ db L0 (eqb k 4) (EV 4),
+      svm.sBPF.MulDiv.ex-ite e (perc.Prog.InsWorld.opIs 5) _ _ db L0 (eqb k 5) (EV 5)) refl
+
+pub world-ins : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db : Db) → ix.prog ≡ I.ins
+  → (perc.Prog.InsWorld.worldD I P).run ix.prog ix db ≡ svm.sBPF.Prog.runP (perc.Prog.InsWorld.envD I P ix) perc.Prog.InsWorld.entryD db
+unfolding perc.Prog.InsWorld.worldD
+world-ins I P ix db ip = rw ip (svm.sBPF.MulDiv.cond-f (eqb I.ins I.core) _ _ ((native.Bool.eqb-eq-false_iff I.ins I.core).1 I.insNotCore)
+  ∙ svm.sBPF.MulDiv.cond-t (eqb I.ins I.ins) _ _ (svm.Account.eqb-refl I.ins))
+
+-- (6) a RequestWithdraw instruction meeting ReqOk SUCCEEDS IN THE DECLARED WORLD
+pub req-live-world : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db : Db) → ix.prog ≡ I.ins → svm.Bytes.rd 1 ix.ixd 0 ≡ 4
+  → perc.InsPromisesD.ReqOk ix db → (post : Db) × ((perc.Prog.InsWorld.worldD I P).run ix.prog ix db ≡ ok post)
+unfolding svm.sBPF.Prog.runP
+req-live-world I P ix db ip o R = let r = perc.InsPromisesD.req-live I P ix db R in
+  (r.0, world-ins I P ix db ip ∙ ap (λ x. svm.Account.bind x (λ s. ok s.0)) (entry-of (perc.Prog.InsWorld.envD I P ix) db 4 o (omega R.1)) ∙ r.1)
+
+-- (6) a Withdraw instruction meeting WdOk, with Core meeting CoreOk, SUCCEEDS IN THE DECLARED WORLD (no trust assumption)
+pub wd-live-world : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 2
+  → perc.InsPromisesD.WdOk ix db → CoreOk I P ix db → (post : Db) × ((perc.Prog.InsWorld.worldD I P).run ix.prog ix db ≡ ok post)
+unfolding svm.sBPF.Prog.runP
+wd-live-world I P ix db o R C = let r = wd-live0 I P ix db R C in
+  (r.0, world-ins I P ix db C.0 ∙ ap (λ x. svm.Account.bind x (λ s. ok s.0)) (entry-of (perc.Prog.InsWorld.envD I P ix) db 2 o (omega R.1)) ∙ r.1)
+
+-- witnesses, world terms: each fixture is the right op for the module, meets the premises, and on the withdrawals the
+-- payout is NONZERO (so Core's run of the payout CPI is exercised, not skipped)
+pub nv-req-world : (perc.Abi.ixRequest.prog ≡ perc.NonVacuity.I1.ins) × (svm.Bytes.rd 1 perc.Abi.ixRequest.ixd 0 ≡ 4) × perc.InsPromisesD.ReqOk perc.Abi.ixRequest perc.Abi.dbRequest
+unfolding svm.Bytes.rd svm.Bytes.byte
+nv-req-world = (refl, refl, perc.ShareSumDFx.nv-req-live)
+
+pub nv-wd-world : (svm.Bytes.rd 1 perc.Abi.ixWithdraw.ixd 0 ≡ 2) × (0 < (BS perc.NonVacuity.I1 perc.NonVacuity.P1 perc.Abi.ixWithdraw perc.ShareSumDFx.G1.db).1 13)
+  × perc.InsPromisesD.WdOk perc.Abi.ixWithdraw perc.ShareSumDFx.G1.db × CoreOk perc.NonVacuity.I1 perc.NonVacuity.P1 perc.Abi.ixWithdraw perc.ShareSumDFx.G1.db
+unfolding svm.Bytes.rd svm.Bytes.byte perc.ShareSumDFx.KD svm.Account.commit svm.Account.reap svm.sBPF.ProgSpecN.SPECN svm.Account.fld
+nv-wd-world = (refl, omega, nv-wd-live0.0, nv-wd-live0.1)
+
+pub nv-claim-no-exit-world : (svm.Bytes.rd 1 perc.Abi.ixWithdraw.ixd 0 ≡ 2) × (0 < (BS perc.NonVacuity.I1 perc.NonVacuity.P1 perc.Abi.ixWithdraw perc.ShareSumDFx.G1z).1 13)
+  × perc.InsPromisesD.WdOk perc.Abi.ixWithdraw perc.ShareSumDFx.G1z × CoreOk perc.NonVacuity.I1 perc.NonVacuity.P1 perc.Abi.ixWithdraw perc.ShareSumDFx.G1z
+unfolding svm.Bytes.rd svm.Bytes.byte perc.ShareSumDFx.KD svm.Account.commit svm.Account.reap svm.sBPF.ProgSpecN.SPECN svm.Account.fld svm.Account.put svm.Account.setData svm.Account.upd
+nv-claim-no-exit-world = (refl, omega, nv-claim-no-exit0.0, nv-claim-no-exit0.1)

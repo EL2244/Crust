@@ -81,33 +81,51 @@ threading an existing pattern runs ~0.5-1x.
 - 20:39Z STEP 2 DONE: OkAt discharged on every path of the declared entry (entry-okAt): ops 3-5/other no CPI; op 1 deposit via okAt-cpi + dep17 (Core tag 8/24 in local 17) from DepAcc; op 2 withdraw via okAt-app (burn) + wtail-okAt (wChks / wPayK, tail decomposed by wtail-eq in InsDecl2) from WdCall / WdAcc, burn facts (wpre-pass/acc/alias/1/9: accounts checked, kind and delay as found, KeepS). Then the callee stage discharged from Core's model for calleeD (callee-shapeD, pool-callD: ports of insFull's callee-shape / pool-call, core-shape is matcher-generic), giving entry-on-bytes3: worldD run ok => bytes halt r0 = 0 on image post, premises = TCB/runtime ones only (ELF loaded, entry, clock, WfX, lamports, NX, bounds, budget 10240 + stepsS, callee = calleeD, prog = ins, key 9 = core, and for a CPI op the runtime stages StagesD (+ WdPda for a withdrawal) = exactly insFull's WdRt/dep-acc facts). Witness nv-entry-bytes3: funded Deposit fixture in the DECLARED world: world run succeeds, all premises hold, bytes halt r0 = 0 on its image with 28202 CU. Cost: +370 lines (proofs), statement surface O2: entry-on-bytes3 12 + StagesD 9 + WdPda 3 + witness 5.
 - 20:47Z STEP 3 (stretch) DONE: CorePays DISCHARGED (src/CorePaysD.antt, 225 lines incl. witnesses): core-paysD : WdOk -> CoreOk -> CorePays, via cpi-eq (wdCpiIx = Ins.Module.withdrawCpi, refl), callee-WD (calleeD on the pool-signed CPI = Core's program; port of Liveness.callee-W), burn facts (burn-kind, burn-pay: payout <= the market cash bucket from the mulDiv, burn-frame), cw-ok / tc-ok (Core's and the token program's requires on the pre state, moved to the burn state by cwChecks-cong / tcChecks-cong), Linked.core-succeeds, callee-shapeD + boundary-fpw for the outer okAll. wd-live0 : WdOk -> CoreOk -> the withdrawal succeeds: ZERO trust assumptions. CoreOk = 14 statement lines of Core-side pre-state facts (Dex/market for the kind, link, authority = pool, mint/vault/dst token accounts, bucket <= Dex total / vault balance / vault tokens, dst room, pool PDA signer rule). Witnesses nv-wd-live0, nv-claim-no-exit0 (CoreOk + WdOk hold on the withdraw fixture and its zero-delay no-request variant). SURFACE (wd-live0 in place of wd-live): P1 216 + P2 34 + P3 102 + P4 18 = 370 = 1.59x of 233 (2.53x of 146); fixtures 18; O1 552; other programs 1741.
 
-## RESULTS: the declared insurance module, full promise set, bytes chain (12-19, head after 6b303e7)
+## RESULTS: the declared insurance module, full promise set, bytes chain (12-19)
 
-Every result below is unconditional over the declared world `worldD` / the declared handlers, checked by `antt check --no-cache src` (exit 0, 4381 declarations), slop_check 0, each with a non-vacuity witness.
+Checked by `antt check --no-cache src` (exit 0, 4388 declarations), slop_check 0; every promise has a non-vacuity witness.
 
-**Promises (P2) and their witnesses (P4)**
-| # | promise | statement | witness |
-|---|---|---|---|
-| 1 | share-sum over every trace: `share-traceD` | 1 | nv-share-traceD (deposit then withdraw, 3000 -> 3025 -> 1791) |
-| 2 | conservation per op: `dep-cons`, `wd-claim`, `req-cons`, `cancel-cons` | 7+6+3+3 | nv-dep-cons, nv-wd-claim, nv-req-cancel |
-| 3 | owner-only: `owner-onlyD` | 2 | nv-owner-onlyD |
-| 4a | no double claim (burn <= shares, both drop by it): `wd-claim` | (above) | nv-wd-claim |
-| 4b | claim without a separate exit: `wd-live0` at pool delay 0 | (below) | nv-claim-no-exit0 |
-| 4c | close returns lamports: `close-rent` | 4 | nv-close-rent |
-| 5 | delay: `delay-wd` | 4 | nv-delay-wd |
-| 6 | liveness: `req-live` (ReqOk), `wd-live0` (WdOk + CoreOk) | 2+2 | nv-req-live, nv-wd-live0 |
+**Promises (P2) and witnesses (P4)**
+| # | promise | level | statement | witness |
+|---|---|---|---|---|
+| 1 | share-sum: `share-traceD` | every worldD trace | 1 | nv-share-traceD (3000 -> 3025 -> 1791) |
+| 2 | conservation: `dep-cons`, `wd-claim`, `req-cons`, `cancel-cons` | per declared handler | 7+6+3+3 | nv-dep-cons, nv-wd-claim, nv-req-cancel |
+| 3 | owner-only: `owner-onlyD` | worldD run of the module | 2 | nv-owner-onlyD |
+| 4a | no double claim (burn <= shares; both drop by it): `wd-claim` | handler | (above) | nv-wd-claim |
+| 4b | claim without a separate exit: `wd-live-world` at pool delay 0 | worldD run | (below) | nv-claim-no-exit-world (delay 0, no request, payout > 0) |
+| 4c | close returns lamports: `close-rent` | handler | 4 | nv-close-rent |
+| 5 | delay: `delay-wd` | handler | 4 | nv-delay-wd |
+| 6 | liveness: `req-live-world` (op 4, ReqOk), `wd-live-world` (op 2, WdOk + CoreOk) | worldD run succeeds | 2+2 | nv-req-world, nv-wd-world (payout 658 > 0) |
 
-**Surface (tools/surface_full.py, exact name resolution)**: P1 216 (146 declared handlers + 70 program helpers) + P2 34 + P3 102 + P4 18 = **370 = 1.59x of the 233-line program (2.53x of the 146 declarations)**; witness fixture defs +18.
-P3 includes the pre-state premise definitions: ReqOk 10, WdOk 12, CoreOk 14.
+**Surface (tools/surface_full.py, exact resolution, promises + witnesses)**: P1 216 (146 declarations + 70 helpers) + P2 34 + P3 110 + P4 20 = **380 = 1.63x of the 233-line program (2.60x of 146)**; fixture defs +18.
+P3 includes the premise definitions ReqOk 10, WdOk 12, CoreOk 14, and the module's kind / cash-bucket defs CoreOk uses (kindOf, cashOff).
 
-**Trust assumptions: NONE.** CorePays (Core runs the payout CPI) was first a named trust assumption, then narrowed to the exact CPI (InsPromisesD.CorePays, 10 lines), then DISCHARGED from Core-side pre-state facts (CorePaysD.core-paysD, 225 lines incl. witnesses). `wd-live` (CorePays as premise) is kept; `wd-live0` is the trust-free form.
-**Premises of the liveness promises**: pre-state facts only (ReqOk; WdOk; CoreOk = Core's Dex / market for the kind, links, authority = pool, token accounts live and matching, Core's books covering the market cash bucket, the pool PDA signer rule).
+**Trust assumptions: none named.** CorePays went from a named trust assumption, to the exact CPI (10 lines), to DISCHARGED (CorePaysD.core-paysD; step 3 cost 225 lines + 60 for the world-level liveness).
+Scope of "no trust": relative to the Core and token-program MODELS in the world.
+- CoreOk fixes the token program to SPL Token (key 8), so wd-live-world does not cover Token-2022, although WdOk admits it.
+- Core's books covering the market's cash bucket (bucket <= Dex total, <= vault balance, <= vault tokens) and the destination's room are PREMISES, not derived from Core invariants on reachable states, as the old chain's exit-bounds did.
+- The pool-PDA signer rule (sigOk) is a world-parameter fact.
+- `wd-live` (CorePays as premise) is kept.
 
-**O1 (svm model)**: 552 lines in the promise closure. **Other programs' models** (Core, vault, Global, token): 1741.
+**Premises of liveness**: pre-state facts only: the op byte, ReqOk / WdOk (the module's accounts and fields) and CoreOk (Core's Dex and market for the kind, links, authority = pool, token accounts live and matching, books covering the bucket, room, pool PDA signer rule, prog = ins, key 9 = Core).
 
-**O2 (compile chain, the declared entry)**: `entry-enc` (encOk (compile entryD), refl), `entry-code` (the loaded ELF code = compile entryD), budget `entry-cost` 10240 + `entry-insn` 17678, `entry-okAt` (OkAt discharged on every path), the CPI callee stage from Core's model (`callee-shapeD`, `pool-callD`), the timestamp gap closed by antt-sbf's `runP-ts` + `entry-dead`.
-Chain end `entry-on-bytes3` (12 lines): worldD's run of the module succeeds with post => the bytes HALT with r0 = 0 on the image of post.
-Its premises are the TCB / runtime ones insFull's chain also names: ELF loaded, entry 0, clock, WfX, lamports < U64, NX, slot / ts bounds, budget, callee = calleeD, prog = ins, key 9 = Core, and for a CPI op the runtime's stages `StagesD` (9 lines), plus `WdPda` (3) for a withdrawal.
-Witnesses: `nv-entry-bytes` (close fixture, 27986 CU), `nv-entry-bytes3` (funded Deposit in the declared world, callee calleeD, 28202 CU).
+**O1 (svm model)**: 552 lines in the promise closure (559 with witnesses). **Other programs' models** (Core, vault, Global, token): 1737.
+
+**O2 (the declared entry's bytes)**:
+- `entry-enc`, `entry-code` (the ELF's code = compile entryD).
+- The budget: `entry-cost` 10240 + `entry-insn` 17678.
+- `entry-okAt`: OkAt discharged on every path, from insFull's stage facts.
+- The CPI callee stage from Core's model: `callee-shapeD`, `pool-callD`.
+- The timestamp gap: `runP-ts` (antt-sbf) + `entry-dead`.
+- Chain end `entry-on-bytes3` (12 lines): worldD's run succeeds with post => the bytes HALT with r0 = 0 on image post.
+  - Premises: the TCB / runtime ones insFull's chain also names (ELF loaded, entry, clock, WfX, lamports, NX, bounds, budget, callee = calleeD, prog = ins, key 9 = Core).
+  - For a CPI op, also `StagesD` (9; known / privileges / push / translate / CU budget), plus `WdPda` (3) for a withdrawal.
+  - Closure: svm 1548, declared module 277, old-chain defs 14 (WdStrict.wdSeedM / tagK, InsSpec.kindOf / len / P_poolKind), other programs' models.
+- Witnesses:
+  - `nv-entry-bytes`: close fixture, 27986 CU.
+  - `nv-entry-bytes3`: funded Deposit in the declared world, callee calleeD, 28202 CU.
+  - The withdraw path of entry-on-bytes3 (WdPda + withdraw StagesD) is NOT witnessed jointly in the declared world. The old chain's withdraw-world-witness shows those facts satisfiable for insFull's world.
 
 **O3 (kernel)**: kernels/judge 20.6K Rust (trusted) + kernels/proved 20.8K (second check); elaborator / tactics / refiner untrusted for soundness (grind / omega emit terms the kernel re-checks); native nat arithmetic trusted.
+
+**Superseded (kept; prune on a ruling)**: `wd-live`, `CorePays` / `wdCpiRun` / `wdCpiIx` / `burnSt` (as a trust statement), `entry-on-bytes` / `entry-on-bytes2`, `nv-wd-live`, `nv-claim-no-exit`, `req-live` / `wd-live0` (handler level, used by the world forms), `okPS` (unused).
