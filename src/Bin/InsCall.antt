@@ -535,35 +535,62 @@ deposit-world-witness S =
    deposit-bytes-world I P S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD ixD.accs [] 30100 XD refl refl refl wfD lam nx omega omega refl refl refl refl omega
      (dep-acc I P S ixD.accs [] XD refl refl refl refl refl refl refl (0, refl) omega))
 
--- ==== THE SHIPPED BYTES ON A WITHDRAW IN THE WORLD'S TERMS (op byte 2): when the bytes halt, they halt
--- with what the world runs for the module (its Withdraw: the burn, the queue, the pool-signed payout CPI
--- to the world's Core) or its error. Not yet strict: an abort is not excluded here (the PDA-signed CPI's
--- host acceptance is the open Withdraw-strict item).
+-- ==== THE SHIPPED BYTES ON A WITHDRAW IN THE WORLD'S TERMS (op byte 2), NO ABORT: with 30,100 compute units,
+-- the pool the PDA of its own seeds under the runtime's hash S (the PDA tie), the transaction holding the
+-- payout CPI's accounts, the instruction granting its privileges (the pool signs as that PDA), Core not
+-- re-entered, the accounts short enough for the charges: the bytes HALT with exactly what the world runs
+-- for the module (its Withdraw: the burn, the queue, the pool-signed payout to the world's Core) or its
+-- error, aborting only where the world errs
 pub withdraw-bytes-world : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
   (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
   → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
   → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
   → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
-  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2
-  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.InsS.OutGI X ((perc.Global.world I P).run I.ins X.ix X.db0) t
+  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2 → 30100 ≤ cu
+  → svm.Runtime.Pda.create S (svm.sBPF.WdStrict.wdSeedM X.ix X.db0 (svm.sBPF.WdStrict.tagK (svm.sBPF.InsSpec.kindOf X.ix X.db0)) (native.Bool.ltb 0 (svm.Account.fld 8 X.db0 (key X.ix 0) 152))) X.ix.prog
+      ≡ std.Option.some (key X.ix 0)
+  → svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)) ≡ ok 0
+  → svm.Runtime.Invoke.privAll X.ix (key X.ix 0 ∷ []) (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)) (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)) ≡ ok 0
+  → svm.Account.mem (key X.ix 9) X.ix.accs ≡ true
+  → svm.Runtime.Invoke.push stack (key X.ix 9) true ≡ ok 0
+  → (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0))) (λ k. length (X.db0 k).bytes) (λ k. false)
+       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)))) ≡ ok y)
+  → svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * length (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)) / 250)
+      + (80 * length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0))) / 250
+         + svm.Runtime.CpiStep.accCost X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0))))) ≤ svm.sBPF.CorrectI.CPI_COST
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × perc.Bin.Ins.OutW I P X t
     × ((m : ℕ) → svm.Runtime.Machine.runCode S clk c (N + m) (svm.Runtime.CpiStep.liftC X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
-withdraw-bytes-world I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op =
-  let eq : svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X) svm.sBPF.InsFull.insFull X.db0 ≡ (perc.Global.world I P).run I.ins X.ix X.db0 =
-    svm.sBPF.InsBridgeW.insFull-withdraw (svm.sBPF.Sim.envOf X) X.db0 nx wx.2 (perc.Bin.Ins.ixLen-op2 X.ix op) op
-    ∙ ap (λ f. svm.sBPF.InsSpec.withdraw f X.ix X.db0) cal ∙ sym (perc.Bin.Ins.world-ins2 I P X.ix X.db0 op) in
-  let r = pool-runCode I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 (inr op) in
-  (r.0, r.1, svm.sBPF.InsS.out-toI X svm.sBPF.InsFull.insFull _ r.1 eq r.2, r.3)
+withdraw-bytes-world I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op kb pda kn pv pk ps tr cb =
+  let wc = wd-call I P X S (svm.Runtime.CpiStep.liftC X.callee) tx stack cal k9 ip in
+  let wa = svm.sBPF.WdStrict.wd-acc X S tx stack pda kn pv pk ps tr cb in
+  let r = svm.sBPF.WdStrict.withdraw-runCode-S S clk c tx stack cu X ec ee ek wx lam nx hs ht op kb wc wa in
+  let eq : svm.sBPF.InsSpec.withdraw X.callee X.ix X.db0 ≡ (perc.Global.world I P).run I.ins X.ix X.db0 =
+    ap (λ f. svm.sBPF.InsSpec.withdraw f X.ix X.db0) cal ∙ sym (perc.Bin.Ins.world-ins2 I P X.ix X.db0 op) in
+  (r.0, r.1, std.Path.subst (λ y. svm.sBPF.InsS.OutG X y r.1) eq r.2, r.3)
 
--- non-vacuity: on the funded Withdraw (1000 of 2100 shares, the pool a PDA of the module) the world's run
--- SUCCEEDS with gWp, and the bytes meet every premise
-pub withdraw-world-witness : (S : svm.Runtime.Pda.Sha) (tx stack : List ℕ) (cu : ℕ)
+-- non-vacuity, for EVERY hash S under which the fixture's pool is the PDA of its seeds: on the funded
+-- Withdraw (1000 of 2100 shares, the pool a PDA of the module) the world's run SUCCEEDS with gWp, and the
+-- bytes HALT without abort; wdSha is such an S, so the premise is satisfiable
+pub withdraw-world-witness : (S : svm.Runtime.Pda.Sha)
+  → svm.Runtime.Pda.create S (svm.sBPF.WdStrict.wdSeedM ixW (look accsW) svm.sBPF.InsFull.TAG_INS false) 2 ≡ std.Option.some POOL
   → ((perc.Global.world perc.NonVacuity.I0 PW).run perc.NonVacuity.I0.ins ixW (look accsW) ≡ ok gWp)
-    × ((N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.InsS.OutGI XW ((perc.Global.world perc.NonVacuity.I0 PW).run perc.NonVacuity.I0.ins ixW (look accsW)) t
-       × ((m : ℕ) → svm.Runtime.Machine.runCode S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD (N + m) (svm.Runtime.CpiStep.liftC XW.callee) tx stack cu ixW (look accsW) ≡ svm.Runtime.Machine.endM ixW (look accsW) t))
-unfolding key svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr native.List.replicate
-withdraw-world-witness S tx stack cu =
+    × ((N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × perc.Bin.Ins.OutW perc.NonVacuity.I0 PW XW t
+       × ((m : ℕ) → svm.Runtime.Machine.runCode S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD (N + m) (svm.Runtime.CpiStep.liftC XW.callee) ixW.accs [] 30100 ixW (look accsW) ≡ svm.Runtime.Machine.endM ixW (look accsW) t))
+unfolding key svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr native.List.replicate svm.Runtime.Invoke.known svm.Runtime.Invoke.privAll svm.Runtime.Invoke.privOne svm.sBPF.CpiDec.expMetas
+  svm.Account.mem svm.Runtime.Invoke.push svm.Runtime.Invoke.top svm.Runtime.Invoke.wKeys svm.Runtime.Invoke.sKeys svm.Runtime.Invoke.keysOf svm.Runtime.CpiStep.translate svm.Runtime.CpiStep.uniq
+  svm.Runtime.CpiStep.accCost look svm.sBPF.InsSpec.kindOf svm.sBPF.InsSpec.len svm.Runtime.Pda.create svm.Account.fld
+withdraw-world-witness S pda =
   let lam : (k : ℕ) → (look accsW k).lamports < svm.sBPF.Isa.U64 = look-all (λ a. a.lamports < svm.sBPF.Isa.U64) accsW (unfold AllA in (omega, (omega, (omega, (omega, (omega, (omega, (omega, omega)))))))) in
   let nx : svm.sBPF.RtLift.NX (look accsW) ixW.prog = λ k e. look-all (λ a. a.executable ≡ false) accsW (unfold AllA in (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))) k in
   (perc.Bin.Ins.world-ins2 perc.NonVacuity.I0 PW ixW (look accsW) refl ∙ sym (svm.sBPF.InsBridgeW.insFull-withdraw (svm.sBPF.Sim.envOf XW) (look accsW) nx wfW.2 omega refl) ∙ wd-reach,
-   withdraw-bytes-world perc.NonVacuity.I0 PW S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD tx stack cu XW refl refl refl wfW lam nx omega omega refl refl refl refl)
+   withdraw-bytes-world perc.NonVacuity.I0 PW S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD ixW.accs [] 30100 XW refl refl refl wfW lam nx omega omega refl refl refl refl omega
+     pda refl refl refl refl (0, refl) omega)
+
+-- a hash under which the fixture's pool is the PDA of its seeds
+abbrev pub wdSha : svm.Runtime.Pda.Sha
+wdSha = record { h = λ a. POOL; onCurve = λ k. false; lt = λ a. dec-lt POOL (2 ^ 256) refl }
+
+pub withdraw-pda-sat : svm.Runtime.Pda.create wdSha (svm.sBPF.WdStrict.wdSeedM ixW (look accsW) svm.sBPF.InsFull.TAG_INS false) 2 ≡ std.Option.some POOL
+unfolding svm.Runtime.Pda.create svm.Runtime.Pda.seedsOk svm.Runtime.Pda.pda svm.Bytes.le svm.Bytes.wr native.List.replicate look key
+withdraw-pda-sat = refl
