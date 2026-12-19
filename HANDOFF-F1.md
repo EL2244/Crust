@@ -58,16 +58,19 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
 
 ## Temporary premises
 
-- **HDR-ROOM** (`Room`, TEMP in slop_check): each header margin total has 2^60 to spare. It can be checked at the pre-state.
-  - To discharge it: thread `MargAt` per op as an op-level invariant in `LegW`. The per-step route is impossible because a debit breaks `FlatAt` until its sync, and every op syncs right after each debit. Then Σ over 8 slots ≤ 8·2^60 < 2^64.
-  - The team-lead decided on the honest route: no pre-state shortcut.
+- **HDR-ROOM**: DONE (discharged). `MargTrace.marg-trace` (TRACE) keeps `MargW` = `LegW` × `AllMkt` × `MO` over every
+  step of the world (Core ops incl. op 12 takeover / ADL and op 23, module CPIs into Core, third-party CPIs, reaps).
+  `MO`: every Core portfolio's header MM / IM ≤ the sums of its in-use slots' margins, flat slots 0, each slot ≤ 2^60;
+  `marg-room` turns that into `Room`. `CloseAt` now takes `mo : MO core d0` (an invariant) instead of `roomA` / `roomB`.
+  `AllMkt` (every Core market's `OiR` + `MarketCfg`) is a genesis premise of the trace theorem. Non-vacuity: `MargFx`
+  (`nv-marg-trace`: MargW at the end of the op-23 open, legs open on both sides); `CloseRunFx.crx-mo`.
 - **Config premises** (done: `MarketOi.MarketCfg` genesis clause, kept by `market-cfg-trace`: `MktO` now carries
   `CfgEq`, `SP.keep` the four fields), as listed in `PB`. Put them in ONE genesis clause `MarketCfg` (maxFrontBps ≤ 10000, MM/IM bps ≤ 10000, minMm ≤ 1e17, the OI cap), plus a frame lemma that no ported op writes those fields.
   - Upstream init only requires minMm > 0.
 
 ## Next (in order)
 
-1. MarginSum + FlatM: per op (close, open, hand, net/match, liq, refresh, claim, clear), then into `LegW`.
+1. ~~MarginSum + FlatM~~ DONE (`marg-trace`, see HDR-ROOM above).
 2. The spread rows and IM row for exec ≠ mark, which is every AMM fill.
    - Payee overflow follows from `pair-cap-sp`.
    - For a full close, the payer's capital at d7 is ≥ cap + lock_j − capDeb at d0.

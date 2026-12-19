@@ -60,10 +60,9 @@ def binders(part):
 # TEMPORARY premises (team-lead 2026-12-19): AMM-QUOTE = the LP's pinned OracleAmm quotes our reduce-only
 # request (to be discharged by porting OracleAmmMatcher). Only the theorems listed may use it; each use is
 # printed as TEMP so it cannot spread silently.
-# HDR-ROOM = a portfolio's header margin totals have 2^60 to spare (`CloseFwd.Room`, observable at the pre-state; to
-# be discharged by a margin-sum invariant: header ≤ Σ in-use slot margins, flat slots 0, each slot ≤ 2^60).
-TEMP = {"AMM-QUOTE": [r"(perc\.\w+\.)?AmmQuote .*"], "HDR-ROOM": [r"(perc\.\w+\.)?Room .*"]}
-TEMP_USERS = {"AMM-QUOTE": set(), "HDR-ROOM": set()}
+# (HDR-ROOM was discharged by `MargTrace.marg-trace`: `CloseAt` takes the invariant `MO`, `marg-room` gives `Room`.)
+TEMP = {"AMM-QUOTE": [r"(perc\.\w+\.)?AmmQuote .*"]}
+TEMP_USERS = {"AMM-QUOTE": set()}
 
 
 def full(rx, s): return any(re.fullmatch(r, s) for r in rx)

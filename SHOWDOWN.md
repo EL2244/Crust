@@ -98,6 +98,7 @@ grew; since the tool matches bare names, part of that is svm-antt's own growth (
 | `frontedDebtInv-unc-trace` (entry #3) | 7 | 6121 | 9672 | 4763 |
 | `frontedDebtInv-fresh-trace` (entry #3) | 6 | 6130 | 9672 | 4763 |
 | `resolve-fronted-trace` (entry #3) | 7 | 6799 | 9781 | 4775 |
+| `marg-trace` (F1 infra: MarginSum, discharges HDR-ROOM) | 3 | 1236 | 12169 | 4923 |
 
 ---
 
