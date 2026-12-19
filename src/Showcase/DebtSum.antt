@@ -11,7 +11,7 @@ from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
-from svm.Account use Db, fld, mem
+from svm.Account use Db, fld, mem, allOk
 from svm.Bytes use rd
 from svm.Trace use sumV, nodupL
 from perc.CoreRefresh use legB, bsp
@@ -900,3 +900,19 @@ sar-entry ab db D M F j slot j8 df mf lF sn rp =
   let ef : eqb (fld 1 db F (legB j + 1)) 0 ≡ false = (eqb-eq-false_iff _ _).1 sn in
   let sd : not (eqb (fld 1 db F (legB j + 1)) 0) ≡ true = rw ef refl in
   rw en (unfold perc.CoreRefresh.refreshVG perc.CoreRefresh.settleVG perc.CoreLiq.kO in rw (sd, (ltb-eq-true_iff _ _).1 rp) refl)
+
+-- ==== AN ALLOC writes an empty slot as a flat leg: no raw·entry term before or after
+pub alloc-ei : (d : Db) (L M mid M2 : ℕ) → length (d L).bytes ≡ 976 → allOk (perc.CoreLiq.allocChecks d L M mid) ≡ true
+  → eI (svm.Contract.apply (perc.CoreLiq.allocEffects d L M mid) d) L M2 ≡ eI d L M2
+alloc-ei d L M mid M2 lL ac = unfold perc.CoreLiq.allocEffects in bsp (ltb (perc.CoreRefresh.findLeg d L mid) 8)
+  (λ e. rw e (rw (svm.Contract.apply-nil d) refl))
+  (λ e. let j = perc.CoreLiq.findEmpty d L in
+    let j8 : j < 8 = (ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
+    let es = perc.Showcase.PnlStep.allocL L M mid j in
+    let c = ei-conf es d L M2 j (perc.LegOps.allocL-conf L M mid j) j8 in
+    let hit : eqb (fld 1 d L (legB j)) 0 ≡ true = perc.LegOps.findEmpty-hit d L j8 in
+    let pre0 : eSlot (d L).bytes M2 j ≡ 0 = unfold eSlot slotOn in let h2 : eqb (rd 1 (d L).bytes (legB j)) 0 ≡ true = unfold fld in hit in rw h2 refl in
+    let s0 : rd 1 (svm.Contract.apply es d L).bytes (legB j + 1) ≡ 0 = unfold perc.Showcase.PnlStep.allocL fld in simp (svm.Contract.fx, lL) (grind j8) in
+    let post0 : eSlot (svm.Contract.apply es d L).bytes M2 j ≡ 0 = unfold eSlot slotOn perc.LegSum.sideSel in
+        rw s0 (bsp (not (eqb (rd 1 (svm.Contract.apply es d L).bytes (legB j)) 0) && eqb (rd 32 (svm.Contract.apply es d L).bytes (legB j + 16)) M2) (λ t. rw t refl) (λ t. rw t refl)) in
+    rw e (omega (c, pre0, post0)))
