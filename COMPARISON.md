@@ -465,14 +465,19 @@ mark| ≤ OI·mark ≤ 1e23). Non-vacuity: `crxo-close` (the fixture's full clos
 header and leg checks, then `tradeClose` on the leg's TradeArgs; from those checks (the LP's reply: AMM-QUOTE) and
 `CloseAt` / `SpreadAt` at the post-CPI state, the instruction succeeds. Non-vacuity: `MatchCloseFx.mcx-close` (the
 generated `CloseWide` op 23: the fixture matcher quotes mark + 3.0, wide; spread 9.0 paid by the LP; only the context
-moved in the CPI, `mcx-frame`). **World / TRACE** (`ExitTrace.exit-a-trace`): from ANY state reachable from a genesis
-with INV-1, INV-3, INV-W and `MargW`, our one-leg op-23 close of a whole leg is a step of the world. Premises:
+moved in the CPI, `mcx-frame`). **One op-23 close is a world step** (`ExitTrace.exit-a-trace`, listed as STEP in
+tools/promises.txt: it is NOT yet F1 EXIT (a)): from ANY state reachable from a genesis with INV-1, INV-3, INV-W and
+`MargW`, our one-leg op-23 close of a whole leg is a step of the world (the conclusion is only that the step exists;
+"the leg is flat after it", the op 10s / op 7 of the exit transaction, the second leg of the cross and the top-up route
+are not proved). Premises:
 `CloseObs` (what we observe about the two legs), AMM-QUOTE (the LP's matcher replies with its header, fill and price,
 touching only its context) and `SpreadAt`. Everything else (`CloseInv`: PB / PB2, MO, locks, OI ≤ raw, config,
 activeLegs ≥ 2, residual rows) is derived from the trace invariants, carried across the matcher CPI (`ck-foreign`:
 it keeps Core's accounts); the step's `Frame` from `match-close-frame` (the close writes only D, M, A, B:
-`close-frame`). Open: `CloseObs` / `SpreadAt` are stated at the post-CPI state (Core's accounts there equal the
-pre-state's, but the record transport is not written); a world-level fixture (a genesis meeting every invariant).
+`close-frame`). Open (why it is not a TRACE promise yet): `CloseObs` / AMM-QUOTE are stated at the post-CPI state and `SpreadAt`'s
+pay / room / IM at the settled state (Core's own rows mid-instruction, not the approved pre-state premise "equity ≥ IM
+left + spread"); slop_check refuses such premises. Also open: the post-state clause (the closed leg's raw is 0), the
+full exit transaction, a world-level fixture.
 
 | require | discharged by | status |
 |---|---|---|
@@ -486,7 +491,7 @@ pre-state's, but the record transport is not written); a world-level fixture (a 
 | reduce: `redOk` both sides, `reduceCs` on the APPLIED reductions (incl. 5803a0d's new leg raw ≤ side raw row and the final OI ≤ raw row after an auto-clear) | `reduce-pass`: qty within both close caps, OI ≤ raw (`market-oi-trace`), leg raw ≤ market raw (`leg-trace`, `leg-le-raw`); the pre-sweep `oi − qty ≤ raw − red` (upstream's hInv) is **derived** from OI ≤ raw at the op boundary and qty ≤ cap (`red-room`), where upstream's `bilateralReduceCore_full_close_fwd` (5803a0d) takes it as a premise; the post-sweep OI ≤ raw after a 0-cap auto-clear is proved in both (`clr-facts` via `cap0-room` / `dust-room`; upstream `sweep_preserves_oi_le_raw`) | **proved** (STEP) |
 | `capCs` (5803a0d residual close caps: a 0-cap residual refused only while both legs keep raw) | `ResCap`; for a FULL close of either leg it holds outright (`rescap-full`, `rc-fullA` / `rc-fullB`): no full close is refused for dust | **proved** for full closes; premise for partial ones |
 | debits: activeLegs ≥ 1 when a leg empties | `two-open` (two distinct open legs ⇒ activeLegs ≥ 2, from `leg-trace`), `debit-pass` | **proved** (STEP) |
-| spread: the payer's capital ≥ spread; the payee's capital + spread < 2^64 | `SpreadAt.pay` / `.room` at the settled state `closeD7`; the clamp rows (`mdOk` mark·slip, diff ≤ band) from AMM-QUOTE + mm ≤ im; `mdcOk` qty·diff derived (`spread-ok`) | **proved** from named premises (SPREAD at the settled state; deriving payee room from INV-3 is open) |
+| spread: the payer's capital ≥ spread; the payee's capital + spread < 2^64 | `SpreadAt.pay` / `.room` at the settled state `closeD7`; the clamp rows (`mdOk` mark·slip, diff ≤ band) from AMM-QUOTE + mm ≤ im; `mdcOk` qty·diff derived (`spread-ok`) | **assumed** at the settled state `closeD7` (`SpreadAt.pay` / `.room`: Core's own rows, a mid-instruction state, not the approved pre-state premise); only the clamp-overflow and mulDiv rows are derived |
 | the payer's IM when exec ≠ mark (`imCs`: every leg fresh, capital + lock ≥ totalIm after the reduce) | fixtures `CloseBelowIm` 107 / `CloseAllBelowIm` ok (one market); **cross portfolio** (`CrossFx`, tools/gen_cross.py, model = Python port on all six): equity between MM and IM, a full close 1% off the mark passes only if equity ≥ the IM left + the spread: big leg first ok, small leg first 107, boundary pair `CrossSmallFirst` / `CrossSmallEdge`; **equal legs: refused in both orders** (`CrossEqualLong` / `CrossEqualShort` 107, `CrossEqualEdge` ok). So F1 EXIT (a) at max risk needs outside funds (a top-up) or a fill at the mark when no order has equity ≥ IM left + spread. In `close-off-mark` the row is `SpreadAt.im` (`imRow`, Core's own check at the post-spread state) | named premise IM-GATE "equity ≥ IM left + spread for some leg order, else a top-up" |
 
 **Proved (src/CoreRed.antt, src/MarketOi.antt):** `market-oi-trace` (OI ≤ raw on each side, TRACE, no escapes) and `red-room` — reducing any `qty ≤ cap` of a leg keeps OI ≤ raw on its side

@@ -76,7 +76,7 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
    - For a full close, the payer's capital at d7 is ≥ cap + lock_j − capDeb at d0.
    - Under the clamp, the slip needs mmBps ≤ imBps (a config fact).
    - Core's `execPriceClamp` belongs inside AMM-QUOTE.
-3. ~~Lift to op 23~~ DONE (`MatchClose.match-close`, non-vacuity `MatchCloseFx.mcx-close`); open: CloseAt transport from the pre-CPI state. ~~Then the world / TRACE~~ DONE: `ExitTrace.exit-a-trace` (CloseObs + AMM-QUOTE + SpreadAt at the post-CPI state; CloseInv from the trace invariants via `CloseInv.closeat-of`). Open: a world-level fixture; CloseObs transport to the pre-CPI state.
+3. ~~Lift to op 23~~ DONE (`MatchClose.match-close`, non-vacuity `MatchCloseFx.mcx-close`); open: CloseAt transport from the pre-CPI state. Partial: `ExitTrace.exit-a-trace` shows ONE op-23 close is a world step (CloseInv from the trace invariants via `CloseInv.closeat-of`), with CloseObs / AMM-QUOTE at the post-CPI state and SPREAD / IM-GATE at the settled state. Not F1 EXIT (a) yet: no flat-after clause, no full exit tx (op 10s, op 23 per leg, op 7), no top-up route, mid-state premises (STEP in promises.txt).
    - Do NOT pass `CloseAt` as a premise. Itemize it, with TEMP premises at top level.
    - Consider sequencing the exit as single-instruction transactions in one slot (op 10, op 10, op 23, op 7) so that every intermediate state is a `Reach` state.
 4. Port OracleAmmQuote, which discharges AMM-QUOTE.
