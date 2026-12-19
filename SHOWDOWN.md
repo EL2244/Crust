@@ -39,7 +39,7 @@ Fairness rules for every entry:
     * leg accounting `clear-w`, market OI `chain-mko`, capital (its portfolio may lose capital, the same
       permissionless escape as op 10: `Op10On` covers op 10 or 13), market cash (`ResOp` gains op 13: its
       bankrupt settle draws the buffer), insurance, INV-1/2/3, receipts, W1.
-    * **History note:** before commit OP13COMMIT the world did not dispatch op 13, and every TRACE result here
+    * **History note:** before commit db6fe7d the world did not dispatch op 13, and every TRACE result here
       held only for traces without it.
     * Non-vacuity: `ChargeFx.C-step`, the ClearFx bankrupt clear as one world step; `nv-clear-hist`: its
       shortfall 50000 against a buffer of 1000000 is an op-13 summand of `reachChg` (50000), `clD` = 0;
@@ -786,7 +786,7 @@ and no carried invariant gives that.
     the u64 value it is charged. `sat-zero` proves it is 0 whenever that loss is below u64::MAX (`mdcsat-id`).
   * With `reachSat ≡ 0`, the statement is Lean's FrontedDebtInv with U = U0 + Σ uncovered.
   * To build this split, `rfD` was redefined as saturation alone, since a refresh never settles bankrupt.
-  * Op 13 is in the world (since OP13COMMIT): its summand of `ixUnc` is its settle's `sf − min(sf, buffer)`
+  * Op 13 is in the world (since db6fe7d): its summand of `ixUnc` is its settle's `sf − min(sf, buffer)`
     and of `reachSat` its `satOf` (`clU-unc`).
 
 
@@ -795,5 +795,5 @@ and no carried invariant gives that.
 | `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | covered (STEP): the same pure statement, with FrontedDebtInv with no legs and PotMutex as premises, as in Lean | `haircut-bound` |
 | `TypedResolveWinnerHaircut.resolveMarket_winner_haircut_le_uncovered_debt`, `…dispatch_resolveMarket_winner_haircut_le_uncovered_debt`, `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` | partial. `resolve-haircut` takes the legs-free debt inequality and PotMutex as premises. Lean derives both from `MarketDebtHistory` and the resolve's requires, so the AnTT premise is stronger. | `resolve-haircut` |
 | `TypedResolveFrontedDebt.compiled_settleAndRefreshLeg_preserves_debt` | plumbing (a `Ptr`-level kernel lemma). Model analog: `refresh-debt`, which requires no loss-quotient saturation where Lean adds the excess to U. | `refresh-debt` |
-| `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | covered (TRACE), model-level. Same inequality over the legs, with U = U0 + Σ uncovered + Σ loss-saturation excess, as Lean adds that excess to U. Differences: carried while the market is not RESOLVED; the non-vacuity witness is flat. (Before OP13COMMIT op 13 was outside the world's dispatch.) | `frontedDebtInv-unc-trace` |
+| `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | covered (TRACE), model-level. Same inequality over the legs, with U = U0 + Σ uncovered + Σ loss-saturation excess, as Lean adds that excess to U. Differences: carried while the market is not RESOLVED; the non-vacuity witness is flat. (Before db6fe7d op 13 was outside the world's dispatch.) | `frontedDebtInv-unc-trace` |
 | `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` (derived from the history, not a premise) | covered (TRACE): every top-level resolve runs with fronted ≤ the allowance at its own pre-state. Premises at genesis: the bundle and INV-W. | `resolve-fronted-trace` |
