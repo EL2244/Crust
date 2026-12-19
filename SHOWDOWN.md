@@ -373,13 +373,20 @@ counter-trace : (I P) (g d : St) (rc : Reach (world I P) g d) (r : ℕ)
   → (g.db r).owner ≡ I.core → length (g.db r).bytes ≡ MKT_SIZE → 0 < (g.db r).lamports
   → CR (g.db r) (d.db r) ⊎ reachHas rc (CntFirst (g.db r) r)
 CR a b       = same owner program ∧ same size ∧ same cumBadDebtPaid (+456) ∧ lamports not lower
-CntFirst a r = ChgSeen r × CR a (db r)
-ChgSeen r    = some own-data step inside the instruction, on market r, is Charged (with the facts above)
+CntFirst core a r = ChgEsc core r × CR a (db r)
+ChgEsc core r     = ChgSeen r × (some Core instruction cix, top-level or a module's CPI, is op 12 Liquidate
+                    in mode 0 with r as its market: LiqE cix r)
+ChgSeen r         = one of that liquidation's own-data steps, on market r, is Charged (with the facts above)
 ```
 
-From any state, along any trace, a Core market's bad-debt counter never changes, except inside an instruction that
-ran a bankrupt settle on that market. There the buffer fell by exactly `min(sf, buffer)` and the counter rose by
-that amount. Up to that instruction the counter held.
+From any state, along any trace, a Core market's bad-debt counter never changes, except inside a **mode-0
+liquidation of that market** whose bankrupt settle charged it. There the buffer fell by exactly `min(sf, buffer)`
+and the counter rose by that amount. Up to that instruction the counter held.
+
+Only a step that left its market's buffer kept (`MkB`) is excluded as a source: a Charged step that keeps the buffer
+charged `min(sf, buffer) = 0` (`charged-kept`). The trade and op-23 chains have no buffer escape at all (`TE` is
+empty). Refresh keeps the buffer, and a claim's counter is kept by its run (`claim-456`). So no other op can be the
+escape, by the types and not by their checks.
 
 These keep the counter:
 * every other Core op: the cash ops 6/7/8/24 and 9/25 through module CPIs, resolve, claim, refresh, trade,
@@ -424,15 +431,17 @@ S06 has 60 rows:
 | `compiled_writeOff_counter`, `compiled_bankruptcy_settle_buffer_charge_exact`, `compiled_settle_charge_effect`, `chargeEffect_zero` | covered at model level (per settle step: charge = min(sf, buffer), buffer −= charge, counter += charge mod 2^64; zero shortfall ⇒ no charge) | `sv-charge`, `sv-none`, `cb-settle` |
 | `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered at model level, stronger in scope. Every change of the counter along any trace of the world is a Charged settle with its exact facts. Lean's version is over its `CompiledBufferTrace` of Core steps only. | `counter-trace` |
 | `transaction_settlement_origin` | partial: the shortfall is the settle's at the link's pre-state (`sfOf`), not tied to the transaction pre-state | `SP.cb` |
-| the per-op counter frames (`compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame`, `compiled_takeover_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame`) | partial. `counter-trace` shows these ops change the counter only through a Charged settle. That their settles are never Charged (allowBankrupt = false forces sf = 0) holds by their checks, but no theorem states it yet. Deposit, withdraw, resolve, wind-down, oracle and the fee transfer are frames outright. | `counter-trace`, `res-cr`, `hdr-cr`, `cash-cr` |
-| `nonbankrupt_ops_never_charge_buffer` | partial: the same gap as the frames | |
+| the per-op counter frames (`compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame`) | covered for the counter at model level, stronger in scope. `counter-trace` shows only a mode-0 liquidation of the market changes its counter, over any trace. The buffer half of these rows is `market-cash-trace` (antt-port's). | `counter-trace`, `core-cr` |
+| `compiled_takeover_counter_frame` | partial: a mode-1 liquidation is not excluded as an escape by type. Its `LiqE` requires mode 0, so it is excluded for its market. The takeover's own settle runs with allowBankrupt false. | `counter-trace` |
+| `nonbankrupt_ops_never_charge_buffer` | covered for the counter (refresh, trade, op 23, and liquidation mode 1, since mode 0 is required for the escape). The buffer half is `market-cash-trace`. | `counter-trace` |
 | `buffer_shortfall_trace_conservation`, `counterTrace_modular`, `counter_certificate_trace_conservation`, `CompiledBufferTrace.counterTrace`, `event_trace_conservation`, `event_trace_sufficient_buffer` | not covered. Each needs the trace sum Σ charges (= counter − initial, mod 2^64) and Σ uncovered as functions of the history. That is the same per-step data as the debt ghost U, which is pending. | |
 | `exhausted_buffer_counterexample` | not covered (no restated counterexample) | |
 | `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | not covered: op 13 ClearDeadLeg is not ported (antt-port is porting it) | |
 | `CounterLiquidation.compiled_liquidation_charge_effect`, `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
 
 **Count for S06:**
-* 7 covered at model level.
-* About 13 partial.
+* 17 covered at model level, for the counter. 10 of them are the counter-frame rows, which also need antt-port's
+  `market-cash-trace` for their buffer half.
+* About 3 partial.
 * About 12 promise rows not covered.
 * About 28 plumbing rows with no model counterpart.
