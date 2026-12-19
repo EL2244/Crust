@@ -680,6 +680,15 @@ Steps proved so far:
   sf − charge. It combines `refresh-debt` with the `bridge` dPos + raw·k = dNeg + raw·entry.
 * `ei-conf`: a slot-confined step moves a portfolio's Σ raw·entry only by that slot's term.
 
+Stage library for the op compositions (slack form `FDIs`, inside one op):
+* `fdis-sar`: a settle;
+* `fdis-quiet` / `fdis-frame`: spread, fees, syncs;
+* `fdis-mkt`: openMkt, reduceMkt, ADL, single-side close;
+* `fdis-credit`: σ += rc·k;
+* `fdis-debit`: π += rc·entry.
+
+The credit balances only because `Live` holds: it is the third `FlatS` clause in LegW (raw 0 → side 0).
+
 **Still missing for the TRACE theorem (`frontedDebtInv_trace` and the genesis/trace rows):**
 * The OI clause `status ≡ 0 → oiL ≡ oiS` at TRACE scope. It is proposed as a fifth `OiR` component; antt-port is
   asked.
