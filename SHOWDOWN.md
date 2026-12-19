@@ -319,7 +319,8 @@ Of the 113 WEAKER rows of S06/S07/S08:
 | `TypedMarketSumsTrace.programAgaveTrace_preserves_fullInv` | partial: the posPnl ↔ totalPosPnl market sum and the residual / rewards Dex buckets, over every trace. Lean's full invariant has more clauses (raw basis / OI sums …). | `pnl-trace` (LS, BR, BW) |
 | `TypedWinnerPayoutChain.winner_open_close_realise_withdraw_exact_payout` | partial: the realise step on an ACTIVE market (W3, exact, from any reachable state) and the resolved claim → withdraw. The open/close chain and the op-23 OracleAmm path are not covered. | `winner-realize-trace`, `winner-exit-trace` |
 | `TypedLiveWinnerSeq.permissionless_live_realize_flat_winner_exact_seq` | partial, stronger in scope for the winner's own step: a flat winner's realize from ANY reachable state pays exactly posPnl, given the cover fact. Lean builds the losers' refresh sequence that establishes the cover; here the cover is a market pre-state fact. | `winner-realize-trace` |
-| `TypedLiveRefresh.winner_exists`, `TypedLiveRefresh.dispatch_refreshLeg_active_exists` | covered at model level, forward existence through the world (the realize on the rPath, and the refresh run on an ACTIVE market from the pre-state facts) | `winner-realize-trace`, `refresh-live` |
+| `TypedLiveRefresh.winner_exists` | covered at model level: forward existence of the realize on the rPath, through the world | `winner-realize-trace` |
+| `TypedLiveRefresh.dispatch_refreshLeg_active_exists` | partial: forward existence of a refresh from its requires (`refresh-live`). The requires are derived only for a closed winner leg, not for an open leg. | `refresh-live`, `winner-realize-trace` |
 | `TypedResolveWinnerWitness.concrete_nonzero_debt_haircut_witness` | analog only. The Lean statement: MarketDebtHistory at a concrete chain, then compiled resolve (num 15 / den 20) and claim give capital 115. AnTT has a concrete through-the-world claim and withdrawal with a haircut, 200 → 120, but no debt history (U), and the market starts RESOLVED instead of resolving. | `nv-winner`, `nv-claim` |
 
 Not covered by this entry:
@@ -349,8 +350,8 @@ Not covered by this entry:
     antt-port.
 
 **Count (entry #1, S07/S08):**
-* 2 rows covered at model level: the live refresh rows, by W3.
-* 13 rows partial, including the two whose stated parts are covered while other conjuncts are only proved
+* 1 row covered at model level: `winner_exists`, by W3.
+* 14 rows partial, including the two whose stated parts are covered while other conjuncts are only proved
   internally.
 * 1 row analog: the concrete witness.
 * The remaining S07/S08 rows are not covered.
