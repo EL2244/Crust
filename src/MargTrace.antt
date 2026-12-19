@@ -1423,6 +1423,14 @@ alloc-one core db M S mid s ss W sm sS ac sd = bsp (ltb (perc.CoreRefresh.findLe
     go (inl e) LR zs = rw e (LR.0 (zs ∙ e))
     go (inr e) LR zs = rw e (LR.1 (zs ∙ e))
 
+-- the market's open writes premium / OI / raw / ADL only
+pub open-mq : (d : Db) (M qty exec : ℕ) (o : perc.CoreTrade.OV) (x : ℕ) → O4 x → svm.Contract.missesAll (perc.CoreTrade.openMkt d M qty exec o) M x 8 ≡ true
+unfolding perc.CoreTrade.openMkt svm.Contract.missesAll svm.Contract.misses
+open-mq d M qty exec o x (inl e) = rw e (grind_qf (svm.Account.eqb-refl M))
+open-mq d M qty exec o x (inr (inl e)) = rw e (grind_qf (svm.Account.eqb-refl M))
+open-mq d M qty exec o x (inr (inr (inl e))) = rw e (grind_qf (svm.Account.eqb-refl M))
+open-mq d M qty exec o x (inr (inr (inr e))) = rw e (grind_qf (svm.Account.eqb-refl M))
+
 -- ==== MODE 0 (open): both allocs, both settle-and-refreshes, the spread and both fees (capital only), the market's
 -- open (OI / raw up, its notional checked), each credit and its sync (the leg's raw plus its add within the side's
 -- raw plus the same add; the new OI's notional within 1e23)
@@ -1508,4 +1516,40 @@ open-mo a A B db post kA0 kB0 ab W oir cfg h I =
   let mf34 : MF d3 d4 M = λ o c. m4 M o 8 (sar-mq D M B kB a.slot uB o kB0.dm kB0.mf c) in
   let mA4 : (o w : ℕ) → fld w d4 A o ≡ fld w d3 A o = λ o w. m4 A o w (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (ab, ad, am)) in
   let l4 : (k : ℕ) → native.List.length (d4 k).bytes ≡ native.List.length (db k).bytes = λ k. rw (← q4.1) (svm.Contract.apply-length es4 d3 k) ∙ l3 k in
+  -- 5. the spread (capital only)
+  let b5 = bind-ok (perc.CoreTrade.spreadStep M A B a.qty a.exec true d4) _ post b4.2 in
+  let sp5 = sp-step 2 M A B a.qty a.exec d4 b5.0 kA0.mf kB0.mf b5.1 in
+  let d5 = b5.0 in
+  let I5 : MO P d5 = sp5.0 P I4 in
+  let l5 : (k : ℕ) → native.List.length (d5 k).bytes ≡ native.List.length (db k).bytes = λ k. sp5.3 k ∙ l4 k in
+  let mf05 : MF db d5 M = mf-trans db d4 d5 M (mf-trans db d3 d4 M (mf-trans db d2 d3 M (mf-eq db d2 M fM2) mf23) mf34) sp5.1 in
+  -- 6. the open's checks (no writes), 7.-8. both fees
+  let o = perc.CoreTrade.openV d5 M A B kA kB a.qty in
+  let b5b = bind-ok (svm.Contract.step o.cs [] d5) _ post b5.2 in
+  let q5b = svm.Contract.step-ok o.cs [] d5 b5b.0 b5b.1 in
+  let e5b : d5 ≡ b5b.0 = sym (svm.Contract.apply-nil d5) ∙ q5b.1 in
+  let OV = perc.CoreRed.openv-oir d5 M A B kA kB a.qty q5b.0 in
+  let b6 = bind-ok (perc.CoreTrade.feeStep D M A o.fee b5b.0) _ post b5b.2 in
+  let lD5 : native.List.length (b5b.0 D).bytes ≡ 136 = rw (← e5b) (l5 D ∙ kA0.lD) in let lM5 : native.List.length (b5b.0 M).bytes ≡ 464 = rw (← e5b) (l5 M ∙ kA0.lM) in
+  let I6 : MO P b6.0 = fee-moI P b5b.0 b6.0 D M A o.fee lD5 lM5 kA0.df kA0.mf b6.1 (rw (← e5b) I5) in
+  let b7 = bind-ok (perc.CoreTrade.feeStep D M B o.fee b6.0) _ post b6.2 in
+  let lD6 : native.List.length (b6.0 D).bytes ≡ 136 = fee-len b5b.0 b6.0 D M A o.fee D b6.1 ∙ lD5 in
+  let lM6 : native.List.length (b6.0 M).bytes ≡ 464 = fee-len b5b.0 b6.0 D M A o.fee M b6.1 ∙ lM5 in
+  let I7 : MO P b7.0 = fee-moI P b6.0 b7.0 D M B o.fee lD6 lM6 kB0.df kB0.mf b7.1 I6 in
+  let mf57 : MF d5 b7.0 M = mf-trans d5 b6.0 b7.0 M (mf-trans d5 b5b.0 b6.0 M (mf-dbeq d5 b5b.0 M e5b) (fee-mf b5b.0 b6.0 D M A o.fee kA0.dm kA0.mf b6.1))
+      (fee-mf b6.0 b7.0 D M B o.fee kB0.dm kB0.mf b7.1) in
+  let d7 = b7.0 in
+  -- 9. the market's open
+  let es8 = perc.CoreTrade.openMkt d7 M a.qty a.exec o in
+  let b8 = bind-ok (svm.Contract.step [] es8 d7) _ post b7.2 in
+  let q8 = svm.Contract.step-ok [] es8 d7 b8.0 b8.1 in
+  let d8 = b8.0 in
+  let lM7 : native.List.length (d7 M).bytes ≡ 464 = fee-len b6.0 d7 D M B o.fee M b7.1 ∙ lM6 in
+  let ft8 : (k : ℕ) → (k ≡ M → ⊥) → d8 k ≡ d7 k = λ k n. rw (← q8.1) (svm.Contract.apply-frame es8 d7 k
+      (unfold perc.CoreTrade.openMkt svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf ((eqb-eq-false_iff _ _).1 n))) in
+  let I8 : MO P d8 = mo-keep P d7 d8 (λ k. rw (← q8.1) (svm.Contract.apply-owner es8 d7 k)) (λ k. rw (← q8.1) (svm.Contract.apply-length es8 d7 k))
+      (λ k o2 l. ft8 k (λ e. let w : 976 ≡ 464 = sym l ∙ ap (λ x. native.List.length (d7 x).bytes) e ∙ lM7 in absurd cc)) I7 in
+  let E8 : (fld 8 d8 M 208 ≡ o.oiL) × (fld 8 d8 M 216 ≡ o.oiS) × (fld 8 d8 M 224 ≡ o.rL) × (fld 8 d8 M 232 ≡ o.rS)
+    = rw (← q8.1) (unfold perc.CoreTrade.openMkt in simp (svm.Contract.fx, lM7) (grind (OV.0, OV.1, OV.2, OV.3))) in
+  let mk8 : (o2 : ℕ) → O4 o2 → fld 8 d8 M o2 ≡ fld 8 d7 M o2 = λ o2 c. rw (← q8.1) (svm.Contract.fld-apply-miss es8 d7 M o2 8 (open-mq d7 M a.qty a.exec o o2 c)) in
   ?
