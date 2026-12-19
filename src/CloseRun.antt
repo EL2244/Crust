@@ -139,13 +139,28 @@ redList db M A B kA kB qty =
   let oiL = fld 8 db M 208 in let oiS = fld 8 db M 216 in let rML = fld 8 db M 224 in let rMS = fld 8 db M 232 in
   let rLL = fld 8 db A (legB kA + 48) in let rLS = fld 8 db B (legB kB + 48) in
   let redL = perc.CoreTrade.redOf oiL rML rLL qty in let redS = perc.CoreTrade.redOf oiS rMS rLS qty in
-  std.List.◌++◌ (perc.CoreTrade.redOk oiL rML rLL qty) (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs db M A B kA kB qty redL redS))
+  std.List.◌++◌ (perc.CoreTrade.redOk oiL rML rLL qty) (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty)
+    (std.List.◌++◌ (perc.CoreTrade.capCs db M A B kA kB qty redL redS)
+      (perc.CoreTrade.reduceCs db M A B kA kB qty (perc.CoreTrade.redClr rLL redL (rLS - redS) (oiL - qty) (rML - redL))
+        (perc.CoreTrade.redClr rLS redS (rLL - redL) (oiS - qty) (rMS - redS)))))
+
+-- the reductions a close applies (`tradeClose`'s redL / redS)
+abbrev pub aRedL : Db → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+aRedL db M A B kA kB qty =
+  let oiL = fld 8 db M 208 in let rML = fld 8 db M 224 in let oiS = fld 8 db M 216 in let rMS = fld 8 db M 232 in
+  let rLL = fld 8 db A (legB kA + 48) in let rLS = fld 8 db B (legB kB + 48) in
+  perc.CoreTrade.redClr rLL (perc.CoreTrade.redOf oiL rML rLL qty) (rLS - perc.CoreTrade.redOf oiS rMS rLS qty) (oiL - qty) (rML - perc.CoreTrade.redOf oiL rML rLL qty)
+abbrev pub aRedS : Db → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+aRedS db M A B kA kB qty =
+  let oiL = fld 8 db M 208 in let rML = fld 8 db M 224 in let oiS = fld 8 db M 216 in let rMS = fld 8 db M 232 in
+  let rLL = fld 8 db A (legB kA + 48) in let rLS = fld 8 db B (legB kB + 48) in
+  perc.CoreTrade.redClr rLS (perc.CoreTrade.redOf oiS rMS rLS qty) (rLL - perc.CoreTrade.redOf oiL rML rLL qty) (oiS - qty) (rMS - perc.CoreTrade.redOf oiS rMS rLS qty)
 
 pub red-eq : (d e : Db) (M A B kA kB qty : ℕ) → fld 8 e M 208 ≡ fld 8 d M 208 → fld 8 e M 216 ≡ fld 8 d M 216
   → fld 8 e M 224 ≡ fld 8 d M 224 → fld 8 e M 232 ≡ fld 8 d M 232
   → fld 8 e A (legB kA + 48) ≡ fld 8 d A (legB kA + 48) → fld 8 e B (legB kB + 48) ≡ fld 8 d B (legB kB + 48)
   → redList e M A B kA kB qty ≡ redList d M A B kA kB qty
-unfolding perc.CoreTrade.reduceCs
+unfolding perc.CoreTrade.reduceCs perc.CoreTrade.capCs
 red-eq d e M A B kA kB qty e1 e2 e3 e4 e5 e6 = rw (e1, e2, e3, e4, e5, e6) refl
 
 -- ---- A DEBIT AND ITS SYNC (a close's step 4-5 / 6-7 for one leg): the debit of rc from leg j of F after the
@@ -212,8 +227,8 @@ pub close-mid : (d2 : Db) (M A B kA kB qty slot : ℕ) (f : Db → svm.Account.R
       (perc.CoreTrade.redOf (fld 8 d2 M 216) (fld 8 d2 M 232) (fld 8 d2 B (legB kB + 48)) qty)
   → perc.CloseFwd.RoomS d2 A kA → perc.CloseFwd.RoomS d2 B kB → perc.LockSum.LockAt d2 A → perc.LockSum.LockAt d2 B
   → fld 8 d2 A 88 + fld 8 d2 A 16 < 2 ^ 64 → fld 8 d2 B 88 + fld 8 d2 B 16 < 2 ^ 64
-  → let redL = perc.CoreTrade.redOf (fld 8 d2 M 208) (fld 8 d2 M 224) (fld 8 d2 A (legB kA + 48)) qty in
-    let redS = perc.CoreTrade.redOf (fld 8 d2 M 216) (fld 8 d2 M 232) (fld 8 d2 B (legB kB + 48)) qty in
+  → let redL = aRedL d2 M A B kA kB qty in
+    let redS = aRedS d2 M A B kA kB qty in
     let d3 = svm.Contract.apply (perc.CoreTrade.reduceMkt d2 M qty redL redS) d2 in
     let d4 = svm.Contract.apply (perc.CoreLiq.debitEffects d3 M A kA redL) d3 in
     let d5 = svm.Contract.apply (perc.CoreLiq.syncEffects d4 M A kA slot) d4 in
@@ -229,17 +244,18 @@ close-mid d2 M A B kA kB qty slot f ka kb lA lB lM ma mb ab fA fB sA sB oir mmb 
   let ba : eqb B A ≡ false = perc.Showcase.PnlStep.flp ab in
   let oiL = fld 8 d2 M 208 in let oiS = fld 8 d2 M 216 in let rML = fld 8 d2 M 224 in let rMS = fld 8 d2 M 232 in
   let rLL = fld 8 d2 A (legB kA + 48) in let rLS = fld 8 d2 B (legB kB + 48) in
-  let redL = perc.CoreTrade.redOf oiL rML rLL qty in let redS = perc.CoreTrade.redOf oiS rMS rLS qty in
+  let redL0 = perc.CoreTrade.redOf oiL rML rLL qty in let redS0 = perc.CoreTrade.redOf oiS rMS rLS qty in
+  let redL = aRedL d2 M A B kA kB qty in let redS = aRedS d2 M A B kA kB qty in
   let esR = perc.CoreTrade.reduceMkt d2 M qty redL redS in
   let d3 = svm.Contract.apply esR d2 in
   -- 3. the reduce
   let R0 : allOk (redList d2 M A B kA kB qty) ≡ true = perc.CloseFwd.reduce-pass d2 M A B kA kB qty oir.0 oir.1 pL lL pS lS qp cL cS rc in
-  let R1 = rw (svm.Contract.allOk-append (perc.CoreTrade.redOk oiL rML rLL qty) (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS))) at R0 in
-  let R2 : allOk (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS)) ≡ true = grind_qf R1 in
-  let R3 = rw (svm.Contract.allOk-append (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS)) at R2 in
-  let RC : allOk (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS) ≡ true = grind_qf R3 in
+  let RC : allOk (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS) ≡ true = perc.CoreTradePost.ok4 {xs = perc.CoreTrade.redOk oiL rML rLL qty}
+      {ys = perc.CoreTrade.redOk oiS rMS rLS qty} {zs = perc.CoreTrade.capCs d2 M A B kA kB qty redL0 redS0} R0 in
   let oir3 = perc.CoreRed.reduce-oir d2 M A B kA kB qty redL redS lM oir RC in
-  let pl = perc.CloseFwd.red-pos oiL rML rLL qty pL qp in let ps = perc.CloseFwd.red-pos oiS rMS rLS qty pS qp in
+  let pl0 = perc.CloseFwd.red-pos oiL rML rLL qty pL qp in let ps0 = perc.CloseFwd.red-pos oiS rMS rLS qty pS qp in
+  let pl = perc.CloseFwd.clr-facts rLL redL0 (rLS - redS0) (oiL - qty) rML pl0.0 pl0.1 lL (perc.CoreRed.red-room oiL rML rLL qty oir.0 lL qp cL) in
+  let ps = perc.CloseFwd.clr-facts rLS redS0 (rLL - redL0) (oiS - qty) rMS ps0.0 ps0.1 lS (perc.CoreRed.red-room oiS rMS rLS qty oir.1 lS qp cS) in
   let fA3 : d3 A ≡ d2 A = svm.Contract.apply-frame esR d2 A (unfold perc.CoreTrade.reduceMkt svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf am) in
   let fB3 : d3 B ≡ d2 B = svm.Contract.apply-frame esR d2 B (unfold perc.CoreTrade.reduceMkt svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf bm) in
   let mR = λ (o w : ℕ) (h : svm.Contract.missesAll esR M o w ≡ true). svm.Contract.fld-apply-miss esR d2 M o w h in
@@ -441,8 +457,8 @@ close-run core a d0 A B kA kB C =
     (rw (gA 8 96, gA 8 104, gA 8 (legB kA + 72), gA 8 (legB kA + 80)) rsA1) rsB2
     (perc.LegOps.lockat-eq d1 d2 A fA2 LA1) LB2
     (omega (c2, cb2, cvA, cvB)) (omega (c2, cb2, cvA, cvB)) in
-  let redL = perc.CoreTrade.redOf (fld 8 d2 M 208) (fld 8 d2 M 224) (fld 8 d2 A (legB kA + 48)) qty in
-  let redS = perc.CoreTrade.redOf (fld 8 d2 M 216) (fld 8 d2 M 232) (fld 8 d2 B (legB kB + 48)) qty in
+  let redL = aRedL d2 M A B kA kB qty in
+  let redS = aRedS d2 M A B kA kB qty in
   let d3 = svm.Contract.apply (perc.CoreTrade.reduceMkt d2 M qty redL redS) d2 in
   let d4 = svm.Contract.apply (perc.CoreLiq.debitEffects d3 M A kA redL) d3 in
   let d5 = svm.Contract.apply (perc.CoreLiq.syncEffects d4 M A kA slot) d4 in
@@ -478,3 +494,18 @@ close-at-mark core a d0 A B kA kB C ex =
     = rw (e7, std.Bool.or-true (eqb a.exec 0)) (svm.Contract.step-pass [] [] d7 refl ∙ ap svm.Account.ok (svm.Contract.apply-nil d7)) in
   let fA = free-ok A kA d7 in let fB = free-ok B kB fA.0 in
   ( fB.0 , R.1 ∙ (unfold closeRest in rw (sp, im, fA.1, fB.1) refl) )
+
+-- ==== A FULL CLOSE OF EITHER LEG MEETS THE RESIDUAL ROWS (5803a0d, #236 / #237): `CloseAt.rc` holds outright when
+-- qty is A's or B's whole close cap, so no full close is refused for dust; the counterparty's 0-cap residual is
+-- auto-cleared (`redClr`) and OI ≤ raw still holds after it (`clr-facts`, derived, not assumed)
+pub rc-fullA : (d0 : Db) (M A B kA kB qty : ℕ) → qty ≡ perc.CoreTrade.capOf (fld 8 d0 M 208) (fld 8 d0 M 224) (fld 8 d0 A (legB kA + 48))
+  → perc.CloseFwd.ResCap d0 M A B kA kB qty (perc.CoreTrade.redOf (fld 8 d0 M 208) (fld 8 d0 M 224) (fld 8 d0 A (legB kA + 48)) qty)
+      (perc.CoreTrade.redOf (fld 8 d0 M 216) (fld 8 d0 M 232) (fld 8 d0 B (legB kB + 48)) qty)
+rc-fullA d0 M A B kA kB qty e =
+  perc.CloseFwd.rescap-full d0 M A B kA kB qty _ _ (inl (rw (perc.CloseFwd.red-full _ _ _ qty e) omega))
+
+pub rc-fullB : (d0 : Db) (M A B kA kB qty : ℕ) → qty ≡ perc.CoreTrade.capOf (fld 8 d0 M 216) (fld 8 d0 M 232) (fld 8 d0 B (legB kB + 48))
+  → perc.CloseFwd.ResCap d0 M A B kA kB qty (perc.CoreTrade.redOf (fld 8 d0 M 208) (fld 8 d0 M 224) (fld 8 d0 A (legB kA + 48)) qty)
+      (perc.CoreTrade.redOf (fld 8 d0 M 216) (fld 8 d0 M 232) (fld 8 d0 B (legB kB + 48)) qty)
+rc-fullB d0 M A B kA kB qty e =
+  perc.CloseFwd.rescap-full d0 M A B kA kB qty _ _ (inr (rw (perc.CloseFwd.red-full _ _ _ qty e) omega))

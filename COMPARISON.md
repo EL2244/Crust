@@ -466,8 +466,8 @@ world, and the spread / IM rows for exec ≠ mark stay open.
 | the realize's rows | `realize-pass` (after `settle-after`): INV-W, INV-3, `dex-sum`; `mdOk nav maxFrontBps` needs **maxFrontBps ≤ 10000** (market config, init not ported) | **proved** (STEP); one config premise |
 | the sync's `effQOk`, `rel ≤ tl`, `cap + rel`, `tl + topUp` < 2^64 | `sync-pass` / `effq-pass`: leg raw ≤ market raw (`leg-trace`), `LockInv` (`settle-lock-le`), INV-3 + realize sums | **proved** (STEP); `refresh-pass` composes settle + realize + sync for one leg |
 | the sync's `margOk` (MM / IM) and `tMm` / `tIm` < 2^64 | per leg: eff ≤ OI and OI·mark ≤ 1e23 (`market-oi-trace`) keep `mreq` ≤ 1e17 (`marg-pass`); totals: each leg's new margin ≤ 2^60 (`marg-le`, with minMm ≤ 1e17: **upstream init only requires minMm > 0**, so this is a config premise), so a header total with 2^60 of room fits (`tot-pass`). Fixture `MargOvFx`: outside the notional invariant a refresh overflows. | per-leg **proved**; totals from the TEMP premise HDR-ROOM (`Room`, observable at the pre-state), to be discharged by a margin-sum invariant (header ≤ Σ in-use slot margins; flat slots 0 at op boundaries, as every debit is followed by its sync) |
-| reduce: `redOk` both sides, `reduceCs` rows 1-3 | `reduce-pass`: qty within both close caps, OI ≤ raw (`market-oi-trace`), leg raw ≤ market raw (`leg-trace`, `leg-le-raw`) | **proved** (STEP) |
-| `reduceCs` rows 4-5 (residual close caps) | `ResCap`, one isolated hypothesis; upstream ef1d4c6 (#236 fix) runs them only when both remainders are positive, so a full close never meets them | premise until the fix is followed |
+| reduce: `redOk` both sides, `reduceCs` on the APPLIED reductions (incl. 5803a0d's new leg raw ≤ side raw row and the final OI ≤ raw row after an auto-clear) | `reduce-pass`: qty within both close caps, OI ≤ raw (`market-oi-trace`), leg raw ≤ market raw (`leg-trace`, `leg-le-raw`); after a 0-cap auto-clear OI ≤ raw is **derived** (`clr-facts` via `cap0-room` / `dust-room`), where upstream only assumes it | **proved** (STEP) |
+| `capCs` (5803a0d residual close caps: a 0-cap residual refused only while both legs keep raw) | `ResCap`; for a FULL close of either leg it holds outright (`rescap-full`, `rc-fullA` / `rc-fullB`): no full close is refused for dust | **proved** for full closes; premise for partial ones |
 | debits: activeLegs ≥ 1 when a leg empties | `two-open` (two distinct open legs ⇒ activeLegs ≥ 2, from `leg-trace`), `debit-pass` | **proved** (STEP) |
 | spread: the payer's capital ≥ spread; the payee's capital + spread < 2^64 | ours; INV-3 capital bucket | to do |
 | the payer's IM when exec ≠ mark (`imCs`: every leg fresh, capital + lock ≥ totalIm after the reduce) | **finding candidate** (fixtures `CloseBelowIm` 107 / `CloseAllBelowIm` ok): a reducing close below mark by a portfolio whose equity is under the remaining IM + spread is refused | premise "IM covered with the spread to spare" |
@@ -487,6 +487,11 @@ can absorb the taker's size; stuck = no sequence of mode-1 quantities gets the t
 states and none where the LP holds its whole side: it needs an ADL'd LP side with another holder on it.
 Op 23 offers only modes 0/1/4, so the taker cannot hand off instead. F1 EXIT (a) must
 carry "the AMM's remainder keeps a positive close cap" until this is fixed upstream.
+**Fixed upstream in 5803a0d (#237) and followed here:** the model's `tradeClose` now auto-clears the counterparty's
+0-cap residual when the other leg closes in full (`redClr`, Op 13's ACTIVE accounting) and refuses 0-cap dust only on
+partial closes (`capCs`); the Python port follows it (tools/gen_trade.py), and fixtures `CloseAutoClear` (exactly the
+case above: oiShort 3, rawShort 3, the LP leg flat and freed) and `CloseDustRefused` (103) check the model against
+it. F1 EXIT (a) closes our legs in full, so it carries no dust premise (`rc-fullA` / `rc-fullB`).
 
 The market-aggregate column needs new TRACE invariants (per market and side: the open legs' raw basis sums
 to the market's, OI ≤ raw, activeLegs = the number of open legs), or premises listed as not derived.
