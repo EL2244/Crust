@@ -121,3 +121,26 @@ core-ck I P ix db post h pc =
       let e : post k ≡ m.mid k = perc.CoreStage.chain-frameO m.ch.0 k (λ x. I.insNotCore (sym om ∙ x ∙ pc)) in
       rw e (c1.1 k n om)
     sp k n o2 (inr x) = absurd (n (sym (own-owner I.core (perc.Global.freshOf P) ix db post x pc I.coreNotTok I.coreNotTok22 k) ∙ o2))
+
+pub ck-restrict : (c : ℕ) (ks : List ℕ) (d e : Db) → perc.Buckets.CoreKept c d e → perc.Buckets.CoreKept c d (svm.Cpi.restrict ks d e)
+unfolding svm.Cpi.restrict
+ck-restrict c ks d e C =
+  ( λ k o. bsp (mem k ks) (λ z. rw z (C.0 k o)) (λ z. rw z (refl, refl, omega))
+  , λ k n o. bsp (mem k ks) (λ z. let o' = rw z at o in rw z (C.1 k n o')) (λ z. let o' : (d k).owner ≡ c = rw z at o in absurd (n o')) )
+
+-- a module CPI (into Core, or to any third party) keeps the module's accounts
+pub callee-ck : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) (cix : Ix) (d d' : Db)
+  → svm.Cpi.invoke (perc.Global.coreCallee I P me outer) me cix d ≡ ok d' → perc.Buckets.CoreKept I.ins d d'
+callee-ck I P me outer cix d d' h = go (perc.Global.callee-elim I P me outer cix d d' h)
+  where
+    go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → perc.Buckets.CoreKept I.ins d d'
+    go (inl c) = let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
+      rw (← q.3) (ck-restrict I.ins cix.accs d q.0 (core-ck I P cix d q.0 q.1 c.pc))
+    go (inr t) = perc.Buckets.ck-foreign I.ins (perc.Global.base I P) d d' (perc.Global.ins-mem I P)
+      (svm.Trace.foreign-callee-ok (perc.Global.base I P) me outer P.fc cix d d' t.inv).0
+
+-- a handler step of another program (its own accounts only) keeps the module's accounts, so the ledger
+pub local-ss : (I : perc.Global.Ids) (p : ℕ) → (p ≡ I.ins → ⊥) → perc.Global.LocalI (ShareSum I) p
+local-ss I p ni cs es d d' h w a =
+  let ot : (j : ℕ) → (d' j).owner ≡ (d j).owner = λ j. let s = svm.Contract.step-ok cs es d d' h in rw (← s.1) (svm.Contract.apply-owner es d j) in
+  ss-ck I d d' ( λ k o. svm.Trace.step-others p cs es d d' h w k (λ x. ni (sym x ∙ o)) , λ k n o. absurd (n (sym (ot k) ∙ o)) ) a
