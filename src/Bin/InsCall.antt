@@ -1,0 +1,156 @@
+-- THE INSURANCE MODULE'S DEPOSIT CPI, callee side: Core op 8 / 24 (DepositInsurance / DepositBuffer:
+-- the depositor-signed TransferChecked, then three field adds) changes only data bytes at equal
+-- lengths (svm.Shape.BL), and only accounts it was passed writable that the InsuranceModule does
+-- not own (svm.Shape.FPW). So svm-antt's CPI premises for Deposit (svm.sBPF.InsCpi.DepCall) hold
+-- whenever the CPI goes to Core: the certified-bytes theorem for Deposit is not conditional on them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Db, Ix, key, mem, ok, err, allOk
+from svm.Shape use BL, FPW
+
+-- what Core's op 8 / 24 requires give
+abbrev pub CF : Ix → Db → Type 0
+CF ix d = (7 ≤ svm.Account.nAccs ix) × (svm.Account.isWritable ix 0 ≡ true) × (svm.Account.isWritable ix 1 ≡ true)
+  × (svm.Account.isWritable ix 3 ≡ true) × (svm.Account.isWritable ix 5 ≡ true)
+  × (eqb (d (key ix 0)).owner ix.prog ≡ true) × (eqb (d (key ix 1)).owner ix.prog ≡ true)
+  × (perc.Ins.Module.tokProgOk (key ix 6) ≡ true) × (eqb (key ix 3) (key ix 5) ≡ false)
+
+pub ci-cf : (ix : Ix) (d : Db) → allOk (perc.CoreOps.ciChecks ix d) ≡ true → CF ix d
+unfolding perc.CoreOps.ciChecks perc.CoreOps.crHead perc.CoreOps.crDex perc.CoreOps.crVault perc.Ins.Module.nonDup allOk
+ci-cf ix d h = grind_qf
+
+pub key-in : (ix : Ix) (i : ℕ) → i < svm.Account.nAccs ix → mem (key ix i) ix.accs ≡ true
+key-in ix i h = unfold key in svm.Serial.mem-get ix.accs i h
+
+pub tok-ne : (me k : ℕ) → perc.Ins.Module.tokProgOk k ≡ true → (me ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (me ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → me ≡ k → ⊥
+unfolding perc.Ins.Module.tokProgOk
+tok-ne me k t n1 n2 e = svm.sBPF.Tail.by-cases (eqb k svm.Spl.TOKEN_PROGRAM)
+  (λ q. n1 (e ∙ (eqb-eq-true_iff _ _).0 q))
+  (λ q. n2 (e ∙ (eqb-eq-true_iff _ _).0 (std.Path.subst (λ b. (b || eqb k svm.Spl.TOKEN_2022_PROGRAM) ≡ true) q t)))
+
+pub mem2 : (k a b : ℕ) → mem k (a ∷ b ∷ []) ≡ true → (k ≡ a) ⊎ (k ≡ b)
+unfolding mem
+mem2 k a b h = svm.sBPF.Tail.by-cases (eqb k a) (λ q. inl ((eqb-eq-true_iff _ _).0 q))
+  (λ q. inr ((eqb-eq-true_iff _ _).0 (svm.sBPF.InsCpi.or-f _ (std.Path.subst (λ c. (c || (eqb k b || false)) ≡ true) q h))))
+
+pub or-elim : {A B C : Type 0} → A ⊎ B → (A → C) → (B → C) → C
+or-elim (inl a) f g = f a
+or-elim (inr b) f g = g b
+
+pub mem2-f : (k a b : ℕ) → mem k (a ∷ b ∷ []) ≡ false → (k ≡ a → ⊥) × (k ≡ b → ⊥)
+unfolding mem
+mem2-f k a b h = svm.sBPF.Tail.by-cases (eqb k a)
+  (λ q. absurd (std.Path.subst (λ c. cond c svm.sBPF.Isa.One ⊥) (std.Path.subst (λ c. (c || (eqb k b || false)) ≡ false) q h) svm.sBPF.Isa.u0))
+  (λ q. ((eqb-eq-false_iff _ _).0 q, λ e. absurd (std.Path.subst (λ c. cond c svm.sBPF.Isa.One ⊥)
+     (std.Path.subst (λ c. (c || false) ≡ false) ((eqb-eq-true_iff _ _).1 e) (std.Path.subst (λ c. (c || (eqb k b || false)) ≡ false) q h)) svm.sBPF.Isa.u0)))
+
+-- ==== CORE'S CREDIT (ops 6 / 8 / 24) CHANGES ONLY DATA BYTES, OF ACCOUNTS PASSED WRITABLE THAT A CALLER
+-- `me` (not Core, not a token program) DOES NOT OWN: the vault transfer's two token accounts, the Dex
+-- and the market
+pub credit-shape : (ix : Ix) (cs : List (Bool × ℕ)) (cO tO : ℕ) (d post : Db) (me : ℕ)
+  → perc.CoreOps.coreCredit svm.Spl.tokenProgram cs cO tO ix d ≡ ok post → (allOk cs ≡ true → CF ix d)
+  → (me ≡ ix.prog → ⊥) → (me ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (me ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → BL d post × FPW ix me d post
+unfolding perc.CoreOps.coreCredit
+credit-shape ix cs cO tO d post me h cf np n1 n2 =
+  let b1 = svm.Account.bind-ok _ _ post h in
+  let g = svm.Account.guard-ok cs d b1.0 b1.1 in
+  let F = cf g.0 in
+  let T = perc.CoreOps.crTransfer ix d in
+  let b2 = svm.Account.bind-ok (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog T d) _ post b1.2 in
+  let d1 = b2.0 in
+  let bl1 : BL d d1 = svm.Shape.invoke-bl svm.Spl.tokenProgram ix.prog T d d1 (λ p hp. svm.Shape.token-bl T d p hp) b2.1 in
+  let bl2 : BL d1 post = svm.Shape.step-bl _ _ d1 post (unfold svm.Shape.noLam perc.CoreOps.crEffects in refl) b2.2 in
+  let q = svm.Cpi.invoke-ok svm.Spl.tokenProgram ix.prog T d d1 b2.1 in
+  let tg : svm.Bytes.rd 1 T.ixd 0 ≡ 12 = unfold perc.CoreOps.crTransfer in
+    svm.Bytes.rd-wr_same 1 _ 0 12 (simp (svm.Bytes.length-wr, native.List.length-replicate) omega) omega in
+  let tcp : svm.Spl.transferChecked T d ≡ ok q.0 = sym (svm.Spl.tokenProgram-tc T d tg) ∙ q.1 in
+  let ne35 : key ix 3 ≡ key ix 5 → ⊥ = (eqb-eq-false_iff _ _).0 F.8 in
+  let mv = svm.Spl.tc-moves T d q.0 tcp (unfold perc.CoreOps.crTransfer key in ne35) in
+  let tch = svm.Contract.step-ok (svm.Spl.tcChecks T d) (svm.Spl.tcEffects T d) d q.0 (unfold svm.Spl.transferChecked in tcp) in
+  let own : (eqb (d (key ix 3)).owner (key ix 6) ≡ true) × (eqb (d (key ix 5)).owner (key ix 6) ≡ true) =
+    unfold svm.Spl.tcChecks perc.CoreOps.crTransfer key allOk in grind_qf tch.0 in
+  let tk : (k : ℕ) → eqb (d k).owner (key ix 6) ≡ true → (d k).owner ≡ me → ⊥ =
+    λ k e o. tok-ne me (key ix 6) F.7 n1 n2 (sym o ∙ (eqb-eq-true_iff _ _).0 e) in
+  let fr1 : (k : ℕ) → mem k (key ix 3 ∷ key ix 5 ∷ []) ≡ false → d1 k ≡ d k = λ k m.
+    let nn = mem2-f k (key ix 3) (key ix 5) m in
+    sym (ap (λ x. x k) q.3) ∙ (unfold svm.Cpi.restrict in svm.sBPF.Tail.by-cases (mem k T.accs)
+      (λ mm. rw mm (mv.2 k (unfold perc.CoreOps.crTransfer key in nn.0) (unfold perc.CoreOps.crTransfer key in nn.1))) (λ mm. rw mm refl)) in
+  let ky1 : (k : ℕ) → mem k (key ix 3 ∷ key ix 5 ∷ []) ≡ true → (mem k ix.accs ≡ true) × (mem k ix.writable ≡ true) × ((d k).owner ≡ me → ⊥) = λ k m.
+    or-elim (mem2 k (key ix 3) (key ix 5) m)
+      (λ e. rw e (key-in ix 3 (omega F.0), unfold svm.Account.isWritable in F.3, tk (key ix 3) own.0))
+      (λ e. rw e (key-in ix 5 (omega F.0), unfold svm.Account.isWritable in F.4, tk (key ix 5) own.1)) in
+  let st = svm.Contract.step-ok _ _ d1 post b2.2 in
+  let fr2 : (k : ℕ) → mem k (key ix 1 ∷ key ix 0 ∷ []) ≡ false → post k ≡ d1 k = λ k m.
+    let nn = mem2-f k (key ix 1) (key ix 0) m in
+    sym (ap (λ x. x k) st.1) ∙ svm.Contract.apply-frame _ d1 k
+      (unfold svm.Contract.foot svm.Contract.effKey perc.CoreOps.crEffects mem in rw ((eqb-eq-false_iff _ _).1 nn.0, (eqb-eq-false_iff _ _).1 nn.1) refl) in
+  let ow : (j : ℕ) → eqb (d (key ix j)).owner ix.prog ≡ true → (d1 (key ix j)).owner ≡ me → ⊥ =
+    λ j e o. np (sym o ∙ ap (λ a. a.owner) ((bl1 (key ix j)).0) ∙ (eqb-eq-true_iff _ _).0 e) in
+  let ky2 : (k : ℕ) → mem k (key ix 1 ∷ key ix 0 ∷ []) ≡ true → (mem k ix.accs ≡ true) × (mem k ix.writable ≡ true) × ((d1 k).owner ≡ me → ⊥) = λ k m.
+    or-elim (mem2 k (key ix 1) (key ix 0) m)
+      (λ e. rw e (key-in ix 1 (omega F.0), unfold svm.Account.isWritable in F.2, ow 1 F.6))
+      (λ e. rw e (key-in ix 0 (omega F.0), unfold svm.Account.isWritable in F.1, ow 0 F.5)) in
+  (svm.Shape.bl-trans d d1 post bl1 bl2,
+   svm.Shape.fpw-trans ix me d d1 post bl1 (svm.Shape.fpw-foot ix me _ d d1 fr1 ky1) (svm.Shape.fpw-foot ix me _ d1 post fr2 ky2))
+
+-- ---- Core on tag 8 / 24 is its credit into the insurance / buffer bucket
+pub core-tag8 : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (d : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 8
+  → perc.Global.coreRun fresh mc ix d ≡ perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix d) perc.Core.M_insurance perc.Core.D_totalInsurance ix d
+unfolding perc.Global.coreRun perc.CoreAll.ownRun perc.Global.coreRunC perc.Global.coreCash perc.CoreOps.depositPool
+core-tag8 fresh mc ix d e = rw e refl
+
+pub core-tag24 : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (d : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 24
+  → perc.Global.coreRun fresh mc ix d ≡ perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix d) perc.Core.M_buffer perc.Core.D_totalBuffer ix d
+unfolding perc.Global.coreRun perc.CoreAll.ownRun perc.Global.coreRunC perc.Global.coreCash perc.CoreOps.depositPool
+core-tag24 fresh mc ix d e = rw e refl
+
+-- ==== A MODULE'S CPI TO CORE OP 8 / 24 (through the world's callee) changes only data bytes, of accounts
+-- passed writable that the module does not own
+pub callee-shape : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) (cix : Ix) (d post : Db)
+  → perc.Global.coreCallee I P me outer cix d ≡ ok post → cix.prog ≡ I.core
+  → (svm.Bytes.rd 1 cix.ixd 0 ≡ 8) ⊎ (svm.Bytes.rd 1 cix.ixd 0 ≡ 24)
+  → (me ≡ I.core → ⊥) → (me ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (me ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → BL d post × FPW cix me d post
+unfolding perc.Global.coreCallee
+callee-shape I P me outer cix d post h pc tg nc n1 n2 =
+  let np : me ≡ cix.prog → ⊥ = λ e. nc (e ∙ pc) in
+  let ec : eqb cix.prog I.core ≡ true = (eqb-eq-true_iff _ _).1 pc in
+  svm.sBPF.Tail.by-cases (svm.Trace.sigOk (perc.Global.base I P) me outer cix.signers)
+    (λ s. let h2 = svm.sBPF.CorrectI.cond-t _ _ _ _ ec (svm.sBPF.CorrectI.cond-t _ _ _ _ s h) in
+      or-elim tg
+        (λ t. credit-shape cix _ _ _ d post me (sym (core-tag8 (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d t) ∙ h2) (ci-cf cix d) np n1 n2)
+        (λ t. credit-shape cix _ _ _ d post me (sym (core-tag24 (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d t) ∙ h2) (ci-cf cix d) np n1 n2))
+    (λ s. absurd (svm.sBPF.CpiDec.err-ok _ post (svm.sBPF.CorrectI.cond-f _ _ _ _ s h)))
+
+-- the CPI data's tag byte is local 17
+pub tag-dat : (X : svm.sBPF.Sim.Ctx) (db : Db) (L : svm.sBPF.Prog.Loc) → (L 17 ≡ 8) ⊎ (L 17 ≡ 24)
+  → let bs = svm.sBPF.CpiEnc.datB X db L (svm.sBPF.Prog.dv 1 (svm.sBPF.Prog.loc 17) ∷ svm.sBPF.Prog.dv 8 (svm.sBPF.Prog.loc 4) ∷ []) in
+    (svm.Bytes.rd 1 bs 0 ≡ 8) ⊎ (svm.Bytes.rd 1 bs 0 ≡ 24)
+unfolding svm.sBPF.CpiEnc.datB svm.sBPF.CpiEnc.svv
+tag-dat X db L h =
+  let rl : (v : ℕ) → v < 256 → svm.Bytes.rd 1 (std.List.◌++◌ (svm.Bytes.le 1 v) (std.List.◌++◌ (svm.Bytes.le 8 (L 4)) [])) 0 ≡ v = λ v lv.
+    svm.Bytes.rd-app-l 1 (svm.Bytes.le 1 v) _ 0 (rw (svm.Bytes.length-le 1 v) omega) ∙ svm.Bytes.rd-le 1 v (omega lv) in
+  or-elim h (λ e. inl (rw e (rl 8 omega))) (λ e. inr (rw e (rl 24 omega)))
+
+-- ==== DEPOSIT'S CPI PREMISES HOLD when the module's callee is the world's (Core, or a third party
+-- standing only if the runtime's checks pass) and account 9 is Core: the certified Deposit bytes
+-- (svm.sBPF.CorrectI.runCode-I via svm.sBPF.InsCpi.depositP-callOk) then need nothing of the callee
+pub dep-call : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha)
+  (call : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
+  → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → key X.ix 9 ≡ I.core → X.ix.prog ≡ I.ins
+  → (I.ins ≡ I.core → ⊥) → (I.ins ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (I.ins ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → svm.sBPF.InsCpi.DepCall X S call tx stack
+dep-call I P X S call tx stack ec k9 ip nc n1 n2 db L t17 sm =
+  let ms = svm.sBPF.InsFull.coreMetas 2 in
+  let ds = svm.sBPF.Prog.dv 1 (svm.sBPF.Prog.loc 17) ∷ svm.sBPF.Prog.dv 8 (svm.sBPF.Prog.loc 4) ∷ [] in
+  let mts = svm.sBPF.CpiDec.expMetas X.ix ms in
+  let cix = svm.Runtime.CpiStep.cixOf X.ix (key X.ix 9) mts (svm.sBPF.CpiEnc.datB X db L ds) in
+  let sh : (p : Db) → X.callee cix db ≡ ok p → BL db p × FPW cix I.ins db p = λ p hp.
+    callee-shape I P I.ins X.ix.signers cix db p (std.Path.subst (λ f. f cix db ≡ ok p) ec hp) k9 (tag-dat X db L t17) nc n1 n2 in
+  ((λ post hp. svm.Shape.boundary-fpw cix X.ix.prog db post (std.Path.subst (λ m. FPW cix m db post) (sym ip) (sh post hp).1)),
+   (λ d hd. svm.sBPF.InsCpi.keeps-of-bl X X.callee X.ix.prog cix db d mts hd (λ p hp. (sh p hp).0) refl sm))
