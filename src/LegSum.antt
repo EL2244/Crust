@@ -172,3 +172,73 @@ legd-quiet i es d F M o =
   record { up = 0 ; dn = 0 ; own = omega (legV-quiet es d F (iLo i) (iW i) M (iSide i) o)
     ; oth = λ M2 n. legV-quiet es d F (iLo i) (iW i) M2 (iSide i) o
     ; mUp = svm.Account.fld 8 e M (iTot i) ; mDn = svm.Account.fld 8 d M (iTot i) ; mkt = omega }
+
+-- ---- SLOT-CONFINED STEPS: every write to F is in its header (below 144) or inside slot j
+unfoldable pub confined : List svm.Contract.Eff → ℕ → ℕ → Bool
+confined [] F j = true
+confined (svm.Contract.wfield w k o v ∷ es) F j = (not (eqb k F) || leb (o + w) 144 || (leb (legB j) o && leb (o + w) (legB j + 104))) && confined es F j
+confined (svm.Contract.wlam k v ∷ es) F j = confined es F j
+confined (svm.Contract.wzero k ∷ es) F j = not (eqb k F) && confined es F j
+
+pub confined-miss : (es : List svm.Contract.Eff) (F j i c cw : ℕ) → confined es F j ≡ true → i < 8 → j < 8 → (i ≡ j → ⊥) → c + cw ≤ 104
+  → svm.Contract.missesAll es F (legB i + c) cw ≡ true
+unfolding confined svm.Contract.missesAll svm.Contract.misses
+confined-miss [] F j i c cw h hi hj n l = refl
+confined-miss (svm.Contract.wfield w k o v ∷ es) F j i c cw h hi hj n l =
+  let r = confined-miss es F j i c cw (grind_qf h) hi hj n l in
+  go (apart i j n) (grind_qf h) r
+  where
+    go : (i + 1 ≤ j) ⊎ (j + 1 ≤ i) → (not (eqb k F) || leb (o + w) 144 || (leb (legB j) o && leb (o + w) (legB j + 104))) ≡ true
+      → svm.Contract.missesAll es F (legB i + c) cw ≡ true
+      → (svm.Contract.misses (svm.Contract.wfield w k o v) F (legB i + c) cw && svm.Contract.missesAll es F (legB i + c) cw) ≡ true
+    go (inl a) e r2 = grind_qf (a, e, r2, l)
+    go (inr a) e r2 = grind_qf (a, e, r2, l)
+confined-miss (svm.Contract.wlam k v ∷ es) F j i c cw h hi hj n l = grind_qf (confined-miss es F j i c cw h hi hj n l)
+confined-miss (svm.Contract.wzero k ∷ es) F j i c cw h hi hj n l =
+  let r = confined-miss es F j i c cw (grind_qf h) hi hj n l in grind_qf (h, r)
+
+pub zero-off : (g : ℕ → ℕ → Bool) (x : ℕ) → g (x + 0) 1 ≡ true → g x 1 ≡ true
+zero-off g x h = let e : x + 0 ≡ x = omega in rw (← e) h
+
+pub confined-osm : (es : List svm.Contract.Eff) (F lo w j : ℕ) → confined es F j ≡ true → j < 8 → lo + w ≤ 104
+  → OtherSlotsMissed es F lo w j
+confined-osm es F lo w j h hj l i hi n =
+  ( zero-off (svm.Contract.missesAll es F) (legB i) (confined-miss es F j i 0 1 h hi hj n omega)
+  , confined-miss es F j i 1 1 h hi hj n omega, confined-miss es F j i 16 32 h hi hj n omega, confined-miss es F j i lo w h hi hj n l )
+
+-- the leg-writing steps are confined to their slot
+pub credit-conf : (d : svm.Account.Db) (M F k side rc : ℕ) → eqb M F ≡ false → confined (perc.CoreLiq.creditEffects d M F k side rc) F k ≡ true
+unfolding perc.CoreLiq.creditEffects confined
+credit-conf d M F k side rc mf = bsp (eqb (svm.Account.fld 1 d F (legB k + 1)) 0) (λ z. rw z (grind_qf mf)) (λ z. rw z (grind_qf mf))
+
+pub debit-conf : (d : svm.Account.Db) (M F k rc : ℕ) → eqb M F ≡ false → confined (perc.CoreLiq.debitEffects d M F k rc) F k ≡ true
+unfolding perc.CoreLiq.debitEffects confined
+debit-conf d M F k rc mf = bsp (eqb (svm.Account.fld 8 d F (legB k + 48) - rc) 0) (λ z. rw z (grind_qf mf)) (λ z. rw z (grind_qf mf))
+
+pub sync-conf : (d : svm.Account.Db) (M F k slot : ℕ) → confined (perc.CoreLiq.syncEffects d M F k slot) F k ≡ true
+unfolding perc.CoreLiq.syncEffects confined
+sync-conf d M F k slot = grind_qf
+
+pub sar-conf : (D M F k slot : ℕ) (v : perc.CoreRefresh.RV) → eqb D F ≡ false → eqb M F ≡ false → confined (perc.CoreLiq.sarEffects D M F k slot v) F k ≡ true
+unfolding perc.CoreLiq.sarEffects confined
+sar-conf D M F k slot v df mf = grind_qf (df, mf)
+
+pub zero-conf : (F k : ℕ) → confined (perc.CoreRefresh.zeroLeg F (legB k)) F k ≡ true
+unfolding perc.CoreRefresh.zeroLeg confined
+zero-conf F k = grind_qf
+
+-- a step that does not write slot j's active flag or key keeps it keyed
+pub keyed-keep : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F M j : ℕ)
+  → svm.Contract.missesAll es F (legB j) 1 ≡ true → svm.Contract.missesAll es F (legB j + 16) 32 ≡ true
+  → ((eqb (rd 1 (d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (d F).bytes (legB j + 16) ≡ M))
+  → SlotKeyed d (svm.Contract.apply es d) F M j
+keyed-keep es d F M j m0 m16 k = (k, go k)
+  where
+    e0 : rd 1 (svm.Contract.apply es d F).bytes (legB j) ≡ rd 1 (d F).bytes (legB j)
+    e0 = unfold svm.Account.fld in svm.Contract.fld-apply-miss es d F _ 1 m0
+    e16 : rd 32 (svm.Contract.apply es d F).bytes (legB j + 16) ≡ rd 32 (d F).bytes (legB j + 16)
+    e16 = unfold svm.Account.fld in svm.Contract.fld-apply-miss es d F _ 32 m16
+    go : ((eqb (rd 1 (d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (d F).bytes (legB j + 16) ≡ M))
+      → (eqb (rd 1 (svm.Contract.apply es d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (svm.Contract.apply es d F).bytes (legB j + 16) ≡ M)
+    go (inl z) = inl (rw e0 z)
+    go (inr z) = inr (e16 ∙ z)
