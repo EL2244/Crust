@@ -100,3 +100,69 @@ refresh-tl ab db D M F j slot h =
   let a1b : svm.Account.allOk (std.List.◌++◌ z.cs y.cs) ≡ true = grind_qf a1 in
   let a2 = rw (svm.Contract.allOk-append z.cs y.cs) at a1b in
   sync-tl db M F j sv.lock sv.tl z.cap (omega (settle-tl ab db D M F j, svm.Account.fld-lt 8 db F 16)) (grind_qf a2)
+
+-- a step confined to F's slot j (header writes aside) moves F's lock sum by slot j's change
+pub lsum-conf : (es : List svm.Contract.Eff) (d : Db) (F j : ℕ) → j < 8 → perc.LegSum.confined es F j ≡ true
+  → lsum (svm.Contract.apply es d F).bytes + lslot (d F).bytes j ≡ lsum (d F).bytes + lslot (svm.Contract.apply es d F).bytes j
+lsum-conf es d F j j8 cf = lsum-slot (d F).bytes (svm.Contract.apply es d F).bytes j 8 j8
+  (λ i hi ni. let m0 = perc.LegSum.confined-miss es F j i 0 1 cf hi j8 ni omega in
+    let m96 = perc.LegSum.confined-miss es F j i 96 8 cf hi j8 ni omega in
+    let e0 : rd 1 (svm.Contract.apply es d F).bytes (legB i) ≡ rd 1 (d F).bytes (legB i)
+      = unfold fld in svm.Contract.fld-apply-miss es d F (legB i) 1 (perc.LegSum.zero-off (svm.Contract.missesAll es F) (legB i) m0) in
+    let e96 : rd 8 (svm.Contract.apply es d F).bytes (legB i + 96) ≡ rd 8 (d F).bytes (legB i + 96)
+      = unfold fld in svm.Contract.fld-apply-miss es d F (legB i + 96) 8 m96 in
+    rw (e0, e96) refl)
+
+-- THE SETTLE KEEPS F's LOCK BOOKKEEPING (its leg in use; the computed lock / header lock move together)
+pub sar-lockat : (D M F j slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) → j < 8 → native.List.length (d F).bytes ≡ 976
+  → eqb D F ≡ false → eqb M F ≡ false → eqb (fld 1 d F (legB j)) 0 ≡ false
+  → v.tl + fld 8 d F (legB j + 96) ≡ fld 8 d F 16 + v.lock → v.tl < 2 ^ 64
+  → LockAt d F → LockAt (svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot v) d) F
+sar-lockat D M F j slot v d j8 lF df mf act eq tb L =
+  let es = perc.CoreLiq.sarEffects D M F j slot v in
+  let e = svm.Contract.apply es d in
+  let act' : eqb (rd 1 (d F).bytes (legB j)) 0 ≡ false = unfold fld in act in
+  let lk0 : lslot (d F).bytes j ≡ rd 8 (d F).bytes (legB j + 96) = rw act' refl in
+  let eq' : v.tl + rd 8 (d F).bytes (legB j + 96) ≡ rd 8 (d F).bytes 16 + v.lock = unfold fld in eq in
+  let L' : rd 8 (d F).bytes 16 ≡ lsum (d F).bytes = unfold fld in L in
+  let le0 : rd 8 (d F).bytes (legB j + 96) ≤ rd 8 (d F).bytes 16 = omega (lk0, L', lslot-le (d F).bytes j 8 j8) in
+  let lb : v.lock < 2 ^ 64 = omega (eq', tb, le0) in
+  let tlE : fld 8 e F 16 ≡ v.tl = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, lF, df, mf) (grind (tb, df, mf, j8)) in
+  let lkE : fld 8 e F (legB j + 96) ≡ v.lock = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, lF, df, mf) (grind (lb, df, mf, j8)) in
+  let fgE : fld 1 e F (legB j) ≡ fld 1 d F (legB j) = svm.Contract.fld-apply-miss es d F (legB j) 1 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (df, mf)) in
+  let fgE' : rd 1 (e F).bytes (legB j) ≡ rd 1 (d F).bytes (legB j) = unfold fld in fgE in
+  let lkE' : rd 8 (e F).bytes (legB j + 96) ≡ v.lock = unfold fld in lkE in
+  let tlE' : rd 8 (e F).bytes 16 ≡ v.tl = unfold fld in tlE in
+  let lk1 : lslot (e F).bytes j ≡ v.lock = rw (fgE', act') lkE' in
+  let st = lsum-conf es d F j j8 (perc.LegSum.sar-conf D M F j slot v df mf) in
+  let r : rd 8 (e F).bytes 16 ≡ lsum (e F).bytes = omega (st, lk0, lk1, eq', L', tlE') in
+  unfold fld in r
+
+-- THE SYNC KEEPS F's LOCK BOOKKEEPING (its leg in use)
+pub sync-lockat : (d : Db) (M F j slot : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → eqb (fld 1 d F (legB j)) 0 ≡ false → svm.Account.allOk (perc.CoreLiq.syncChecks d M F j) ≡ true
+  → LockAt d F → LockAt (svm.Contract.apply (perc.CoreLiq.syncEffects d M F j slot) d) F
+sync-lockat d M F j slot j8 lF mf act ck L =
+  let es = perc.CoreLiq.syncEffects d M F j slot in
+  let e = svm.Contract.apply es d in
+  let lb = legB j in
+  let y = perc.CoreRefresh.syncN d M F j (fld 8 d F (lb + 96)) (fld 8 d F 16) (fld 8 d F 88) in
+  let ck' : svm.Account.allOk y.cs ≡ true = unfold perc.CoreLiq.syncChecks in ck in
+  let eq = sync-lock d M F j (fld 8 d F (lb + 96)) (fld 8 d F 16) (fld 8 d F 88) ck' in
+  let tb = sync-tl d M F j (fld 8 d F (lb + 96)) (fld 8 d F 16) (fld 8 d F 88) (svm.Account.fld-lt 8 d F 16) ck' in
+  let act' : eqb (rd 1 (d F).bytes (legB j)) 0 ≡ false = unfold fld in act in
+  let lk0 : lslot (d F).bytes j ≡ rd 8 (d F).bytes (legB j + 96) = rw act' refl in
+  let eq' : y.tl + rd 8 (d F).bytes (legB j + 96) ≡ rd 8 (d F).bytes 16 + y.lock = unfold fld in eq in
+  let L' : rd 8 (d F).bytes 16 ≡ lsum (d F).bytes = unfold fld in L in
+  let le0 : rd 8 (d F).bytes (legB j + 96) ≤ rd 8 (d F).bytes 16 = omega (lk0, L', lslot-le (d F).bytes j 8 j8) in
+  let lbd : y.lock < 2 ^ 64 = omega (eq', tb, le0) in
+  let tlE : fld 8 e F 16 ≡ y.tl = unfold perc.CoreLiq.syncEffects in simp (svm.Contract.fx, lF) (grind (tb, j8)) in
+  let lkE : fld 8 e F (legB j + 96) ≡ y.lock = unfold perc.CoreLiq.syncEffects in simp (svm.Contract.fx, lF) (grind (lbd, j8)) in
+  let fgE : fld 1 e F (legB j) ≡ fld 1 d F (legB j) = svm.Contract.fld-apply-miss es d F (legB j) 1 (unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf) in
+  let fgE' : rd 1 (e F).bytes (legB j) ≡ rd 1 (d F).bytes (legB j) = unfold fld in fgE in
+  let lkE' : rd 8 (e F).bytes (legB j + 96) ≡ y.lock = unfold fld in lkE in
+  let tlE' : rd 8 (e F).bytes 16 ≡ y.tl = unfold fld in tlE in
+  let lk1 : lslot (e F).bytes j ≡ y.lock = rw (fgE', act') lkE' in
+  let st = lsum-conf es d F j j8 (perc.LegSum.sync-conf d M F j slot) in
+  let r : rd 8 (e F).bytes 16 ≡ lsum (e F).bytes = omega (st, lk0, lk1, eq', L', tlE') in
+  unfold fld in r
