@@ -20,7 +20,7 @@ from perc.Ins.Layout use P_marketId, P_percolatorProg
 from svm.Account use ixLen
 from svm.Queue use Q, consume, capLimit, matured, consume-le, consume-drained, drain-idle, capLimit-le, matured-timer
 from perc.Ins.Layout use DEAD_INS_SHARES, R_magic, MAGIC_CLOSED, P_totalShares, P_withdrawDelaySlots, R_shares, R_owner, R_pending, R_unlock, R_startSlot, R_requestSlot, R_exitCap
-from perc.Ins.Module use withdrawOp, cashOff, coreIx, deposit, depositChecks, depositEffects, depositCpi, dNav, minted, newTotal, closeReceipt, closeChecks,
+from perc.Ins.Module use withdrawOp, cashOff, coreIx, deposit, depositChecks, depositEffects, depositCpi, dNav, tNav, minted, newTotal, closeReceipt, closeChecks,
     cancel, cancelChecks, cancelEffects, withdraw, withdrawChecks, withdrawEffects, kindOf, payout, livePay,
     wCash, wCapLimit, qOf, poolChecks, receiptChecks, nonDup, len, mulDivOk, withdrawCpi, payChecks, coreIx, wLocal, wQueue, liveMkt, requestWithdraw, requestChecks, requestEffects, reqNav
 
@@ -176,30 +176,43 @@ pub deposit-enabled : (k : ℕ) (ix : Ix) (db : Db) → allOk (depositChecks k i
   × ((db (key ix 0)).owner ≡ ix.prog) × ((db (key ix 1)).owner ≡ ix.prog) × (length (db (key ix 1)).bytes ≡ 136) × (168 ≤ len db (key ix 0))
   × (fld 1 db (key ix 4) M_status ≡ STATUS_ACTIVE) × (fld 8 db (key ix 0) P_marketId ≡ fld 8 db (key ix 4) M_marketId)
   × ((eqb k 0 ≡ true) → fld 8 db (key ix 4) M_insFronted ≤ dNav k db (key ix 4) * fld 2 db (key ix 4) M_maxFrontBps / BPS_DEN)
-  × (cond (leb 17 (ixLen ix)) (rd 8 ix.ixd 9) 0 ≤ minted (fld 8 db (key ix 0) P_totalShares) (dNav k db (key ix 4)) (rd 8 ix.ixd 1))
+  × (cond (leb 17 (ixLen ix)) (rd 8 ix.ixd 9) 0 ≤ minted (fld 8 db (key ix 0) P_totalShares) (tNav k db (key ix 4)) (rd 8 ix.ixd 1))
   × (0 < fld 8 db (key ix 0) P_totalShares → 0 < dNav k db (key ix 4))
   × (fld 8 db (key ix 0) P_totalShares ≡ 0 → DEAD_INS_SHARES < rd 8 ix.ixd 1)
-  × (newTotal (fld 8 db (key ix 0) P_totalShares) (dNav k db (key ix 4)) (rd 8 ix.ixd 1) < 2 ^ 64)
+  × (newTotal (fld 8 db (key ix 0) P_totalShares) (dNav k db (key ix 4)) (tNav k db (key ix 4)) (rd 8 ix.ixd 1) < 2 ^ 64)
   × (cond (eqb (fld 4 db (key ix 1) R_magic) 0) 0 (fld 8 db (key ix 1) R_shares)
-       + minted (fld 8 db (key ix 0) P_totalShares) (dNav k db (key ix 4)) (rd 8 ix.ixd 1) < 2 ^ 64)
+       + minted (fld 8 db (key ix 0) P_totalShares) (tNav k db (key ix 4)) (rd 8 ix.ixd 1) < 2 ^ 64)
   × ((fld 4 db (key ix 1) R_magic ≡ 0 → ⊥) → (eqb (fld 32 db (key ix 1) R_owner) (key ix 2) ≡ true))
 unfolding depositChecks poolChecks nonDup allOk mulDivOk len newTotal minted
 deposit-enabled k ix db h = grind_qf
 
+-- a share price on half the amount over ceil(t / 2) never over-mints against t
+pub half-le : (a S t : ℕ) → a / 2 * S / ((t + 1) / 2) * t ≤ a * S
+half-le a S t =
+  let h = (t + 1) / 2 in let x = a / 2 * S / h in
+  let xh : x * h ≤ a / 2 * S = div-mul-le_self (a / 2 * S) h in
+  let t2 : t ≤ 2 * h = omega in
+  let a2 : 2 * (a / 2) ≤ a = omega in
+  let s5 : 2 * (a / 2) * S ≤ a * S = native.Nat.mul-le-mul_right S a2 in
+  let s3 : 2 * (x * h) ≤ 2 * (a / 2 * S) = native.Nat.mul-le-mul_left 2 xh in
+  let s35 : 2 * (x * h) ≤ a * S = native.Nat.le_trans s3 (std.Path.subst (λ v. v ≤ a * S) (native.Nat.mul_assoc 2 (a / 2) S) s5) in
+  native.Nat.le_trans (native.Nat.mul-le-mul_left x t2) (std.Path.subst (λ v. v ≤ a * S) (sym (native.Nat.mul_left_comm x 2 h)) s35)
+
 -- DEPOSIT: only into an active market under its front cap, bound to the pool's market instance;
--- shares are minted at the combined NAV with NO DILUTION (minted * NAV ≤ amount * S), the first
+-- shares are minted at the TRUE combined NAV (I + F, not the saturated one) with NO DILUTION
+-- (minted * NAV ≤ amount * S, also from 2^64 on), the first
 -- deposit locks DEAD_INS_SHARES for good, the slippage floor holds, and the pool supply and the
 -- receipt grow by exactly the minted shares (through the Core CPI, which cannot touch them).
 pub deposit-promise : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → deposit core ix db ≡ ok db' → (key ix 9 ≡ ix.prog → ⊥) →
   let k = kindOf ix db in let p = key ix 0 in let r = key ix 1 in let m = key ix 4 in
-  let S = fld 8 db p P_totalShares in let nav = dNav k db m in let amt = rd 8 ix.ixd 1 in
+  let S = fld 8 db p P_totalShares in let nav = dNav k db m in let tn = tNav k db m in let amt = rd 8 ix.ixd 1 in
     (fld 1 db m M_status ≡ STATUS_ACTIVE) × (fld 8 db p P_marketId ≡ fld 8 db m M_marketId)
   × ((eqb k 0 ≡ true) → fld 8 db m M_insFronted ≤ nav * fld 2 db m M_maxFrontBps / BPS_DEN)
-  × (cond (leb 17 (ixLen ix)) (rd 8 ix.ixd 9) 0 ≤ minted S nav amt)
-  × (0 < S → minted S nav amt * nav ≤ amt * S)
-  × (S ≡ 0 → (0 < minted S nav amt) × (minted S nav amt + DEAD_INS_SHARES ≡ amt) × (newTotal S nav amt ≡ nav + amt))
-  × (fld 8 db' p P_totalShares ≡ newTotal S nav amt)
-  × (fld 8 db' r R_shares ≡ cond (eqb (fld 4 db r R_magic) 0) 0 (fld 8 db r R_shares) + minted S nav amt)
+  × (cond (leb 17 (ixLen ix)) (rd 8 ix.ixd 9) 0 ≤ minted S tn amt)
+  × (0 < S → minted S tn amt * tn ≤ amt * S)
+  × (S ≡ 0 → (0 < minted S tn amt) × (minted S tn amt + DEAD_INS_SHARES ≡ amt) × (newTotal S nav tn amt ≡ nav + amt))
+  × (fld 8 db' p P_totalShares ≡ newTotal S nav tn amt)
+  × (fld 8 db' r R_shares ≡ cond (eqb (fld 4 db r R_magic) 0) 0 (fld 8 db r R_shares) + minted S tn amt)
   × (fld 8 db' r R_startSlot ≡ ix.slot)
 unfolding deposit
 deposit-promise core ix db db' h ne =
@@ -214,7 +227,9 @@ deposit-promise core ix db db' h ne =
      = λ j w o own. rw q.1 (invoke-keeps-fld core ix.prog _ b.0 db' j w o b.2
          (rw (← q.1, apply-owner (depositEffects (kindOf ix db) ix db) db j) own) (unfold depositCpi coreIx in ne)) in
   ( E.7, E.8, E.9, E.10
-  , λ s. unfold minted in rw ((eqb-eq-false_iff _ _).1 (λ e. absurd omega)) (div-mul-le_self _ _)
+  , λ s. let tn = tNav (kindOf ix db) db (key ix 4) in let S = fld 8 db (key ix 0) P_totalShares in let amt = rd 8 ix.ixd 1 in
+      unfold minted in rw ((eqb-eq-false_iff _ _).1 (λ e. absurd omega))
+        (svm.sBPF.Tail.by-cases (ltb tn perc.Ins.Module.U64) (λ q. rw q (div-mul-le_self (amt * S) tn)) (λ q. rw q (half-le amt S tn)))
   , λ s. unfold minted newTotal in rw s (let a = E.12 s in (omega, omega, refl))
   , rw (keep (key ix 0) 8 16 E.3) (unfold depositEffects in rw (apply-append _ _ db)
       (unfold apply apply1 in simp (fld-put, put-length, apply-length, eqb-refl, pr, lp, ltb-of-lt E.13) refl))
