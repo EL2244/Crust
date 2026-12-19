@@ -148,3 +148,31 @@ debit-count d M F k rc k8 mf lF lM le act key sn ck =
     (λ z. let post : perc.LegSum.slotV 0 1 (apply es d F).bytes M 9 k ≡ 1 = rw (slotV-fld 0 1 (apply es d) F M 9 k) (unfold perc.CoreLiq.debitEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf, act, key, sn, lt, le, svm.Account.eqb-refl M)))) in
       let m : fld 8 (apply es d) M 288 ≡ fld 8 d M 288 = unfold perc.CoreLiq.debitEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf))) in
       rw z (omega (st, pre, post), omega m))
+
+-- the credit's open-leg count: a flat slot starts counting and activeLegs grows by 1 together; an open one
+-- changes neither
+pub credit-count : (d : Db) (M F k s rc : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976 → native.List.length (d M).bytes ≡ 464
+  → (s ≡ 1) ⊎ (s ≡ 2) → eqb (fld 1 d F (legB k)) 0 ≡ false → fld 32 d F (legB k + 16) ≡ M
+  → (not (eqb (fld 1 d F (legB k + 1)) 0) || native.Bool.ltb (fld 8 d M 288 + 1) (2 ^ 64)) ≡ true
+  → let e = apply (perc.CoreLiq.creditEffects d M F k s rc) d in let z = cond (eqb (fld 1 d F (legB k + 1)) 0) 1 0 in
+    (legV 0 1 (e F).bytes M 9 ≡ legV 0 1 (d F).bytes M 9 + z) × (fld 8 e M 288 ≡ fld 8 d M 288 + z)
+credit-count d M F k s rc k8 mf lF lM ss act key ck =
+  let es = perc.CoreLiq.creditEffects d M F k s rc in
+  let st = perc.LegSum.legV-step es d F 0 1 M 9 k k8 (perc.LegSum.confined-osm es F 0 1 k (perc.LegSum.credit-conf d M F k s rc mf) k8 omega) in
+  let sn : eqb s 0 ≡ false = nz ss in
+  bsp (eqb (fld 1 d F (legB k + 1)) 0)
+    (λ z. let pre : perc.LegSum.slotV 0 1 (d F).bytes M 9 k ≡ 0 = rw (slotV-fld 0 1 d F M 9 k) (rw z (grind_qf act)) in
+      let post : perc.LegSum.slotV 0 1 (apply es d F).bytes M 9 k ≡ 1 = rw (slotV-fld 0 1 (apply es d) F M 9 k)
+        (unfold perc.CoreLiq.creditEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf, act, key, sn, svm.Account.eqb-refl M)))) in
+      let c : fld 8 d M 288 + 1 < 2 ^ 64 = (native.Bool.ltb-eq-true_iff _ _).0 (let ck2 = rw z at ck in grind_qf ck2) in
+      let m : fld 8 (apply es d) M 288 ≡ fld 8 d M 288 + 1 = unfold perc.CoreLiq.creditEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf, c))) in
+      rw z (omega (st, pre, post), m))
+    (λ z. let pre : perc.LegSum.slotV 0 1 (d F).bytes M 9 k ≡ 1 = rw (slotV-fld 0 1 d F M 9 k) (rw (z, key, svm.Account.eqb-refl M) (grind_qf act)) in
+      let post : perc.LegSum.slotV 0 1 (apply es d F).bytes M 9 k ≡ 1 = rw (slotV-fld 0 1 (apply es d) F M 9 k)
+        (unfold perc.CoreLiq.creditEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf, act, key, svm.Account.eqb-refl M)))) in
+      let m : fld 8 (apply es d) M 288 ≡ fld 8 d M 288 = unfold perc.CoreLiq.creditEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf))) in
+      rw z (omega (st, pre, post), omega m))
+  where
+    nz : (s ≡ 1) ⊎ (s ≡ 2) → eqb s 0 ≡ false
+    nz (inl e) = rw e refl
+    nz (inr e) = rw e refl
