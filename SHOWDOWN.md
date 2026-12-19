@@ -44,21 +44,42 @@ Fairness rules for every entry:
 
 ## Tally across the 113 lost rows
 
-Row-by-row verdicts are in `tools/showcase_rows.tsv` (story, verdict, row, and the AnTT theorem behind it).
-"Plumbing" is a compiled, handler-internal lemma over `Ptr`, the stack or `SvmState`. It has no model-level
-counterpart by construction, and is never counted as covered, even where a model analog exists.
-* `compiled_writeOff_counter`, `compiled_bankruptcy_*_buffer_charge_exact` and `compiled_settle_charge_effect`
-  have the analogs `sv-eq`, `sv-charge` and `SarPost.head`.
-* `nonbankrupt_settle_never_charges_buffer` and `nonbankrupt_writeOff_never_charges` have the analog `sv-nosf`.
+Row-by-row verdicts are in `tools/showcase_rows.tsv` (story, verdict, scope, row, and the AnTT theorem behind it).
 
-| story | covered (model level) | partial | analog | not covered | plumbing | total |
-|---|---:|---:|---:|---:|---:|---:|
-| S06 | 25 | 0 | 0 | 8 | 27 | 60 |
-| S07 | 0 | 5 | 0 | 13 | 0 | 18 |
-| S08 | 4 | 11 | 1 | 19 | 0 | 35 |
-| **all** | **29** | **16** | **1** | **40** | **27** | **113** |
+**One rule for all 113 rows.** A row is **plumbing** when its Lean statement is over handler internals (`Ptr`
+frames, stack room, `SvmState`). Such a row has no model-level counterpart by construction. It is never counted,
+not even as partial, and its "by" column names a model analog where one exists.
 
-Every "covered" is at model level. The Lean rows were compiled-level (see "Level" above).
+**Scope.**
+* **TRACE**: the AnTT theorem holds over any trace of the world.
+* **STEP**: one op, or a pure lemma, as the Lean row itself is stated.
+
+All verdicts are at model level. The Lean rows were compiled-level (see "Level" above).
+
+| story | covered, TRACE | covered, STEP | partial | analog | not covered | plumbing | total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| S06 | 14 | 11 | 0 | 0 | 8 | 27 | 60 |
+| S07 | 0 | 0 | 4 | 0 | 4 | 10 | 18 |
+| S08 | 0 | 1 | 12 | 1 | 18 | 3 | 35 |
+| **all** | **14** | **12** | **16** | **1** | **30** | **40** | **113** |
+
+### Lines per theorem (closure)
+
+From `tools/showcase_tloc.py`: the declaration-level transitive closure of each theorem, matched by name. Where bare
+names collide this is an over-approximation.
+
+| theorem | own lines | closure: Showcase | closure: rest of percolator-antt | closure: svm-antt |
+|---|---:|---:|---:|---:|
+| `pnl-trace` (W1) | 3 | 1695 | 5447 | 1836 |
+| `resolved-cover-trace` (W2a) | 8 | 1714 | 5447 | 1836 |
+| `winner-exit-trace` (W2b) | 106 | 2039 | 7204 | 2077 |
+| `winner-claim-trace` (W2c) | 54 | 1870 | 6272 | 1991 |
+| `winner-realize-exit-trace` (W3, pool) | 89 | 2030 | 7206 | 2074 |
+| `winner-front-exit-trace` (W3, fronted) | 91 | 2086 | 7206 | 2077 |
+| `counter-trace` (S06b) | 4 | 1297 | 5118 | 1950 |
+| `counter-sum-trace` (S06c) | 4 | 1456 | 5059 | 1895 |
+| `refresh-debt` (entry #3) | 13 | 97 | 2312 | 1190 |
+| `resolve-haircut` (entry #3) | 9 | 77 | 2422 | 1372 |
 
 ---
 
@@ -375,7 +396,7 @@ Of the 113 WEAKER rows of S06/S07/S08:
 | `TypedMarketSumsTrace.programAgaveTrace_preserves_fullInv` | partial: the posPnl ↔ totalPosPnl market sum and the residual / rewards Dex buckets, over every trace. Lean's full invariant has more clauses (raw basis / OI sums …). | `pnl-trace` (LS, BR, BW) |
 | `TypedWinnerPayoutChain.winner_open_close_realise_withdraw_exact_payout` | partial: realise → withdraw exact on an ACTIVE market (W3, from any reachable state), and the resolved claim → withdraw. The open/close chain and the op-23 OracleAmm path are not covered. | `winner-realize-exit-trace`, `winner-exit-trace` |
 | `TypedLiveWinnerSeq.permissionless_live_realize_flat_winner_exact_seq` | partial, stronger in scope for the winner's own step: a flat winner's realize from ANY reachable state pays exactly posPnl, given the cover fact. Lean builds the losers' refresh sequence that establishes the cover; here the cover is a market pre-state fact. | `winner-realize-trace` |
-| `TypedLiveRefresh.winner_exists` | partial: forward existence of the realize on the realizedPool and fronted paths, through the world. Lean's `Payout.deferred` case is not restated. | `winner-realize-trace`, `winner-front-exit-trace` |
+| `TypedLiveRefresh.winner_exists` | plumbing (a `Ptr`-level kernel lemma). Model analog: forward existence of the realize on the realizedPool and fronted paths, through the world. Lean's deferred case is not restated. | `winner-realize-trace`, `winner-front-exit-trace` |
 | `TypedLiveRefresh.dispatch_refreshLeg_active_exists` | partial: forward existence of a refresh from its requires (`refresh-live`). The requires are derived only for a closed winner leg, not for an open leg. | `refresh-live`, `winner-realize-trace` |
 | `TypedResolveWinnerWitness.concrete_nonzero_debt_haircut_witness` | analog only. The Lean statement: MarketDebtHistory at a concrete chain, then compiled resolve (num 15 / den 20) and claim give capital 115. AnTT has a concrete through-the-world claim and withdrawal with a haircut, 200 → 120, but no debt history (U), and the market starts RESOLVED instead of resolving. | `nv-winner`, `nv-claim` |
 
@@ -402,10 +423,11 @@ Not covered by this entry:
   * Entry #2 covers them.
 
 **Count (entries #1 and #3, S07/S08; exact, from `tools/showcase_rows.tsv`):**
-* 4 covered (entry #3).
+* 1 covered (STEP).
 * 16 partial.
 * 1 analog.
-* 32 not covered.
+* 22 not covered.
+* 13 plumbing.
 
 `winner_exists` is partial: Lean's `Payout` includes the fronted and deferred cases, and W3 covers the
 realizedPool case only. Entry #2 covers the S06 rows.
@@ -588,7 +610,7 @@ The S06 row verdicts are in `tools/showcase_rows.tsv`. Of the 60 rows, 27 are pl
 | `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
 
 **Count for S06 (exact):**
-* 25 covered.
+* 25 covered: 14 TRACE, 11 STEP.
 * 0 partial.
 * 8 not covered.
 * 27 plumbing.
@@ -632,8 +654,7 @@ U is already the history function `CounterSum.reachUnc`, and the fuzzer finds no
 
 | Lean row | verdict | by |
 |---|---|---|
-| `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | covered | `haircut-bound` |
-| `TypedResolveWinnerHaircut.resolveMarket_winner_haircut_le_uncovered_debt`, `…dispatch_resolveMarket_winner_haircut_le_uncovered_debt` | covered (STEP, model level; the pre-state debt inequality and PotMutex as premises, as Lean takes `MarketDebtHistory`) | `resolve-haircut` |
-| `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` | covered (STEP, as above): fronted ≤ U | `resolve-haircut` |
-| `TypedResolveFrontedDebt.compiled_settleAndRefreshLeg_preserves_debt` | partial: requires no loss-quotient saturation, where Lean instead adds the saturation excess to U | `refresh-debt` |
+| `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | covered (STEP): the same pure statement, with FrontedDebtInv with no legs and PotMutex as premises, as in Lean | `haircut-bound` |
+| `TypedResolveWinnerHaircut.resolveMarket_winner_haircut_le_uncovered_debt`, `…dispatch_resolveMarket_winner_haircut_le_uncovered_debt`, `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` | partial. `resolve-haircut` takes the legs-free debt inequality and PotMutex as premises. Lean derives both from `MarketDebtHistory` and the resolve's requires, so the AnTT premise is stronger. | `resolve-haircut` |
+| `TypedResolveFrontedDebt.compiled_settleAndRefreshLeg_preserves_debt` | plumbing (a `Ptr`-level kernel lemma). Model analog: `refresh-debt`, which requires no loss-quotient saturation where Lean adds the excess to U. | `refresh-debt` |
 | `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | not covered (TRACE needs the exact leg sums) | |
