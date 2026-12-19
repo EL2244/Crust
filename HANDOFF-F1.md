@@ -71,7 +71,7 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
 ## Next (in order)
 
 1. ~~MarginSum + FlatM~~ DONE (`marg-trace`, see HDR-ROOM above).
-2. The spread rows and IM row for exec ≠ mark, which is every AMM fill.
+2. ~~The spread rows and IM row for exec ≠ mark~~ DONE: `CloseRun.close-off-mark` with `SpreadAt` (AMM-QUOTE band + mm ≤ im at d0; SPREAD / IM-GATE at `closeD7`); non-vacuity `crxo-close`. Open: derive the payee's room from INV-3.
    - Payee overflow follows from `pair-cap-sp`.
    - For a full close, the payer's capital at d7 is ≥ cap + lock_j − capDeb at d0.
    - Under the clamp, the slip needs mmBps ≤ imBps (a config fact).

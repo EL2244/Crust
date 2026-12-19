@@ -454,8 +454,14 @@ kinds, legs found / keyed / open on their sides, pointwise bounds `PB` and pair 
 `pb-of` / `pb2-of`), no shortfall once settled, every Core portfolio's margin bookkeeping `MO` (a TRACE invariant, `MargTrace.marg-trace`; `marg-room` gives each header 2^60 of room), lock bookkeeping, OI / notional,
 activeLegs ≥ 2, qty within both close caps, `ResCap`), `tradeClose`'s steps 1-7 (both refreshes, the reduce, both
 debits and syncs) all pass. `close-at-mark`: a close at the mark (no spread, no IM row) succeeds outright. Non-vacuity:
-`CloseRunFx` (the generated close fixture satisfies every `CloseAt` fact; `crx-mark`). Not yet lifted to op 23 / the
-world, and the spread / IM rows for exec ≠ mark stay open.
+`CloseRunFx` (the generated close fixture satisfies every `CloseAt` fact; `crx-mark`). **Off the mark**
+(`close-off-mark`, every AMM fill): from `CloseAt` and `SpreadAt` the whole close succeeds. `SpreadAt` names the
+premises: at the starting state the quote band (AMM-QUOTE: |exec − mark| within Core's clamp when clamped, ≤ mark when
+wide) and mmBps ≤ imBps under the clamp (config); at the settled state `closeD7` (Core's own steps 1-7 from d0, an
+explicit function of d0) the payer funds the spread and the payee has room (SPREAD), and the payer's IM row (IM-GATE).
+The clamp's overflow row and the spread's mulDiv row are derived (`spread-ok`: mark < 2^64, slip ≤ 10000, qty·|exec −
+mark| ≤ OI·mark ≤ 1e23). Non-vacuity: `crxo-close` (the fixture's full close filled 1% above the mark). Not yet lifted
+to op 23 / the world.
 
 | require | discharged by | status |
 |---|---|---|
@@ -469,8 +475,8 @@ world, and the spread / IM rows for exec ≠ mark stay open.
 | reduce: `redOk` both sides, `reduceCs` on the APPLIED reductions (incl. 5803a0d's new leg raw ≤ side raw row and the final OI ≤ raw row after an auto-clear) | `reduce-pass`: qty within both close caps, OI ≤ raw (`market-oi-trace`), leg raw ≤ market raw (`leg-trace`, `leg-le-raw`); the pre-sweep `oi − qty ≤ raw − red` (upstream's hInv) is **derived** from OI ≤ raw at the op boundary and qty ≤ cap (`red-room`), where upstream's `bilateralReduceCore_full_close_fwd` (5803a0d) takes it as a premise; the post-sweep OI ≤ raw after a 0-cap auto-clear is proved in both (`clr-facts` via `cap0-room` / `dust-room`; upstream `sweep_preserves_oi_le_raw`) | **proved** (STEP) |
 | `capCs` (5803a0d residual close caps: a 0-cap residual refused only while both legs keep raw) | `ResCap`; for a FULL close of either leg it holds outright (`rescap-full`, `rc-fullA` / `rc-fullB`): no full close is refused for dust | **proved** for full closes; premise for partial ones |
 | debits: activeLegs ≥ 1 when a leg empties | `two-open` (two distinct open legs ⇒ activeLegs ≥ 2, from `leg-trace`), `debit-pass` | **proved** (STEP) |
-| spread: the payer's capital ≥ spread; the payee's capital + spread < 2^64 | ours; INV-3 capital bucket | to do |
-| the payer's IM when exec ≠ mark (`imCs`: every leg fresh, capital + lock ≥ totalIm after the reduce) | fixtures `CloseBelowIm` 107 / `CloseAllBelowIm` ok (one market); **cross portfolio** (`CrossFx`, tools/gen_cross.py, model = Python port on all six): equity between MM and IM, a full close 1% off the mark passes only if equity ≥ the IM left + the spread: big leg first ok, small leg first 107, boundary pair `CrossSmallFirst` / `CrossSmallEdge`; **equal legs: refused in both orders** (`CrossEqualLong` / `CrossEqualShort` 107, `CrossEqualEdge` ok). So F1 EXIT (a) at max risk needs outside funds (a top-up) or a fill at the mark when no order has equity ≥ IM left + spread | named premise "equity ≥ IM left + spread for some leg order, else a top-up" |
+| spread: the payer's capital ≥ spread; the payee's capital + spread < 2^64 | `SpreadAt.pay` / `.room` at the settled state `closeD7`; the clamp rows (`mdOk` mark·slip, diff ≤ band) from AMM-QUOTE + mm ≤ im; `mdcOk` qty·diff derived (`spread-ok`) | **proved** from named premises (SPREAD at the settled state; deriving payee room from INV-3 is open) |
+| the payer's IM when exec ≠ mark (`imCs`: every leg fresh, capital + lock ≥ totalIm after the reduce) | fixtures `CloseBelowIm` 107 / `CloseAllBelowIm` ok (one market); **cross portfolio** (`CrossFx`, tools/gen_cross.py, model = Python port on all six): equity between MM and IM, a full close 1% off the mark passes only if equity ≥ the IM left + the spread: big leg first ok, small leg first 107, boundary pair `CrossSmallFirst` / `CrossSmallEdge`; **equal legs: refused in both orders** (`CrossEqualLong` / `CrossEqualShort` 107, `CrossEqualEdge` ok). So F1 EXIT (a) at max risk needs outside funds (a top-up) or a fill at the mark when no order has equity ≥ IM left + spread. In `close-off-mark` the row is `SpreadAt.im` (`imRow`, Core's own check at the post-spread state) | named premise IM-GATE "equity ≥ IM left + spread for some leg order, else a top-up" |
 
 **Proved (src/CoreRed.antt, src/MarketOi.antt):** `market-oi-trace` (OI ≤ raw on each side, TRACE, no escapes) and `red-room` — reducing any `qty ≤ cap` of a leg keeps OI ≤ raw on its side
 (`oi − qty ≤ raw − red`, via `floor-room` / `ceil-room`), so that require of `bilateralReduceCore` never
