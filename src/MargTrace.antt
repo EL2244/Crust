@@ -2163,3 +2163,40 @@ liq-mo ix db post nt n22 W0 oir cfg h I = let L0 = W0.0 in
           (perc.CoreLiqPost.feeT-op ix db f.fee) in
       ck-mo P b6.0 post c I6)
     (λ z. rw (← perc.CoreLiqPost.ok-inj b6.0 post (rw z at b6.2)) I6)
+
+-- A CASH OP's bucket write (a market's insurance / buffer, or a portfolio's capital at +88) and its Dex total
+pub cw-mo2 : (core : ℕ) (db post : Db) (k0 k1 cO tO : ℕ) → perc.Buckets.CoreWrite core db post k0 k1 cO tO
+  → (cO + 8 ≤ 96) ⊎ (native.List.length (db k1).bytes ≡ 464) → native.List.length (db k0).bytes ≡ 136 → MO core db → MO core post
+cw-mo2 core db post k0 k1 cO tO W c l0 I = go c
+  where
+    go : (cO + 8 ≤ 96) ⊎ (native.List.length (db k1).bytes ≡ 464) → MO core post
+    go (inl cb) k o l = cw-mo core db post k0 k1 cO tO W cb l0 I k o l
+    go (inr l1) k o l =
+      let o0 : (db k).owner ≡ core = sym (W.own k) ∙ o in
+      let lk : native.List.length (db k).bytes ≡ 976 = sym (W.len k o0) ∙ l in
+      let n1 : k ≡ k1 → ⊥ = λ e. let w : 976 ≡ 464 = sym lk ∙ ap (λ x. native.List.length (db x).bytes) e ∙ l1 in absurd cc in
+      let n0 : k ≡ k0 → ⊥ = λ e. let w : 976 ≡ 136 = sym lk ∙ ap (λ x. native.List.length (db x).bytes) e ∙ l0 in absurd cc in
+      let eb = W.rest k o0 n0 n1 in
+      mo-reads db post k (unfold fld in rw eb refl) (unfold fld in rw eb refl) (λ i hi. (unfold fld in rw eb refl, unfold fld in rw eb refl, unfold fld in rw eb refl, unfold fld in rw eb refl)) (I k o0 lk)
+
+pub cash-mo : (core : ℕ) (db post : Db) (k0 k1 : ℕ) → perc.Buckets.CoreCash core db post k0 k1 → MO core db → MO core post
+cash-mo core db post k0 k1 (inl c) I = cw-mo2 core db post k0 k1 _ _ c.cw (inr (perc.LegSum.sm-ol core db k1 c.mm.0).1) (perc.LegWorld.dex-len core (db k0) c.dk) I
+cash-mo core db post k0 k1 (inr (inl c)) I = cw-mo2 core db post k0 k1 _ _ c.cw (inr (perc.LegSum.sm-ol core db k1 c.mm.0).1) (perc.LegWorld.dex-len core (db k0) c.dk) I
+cash-mo core db post k0 k1 (inr (inr c)) I = cw-mo2 core db post k0 k1 _ _ c.cw (inl omega) (perc.LegWorld.dex-len core (db k0) c.dk) I
+
+-- a refresh checks its leg's market key
+pub refresh-key : (ix : Ix) (db post : Db) → perc.CoreRefresh.refreshLeg ix db ≡ ok post
+  → fld 32 db (key ix 2) (legB (perc.CoreRefresh.jOf ix db) + 16) ≡ key ix 1
+unfolding perc.CoreRefresh.refreshLeg
+refresh-key ix db post h =
+  let F = key ix 2 in let M = key ix 1 in let j = perc.CoreRefresh.findLeg db F (fld 8 db M 8) in let lb = legB j in
+  let H2 = [ (ltb j 8, perc.CoreRefresh.legNotFound), (eqb (fld 32 db F (lb + 16)) M, perc.Errors.marketMismatch) ] in
+  let HD = std.List.◌++◌ (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) H2 in
+  let fromH : allOk HD ≡ true → fld 32 db F (lb + 16) ≡ M = λ a.
+      let b = rw (svm.Contract.allOk-append (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) H2) at a in
+      (eqb-eq-true_iff _ _).0 (unfold allOk in grind_qf b) in
+  bsp (eqb (cond (leb 2 (svm.Account.ixLen ix)) (rd 1 ix.ixd 1) 0) 2)
+    (λ z. let q = svm.Contract.step-ok _ _ db post (rw z at h) in
+      let a = rw (svm.Contract.allOk-append HD _) at q.0 in fromH (grind_qf a))
+    (λ z. let q = svm.Contract.step-ok _ _ db post (rw z at h) in
+      let a = rw (svm.Contract.allOk-append HD _) at q.0 in fromH (grind_qf a))
