@@ -1731,3 +1731,30 @@ net-mo a B S db post bs N0 h =
     c3 : (x : Bool) (q : ℕ) (d e : Db) → NB a d B S → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.withQ a q) B S d) (ok d) ≡ ok e → MO a.prog e
     c3 true q d e N hc = open-mo (perc.CoreTrade.withQ a q) B S d e N.1 N.2 bs N.0 N.3 N.4 hc N.5
     c3 false q d e N hc = rw (← perc.CoreLiqPost.ok-inj d e hc) N.5
+
+-- ==== OP 11 (trade): its head (no writes), then the mode's kernel
+pub trade-mo : (ix : Ix) (db post : Db) → perc.LegTrade.LegW ix.prog db → perc.CoreRefresh.OiR db (key ix 1) → perc.MarketOi.MarketCfg (db (key ix 1))
+  → perc.CoreTrade.trade ix db ≡ ok post → MO ix.prog db → MO ix.prog post
+unfolding perc.CoreTrade.trade
+trade-mo ix db post W oir cfg h I =
+  let b = bind-ok _ _ post h in
+  let q = svm.Contract.step-ok _ [] db b.0 b.1 in
+  let e0 : b.0 ≡ db = sym q.1 ∙ svm.Contract.apply-nil db in
+  let H = perc.CoreTradePost.head-t ix db q.0 in
+  let md = perc.CoreTrade.modeT ix in
+  go H (eqb md 0) (eqb md 1) (eqb md 2 || eqb md 3) refl (eqb md 4) (rw e0 at b.2)
+  where
+    go : perc.CoreTradePost.HeadT ix db → (x y z : Bool) → (eqb (perc.CoreTrade.modeT ix) 2 || eqb (perc.CoreTrade.modeT ix) 3) ≡ z → (w : Bool)
+      → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
+          (cond y (perc.CoreTrade.tradeClose (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
+          (cond z (perc.CoreTrade.tradeHand (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db)
+          (cond w (perc.CoreTrade.tradeNet (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db) (svm.Account.err perc.Errors.invalidParams)))) ≡ ok post
+      → MO ix.prog post
+    go H true y z ez w h2 = open-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab W oir cfg h2 I
+    go H false true z ez w h2 = close-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab W oir cfg h2 I
+    go H false false true ez w h2 =
+      let m23 : (perc.CoreTrade.modeT ix ≡ 2) ⊎ (perc.CoreTrade.modeT ix ≡ 3) = bsp (eqb (perc.CoreTrade.modeT ix) 2)
+          (λ e. inl ((eqb-eq-true_iff _ _).0 e)) (λ e. inr ((eqb-eq-true_iff _ _).0 (grind_qf (ez, e)))) in
+      hand-mo (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db post m23 H.kA H.kB H.ab W oir cfg h2 I
+    go H false false false ez true h2 = net-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.ab (W, H.kA, H.kB, oir, cfg, I) h2
+    go H false false false ez false h2 = absurd (let z : svm.Account.err perc.Errors.invalidParams ≡ ok post = h2 in cc)
