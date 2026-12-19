@@ -129,23 +129,24 @@ cash-cr core db post k0 k1 r (inl c) lam o l = cw-cr core db post k0 k1 _ _ r c.
 cash-cr core db post k0 k1 r (inr (inl c)) lam o l = cw-cr core db post k0 k1 _ _ r c.cw omega lam o l ((eqb-eq-true_iff _ _).0 (grind_qf c.dk))
 cash-cr core db post k0 k1 r (inr (inr c)) lam o l = cw-cr core db post k0 k1 _ _ r c.cw omega lam o l ((eqb-eq-true_iff _ _).0 (grind_qf c.dk))
 
--- A CHAIN WHOSE ESCAPE IS EMPTY KEEPS EVERY MARKET'S BUFFER
-pub chain-bufE : (prog D r : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → ((m : ℕ) → E m → ⊥) → perc.CoreStage.Chain prog D E CE FS d e
+-- A CHAIN WHOSE ESCAPE NEVER NAMES MARKET r KEEPS r's BUFFER
+pub chain-bufE : (prog D r : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → (E r → ⊥) → perc.CoreStage.Chain prog D E CE FS d e
   → length (d r).bytes ≡ MKT_SIZE → fld 8 e r 400 ≡ fld 8 d r 400
 chain-bufE prog D r ne (perc.CoreStage.stop d) l = refl
 chain-bufE prog D r {E = E} ne (perc.CoreStage.link d m e M F R mk ce fm fs rest) l =
   chain-bufE prog D r ne rest (R.len r ∙ l) ∙ one mk.1
   where
+    frm : (eqb r M ≡ false) → fld 8 m r 400 ≡ fld 8 d r 400
+    frm e1 = svm.Account.fld-bytes 8 d m r 400 (ap (λ a. a.bytes) (R.frame r (ne-size d r D 136 l R.kd.lD (λ z. absurd cc)) e1 (ne-size d r F 976 l R.kd.lF (λ z. absurd cc))))
     one : perc.CoreStage.MkB d m M ⊎ E M → fld 8 m r 400 ≡ fld 8 d r 400
-    one (inr z) = absurd (ne M z)
-    one (inl b) = bsplit (eqb r M) (λ e1. rw ((eqb-eq-true_iff _ _).0 e1) b)
-      (λ e1. svm.Account.fld-bytes 8 d m r 400 (ap (λ a. a.bytes) (R.frame r (ne-size d r D 136 l R.kd.lD (λ z. absurd cc)) e1 (ne-size d r F 976 l R.kd.lF (λ z. absurd cc)))))
+    one (inr z) = bsplit (eqb r M) (λ e1. absurd (ne (rw ((eqb-eq-true_iff _ _).0 e1) z))) (λ e1. frm e1)
+    one (inl b) = bsplit (eqb r M) (λ e1. rw ((eqb-eq-true_iff _ _).0 e1) b) (λ e1. frm e1)
 chain-bufE prog D r ne (perc.CoreStage.xlink d m e F G X ce ff fg rest) l =
   chain-bufE prog D r ne rest (X.len r ∙ l) ∙ svm.Account.fld-bytes 8 d m r 400 (ap (λ a. a.bytes) (X.frame r (perc.MarketCash.xne d r F l X.lF) (perc.MarketCash.xne d r G l X.lG)))
 
 pub chain-buf : (prog D r : ℕ) {CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D perc.CoreLiqPost.NoE CE FS d e
   → length (d r).bytes ≡ MKT_SIZE → fld 8 e r 400 ≡ fld 8 d r 400
-chain-buf prog D r c l = chain-bufE prog D r (λ m z. z) c l
+chain-buf prog D r c l = chain-bufE prog D r (λ z. z) c l
 
 -- a step record whose market kept its buffer kept its counter (a Charged step that kept the buffer charged 0)
 pub cb-kept : (d m : Db) (D M F : ℕ) → perc.Showcase.Charge.CB d m D M F → fld 8 m M 400 ≡ fld 8 d M 400 → fld 8 m M 456 ≡ fld 8 d M 456
@@ -338,7 +339,7 @@ BC db post r = (fld 8 post r 400 ≡ fld 8 db r 400) × (fld 8 post r 456 ≡ fl
 pub trade-frame : (ix : Ix) (db post : Db) (r : ℕ) → perc.CoreTradePost.TPost ix db post → length (db r).bytes ≡ MKT_SIZE → BC db post r
 trade-frame ix db post r T l =
   let c = chain-cr ix.prog (key ix 0) r T.ch l in
-  (chain-bufE ix.prog (key ix 0) r (λ m z. z refl) T.ch l, unfold fld in sel c)
+  (chain-bufE ix.prog (key ix 0) r (λ z. z refl) T.ch l, unfold fld in sel c)
   where
     sel : CR (db r) (post r) ⊎ (ChgSeen r × perc.CoreTradePost.TE r) → rd 8 (post r).bytes 456 ≡ rd 8 (db r).bytes 456
     sel (inl x) = x.2
@@ -350,7 +351,7 @@ match-frame mc core ix db post r m pc o l =
   let k = svm.Cpi.invoke-caller-owned mc ix.prog _ db m.mid r m.cpi (o ∙ sym pc) (unfold perc.CoreMatch.matchCix in m.hd.np) in
   let l1 : length (m.mid r).bytes ≡ MKT_SIZE = ap length k.0 ∙ l in
   let c = chain-cr ix.prog (key ix 0) r m.ch.0 l1 in
-  ( chain-bufE ix.prog (key ix 0) r (λ x z. z refl) m.ch.0 l1 ∙ svm.Account.fld-bytes 8 db m.mid r 400 k.0
+  ( chain-bufE ix.prog (key ix 0) r (λ z. z refl) m.ch.0 l1 ∙ svm.Account.fld-bytes 8 db m.mid r 400 k.0
   , unfold fld in (sel c ∙ rw k.0 refl) )
   where
     sel : CR (m.mid r) (post r) ⊎ (ChgSeen r × perc.CoreTradePost.TE r) → rd 8 (post r).bytes 456 ≡ rd 8 (m.mid r).bytes 456
@@ -366,3 +367,26 @@ refresh-frame ix db post r h l =
       rw rk (b, cb-kept db post (key ix 0) (key ix 1) (key ix 2) (perc.Showcase.Charge.cb-refreshOp ix db post h) b))
     (λ e1. let f = R.frame r (ne-size db r (key ix 0) 136 l R.dmp.lD (λ z. absurd cc)) e1 (ne-size db r (key ix 2) 976 l R.dmp.lF (λ z. absurd cc)) in
       (svm.Account.fld-bytes 8 db post r 400 (ap (λ a. a.bytes) f), svm.Account.fld-bytes 8 db post r 456 (ap (λ a. a.bytes) f)))
+
+
+-- a mode-1 liquidation (the takeover) keeps EVERY market's buffer and counter: its settle has no shortfall
+pub liq1-frame : (core : ℕ) (ix : Ix) (db post : Db) (r : ℕ) (L : perc.CoreLiqPost.LPost ix db post) → perc.CoreLiq.modeOf ix ≡ 1
+  → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → (db r).owner ≡ core → length (db r).bytes ≡ MKT_SIZE → BC db post r
+liq1-frame core ix db post r L m1 pc nt n22 o l = bsplit (eqb r (key ix 1))
+  (λ e1. let rk : key ix 1 ≡ r = sym ((eqb-eq-true_iff _ _).0 e1) in
+    let c = liq-charge core ix db post r L pc nt n22 o l rk in
+    let z : chgOf ix db r ≡ 0 = std.Path.subst (λ x. perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db (key ix 0) x (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db x 400) ≡ 0) rk
+      (rw (L.m1sf m1) (unfold perc.CoreRefresh.mn in grind_qf)) in
+    let a0 : fld 8 db r 456 + chgOf ix db r ≡ fld 8 db r 456 = omega z in
+    (omega (c.3, z), c.2 ∙ rw a0 (native.Nat.mod-eq_of_lt (svm.Account.fld-lt 8 db r 456))))
+  (λ e1. let ne : perc.CoreLiqPost.LiqE ix r → ⊥ = λ x. let y : eqb r (key ix 1) ≡ true = rw x.0 (eqb-refl (key ix 1)) in let w : true ≡ false = rw y at e1 in absurd cc in
+    let c = chain-cr ix.prog (key ix 0) r L.ch l in
+    let k = fee-kept core ix db post r L pc nt n22 ((sel c ne).0 ∙ o) in
+    let b0 : fld 8 post r 400 ≡ fld 8 L.mid r 400 = unfold fld in rw k.0 refl in
+    let c0 : fld 8 post r 456 ≡ fld 8 L.mid r 456 = unfold fld in rw k.0 refl in
+    let c1 : fld 8 L.mid r 456 ≡ fld 8 db r 456 = unfold fld in (sel c ne).2 in
+    ( b0 ∙ chain-bufE ix.prog (key ix 0) r ne L.ch l , c0 ∙ c1 ))
+  where
+    sel : CR (db r) (L.mid r) ⊎ (ChgSeen r × perc.CoreLiqPost.LiqE ix r) → (perc.CoreLiqPost.LiqE ix r → ⊥) → CR (db r) (L.mid r)
+    sel (inl c) ne = c
+    sel (inr z) ne = absurd (ne z.1)

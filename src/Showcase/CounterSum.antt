@@ -300,9 +300,33 @@ unfoldable pub reachSf : {w : svm.Trace.World} {g d : svm.Trace.St} → svm.Trac
 reachSf (svm.Trace.here) core r = 0
 reachSf (svm.Trace.next rc (svm.Trace.step le t)) core r = reachSf rc core r + txSf t core r
 
--- the uncovered debt: the shortfall the buffer did not cover (Lean's `sumUncovered`)
-abbrev pub reachUnc : {w : svm.Trace.World} {g d : svm.Trace.St} → svm.Trace.Reach w g d → ℕ → ℕ → ℕ
-reachUnc rc core r = reachSf rc core r - reachChg rc core r
+-- the uncovered debt, per instruction (the shortfall its charge did not cover) and summed over the history
+-- (Lean's `sumUncovered`)
+unfoldable pub ixUnc : ℕ → Ix → Db → ℕ → ℕ
+ixUnc core ix db r = ixSf core ix db r - ixChg core ix db r
+
+unfoldable pub txUnc : {w : svm.Trace.World} {slot : ℕ} {db post : Db} {ws : List ℕ} → svm.Trace.Tx w slot db post ws → ℕ → ℕ → ℕ
+txUnc (svm.Trace.tnil) core r = 0
+txUnc (svm.Trace.tours {db = d0} ix p e m s h fr t) core r = ixUnc core ix d0 r + txUnc t core r
+txUnc (svm.Trace.tforeign {db = d0} ix p e m s f sp fr t) core r = txUnc t core r
+
+unfoldable pub reachUnc : {w : svm.Trace.World} {g d : svm.Trace.St} → svm.Trace.Reach w g d → ℕ → ℕ → ℕ
+reachUnc (svm.Trace.here) core r = 0
+reachUnc (svm.Trace.next rc (svm.Trace.step le t)) core r = reachUnc rc core r + txUnc t core r
+
+-- every op-12 event of the history had its shortfall within the buffer
+unfoldable pub ixSuff : ℕ → Ix → Db → ℕ → Bool
+ixSuff core ix db r = cond (eqb ix.prog core && eqb (rd 1 ix.ixd 0) 12 && eqb (key ix 1) r)
+  (leb (perc.Showcase.Charge.sfOf db (key ix 0) r (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db r 400)) true
+
+unfoldable pub txSuff : {w : svm.Trace.World} {slot : ℕ} {db post : Db} {ws : List ℕ} → svm.Trace.Tx w slot db post ws → ℕ → ℕ → Bool
+txSuff (svm.Trace.tnil) core r = true
+txSuff (svm.Trace.tours {db = d0} ix p e m s h fr t) core r = ixSuff core ix d0 r && txSuff t core r
+txSuff (svm.Trace.tforeign {db = d0} ix p e m s f sp fr t) core r = txSuff t core r
+
+unfoldable pub reachSuff : {w : svm.Trace.World} {g d : svm.Trace.St} → svm.Trace.Reach w g d → ℕ → ℕ → Bool
+reachSuff (svm.Trace.here) core r = true
+reachSuff (svm.Trace.next rc (svm.Trace.step le t)) core r = reachSuff rc core r && txSuff t core r
 
 pub ix-chg-le : (core : ℕ) (ix : Ix) (db : Db) (r : ℕ) → ixChg core ix db r ≤ ixSf core ix db r
 unfolding ixChg ixSf
@@ -316,13 +340,47 @@ tx-chg-le (svm.Trace.tnil) core r = omega
 tx-chg-le (svm.Trace.tours {db = d0} ix p e m s h fr t) core r = omega (ix-chg-le core ix d0 r, tx-chg-le t core r)
 tx-chg-le (svm.Trace.tforeign {db = d0} ix p e m s f sp fr t) core r = tx-chg-le t core r
 
--- the history's charges never exceed its genuine shortfalls, and charged + uncovered = genuine (Lean's
--- ghostBadDebtPaid + sumUncovered = sumGenuineShortfalls)
+-- the history's charges never exceed its genuine shortfalls
 pub reach-chg-le : {w : svm.Trace.World} {g d : svm.Trace.St} (rc : svm.Trace.Reach w g d) (core r : ℕ) → reachChg rc core r ≤ reachSf rc core r
 unfolding reachChg reachSf stepChg
 reach-chg-le (svm.Trace.here) core r = omega
 reach-chg-le (svm.Trace.next rc (svm.Trace.step le t)) core r = omega (reach-chg-le rc core r, tx-chg-le t core r)
 
+-- charged + uncovered = genuine shortfall, summed instruction by instruction over the history (Lean's
+-- ghostBadDebtPaid + sumUncovered = sumGenuineShortfalls)
+pub tx-conservation : {w : svm.Trace.World} {slot : ℕ} {db post : Db} {ws : List ℕ} (t : svm.Trace.Tx w slot db post ws) (core r : ℕ)
+  → txChg t core r + txUnc t core r ≡ txSf t core r
+unfolding txChg txUnc txSf ixUnc
+tx-conservation (svm.Trace.tnil) core r = refl
+tx-conservation (svm.Trace.tours {db = d0} ix p e m s h fr t) core r = omega (ix-chg-le core ix d0 r, tx-conservation t core r)
+tx-conservation (svm.Trace.tforeign {db = d0} ix p e m s f sp fr t) core r = tx-conservation t core r
+
 pub reach-conservation : {w : svm.Trace.World} {g d : svm.Trace.St} (rc : svm.Trace.Reach w g d) (core r : ℕ)
   → reachChg rc core r + reachUnc rc core r ≡ reachSf rc core r
-reach-conservation rc core r = omega (reach-chg-le rc core r)
+unfolding reachChg reachUnc reachSf stepChg
+reach-conservation (svm.Trace.here) core r = refl
+reach-conservation (svm.Trace.next rc (svm.Trace.step le t)) core r = omega (reach-conservation rc core r, tx-conservation t core r)
+
+-- when every op-12 event of the history had a sufficient buffer, the history's charges ARE its shortfalls
+pub ix-suff : (core : ℕ) (ix : Ix) (db : Db) (r : ℕ) → ixSuff core ix db r ≡ true → ixChg core ix db r ≡ ixSf core ix db r
+unfolding ixSuff ixChg ixSf
+ix-suff core ix db r h = perc.CoreRefresh.bsp (eqb ix.prog core && eqb (rd 1 ix.ixd 0) 12 && eqb (key ix 1) r)
+  (λ e. let h2 = rw e at h in rw e (unfold perc.CoreRefresh.mn in grind_qf h2))
+  (λ e. rw e refl)
+
+pub tx-suff : {w : svm.Trace.World} {slot : ℕ} {db post : Db} {ws : List ℕ} (t : svm.Trace.Tx w slot db post ws) (core r : ℕ)
+  → txSuff t core r ≡ true → txChg t core r ≡ txSf t core r
+unfolding txChg txSf txSuff
+tx-suff (svm.Trace.tnil) core r h = refl
+tx-suff (svm.Trace.tours {db = d0} ix p e m s hh fr t) core r h =
+  let a : ixSuff core ix d0 r ≡ true = grind_qf h in let b : txSuff t core r ≡ true = grind_qf h in
+  omega (ix-suff core ix d0 r a, tx-suff t core r b)
+tx-suff (svm.Trace.tforeign {db = d0} ix p e m s f sp fr t) core r h = tx-suff t core r h
+
+pub reach-suff : {w : svm.Trace.World} {g d : svm.Trace.St} (rc : svm.Trace.Reach w g d) (core r : ℕ)
+  → reachSuff rc core r ≡ true → reachChg rc core r ≡ reachSf rc core r
+unfolding reachChg reachSf reachSuff stepChg
+reach-suff (svm.Trace.here) core r h = refl
+reach-suff (svm.Trace.next rc (svm.Trace.step le t)) core r h =
+  let a : reachSuff rc core r ≡ true = grind_qf h in let b : txSuff t core r ≡ true = grind_qf h in
+  omega (reach-suff rc core r a, tx-suff t core r b)

@@ -42,6 +42,26 @@ Fairness rules for every entry:
 
 ---
 
+## Tally across the 113 lost rows
+
+Row-by-row verdicts are in `tools/showcase_rows.tsv` (story, verdict, row, and the AnTT theorem behind it).
+"Plumbing" is a compiled, handler-internal lemma over `Ptr`, the stack or `SvmState`. It has no model-level
+counterpart by construction, and is never counted as covered, even where a model analog exists.
+* `compiled_writeOff_counter`, `compiled_bankruptcy_*_buffer_charge_exact` and `compiled_settle_charge_effect`
+  have the analogs `sv-eq`, `sv-charge` and `SarPost.head`.
+* `nonbankrupt_settle_never_charges_buffer` and `nonbankrupt_writeOff_never_charges` have the analog `sv-nosf`.
+
+| story | covered (model level) | partial | analog | not covered | plumbing | total |
+|---|---:|---:|---:|---:|---:|---:|
+| S06 | 25 | 0 | 0 | 8 | 27 | 60 |
+| S07 | 0 | 5 | 0 | 13 | 0 | 18 |
+| S08 | 0 | 11 | 1 | 23 | 0 | 35 |
+| **all** | **25** | **16** | **1** | **44** | **27** | **113** |
+
+Every "covered" is at model level. The Lean rows were compiled-level (see "Level" above).
+
+---
+
 ## Entry #1: market PnL sums, resolved solvency, pot mutex, resolved-winner payout (S07 / S08)
 
 Pushed to origin `main` (percolator-antt), commits 5cd1efc … 1dada43. Files:
@@ -181,7 +201,7 @@ claimed slot is either kept or zeroed.
 
 **Irreducible** (same as every exit): the Dex vault and the destination are not frozen.
 
-### W3: `perc.Showcase.Realize.winner-realize-trace` (TRACE liveness): a live winner is paid, exactly
+### W3 (realize step only): `perc.Showcase.Realize.winner-realize-trace` (TRACE liveness): a live winner's realize pays exactly
 
 ```
 winner-realize-trace : (I P) (g s : St) → AllP (DexCons I.core) g.db → Inv3 I.core g.db → InvW I.core g.db
@@ -217,7 +237,9 @@ Every Core require of the refresh is derived, none assumed (`realize-cs`):
 * `nv-realize`: one refresh through the world gives capital 1000 → 1200, rp 300 → 100, tp 200 → 0.
 * `nv-trace-r`: INV-W holds after it, so `pnl-trace` is exercised across a realize step.
 
-**Not covered by W3:**
+**Not covered by W3**, against the task's W3 ("op 10 realize, including fronting, then op 7 withdraw exactly"):
+* The **op 7 withdrawal** of the realized capital is not composed. It would be `collateral-exit-trace` at the
+  post-realize state, as in W2b, after an analog of `claim-flat` for the refresh.
 * The fronting path: tp > rp, with the insurance fronting the gap.
 * The open → close → realize chain. The losers' settles before the winner's realize are the `cover` premise here,
   where Lean's `FlatWinnerSeqPre` builds them as a sequence.
@@ -248,7 +270,9 @@ closure, so the "rest" column is an upper bound. It includes every handler model
 | `WinnerClaim` (W2c) | 2429 (+ WinnerClaim 104) | 10647 (32) | 2797 | 27 s |
 | `WinnerClaimFx` (`nv-claim`) | 2593 (+ WinnerClaimFx 15, WinnerFx 149) | 14323 (44) | 2797 | |
 | `CounterFx` (W1 counterexample) | 2057 (+ CounterFx 125, CounterGen 9) | 14323 (44) | 2797 | 23 s |
-| whole repo | | | | about 30 s wall (`antt check --no-cache src`, 71 modules) |
+| `Realize` (W3) | 2273 (+ Realize 210) | 9990 (29) | 2814 | 36 s |
+| `RealizeFx` (W3 non-vacuity) | 2405 (+ RealizeFx 132) | 14368 (44) | 2814 | |
+| whole repo | | | | 37 s wall (`antt check --no-cache src`, 88 modules, 2313 declarations) |
 
 The Lean side was measured at percolator-lean `1fe22d9`, the last commit before the S08 files were collapsed or
 removed. Files whose rows this entry is compared with:
@@ -277,9 +301,14 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
 * **KB (keys < 2^256)** is a genesis clause that only the model needs. svm-antt account keys are unbounded ℕ.
   Without the bound, an alloc writes a market key mod 2^256, and a settle on that slot would move another market's
   posPnl sum. Real keys are 32 bytes.
-* "PnL solvency" in the sense of Lean's `FrontedDebtInv`, (rp + U)·D + unrealized ≥ (tp + fronted)·D, needs
-  unrealized-PnL terms and a debt ghost U. The next step is to define U from the executed trace, which makes it
-  neither a premise nor an on-chain field. That is not done yet.
+* "PnL solvency" in the sense of Lean's `FrontedDebtInv`, (rp + U)·D + unrealized ≥ (tp + fronted)·D, is **not
+  proved**.
+  * U is now defined from the executed history: `CounterSum.reachUnc`, the uncovered op-12 shortfall per
+    instruction, summed. Op 13 is pending.
+  * The oracle step is proved: `Debt.oracle-kmass`.
+  * What is missing is the exact signed sum over every open leg of a market, which needs exact (=) raw sums per
+    side and a raw·entry summand.
+  * The Python fuzzer (`tools/fuzz_debt.py`, 300 seeds × 400 ops) finds no violation of the invariant with this U.
 * **The literal W1 is false.** The claim is "at every reachable state, totalPosPnl ≤ realizedPool + insurance +
   insFronted". `src/Showcase/CounterFx.antt` refutes it. Everything is computed by `refl` through the world:
   * The genesis `dbCx` satisfies INV-W (`cx-invW`):
@@ -295,12 +324,14 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
   * INV-W still holds after both (`cx-invW1`, by `pnl-trace` over `cx-reach`).
   * This is by design: the winner waits for the losers' settles to fill realizedPool. Lean's `FrontedDebtInv`
     makes the claim true by adding the unrealized loser debt U, and U is not on chain.
-* `insFronted ≤ uncovered winner debt` is **not covered**: it needs U. The pot mutex (MX) is proved; that is the
-  half Lean took from `MktGlobalInv`.
-* W3 (an active-market winner realizes via op 10, then withdraws) is **not yet proved**.
-* S06's "the buffer is charged by at most the bankrupt shortfall" is **not yet proved**. The provenance half
-  ("only a mode-0 bankrupt liquidation, the auth's op 25, or a resolve / claim sweep lowers a market's buffer") is
-  antt-port's `market-cash-trace`, not this entry.
+* `insFronted ≤ uncovered winner debt` is **not covered**: it needs `FrontedDebtInv`. The pot mutex (MX) is proved;
+  that is the half Lean took from `MktGlobalInv`.
+* W3 is proved for the realize step only. It has no withdrawal and no fronting.
+* S06 is entry #2.
+* **World restriction:** a third-party program cannot CPI into Core in the svm-antt world (`ForeignOk` keeps every
+  account of a registered program). Real liquidator bots may call the permissionless op 12 from their own
+  programs. Such calls are not modeled. The traces cover only top-level Core instructions and the
+  InsuranceModule / PercolatorVault CPIs.
 
 ### Lean rows covered (model level, equal or stronger in statement)
 
@@ -319,7 +350,7 @@ Of the 113 WEAKER rows of S06/S07/S08:
 | `TypedMarketSumsTrace.programAgaveTrace_preserves_fullInv` | partial: the posPnl ↔ totalPosPnl market sum and the residual / rewards Dex buckets, over every trace. Lean's full invariant has more clauses (raw basis / OI sums …). | `pnl-trace` (LS, BR, BW) |
 | `TypedWinnerPayoutChain.winner_open_close_realise_withdraw_exact_payout` | partial: the realise step on an ACTIVE market (W3, exact, from any reachable state) and the resolved claim → withdraw. The open/close chain and the op-23 OracleAmm path are not covered. | `winner-realize-trace`, `winner-exit-trace` |
 | `TypedLiveWinnerSeq.permissionless_live_realize_flat_winner_exact_seq` | partial, stronger in scope for the winner's own step: a flat winner's realize from ANY reachable state pays exactly posPnl, given the cover fact. Lean builds the losers' refresh sequence that establishes the cover; here the cover is a market pre-state fact. | `winner-realize-trace` |
-| `TypedLiveRefresh.winner_exists` | covered at model level: forward existence of the realize on the rPath, through the world | `winner-realize-trace` |
+| `TypedLiveRefresh.winner_exists` | partial: forward existence of the realize on the realizedPool path, through the world. Lean's `Payout` also has the fronted and deferred cases. | `winner-realize-trace` |
 | `TypedLiveRefresh.dispatch_refreshLeg_active_exists` | partial: forward existence of a refresh from its requires (`refresh-live`). The requires are derived only for a closed winner leg, not for an open leg. | `refresh-live`, `winner-realize-trace` |
 | `TypedResolveWinnerWitness.concrete_nonzero_debt_haircut_witness` | analog only. The Lean statement: MarketDebtHistory at a concrete chain, then compiled resolve (num 15 / den 20) and claim give capital 115. AnTT has a concrete through-the-world claim and withdrawal with a haircut, 200 → 120, but no debt history (U), and the market starts RESOLVED instead of resolving. | `nv-winner`, `nv-claim` |
 
@@ -343,20 +374,16 @@ Not covered by this entry:
     * non-bankrupt ops never charge;
     * the per-op counter frames;
     * the exhausted-buffer counterexample.
-  * Of these, the provenance half has a model-level counterpart, antt-port's `market-cash-trace`: a market's buffer
-    is lowered first only by its auth's op 25, a resolve / claim sweep, or a mode-0 liquidation. That is not this
-    entry. The amount half ("by `min(sf, buffer)` ≤ sf, matched by `cumBadDebtPaid`") is **not proved**. It needs the
-    charge carried through the chain record `SP`, which does not carry it, and that change was proposed to
-    antt-port.
+  * Entry #2 covers them.
 
-**Count (entry #1, S07/S08):**
-* 1 row covered at model level: `winner_exists`, by W3.
-* 14 rows partial, including the two whose stated parts are covered while other conjuncts are only proved
-  internally.
-* 1 row analog: the concrete witness.
-* The remaining S07/S08 rows are not covered.
+**Count (entry #1, S07/S08; exact, from `tools/showcase_rows.tsv`):**
+* 0 covered.
+* 16 partial.
+* 1 analog.
+* 36 not covered.
 
-Entry #2 covers the S06 rows.
+`winner_exists` is partial: Lean's `Payout` includes the fronted and deferred cases, and W3 covers the
+realizedPool case only. Entry #2 covers the S06 rows.
 
 ### Where the Lean side stands on the same promises (ledger reasons)
 
@@ -481,11 +508,16 @@ Module CPIs are proved never to issue an op 12:
 So the top-level sum is complete. Every other instruction keeps the counter (`core-sum`, `run-sum`, `tx-sum`).
 `MI` (still a funded Core account of a market's size) is carried along, so the market is never reaped.
 
-Companions:
+Companions, each a fold over the history:
 * `reachSf`: the history's genuine shortfalls.
-* `reachUnc = reachSf − reachChg`: the history's uncovered debt, the trace-defined U for op 12. Op 13 is pending.
+* `reachUnc`: the uncovered shortfall `sf − charge` of each instruction, summed. This is the trace-defined U for
+  op 12. Op 13 is pending.
 * `reach-chg-le`: Σ charges ≤ Σ shortfalls.
-* `reach-conservation`: Σ charged + Σ uncovered = Σ genuine shortfall.
+* `reach-conservation`: Σ charged + Σ uncovered = Σ genuine shortfall, by induction over the history.
+* `reach-suff`: if every op-12 event had sf ≤ buffer at its pre-state (`reachSuff`), then Σ charged = Σ genuine.
+
+`counter-trace`'s module-CPI escape branch is vacuous: module CPIs never issue an op 12 (`dep-op`, `wd-op`,
+`settle-op`). `counter-sum-trace` supersedes it.
 
 **Non-vacuity, through the world** (`ChargeFx`): LiqFx's Adl liquidation is one world step (`A-step`):
 * its frame is `liq-frame` plus `refl` on the two read-only accounts;
@@ -498,14 +530,16 @@ Companions:
   was checked against the independent Python port.
 * `nv-charged`: by `refl` on the liquidation's run, the buffer falls from 1000000 by exactly `min(50000, 1000000)`,
   and cumBadDebtPaid rises from 0 by the same 50000. These are `LiqCharge`'s equations, with chg = 50000.
-* **Gap:** this exercises the escape at op level, not as a world step. No world-step liquidation fixture exists yet
-  in the repo, because it needs a frame lemma for the liquidation run.
+* The same liquidation also runs as a world step, `A-step`, under S06c below.
+* `nv-exhausted` is Lean's exhausted-buffer counterexample on the model's charge: shortfall 10, buffer 3, charge 3,
+  uncovered 7.
 
 ### Lines and cold check time
 
 | entry module | Showcase files | rest of percolator-antt | svm-antt | cold check |
 |---|---:|---:|---:|---:|
 | `Counter` (S06b) | 2280 (Counter 233, Charge 124, + the PnL files it imports for the step split) | 11043 (32 modules) | 2797 | 34 s |
+| `CounterSum` (S06c) | 2759 (+ CounterSum 328, Counter 368, Charge 140) | 11077 (32) | 2814 | 36 s |
 | `ChargeFx` | 1265 | 10263 (31) | 2797 | |
 
 The `SP.cb` integration took about 25 changed lines in CoreOwn / CoreStage. antt-port held those files during the
@@ -513,26 +547,23 @@ edit.
 
 ### Lean S06 rows
 
-S06 has 60 rows:
-* About 28 are compiled-plumbing lemmas, with no model counterpart by construction. Entry #1 lists them.
-* Of the about 32 promise rows:
+The S06 row verdicts are in `tools/showcase_rows.tsv`. Of the 60 rows, 27 are plumbing (see the tally). Of the
+33 promise rows:
 
 | Lean row(s) | verdict | by |
 |---|---|---|
-| `compiled_writeOff_counter`, `compiled_bankruptcy_settle_buffer_charge_exact`, `compiled_settle_charge_effect`, `chargeEffect_zero` | covered at model level (per settle step: charge = min(sf, buffer), buffer −= charge, counter += charge mod 2^64; zero shortfall ⇒ no charge) | `sv-eq`, `sv-charge`, `sv-none`, `SarPost.head` |
-| `CounterLiquidation.compiled_liquidation_charge_effect`, `transaction_settlement_origin` | covered at model level: the liquidation's exact charge on its own pre- and post-state, with sf taken at the transaction's pre-state | `LPost.head` / `tail`, `core-cr` |
-| `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered at model level, stronger in scope: every change of the counter along any trace of the world is an op-12 charge with its exact equations | `counter-trace` |
-| `compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame` (counter-only statements) | covered at model level, stronger in scope: only op 12 changes a counter, over any trace | `counter-trace` |
-| `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame` (buffer and counter) | covered at model level (op-level frames for every market) | `refresh-frame`, `trade-frame`, `match-frame` |
-| `compiled_takeover_counter_frame`, `nonbankrupt_ops_never_charge_buffer` | partial. A mode-1 liquidation (the takeover) is an op 12, so it is an admitted escape. Its charge is 0 only because its sf is 0, and no theorem states that sf = 0. Refresh, trade and op 23 are covered by the frames. | `counter-trace`, frames |
-| `counterTrace_modular`, `CompiledBufferTrace.counterTrace`, `counter_certificate_trace_conservation`, `buffer_shortfall_trace_conservation`, `event_trace_conservation` | covered at model level, stronger in scope. counter(d) = (counter(g) + Σ charges) mod 2^64 over any world trace, plus Σ charged + Σ uncovered = Σ genuine. All the sums are functions of the history. The Lean rows take an event list from a `CompiledBufferTrace`. The "< 2^64 ⇒ no wrap" corollary is immediate from `mod-eq_of_lt`. | `counter-sum-trace`, `reach-conservation` |
-| `event_trace_sufficient_buffer` | partial: per event, min(sf, buffer) = sf when sf ≤ buffer, but "all events sufficient ⇒ Σ charged = Σ genuine" is not restated over the history | |
-| `exhausted_buffer_counterexample` | not covered | |
-| `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | not covered: op 13 is not ported yet. It will be a second escape of `counter-trace`. | |
+| `CounterLiquidation.compiled_liquidation_charge_effect`, `transaction_settlement_origin` | covered: the liquidation's exact charge on its own pre- and post-state, sf at the transaction pre-state; mode 1 ⇒ sf = 0 | `liq-charge`, `LPost.head` / `tail` / `m1sf` |
+| `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered, stronger in scope: every change of the counter along any world trace is an op 12 with its exact equations | `counter-trace` |
+| `compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame` (counter-only statements) | covered, stronger in scope | `counter-trace`, `res-cr`, `claim-456` |
+| `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame`, `compiled_takeover_counter_frame`, `nonbankrupt_ops_never_charge_buffer` (buffer and counter) | covered (op-level frames for every market) | `refresh-frame`, `trade-frame`, `match-frame`, `liq1-frame` |
+| `counterTrace_modular`, `CompiledBufferTrace.counterTrace`, `counter_certificate_trace_conservation`, `buffer_shortfall_trace_conservation` | covered, stronger in scope: counter(d) = (counter(g) + Σ charges) mod 2^64 over any world trace (so < 2^64 ⇒ no wrap); Σ charged + Σ uncovered = Σ genuine; all shortfalls within the buffer ⇒ Σ charged = Σ genuine. The sums are per-instruction folds over the history. | `counter-sum-trace`, `reach-conservation`, `reach-suff` |
+| `event_trace_conservation`, `event_trace_sufficient_buffer` | covered over the history's events | `reach-conservation`, `reach-suff` |
+| `chargeEffect_zero`, `exhausted_buffer_counterexample` | covered | `sv-none` / `cb-kept`, `nv-exhausted` |
+| `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | not covered: op 13 is not ported yet | |
 | `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
 
-**Count for S06:**
-* 24 covered at model level.
-* 3 partial.
-* 5 promise rows not covered.
-* About 28 plumbing rows with no model counterpart.
+**Count for S06 (exact):**
+* 25 covered.
+* 0 partial.
+* 8 not covered.
+* 27 plumbing.
