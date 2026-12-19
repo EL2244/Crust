@@ -1,9 +1,11 @@
--- Market bookkeeping: each side of a Core market keeps OI ≤ raw basis (the source requires it at every write:
+-- Market bookkeeping: each side of a Core market keeps OI ≤ raw basis and OI·mark ≤ 1e23 (its notional within
+-- MAX_MKT_NOTIONAL: op 4 refuses a mark past it, an open an OI past it, every other write only lowers OI); OI ≤ raw
+-- because the source requires it at every write:
 -- the open and the close check it, the liquidation's wind-down close and the ADL haircut keep it by their
 -- arithmetic, `CoreRed`). TRACE, no escapes: from ANY state where a market's sides have OI ≤ raw, along ANY
 -- trace (any programs, signers, slots, third-party CPIs), they still do. It is what `red-room` needs so that
 -- a close's `oi − qty ≤ raw − red` require never blocks it.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
 from native.List use length
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
@@ -19,9 +21,10 @@ from perc.Solvency use bsplit
 from perc.Capital use core-lam
 from perc.MarketCash use not-mkt-pfl, not-mkt-dex
 
--- a market account's sides: OI ≤ raw basis
+-- a market account's sides: OI ≤ raw basis, and OI·mark ≤ 1e23 (notional ≤ MAX_MKT_NOTIONAL)
 abbrev pub OiA : Account → Type 0
 OiA a = (rd 8 a.bytes 208 ≤ rd 8 a.bytes 224) × (rd 8 a.bytes 216 ≤ rd 8 a.bytes 232)
+  × (rd 8 a.bytes 208 * rd 8 a.bytes 80 ≤ perc.CoreRefresh.NT) × (rd 8 a.bytes 216 * rd 8 a.bytes 80 ≤ perc.CoreRefresh.NT)
 
 -- the relation: same owner program, size and magic; OI ≤ raw is kept; lamports never lower
 abbrev pub MktO : Account → Account → Type 0
@@ -48,9 +51,10 @@ bucket-oia db post M cO c at z = go c
   where
     go : (cO ≡ 184) ⊎ (cO ≡ 400) → OiA (post M)
     go (inl e) = let f : (o : ℕ) → 192 ≤ o → rd 8 (post M).bytes o ≡ rd 8 (db M).bytes o = λ o h. unfold fld in at 8 o (inr (rw e h)) in
-      rw (f 208 omega, f 216 omega, f 224 omega, f 232 omega) z
+      let g : rd 8 (post M).bytes 80 ≡ rd 8 (db M).bytes 80 = unfold fld in at 8 80 (inl (rw e omega)) in
+      rw (f 208 omega, f 216 omega, f 224 omega, f 232 omega, g) z
     go (inr e) = let f : (o : ℕ) → o + 8 ≤ 400 → rd 8 (post M).bytes o ≡ rd 8 (db M).bytes o = λ o h. unfold fld in at 8 o (inl (rw e h)) in
-      rw (f 208 omega, f 216 omega, f 224 omega, f 232 omega) z
+      rw (f 208 omega, f 216 omega, f 224 omega, f 232 omega, f 80 omega) z
 
 -- WHAT ONE CASH OP DOES TO A MARKET: no cash op writes OI or raw basis
 pub core-mkoC : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post
@@ -117,7 +121,7 @@ own-mko core ix db post r (inr (inl m)) pc nt n22 ow l = bsplit (eqb r (key ix 1
 own-mko core ix db post r (inr (inr (inl w))) pc nt n22 ow l = bsplit (eqb r (key ix 0))
   (λ e0. let rk : r ≡ key ix 0 = (eqb-eq-true_iff _ _).0 e0 in let M = key ix 0 in
     let f : (n o : ℕ) → perc.CoreLife.hdrFree o n ≡ true → rd n (post M).bytes o ≡ rd n (db M).bytes o = λ n o d. unfold fld in w.miss n o d in
-    rw rk (w.own M, w.len M, f 4 0 (unfold perc.CoreLife.hdrFree in refl), λ z. rw (f 8 208 (unfold perc.CoreLife.hdrFree in refl), f 8 216 (unfold perc.CoreLife.hdrFree in refl), f 8 224 (unfold perc.CoreLife.hdrFree in refl), f 8 232 (unfold perc.CoreLife.hdrFree in refl)) z, omega (w.lam M)))
+    rw rk (w.own M, w.len M, f 4 0 (unfold perc.CoreLife.hdrFree in refl), λ z. to-oia post M (w.oiR (of-oia db M z)), omega (w.lam M)))
   (λ e0. rw (w.frame r e0) (mko-pre.rf (db r)))
 own-mko core ix db post r (inr (inr (inr (inr T)))) pc nt n22 ow l = chain-mko ix.prog (key ix 0) r T.ch l
 own-mko core ix db post r (inr (inr (inr (inl L)))) pc nt n22 ow l =

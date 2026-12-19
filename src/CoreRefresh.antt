@@ -16,19 +16,31 @@ from perc.CoreOps use insufficientMargin
 from perc.Errors use arithmeticOverflow, invalidParams, invalidMagic, invalidAccountData, illegalOwner, dexMismatch, marketMismatch, invalidStatus, aliasedAccounts, notEnoughAccountKeys
 
 -- each side of a market has OI ≤ raw basis (the source requires it wherever it writes them)
+abbrev pub NT : ℕ
+NT = 100000000000000000000000
+
+-- each side's OI ≤ its raw basis, and each side's notional at the mark (OI·mark/1e6) ≤ MAX_MKT_NOTIONAL (1e17):
+-- op 4 refuses a mark past it, an open refuses an OI past it, everything else only lowers OI
 abbrev pub OiR : Db → ℕ → Type 0
 OiR db M = (fld 8 db M 208 ≤ fld 8 db M 224) × (fld 8 db M 216 ≤ fld 8 db M 232)
+  × (fld 8 db M 208 * fld 8 db M 80 ≤ NT) × (fld 8 db M 216 * fld 8 db M 80 ≤ NT)
 
--- a step that misses the market's OI and raw basis keeps OI ≤ raw
+-- a lower OI keeps the notional bound at the same mark
+pub nt-le : (a b m : ℕ) → a ≤ b → b * m ≤ NT → a * m ≤ NT
+nt-le a b m h n = let x : a * m ≤ b * m = native.Nat.mul-le-mul_right m h in omega (x, n)
+
+-- a step that misses the market's OI, raw basis and mark keeps OiR
 unfoldable pub oiQuiet : List Eff → ℕ → Bool
 oiQuiet es M = svm.Contract.missesAll es M 208 8 && svm.Contract.missesAll es M 216 8 && svm.Contract.missesAll es M 224 8 && svm.Contract.missesAll es M 232 8
+  && svm.Contract.missesAll es M 80 8
 
 pub oir-miss : (es : List Eff) (db : Db) (M : ℕ) → oiQuiet es M ≡ true → OiR db M → OiR (svm.Contract.apply es db) M
 oir-miss es db M h o =
   let x : (svm.Contract.missesAll es M 208 8 ≡ true) × (svm.Contract.missesAll es M 216 8 ≡ true) × (svm.Contract.missesAll es M 224 8 ≡ true) × (svm.Contract.missesAll es M 232 8 ≡ true)
+    × (svm.Contract.missesAll es M 80 8 ≡ true)
     = unfold oiQuiet in grind_qf h in
   let f = λ (o2 : ℕ) (h2 : svm.Contract.missesAll es M o2 8 ≡ true). svm.Contract.fld-apply-miss es db M o2 8 h2 in
-  rw (f 208 x.0, f 216 x.1, f 224 x.2, f 232 x.3) o
+  rw (f 208 x.0, f 216 x.1, f 224 x.2, f 232 x.3, f 80 x.4) o
 
 pub oir-eq : (d e : Db) (M : ℕ) → e M ≡ d M → OiR d M → OiR e M
 oir-eq d e M p o = unfold fld in rw p (unfold fld in o)
@@ -352,6 +364,13 @@ refreshLeg ix db =
 pub bsp : {X : Type 0} (b : Bool) → (b ≡ true → X) → (b ≡ false → X) → X
 bsp true f g = f refl
 bsp false f g = g refl
+
+-- the ceiling notional check (`mulDiv64Ceil x mark 1e6 ≤ MAX_MKT_NOTIONAL`) bounds the product
+pub mdc-nt : (x m : ℕ) → mdc x m 1000000 ≤ 100000000000000000 → x * m ≤ NT
+unfolding mdc
+mdc-nt x m h = bsp (eqb (x * m % 1000000) 0)
+  (λ z. let e : x * m % 1000000 ≡ 0 = (native.Bool.eqb-eq-true_iff _ _).0 z in let h1 = rw z at h in omega (e, h1))
+  (λ z. let h1 = rw z at h in omega h1)
 
 -- THE SETTLE moves value between the leg's portfolio (capital + lock) and the market's insurance /
 -- realizedPool (with fronted repaid first), with the Dex totals moving in step: C+I+R is kept, the
