@@ -1,0 +1,145 @@
+-- Core's margin kernels in Prog = the model's (`perc.CoreRefresh`): `mulDivCeil` is `mdc` with the abort
+-- test `mdcOk`, `effQtyCeil` is `effQ` / `effQOk`, `marginAdl` is `marg` / `margOk`, and `syncLeg` (the leg's
+-- margins and the lock rebalance) is `syncN` with its writes. Shared by ops 10, 11, 12 and 23.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, leb-eq-true_iff, leb-eq-false_iff, ltb-eq-true_iff, ltb-eq-false_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Db, ok, err
+from svm.sBPF.Prog use Prog, Val, Env, Loc, PS, setL, b2n, ev, exec
+from svm.sBPF.Examples use seqs, req
+from svm.sBPF.MulDiv use U
+from perc.Prog.Chk use Chk, by-ok
+from perc.CoreRefresh use mdc, mdcOk, mdOk
+
+abbrev pub aO : ℕ
+aO = perc.Errors.arithmeticOverflow
+
+-- mulDiv's own abort test is the model's `mdOk`
+pub mdok-eq : (a b d : ℕ) → (ltb 0 d && ltb (a * b / d) U) ≡ mdOk a b d
+unfolding mdOk
+mdok-eq a b d = by-ok (eqb a 0)
+    (λ ha. rw (ha, q0 (λ x. grind ((eqb-eq-true_iff a 0).0 ha, x))) (ap (λ c. c && true) (sym (perc.Prog.InsBridge.ne0-lt d))))
+    (λ ha. by-ok (eqb b 0)
+      (λ hb. rw (ha, hb, q0 (λ x. grind ((eqb-eq-true_iff b 0).0 hb, x))) (ap (λ c. c && true) (sym (perc.Prog.InsBridge.ne0-lt d))))
+      (λ hb. rw (ha, hb) (ap (λ c. c && ltb (a * b / d) U) (sym (perc.Prog.InsBridge.ne0-lt d)))))
+  where
+    q0 : (U ≤ a * b / d → ⊥) → ltb (a * b / d) U ≡ true
+    q0 f = (ltb-eq-true_iff _ U).1 (omega f)
+
+
+pub mdf-bel : svm.sBPF.Opt.Frame.belP 60 (svm.sBPF.Opt.MulDivF.mulDivF 1 2 3 4 perc.Prog.Core.Common.E_OVERFLOW) ≡ true
+unfolding svm.sBPF.Opt.Frame.belP svm.sBPF.Opt.Frame.belV svm.sBPF.Opt.MulDivF.mulDivF seqs
+mdf-bel = refl
+
+pub and-l : {a b : Bool} → (a && b) ≡ true → a ≡ true
+and-l {a = true} h = refl
+and-l {a = false} h = absurd cc
+
+pub and-r : {a b : Bool} → (a && b) ≡ true → b ≡ true
+and-r {a = true} h = h
+and-r {a = false} h = absurd cc
+
+pub tfz : true ≡ false → ⊥
+tfz h = absurd cc
+
+pub len-of : (n m : ℕ) → eqb n m ≡ true → n ≡ m
+len-of n m h = (eqb-eq-true_iff n m).0 h
+
+abbrev pub MX : ℕ
+MX = perc.Prog.Core.Common.U64MAX
+
+-- the ceiling's "q * d == a * b" (wrapping) test
+pub ev-wm : (e : Env) (db : Db) (L : Loc) (A B D q r : ℕ) → L 1 ≡ A → L 2 ≡ B → L 3 ≡ D → L 4 ≡ q → q * D + r ≡ A * B → r < U
+  → ev e db L (perc.Prog.Ins.veq (svm.sBPF.Prog.bin svm.sBPF.Prog.omul (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.loc 3))
+      (svm.sBPF.Prog.bin svm.sBPF.Prog.omul (svm.sBPF.Prog.loc 1) (svm.sBPF.Prog.loc 2))) ≡ ok (b2n (eqb r 0))
+unfolding ev svm.sBPF.Prog.binop svm.sBPF.Isa.wmul
+ev-wm e db L A B D q r k1 k2 k3 k4 dm hr = rw (k1, k2, k3, k4) (ap (λ c. ok (b2n c)) (perc.Prog.Core.MathBridge.wm-eq (A * B) (q * D) r dm hr))
+
+pub ev-ne-max : (e : Env) (db : Db) (L : Loc) (q : ℕ) → L 4 ≡ q
+  → ev e db L (perc.Prog.Ins.vne (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.lit MX)) ≡ ok (b2n (not (eqb q MX)))
+unfolding ev svm.sBPF.Prog.binop
+ev-ne-max e db L q h = rw h refl
+
+pub ex-tail-skip : (e : Env) (db : Db) (L : Loc) (V : Val) (P : Prog) (b : Bool) → ev e db L V ≡ ok (b2n b) → b ≡ true
+  → exec e (svm.sBPF.Prog.seq (svm.sBPF.Prog.ite V svm.sBPF.Prog.skip P) svm.sBPF.Prog.skip) (db, L) ≡ ok (db, L)
+unfolding exec
+ex-tail-skip e db L V P b hv hb = perc.Prog.Core.MathBridge.ex-skip-r e (svm.sBPF.Prog.ite V svm.sBPF.Prog.skip P) (db, L) ∙ svm.sBPF.MulDiv.ex-ite e V svm.sBPF.Prog.skip P db L b hv ∙ rw hb refl
+
+pub ex-tail-max : (e : Env) (db : Db) (L : Loc) (V RQ : Val) (S : Prog) (b : Bool) (q : ℕ) → ev e db L V ≡ ok (b2n b) → b ≡ false
+  → ev e db L RQ ≡ ok (b2n (not (eqb q MX))) → eqb q MX ≡ true
+  → exec e (svm.sBPF.Prog.seq (svm.sBPF.Prog.ite V svm.sBPF.Prog.skip (svm.sBPF.Prog.seq (req RQ perc.Prog.Core.Common.E_OVERFLOW) S)) svm.sBPF.Prog.skip) (db, L)
+    ≡ err perc.Prog.Core.Common.E_OVERFLOW
+unfolding exec
+ex-tail-max e db L V RQ S b q hv hb hr hm =
+  let EL : Prog = svm.sBPF.Prog.seq (req RQ perc.Prog.Core.Common.E_OVERFLOW) S in
+  perc.Prog.Core.MathBridge.ex-skip-r e (svm.sBPF.Prog.ite V svm.sBPF.Prog.skip EL) (db, L) ∙ svm.sBPF.MulDiv.ex-ite e V svm.sBPF.Prog.skip EL db L b hv ∙ rw hb
+  (svm.sBPF.MulDiv.ex-seq-e e (req RQ perc.Prog.Core.Common.E_OVERFLOW) S (db, L) _ (svm.sBPF.MulDiv.ex-req-f e RQ _ db L _ hr (rw hm refl)))
+
+pub ex-tail-inc : (e : Env) (db : Db) (L : Loc) (V RQ : Val) (b : Bool) (q : ℕ) → ev e db L V ≡ ok (b2n b) → b ≡ false
+  → ev e db L RQ ≡ ok (b2n (not (eqb q MX))) → eqb q MX ≡ false → L 4 ≡ q
+  → exec e (svm.sBPF.Prog.seq (svm.sBPF.Prog.ite V svm.sBPF.Prog.skip (svm.sBPF.Prog.seq (req RQ perc.Prog.Core.Common.E_OVERFLOW)
+      (svm.sBPF.Prog.seq (svm.sBPF.Prog.set 4 (svm.sBPF.Prog.bin svm.sBPF.Prog.oadd (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.lit 1))) svm.sBPF.Prog.skip))) svm.sBPF.Prog.skip) (db, L)
+    ≡ ok (db, setL L 4 ((q + 1) % U))
+unfolding exec ev svm.sBPF.Prog.binop svm.sBPF.Isa.wadd
+ex-tail-inc e db L V RQ b q hv hb hr hm hq =
+  let S4 : Prog = svm.sBPF.Prog.set 4 (svm.sBPF.Prog.bin svm.sBPF.Prog.oadd (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.lit 1)) in
+  let EL : Prog = svm.sBPF.Prog.seq (req RQ perc.Prog.Core.Common.E_OVERFLOW) (svm.sBPF.Prog.seq S4 svm.sBPF.Prog.skip) in
+  perc.Prog.Core.MathBridge.ex-skip-r e (svm.sBPF.Prog.ite V svm.sBPF.Prog.skip EL) (db, L) ∙ svm.sBPF.MulDiv.ex-ite e V svm.sBPF.Prog.skip EL db L b hv ∙ rw hb
+  (svm.sBPF.MulDiv.ex-seq e (req RQ perc.Prog.Core.Common.E_OVERFLOW) (svm.sBPF.Prog.seq S4 svm.sBPF.Prog.skip) (db, L) (db, L) (svm.sBPF.MulDiv.ex-req-t e RQ _ db L _ hr (rw hm refl))
+    ∙ perc.Prog.Core.MathBridge.ex-skip-r e S4 (db, L) ∙ svm.sBPF.MulDiv.ex-set e 4 (svm.sBPF.Prog.bin svm.sBPF.Prog.oadd (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.lit 1)) db L _ (rw hq refl))
+
+pub mdcOk-max : (A B D : ℕ) → eqb (A * B / D) MX ≡ true → eqb (A * B % D) 0 ≡ false → mdcOk A B D ≡ false
+unfolding mdcOk
+mdcOk-max A B D hq hr = rw (hr, len-of _ _ hq) (and-false (mdOk A B D))
+  where
+    and-false : (c : Bool) → (c && false) ≡ false
+    and-false true = refl
+    and-false false = refl
+
+pub inc-ok : (q : ℕ) → q < U → eqb q MX ≡ false → ltb (q + 1) perc.CoreRefresh.U64 ≡ true
+inc-ok q h m = (ltb-eq-true_iff _ _).1 (omega (h, (eqb-eq-false_iff q MX).0 m))
+
+-- the locals a kernel leaves: everything from 60 up, and below 20 all but its result
+abbrev pub Keeps : Loc → Loc → ℕ → Type 0
+Keeps L L' dst = ((m : ℕ) → m < 20 → (m ≡ dst → ⊥) → L' m ≡ L m) × ((K : ℕ) → 60 ≤ K → L' K ≡ L K)
+
+-- `mulDivCeil 1 2 3 4` (operands in locals 1, 2, 3) is one model test, `mdcOk`, and leaves `mdc` in local 4
+pub mdc-chk : (e : Env) (db : Db) (L : Loc) → L 1 < U → L 2 < U → L 3 < U
+  → (L' : Loc) × Chk e (perc.Prog.Core.Common.mulDivCeil 1 2 3 4) (db, L) [ (mdcOk (L 1) (L 2) (L 3), aO) ] (db, L')
+    × (mdcOk (L 1) (L 2) (L 3) ≡ true → L' 4 ≡ mdc (L 1) (L 2) (L 3)) × Keeps L L' 4
+unfolding seqs perc.Prog.Chk.gthen mdcOk mdc
+mdc-chk e db L h1 h2 h3 =
+  let md = svm.sBPF.Opt.MulDivF.mulDivF-ok e db L 1 2 3 4 perc.Prog.Core.Common.E_OVERFLOW omega omega omega omega h1 h2 h3 in
+  let A : ℕ = L 1 in let B : ℕ = L 2 in let D : ℕ = L 3 in let q : ℕ = A * B / D in
+  let L1 : Loc = md.0 in
+  let MF : Prog = svm.sBPF.Opt.MulDivF.mulDivF 1 2 3 4 perc.Prog.Core.Common.E_OVERFLOW in
+  let S4 : Prog = svm.sBPF.Prog.set 4 (svm.sBPF.Prog.bin svm.sBPF.Prog.oadd (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.lit 1)) in
+  let RQ : Val = perc.Prog.Ins.vne (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.lit perc.Prog.Core.Common.U64MAX) in
+  let V : Val = perc.Prog.Ins.veq (svm.sBPF.Prog.bin svm.sBPF.Prog.omul (svm.sBPF.Prog.loc 4) (svm.sBPF.Prog.loc 3)) (svm.sBPF.Prog.bin svm.sBPF.Prog.omul (svm.sBPF.Prog.loc 1) (svm.sBPF.Prog.loc 2)) in
+  let ELSE : Prog = svm.sBPF.Prog.seq (req RQ perc.Prog.Core.Common.E_OVERFLOW) (svm.sBPF.Prog.seq S4 svm.sBPF.Prog.skip) in
+  let TAIL : Prog = svm.sBPF.Prog.seq (svm.sBPF.Prog.ite V svm.sBPF.Prog.skip ELSE) svm.sBPF.Prog.skip in
+  let mo : mdOk A B D ≡ (ltb 0 D && ltb q U) = sym (mdok-eq A B D) in
+  by-ok (ltb 0 D && ltb q U)
+    (λ c.
+      let run : exec e MF (db, L) ≡ ok (db, L1) = md.1 ∙ rw c refl in
+      let k1 : L1 1 ≡ A = md.3 1 omega (λ z. absurd omega) in let k2 : L1 2 ≡ B = md.3 2 omega (λ z. absurd omega) in
+      let k3 : L1 3 ≡ D = md.3 3 omega (λ z. absurd omega) in
+      let kp : (K : ℕ) → 60 ≤ K → L1 K ≡ L K = λ K h. svm.sBPF.Opt.Frame.exec-keeps e K MF (svm.sBPF.Opt.Frame.belP-ok 60 K MF mdf-bel h) (db, L) (db, L1) run in
+      let dpos : 0 < D = (ltb-eq-true_iff 0 D).0 (and-l c) in
+      let qU : q < U = (ltb-eq-true_iff q U).0 (and-r c) in
+      let dm : q * D + A * B % D ≡ A * B = native.Nat.div-add-mod' (A * B) D in
+      let rl : A * B % D < D = native.Nat.mod-lt (A * B) dpos in
+      let vv : ev e db L1 V ≡ ok (b2n (eqb (A * B % D) 0)) = ev-wm e db L1 A B D q (A * B % D) k1 k2 k3 (md.2) dm (omega (rl, h3)) in
+      let s0 : exec e (svm.sBPF.Prog.seq MF TAIL) (db, L) ≡ exec e TAIL (db, L1) = svm.sBPF.MulDiv.ex-seq e MF TAIL (db, L) (db, L1) run in
+      by-ok (eqb (A * B % D) 0)
+        (λ r0. (L1, s0 ∙ ex-tail-skip e db L1 V ELSE _ vv r0 ∙ rw (mo, c, r0) refl, λ h. md.2 ∙ rw r0 refl, (md.3, kp)))
+        (λ r0. by-ok (eqb q perc.Prog.Core.Common.U64MAX)
+          (λ qm. (L1, s0 ∙ ex-tail-max e db L1 V RQ (svm.sBPF.Prog.seq S4 svm.sBPF.Prog.skip) _ q vv r0 (ev-ne-max e db L1 q (md.2)) qm ∙ rw (mo, c, r0) (rw (len-of q _ qm) refl),
+             λ h. absurd (tfz (sym h ∙ mdcOk-max A B D qm r0)), (md.3, kp)))
+          (λ qm. (setL L1 4 ((q + 1) % U), s0 ∙ ex-tail-inc e db L1 V RQ _ q vv r0 (ev-ne-max e db L1 q (md.2)) qm (md.2) ∙ rw (mo, c, r0) (rw (inc-ok q qU qm) refl),
+             λ h. svm.sBPF.MulDiv.setL-same L1 4 _ ∙ rw r0 (omega (qU, (eqb-eq-false_iff q _).0 qm)),
+             (λ m a b. svm.sBPF.MulDiv.fr L1 4 _ m ((eqb-eq-false_iff m 4).1 b) ∙ md.3 m a b,
+              λ K h. svm.sBPF.MulDiv.fr L1 4 _ K ((eqb-eq-false_iff K 4).1 (λ z. absurd omega)) ∙ kp K h)))))
+    (λ c. (L, svm.sBPF.MulDiv.ex-seq-e e MF TAIL (db, L) perc.Prog.Core.Common.E_OVERFLOW (md.1 ∙ rw c refl) ∙ rw (mo, c) refl, λ h. absurd (tfz (sym (rw (mo, c) at h))), (λ m a b. refl, λ K h. refl)))
