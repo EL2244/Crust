@@ -90,10 +90,40 @@ def side_cap_red(oi, rM, rL, qty):
     req(red > 0 and rL >= red and rM >= red, 103)
     return red
 
+def close_cap_u64(m, f, mid, tgt):
+    k = find_leg(f, mid)
+    if k >= 8: return 0
+    q = LBf(k)
+    if g8(f, q + 1) != tgt: return 0
+    rL = g64(f, q + 48)
+    if rL == 0: return 0
+    oi, raw = g64(m, 208 if tgt == 1 else 216), g64(m, 224 if tgt == 1 else 232)
+    if oi == 0 or raw == 0: return 0
+    if oi == raw: return rL if rL < oi else oi
+    x = muldiv(rL, oi, raw); return x if x < oi else oi
+
 def trade(accts, keys, mode, qty, ex, slot):
-    d, m, fA, fB = accts[D][1], accts[M][1], accts[keys[2]][1], accts[keys[4]][1]
-    mkts = [M] + keys[6:]
     req(ex <= MAX_PRICE, 103)
+    if mode == 4:
+        req(qty > 0, 103)
+        m = accts[M][1]; fB, fS = accts[keys[2]][1], accts[keys[4]][1]; mid = g64(m, 8)
+        cB, cS = close_cap_u64(m, fB, mid, 2), close_cap_u64(m, fS, mid, 1)
+        both = min(qty, min(cB, cS))
+        if both > 0: core(accts, keys, 1, both, ex, slot, keys[4], keys[2])
+        rem1 = qty - both; rem2 = rem1
+        if rem1 > 0:
+            rS, rB = close_cap_u64(m, fS, mid, 1), close_cap_u64(m, fB, mid, 2)
+            if rS > 0:
+                h = min(rem1, rS); core(accts, keys, 2, h, ex, slot, keys[4], keys[2]); rem2 = rem1 - h
+            elif rB > 0:
+                h = min(rem1, rB); core(accts, keys, 3, h, ex, slot, keys[2], keys[4]); rem2 = rem1 - h
+        if rem2 > 0: core(accts, keys, 0, rem2, ex, slot, keys[2], keys[4])
+        return
+    core(accts, keys, mode, qty, ex, slot, keys[2], keys[4])
+
+def core(accts, keys, mode, qty, ex, slot, kL, kS):
+    d, m, fA, fB = accts[D][1], accts[M][1], accts[kL][1], accts[kS][1]
+    mkts = [M] + keys[6:]
     req(qty > 0, 103)
     st = g8(m, 4); mid = g64(m, 8)
     if mode == 0:
@@ -146,6 +176,32 @@ def trade(accts, keys, mode, qty, ex, slot):
         mark = g64(m, 80)
         if ex != 0 and ex != mark: im(accts, fB if ex > mark else fA, mkts, slot)
         free_leg(fA, kA); free_leg(fB, kB)
+    elif mode in (2, 3):
+        req(st in (0, 1), 101)
+        if st == 0:
+            last = g64(m, 88); age = slot - last if slot >= last else 0; req(age <= g64(m, 112), 106)
+        tgt = 1 if mode == 2 else 2
+        oiSide, rMktSide = g64(m, 208 if mode == 2 else 216), g64(m, 224 if mode == 2 else 232)
+        req(oiSide > 0 and qty <= oiSide, 103)
+        kS = find_leg(fA, mid); req(kS < 8, 125)
+        req(gkey(fA, LBf(kS) + 16) == M, 110); req(g8(fA, LBf(kS) + 1) == tgt, 121)
+        kB = find_or_alloc(fB, mid); sB = g8(fB, LBf(kB) + 1); req(sB == 0 or sB == tgt, 121)
+        settle_and_refresh(d, m, fA, LBf(kS), slot, False); settle_and_refresh(d, m, fB, LBf(kB), slot, False)
+        rSell = g64(fA, LBf(kS) + 48); xf = side_cap_red(oiSide, rMktSide, rSell, qty)
+        if rSell - xf > 0: req(closecap(rSell - xf, oiSide, rMktSide) > 0, 103)
+        debit_leg(m, fA, kS, xf, slot)
+        if mode == 2: spread(m, fB, fA, qty, ex, True)
+        else: spread(m, fA, fB, qty, ex, True)
+        mark = g64(m, 80); fee = mreq(qty, mark, g64(m, 152))
+        if fee > 0:
+            cB = g64(fB, 88); req(cB >= fee, 108); u64(fB, 88, cB - fee)
+            u64(d, 96, chk_sub(g64(d, 96), fee)); u64(m, 304, chk_add(g64(m, 304), fee)); u64(d, 120, chk_add(g64(d, 120), fee))
+            premium(m, qty, ex, mark, oiSide)
+        credit_leg(m, fB, kB, tgt, xf, slot)
+        im(accts, fB, mkts, slot)
+        if ex != 0 and ex != mark:
+            if (mode == 2 and ex < mark) or (mode == 3 and ex > mark): im(accts, fA, mkts, slot)
+        free_leg(fA, kS)
     else:
         raise Fail(103)
 
@@ -161,7 +217,7 @@ from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
 from svm.Account use Account, Db, Ix, Res, ok, err, empty
 
-pub unfolding K = (perc.LiqFx.K, perc.CoreTrade.trade, perc.CoreTrade.tradeHead, perc.CoreTrade.tradeOpen, perc.CoreTrade.tradeClose, perc.CoreTrade.closePre, perc.CoreTrade.openPre, perc.CoreTrade.sidesOk,
+pub unfolding K = (perc.LiqFx.K, perc.CoreTrade.trade, perc.CoreTrade.tradeHead, perc.CoreTrade.tradeOpen, perc.CoreTrade.tradeClose, perc.CoreTrade.tradeHand, perc.CoreTrade.handPre, perc.CoreTrade.tradeNet, perc.CoreTrade.closeCapOf, perc.CoreTrade.closeCapOfOk, perc.CoreTrade.closePre, perc.CoreTrade.openPre, perc.CoreTrade.sidesOk,
   perc.CoreTrade.spreadStep, perc.CoreTrade.spreadChecks, perc.CoreTrade.spreadEffects, perc.CoreTrade.spreadOn, perc.CoreTrade.spreadAmt,
   perc.CoreTrade.feeStep, perc.CoreTrade.feeChecks, perc.CoreTrade.feeEffects, perc.CoreTrade.premOn, perc.CoreTrade.premV, perc.CoreTrade.premEffects,
   perc.CoreTrade.rawAdd, perc.CoreTrade.rawAddOk, perc.CoreTrade.openV, perc.CoreTrade.openMkt, perc.CoreTrade.imCs,
@@ -176,6 +232,15 @@ cases = [
       [(2, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)], (3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)),
   ("ClosePartWide", 1, 1_000_000, 51_000_000, [(1, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)],
       [(2, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)], (3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)),
+  # hand-off of 1.0 of A's long to B (mode 2); B pays the spread when exec > mark
+  ("HandLong", 2, 1_000_000, 50_050_000, [(1, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)], [],
+      (3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)),
+  # hand-off of 1.0 of A's short to B (mode 3)
+  ("HandShort", 3, 1_000_000, 50_000_000, [(2, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)], [],
+      (3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)),
+  # netted: A (buyer, short 1.0) buys 3.0 from B (seller, long 2.0): close 1.0, hand-off 1.0 of B's long, open 1.0
+  ("Net", 4, 3_000_000, 50_000_000, [(2, 1_000_000, 1_000_000_000, 0, 2_500_000, 5_000_000, 2_500_000, 400)],
+      [(1, 2_000_000, 1_000_000_000, 0, 5_000_000, 10_000_000, 5_000_000, 400)], (2_000_000, 2_000_000, 1_000_000, 1_000_000, 2)),
 ]
 for (name, mode, qty, ex, la, lb, mk) in cases:
     fa, fb = pfl(OA, 50_000_000, la), pfl(OB, 50_000_000, lb)

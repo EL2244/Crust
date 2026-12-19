@@ -1,6 +1,5 @@
 -- Core's trade kernel (Kernels.lean `tradeCore`) modes 0 (open / increase) and 1 (bilateral close), and op 11
 -- Trade (TradeAndLiqOps.lean `handleTrade`), as chains of stages over the intermediate states (like op 12).
--- Modes 2/3 (hand-off) and 4 (netted) are not ported: here they fail.
 -- op 11 accounts: 0 dex, 1 mkt, 2 pflL (the long side), 3 ownerL (signer), 4 pflS (the short side), 5 ownerS
 -- (signer; may repeat 3), then the trailing markets of the freshness checks. Data [11, mode u8, qty u64, execPrice u64?].
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌, ◌/◌, ◌%◌
@@ -265,6 +264,78 @@ tradeClose a A B d0 =
   bind (step (cond (eqb a.exec 0 || eqb a.exec mark) [] (imCs a.prog a.mkts d8 payer a.slot)) [] d8) (λ d9.
   bind (freeStep A kA d9) (λ d10. freeStep B kB d10))))))))))
 
+-- ---- MODES 2 / 3 (hand-off): the seller L passes `qty` of its long (2) / short (3) leg to the buyer S; the
+-- market's OI, raw basis and ADL are untouched; the buyer pays the trade fee
+unfoldable pub handPre : TA → ℕ → ℕ → Db → List (Bool × ℕ)
+handPre a mode L d0 =
+  let M = a.M in let mid = fld 8 d0 M 8 in let st = fld 1 d0 M 4 in
+  let last = fld 8 d0 M 88 in let age = cond (leb last a.slot) (a.slot - last) 0 in
+  let tgt = cond (eqb mode 2) 1 2 in let oiSide = fld 8 d0 M (cond (eqb mode 2) 208 216) in
+  let kS = findLeg d0 L mid in
+  [ (ltb 0 a.qty, invalidParams), (eqb st 0 || eqb st 1, invalidStatus), (not (eqb st 0) || leb age (fld 8 d0 M 112), oracleStale)
+  , (ltb 0 oiSide && leb a.qty oiSide, invalidParams), (ltb kS 8, legNotFound), (eqb (fld 32 d0 L (legB kS + 16)) M, marketMismatch)
+  , (eqb (fld 1 d0 L (legB kS + 1)) tgt, invalidSide) ]
+
+unfoldable pub tradeHand : TA → ℕ → ℕ → ℕ → Db → Res Db
+tradeHand a mode L S d0 =
+  let D = a.D in let M = a.M in let mid = fld 8 d0 M 8 in
+  let tgt = cond (eqb mode 2) 1 2 in let oiO2 = cond (eqb mode 2) 208 216 in let rO2 = cond (eqb mode 2) 224 232 in
+  let oiSide = fld 8 d0 M oiO2 in
+  let kS = findLeg d0 L mid in let kB = slotOf d0 S mid in
+  bind (step (std.List.◌++◌ (handPre a mode L d0) (allocChecks d0 S M mid)) (allocEffects d0 S M mid) d0) (λ d1.
+  let sB = fld 1 d1 S (legB kB + 1) in
+  let uL = refreshVG false d1 D M L kS a.slot in
+  bind (step ((eqb sB 0 || eqb sB tgt, invalidSide) ∷ uL.cs) (sarEffects D M L kS a.slot uL) d1) (λ d2.
+  let uS = refreshVG false d2 D M S kB a.slot in
+  bind (step uS.cs (sarEffects D M S kB a.slot uS) d2) (λ d3.
+  let rSell = fld 8 d3 L (legB kS + 48) in let rMkt = fld 8 d3 M rO2 in
+  let xf = redOf oiSide rMkt rSell a.qty in
+  bind (step (std.List.◌++◌ (redOk oiSide rMkt rSell a.qty) (std.List.◌++◌
+       [ (eqb (rSell - xf) 0 || (closeCapOk (rSell - xf) oiSide rMkt && ltb 0 (closeCap (rSell - xf) oiSide rMkt)), invalidParams) ]
+       (debitChecks d3 M L kS xf)))
+     (debitEffects d3 M L kS xf) d3) (λ d4.
+  bind (syncStep M L kS a.slot d4) (λ d5.
+  bind (cond (eqb mode 2) (spreadStep M S L a.qty a.exec true d5) (spreadStep M L S a.qty a.exec true d5)) (λ d6.
+  let mark = fld 8 d6 M 80 in let fee = mreq a.qty mark (fld 8 d6 M 152) in
+  bind (step [ (mreqOk a.qty mark (fld 8 d6 M 152), arithmeticOverflow) ] [] d6) (λ d6b.
+  bind (feeStep D M S fee d6b) (λ d7.
+  bind (step [] (cond (eqb fee 0) [] [ wfield 8 M 352 (cond (premOn d7 M a.exec oiSide) (premV d7 M a.qty a.exec oiSide) (fld 8 d7 M 352)) ]) d7) (λ d8.
+  bind (step (creditChecks d8 M S kB xf) (creditEffects d8 M S kB tgt xf) d8) (λ d9.
+  bind (syncStep M S kB a.slot d9) (λ d10.
+  let sellerPaid = not (eqb a.exec 0 || eqb a.exec mark) && ((eqb mode 2 && ltb a.exec mark) || (eqb mode 3 && ltb mark a.exec)) in
+  bind (step (std.List.◌++◌ (imCs a.prog a.mkts d10 S a.slot) (cond sellerPaid (imCs a.prog a.mkts d10 L a.slot) [])) [] d10) (λ d11.
+  freeStep L kS d11))))))))))))
+
+-- ---- MODE 4 (netted, `tradeNettedCore`): the buyer B buys `qty` from the seller S: first a bilateral close of
+-- S's long against B's short, then a hand-off of what is left of either, then an open of the rest
+-- `legCloseCapU64`: what a close could take from F's leg on M of side `tgt` (0 if none)
+unfoldable pub closeCapOf : Db → ℕ → ℕ → ℕ → ℕ
+closeCapOf db M F tgt = let k = findLeg db F (fld 8 db M 8) in let lb = legB k in let rL = fld 8 db F (lb + 48) in
+  let oi = fld 8 db M (cond (eqb tgt 1) 208 216) in let raw = fld 8 db M (cond (eqb tgt 1) 224 232) in
+  cond (leb 8 k || not (eqb (fld 1 db F (lb + 1)) tgt) || eqb rL 0 || eqb oi 0 || eqb raw 0) 0
+    (cond (eqb oi raw) (mn rL oi) (mn (md rL oi raw) oi))
+unfoldable pub closeCapOfOk : Db → ℕ → ℕ → ℕ → Bool
+closeCapOfOk db M F tgt = let k = findLeg db F (fld 8 db M 8) in let lb = legB k in let rL = fld 8 db F (lb + 48) in
+  let oi = fld 8 db M (cond (eqb tgt 1) 208 216) in let raw = fld 8 db M (cond (eqb tgt 1) 224 232) in
+  leb 8 k || not (eqb (fld 1 db F (lb + 1)) tgt) || eqb rL 0 || eqb oi 0 || eqb raw 0 || eqb oi raw || mdOk rL oi raw
+
+abbrev pub withQ : TA → ℕ → TA
+withQ a q = record a { qty = q }
+
+unfoldable pub tradeNet : TA → ℕ → ℕ → Db → Res Db
+tradeNet a B S d0 =
+  let M = a.M in
+  let cB = closeCapOf d0 M B 2 in let cS = closeCapOf d0 M S 1 in let both = mn a.qty (mn cB cS) in
+  bind (step [ (ltb 0 a.qty, invalidParams), (closeCapOfOk d0 M B 2 && closeCapOfOk d0 M S 1, arithmeticOverflow) ] [] d0) (λ d0b.
+  bind (cond (ltb 0 both) (tradeClose (withQ a both) S B d0b) (ok d0b)) (λ d1.
+  let rem1 = a.qty - both in
+  let rS = closeCapOf d1 M S 1 in let rB = closeCapOf d1 M B 2 in
+  bind (step [ (eqb rem1 0 || (closeCapOfOk d1 M S 1 && closeCapOfOk d1 M B 2), arithmeticOverflow) ] [] d1) (λ d1b.
+  let hS = mn rem1 rS in let hB = mn rem1 rB in
+  bind (cond (eqb rem1 0) (ok d1b) (cond (ltb 0 rS) (tradeHand (withQ a hS) 2 S B d1b) (cond (ltb 0 rB) (tradeHand (withQ a hB) 3 B S d1b) (ok d1b)))) (λ d2.
+  let rem2 = cond (eqb rem1 0) 0 (cond (ltb 0 rS) (rem1 - hS) (cond (ltb 0 rB) (rem1 - hB) rem1)) in
+  cond (ltb 0 rem2) (tradeOpen (withQ a rem2) B S d2) (ok d2)))))
+
 -- ---- OP 11 Trade
 abbrev pub modeT : Ix → ℕ
 modeT ix = rd 1 ix.ixd 1
@@ -295,4 +366,6 @@ taOf ix = record { prog = ix.prog ; D = key ix 0 ; M = key ix 1 ; qty = qtyT ix 
 unfoldable pub trade : Ix → Db → Res Db
 trade ix db = bind (step (tradeHead ix db) [] db) (λ d0.
   cond (eqb (modeT ix) 0) (tradeOpen (taOf ix) (key ix 2) (key ix 4) d0)
-    (cond (eqb (modeT ix) 1) (tradeClose (taOf ix) (key ix 2) (key ix 4) d0) (err invalidParams)))
+    (cond (eqb (modeT ix) 1) (tradeClose (taOf ix) (key ix 2) (key ix 4) d0)
+    (cond (eqb (modeT ix) 2 || eqb (modeT ix) 3) (tradeHand (taOf ix) (modeT ix) (key ix 2) (key ix 4) d0)
+    (cond (eqb (modeT ix) 4) (tradeNet (taOf ix) (key ix 2) (key ix 4) d0) (err invalidParams)))))
