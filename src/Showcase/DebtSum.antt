@@ -1173,3 +1173,106 @@ fdis-sar3 core U ab db D M F j slot σ π I sF j8 on s2 dm df mf lD lM hc =
     (λ k n sk. rw (ne k n (perc.LegSum.sf-ol core db k sk).1) refl)
     (sar-ei ab db D M F j slot j8 on df mf lF)
     RM.3 RM.4 RM.1 RM.2 (unfold perc.CoreRefresh.refreshVG in RM.0) (unfold perc.CoreRefresh.refreshVG in LE.0) (unfold perc.CoreRefresh.refreshVG in LE.1)
+
+-- the settle of a slot that is no open leg (side 0): no debt term moves (dPos = dNeg = 0); tp / fronted / rp move
+-- by the settle-and-realize, U by sf − charge + excess
+pub fdis-settle-flat : (core U : ℕ) (ab : Bool) (db post : Db) (D M F j σ π : ℕ)
+  → FDIs core U db M σ π → fld 1 db F (legB j + 1) ≡ 0
+  → allOk (perc.CoreRefresh.settleVG ab db D M F j).cs ≡ true
+  → allOk (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).cs ≡ true
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.OLs core db S)
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.Cover core 0 post M S → perc.LegRev.Cover core 0 db M S)
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.Cover core 1 post M S → perc.LegRev.Cover core 1 db M S)
+  → ((k : ℕ) → SF core db k → eI post k M ≡ eI db k M)
+  → (fld 8 post M 256 ≡ fld 8 db M 256) → (fld 8 post M 264 ≡ fld 8 db M 264) → (fld 8 post M 224 ≡ fld 8 db M 224) → (fld 8 post M 232 ≡ fld 8 db M 232)
+  → (fld 8 post M 176 ≡ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).rp)
+  → (fld 8 post M 192 ≤ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).tp)
+  → (fld 8 post M 360 ≤ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).fr)
+  → FDIs core (U + ((perc.CoreRefresh.settleVG ab db D M F j).sf - (perc.CoreRefresh.settleVG ab db D M F j).bc + satOf db M F j)) post M σ π
+fdis-settle-flat core U ab db post D M F j σ π I s0 h1 h2 olb cv0 cv1 ei k1 k2 r1 r2 erp etp efr S nd o c0 c1 =
+  let od = olb S o in
+  let Ev = λ (d : Db) (G : ℕ). eI d G M in
+  let K = fld 8 db M 256 * fld 8 db M 224 + fld 8 db M 264 * fld 8 db M 232 in
+  let base0 = I S nd od (cv0 S o c0) (cv1 S o c1) in
+  let base : (fld 8 db M 192 + fld 8 db M 360) * DS + K + σ ≤ (fld 8 db M 176 + U) * DS + sumV Ev db S + π = base0 in
+  let a0 : perc.Showcase.DebtStep.actOf db F j ≡ false = unfold perc.Showcase.DebtStep.actOf in rw s0 refl in
+  let dp : perc.Showcase.DebtStep.dPos db M F j ≡ 0 = unfold perc.Showcase.DebtStep.dPos in rw a0 refl in
+  let dn : perc.Showcase.DebtStep.dNeg db M F j ≡ 0 = unfold perc.Showcase.DebtStep.dNeg in rw a0 refl in
+  let fS : sumV Ev post S ≡ sumV Ev db S = svm.Trace.sumv-frame Ev db post S (λ k mk. ei k (od k mk)) in
+  let rd = refresh-debt2 ab db D M F j U (sumV Ev db S + π) (K + σ) h1 h2 (omega (base, dp, dn)) in
+  unfold lhsOf in rw (k1, k2, r1, r2, erp, fS) (omega (rd, etp, efr))
+
+-- the settle stage of a flat slot (side 0)
+pub fdis-sar-flat : (core U : ℕ) (ab : Bool) (db : Db) (D M F j slot σ π : ℕ)
+  → FDIs core U db M σ π → SF core db F → j < 8 → fld 1 db F (legB j + 1) ≡ 0
+  → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false → length (db D).bytes ≡ 136 → length (db M).bytes ≡ 464
+  → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
+  → FDIs core (U + ((perc.CoreRefresh.settleVG ab db D M F j).sf - (perc.CoreRefresh.settleVG ab db D M F j).bc + satOf db M F j))
+      (svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG ab db D M F j slot)) db) M σ π
+fdis-sar-flat core U ab db D M F j slot σ π I sF j8 s0 dm df mf lD lM hc =
+  let H = rv-cs ab db D M F j slot hc in let h1 = H.0 in let h2 = H.1 in
+  let br : (perc.CoreRefresh.refreshVG ab db D M F j slot).rp < perc.CoreRefresh.U64
+    = unfold perc.CoreRefresh.refreshVG in omega (zv-rp db M (perc.CoreRefresh.settleVG ab db D M F j), sv-rp ab db D M F j h1) in
+  let v = perc.CoreRefresh.refreshVG ab db D M F j slot in
+  let es = perc.CoreLiq.sarEffects D M F j slot v in
+  let p = svm.Contract.apply es db in
+  let lF : length (db F).bytes ≡ 976 = (perc.LegSum.sf-ol core db F sF).1 in
+  let fm : eqb F M ≡ false = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 mf (sym x)) in
+  let a4 : perc.LegOps.above4 es ≡ true = unfold perc.CoreLiq.sarEffects perc.LegOps.above4 legB in grind_qf ((native.Bool.leb-eq-true_iff 4 (legB j)).1 omega) in
+  let own = λ (k : ℕ). svm.Contract.apply-owner es db k in let len = λ (k : ℕ). svm.Contract.apply-length es db k in
+  let bk = perc.LegOps.back-of core db p own len (perc.LegOps.mg-of es db a4) in
+  -- every Core portfolio other than F is untouched
+  let ne : (k : ℕ) → (k ≡ F → ⊥) → length (db k).bytes ≡ 976 → p k ≡ db k = λ k n l. svm.Contract.apply-frame es db k
+      (unfold perc.CoreLiq.sarEffects svm.Contract.foot svm.Contract.effKey mem in
+        grind_qf ((eqb-eq-false_iff _ _).1 n, perc.LegOps.ne-len db k D 976 136 l lD (λ x. absurd cc), perc.LegOps.ne-len db k M 976 464 l lM (λ x. absurd cc))) in
+  -- F's raw sums are untouched (no flag / side / key / raw write in any slot)
+  let cf = perc.LegSum.sar-conf D M F j slot v df mf in
+  let o48 = perc.LegSum.confined-osm es F 48 8 j cf j8 omega in
+  let m0 : svm.Contract.missesAll es F (legB j) 1 ≡ true = unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (df, mf) in
+  let m1 : svm.Contract.missesAll es F (legB j + 1) 1 ≡ true = unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (df, mf) in
+  let m16 : svm.Contract.missesAll es F (legB j + 16) 32 ≡ true = unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (df, mf) in
+  let m48 : svm.Contract.missesAll es F (legB j + 48) 8 ≡ true = unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (df, mf) in
+  let qF : (i : ℕ) → i < 8 → (svm.Contract.missesAll es F (legB i) 1 ≡ true) × (svm.Contract.missesAll es F (legB i + 1) 1 ≡ true)
+      × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + 48) 8 ≡ true)
+    = λ i hi. bsp (eqb i j) (λ z. rw ((eqb-eq-true_iff _ _).0 z) (m0, m1, m16, m48)) (λ z. o48 i hi ((eqb-eq-false_iff _ _).0 z)) in
+  let lI0 : legI 0 p F M ≡ legI 0 db F M = perc.LegSum.legV-quiet es db F 48 8 M 1 qF in
+  let lI1 : legI 1 p F M ≡ legI 1 db F M = perc.LegSum.legV-quiet es db F 48 8 M 2 qF in
+  let pf0 : (k : ℕ) → SF core db k → legI 0 p k M ≡ legI 0 db k M
+    = λ k sk. bsp (eqb k F) (λ z. rw ((eqb-eq-true_iff _ _).0 z) lI0) (λ z. rw (ne k ((eqb-eq-false_iff _ _).0 z) (perc.LegSum.sf-ol core db k sk).1) refl) in
+  let pf1 : (k : ℕ) → SF core db k → legI 1 p k M ≡ legI 1 db k M
+    = λ k sk. bsp (eqb k F) (λ z. rw ((eqb-eq-true_iff _ _).0 z) lI1) (λ z. rw (ne k ((eqb-eq-false_iff _ _).0 z) (perc.LegSum.sf-ol core db k sk).1) refl) in
+  let fwd = perc.LegRev.fwd-of core db p own len (perc.LegOps.mg-of es db a4) in
+  let RM = sar-mkt2 ab db D M F j slot dm fm lM br in
+  let LE = sar-le ab db D M F j slot dm fm in
+  let eiF : eI p F M ≡ eI db F M
+    = let c = ei-conf es db F M j cf j8 in
+      let pre0 : eSlot (db F).bytes M j ≡ 0 = unfold eSlot slotOn perc.LegSum.sideSel in
+          let a1 : rd 1 (db F).bytes (legB j + 1) ≡ 0 = unfold fld in s0 in
+          rw a1 (bsp (not (eqb (rd 1 (db F).bytes (legB j)) 0) && eqb (rd 32 (db F).bytes (legB j + 16)) M) (λ t. rw t refl) (λ t. rw t refl)) in
+      let a1p : rd 1 (p F).bytes (legB j + 1) ≡ 0 = unfold fld in svm.Contract.fld-apply-miss es db F (legB j + 1) 1 m1 ∙ s0 in
+      let post0 : eSlot (p F).bytes M j ≡ 0 = unfold eSlot slotOn perc.LegSum.sideSel in
+          rw a1p (bsp (not (eqb (rd 1 (p F).bytes (legB j)) 0) && eqb (rd 32 (p F).bytes (legB j + 16)) M) (λ t. rw t refl) (λ t. rw t refl)) in
+      omega (c, pre0, post0) in
+  fdis-settle-flat core U ab db p D M F j σ π I s0 h1 h2
+    (λ S o k m. bk k false (o k m))
+    (λ S o c G sg pp. c G (fwd G sg) (rw (pf0 G sg) pp))
+    (λ S o c G sg pp. c G (fwd G sg) (rw (pf1 G sg) pp))
+    (λ k sk. bsp (eqb k F) (λ z. rw ((eqb-eq-true_iff _ _).0 z) eiF) (λ z. rw (ne k ((eqb-eq-false_iff _ _).0 z) (perc.LegSum.sf-ol core db k sk).1) refl))
+    RM.3 RM.4 RM.1 RM.2 (unfold perc.CoreRefresh.refreshVG in RM.0) (unfold perc.CoreRefresh.refreshVG in LE.0) (unfold perc.CoreRefresh.refreshVG in LE.1)
+
+-- ==== ANY SETTLE STAGE of an active slot keyed to M (open leg or flat slot)
+pub fdis-sar-any : (core U : ℕ) (ab : Bool) (db : Db) (D M F j slot σ π : ℕ)
+  → FDIs core U db M σ π → SF core db F → j < 8 → eqb (fld 1 db F (legB j)) 0 ≡ false → fld 32 db F (legB j + 16) ≡ M → fld 1 db F (legB j + 1) ≤ 2
+  → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false → length (db D).bytes ≡ 136 → length (db M).bytes ≡ 464
+  → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
+  → FDIs core (U + ((perc.CoreRefresh.settleVG ab db D M F j).sf - (perc.CoreRefresh.settleVG ab db D M F j).bc + satOf db M F j))
+      (svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG ab db D M F j slot)) db) M σ π
+fdis-sar-any core U ab db D M F j slot σ π I sF j8 act key s2 dm df mf lD lM hc =
+  bsp (eqb (fld 1 db F (legB j + 1)) 0)
+    (λ z. fdis-sar-flat core U ab db D M F j slot σ π I sF j8 ((eqb-eq-true_iff _ _).0 z) dm df mf lD lM hc)
+    (λ z. let on : slotOn (db F).bytes M 9 j ≡ true
+            = let ac : not (eqb (rd 1 (db F).bytes (legB j)) 0) ≡ true = unfold fld in grind_qf act in
+              let ky : eqb (rd 32 (db F).bytes (legB j + 16)) M ≡ true = (eqb-eq-true_iff _ _).1 (unfold fld in key) in
+              let sd : not (eqb (rd 1 (db F).bytes (legB j + 1)) 0) ≡ true = unfold fld in grind_qf z in
+              unfold slotOn perc.LegSum.sideSel in rw (ac, ky, sd) refl in
+      fdis-sar3 core U ab db D M F j slot σ π I sF j8 on s2 dm df mf lD lM hc)
