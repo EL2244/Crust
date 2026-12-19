@@ -377,3 +377,47 @@ claim-mo core ix db post h I =
                    , unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (fd, fm, hi, j8))
                    , unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (fd, fm, hi, j8))
                    , unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (fd, fm, hi, j8)) )) mF))) I
+
+-- ==== MargOk reads only k's header totals and each slot's in-use byte, side and margins
+pub mo-reads : (d e : Db) (k : ℕ) → fld 8 e k 96 ≡ fld 8 d k 96 → fld 8 e k 104 ≡ fld 8 d k 104
+  → ((i : ℕ) → i < 8 → (fld 1 e k (legB i) ≡ fld 1 d k (legB i)) × (fld 1 e k (legB i + 1) ≡ fld 1 d k (legB i + 1))
+      × (fld 8 e k (legB i + 72) ≡ fld 8 d k (legB i + 72)) × (fld 8 e k (legB i + 80) ≡ fld 8 d k (legB i + 80)))
+  → MargOk d k → MargOk e k
+mo-reads d e k t96 t104 r m =
+  let sl : (o : ℕ) → ((i : ℕ) → i < 8 → fld 8 e k (legB i + o) ≡ fld 8 d k (legB i + o)) → msum o (e k).bytes ≡ msum o (d k).bytes = λ o h.
+    perc.LockSum.ssum-eq o (d k).bytes (e k).bytes 8 (λ i hi.
+      let e0 : rd 1 (e k).bytes (legB i) ≡ rd 1 (d k).bytes (legB i) = unfold fld in (r i hi).0 in
+      let eo : rd 8 (e k).bytes (legB i + o) ≡ rd 8 (d k).bytes (legB i + o) = unfold fld in h i hi in
+      unfold sslot in rw (e0, eo) refl) in
+  let s72 = sl 72 (λ i hi. (r i hi).2) in let s80 = sl 80 (λ i hi. (r i hi).3) in
+  ( ( (omega (t96, s72, m.0.0.0), omega (t104, s80, m.0.0.1))
+    , λ j hj nj fl sd. let q = r j hj in rw (q.2, q.3) (m.0.1 j hj nj (rw (← q.0) fl) (sym q.1 ∙ sd)) )
+  , λ j hj. let q = r j hj in rw (q.2, q.3) (m.1 j hj) )
+
+-- A CASH OP: it writes a bucket of its market / portfolio `k1` (a portfolio's capital at 88) and its Dex; no margin
+pub cw-mo : (core : ℕ) (db post : Db) (k0 k1 cO tO : ℕ) → perc.Buckets.CoreWrite core db post k0 k1 cO tO → cO + 8 ≤ 96
+  → native.List.length (db k0).bytes ≡ 136 → MO core db → MO core post
+cw-mo core db post k0 k1 cO tO W cb l0 I k o l =
+  let o0 : (db k).owner ≡ core = sym (W.own k) ∙ o in
+  let l1 : native.List.length (db k).bytes ≡ 976 = sym (W.len k o0) ∙ l in
+  bsp (eqb k k1)
+    (λ z. let kk : k ≡ k1 = (eqb-eq-true_iff _ _).0 z in
+      let a : (w o2 : ℕ) → 96 ≤ o2 → fld w post k1 o2 ≡ fld w db k1 o2 = λ w o2 h. W.at1 w o2 (inr (omega (cb, h))) in
+      rw kk (mo-reads db post k1 (a 8 96 omega) (a 8 104 omega) (λ i hi. (a 1 (legB i) (unfold legB in omega), a 1 (legB i + 1) (unfold legB in omega),
+        a 8 (legB i + 72) (unfold legB in omega), a 8 (legB i + 80) (unfold legB in omega))) (rw (← kk) (I k o0 l1))))
+    (λ z. let n0 : k ≡ k0 → ⊥ = λ e. let w : 976 ≡ 136 = sym l1 ∙ ap (λ x. native.List.length (db x).bytes) e ∙ l0 in absurd cc in
+      let eb = W.rest k o0 n0 ((eqb-eq-false_iff _ _).0 z) in
+      mo-reads db post k (unfold fld in rw eb refl) (unfold fld in rw eb refl) (λ i hi. (unfold fld in rw eb refl, unfold fld in rw eb refl, unfold fld in rw eb refl, unfold fld in rw eb refl)) (I k o0 l1))
+
+-- a step keeping every Core account's bytes (a foreign program, the matcher's CPI, a token transfer)
+pub ck-mo : (core : ℕ) (db post : Db) → perc.Buckets.CoreKept core db post → MO core db → MO core post
+ck-mo core db post c I k o l = bsp (eqb (db k).owner core)
+  (λ z. let o0 : (db k).owner ≡ core = (eqb-eq-true_iff _ _).0 z in let kp = c.0 k o0 in
+    let l0 : native.List.length (db k).bytes ≡ 976 = rw kp.0 at l in
+    mo-reads db post k (unfold fld in rw kp.0 refl) (unfold fld in rw kp.0 refl)
+      (λ i hi. (unfold fld in rw kp.0 refl, unfold fld in rw kp.0 refl, unfold fld in rw kp.0 refl, unfold fld in rw kp.0 refl)) (I k o0 l0))
+  (λ z. let zs = c.1 k ((eqb-eq-false_iff _ _).0 z) o in
+    let zf : (w o2 : ℕ) → fld w post k o2 ≡ 0 = λ w o2. unfold fld in svm.Trace.rd-zeros-of w (post k).bytes o2 zs in
+    ( ( (omega (zf 8 96), omega (zf 8 104))
+      , λ j hj nj fl sd. absurd (let w : true ≡ false = sym ((eqb-eq-true_iff _ _).1 (zf 1 (legB j))) ∙ fl in cc) )
+    , λ j hj. (rw (zf 8 (legB j + 72)) (unfold BND in omega), rw (zf 8 (legB j + 80)) (unfold BND in omega)) ))
