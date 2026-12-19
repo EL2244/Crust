@@ -6,18 +6,19 @@ g = runpy.run_path('tools/spec_closure.py', run_name='lib')
 decl, closure = g['decl'], g['closure']
 PR = ['perc.ShareSumD:share-traceD', 'perc.InsPromisesD:owner-onlyD', 'perc.InsPromisesD:dep-cons', 'perc.InsPromisesD:wd-claim', 'perc.InsPromisesD:req-cons',
       'perc.InsPromisesD:cancel-cons', 'perc.InsPromisesD:close-rent', 'perc.InsPromisesD:delay-wd',
-      'perc.InsPromisesD:req-live', 'perc.InsPromisesD:wd-live']
+      'perc.InsPromisesD:req-live', 'perc.CorePaysD:wd-live0']
 NV = ['perc.ShareSumDFx:nv-share-traceD', 'perc.ShareSumDFx:nv-owner-onlyD', 'perc.ShareSumDFx:nv-delay-wd', 'perc.ShareSumDFx:nv-wd-claim', 'perc.ShareSumDFx:nv-dep-cons',
       'perc.ShareSumDFx:nv-close-rent', 'perc.ShareSumDFx:nv-req-cancel',
-      'perc.ShareSumDFx:nv-req-live', 'perc.ShareSumDFx:nv-wd-live', 'perc.ShareSumDFx:nv-claim-no-exit']
-TRUST = ['perc.InsPromisesD:CorePays', 'perc.InsPromisesD:wdCpiRun', 'perc.InsPromisesD:wdCpiIx', 'perc.InsPromisesD:burnSt']
+      'perc.ShareSumDFx:nv-req-live', 'perc.CorePaysD:nv-wd-live0', 'perc.CorePaysD:nv-claim-no-exit0']
+TRUST = []   # step 3: CorePays discharged (perc.CorePaysD.core-paysD); wd-live0 has pre-state premises only
+PREM = ['perc.CorePaysD:CoreOk', 'perc.InsPromisesD:WdOk', 'perc.InsPromisesD:ReqOk']
 def cat(x, roots):
     m = decl[x]['mod']
     if x in roots: return 'P2' if x in PR else 'P4'
     if m.startswith('svm.'): return 'O1'
     if m in ('perc.Prog.InsDecl', 'perc.Prog.InsDecl2'): return 'P1-decl'
     if m in ('perc.Prog.Ins', 'perc.Prog.InsFull'): return 'P1-helpers'
-    if m in ('perc.Prog.InsWorld', 'perc.ShareSum', 'perc.Receipts', 'perc.Ins.Layout', 'perc.ShareSumD', 'perc.InsPromisesD'): return 'P3-ins'
+    if m in ('perc.Prog.InsWorld', 'perc.ShareSum', 'perc.Receipts', 'perc.Ins.Layout', 'perc.ShareSumD', 'perc.InsPromisesD', 'perc.CorePaysD'): return 'P3-ins'
     if m == 'perc.ShareSumDFx': return 'P4-fixture'
     return 'OTHER'
 for label, roots in (('promises only', PR), ('promises + witnesses', PR + NV)):
@@ -31,3 +32,5 @@ c = closure(PR)
 print('P3-ins defs:', ', '.join(f"{x.split(':')[1]}={decl[x]['lines']}" for x in sorted(c, key=lambda x: -decl[x]['lines']) if cat(x, PR) == 'P3-ins'))
 for t in TRUST:
     print('NAMED TRUST', t.split(':')[1], 'lines', decl[t]['lines'], 'cat', cat(t, PR))
+for t in PREM:
+    print('PRE-STATE PREMISE', t.split(':')[1], 'lines', decl[t]['lines'])
