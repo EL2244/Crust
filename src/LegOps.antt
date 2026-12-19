@@ -103,3 +103,27 @@ credit-post d M F k s rc k8 mf lF ss ov act key sd =
     go : (s ≡ 1) ⊎ (s ≡ 2) → perc.LegSum.sideSel s s ≡ true
     go (inl e) = rw e refl
     go (inr e) = rw e refl
+
+-- the credit's raw-sum delta: exactly rc (a flat slot carries no raw basis: `FlatEmpty`)
+pub credit-raw : (d : Db) (M F k s rc : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976 → (s ≡ 1) ⊎ (s ≡ 2)
+  → fld 8 d F (legB k + 48) + rc < 2 ^ 64
+  → eqb (fld 1 d F (legB k)) 0 ≡ false → fld 32 d F (legB k + 16) ≡ M → (eqb (fld 1 d F (legB k + 1)) 0 || eqb (fld 1 d F (legB k + 1)) s) ≡ true
+  → (fld 1 d F (legB k + 1) ≡ 0 → fld 8 d F (legB k + 48) ≡ 0)
+  → legV 48 8 (apply (perc.CoreLiq.creditEffects d M F k s rc) d F).bytes M s ≡ legV 48 8 (d F).bytes M s + rc
+credit-raw d M F k s rc k8 mf lF ss ov act key sd fe =
+  let es = perc.CoreLiq.creditEffects d M F k s rc in
+  let st = perc.LegSum.legV-step es d F 48 8 M s k k8 (perc.LegSum.confined-osm es F 48 8 k (perc.LegSum.credit-conf d M F k s rc mf) k8 omega) in
+  let post = credit-post d M F k s rc k8 mf lF ss ov act key sd in
+  let pre : perc.LegSum.slotV 48 8 (d F).bytes M s k ≡ fld 8 d F (legB k + 48) = rw (slotV-fld 48 8 d F M s k)
+    (bsp (eqb (fld 1 d F (legB k + 1)) 0)
+      (λ z. let e0 = (eqb-eq-true_iff _ _).0 z in let r0 = fe e0 in rw (e0, r0) (go0 ss 0))
+      (λ z. let e : fld 1 d F (legB k + 1) ≡ s = (eqb-eq-true_iff _ _).0 (grind_qf (sd, z)) in
+        rw (e, key, svm.Account.eqb-refl M) (grind_qf (act, sel1 ss)))) in
+  omega (st, post, pre)
+  where
+    go0 : (s ≡ 1) ⊎ (s ≡ 2) → (x : ℕ) → cond (not (eqb (fld 1 d F (legB k)) 0) && eqb (fld 32 d F (legB k + 16)) M && perc.LegSum.sideSel s 0) x 0 ≡ 0
+    go0 (inl e) x = rw e (bsp (not (eqb (fld 1 d F (legB k)) 0) && eqb (fld 32 d F (legB k + 16)) M) (λ y. rw y refl) (λ y. rw y refl))
+    go0 (inr e) x = rw e (bsp (not (eqb (fld 1 d F (legB k)) 0) && eqb (fld 32 d F (legB k + 16)) M) (λ y. rw y refl) (λ y. rw y refl))
+    sel1 : (s ≡ 1) ⊎ (s ≡ 2) → perc.LegSum.sideSel s s ≡ true
+    sel1 (inl e) = rw e refl
+    sel1 (inr e) = rw e refl
