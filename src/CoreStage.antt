@@ -322,3 +322,59 @@ kinds-xp prog db post D M F G X T k =
     sel true e b e2 = let q = (eqb-eq-true_iff _ _).0 e in rw q (T.own F, T.len F, T.keep.0, T.keep.1)
     sel false e true e2 = let q = (eqb-eq-true_iff _ _).0 e2 in rw q (T.own G, T.len G, T.keep.3, T.keep.4)
     sel false e false e2 = let f = T.frame X e e2 in (rw f refl, rw f refl, unfold fld in rw f refl, unfold fld in rw f refl)
+
+-- ==== CHAIN SEGMENTS for one stage (any escapes E, CE, FS): a quiet step, a no-bankruptcy settle, a sync,
+-- a trade fee, a spread
+abbrev pub Seg : ℕ → ℕ → (ℕ → Type 0) → (ℕ → Type 0) → (ℕ → Type 0) → Db → Db → Type 0
+Seg prog D E CE FS d e = (c : Chain prog D E CE FS d e) × (dvs c ≡ 0)
+
+pub seg-stop : {prog D : ℕ} {E CE FS : ℕ → Type 0} (d e : Db) → d ≡ e → Seg prog D E CE FS d e
+unfolding dvs
+seg-stop d e p = rw (← p) (stop d, refl)
+
+pub seg-app : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d m e : Db} → Seg prog D E CE FS d m → Seg prog D E CE FS m e → Seg prog D E CE FS d e
+seg-app a b = let x = chain-app a.0 b.0 in (x.0, omega (x.1, a.1, b.1))
+
+pub seg-quiet : (prog D M F : ℕ) {E CE FS : ℕ → Type 0} (d e : Db) (es : List Eff) → Kinds prog d D M F
+  → ((k : ℕ) → eqb k D ≡ false → eqb k M ≡ false → eqb k F ≡ false → mem k (foot es) ≡ false)
+  → svm.Serial.noLam es ≡ true → quiet es D M F ≡ true → missesAll es F 88 8 ≡ true → missesAll es F 16 8 ≡ true
+  → apply es d ≡ e → FS M → FS F → Seg prog D E CE FS d e × Kinds prog e D M F
+unfolding sp-move dvs
+seg-quiet prog D M F d e es kd ft nl q m1 m2 p fm ff =
+  let S = sp-quiet prog d D M F es kd ft nl q (cv-miss es d F m1 m2) in
+  ( (link d e e M F (sp-move prog d _ e D M F S.0 p) (mkk (rw (← p) (quiet-mkt d D M F es q))) (λ z. absurd (omega (z, S.2))) fm ff (stop e)
+    , omega S.1)
+  , rw (← p) (kinds-next prog d _ D M F S.0) )
+
+pub seg-sar : (prog D M F j slot : ℕ) {E CE FS : ℕ → Type 0} (d e : Db) → Kinds prog d D M F → j < 8
+  → allOk (perc.CoreRefresh.refreshVG false d D M F j slot).cs ≡ true
+  → apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG false d D M F j slot)) d ≡ e → CE F → FS M → FS F
+  → Seg prog D E CE FS d e × Kinds prog e D M F
+unfolding sp-move dvs
+seg-sar prog D M F j slot d e kd j8 h p ce fm ff =
+  let S = sp-sar prog d D M F j slot false kd j8 h in
+  ( (link d e e M F (sp-move prog d _ e D M F S.sp p) (mk S.mkt p) (λ z. ce) fm ff (stop e), omega S.dv0)
+  , rw (← p) (kinds-next prog d _ D M F S.sp) )
+  where
+    mk : {e1 e' : Db} {E2 : Type 0} → ((MkK d e1 M) ⊎ ((false ≡ true) × (fld 8 e1 M 184 + fld 8 e1 M 360 ≡ fld 8 d M 184 + fld 8 d M 360) × (fld 8 e1 M 400 ≤ fld 8 d M 400)))
+      → e1 ≡ e' → MkI d e' M × (MkB d e' M ⊎ E2)
+    mk (inl x) q = mkk (rw (← q) x)
+    mk (inr x) q = absurd (let z : false ≡ true = x.0 in cc)
+
+pub seg-sync : (prog D M F j slot : ℕ) {E CE FS : ℕ → Type 0} (d e : Db) → Kinds prog d D M F → j < 8
+  → allOk (perc.CoreLiq.syncChecks d M F j) ≡ true → apply (perc.CoreLiq.syncEffects d M F j slot) d ≡ e → FS M → FS F
+  → Seg prog D E CE FS d e × Kinds prog e D M F
+unfolding sp-move dvs
+seg-sync prog D M F j slot d e kd j8 h p fm ff =
+  let S = sp-sync prog d D M F j slot kd j8 h in
+  ( (link d e e M F (sp-move prog d _ e D M F S.0 p) (mkk (rw (← p) S.1)) (λ z. absurd (omega (z, S.3))) fm ff (stop e), omega S.2)
+  , rw (← p) (kinds-next prog d _ D M F S.0) )
+
+pub seg-tfee : (prog D M F fee : ℕ) {E CE FS : ℕ → Type 0} (d e : Db) → Kinds prog d D M F
+  → allOk (perc.CoreTrade.feeChecks d D M F fee) ≡ true → apply (perc.CoreTrade.feeEffects d D M F fee) d ≡ e → CE F → FS M → FS F
+  → Seg prog D E CE FS d e × Kinds prog e D M F
+unfolding sp-move dvs
+seg-tfee prog D M F fee d e kd h p ce fm ff =
+  let S = sp-tfee prog d D M F fee kd h in
+  ( (link d e e M F (sp-move prog d _ e D M F S.0 p) (mkk (rw (← p) S.3)) (λ z. ce) fm ff (stop e), omega S.1)
+  , rw (← p) (kinds-next prog d _ D M F S.0) )
