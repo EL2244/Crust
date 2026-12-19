@@ -148,6 +148,27 @@ cnt-le db F (suc (suc (suc (suc (suc (suc zero)))))) M h = omega
 cnt-le db F (suc (suc (suc (suc (suc (suc (suc zero))))))) M h = omega
 cnt-le db F (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) M h = absurd (omega h)
 
+-- an open leg's posPnl is at most its market's totalPosPnl (INV-W `LS`)
+pub pos-le : (core : ℕ) (db : Db) (M F j : ℕ) → j < 8 → perc.Showcase.PnlInv.LS core db
+  → perc.Global.stateOf core true (db M) ≡ true → perc.Global.stateOf core false (db F) ≡ true
+  → eqb (fld 1 db F (legB j)) 0 ≡ false → fld 32 db F (legB j + 16) ≡ M → fld 8 db F (legB j + 64) ≤ fld 8 db M 192
+pos-le core db M F j j8 ls sM sF act key =
+  let on : perc.Showcase.PnlStep.legOn db F j M ≡ true = unfold perc.Showcase.PnlStep.legOn in grind_qf (act, (eqb-eq-true_iff _ _).1 key) in
+  let cnt0 : perc.Showcase.PnlStep.cnt db F j M ≡ fld 8 db F (legB j + 64) = unfold perc.Showcase.PnlStep.cnt in rw on refl in
+  let x = ls M sM [ F ] (unfold svm.Trace.nodupL svm.Account.mem in refl)
+    (λ k mm. let km : eqb k F ≡ true = unfold svm.Account.mem in grind_qf mm in rw ((eqb-eq-true_iff _ _).0 km) sF) in
+  let lsF : perc.Showcase.PnlStep.lsum db F M ≤ fld 8 db M 192 = unfold svm.Trace.sumV in omega x in
+  omega (cnt-le db F j M j8, cnt0, lsF)
+
+-- an open leg's lock is at most the header lock (`LockInv`)
+pub lock-le : (db : Db) (F j : ℕ) → j < 8 → eqb (fld 1 db F (legB j)) 0 ≡ false → perc.LockSum.LockAt db F
+  → fld 8 db F (legB j + 96) ≤ fld 8 db F 16
+lock-le db F j j8 act L =
+  let act' : eqb (svm.Bytes.rd 1 (db F).bytes (legB j)) 0 ≡ false = unfold fld in act in
+  let lk0 : perc.LockSum.lslot (db F).bytes j ≡ svm.Bytes.rd 8 (db F).bytes (legB j + 96) = rw act' refl in
+  let L' : svm.Bytes.rd 8 (db F).bytes 16 ≡ perc.LockSum.lsum (db F).bytes = unfold fld in L in
+  unfold fld in omega (lk0, L', perc.LockSum.lslot-le (db F).bytes j 8 j8)
+
 -- THE SETTLE's REQUIRES from the reachable-state invariants: posPnl ≤ the market's total (INV-W `LS`), the leg's
 -- lock ≤ the header lock (`LockInv`), the portfolio's capital + lock, the market's insurance / buffer / realized
 -- pool ≤ the Dex's totals (INV-3, INV-W `BR`), the Dex's five totals < 2^64; and not bankrupt once settled
@@ -160,19 +181,8 @@ pub settle-pass : (ab : Bool) (core : ℕ) (db : Db) (D M F j : ℕ) → j < 8
   → (ab ≡ true) ⊎ ((perc.CoreRefresh.settleVG ab db D M F j).sf ≡ 0)
   → allOk (perc.CoreRefresh.settleVG ab db D M F j).cs ≡ true
 settle-pass ab core db D M F j j8 ls i3 br dd mM mF act key L sum nb =
-  let lb = legB j in
-  let pos0 = fld 8 db F (lb + 64) in let lock0 = fld 8 db F (lb + 96) in
-  let on : perc.Showcase.PnlStep.legOn db F j M ≡ true = unfold perc.Showcase.PnlStep.legOn in grind_qf (act, (eqb-eq-true_iff _ _).1 key) in
-  let cnt0 : perc.Showcase.PnlStep.cnt db F j M ≡ pos0 = unfold perc.Showcase.PnlStep.cnt in rw on refl in
-  let lsF : perc.Showcase.PnlStep.lsum db F M ≤ fld 8 db M 192 =
-    let x = ls M mM.0 [ F ] (unfold svm.Trace.nodupL svm.Account.mem in refl)
-      (λ k mm. let km : eqb k F ≡ true = unfold svm.Account.mem in grind_qf mm in rw ((eqb-eq-true_iff _ _).0 km) mF.0) in
-    unfold svm.Trace.sumV in omega x in
-  let posle : pos0 ≤ fld 8 db M 192 = omega (cnt-le db F j M j8, cnt0, lsF) in
-  let act' : eqb (svm.Bytes.rd 1 (db F).bytes (legB j)) 0 ≡ false = unfold fld in act in
-  let lk0 : perc.LockSum.lslot (db F).bytes j ≡ svm.Bytes.rd 8 (db F).bytes (legB j + 96) = rw act' refl in
-  let L' : svm.Bytes.rd 8 (db F).bytes 16 ≡ perc.LockSum.lsum (db F).bytes = unfold fld in L in
-  let lockle : lock0 ≤ fld 8 db F 16 = unfold fld in omega (lk0, L', perc.LockSum.lslot-le (db F).bytes j 8 j8) in
+  let posle = pos-le core db M F j j8 ls mM.0 mF.0 act key in
+  let lockle = lock-le db F j j8 act L in
   let capB : fld 8 db F 88 + fld 8 db F 16 ≤ fld 8 db D 96 = unfold fld in one-bucket core false perc.Buckets.capVal 96 db D F i3.2 dd mF in
   let insB : fld 8 db M 184 ≤ fld 8 db D 104 = unfold fld in one-bucket core true (perc.Buckets.rd8 184) 104 db D M i3.0 dd mM in
   let bufB : fld 8 db M 400 ≤ fld 8 db D 128 = unfold fld in one-bucket core true (perc.Buckets.rd8 400) 128 db D M i3.1 dd mM in
@@ -257,3 +267,49 @@ sync-pass db M F j lock1 tl1 cap2 mc le lt cb =
   let e = effq-pass (fld 8 db F (legB j + 48)) (fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216)) (fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)) le
     (svm.Account.fld-lt 8 db M _) in
   unfold perc.CoreRefresh.syncN syncMargCs allOk perc.CoreRefresh.U64 in grind (mc, e, lt, cb, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
+
+-- the settle never raises the funding reserve
+pub settle-fr : (ab : Bool) (db : Db) (D M F j : ℕ) → (perc.CoreRefresh.settleVG ab db D M F j).fr < 2 ^ 64
+unfolding perc.CoreRefresh.settleVG
+settle-fr ab db D M F j = grind (svm.Account.fld-lt 8 db M 360)
+
+-- the settle keeps the leg's lock under the header lock (both drop by the same debit)
+pub settle-lock-le : (ab : Bool) (db : Db) (D M F j : ℕ) → allOk (perc.CoreRefresh.settleVG ab db D M F j).cs ≡ true
+  → fld 8 db F (legB j + 96) ≤ fld 8 db F 16
+  → (perc.CoreRefresh.settleVG ab db D M F j).lock ≤ (perc.CoreRefresh.settleVG ab db D M F j).tl
+unfolding perc.CoreRefresh.settleVG allOk
+settle-lock-le ab db D M F j ck le = grind (ck, le, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
+
+-- THE WHOLE REFRESH OF ONE LEG passes, from the settle's premises (`settle-pass`), the market's maxFrontBps ≤ 10000,
+-- and the sync's margin rows
+pub refresh-pass : (ab : Bool) (core : ℕ) (db : Db) (D M F j slot : ℕ) → j < 8
+  → perc.Showcase.PnlInv.LS core db → perc.Buckets.Inv3 core db → perc.Showcase.PnlInv.BR core db
+  → perc.Global.AllP (perc.Global.DexCons core) db
+  → perc.Global.isDex core (db D) ≡ true → perc.Global.Member core true db D M → perc.Global.Member core false db D F
+  → eqb (fld 1 db F (legB j)) 0 ≡ false → fld 32 db F (legB j + 16) ≡ M → perc.LockSum.LockAt db F
+  → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
+  → fld 2 db M 6 ≤ 10000
+  → (ab ≡ true) ⊎ ((perc.CoreRefresh.settleVG ab db D M F j).sf ≡ 0)
+  → allOk (syncMargCs db M F j (perc.CoreRefresh.settleVG ab db D M F j).tl) ≡ true
+  → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
+refresh-pass ab core db D M F j slot j8 ls i3 br c1 dd mM mF act key L rle mfb nb mc =
+  let v = perc.CoreRefresh.settleVG ab db D M F j in
+  let z = perc.CoreRefresh.realizeV db M v in
+  let sum = dex-sum core db D c1 dd in
+  let s1 : allOk v.cs ≡ true = settle-pass ab core db D M F j j8 ls i3 br dd mM mF act key L sum nb in
+  let lsF = pos-le core db M F j j8 ls mM.0 mF.0 act key in
+  let insB : fld 8 db M 184 ≤ fld 8 db D 104 = unfold fld in one-bucket core true (perc.Buckets.rd8 184) 104 db D M i3.0 dd mM in
+  let rpB : fld 8 db M 176 ≤ fld 8 db D 112 = unfold fld in one-bucket core true (perc.Buckets.rd8 176) 112 db D M br dd mM in
+  let capB : fld 8 db F 88 + fld 8 db F 16 ≤ fld 8 db D 96 = unfold fld in one-bucket core false perc.Buckets.capVal 96 db D F i3.2 dd mF in
+  let A = settle-after ab db D M F j s1 lsF rpB insB in
+  let S = perc.CoreRefresh.settle-sumsG ab db D M F j s1 in
+  let cap1 : v.cap ≤ v.C = omega (S.1, S.2, capB) in
+  let frb = settle-fr ab db D M F j in
+  let s2 : allOk z.cs ≡ true = realize-pass db M v A.0 A.1 A.2 cap1 (omega (S.0, sum)) frb mfb in
+  let Z = perc.CoreRefresh.realize-sums db M v s2 in
+  let lockle = lock-le db F j j8 act L in
+  let ll = settle-lock-le ab db D M F j s1 lockle in
+  let cb : z.cap + v.tl < 2 ^ 64 = omega (S.0, S.1, S.2, Z.0, Z.1, Z.2, capB, sum) in
+  let s3 = sync-pass db M F j v.lock v.tl z.cap mc rle ll cb in
+  unfold perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in
+    rw (svm.Contract.allOk-append v.cs (std.List.◌++◌ z.cs _), svm.Contract.allOk-append z.cs _, s1, s2, s3) refl
