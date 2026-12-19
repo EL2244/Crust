@@ -127,3 +127,24 @@ credit-raw d M F k s rc k8 mf lF ss ov act key sd fe =
     sel1 : (s ≡ 1) ⊎ (s ≡ 2) → perc.LegSum.sideSel s s ≡ true
     sel1 (inl e) = rw e refl
     sel1 (inr e) = rw e refl
+
+-- the debit's open-leg count: the slot (open) stops counting exactly when it empties, and activeLegs falls
+-- by 1 exactly then
+pub debit-count : (d : Db) (M F k rc : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976 → native.List.length (d M).bytes ≡ 464
+  → rc ≤ fld 8 d F (legB k + 48) → eqb (fld 1 d F (legB k)) 0 ≡ false → fld 32 d F (legB k + 16) ≡ M → eqb (fld 1 d F (legB k + 1)) 0 ≡ false
+  → (not (eqb (fld 8 d F (legB k + 48) - rc) 0) || native.Bool.leb 1 (fld 8 d M 288)) ≡ true
+  → let e = apply (perc.CoreLiq.debitEffects d M F k rc) d in let z = cond (eqb (fld 8 d F (legB k + 48) - rc) 0) 1 0 in
+    (legV 0 1 (e F).bytes M 9 + z ≡ legV 0 1 (d F).bytes M 9) × (fld 8 e M 288 + z ≡ fld 8 d M 288)
+debit-count d M F k rc k8 mf lF lM le act key sn ck =
+  let es = perc.CoreLiq.debitEffects d M F k rc in
+  let st = perc.LegSum.legV-step es d F 0 1 M 9 k k8 (perc.LegSum.confined-osm es F 0 1 k (perc.LegSum.debit-conf d M F k rc mf) k8 omega) in
+  let pre : perc.LegSum.slotV 0 1 (d F).bytes M 9 k ≡ 1 = rw (slotV-fld 0 1 d F M 9 k) (grind_qf (act, key, sn, svm.Account.eqb-refl M)) in
+  let lt = svm.Account.fld-lt 8 d F (legB k + 48) in let lm = svm.Account.fld-lt 8 d M 288 in
+  bsp (eqb (fld 8 d F (legB k + 48) - rc) 0)
+    (λ z. let post : perc.LegSum.slotV 0 1 (apply es d F).bytes M 9 k ≡ 0 = rw (slotV-fld 0 1 (apply es d) F M 9 k) (unfold perc.CoreLiq.debitEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf)))) in
+      let c : 1 ≤ fld 8 d M 288 = (native.Bool.leb-eq-true_iff _ _).0 (let ck2 = rw z at ck in grind_qf ck2) in
+      let m : fld 8 (apply es d) M 288 ≡ fld 8 d M 288 - 1 = unfold perc.CoreLiq.debitEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf, lm))) in
+      rw z (omega (st, pre, post), omega (m, c)))
+    (λ z. let post : perc.LegSum.slotV 0 1 (apply es d F).bytes M 9 k ≡ 1 = rw (slotV-fld 0 1 (apply es d) F M 9 k) (unfold perc.CoreLiq.debitEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf, act, key, sn, lt, le, svm.Account.eqb-refl M)))) in
+      let m : fld 8 (apply es d) M 288 ≡ fld 8 d M 288 = unfold perc.CoreLiq.debitEffects in rw z (simp (svm.Contract.fx, lF, lM, mf) (grind (z, k8, mf))) in
+      rw z (omega (st, pre, post), omega m))
