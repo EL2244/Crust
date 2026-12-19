@@ -189,3 +189,25 @@ settle-pass ab core db D M F j j8 ls i3 br dd mM mF act key L sum nb =
 pub dex-sum : (core : ℕ) (db : Db) (D : ℕ) → perc.Global.AllP (perc.Global.DexCons core) db → perc.Global.isDex core (db D) ≡ true
   → fld 8 db D 96 + fld 8 db D 104 + fld 8 db D 112 + fld 8 db D 120 + fld 8 db D 128 < 2 ^ 64
 dex-sum core db D a dd = let e = a D dd in unfold fld in omega (e, svm.Bytes.rd-lt 8 (db D).bytes perc.Core.D_vaultBalance)
+
+-- the sync's effective-quantity require: a leg's raw basis is at most its side's market raw (`leg-trace`)
+pub effq-pass : (rawB oi raw : ℕ) → rawB ≤ raw → oi < 2 ^ 64 → perc.CoreRefresh.effQOk rawB oi raw ≡ true
+unfolding perc.CoreRefresh.effQOk perc.CoreRefresh.mdcOk perc.CoreRefresh.mdOk perc.CoreRefresh.U64
+effq-pass rawB oi raw h ob = bsp (eqb raw 0 || leb raw oi) (λ z. rw z refl) (λ z.
+  let r0n : eqb raw 0 ≡ false = grind_qf z in
+  let r0 : 0 < raw = omega ((eqb-eq-false_iff _ _).0 r0n) in
+  let m = md-le rawB oi raw h in
+  let lt1 : ltb (rawB * oi / raw) (2 ^ 64) ≡ true = (ltb-eq-true_iff _ _).1 (omega (m, ob)) in
+  rw z (bsp (eqb rawB raw)
+    (λ w. let e : rawB ≡ raw = (eqb-eq-true_iff _ _).0 w in
+      let ex : eqb (rawB * oi % raw) 0 ≡ true = (eqb-eq-true_iff _ _).1 (rw e (mod-self raw oi r0)) in
+      grind_qf (r0n, lt1, ex))
+    (λ w. let rl : rawB < raw = omega (h, (eqb-eq-false_iff _ _).0 w) in
+      bsp (eqb oi 0)
+        (λ y. let oe : oi ≡ 0 = (eqb-eq-true_iff _ _).0 y in
+          let z0 : rawB * oi % raw ≡ 0 = rw oe (let m0 : rawB * 0 ≡ 0 = omega in rw m0 (native.Nat.zero-mod raw)) in
+          let ex : eqb (rawB * oi % raw) 0 ≡ true = (eqb-eq-true_iff _ _).1 z0 in grind_qf (r0n, lt1, ex))
+        (λ y. let op : 0 < oi = omega ((eqb-eq-false_iff _ _).0 y) in
+          let m2 = md-lt rawB oi raw rl op in
+          let lt2 : ltb (rawB * oi / raw + 1) (2 ^ 64) ≡ true = (ltb-eq-true_iff _ _).1 (omega (m2, ob)) in
+          grind_qf (r0n, lt1, lt2)))))
