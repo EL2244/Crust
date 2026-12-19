@@ -3,7 +3,8 @@
 -- lengths (svm.Shape.BL), and only accounts it was passed writable that the InsuranceModule does
 -- not own (svm.Shape.FPW). So svm-antt's CPI premises for Deposit (svm.sBPF.InsCpi.DepCall) hold
 -- whenever the CPI goes to Core: the certified-bytes theorem for Deposit is not conditional on them.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌, ◌/◌
+from native.List use length
 from native.Bool use ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
@@ -437,3 +438,48 @@ unfolding key svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr native.List.replicate
 withdraw-reach S tx stack cu = reach perc.NonVacuity.I0 PW S tx stack cu XW gWp wfW
   (look-all (λ a. a.lamports < svm.sBPF.Isa.U64) accsW (unfold AllA in (omega, (omega, (omega, (omega, (omega, (omega, (omega, omega)))))))))
   (λ k e. look-all (λ a. a.executable ≡ false) accsW (unfold AllA in (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))) k) omega omega refl refl refl (inr refl) wd-reach
+
+-- ==== NO ABORT: A DEPOSIT INSTRUCTION, on antt-rt's machine with 30,100 compute units, where the
+-- transaction holds the CPI's accounts, the instruction grants its privileges, Core is not on the
+-- stack (or on top) below depth 5, and the accounts are short enough for the CPI's charges: the
+-- shipped bytes HALT with the handlers' result or error, aborting only where the handlers err
+pub deposit-runCode-S : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
+  (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
+  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
+  → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
+  → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
+  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1 → 30100 ≤ cu
+  → svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) ≡ ok 0
+  → svm.Runtime.Invoke.privAll X.ix [] (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) ≡ ok 0
+  → svm.Account.mem (key X.ix 9) X.ix.accs ≡ true
+  → svm.Runtime.Invoke.push stack (key X.ix 9) true ≡ ok 0
+  → (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))) (λ k. length (X.db0 k).bytes) (λ k. false)
+       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)))) ≡ ok y)
+  → svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * length (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) / 250)
+      + (80 * length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))) / 250
+         + svm.Runtime.CpiStep.accCost X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))))) ≤ svm.sBPF.CorrectI.CPI_COST
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectS.RtOutS X svm.sBPF.InsFull.insFull t
+    × ((m : ℕ) → svm.Runtime.Machine.runCode S clk c (N + m) (svm.Runtime.CpiStep.liftC X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
+unfolding svm.sBPF.Compile.dataLen
+deposit-runCode-S I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op kb kn pv pk ps tr cb =
+  let R = svm.Runtime.CpiStep.liftC X.callee in
+  svm.sBPF.InsS.deposit-runCode-S S clk c tx stack cu X ec ee ek wx lam nx hs ht op kb
+    (λ db L t. (pool-call I P X S R tx stack _ 17 4 cal k9 ip I.insNotCore I.insNotTok I.insNotTok22 db L (inl t),
+                svm.sBPF.CorrectS.acc-db0 X S tx stack 9 (svm.sBPF.InsFull.coreMetas 2) _ kn pv pk ps tr cb db L))
+
+-- ==== NON-VACUITY, NO ABORT: the funded Deposit, in a transaction holding its accounts, at the top
+-- level (empty stack), with 30,100 CU: the certified bytes HALT with r0 = 0 and exactly gDp imaged
+pub deposit-reachS : (S : svm.Runtime.Pda.Sha)
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image ixD gDp)
+    × ((m : ℕ) → svm.Runtime.Machine.runCode S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD (N + m) (svm.Runtime.CpiStep.liftC XD.callee) ixD.accs [] 30100 ixD gD ≡ svm.Runtime.Machine.endM ixD gD t)
+unfolding key svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr native.List.replicate svm.Runtime.Invoke.known svm.Runtime.Invoke.privAll svm.Runtime.Invoke.privOne svm.sBPF.CpiDec.expMetas
+  svm.Account.mem svm.Runtime.Invoke.push svm.Runtime.Invoke.top svm.Runtime.Invoke.wKeys svm.Runtime.Invoke.sKeys svm.Runtime.Invoke.keysOf svm.Runtime.CpiStep.translate svm.Runtime.CpiStep.uniq
+  svm.Runtime.CpiStep.accCost look
+deposit-reachS S =
+  let r = deposit-runCode-S perc.NonVacuity.I0 perc.NonVacuity.P0 S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD ixD.accs [] 30100 XD refl refl refl wfD
+    (look-all (λ a. a.lamports < svm.sBPF.Isa.U64) accsD (unfold AllA in (omega, (omega, (omega, (omega, (omega, (omega, (omega, omega)))))))))
+    (λ k e. look-all (λ a. a.executable ≡ false) accsD (unfold AllA in (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))) k) omega omega refl refl refl refl omega
+    refl refl refl refl (0, refl) omega in
+  let z = svm.sBPF.CorrectS.outS-ok XD svm.sBPF.InsFull.insFull r.1 gDp r.2 dep-reach in
+  (r.0, r.1, z.0, z.1, z.2, r.3)
