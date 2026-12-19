@@ -1,6 +1,7 @@
 -- Each Core op's net effect on the leg sums (`LegSum`): which steps leave a portfolio's sums alone, and what
 -- the leg-moving steps (credit, debit, the market's OI / raw writes) do, so that an op's `Op2` holds.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌^◌
+from svm.Bytes use rd
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
@@ -48,3 +49,39 @@ pub header-quiet : (i : ℕ) (es : List Eff) (d : Db) (F M2 : ℕ) → iLo i + i
   → legI i (apply es d) F M2 ≡ legI i d F M2
 header-quiet i es d F M2 l h = legV-quiet es d F (iLo i) (iW i) M2 (iSide i)
   (λ j hj. (perc.LegSum.zero-off (missesAll es F) (legB j) (h j 0 1 hj omega), h j 1 1 hj omega, h j 16 32 hj omega, h j (iLo i) (iW i) hj l))
+
+-- a slot's value read through `fld` (so `svm.Contract.fx` computes it after writes)
+abbrev pub slotVd : ℕ → ℕ → Db → ℕ → ℕ → ℕ → ℕ → ℕ
+slotVd lo w d F M s j = cond (not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 32 d F (legB j + 16)) M && perc.LegSum.sideSel s (fld 1 d F (legB j + 1)))
+  (cond (eqb w 1) 1 (fld w d F (legB j + lo))) 0
+
+pub slotV-fld : (lo w : ℕ) (d : Db) (F M s j : ℕ) → perc.LegSum.slotV lo w (d F).bytes M s j ≡ slotVd lo w d F M s j
+slotV-fld lo w d F M s j = unfold fld in refl
+
+pub debit-post : (d : Db) (M F k rc : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976
+  → (s : ℕ) → (s ≡ 1) ⊎ (s ≡ 2) → rc ≤ fld 8 d F (legB k + 48) → perc.LegSum.slotOn (d F).bytes M s k ≡ true
+  → perc.LegSum.slotV 48 8 (apply (perc.CoreLiq.debitEffects d M F k rc) d F).bytes M s k ≡ fld 8 d F (legB k + 48) - rc
+unfolding perc.CoreLiq.debitEffects
+debit-post d M F k rc k8 mf lF s ss le on =
+  let r = fld 8 d F (legB k + 48) in
+  let lt : r < 2 ^ 64 = svm.Account.fld-lt 8 d F (legB k + 48) in
+  let on3 : (eqb (fld 1 d F (legB k)) 0 ≡ false) × (eqb (fld 32 d F (legB k + 16)) M ≡ true) × (perc.LegSum.sideSel s (fld 1 d F (legB k + 1)) ≡ true)
+    = unfold fld in grind_qf on in
+  rw (slotV-fld 48 8 (apply (perc.CoreLiq.debitEffects d M F k rc) d) F M s k) (bsp (eqb (r - rc) 0)
+    (λ z. let e = (eqb-eq-true_iff _ _).0 z in rw z (simp (svm.Contract.fx, lF, mf) (grind (ss, e, k8, mf))))
+    (λ z. rw z (simp (svm.Contract.fx, lF, mf) (grind (on3.0, on3.1, on3.2, k8, lt, le, mf)))))
+
+-- ---- THE DEBIT of slot k of F by rc ≤ its raw basis r (the slot active, keyed to M, on side s0 ≠ 0):
+-- its raw sum on side s0 falls by rc; when it empties (r = rc) its side becomes 0, so the open-leg count
+-- falls by 1
+pub debit-raw : (d : Db) (M F k rc : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976
+  → (s : ℕ) → (s ≡ 1) ⊎ (s ≡ 2) → rc ≤ fld 8 d F (legB k + 48)
+  → perc.LegSum.slotOn (d F).bytes M s k ≡ true
+  → legV 48 8 (apply (perc.CoreLiq.debitEffects d M F k rc) d F).bytes M s + rc ≡ legV 48 8 (d F).bytes M s
+debit-raw d M F k rc k8 mf lF s ss le on =
+  let es = perc.CoreLiq.debitEffects d M F k rc in
+  let st = perc.LegSum.legV-step es d F 48 8 M s k k8 (perc.LegSum.confined-osm es F 48 8 k (perc.LegSum.debit-conf d M F k rc mf) k8 omega) in
+  let r = fld 8 d F (legB k + 48) in
+  let pre : perc.LegSum.slotV 48 8 (d F).bytes M s k ≡ r = rw on (unfold perc.LegSum.valOf fld in refl) in
+  let post : perc.LegSum.slotV 48 8 (apply es d F).bytes M s k ≡ r - rc = debit-post d M F k rc k8 mf lF s ss le on in
+  omega (st, pre, post, le)
