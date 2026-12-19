@@ -1525,3 +1525,55 @@ fdi-up core U U' db M le I S nd o c0 c1 =
   let l2 : fld 8 db M 176 + U ≤ fld 8 db M 176 + U' = omega le in
   let r2 = native.Nat.mul-le-mul_right DS l2 in
   omega (h, r2)
+
+-- ==== SATURATION, named from a state the op starts from
+-- a no-bankruptcy settle's increment is its saturation alone (sf = 0, so bc = 0)
+pub x-sat : (db : Db) (D M F j : ℕ) → allOk (perc.CoreRefresh.settleVG false db D M F j).cs ≡ true
+  → (perc.CoreRefresh.settleVG false db D M F j).sf - (perc.CoreRefresh.settleVG false db D M F j).bc + satOf db M F j ≤ satOf db M F j
+unfolding perc.CoreRefresh.settleVG allOk
+x-sat db D M F j h = grind h
+
+-- satOf reads the leg's side, raw and entry and the market's two k's
+pub sat-eq : (d e : Db) (M F j : ℕ) → fld 1 e F (legB j + 1) ≡ fld 1 d F (legB j + 1) → fld 8 e F (legB j + 48) ≡ fld 8 d F (legB j + 48)
+  → fld 8 e F (legB j + 56) ≡ fld 8 d F (legB j + 56) → fld 8 e M 256 ≡ fld 8 d M 256 → fld 8 e M 264 ≡ fld 8 d M 264
+  → satOf e M F j ≡ satOf d M F j
+sat-eq d e M F j a b c x y = unfold satOf perc.Showcase.DebtStep.kOf perc.Showcase.DebtStep.actOf in rw (a, b, c)
+  (bsp (eqb (fld 1 d F (legB j + 1)) 1) (λ t. rw (t, x) refl) (λ t. rw (t, y) refl))
+
+pub sat-side0 : (d : Db) (M F j : ℕ) → fld 1 d F (legB j + 1) ≡ 0 → satOf d M F j ≡ 0
+sat-side0 d M F j z = unfold satOf perc.Showcase.DebtStep.actOf in rw z refl
+
+-- a portfolio's saturation on M at the slot an alloc would pick: its existing leg's, else 0
+unfoldable pub satP : Db → ℕ → ℕ → ℕ → ℕ
+satP d M L mid = cond (ltb (perc.CoreRefresh.findLeg d L mid) 8) (satOf d M L (perc.CoreRefresh.findLeg d L mid)) 0
+
+pub alloc-sat : (d : Db) (L M mid M2 : ℕ) → length (d L).bytes ≡ 976 → allOk (perc.CoreLiq.allocChecks d L M mid) ≡ true
+  → eqb M2 L ≡ false
+  → satOf (svm.Contract.apply (perc.CoreLiq.allocEffects d L M mid) d) M2 L (perc.CoreLiq.slotOf d L mid) ≤ satP d M2 L mid
+unfolding satP
+alloc-sat d L M mid M2 lL ac nm = unfold perc.CoreLiq.allocEffects in bsp (ltb (perc.CoreRefresh.findLeg d L mid) 8)
+  (λ e. rw e (rw (svm.Contract.apply-nil d) omega))
+  (λ e. let j = perc.CoreLiq.findEmpty d L in
+    let j8 : j < 8 = (ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
+    let es = perc.Showcase.PnlStep.allocL L M mid j in
+    let s0 : fld 1 (svm.Contract.apply es d) L (legB j + 1) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lL) (grind j8) in
+    rw e (rw (sat-side0 (svm.Contract.apply es d) M2 L j s0) omega))
+
+pub x-sat-r : (db : Db) (D M F j slot : ℕ) → allOk (perc.CoreRefresh.refreshVG false db D M F j slot).cs ≡ true
+  → (perc.CoreRefresh.settleVG false db D M F j).sf - (perc.CoreRefresh.settleVG false db D M F j).bc + satOf db M F j ≤ satOf db M F j
+unfolding perc.CoreRefresh.refreshVG
+x-sat-r db D M F j slot h = x-sat db D M F j (let a = rw (svm.Contract.allOk-append _ _) at h in grind_qf a)
+
+-- satP reads the portfolio's account and the market's two k's
+pub findleg-eq : (d e : Db) (L mid : ℕ) → e L ≡ d L → perc.CoreRefresh.findLeg e L mid ≡ perc.CoreRefresh.findLeg d L mid
+unfolding perc.CoreRefresh.findLeg perc.CoreRefresh.legHit fld
+findleg-eq d e L mid p = rw p refl
+
+pub satp-eq : (d e : Db) (M L mid : ℕ) → e L ≡ d L → fld 8 e M 256 ≡ fld 8 d M 256 → fld 8 e M 264 ≡ fld 8 d M 264
+  → satP e M L mid ≡ satP d M L mid
+unfolding satP
+satp-eq d e M L mid p x y =
+  let fe = findleg-eq d e L mid p in
+  let j = perc.CoreRefresh.findLeg d L mid in
+  let fb : (w o : ℕ) → fld w e L o ≡ fld w d L o = λ w o. svm.Account.fld-bytes w d e L o (ap (λ z. z.bytes) p) in
+  rw (fe, sat-eq d e M L j (fb 1 (legB j + 1)) (fb 8 (legB j + 48)) (fb 8 (legB j + 56)) x y) refl
