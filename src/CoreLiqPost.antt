@@ -21,7 +21,7 @@ from perc.CoreLiq use modeOf, jOf
 abbrev pub LiqE : Ix → Type 0
 LiqE ix = modeOf ix ≡ 0
 abbrev pub LiqCE : Ix → Db → ℕ → Type 0
-LiqCE ix db F = (F ≡ key ix 2) ⊎ ((F ≡ key ix 7) × (mem (fld 32 db (key ix 7) 56) ix.signers ≡ true))
+LiqCE ix db F = ((F ≡ key ix 2) × perc.CoreLiq.LiqOk ix db) ⊎ ((F ≡ key ix 7) × (mem (fld 32 db (key ix 7) 56) ix.signers ≡ true))
 abbrev pub LFS : Ix → ℕ → Type 0
 LFS ix F = mem F ix.accs ≡ true
 abbrev pub LC : Ix → Db → Db → Db → Type 0
@@ -258,6 +258,26 @@ fee-facts ix sf j db1 h =
       × ((perc.CoreLiq.feeV ix sf j db1).fee ≤ fld 8 db1 (key ix 0) 96) × ((perc.CoreLiq.feeV ix sf j db1).fee ≤ fld 8 db1 (key ix 0) 88)
     tail3 b = unfold perc.CoreLiq.feeV allOk in grind b
 
+pub fee-rule : (ix : Ix) (sf j : ℕ) (db1 : Db) → allOk (perc.CoreLiq.feeCs (perc.CoreLiq.feeV ix sf j db1)) ≡ true → let f = perc.CoreLiq.feeV ix sf j db1 in
+  let F = key ix 2 in let lb = perc.CoreRefresh.legB j in
+  ((0 < sf) ⊎ (fld 8 db1 F 88 + fld 8 db1 F (lb + 96) + fld 8 db1 F (lb + 64) < fld 8 db1 F (lb + 72)))
+  × (f.fee ≤ perc.CoreLiq.maxFeeOf ix db1 j f.rawClose) × (f.fee ≤ fld 8 db1 F 88 + fld 8 db1 F (lb + 96))
+fee-rule ix sf j db1 h =
+  let f = perc.CoreLiq.feeV ix sf j db1 in
+  let a : (allOk f.cf && allOk f.ct) ≡ true = rw (svm.Contract.allOk-append f.cf f.ct) at h in
+  let b : allOk f.ct ≡ true = grind_qf a in
+  r3 b
+  where
+    r3 : allOk (perc.CoreLiq.feeV ix sf j db1).ct ≡ true →
+      ((0 < sf) ⊎ (fld 8 db1 (key ix 2) 88 + fld 8 db1 (key ix 2) (perc.CoreRefresh.legB j + 96) + fld 8 db1 (key ix 2) (perc.CoreRefresh.legB j + 64)
+          < fld 8 db1 (key ix 2) (perc.CoreRefresh.legB j + 72)))
+      × ((perc.CoreLiq.feeV ix sf j db1).fee ≤ perc.CoreLiq.maxFeeOf ix db1 j (perc.CoreLiq.feeV ix sf j db1).rawClose)
+      × ((perc.CoreLiq.feeV ix sf j db1).fee ≤ fld 8 db1 (key ix 2) 88 + fld 8 db1 (key ix 2) (perc.CoreRefresh.legB j + 96))
+    r3 b = let x : (ltb 0 sf || ltb (fld 8 db1 (key ix 2) 88 + fld 8 db1 (key ix 2) (perc.CoreRefresh.legB j + 96) + fld 8 db1 (key ix 2) (perc.CoreRefresh.legB j + 64))
+                     (fld 8 db1 (key ix 2) (perc.CoreRefresh.legB j + 72))) ≡ true = unfold perc.CoreLiq.feeV allOk in grind_qf b in
+      ( bsp (ltb 0 sf) (λ e. inl ((ltb-eq-true_iff _ _).0 e)) (λ e. inr ((ltb-eq-true_iff _ _).0 (rw e at x)))
+      , unfold perc.CoreLiq.feeV perc.CoreLiq.maxFeeOf in grind , unfold perc.CoreLiq.feeV in grind )
+
 pub liq-post : (ix : Ix) (db post : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 12 → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → LPost ix db post
 unfolding perc.CoreLiq.liquidate perc.CoreStage.sp-move perc.CoreLiq.feeEffects perc.CoreStage.feeEs
 liq-post ix db post op h =
@@ -295,7 +315,8 @@ liq-post ix db post op h =
   -- the chain
   let mk1 : MkK db b1.0 M ⊎ LiqE ix = smk S1.mkt q1.1 in
   let mk2 : MkK b1.0 b2.0 M = rw (← q2.1) (omega (S2.4, S2.5), S2.6) in
-  let c12 : LC ix db db b2.0 = link db b1.0 b2.0 F R1 mk1 (λ z. inl refl) m2 (link b1.0 b2.0 b2.0 F R2 (inl mk2) (λ z. inl refl) m2 (stop b2.0)) in
+  let ok : perc.CoreLiq.LiqOk ix db = rw (← q1.1) at (fee-rule ix v.sf j b1.0 a2) in
+  let c12 : LC ix db db b2.0 = link db b1.0 b2.0 F R1 mk1 (λ z. inl (refl, ok)) m2 (link b1.0 b2.0 b2.0 F R2 (inl mk2) (λ z. inl (refl, ok)) m2 (stop b2.0)) in
   let c34 = chain-app C3.0 C4.0 in
   let call = chain-app c12 c34.0 in
   record { op = op ; hd = H ; mid = b6.0 ; ch = call.0 ; fee = f.fee

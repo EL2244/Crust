@@ -205,9 +205,11 @@ Op7On I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 7) × (key cix 1 �
 abbrev pub Op10On : perc.Global.Ids → ℕ → Ix → Type 0
 Op10On I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 10) × (key cix 2 ≡ r)
 
--- a Core op 12 (Liquidate) of portfolio `r` as the victim (its account 2): permissionless
+-- a Core op 12 (Liquidate) of portfolio `r` as the victim (its account 2): permissionless, and only by the
+-- protocol's rule in the state it ran on (`LiqOk`: under maintenance margin or bankrupt once settled to the
+-- current k index; fee ≤ liqFeeBps of the closed notional at the mark, and ≤ capital + lock)
 abbrev pub Op12V : perc.Global.Ids → ℕ → Ix → Type 0
-Op12V I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 12) × (key cix 2 ≡ r)
+Op12V I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 12) × (key cix 2 ≡ r) × ((d : Db) × perc.CoreLiq.LiqOk cix d)
 
 -- a Core op 12 (Liquidate, takeover) into portfolio `r` as the liquidator's (its account 7)
 abbrev pub Op12L : perc.Global.Ids → ℕ → Ix → Type 0
@@ -252,7 +254,7 @@ callee-cap I P me outer r a1 X o1 l1 toX toR cix d d' h j = go1 j
             pick p (inr (inr (inr m))) e = inr (lq m.0 m.1)
               where
                 lq : rd 1 cix.ixd 0 ≡ 12 → perc.CoreLiqPost.LiqCE cix d r → X
-                lq o (inl v) = toR cix (inr (c.pc, o, sym v))
+                lq o (inl v) = toR cix (inr (c.pc, o, sym v.0, (d, v.1)))
                 lq o (inr v) =
                   let fo : fld 32 d (key cix 7) 56 ≡ rd 32 a1.bytes F_owner = rw (← v.0) (unfold fld in cr.3) in
                   toX cix (inr (c.pc, o, sym v.0)) (rw fo at (svm.Trace.sigOk-mem (perc.Global.base I P) me outer _ cix.signers c.so v.1))
@@ -304,7 +306,7 @@ cap-watch I P r a0 o0 l0 = record
         sw (inr (inr (inr x))) = lq x.0 x.1
           where
             lq : rd 1 ix.ixd 0 ≡ 12 → perc.CoreLiqPost.LiqCE ix db r → CapR (db r) (post r) ⊎ CapX I P a0 r ix
-            lq o (inl v) = inr (inr (ix, inr ((eqb-eq-true_iff _ _).0 e, o, sym v)))
+            lq o (inl v) = inr (inr (ix, inr ((eqb-eq-true_iff _ _).0 e, o, sym v.0, (db, v.1))))
             lq o (inr v) =
               let s1 : mem (fld 32 db r F_owner) ix.signers ≡ true = rw v.0 v.1 in
               inr (inl (inl (rw (← k0.3) (unfold fld in s1)), (ix, inr ((eqb-eq-true_iff _ _).0 e, o, sym v.0))))

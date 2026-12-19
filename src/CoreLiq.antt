@@ -21,6 +21,7 @@ from svm.Bytes use rd, wr
 from svm.Account use Db, Ix, key, isWritable, isSigner, isDup, nAccs, ixLen, fld, Res, ok, err, bind, allOk, mem
 from svm.Contract use Eff, wfield, step
 from svm.Cpi use invoke
+from std.Logic use ◌⊎◌
 from perc.CoreRefresh use U64, POS_SCALE, K_SCALE, BPS_DEN, md, mdOk, mdc, mdcOk, mdcSat, effQ, effQOk, marg, margOk, mn, legB, findLeg,
   RV, refreshVG, legNotFound, positionHealthy
 from perc.CoreOps use insufficientMargin, stalePortfolioLeg
@@ -346,6 +347,23 @@ feeTransfer ix db fee = record
   { prog = key ix 6; accs = [ key ix 5, key ix 4, key ix 3, key ix 5 ]; signers = [ key ix 5 ]; writable = [ key ix 5, key ix 3 ]
   ; ixd = wr 1 (wr 8 (wr 1 (native.List.replicate 10 0) 9 (fld 1 db (key ix 0) perc.Core.D_decimals)) 1 fee) 0 12
   ; slot = ix.slot; slot_ok = ix.slot_ok }
+
+-- ---- THE RULE a liquidation obeys (what its escapes carry): on the victim's settled state `s1` (its leg
+-- settled to the current k index), the leg was bankrupt (`sf > 0`) or the portfolio's free capital + the
+-- leg's lock + its PnL was below the leg's maintenance margin; and the fee is at most liqFeeBps of the
+-- closed notional at the mark price, and at most free capital + lock
+abbrev pub s1Of : Ix → Db → Db
+s1Of ix db = svm.Contract.apply (sarEffects (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot (vOf ix db)) db
+
+unfoldable pub maxFeeOf : Ix → Db → ℕ → ℕ → ℕ
+maxFeeOf ix s1 j rc = let M = key ix 1 in let F = key ix 2 in let side = fld 1 s1 F (legB j + 1) in
+  md (mdc (effQ rc (fld 8 s1 M (oiO side)) (fld 8 s1 M (rawO side))) (fld 8 s1 M 80) POS_SCALE) (fld 8 s1 M 144) BPS_DEN
+
+abbrev pub LiqOk : Ix → Db → Type 0
+LiqOk ix db = let s1 = s1Of ix db in let F = key ix 2 in let lb = legB (jOf ix db) in
+  let f = feeV ix (vOf ix db).sf (jOf ix db) s1 in
+  ((0 < (vOf ix db).sf) ⊎ (fld 8 s1 F 88 + fld 8 s1 F (lb + 96) + fld 8 s1 F (lb + 64) < fld 8 s1 F (lb + 72)))
+  × (f.fee ≤ maxFeeOf ix s1 (jOf ix db) f.rawClose) × (f.fee ≤ fld 8 s1 F 88 + fld 8 s1 F (lb + 96))
 
 -- ---- OP 12 Liquidate
 unfoldable pub liquidate : (Ix → Db → Res Db) → Ix → Db → Res Db
