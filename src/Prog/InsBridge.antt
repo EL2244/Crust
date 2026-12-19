@@ -129,19 +129,16 @@ pub ex-wfld : (e : Env) (db : Db) (L : Loc) (i w o : ℕ) (v : Val) (x : ℕ) (R
 unfolding exec ev wdata withDb
 ex-wfld e db L i w o v x R h hc f hv = rw (hv, accChk-ok e.ix i h, hc, fits-ok o w _ f) refl
 
--- the extraction does not depend on the run's clock timestamp, callee or starting locals
-pub sym-same : (e : Env) (db : Db) (L : Loc) → perc.Prog.Sym.gthen (perc.Ins.Module.cancelChecks e.ix db) (ok (svm.Contract.apply (perc.Ins.Module.cancelEffects e.ix db) db))
-  ≡ perc.Prog.Sym.gthen (perc.Prog.Sym.symP e db [] L perc.Prog.Ins.cancelP).0 (ok (svm.Contract.apply (perc.Prog.Sym.symP e db [] L perc.Prog.Ins.cancelP).1 db))
-unfolding perc.Ins.Module.cancelChecks perc.Ins.Module.cancelEffects perc.Ins.Module.cancelS perc.Prog.Ins.cancelP perc.Prog.Sym.SYM
-sym-same e db L = refl
-
--- ==== Op 5 CancelWithdraw: the Prog run is the model's cancel (both are its extraction, `perc.Prog.Sym.sym-exec`)
-pub cancel-bridge : (e : Env) (db : Db) (L : Loc)
-  → resDb (exec e perc.Prog.Ins.cancelP (db, L)) ≡ perc.Prog.InsSpec.cancel e.ix db
-unfolding perc.Ins.Module.cancel svm.Contract.step perc.Ins.Module.cancelChecks perc.Ins.Module.cancelEffects perc.Prog.Sym.symOk perc.Prog.Ins.cancelP seqs svm.Contract.apply
+-- ==== Op 5 CancelWithdraw: the Prog run is the model's cancel (both are the extraction of cancelP, svm.sBPF.ProgSpec;
+-- it does not depend on the run's clock timestamp, callee or starting locals)
+pub cancel-bridge : (e : Env) (db : Db) (L : Loc) → resDb (exec e perc.Prog.Ins.cancelP (db, L)) ≡ perc.Prog.InsSpec.cancel e.ix db
+unfolding perc.Ins.Module.cancel svm.Contract.step perc.Ins.Module.cancelChecks perc.Ins.Module.cancelEffects svm.sBPF.ProgSpec.noCpi
+  perc.Prog.Ins.cancelP perc.Ins.Module.SPEC
 cancel-bridge e db L =
-  ap (λ X. bind X (λ s. ok s.0)) (perc.Prog.Sym.sym-exec e perc.Prog.Ins.cancelP db [] L refl)
-  ∙ perc.Prog.Sym.bind-gthen _ _ _ ∙ sym (perc.Prog.Sym.guard-gthen _ _ ∙ sym-same e db L)
+  let s : PS = (db, L) in
+  ap (λ X. bind X (λ s. ok s.0)) (svm.sBPF.ProgSpec.exec-ex e perc.Prog.Ins.cancelP s) ∙ svm.sBPF.ProgSpec.bind-gthen _ _ _
+  ∙ ap (λ d. svm.sBPF.ProgSpec.gthen (svm.sBPF.ProgSpec.ex e perc.Prog.Ins.cancelP s).0 (ok d)) (svm.sBPF.ProgSpec.db-ex e perc.Prog.Ins.cancelP s refl)
+  ∙ sym (svm.sBPF.ProgSpec.guard-gthen _ _)
 
 -- ---- databases as functions
 pub db-ext : (f g : Db) → ((j : ℕ) → f j ≡ g j) → f ≡ g

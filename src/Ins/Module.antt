@@ -344,13 +344,13 @@ unfoldable pub requestWithdraw : Ix → Db → Res Db
 requestWithdraw ix db = let k = kindOf ix db in step (requestChecks k ix db) (requestEffects k ix db) db
 
 -- ---- Op 5 CancelWithdraw. Accounts: 0 receipt (W), 1 owner (S). Data [5]. THE PROG PROGRAM IS THE MODEL: its tests
--- and writes are extracted from `perc.Prog.Ins.cancelP` (`perc.Prog.Sym`), not written by hand.
-unfoldable pub cancelS : Ix → Db → perc.Prog.Sym.SR
-cancelS ix db = perc.Prog.Sym.symP (perc.Prog.Sym.envOf ix) db [] (λ j. 0) perc.Prog.Ins.cancelP
+-- and writes are extracted from `perc.Prog.Ins.cancelP` (`svm.sBPF.ProgSpec`), not written by hand.
+abbrev pub envOf : Ix → svm.sBPF.Prog.Env
+envOf ix = record { ix = ix ; ts = 0 ; callee = λ i d. err 0 }
 unfoldable pub cancelChecks : Ix → Db → List (Bool × ℕ)
-cancelChecks ix db = (cancelS ix db).0
+cancelChecks ix db = (svm.sBPF.ProgSpec.ex (envOf ix) perc.Prog.Ins.cancelP (db, λ j. 0)).0
 unfoldable pub cancelEffects : Ix → Db → List Eff
-cancelEffects ix db = (cancelS ix db).1
+cancelEffects ix db = svm.sBPF.ProgSpec.exE (envOf ix) perc.Prog.Ins.cancelP (db, λ j. 0)
 unfoldable pub cancel : Ix → Db → Res Db
 cancel ix db = step (cancelChecks ix db) (cancelEffects ix db) db
 
@@ -363,10 +363,32 @@ dispatch init core ix db = cond (leb 1 (ixLen ix)) (byOp (rd 1 ix.ixd 0)) (err i
       (cond (eqb op 3) (closeReceipt ix db) (cond (eqb op 4) (requestWithdraw ix db) (cond (eqb op 5) (cancel ix db)
       (err invalidInstruction))))))
 
+-- reading an extraction (svm.sBPF.ProgSpec)
+pub unfolding SPEC = (svm.sBPF.ProgSpec.ex, svm.sBPF.ProgSpec.exE, svm.sBPF.ProgSpec.evL, svm.sBPF.ProgSpec.kL, svm.sBPF.ProgSpec.wdataL,
+  svm.sBPF.ProgSpec.failOf, svm.sBPF.ProgSpec.accT, svm.sBPF.Examples.seqs, svm.sBPF.Prog.binop, svm.sBPF.Prog.b2n, svm.sBPF.Prog.fits,
+  svm.sBPF.Prog.setL, svm.sBPF.Prog.canChange, svm.Contract.apply)
+
+pub dup0 : (ix : Ix) → isDup ix 0 ≡ false
+unfolding isDup svm.Account.mem
+dup0 ix = refl
+
+pub dup1 : (ix : Ix) → 2 ≤ nAccs ix → isDup ix 1 ≡ eqb (key ix 1) (key ix 0)
+unfolding isDup svm.Account.mem key
+dup1 ix h = go ix.accs h
+  where
+    go : (l : List ℕ) → 2 ≤ length l → svm.Account.mem (native.List.get_or l 1 0) (native.List.take 1 l) ≡ eqb (native.List.get_or l 1 0) (native.List.get_or l 0 0)
+    go [] h = absurd (omega h)
+    go (a ∷ []) h = absurd (omega h)
+    go (a ∷ (b ∷ r)) h = of (eqb b a)
+      where
+        of : (c : Bool) → (c || false) ≡ c
+        of true = refl
+        of false = refl
+
 -- what the program writes (whatever the tests decide)
 pub cancel-effs : (ix : Ix) (db : Db) → cancelEffects ix db ≡ [ wfield 8 (key ix 0) R_pending 0, wfield 8 (key ix 0) R_requestSlot 0
   , wfield 8 (key ix 0) R_unlock 0, wfield 8 (key ix 0) R_exitCap 0, wfield 8 (key ix 0) R_startSlot ix.slot ]
-unfolding cancelEffects cancelS perc.Prog.Ins.cancelP perc.Prog.Sym.SYM
+unfolding cancelEffects perc.Prog.Ins.cancelP SPEC
 cancel-effs ix db = refl
 
 -- OP 5'S PROMISE, over its Prog program: a passing cancel was signed by the receipt's recorded owner, on a receipt of
@@ -376,7 +398,7 @@ pub cancel-promise : (ix : Ix) (db : Db) → svm.Account.allOk (cancelChecks ix 
   → (isSigner ix 1 ≡ true) × (eqb (fld 32 db (key ix 0) R_owner) (key ix 1) ≡ true) × (eqb (db (key ix 0)).owner ix.prog ≡ true)
     × (eqb (len db (key ix 0)) REC_SIZE ≡ true) × (cancelEffects ix db ≡ [ wfield 8 (key ix 0) R_pending 0, wfield 8 (key ix 0) R_requestSlot 0
       , wfield 8 (key ix 0) R_unlock 0, wfield 8 (key ix 0) R_exitCap 0, wfield 8 (key ix 0) R_startSlot ix.slot ])
-unfolding cancelChecks cancelS perc.Prog.Ins.cancelP perc.Prog.Sym.SYM svm.Account.allOk len
+unfolding cancelChecks perc.Prog.Ins.cancelP SPEC svm.Account.allOk len
 cancel-promise ix db h = let n2 : 2 ≤ nAccs ix = (native.Bool.leb-eq-true_iff 2 _).0 (grind_qf h) in
-  let d1 = perc.Prog.Sym.dup1 ix n2 in let d0 = perc.Prog.Sym.dup0 ix in
+  let d1 = dup1 ix n2 in let d0 = dup0 ix in
   (grind_qf (h, d1, d0), grind_qf (h, d1, d0), grind_qf (h, d1, d0), grind_qf (h, d1, d0), cancel-effs ix db)

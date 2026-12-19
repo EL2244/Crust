@@ -223,7 +223,7 @@ wd-ready I ix1 ix2 d0 d1 d2 pi hr s1r kp pk ss T =
 -- the runtime context of one insurance-module transaction (named trust: the runtime / SBF TCB): the compiled program,
 -- the serialized input, the clock and the metered budget
 pub record InsRt (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code) (cu : ℕ) (X : svm.sBPF.Sim.Ctx) : Type 0 where
-  pub code : c.code ≡ svm.sBPF.Compile.compile perc.Prog.InsFull.insFull
+  pub code : svm.sBPF.Elf.decText (svm.sBPF.Elf.textOf (svm.sBPF.Elf.elf (svm.sBPF.Compile.compile perc.Prog.InsFull.insFull))) ≡ std.Option.some c.code
   pub entry : c.entry ≡ 0
   pub clock : clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
   pub wf : svm.sBPF.Correct.WfX X
@@ -232,6 +232,11 @@ pub record InsRt (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Mac
   pub hs : X.ix.slot < 2 ^ 64
   pub ht : X.ts < 2 ^ 64
   pub kb : perc.Prog.InsMeter.KIns X ≤ cu
+
+-- the program the runtime loaded from the shipped ELF is the compiled one
+pub code-of : (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code) (cu : ℕ) (X : svm.sBPF.Sim.Ctx) → InsRt S clk c cu X
+  → c.code ≡ svm.sBPF.Compile.compile perc.Prog.InsFull.insFull
+code-of S clk c cu X R = svm.sBPF.ElfRt.loaded _ _ perc.Prog.InsFull.insFull-enc R.code
 
 -- ... and for the withdrawal, its pool-PDA-signed Core CPI: the pool is the PDA of its seeds under S, the CPI's
 -- accounts are known with their privileges, Core is passed and pushable, the accounts translate, and Core's
@@ -264,7 +269,7 @@ pub withdraw-on-bytes : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.
   → (perc.Global.world I P).run X.ix.prog X.ix X.db0 ≡ ok post
   → Halts S clk c (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X post
 withdraw-on-bytes I P S clk c tx stack cu X post R W ip k9 op run =
-  let B = perc.Bin.InsCall.withdraw-bytes-world I P S clk c tx stack cu X R.code R.entry R.clock R.wf R.lam R.nx R.hs R.ht W.cal ip k9 op R.kb
+  let B = perc.Bin.InsCall.withdraw-bytes-world I P S clk c tx stack cu X (code-of S clk c cu X R) R.entry R.clock R.wf R.lam R.nx R.hs R.ht W.cal ip k9 op R.kb
     W.pda W.kn W.pv W.pk W.ps W.tr W.B W.ub W.cb in
   let O = out-ok I P X B.1 post B.2 (std.Path.subst (λ q. (perc.Global.world I P).run q X.ix X.db0 ≡ ok post) ip run) in
   (B.0, B.1, O.0, O.1, O.2, B.3)
@@ -511,7 +516,7 @@ pub ins345-on-bytes : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Ru
   → InsRt S clk c cu X → svm.sBPF.MeterSim.CallLaw call → X.ix.prog ≡ I.ins → 3 ≤ svm.Bytes.rd 1 X.ix.ixd 0
   → (perc.Global.world I P).run X.ix.prog X.ix X.db0 ≡ ok post → Halts S clk c call tx stack cu X post
 ins345-on-bytes I P S clk c call tx stack cu X post R cl ip op run =
-  let B = perc.Bin.Ins.ins345-bytes-world I P S clk c call tx stack cu X R.code R.entry R.clock R.wf R.lam R.nx R.hs R.ht op R.kb cl in
+  let B = perc.Bin.Ins.ins345-bytes-world I P S clk c call tx stack cu X (code-of S clk c cu X R) R.entry R.clock R.wf R.lam R.nx R.hs R.ht op R.kb cl in
   let O = out-ok I P X B.1 post B.2 (std.Path.subst (λ q. (perc.Global.world I P).run q X.ix X.db0 ≡ ok post) ip run) in
   (B.0, B.1, O.0, O.1, O.2, B.3)
 
