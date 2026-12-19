@@ -412,3 +412,18 @@ op2-keeps core i db post M A B o lM bk sA sB inv =
 
 pub sel-raw : (s : ℕ) → (s ≡ 1) ⊎ (s ≡ 2) → eqb 8 1 ≡ false
 sel-raw s x = refl
+
+-- ---- AN OP ON ONE PORTFOLIO F and market M (a liquidation's ADL / wind-down close, a dead-leg clear)
+pub record Op1 (core i : ℕ) (db post : svm.Account.Db) (M F : ℕ) : Type 0 where
+  pub frP : (k M2 : ℕ) → (k ≡ F → ⊥) → (db k).owner ≡ core → native.List.length (db k).bytes ≡ 976 → legI i post k M2 ≡ legI i db k M2
+  pub frM : (M2 : ℕ) → (M2 ≡ M → ⊥) → (db M2).owner ≡ core → native.List.length (db M2).bytes ≡ 464 → svm.Account.fld 8 post M2 (iTot i) ≡ svm.Account.fld 8 db M2 (iTot i)
+  pub oth : (M2 : ℕ) → (M2 ≡ M → ⊥) → legI i post F M2 ≡ legI i db F M2
+  pub net : legI i post F M + svm.Account.fld 8 db M (iTot i) ≤ legI i db F M + svm.Account.fld 8 post M (iTot i)
+
+pub op1-keeps : (core i : ℕ) (db post : svm.Account.Db) (M F : ℕ) → Op1 core i db post M F → Back core db post → SF core db F
+  → LegInv core i db → LegInv core i post
+op1-keeps core i db post M F o bk sF inv =
+  let L : LegD i db post M F = record { up = legI i post F M ; dn = legI i db F M ; own = omega ; oth = o.oth
+      ; mUp = svm.Account.fld 8 post M (iTot i) ; mDn = svm.Account.fld 8 db M (iTot i) ; mkt = omega } in
+  let S = step-slack core i db post M F L (λ k. 0) (λ k. 0) bk o.frP o.frM sF (slack-start core i db inv) in
+  slack-end core i post _ _ (λ M2. unfold upd in bsp (eqb M2 M) (λ z. rw z (omega o.net)) (λ z. rw z omega)) S
