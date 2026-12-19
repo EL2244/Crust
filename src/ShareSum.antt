@@ -1,0 +1,68 @@
+-- THE SHARE LEDGER, TRACE: for every InsuranceModule pool, the shares of ANY duplicate-free set of its live receipts
+-- sum to at most the pool's totalShares. So at every reachable state a live receipt's shares are within its pool's
+-- totalShares, and that total is positive while the receipt holds shares (what a withdrawal's `curSh ≤ S` / `S > 0`
+-- rows need, DERIVED here; upstream re-assumes them in WithdrawBase).
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from svm.Account use Account, Db, Ix, key, fld, mem, allOk, ok, eqb-refl
+from svm.Trace use sumV, nodupL
+from perc.CoreRefresh use bsp
+from perc.Ins.Layout use R_shares, R_pool, P_totalShares, MAGIC_INS_POOL, POOL_SIZE
+
+unfoldable pub isPool : perc.Global.Ids → Account → Bool
+isPool I a = eqb a.owner I.ins && leb POOL_SIZE (native.List.length a.bytes) && eqb (svm.Bytes.rd 4 a.bytes perc.Ins.Layout.P_magic) MAGIC_INS_POOL
+
+unfoldable pub recOf : perc.Global.Ids → ℕ → Account → Bool
+recOf I p a = perc.Receipts.liveRec I a && eqb (svm.Bytes.rd 32 a.bytes R_pool) p
+
+abbrev pub shV : Db → ℕ → ℕ
+shV d r = fld 8 d r R_shares
+
+abbrev pub ShareSum : perc.Global.Ids → Db → Type 0
+ShareSum I d = (p : ℕ) → isPool I (d p) ≡ true → (S : List ℕ) → nodupL S ≡ true → ((r : ℕ) → mem r S ≡ true → recOf I p (d r) ≡ true)
+  → sumV shV d S ≤ fld 8 d p P_totalShares
+
+-- an account holding a pool or a live receipt is owned by the module, and has a nonzero magic
+pub pool-own : (I : perc.Global.Ids) (a : Account) → isPool I a ≡ true → a.owner ≡ I.ins
+unfolding isPool
+pool-own I a h = (eqb-eq-true_iff _ _).0 (grind_qf h)
+
+pub rec-own : (I : perc.Global.Ids) (p : ℕ) (a : Account) → recOf I p a ≡ true → a.owner ≡ I.ins
+unfolding recOf perc.Receipts.liveRec
+rec-own I p a h = (eqb-eq-true_iff _ _).0 (grind_qf h)
+
+pub pool-nz : (I : perc.Global.Ids) (a : Account) → isPool I a ≡ true → svm.Trace.zeros a.bytes ≡ true → ⊥
+unfolding isPool
+pool-nz I a h z = let m : svm.Bytes.rd 4 a.bytes perc.Ins.Layout.P_magic ≡ 0 = svm.Trace.rd-zeros-of 4 a.bytes _ z in absurd (grind_qf (h, m))
+
+pub rec-nz : (I : perc.Global.Ids) (p : ℕ) (a : Account) → recOf I p a ≡ true → svm.Trace.zeros a.bytes ≡ true → ⊥
+unfolding recOf perc.Receipts.liveRec
+rec-nz I p a h z = let m : svm.Bytes.rd 4 a.bytes perc.Ins.Layout.R_magic ≡ 0 = svm.Trace.rd-zeros-of 4 a.bytes _ z in absurd (grind_qf (h, m))
+
+-- a module account at the post-state came, kept, from the pre-state (a step keeping the module's accounts)
+pub ck-back : (I : perc.Global.Ids) (d e : Db) (k : ℕ) → perc.Buckets.CoreKept I.ins d e → (e k).owner ≡ I.ins
+  → (svm.Trace.zeros (e k).bytes ≡ true → ⊥) → svm.Trace.Kept (d k) (e k)
+ck-back I d e k c o nz = bsp (eqb (d k).owner I.ins)
+  (λ z. c.0 k ((eqb-eq-true_iff _ _).0 z)) (λ z. absurd (nz (c.1 k ((eqb-eq-false_iff _ _).0 z) o)))
+
+pub pool-back : (I : perc.Global.Ids) (a b : Account) → svm.Trace.Kept a b → isPool I b ≡ true → isPool I a ≡ true
+unfolding isPool
+pool-back I a b k h = rw (← k.0, ← k.1) h
+
+pub rec-back : (I : perc.Global.Ids) (p : ℕ) (a b : Account) → svm.Trace.Kept a b → recOf I p b ≡ true → recOf I p a ≡ true
+unfolding recOf perc.Receipts.liveRec
+rec-back I p a b k h = rw (← k.0, ← k.1) h
+
+-- ==== A STEP KEEPING EVERY MODULE ACCOUNT (and admitting no new module account with data) KEEPS THE LEDGER
+pub ss-ck : (I : perc.Global.Ids) (d e : Db) → perc.Buckets.CoreKept I.ins d e → ShareSum I d → ShareSum I e
+ss-ck I d e c A p pe S nd mm =
+  let kp = ck-back I d e p c (pool-own I (e p) pe) (pool-nz I (e p) pe) in
+  let kr : (r : ℕ) → mem r S ≡ true → svm.Trace.Kept (d r) (e r) = λ r m. ck-back I d e r c (rec-own I p (e r) (mm r m)) (rec-nz I p (e r) (mm r m)) in
+  let s1 : sumV shV e S ≡ sumV shV d S = svm.Trace.sumv-frame shV d e S (λ r m. svm.Account.fld-bytes 8 d e r R_shares (kr r m).0) in
+  let t1 : fld 8 e p P_totalShares ≡ fld 8 d p P_totalShares = svm.Account.fld-bytes 8 d e p P_totalShares kp.0 in
+  let a = A p (pool-back I (d p) (e p) kp pe) S nd (λ r m. rec-back I p (d r) (e r) (kr r m) (mm r m)) in
+  omega (s1, t1, a)
