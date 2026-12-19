@@ -242,3 +242,73 @@ keyed-keep es d F M j m0 m16 k = (k, go k)
       → (eqb (rd 1 (svm.Contract.apply es d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (svm.Contract.apply es d F).bytes (legB j + 16) ≡ M)
     go (inl z) = inl (rw e0 z)
     go (inr z) = inr (e16 ∙ z)
+
+-- ---- THE INVARIANT WITH SLACK, for the steps inside one op: per market M, what the op's steps so far
+-- added (σ M: legs up, total down) and paid (π M: legs down, total up). At an op's start σ = π = 0; an op
+-- whose steps net out (σ ≤ π on every market) restores `LegInv`.
+abbrev pub CorePfl : ℕ → svm.Account.Db → List ℕ → Type 0
+CorePfl core db S = (F : ℕ) → svm.Account.mem F S ≡ true → ((db F).owner ≡ core) × (native.List.length (db F).bytes ≡ 976)
+
+abbrev pub LegInvS : ℕ → ℕ → svm.Account.Db → (ℕ → ℕ) → (ℕ → ℕ) → Type 0
+LegInvS core i db σ π = (M : ℕ) → (db M).owner ≡ core → native.List.length (db M).bytes ≡ 464
+  → (S : List ℕ) → svm.Trace.nodupL S ≡ true → CorePfl core db S
+  → svm.Trace.sumV (λ d F. legI i d F M) db S + π M ≤ svm.Account.fld 8 db M (iTot i) + σ M
+
+abbrev pub upd : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+upd f M x k = cond (eqb k M) (f k + x) (f k)
+
+-- ONE STEP on market M and portfolio F (its deltas `L`; every other portfolio's sums and every other
+-- market's total unchanged; owners and sizes unchanged): the slack grows by up + mDn, the paid by dn + mUp
+pub step-slack : (core i : ℕ) (db post : svm.Account.Db) (M F : ℕ) (L : LegD i db post M F) (σ π : ℕ → ℕ)
+  → ((k : ℕ) → (post k).owner ≡ (db k).owner) → ((k : ℕ) → native.List.length (post k).bytes ≡ native.List.length (db k).bytes)
+  → ((k M2 : ℕ) → (k ≡ F → ⊥) → legI i post k M2 ≡ legI i db k M2)
+  → ((M2 : ℕ) → (M2 ≡ M → ⊥) → svm.Account.fld 8 post M2 (iTot i) ≡ svm.Account.fld 8 db M2 (iTot i))
+  → ((db F).owner ≡ core) × (native.List.length (db F).bytes ≡ 976)
+  → LegInvS core i db σ π → LegInvS core i post (upd σ M (L.up + L.mDn)) (upd π M (L.dn + L.mUp))
+step-slack core i db post M F L σ π own len fr mfr fk inv M2 o2 l2 S nd cp =
+  let o2d : (db M2).owner ≡ core = sym (own M2) ∙ o2 in let l2d : native.List.length (db M2).bytes ≡ 464 = sym (len M2) ∙ l2 in
+  let cpd : CorePfl core db S = λ k m. (sym (own k) ∙ (cp k m).0, sym (len k) ∙ (cp k m).1) in
+  let v = λ (d : svm.Account.Db) (k : ℕ). legI i d k M2 in
+  bsp (eqb M2 M)
+    (λ z. let e : M2 ≡ M = (eqb-eq-true_iff _ _).0 z in
+      let s1 : upd σ M (L.up + L.mDn) M2 ≡ σ M2 + (L.up + L.mDn) = unfold upd in rw z refl in
+      let s2 : upd π M (L.dn + L.mUp) M2 ≡ π M2 + (L.dn + L.mUp) = unfold upd in rw z refl in
+      let own2 : legI i post F M2 + L.dn ≡ legI i db F M2 + L.up = rw e L.own in
+      let mk2 : svm.Account.fld 8 post M2 (iTot i) + L.mDn ≡ svm.Account.fld 8 db M2 (iTot i) + L.mUp = rw e L.mkt in
+      bsp (svm.Account.mem F S)
+        (λ m. let so = svm.Trace.sumv-one v db post F S nd m (λ k mk n. fr k M2 n) in
+          let base = inv M2 o2d l2d S nd cpd in rw (s1, s2) (omega (so, own2, mk2, base)))
+        (λ m. let fS : svm.Trace.sumV v post S ≡ svm.Trace.sumV v db S
+              = svm.Trace.sumv-frame v db post S (λ k mk. fr k M2 (λ x. let y : svm.Account.mem F S ≡ true = rw x at mk in let w : true ≡ false = rw y at m in absurd cc)) in
+          bsp (eqb (db F).owner core && eqb (native.List.length (db F).bytes) 976)
+            (λ c. let big = inv M2 o2d l2d (std.List.◌++◌ S [ F ]) (svm.Trace.nodup-snoc F S nd m)
+                (λ k mk. let ms2 : (svm.Account.mem k S || svm.Account.mem k [ F ]) ≡ true = rw (svm.Trace.mem-app k S [ F ]) at mk in
+                  bsp (svm.Account.mem k S) (λ a. cpd k a)
+                    (λ a. let ek : k ≡ F = (eqb-eq-true_iff _ _).0 (unfold svm.Account.mem in grind_qf (ms2, a)) in
+                      rw ek ((eqb-eq-true_iff _ _).0 (grind_qf c), (eqb-eq-true_iff _ _).0 (grind_qf c)))) in
+              let sn = svm.Trace.sumv-snoc v db F S in
+              rw (s1, s2) (omega (fS, big, sn, own2, mk2)))
+            (λ c. absurd (let t : (eqb (db F).owner core && eqb (native.List.length (db F).bytes) 976) ≡ true
+                = rw (fk.0, fk.1) (rw (svm.Account.eqb-refl core, svm.Account.eqb-refl 976) refl) in let y : true ≡ false = rw t at c in cc))))
+    (λ z. let ne : M2 ≡ M → ⊥ = (eqb-eq-false_iff _ _).0 z in
+      let s1 : upd σ M (L.up + L.mDn) M2 ≡ σ M2 = unfold upd in rw z refl in
+      let s2 : upd π M (L.dn + L.mUp) M2 ≡ π M2 = unfold upd in rw z refl in
+      let fS : svm.Trace.sumV v post S ≡ svm.Trace.sumV v db S
+        = svm.Trace.sumv-frame v db post S (λ k mk. bsp (eqb k F) (λ ek. rw ((eqb-eq-true_iff _ _).0 ek) (L.oth M2 ne)) (λ ek. fr k M2 ((eqb-eq-false_iff _ _).0 ek))) in
+      rw (s1, s2, fS, mfr M2 ne) (inv M2 o2d l2d S nd cpd))
+
+pub slack-start : (core i : ℕ) (db : svm.Account.Db) → LegInv core i db → LegInvS core i db (λ k. 0) (λ k. 0)
+slack-start core i db inv M o l S nd cp = omega (inv M o l S nd cp)
+
+-- an op whose steps net out on every market (what they added ≤ what they paid) restores the invariant
+pub slack-end : (core i : ℕ) (db : svm.Account.Db) (σ π : ℕ → ℕ) → ((M : ℕ) → σ M ≤ π M) → LegInvS core i db σ π → LegInv core i db
+slack-end core i db σ π net inv M o l S nd cp = omega (inv M o l S nd cp, net M)
+
+-- a step that moves no leg sum and no market total (a transfer between portfolios' capital)
+pub step-still : (core i : ℕ) (db post : svm.Account.Db) (σ π : ℕ → ℕ)
+  → ((k : ℕ) → (post k).owner ≡ (db k).owner) → ((k : ℕ) → native.List.length (post k).bytes ≡ native.List.length (db k).bytes)
+  → ((k M2 : ℕ) → legI i post k M2 ≡ legI i db k M2) → ((M2 : ℕ) → svm.Account.fld 8 post M2 (iTot i) ≡ svm.Account.fld 8 db M2 (iTot i))
+  → LegInvS core i db σ π → LegInvS core i post σ π
+step-still core i db post σ π own len fr mfr inv M2 o2 l2 S nd cp =
+  let fS = svm.Trace.sumv-frame (λ d F. legI i d F M2) db post S (λ k mk. fr k M2) in
+  rw (fS, mfr M2) (inv M2 (sym (own M2) ∙ o2) (sym (len M2) ∙ l2) S nd (λ k m. (sym (own k) ∙ (cp k m).0, sym (len k) ∙ (cp k m).1)))
