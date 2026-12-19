@@ -241,9 +241,18 @@ cases = [
   # netted: A (buyer, short 1.0) buys 3.0 from B (seller, long 2.0): close 1.0, hand-off 1.0 of B's long, open 1.0
   ("Net", 4, 3_000_000, 50_000_000, [(2, 1_000_000, 1_000_000_000, 0, 2_500_000, 5_000_000, 2_500_000, 400)],
       [(1, 2_000_000, 1_000_000_000, 0, 5_000_000, 10_000_000, 5_000_000, 400)], (2_000_000, 2_000_000, 1_000_000, 1_000_000, 2)),
+  # A REDUCING close below the mark by a portfolio above MM but below IM (capital 0.1, lock 7.5 = MM of 3.0 < IM 15):
+  # A pays the spread, so A's IM is checked after the reduce (2.0 left: IM 10 > 7.6) -> refused (insufficientMargin)
+  ("CloseBelowIm", 1, 1_000_000, 49_500_000, [(1, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)],
+      [(2, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)], (3_000_000, 3_000_000, 3_000_000, 3_000_000, 2), 100_000),
+  # the same portfolio closing ALL of the leg at the same price passes (no IM left)
+  ("CloseAllBelowIm", 1, 3_000_000, 49_500_000, [(1, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)],
+      [(2, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, 7_500_000, 400)], (3_000_000, 3_000_000, 3_000_000, 3_000_000, 2), 100_000),
 ]
-for (name, mode, qty, ex, la, lb, mk) in cases:
-    fa, fb = pfl(OA, 50_000_000, la), pfl(OB, 50_000_000, lb)
+for case in cases:
+    (name, mode, qty, ex, la, lb, mk) = case[:7]
+    capA = case[7] if len(case) > 7 else 50_000_000
+    fa, fb = pfl(OA, capA, la), pfl(OB, 50_000_000, lb)
     m0 = mkt(*mk)
     cap = 100_000_000 + sum(l[6] for l in la + lb)
     dex = mk_dex(cap, 500_000, 200_000, 1_000_000)
