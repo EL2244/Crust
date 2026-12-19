@@ -4,7 +4,7 @@
 from Prim.Native.Nat use ℕ
 from std.Path use refl, ◌≡◌
 from std.List use [], ◌∷◌
-from std.Bool use true
+from std.Bool use true, false, cond, ◌&&◌
 from svm.sBPF.Prog use lit, loc, nacc, ixlen, ixd, dat, dlen, bin, kKey, dv, oadd, osub, oshr, oand, oor, omod, odiv
 from svm.sBPF.Decl use Fld, B, S, bnil, blk, chk, def, get, put, mulDiv, when, putKey, clock, log, cpi, zeroW, nodup,
   signer, writable, ownedByProg, ownedBy, lenGe, lenEq, magic, hasOne, that
@@ -97,3 +97,21 @@ pub deposit-checks : (e : svm.sBPF.Prog.Env) (db : svm.Account.Db) → svm.Accou
     × (native.Bool.eqb (native.List.length (db (svm.Account.key e.ix 1)).bytes) 136 ≡ true)
 unfolding blk svm.sBPF.Decl.semB svm.sBPF.Decl.semS svm.sBPF.Decl.elabS svm.sBPF.Decl.elab svm.sBPF.ProgSpecN.SPECN svm.sBPF.Decl.cv svm.sBPF.Decl.dups svm.sBPF.Examples.orK svm.Account.allOk
 deposit-checks e db h = grind_qf h steps 12800000
+
+-- ---- WHAT A DEPOSITOR / AUDITOR NEEDS, read off the declaration (runP-decl's tests)
+-- the deposit's values over the pre-state (amount, pool kind, NAV, minted shares, minimum shares)
+abbrev pub amtOf : svm.Account.Ix → ℕ
+amtOf ix = svm.Bytes.rd 8 ix.ixd 1
+abbrev pub kindOf : svm.Account.Ix → svm.Account.Db → ℕ
+kindOf ix db = cond (native.Bool.leb 1 (svm.Account.nAccs ix) && native.Bool.ltb 5 (native.List.length (db (svm.Account.key ix 0)).bytes)) (svm.Bytes.rd 1 (db (svm.Account.key ix 0)).bytes 5) 0
+abbrev pub minShOf : svm.Account.Ix → ℕ
+minShOf ix = cond (native.Bool.leb 17 (svm.Account.ixLen ix)) (svm.Bytes.rd 8 ix.ixd 9) 0
+
+-- a passing deposit: the owner signed, pool and receipt are the module's (sizes, magic), the amount is nonzero
+pub deposit-facts : (e : svm.sBPF.Prog.Env) (db : svm.Account.Db) → svm.Account.allOk (svm.sBPF.Decl.semB svm.sBPF.ProgSpecN.F0 e depositD (db, λ j. 0)).0 ≡ true
+  → (svm.Account.isSigner e.ix 2 ≡ true) × (native.Bool.eqb (db (svm.Account.key e.ix 0)).owner e.ix.prog ≡ true)
+    × (native.Bool.eqb (db (svm.Account.key e.ix 1)).owner e.ix.prog ≡ true) × (native.Bool.eqb (native.List.length (db (svm.Account.key e.ix 1)).bytes) 136 ≡ true)
+    × (native.Bool.eqb (amtOf e.ix) 0 ≡ false)
+unfolding blk svm.sBPF.Decl.semB svm.sBPF.Decl.semS svm.sBPF.Decl.elabS svm.sBPF.Decl.elab svm.sBPF.ProgSpecN.SPECN svm.sBPF.Decl.cv svm.sBPF.Decl.dups svm.sBPF.Examples.orK svm.Account.allOk
+deposit-facts e db h = (grind_qf h steps 12800000, (deposit-checks e db h).0, grind_qf h steps 12800000, (deposit-checks e db h).2, grind_qf h steps 12800000)
+
