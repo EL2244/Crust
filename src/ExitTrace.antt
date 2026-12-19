@@ -1,6 +1,6 @@
 -- F1 EXIT (a) IN THE WORLD: from ANY state reachable from a genesis satisfying the invariants (INV-1, INV-3, INV-W and
 -- the margin-sum bundle MargW), our one-leg op-23 close of a whole leg is a step of the world, given what we observe
--- about the two legs (`CloseObs`), the LP's reply (AMM-QUOTE: the matcher returns its header and the leg's fill and
+-- about the two legs at the pre-state (`CloseObs`, carried across the CPI: it moves only the matcher's context), the LP's reply (AMM-QUOTE: the matcher returns its header and the leg's fill and
 -- price, and leaves every account but its context alone), and the spread / IM facts (`SpreadAt`). Every other close
 -- fact (`CloseInv`) comes from the trace invariants, carried across the matcher CPI (it keeps Core's accounts).
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
@@ -37,15 +37,20 @@ pub exit-a-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g s : svm.Tra
   → svm.Cpi.invoke (perc.Global.matcherOf I P) ix.prog (perc.CoreMatch.matchCix ix s.db) s.db ≡ ok d1
   → ((k : ℕ) → eqb k (key ix 5) ≡ false → d1 k ≡ s.db k)
   → allOk (perc.CoreMatch.hdrCs ix s.db d1) ≡ true → kM ix ≡ 1 → modeL ix 0 ≡ 1 → allOk (perc.CoreMatch.legCs ix d1 0) ≡ true
-  -- what we observe about the two legs, and the spread / IM facts
-  → perc.CloseInv.CloseObs I.core (legTA ix d1 0) d1 (legL ix 0) (legS ix 0) kA kB
+  -- what we observe about the two legs at the pre-state (for the quoted fill), and the spread / IM facts
+  → perc.CloseInv.CloseObs I.core (legTA ix d1 0) s.db (legL ix 0) (legS ix 0) kA kB
   → perc.CloseRun.SpreadAt (legTA ix d1 0) d1 (perc.CloseRun.closeD7 (legTA ix d1 0) (legL ix 0) (legS ix 0) kA kB d1) (legL ix 0) (legS ix 0)
   → (s1 : svm.Trace.St) × svm.Trace.Step (perc.Global.world I P) s s1 × (s1.slot ≡ ix.slot)
     -- the fully closed leg is flat after the step: its raw basis is 0
     × (perc.MatchClose.CapL ix d1 kA → svm.Account.fld 8 s1.db (legL ix 0) (perc.CoreRefresh.legB kA + 48) ≡ 0)
     × (perc.MatchClose.CapS ix d1 kB → svm.Account.fld 8 s1.db (legS ix 0) (perc.CoreRefresh.legB kB + 48) ≡ 0)
-exit-a-trace I P g s g1 g3 gw gm r ix d1 kA kB pc op sl so hh hc hm hd k1 m1 hl O S =
+exit-a-trace I P g s g1 g3 gw gm r ix d1 kA kB pc op sl so hh hc hm hd k1 m1 hl O0 S =
   let db = s.db in
+  -- the matcher moved only its context, which is none of the Dex, the market or the two portfolios
+  let ND = perc.MatchClose.head-nd ix db hh k1 in
+  let eL : d1 (legL ix 0) ≡ db (legL ix 0) = bsp (eqb (perc.CoreMatch.longL ix 0) 0) (λ z. rw z (hm _ ND.2)) (λ z. rw z (hm _ ND.1)) in
+  let eS : d1 (legS ix 0) ≡ db (legS ix 0) = bsp (eqb (perc.CoreMatch.longL ix 0) 0) (λ z. rw z (hm _ ND.1)) (λ z. rw z (hm _ ND.2)) in
+  let O = perc.CloseInv.closeobs-tr I.core (legTA ix d1 0) db d1 (legL ix 0) (legS ix 0) kA kB (hm _ ND.0) (hm _ ND.3) eL eS O0 in
   let i1 = perc.Global.dex-conservation-trace I P g s g1 r in
   let i3 = perc.Buckets.buckets-trace I P g s g3 r in
   let iw = perc.Showcase.PnlTrace.pnl-trace I P g s gw r in

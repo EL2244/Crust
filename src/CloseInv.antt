@@ -96,3 +96,38 @@ closeat-of core a d0 A B kA kB O V =
           (perc.CoreTrade.redOf (fld 8 d0 a.M 216) (fld 8 d0 a.M 232) (fld 8 d0 B (legB kB + 48)) a.qty)
     go (inl e) = perc.CloseRun.rc-fullA d0 a.M A B kA kB a.qty e
     go (inr e) = perc.CloseRun.rc-fullB d0 a.M A B kA kB a.qty e
+
+-- ==== THE OBSERVED FACTS CARRY TO ANY STATE THAT AGREES ON THE FOUR ACCOUNTS (the matcher CPI moves only its context)
+pub kinds-tr : (core : ℕ) (d e : Db) (D M F : ℕ) → e D ≡ d D → e M ≡ d M → e F ≡ d F
+  → perc.CoreOwn.Kinds core d D M F → perc.CoreOwn.Kinds core e D M F
+unfolding fld
+kinds-tr core d e D M F eD eM eF k = record { dm = k.dm ; df = k.df ; mf = k.mf
+  ; oD = rw eD k.oD ; oM = rw eM k.oM ; oF = rw eF k.oF ; lD = rw eD k.lD ; lM = rw eM k.lM ; lF = rw eF k.lF
+  ; mD = rw eD k.mD ; mM = rw eM k.mM ; mF = rw eF k.mF ; kM = rw eM k.kM ; kF = rw eF k.kF }
+
+pub findLeg-tr : (d e : Db) (F M : ℕ) → e F ≡ d F → e M ≡ d M → perc.CoreRefresh.findLeg e F (fld 8 e M 8) ≡ perc.CoreRefresh.findLeg d F (fld 8 d M 8)
+unfolding perc.CoreRefresh.findLeg perc.CoreRefresh.legHit fld
+findLeg-tr d e F M eF eM = rw (eF, eM) refl
+
+pub closePre-tr : (a : perc.CoreTrade.TA) (d e : Db) (A B : ℕ) → e a.M ≡ d a.M → e A ≡ d A → e B ≡ d B
+  → perc.CoreTrade.closePre a A B e ≡ perc.CoreTrade.closePre a A B d
+unfolding perc.CoreTrade.closePre perc.CoreRefresh.findLeg perc.CoreRefresh.legHit fld
+closePre-tr a d e A B eM eA eB = rw (eM, eA, eB) refl
+
+pub settle-tr : (d e : Db) (D M F j : ℕ) → e D ≡ d D → e M ≡ d M → e F ≡ d F
+  → (perc.CoreRefresh.settleVG false e D M F j).sf ≡ (perc.CoreRefresh.settleVG false d D M F j).sf
+settle-tr d e D M F j eD eM eF =
+  let gm : (o : ℕ) → fld 8 e M o ≡ fld 8 d M o = λ o. unfold fld in rw eM refl in
+  perc.CloseRun.sf-eq false d e D M F j eF (gm 256) (gm 264)
+
+pub closeobs-tr : (core : ℕ) (a : perc.CoreTrade.TA) (d e : Db) (A B kA kB : ℕ)
+  → e a.D ≡ d a.D → e a.M ≡ d a.M → e A ≡ d A → e B ≡ d B
+  → CloseObs core a d A B kA kB → CloseObs core a e A B kA kB
+unfolding fld
+closeobs-tr core a d e A B kA kB eD eM eA eB O = record
+  { kdA = kinds-tr core d e a.D a.M A eD eM eA O.kdA ; kdB = kinds-tr core d e a.D a.M B eD eM eB O.kdB ; ab = O.ab
+  ; kAe = findLeg-tr d e A a.M eA eM ∙ O.kAe ; kBe = findLeg-tr d e B a.M eB eM ∙ O.kBe ; ka8 = O.ka8 ; kb8 = O.kb8 ; k256 = O.k256
+  ; nr = λ z. O.nr (let x : fld 1 e a.M 4 ≡ fld 1 d a.M 4 = rw eM refl in sym x ∙ z)
+  ; cp = rw (closePre-tr a d e A B eM eA eB) O.cp ; nbA = settle-tr d e a.D a.M A kA eD eM eA ∙ O.nbA ; nbB = settle-tr d e a.D a.M B kB eD eM eB ∙ O.nbB
+  ; fA = rw eA O.fA ; fB = rw eB O.fB ; keyA = rw eA O.keyA ; keyB = rw eB O.keyB ; sA = rw eA O.sA ; sB = rw eB O.sB
+  ; pL = rw eA O.pL ; pS = rw eB O.pS ; qp = O.qp ; cL = rw (eM, eA) O.cL ; cS = rw (eM, eB) O.cS ; full = rw (eM, eA, eB) O.full }

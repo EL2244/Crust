@@ -475,7 +475,9 @@ leg of the cross and the top-up route. Premises:
 touching only its context) and `SpreadAt`. Everything else (`CloseInv`: PB / PB2, MO, locks, OI ≤ raw, config,
 activeLegs ≥ 2, residual rows) is derived from the trace invariants, carried across the matcher CPI (`ck-foreign`:
 it keeps Core's accounts); the step's `Frame` from `match-close-frame` (the close writes only D, M, A, B:
-`close-frame`). Open (why it is not a TRACE promise yet): `CloseObs` / AMM-QUOTE are stated at the post-CPI state and `SpreadAt`'s
+`close-frame`). `CloseObs` is now stated at the PRE-state and carried across the CPI (`closeobs-tr`: the matcher moves only its
+context, which `head-nd` shows is none of the Dex, market or portfolios). Open (why it is not a TRACE promise yet):
+AMM-QUOTE is stated about the CPI's result and `SpreadAt`'s
 pay / room / IM at the settled state (Core's own rows mid-instruction, not the approved pre-state premise "equity ≥ IM
 left + spread"); slop_check refuses such premises. Also open: the full exit transaction, a world-level fixture.
 
