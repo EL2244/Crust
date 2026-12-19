@@ -36,8 +36,12 @@ BR core db = InvB core true (rd8 176) 112 db
 abbrev pub BW : ℕ → Db → Type 0
 BW core db = InvB core true (rd8 304) 120 db
 
+-- every market's key fits 32 bytes (an account key)
+abbrev pub KB : ℕ → Db → Type 0
+KB core db = (k : ℕ) → stateOf core true (db k) ≡ true → k < perc.Showcase.PnlStep.K256
+
 abbrev pub InvW : ℕ → Db → Type 0
-InvW core db = LS core db × RIa core db × MXa core db × BR core db × BW core db
+InvW core db = LS core db × RIa core db × MXa core db × BR core db × BW core db × KB core db
 
 -- ---- sums
 -- a sum whose terms do not grow, one of them (m) at most
@@ -46,6 +50,10 @@ pub sumv-le1 : (v : Db → ℕ → ℕ) (db db' : Db) (m : ℕ) (S : List ℕ) �
 sumv-le1 v db db' m S nd h le = bsplit (mem m S)
   (λ e. let x = svm.Trace.sumv-one v db db' m S nd e h in omega (x, le))
   (λ e. rw (svm.Trace.sumv-frame v db db' S (λ s ms. h s ms (λ q. let y : mem m S ≡ true = rw q at ms in let z : true ≡ false = rw y at e in absurd cc))) omega)
+
+-- no step makes a new market
+pub kb-fz : (core : ℕ) (db post : Db) → Frozen core db post → KB core db → KB core post
+kb-fz core db post fz k i x = k i (((fz i).1 true x).0)
 
 -- ---- THE SHAPE OF A CORE OWN-DATA STEP on (D, M, F): kinds and links kept, all else untouched
 pub record Shape (core : ℕ) (db post : Db) (D M F : ℕ) : Type 0 where
@@ -70,8 +78,9 @@ pfl-ne core db post D M F X S p =
   , (eqb-eq-false_iff _ _).1 (λ e. two-kinds core (db X) (rw e S.sM) p) )
 
 -- ==== AN OWN-DATA STEP KEEPS THE MARKET SUMS
-pub ls-step : (core : ℕ) (db post : Db) (D M F : ℕ) → Shape core db post D M F → PnlS db post D M F → LS core db → LS core post
-ls-step core db post D M F S pn i X xm L nd mems =
+pub ls-step : (core : ℕ) (db post : Db) (D M F : ℕ) → Shape core db post D M F → PnlS db post D M F → KB core db → LS core db → LS core post
+ls-step core db post D M F S pn kbs i X xm L nd mems =
+  let kb = kbs M S.sM in
   let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in
   let mdb : (s : ℕ) → mem s L ≡ true → stateOf core false (db s) ≡ true = λ s m. ((S.fz s).1 false (mems s m)).0 in
   let xn = mkt-ne core db post D M F X S xdb in
@@ -82,7 +91,7 @@ ls-step core db post D M F S pn i X xm L nd mems =
   let base = i X xdb L nd mdb in
   bsplit (eqb X M)
     (λ e. let xM : X ≡ M = (eqb-eq-true_iff _ _).0 e in
-      let own : v post F + tp db X ≤ v db F + tp post X = rw xM pn.own in
+      let own : v post F + tp db X ≤ v db F + tp post X = rw xM (pn.own kb) in
       bsplit (mem F L)
         (λ f. let so = svm.Trace.sumv-one v db post F L nd f same in omega (so, own, base))
         (λ f. let nF : (s : ℕ) → mem s L ≡ true → (s ≡ F → ⊥) = λ s ms q. let y : mem F L ≡ true = rw q at ms in let z : true ≡ false = rw y at f in absurd cc in
@@ -93,7 +102,7 @@ ls-step core db post D M F S pn i X xm L nd mems =
           let sn = svm.Trace.sumv-snoc v db F L in
           omega (fr0, big, sn, own)))
     (λ e. let tX : tp post X ≡ tp db X = fld-eq 8 db post X 192 (S.frame X xn.0 e xn.1) in
-      let le = sumv-le1 v db post F L nd same (pn.oth X e) in
+      let le = sumv-le1 v db post F L nd same (pn.oth kb X e) in
       omega (le, base, tX))
 
 -- a market read at a state where its account is the same
@@ -122,7 +131,7 @@ sh-bstep core db post D M F o t S mv = record
 -- ==== AN OWN-DATA STEP KEEPS INV-W
 pub w-step : (core : ℕ) (db post : Db) (D M F : ℕ) → Shape core db post D M F → PnlS db post D M F → InvW core db → InvW core post
 w-step core db post D M F S pn i =
-  ( ls-step core db post D M F S pn i.0
+  ( ls-step core db post D M F S pn i.5 i.0
   , λ X xm. let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in bsplit (eqb X M)
       (λ e. let q = (eqb-eq-true_iff _ _).0 e in rw q (pn.ri (i.1 M (rw q at xdb))))
       (λ e. let xn = mkt-ne core db post D M F X S xdb in ri-eq db post X (S.frame X xn.0 e xn.1) (i.1 X xdb))
@@ -130,7 +139,8 @@ w-step core db post D M F S pn i =
       (λ e. let q = (eqb-eq-true_iff _ _).0 e in rw q (pn.mx (i.2 M (rw q at xdb))))
       (λ e. let xn = mkt-ne core db post D M F X S xdb in mx-eq db post X (S.frame X xn.0 e xn.1) (i.2 X xdb))
   , invB-keeps core true (rd8 176) 112 db post M D _ _ S.fz (sh-bstep core db post D M F 176 112 S pn.resR) i.3
-  , invB-keeps core true (rd8 304) 120 db post M D _ _ S.fz (sh-bstep core db post D M F 304 120 S pn.rewW) i.4 )
+  , invB-keeps core true (rd8 304) 120 db post M D _ _ S.fz (sh-bstep core db post D M F 304 120 S pn.rewW) i.4
+  , kb-fz core db post S.fz i.5 )
 
 -- ==== A STEP THAT LEAVES EVERY PnL FIELD ALONE KEEPS INV-W (foreign code, the token program, the cash ops,
 -- a transfer between portfolios)
@@ -152,7 +162,8 @@ w-same core db post S i =
   , λ X xm. let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in let q = S.mk X xdb in
       rw (q.1, q.4) (i.2 X xdb)
   , invB-same core true (rd8 176) 112 db post S.fz (λ k sk. unfold rd8 fld in (S.mk k sk).1, λ k dk. (S.dx k dk).0) i.3
-  , invB-same core true (rd8 304) 120 db post S.fz (λ k sk. unfold rd8 fld in (S.mk k sk).6, λ k dk. (S.dx k dk).1) i.4 )
+  , invB-same core true (rd8 304) 120 db post S.fz (λ k sk. unfold rd8 fld in (S.mk k sk).6, λ k dk. (S.dx k dk).1) i.4
+  , kb-fz core db post S.fz i.5 )
 
 -- every Core account keeps its bytes (foreign code, the token program, another program's own step)
 pub same-ck : (core : ℕ) (db post : Db) → perc.Buckets.CoreKept core db post → Same core db post
@@ -316,7 +327,8 @@ w-resolve core ix db post h op pc i =
       (λ e. let q = (eqb-eq-true_iff _ _).0 e in rw q (unfold Mx in rw T.3 (grind_qf (svm.Account.eqb-refl 0))))
       (λ e. mx-eq db post X (R.frame X (nD X xdb) e) (i.2 X xdb))
   , invB-keeps core true (rd8 176) 112 db post M D _ _ fz (bst 176 112 (omega (T.4, T.6, SW.0))) i.3
-  , invB-keeps core true (rd8 304) 120 db post M D _ _ fz (bst 304 120 (omega (T.5, T.7, SW.1))) i.4 )
+  , invB-keeps core true (rd8 304) 120 db post M D _ _ fz (bst 304 120 (omega (T.5, T.7, SW.1))) i.4
+  , kb-fz core db post fz i.5 )
   where
     D : ℕ
     D = key ix 0

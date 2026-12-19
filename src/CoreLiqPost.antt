@@ -76,10 +76,11 @@ head-facts ix db h =
 -- ---- the mode-1 takeover: alloc, the liquidator's settle, the credit, its sync, its IM check
 pub liq-take : (ix : Ix) (db : Db) (sf side rc : ℕ) (db2 db3 : Db) → Kinds ix.prog db2 (key ix 0) (key ix 1) (key ix 2)
   → ((k : ℕ) → eqb k (key ix 0) ≡ false → eqb k (key ix 1) ≡ false → eqb k (key ix 2) ≡ false → db2 k ≡ db k)
+  → (perc.Showcase.PnlStep.st db2 (key ix 1) ≡ 2 → ⊥)
   → perc.CoreLiq.takeover ix sf side rc db2 ≡ ok db3
   → (c : LC ix db db2 db3) × (dvs c ≡ 0) × Kinds ix.prog db3 (key ix 0) (key ix 1) (key ix 2) × (sf ≡ 0)
 unfolding perc.CoreLiq.takeover perc.CoreStage.sp-move
-liq-take ix db sf side rc db2 db3 kd fr h =
+liq-take ix db sf side rc db2 db3 kd fr nr2 h =
   let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let L = key ix 7 in let mid = fld 8 db2 M 8 in
   let k = perc.CoreLiq.slotOf db2 L mid in
   let b3 = bind-ok _ _ db3 h in
@@ -114,7 +115,8 @@ liq-take ix db sf side rc db2 db3 kd fr h =
       (unfold perc.CoreLiq.allocEffects svm.Serial.noLam in bsp (ltb (perc.CoreRefresh.findLeg db2 L mid) 8) (λ e. rw e refl) (λ e. rw e refl)) qa
       (perc.CoreStage.cv-miss ea db2 L (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf))
                                        (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf)))
-      (perc.CoreRefresh.oir-miss ea db2 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf))) in
+      (perc.CoreRefresh.oir-miss ea db2 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf)))
+      (perc.Showcase.PnlStep.pnl-alloc db2 D M L mid kL.df kL.mf kL.lF ac) in
   let d3 = apply ea db2 in
   let e3 : d3 ≡ b3.0 = q3.1 in
   -- 2. the liquidator's settle (no bankruptcy)
@@ -123,7 +125,10 @@ liq-take ix db sf side rc db2 db3 kd fr h =
   let q4 = step-ok _ _ b3.0 b4.0 b4.1 in
   let hu : allOk u.cs ≡ true = allOk-tail _ u.cs q4.0 in
   let kL3 : Kinds ix.prog b3.0 D M L = rw (← e3) (kinds-next ix.prog db2 d3 D M L S1.0) in
-  let S2 = sp-sar ix.prog b3.0 D M L k ix.slot false kL3 k8 hu in
+  let R1 = sp-move ix.prog db2 d3 b3.0 D M L S1.0 e3 in
+  let S2 = sp-sar ix.prog b3.0 D M L k ix.slot false kL3 k8 hu
+      (λ kb. std.Path.subst (λ x. perc.Showcase.PnlStep.legOn x L k M ≡ true) e3 (perc.Showcase.PnlStep.alloc-on db2 L M mid kL.lF ac kb))
+      (λ z. nr2 (R1.pn.st2 z)) in
   let e4 : apply (perc.CoreLiq.sarEffects D M L k ix.slot u) b3.0 ≡ b4.0 = q4.1 in
   -- 3. the credit
   let b5 = bind-ok _ _ db3 b4.2 in
@@ -136,7 +141,8 @@ liq-take ix db sf side rc db2 db3 kd fr h =
       (unfold perc.CoreLiq.creditEffects svm.Serial.noLam in bsp (eqb (fld 1 b4.0 L (perc.CoreRefresh.legB k + 1)) 0) (λ e. rw e refl) (λ e. rw e refl)) qc
       (perc.CoreStage.cv-miss ec b4.0 L (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8))
                                         (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8)))
-      (perc.CoreRefresh.oir-miss ec b4.0 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8))) in
+      (perc.CoreRefresh.oir-miss ec b4.0 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8)))
+      (perc.Showcase.PnlStep.pnl-credit b4.0 D M L k side rc k8 kL4.dm kL4.df kL4.mf) in
   -- 4. its sync, then the IM check (no writes)
   let b6 = bind-ok (perc.CoreLiq.syncStep M L k ix.slot b5.0) (λ d6. step (perc.CoreLiq.imChecks ix (M ∷ perc.CoreLiq.trail ix 9) d6 L) [] d6) db3 b5.2 in
   let kL5 : Kinds ix.prog b5.0 D M L = rw (← q5.1) (kinds-next ix.prog b4.0 _ D M L S3.0) in
@@ -177,7 +183,8 @@ liq-adl ix db side rc db2 db3 kd m1 m2 h =
       (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD svm.Serial.noLam in grind_qf)
       q (perc.CoreStage.cv-miss es db2 F (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD missesAll svm.Contract.misses in grind_qf kd.mf)
                                          (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD missesAll svm.Contract.misses in grind_qf kd.mf))
-      (λ o. perc.CoreRed.adl-oir ix side rc db2 kd.lM o (step-ok _ es db2 db3 h).0) in
+      (λ o. perc.CoreRed.adl-oir ix side rc db2 kd.lM o (step-ok _ es db2 db3 h).0)
+      (perc.Showcase.PnlStep.pnl-adl ix side rc db2 D F kd.dm kd.mf kd.lM) in
   ( link db2 db3 db3 M F (sp-move ix.prog db2 _ db3 D M F S.0 r.1) (mkk (rw (← r.1) (quiet-mkt db2 D M F es q))) (λ z. absurd (omega (z, S.2))) m1 m2 (stop db3)
   , unfold dvs in omega S.1, rw (← r.1) (kinds-next ix.prog db2 _ D M F S.0) )
 
@@ -209,7 +216,8 @@ liq-tail ix db rc j db3 db4 db5 db6 kd j8 m1 m2 h4 h5 h6 =
       (unfold perc.CoreLiq.debitEffects svm.Serial.noLam in grind_qf) q4
       (perc.CoreStage.cv-miss es4 db3 F (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8))
                                          (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8)))
-      (perc.CoreRefresh.oir-miss es4 db3 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8))) in
+      (perc.CoreRefresh.oir-miss es4 db3 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8)))
+      (perc.Showcase.PnlStep.pnl-debit db3 D M F j rc j8 kd.dm kd.df kd.mf) in
   let k4 : Kinds ix.prog db4 D M F = rw (← r4.1) (kinds-next ix.prog db3 _ D M F S4.0) in
   -- the sync
   let r5 = step-ok (perc.CoreLiq.syncChecks db4 M F j) (perc.CoreLiq.syncEffects db4 M F j ix.slot) db4 db5 (unfold perc.CoreLiq.syncStep in h5) in
@@ -239,7 +247,8 @@ liq-tail ix db rc j db3 db4 db5 db6 kd j8 m1 m2 h4 h5 h6 =
             (unfold perc.CoreRefresh.zeroLeg svm.Serial.noLam in refl) q
             (perc.CoreStage.cv-miss es db5 F (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf)
                                               (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf))
-            (perc.CoreRefresh.oir-miss es db5 M (zero-oiq M F j k5.mf)) in
+            (perc.CoreRefresh.oir-miss es db5 M (zero-oiq M F j k5.mf))
+            (perc.Showcase.PnlStep.pnl-zero db5 D M F j j8 k5.df k5.mf k5.lF) in
         ( link db5 db6 db6 M F (sp-move ix.prog db5 _ db6 D M F S.0 r.1) (mkk (rw (← r.1) (quiet-mkt db5 D M F es q))) (λ z. absurd (omega (z, S.2))) m1 m2 (stop db6)
         , unfold dvs in omega S.1 ))
       (λ e. let p : db5 ≡ db6 = let x : ok db5 ≡ ok db6 = rw e at h in ok-inj db5 db6 x in
@@ -303,7 +312,8 @@ liq-post ix db post op h =
   let q1 = step-ok _ _ db b1.0 b1.1 in
   let a1 : (allOk (perc.CoreLiq.liqHead ix db) && allOk v.cs) ≡ true = rw (svm.Contract.allOk-append _ _) at q1.0 in
   let H = head-facts ix db (grind_qf a1) in
-  let S1 = sp-sar ix.prog db D M F j ix.slot ab H.kd H.j8 (grind_qf a1) in
+  let LV = perc.Showcase.PnlStep.liq-live ix db (grind_qf a1) in
+  let S1 = sp-sar ix.prog db D M F j ix.slot ab H.kd H.j8 (grind_qf a1) LV.0 LV.1 in
   let R1 = sp-move ix.prog db _ b1.0 D M F S1.sp q1.1 in
   let k1 : Kinds ix.prog b1.0 D M F = kinds-next ix.prog db b1.0 D M F R1 in
   -- 2. the fee
@@ -314,7 +324,7 @@ liq-post ix db post op h =
   let FT = fee-facts ix v.sf j b1.0 a2 in
   let FS = fee-split ix v.sf j b1.0 in
   let S2 = sp-fee ix.prog b1.0 D M F lb f.feeFree f.feeLock f.fee k1 (unfold perc.CoreRefresh.legB in omega) (unfold perc.CoreRefresh.legB in omega H.j8)
-      FS.0 FT.0 FS.1 FT.1 FT.2 in
+      FS.0 FT.0 FS.1 FT.1 FT.2 (perc.Showcase.PnlStep.pnl-fee b1.0 D M F j f.feeFree f.feeLock f.fee H.j8 k1.dm k1.df k1.mf) in
   let R2 = sp-move ix.prog b1.0 _ b2.0 D M F S2.0 q2.1 in
   let k2 : Kinds ix.prog b2.0 D M F = kinds-next ix.prog b1.0 b2.0 D M F R2 in
   -- 3. the takeover or the bankrupt side's close
@@ -322,7 +332,7 @@ liq-post ix db post op h =
   let fr2 : (k : ℕ) → eqb k D ≡ false → eqb k M ≡ false → eqb k F ≡ false → b2.0 k ≡ db k = λ k x y z. R2.frame k x y z ∙ R1.frame k x y z in
   let m1 : mem M ix.accs ≡ true = mem-key ix 1 (omega H.n7) in
   let m2 : mem F ix.accs ≡ true = mem-key ix 2 (omega H.n7) in
-  let C3 = st3 m1 m2 v.sf side f.rawClose b2.0 b3.0 k2 fr2 (eqb (modeOf ix) 1) refl b3.1 in
+  let C3 = st3 m1 m2 v.sf side f.rawClose b2.0 b3.0 k2 fr2 (λ z. LV.1 (R1.pn.st2 (R2.pn.st2 z))) (eqb (modeOf ix) 1) refl b3.1 in
   -- 4. the victim's debit, sync and free
   let b4 = bind-ok (step (perc.CoreLiq.debitChecks b3.0 M F j f.rawClose) (perc.CoreLiq.debitEffects b3.0 M F j f.rawClose) b3.0) _ post b3.2 in
   let b5 = bind-ok (perc.CoreLiq.syncStep M F j ix.slot b4.0) _ post b4.2 in
@@ -346,11 +356,12 @@ liq-post ix db post op h =
     smk (inr x) p = (rw (← p) x.1, inr (refl, (eqb-eq-true_iff _ _).0 x.0))
     st3 : mem (key ix 1) ix.accs ≡ true → mem (key ix 2) ix.accs ≡ true → (sf sd rc : ℕ) (d2 d3 : Db) → Kinds ix.prog d2 (key ix 0) (key ix 1) (key ix 2)
       → ((k : ℕ) → eqb k (key ix 0) ≡ false → eqb k (key ix 1) ≡ false → eqb k (key ix 2) ≡ false → d2 k ≡ db k)
+      → (perc.Showcase.PnlStep.st d2 (key ix 1) ≡ 2 → ⊥)
       → (b : Bool) → eqb (modeOf ix) 1 ≡ b
       → cond b (perc.CoreLiq.takeover ix sf sd rc d2) (perc.CoreLiq.adlStage ix sd rc d2) ≡ ok d3
       → (c : LC ix db d2 d3) × (dvs c ≡ 0) × Kinds ix.prog d3 (key ix 0) (key ix 1) (key ix 2)
-    st3 m1 m2 sf sd rc d2 d3 k fr true e h3 = let T = liq-take ix db sf sd rc d2 d3 k fr h3 in (T.0, T.1, T.2)
-    st3 m1 m2 sf sd rc d2 d3 k fr false e h3 = liq-adl ix db sd rc d2 d3 k m1 m2 h3
+    st3 m1 m2 sf sd rc d2 d3 k fr nr2 true e h3 = let T = liq-take ix db sf sd rc d2 d3 k fr nr2 h3 in (T.0, T.1, T.2)
+    st3 m1 m2 sf sd rc d2 d3 k fr nr2 false e h3 = liq-adl ix db sd rc d2 d3 k m1 m2 h3
     fin : (d6 : Db) (fee : ℕ) (b : Bool) → ltb 0 fee ≡ b → cond b (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db fee) d6) (ok d6) ≡ ok post
       → ((fee ≡ 0) × (post ≡ d6)) ⊎ ((0 < fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db fee) d6 ≡ ok post))
     fin d6 fee true e h7 = inr ((ltb-eq-true_iff _ _).0 e, h7)
