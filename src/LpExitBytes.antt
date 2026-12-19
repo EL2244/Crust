@@ -1,10 +1,11 @@
 -- THE CLEAR WIN: the insurance / buffer LP exit, request (op 4) -> wait -> withdraw (op 2) -> close (op 3), from ANY
 -- reachable state, each step a step of the world that the certified insurance bytes run to the world's result
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌, ◌^◌
 from native.Bool use eqb, leb, ltb, eqb-eq-true_iff, eqb-eq-false_iff
 from std.Bool use Bool, true, false, cond
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
 from svm.Account use Db, Ix, key, fld, mem, allOk, ok, eqb-refl
 
 -- ==== (B) THE REQUEST (op 4) IS A STEP OF THE WORLD: it writes only the receipt, which ends holding the request
@@ -39,3 +40,44 @@ request-live I P s ix pi op sl so h lp =
   let l1' : (post (key ix 1)).lamports ≡ 0 → ⊥ = λ z. omega (z, lam1, lp) in
   ( record { db = svm.Account.commit ws db post ; slot = ix.slot } , st , refl
   , svm.Account.commit-live ws db post (key ix 1) m1 l1' )
+
+-- ==== ON THE BYTES: when the world's run succeeds, the certified bytes HALT with no abort (r0 = 0), leaving the
+-- serialized image of the world's post-state
+pub out-ok : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) (post : Db)
+  → perc.Bin.Ins.OutW I P X t → (perc.Global.world I P).run I.ins X.ix X.db0 ≡ ok post
+  → (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X.ix post)
+out-ok I P X t post (inl (h, inl x)) e = let q : x.0 ≡ post = perc.CoreLiqPost.ok-inj x.0 post (sym x.1 ∙ e) in (h, x.2, rw q at x.3)
+out-ok I P X t post (inl (h, inr x)) e = absurd (let z : svm.Account.err (t.regs 0) ≡ ok post = sym x ∙ e in cc)
+out-ok I P X t post (inr x) e = absurd (let z : svm.Account.err x.1 ≡ ok post = sym x.2 ∙ e in cc)
+
+-- ==== THE REQUEST ON THE CERTIFIED BYTES: a world step, and the compiled insurance program, run on the
+-- transaction's input under the metered budget, halts with r0 = 0 and the world's post-state image
+pub request-bytes : (I : perc.Global.Ids) (P : perc.Global.Params) (s : svm.Trace.St) (ix : Ix)
+  (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code) (call : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ))
+  (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
+  → ix.prog ≡ I.ins → svm.Bytes.rd 1 ix.ixd 0 ≡ 4 → s.slot ≤ ix.slot → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true
+  → allOk (perc.Ins.Module.requestChecks (perc.Ins.Module.kindOf ix s.db) ix s.db) ≡ true → 0 < (s.db (key ix 1)).lamports
+  -- the runtime context of this transaction (named trust: runtime / SBF TCB)
+  → X.ix ≡ ix → X.db0 ≡ s.db
+  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
+  → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64 → svm.sBPF.Meter.KIns X ≤ cu → svm.sBPF.MeterSim.CallLaw call
+  → (s' : svm.Trace.St) × svm.Trace.Step (perc.Global.world I P) s s' × (s'.slot ≡ ix.slot)
+    × (s'.db (key ix 1) ≡ svm.Contract.apply (perc.Ins.Module.requestEffects (perc.Ins.Module.kindOf ix s.db) ix s.db) s.db (key ix 1))
+    × ((N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0)
+       × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) call tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t))
+unfolding svm.Contract.apply1 svm.Account.put svm.Account.setData
+request-bytes I P s ix S clk c call tx stack cu X pi op sl so h lp xi xd ec ee ek wx lam nx hs ht kb cl =
+  let L = request-live I P s ix pi op sl so h lp in
+  let op3 : 3 ≤ svm.Bytes.rd 1 X.ix.ixd 0 = rw xi (omega op) in
+  let B = perc.Bin.Ins.ins345-bytes-world I P S clk c call tx stack cu X ec ee ek wx lam nx hs ht op3 kb cl in
+  let es = perc.Ins.Module.requestEffects (perc.Ins.Module.kindOf ix s.db) ix s.db in
+  let run0 : perc.Ins.Module.requestWithdraw ix s.db ≡ ok (svm.Contract.apply es s.db) = unfold perc.Ins.Module.requestWithdraw in svm.Contract.step-pass _ es s.db h in
+  let wr : leb 9 (svm.Account.ixLen ix) ≡ true
+    = unfold perc.Ins.Module.requestChecks perc.Ins.Module.poolChecks perc.Ins.Module.receiptChecks perc.Ins.Module.nonDup allOk in grind_qf h in
+  let l1 : leb 1 (svm.Account.ixLen ix) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 (omega ((native.Bool.leb-eq-true_iff _ _).0 wr)) in
+  let run : (perc.Global.world I P).run I.ins X.ix X.db0 ≡ ok (svm.Contract.apply es s.db)
+    = let c1 : eqb I.ins I.core ≡ false = (eqb-eq-false_iff _ _).1 I.insNotCore in
+      rw (xi, xd) (unfold perc.Global.world perc.Ins.Module.dispatch in rw (c1, eqb-refl I.ins, l1, op) run0) in
+  let O = out-ok I P X B.1 _ B.2 run in
+  ( L.0 , L.1 , L.2 , L.3 , (B.0 , B.1 , O.0 , O.1 , B.3) )
