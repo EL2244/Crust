@@ -500,3 +500,38 @@ lp-exit-withdraw I P g s0 s1 s2 g1 g2 g3 gs r01 ix1 pi hr lr lp s1r s1p rc nown 
       → svm.Trace.Kept (s1.db (key ix1 1)) (s2.db (key ix1 1))
     kk (inl x) = x
     kk (inr x) = absurd (nown x)
+
+-- ==== (F2) THE CLOSE AFTER A FULL WITHDRAWAL: the receipt holds no shares, so the close's requires are derived (the
+-- owner's lamport room is the close transaction's own pre-state fact)
+pub record ClTx (ix1 ix3 : Ix) : Type 0 where
+  pub op3 : svm.Bytes.rd 1 ix3.ixd 0 ≡ 3
+  pub n2 : leb 2 (svm.Account.nAccs ix3) ≡ true
+  pub nd : allOk (perc.Ins.Module.nonDup ix3 0 2) ≡ true
+  pub w0 : svm.Account.isWritable ix3 0 ≡ true
+  pub w1 : svm.Account.isWritable ix3 1 ≡ true
+  pub s1 : svm.Account.isSigner ix3 1 ≡ true
+  pub rec : key ix3 0 ≡ key ix1 1
+  pub own : key ix3 1 ≡ key ix1 2
+
+pub close-ready : (I : perc.Global.Ids) (ix1 ix3 : Ix) (d0 d3 : Db) → ClTx ix1 ix3 → ix3.prog ≡ I.ins → ix1.prog ≡ I.ins
+  → allOk (perc.Ins.Module.requestChecks (perc.Ins.Module.kindOf ix1 d0) ix1 d0) ≡ true
+  → fld 8 d3 (key ix1 1) perc.Ins.Layout.R_shares ≡ 0 → fld 4 d3 (key ix1 1) 0 ≡ fld 4 d0 (key ix1 1) 0
+  → fld 32 d3 (key ix1 1) perc.Ins.Layout.R_owner ≡ fld 32 d0 (key ix1 1) perc.Ins.Layout.R_owner
+  → (d3 (key ix1 1)).owner ≡ (d0 (key ix1 1)).owner → native.List.length (d3 (key ix1 1)).bytes ≡ native.List.length (d0 (key ix1 1)).bytes
+  → (d3 (key ix3 1)).lamports + (d3 (key ix3 0)).lamports < 2 ^ 64
+  → allOk (perc.Ins.Module.closeChecks ix3 d3) ≡ true
+unfolding allOk
+close-ready I ix1 ix3 d0 d3 C p3 pi hr sh mg ow oo ll lm =
+  let r = key ix1 1 in
+  let X : (eqb (d0 r).owner ix1.prog ≡ true) × (eqb (perc.Ins.Module.len d0 r) perc.Ins.Layout.REC_SIZE ≡ true)
+      × (eqb (fld 4 d0 r perc.Ins.Layout.R_magic) perc.Ins.Layout.MAGIC_INS_RECPT ≡ true) × (eqb (fld 32 d0 r perc.Ins.Layout.R_owner) (key ix1 2) ≡ true)
+    = unfold perc.Ins.Module.requestChecks perc.Ins.Module.poolChecks perc.Ins.Module.receiptChecks perc.Ins.Module.nonDup allOk in grind_qf hr in
+  let f1 : eqb (d3 r).owner ix3.prog ≡ true = (eqb-eq-true_iff _ _).1 (oo ∙ (eqb-eq-true_iff _ _).0 X.0 ∙ pi ∙ sym p3) in
+  let f2 : eqb (native.List.length (d3 r).bytes) perc.Ins.Layout.REC_SIZE ≡ true = (eqb-eq-true_iff _ _).1 (ll ∙ (eqb-eq-true_iff _ _).0 (unfold perc.Ins.Module.len in X.1)) in
+  let f3 : eqb (fld 4 d3 r perc.Ins.Layout.R_magic) perc.Ins.Layout.MAGIC_INS_RECPT ≡ true = (eqb-eq-true_iff _ _).1 (mg ∙ (eqb-eq-true_iff _ _).0 X.2) in
+  let f4 : eqb (fld 32 d3 r perc.Ins.Layout.R_owner) (key ix3 1) ≡ true = (eqb-eq-true_iff _ _).1 (ow ∙ (eqb-eq-true_iff _ _).0 X.3 ∙ sym C.own) in
+  let f5 : eqb (fld 8 d3 r perc.Ins.Layout.R_shares) 0 ≡ true = (eqb-eq-true_iff _ _).1 sh in
+  let f6 : ltb ((d3 (key ix3 1)).lamports + (d3 (key ix3 0)).lamports) perc.Ins.Module.U64 ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 lm in
+  unfold perc.Ins.Module.closeChecks perc.Ins.Module.len in
+    rw (svm.Contract.allOk-append ((leb 2 (svm.Account.nAccs ix3), perc.Errors.notEnoughAccountKeys) ∷ perc.Ins.Module.nonDup ix3 0 2) _, C.rec)
+      (grind_qf (C.n2, C.nd, C.w0, C.w1, C.s1, f1, f2, f3, f4, f5, f6))
