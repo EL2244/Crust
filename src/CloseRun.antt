@@ -354,6 +354,19 @@ closeRest a A B kA kB d7 =
   svm.Account.bind (svm.Contract.step (cond (eqb a.exec 0 std.Bool.|| eqb a.exec mark) [] (perc.CoreTrade.imCs a.prog a.mkts d8 payer a.slot)) [] d8) (λ d9.
   svm.Account.bind (perc.CoreLiq.freeStep A kA d9) (λ d10. perc.CoreLiq.freeStep B kB d10)))
 
+-- the settled state of a close: Core's own steps 1-7 (both settle-and-refreshes, the reduce, both debits and syncs)
+unfoldable pub closeD7 : perc.CoreTrade.TA → ℕ → ℕ → ℕ → ℕ → Db → Db
+closeD7 a A B kA kB d0 =
+  let D = a.D in let M = a.M in let slot = a.slot in let qty = a.qty in
+  let d1 = svm.Contract.apply (perc.CoreLiq.sarEffects D M A kA slot (perc.CoreRefresh.refreshVG false d0 D M A kA slot)) d0 in
+  let d2 = svm.Contract.apply (perc.CoreLiq.sarEffects D M B kB slot (perc.CoreRefresh.refreshVG false d1 D M B kB slot)) d1 in
+  let redL = aRedL d2 M A B kA kB qty in let redS = aRedS d2 M A B kA kB qty in
+  let d3 = svm.Contract.apply (perc.CoreTrade.reduceMkt d2 M qty redL redS) d2 in
+  let d4 = svm.Contract.apply (perc.CoreLiq.debitEffects d3 M A kA redL) d3 in
+  let d5 = svm.Contract.apply (perc.CoreLiq.syncEffects d4 M A kA slot) d4 in
+  let d6 = svm.Contract.apply (perc.CoreLiq.debitEffects d5 M B kB redS) d5 in
+  svm.Contract.apply (perc.CoreLiq.syncEffects d6 M B kB slot) d6
+
 -- what a close needs at the state it starts from (A the long leg kA, B the short leg kB of market a.M of Dex a.D):
 -- all of it observable there
 pub record CloseAt (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : ℕ) : Type 0 where
@@ -394,9 +407,10 @@ pub record CloseAt (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : �
 
 -- THE CLOSE RUNS THROUGH B's SYNC: from those facts, `tradeClose` reduces to its rest at the computed state
 pub close-run : (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : ℕ) → CloseAt core a d0 A B kA kB
-  → (d7 : Db) × (perc.CoreTrade.tradeClose a A B d0 ≡ closeRest a A B kA kB d7)
-    × (fld 8 d7 a.M 80 ≡ fld 8 d0 a.M 80) × (fld 8 d7 a.M 128 ≡ fld 8 d0 a.M 128) × (fld 8 d7 a.M 136 ≡ fld 8 d0 a.M 136)
-unfolding closeRest
+  → (perc.CoreTrade.tradeClose a A B d0 ≡ closeRest a A B kA kB (closeD7 a A B kA kB d0))
+    × (fld 8 (closeD7 a A B kA kB d0) a.M 80 ≡ fld 8 d0 a.M 80) × (fld 8 (closeD7 a A B kA kB d0) a.M 128 ≡ fld 8 d0 a.M 128)
+    × (fld 8 (closeD7 a A B kA kB d0) a.M 136 ≡ fld 8 d0 a.M 136)
+unfolding closeRest closeD7
 close-run core a d0 A B kA kB C =
   let D = a.D in let M = a.M in let slot = a.slot in let qty = a.qty in
   let kdA = C.kdA in let kdB = C.kdB in
@@ -469,8 +483,7 @@ close-run core a d0 A B kA kB C =
   let d5 = svm.Contract.apply (perc.CoreLiq.syncEffects d4 M A kA slot) d4 in
   let d6 = svm.Contract.apply (perc.CoreLiq.debitEffects d5 M B kB redS) d5 in
   let d7 = svm.Contract.apply (perc.CoreLiq.syncEffects d6 M B kB slot) d6 in
-  ( d7
-  , unfold perc.CoreTrade.tradeClose in
+  ( unfold perc.CoreTrade.tradeClose in
       rw (C.kAe, C.kBe, svm.Contract.step-pass (std.List.◌++◌ (perc.CoreTrade.closePre a A B d0) uA.cs) esA d0 h1, svm.Contract.step-pass uB.cs esB d1 hB) mid.0
   , mid.1 80 omega ∙ m 8 80 qB.4 qA.4, mid.1 128 omega ∙ m 8 128 qB.7 qA.7, mid.1 136 omega ∙ m 8 136 qB.6 qA.6 )
 
@@ -490,15 +503,15 @@ pub close-at-mark : (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : 
 unfolding allOk
 close-at-mark core a d0 A B kA kB C ex =
   let R = close-run core a d0 A B kA kB C in
-  let d7 = R.0 in
-  let e7 : eqb a.exec (fld 8 d7 a.M 80) ≡ true = (eqb-eq-true_iff _ _).1 (ex ∙ std.Path.sym R.2) in
+  let d7 = closeD7 a A B kA kB d0 in
+  let e7 : eqb a.exec (fld 8 d7 a.M 80) ≡ true = (eqb-eq-true_iff _ _).1 (ex ∙ std.Path.sym R.1) in
   let sp : perc.CoreTrade.spreadStep a.M B A a.qty a.exec (std.Bool.not a.wide) d7 ≡ svm.Account.ok d7
     = unfold perc.CoreTrade.spreadStep perc.CoreTrade.spreadChecks perc.CoreTrade.spreadEffects perc.CoreTrade.spreadOn in
       rw (e7, std.Bool.or-true (eqb a.exec 0)) (svm.Contract.step-pass [] [] d7 refl ∙ ap svm.Account.ok (svm.Contract.apply-nil d7)) in
   let im : svm.Contract.step (cond (std.Bool.◌||◌ (eqb a.exec 0) (eqb a.exec (fld 8 d7 a.M 80))) [] (perc.CoreTrade.imCs a.prog a.mkts d7 (cond (native.Bool.ltb (fld 8 d7 a.M 80) a.exec) B A) a.slot)) [] d7 ≡ svm.Account.ok d7
     = rw (e7, std.Bool.or-true (eqb a.exec 0)) (svm.Contract.step-pass [] [] d7 refl ∙ ap svm.Account.ok (svm.Contract.apply-nil d7)) in
   let fA = free-ok A kA d7 in let fB = free-ok B kB fA.0 in
-  ( fB.0 , R.1 ∙ (unfold closeRest in rw (sp, im, fA.1, fB.1) refl) )
+  ( fB.0 , R.0 ∙ (unfold closeRest in rw (sp, im, fA.1, fB.1) refl) )
 
 -- ==== A FULL CLOSE OF EITHER LEG MEETS THE RESIDUAL ROWS (5803a0d, #236 / #237): `CloseAt.rc` holds outright when
 -- qty is A's or B's whole close cap, so no full close is refused for dust; the counterparty's 0-cap residual is
@@ -587,13 +600,13 @@ spread-ok a d0 d7 A B S e80 e128 e136 imb qn = rw (e80, e128, e136) (bsp (eqb a.
 -- ==== AN OFF-MARK CLOSE RUNS: from `CloseAt` and `SpreadAt` (at the settled state `close-run` computes), tradeClose
 -- succeeds: the spread moves capital from the payer to the payee, then the payer's IM row, then both frees
 pub close-off-mark : (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : ℕ) → (C : CloseAt core a d0 A B kA kB)
-  → SpreadAt a d0 (close-run core a d0 A B kA kB C).0 A B → (post : Db) × (perc.CoreTrade.tradeClose a A B d0 ≡ svm.Account.ok post)
+  → SpreadAt a d0 (closeD7 a A B kA kB d0) A B → (post : Db) × (perc.CoreTrade.tradeClose a A B d0 ≡ svm.Account.ok post)
 close-off-mark core a d0 A B kA kB C S =
   let R = close-run core a d0 A B kA kB C in
-  let d7 = R.0 in
+  let d7 = closeD7 a A B kA kB d0 in
   let qo : a.qty ≤ fld 8 d0 a.M 208 = omega (C.cL, perc.CoreRed.cap-le-oi (fld 8 d0 a.M 208) (fld 8 d0 a.M 224) (fld 8 d0 A (legB kA + 48))) in
   let qn : a.qty * fld 8 d0 a.M 80 ≤ perc.CoreRefresh.NT = omega (native.Nat.mul-le-mul_right (fld 8 d0 a.M 80) qo, C.oir.2) in
-  let ck = spread-ok a d0 d7 A B S R.2 R.3 R.4 C.pA.imb qn in
+  let ck = spread-ok a d0 d7 A B S R.1 R.2 R.3 C.pA.imb qn in
   let es = perc.CoreTrade.spreadEffects d7 a.M B A a.qty a.exec in
   let sp : perc.CoreTrade.spreadStep a.M B A a.qty a.exec (std.Bool.not a.wide) d7 ≡ svm.Account.ok (svm.Contract.apply es d7)
     = unfold perc.CoreTrade.spreadStep in svm.Contract.step-pass _ es d7 ck in
@@ -601,4 +614,4 @@ close-off-mark core a d0 A B kA kB C S =
   let im : svm.Contract.step (cond (eqb a.exec 0 std.Bool.|| eqb a.exec (fld 8 d8 a.M 80)) [] (perc.CoreTrade.imCs a.prog a.mkts d8 (cond (native.Bool.ltb (fld 8 d8 a.M 80) a.exec) B A) a.slot)) [] d8 ≡ svm.Account.ok d8
     = svm.Contract.step-pass _ [] d8 S.im ∙ ap svm.Account.ok (svm.Contract.apply-nil d8) in
   let fA = free-ok A kA d8 in let fB = free-ok B kB fA.0 in
-  ( fB.0 , R.1 ∙ (unfold closeRest in rw (sp, im, fA.1, fB.1) refl) )
+  ( fB.0 , R.0 ∙ (unfold closeRest in rw (sp, im, fA.1, fB.1) refl) )
