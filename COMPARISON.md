@@ -439,25 +439,25 @@ keeper assumptions are excluded.
 | F5 buffer receipts | **`ins-exit-trace`** (same theorem, buffer kind) | partial: as F4 |
 | F6 liquidator collateral | partial: `collateral-exit-trace` (TRACE) for a flat liquidator portfolio; liquidation ported (op 12, both modes), the exit after a takeover still needs the trade close | partial: `capital-trace` covers its portfolio over the ported ops; a takeover into it needs its owner's signature |
 
-## F1 EXIT (a): what Core requires of a voluntary close (plan; nothing below is proved yet)
+## F1 EXIT (a): what Core requires of a voluntary close (in progress)
 
-Path (a) for the cross portfolio is ONE transaction we sign: op 10 on the legs, one op 23 per leg (the
-OracleAmm takes k = 1; a reducing fill: mode 1 or 4, priced off mark/feed with `reduceSpreadBps`, size
-capped at the AMM's inventory), then op 7. The checks the mode-1 close path (`tradeClose`) runs, by who can
-discharge them:
+Path (a) for the cross portfolio is ONE transaction we sign: op 10 on our legs and the AMM's, one op 23 per leg (the
+OracleAmm takes k = 1; a reducing fill, mode 1, priced off mark/feed with `reduceSpreadBps`, size capped at the AMM's
+inventory), then op 7. What discharges each of `tradeClose`'s requires (src/CloseFwd.antt, src/LegUse.antt):
 
-| check (where) | ours | from INV-1/2/3 | counterparty (LP, matcher) | market aggregate (no invariant yet) |
-|---|---|---|---|---|
-| qty > 0, status ∈ {active, wind-down}; our leg found, its market, its side (`closePre`) | ✓ (a resolved market goes to path (b)) | | the LP's opposite leg | |
-| settle of our leg: not bankrupt once settled (`sf = 0`; else the liquidated branch), `lockDeb ≤ tl` | ✓ | | | |
-| settle sums: `capDeb ≤ totalCapital`, `bc ≤ totalBuffer`, ins / R / rewards + repay < 2^64, `burned ≤ totalPosPnl` | | candidates from INV-3 (buckets) | | `burned ≤ totalPosPnl` |
-| the same for the LP's leg | | | the LP is not bankrupt once settled | |
-| the matcher's quote passes `validateMatcherLeg`, fill = our close capacity | | | premise (option 2) | |
-| reduce: qty ≤ OI per side, 0 < leg raw ≤ market raw, OI − qty ≤ raw − red, remaining close caps > 0 (`redOk`, `reduceCs`) | | | | Σ leg raw = market raw, OI ≤ raw |
-| debit: `activeLegs ≥ 1` when a leg empties (`debitChecks`) | | | | activeLegs counts the open legs |
-| syncs: margin / total overflow (`syncN`) | bounded by our values | | | |
-| spread: clamp (no limit) and the payer's capital (`spreadChecks`) | we give a limit, so no clamp; we pay from capital | | | |
-| the payer's IM (`imCs`) when exec ≠ mark: all its legs fresh this slot, IM covered | ✓ with op 10 first in the same tx (margin premise for the other leg) | | | |
+| require | discharged by | status |
+|---|---|---|
+| qty > 0, status ∈ {active, wind-down}, both legs found / keyed / on their sides (`closePre`) | our leg: ours; the LP's opposite leg: AMM-QUOTE | premise |
+| the settles' rows: `burned ≤ tp`, `lockDeb ≤ tl`, `bc ≤ B`, `capDeb ≤ C`, ins / I / rp / R + repay < 2^64 | `settle-pass`: INV-W `LS` and `BR`, INV-3 buckets, `LockInv` (in `leg-trace`), `dex-sum` (INV-1) | **proved** (STEP, from invariants) |
+| the settle's `sf = 0` (no bankruptcy in op 10 / op 11 / op 23) | our leg not bankrupt once settled: ours; the LP's: AMM-QUOTE | premise |
+| the realize's rows | INV-W, INV-3, `dex-sum`; `mdOk nav maxFrontBps` needs **maxFrontBps ≤ 10000** (market config, init not ported) | to do; one config premise |
+| the sync's `effQOk`, `rel ≤ tl`, `cap + rel`, `tl + topUp` < 2^64 | `LegW` (leg raw ≤ market raw), OI ≤ raw, `LockInv`, INV-3 | to do (all derivable) |
+| the sync's `margOk` (MM / IM) and `tMm` / `tIm` < 2^64 | **no invariant**: op 4 caps the mark at MAX_PRICE but not mark × OI; the open caps the notional only at its own mark. A market whose mark rises ~184× after a max-notional open overflows `mreq` (every sync on it fails). The header totals need a margin-sum invariant that is op-level (a debit flattens before its sync). | premise: the market's notional bound; margin sums to do |
+| reduce: `redOk` both sides, `reduceCs` rows 1-3 | `reduce-pass`: qty within both close caps, OI ≤ raw (`market-oi-trace`), leg raw ≤ market raw (`leg-trace`, `leg-le-raw`) | **proved** (STEP) |
+| `reduceCs` rows 4-5 (residual close caps) | `ResCap`, one isolated hypothesis; upstream ef1d4c6 (#236 fix) runs them only when both remainders are positive, so a full close never meets them | premise until the fix is followed |
+| debits: activeLegs ≥ 1 when a leg empties | `two-open` (two distinct open legs ⇒ activeLegs ≥ 2, from `leg-trace`), `debit-pass` | **proved** (STEP) |
+| spread: the payer's capital ≥ spread; the payee's capital + spread < 2^64 | ours; INV-3 capital bucket | to do |
+| the payer's IM when exec ≠ mark (`imCs`: every leg fresh, capital + lock ≥ totalIm after the reduce) | **finding candidate** (fixtures `CloseBelowIm` 107 / `CloseAllBelowIm` ok): a reducing close below mark by a portfolio whose equity is under the remaining IM + spread is refused | premise "IM covered with the spread to spare" |
 
 **Proved (src/CoreRed.antt, src/MarketOi.antt):** `market-oi-trace` (OI ≤ raw on each side, TRACE, no escapes) and `red-room` — reducing any `qty ≤ cap` of a leg keeps OI ≤ raw on its side
 (`oi − qty ≤ raw − red`, via `floor-room` / `ceil-room`), so that require of `bilateralReduceCore` never
