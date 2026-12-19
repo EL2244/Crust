@@ -19,7 +19,7 @@ unfoldable pub quiet : List Eff → ℕ → ℕ → ℕ → Bool
 quiet es D M F =
   missesAll es D 0 4 && missesAll es D 8 32 && missesAll es D 40 32 && missesAll es D 88 8 && missesAll es D 96 8
   && missesAll es D 104 8 && missesAll es D 112 8 && missesAll es D 120 8 && missesAll es D 128 8
-  && missesAll es M 0 4 && missesAll es M 16 32 && missesAll es M 184 8 && missesAll es M 360 8 && missesAll es M 368 32 && missesAll es M 400 8 && missesAll es M 408 32
+  && missesAll es M 0 4 && missesAll es M 16 32 && missesAll es M 184 8 && missesAll es M 360 8 && missesAll es M 368 32 && missesAll es M 400 8 && missesAll es M 408 32 && missesAll es M 456 8
   && missesAll es F 0 4 && missesAll es F 24 32 && missesAll es F 56 32 && missesAll es F 112 32
 
 pub cv-miss : (es : List Eff) (db : Db) (F : ℕ) → missesAll es F 88 8 ≡ true → missesAll es F 16 8 ≡ true → cv (apply es db) F ≡ cv db F
@@ -37,6 +37,7 @@ sp-quiet prog db D M F es kd ft nl q c oi pn =
       × (missesAll es M 0 4 ≡ true) × (missesAll es M 16 32 ≡ true) × (missesAll es M 184 8 ≡ true) × (missesAll es M 360 8 ≡ true) × (missesAll es M 368 32 ≡ true)
       × (missesAll es M 400 8 ≡ true) × (missesAll es M 408 32 ≡ true)
       × (missesAll es F 0 4 ≡ true) × (missesAll es F 24 32 ≡ true) × (missesAll es F 56 32 ≡ true) × (missesAll es F 112 32 ≡ true) = unfold quiet in grind_qf q in
+  let x456 : missesAll es M 456 8 ≡ true = unfold quiet in grind_qf q in
   let f = λ (k o w : ℕ) (h : missesAll es k o w ≡ true). svm.Contract.fld-apply-miss es db k o w h in
   ( record { kd = kd ; frame = λ k a b d. svm.Contract.apply-frame es db k (ft k a b d)
     ; own = λ k. svm.Contract.apply-owner es db k ; len = λ k. svm.Contract.apply-length es db k
@@ -45,13 +46,14 @@ sp-quiet prog db D M F es kd ft nl q c oi pn =
               f F 0 4 x.16, f F 24 32 x.17, f F 56 32 x.18, f F 112 32 x.19)
     ; sum5 = omega (f D 96 8 x.4, f D 104 8 x.5, f D 112 8 x.6, f D 120 8 x.7, f D 128 8 x.8)
     ; dnC = 0 ; upC = 0 ; capF = omega c ; capD = omega (f D 96 8 x.4) ; capLe = omega
-    ; insI = omega (f D 104 8 x.5, f M 184 8 x.11) ; bufB = omega (f D 128 8 x.8, f M 400 8 x.14) ; oiR = oi ; pn = pn }, refl, refl )
+    ; insI = omega (f D 104 8 x.5, f M 184 8 x.11) ; bufB = omega (f D 128 8 x.8, f M 400 8 x.14) ; oiR = oi ; pn = pn
+    ; cb = perc.Showcase.Charge.cb-miss es db D M F x.14 x456 }, refl, refl )
 
 -- an SP step read at an equal post state (its amounts stay the same terms)
 unfoldable pub sp-move : (prog : ℕ) (d e e' : Db) (D M F : ℕ) → (R : SP prog d e D M F) → e ≡ e' → SP prog d e' D M F
 sp-move prog d e e' D M F R p = record { kd = R.kd ; frame = λ k a b c. rw (← p) (R.frame k a b c) ; own = λ k. rw (← p) (R.own k)
   ; len = λ k. rw (← p) (R.len k) ; lam = λ k. rw (← p) (R.lam k) ; dv = R.dv ; keep = rw (← p) R.keep ; sum5 = rw (← p) R.sum5
-  ; dnC = R.dnC ; upC = R.upC ; capF = rw (← p) R.capF ; capD = rw (← p) R.capD ; capLe = R.capLe ; insI = rw (← p) R.insI ; bufB = rw (← p) R.bufB ; oiR = λ o. rw (← p) (R.oiR o) ; pn = rw (← p) R.pn }
+  ; dnC = R.dnC ; upC = R.upC ; capF = rw (← p) R.capF ; capD = rw (← p) R.capD ; capLe = R.capLe ; insI = rw (← p) R.insI ; bufB = rw (← p) R.bufB ; oiR = λ o. rw (← p) (R.oiR o) ; pn = rw (← p) R.pn ; cb = perc.Showcase.Charge.cb-move R.cb p }
 
 -- a quiet step keeps the market's insurance, fronted and buffer
 abbrev pub MkI : Db → Db → ℕ → Type 0
@@ -154,6 +156,9 @@ sp-sar prog db D M F j slot ab kd j8 h on nr =
       × (fld 8 p M 184 ≡ v.ins) × (fld 8 p M 360 ≡ v.fr) × (fld 8 p M 400 ≡ v.buf) × (fld 8 p F 88 ≡ v.cap) × (fld 8 p F 16 ≡ v.tl)
     = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, kd.dm, kd.df, kd.mf, md, fd, fm, kd.lD, kd.lM, kd.lF)
         (grind (R.bC, R.bI, R.bR, R.bB, R.bIns, R.bFr, R.bBuf, R.bCap, R.bTl)) in
+  let cl : v.cbd < perc.CoreRefresh.U64 = unfold perc.CoreRefresh.refreshVG in perc.Showcase.Charge.cbd-lt ab db D M F j in
+  let c456 : fld 8 p M 456 ≡ v.cbd
+    = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, kd.dm, kd.df, kd.mf, md, fd, fm, kd.lD, kd.lM, kd.lF) (grind cl) in
   let K : (fld 4 p D 0 ≡ fld 4 db D 0) × (fld 32 p D 8 ≡ fld 32 db D 8) × (fld 32 p D 40 ≡ fld 32 db D 40) × (fld 8 p D 88 ≡ fld 8 db D 88)
       × (fld 8 p D 120 ≡ fld 8 db D 120)
       × (fld 4 p M 0 ≡ fld 4 db M 0) × (fld 32 p M 16 ≡ fld 32 db M 16) × (fld 32 p M 368 ≡ fld 32 db M 368) × (fld 32 p M 408 ≡ fld 32 db M 408)
@@ -170,7 +175,8 @@ sp-sar prog db D M F j slot ab kd j8 h on nr =
       ; capF = unfold cv in omega (T.7, T.8, R.capF) ; capD = omega (T.0, R.capD) ; capLe = unfold cv in R.capLe
       ; insI = omega (T.1, T.4, R.insI) ; bufB = omega (T.3, T.6, R.bufB, R.bufM)
       ; oiR = oir-miss es db M (unfold oiQuiet perc.CoreLiq.sarEffects missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm, j8) steps 12800000)
-      ; pn = perc.Showcase.PnlStep.pnl-sar ab db D M F j slot kd.dm kd.df kd.mf kd.lD kd.lM kd.lF j8 h on nr }
+      ; pn = perc.Showcase.PnlStep.pnl-sar ab db D M F j slot kd.dm kd.df kd.mf kd.lD kd.lM kd.lF j8 h on nr
+      ; cb = perc.Showcase.Charge.cb-settle ab db D M F j j8 p (unfold perc.CoreRefresh.refreshVG in T.6) (unfold perc.CoreRefresh.refreshVG in c456) }
   ; dv0 = refl
   ; mkt = bsp ab
       (λ e. inr (e, omega (T.4, T.5, R.insFr), omega (T.6, R.bufM)))
@@ -216,7 +222,9 @@ sp-fee prog db D M F lb ff fl fee kd l1 l2 a1 a2 e a3 a4 pn =
       ; sum5 = omega (T.2, K.3, K.4, K.5, K.6, a3)
       ; dnC = fee ; upC = 0 ; capF = unfold cv in omega (T.0, T.1, a1, a2, e) ; capD = omega (T.2, a3) ; capLe = unfold cv in omega (a1, a2, e)
       ; insI = omega (K.3, K.11) ; bufB = omega (K.6, K.13)
-      ; oiR = oir-miss es db M (unfold oiQuiet feeEs missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm)) ; pn = pn }
+      ; oiR = oir-miss es db M (unfold oiQuiet feeEs missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm)) ; pn = pn
+      ; cb = perc.Showcase.Charge.cb-miss es db D M F (unfold feeEs missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm))
+          (unfold feeEs missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm)) }
   , refl, refl, refl, K.11, K.12, K.13 )
 
 -- ---- THE SYNC STAGE (`syncLegMargins` on its own): quiet, and it moves value only between free capital and lock
@@ -274,7 +282,9 @@ sp-tfee prog db D M F fee kd h =
       ; dnC = fee ; upC = 0 ; capF = unfold cv in omega (T.0, K.17, c.0) ; capD = omega (T.1, c.1) ; capLe = unfold cv in omega c.0
       ; insI = omega (K.4, K.11) ; bufB = omega (K.6, K.13)
       ; oiR = oir-miss es db M (unfold oiQuiet perc.CoreTrade.feeEffects missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm))
-      ; pn = perc.Showcase.PnlStep.pnl-tfee db D M F fee kd.dm kd.df kd.mf kd.lD kd.lM kd.lF h }
+      ; pn = perc.Showcase.PnlStep.pnl-tfee db D M F fee kd.dm kd.df kd.mf kd.lD kd.lM kd.lF h
+      ; cb = perc.Showcase.Charge.cb-miss es db D M F (unfold perc.CoreTrade.feeEffects missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm, fd))
+          (unfold perc.CoreTrade.feeEffects missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm, fd)) }
   , refl, refl, (omega (K.11, K.12), K.13) )
 
 -- ---- THE SPREAD STAGE: an XP transfer (payer → payee), or nothing
