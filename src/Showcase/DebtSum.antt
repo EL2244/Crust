@@ -283,3 +283,51 @@ fdi-settle core U ab db post D M F j I sF j8 on s2 h1 h2 ns olb cvb oth eF k1 k2
       let z0 : raw * en ≡ 0 = rw r0 omega in let z1 : raw * kk ≡ 0 = rw r0 omega in
       let rd = perc.Showcase.DebtStep.refresh-debt ab db D M F j U (sumV Ev db S) K h1 h2 ns (omega (base, br, z0, z1)) in
       rw (k1, k2, r1, r2, erp, etp, efr, fS) (omega rd))
+
+-- ==== A STEP CONFINED TO SLOT j OF F: F's raw·entry sum moves only by slot j's term
+pub eslot-miss : (es : List svm.Contract.Eff) (d : Db) (F M i : ℕ)
+  → svm.Contract.missesAll es F (legB i) 1 ≡ true → svm.Contract.missesAll es F (legB i + 1) 1 ≡ true
+  → svm.Contract.missesAll es F (legB i + 16) 32 ≡ true → svm.Contract.missesAll es F (legB i + 48) 8 ≡ true
+  → svm.Contract.missesAll es F (legB i + 56) 8 ≡ true
+  → eSlot (svm.Contract.apply es d F).bytes M i ≡ eSlot (d F).bytes M i
+eslot-miss es d F M i m0 m1 m16 m48 m56 =
+  let f = λ (w o : ℕ) (h : svm.Contract.missesAll es F o w ≡ true). svm.Contract.fld-apply-miss es d F o w h in
+  let e0 : rd 1 (svm.Contract.apply es d F).bytes (legB i) ≡ rd 1 (d F).bytes (legB i) = unfold fld in f 1 _ m0 in
+  let e1 : rd 1 (svm.Contract.apply es d F).bytes (legB i + 1) ≡ rd 1 (d F).bytes (legB i + 1) = unfold fld in f 1 _ m1 in
+  let e16 : rd 32 (svm.Contract.apply es d F).bytes (legB i + 16) ≡ rd 32 (d F).bytes (legB i + 16) = unfold fld in f 32 _ m16 in
+  let e48 : rd 8 (svm.Contract.apply es d F).bytes (legB i + 48) ≡ rd 8 (d F).bytes (legB i + 48) = unfold fld in f 8 _ m48 in
+  let e56 : rd 8 (svm.Contract.apply es d F).bytes (legB i + 56) ≡ rd 8 (d F).bytes (legB i + 56) = unfold fld in f 8 _ m56 in
+  unfold eSlot slotOn perc.LegSum.sideSel in rw (e0, e1, e16, e48, e56) refl
+
+pub es-eq : (b b' : List ℕ) (M n : ℕ) → ((i : ℕ) → i < n → eSlot b' M i ≡ eSlot b M i) → eS b' M n ≡ eS b M n
+unfolding eS
+es-eq b b' M zero f = refl
+es-eq b b' M (suc n) f = omega (es-eq b b' M n (λ i h. f i omega), f n omega)
+
+pub es-slot : (b b' : List ℕ) (M j n : ℕ) → j < n → ((i : ℕ) → i < n → (i ≡ j → ⊥) → eSlot b' M i ≡ eSlot b M i)
+  → eS b' M n + eSlot b M j ≡ eS b M n + eSlot b' M j
+unfolding eS
+es-slot b b' M j zero h f = absurd (omega h)
+es-slot b b' M j (suc n) h f = bsp (eqb j n)
+  (λ z. let e : j ≡ n = (eqb-eq-true_iff _ _).0 z in
+    let q = es-eq b b' M n (λ i hi. f i omega (λ x. let y : n < n = rw (x ∙ e) at hi in absurd (omega y))) in
+    rw e (omega q))
+  (λ z. let ne : (j ≡ n → ⊥) = (eqb-eq-false_iff _ _).0 z in
+    let ih = es-slot b b' M j n (omega (h, ne)) (λ i hi ni. f i omega ni) in
+    let fn = f n omega (λ x. ne (sym x)) in
+    omega (ih, fn))
+
+pub ei-conf : (es : List svm.Contract.Eff) (d : Db) (F M j : ℕ) → perc.LegSum.confined es F j ≡ true → j < 8
+  → eI (svm.Contract.apply es d) F M + eSlot (d F).bytes M j ≡ eI d F M + eSlot (svm.Contract.apply es d F).bytes M j
+ei-conf es d F M j cf j8 =
+  let o48 = perc.LegSum.confined-osm es F 48 8 j cf j8 omega in
+  let o56 = perc.LegSum.confined-osm es F 56 8 j cf j8 omega in
+  es-slot (d F).bytes (svm.Contract.apply es d F).bytes M j 8 j8
+    (λ i hi ni. let a = o48 i hi ni in let b = o56 i hi ni in eslot-miss es d F M i a.0 a.1 a.2 a.3 b.3)
+
+-- a step that misses every slot field of F (header writes only, or no write to F) keeps its sum
+pub ei-quiet : (es : List svm.Contract.Eff) (d : Db) (F M : ℕ)
+  → ((i : ℕ) → i < 8 → (svm.Contract.missesAll es F (legB i) 1 ≡ true) × (svm.Contract.missesAll es F (legB i + 1) 1 ≡ true)
+      × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + 48) 8 ≡ true) × (svm.Contract.missesAll es F (legB i + 56) 8 ≡ true))
+  → eI (svm.Contract.apply es d) F M ≡ eI d F M
+ei-quiet es d F M h = es-eq (d F).bytes (svm.Contract.apply es d F).bytes M 8 (λ i hi. let q = h i hi in eslot-miss es d F M i q.0 q.1 q.2 q.3 q.4)
