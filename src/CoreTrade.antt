@@ -147,9 +147,12 @@ openV db M A B kA kB qty =
       , (eqb fee 0 || (leb fee (fld 8 db A 88) && leb fee (fld 8 db B 88)), insufficientFunds)
       , (ltb (fee + fee) U64, arithmeticOverflow) ])) }
 
-unfoldable pub openMkt : Db → ℕ → OV → List Eff
-openMkt db M o =
-  [ wfield 8 M 208 o.oiL, wfield 8 M 216 o.oiS, wfield 8 M 224 o.rL, wfield 8 M 232 o.rS
+-- the market's premium EWMA (rewritten unchanged when no fee was charged or the EWMA is off), new OI, raw basis
+-- and ADL indices
+unfoldable pub openMkt : Db → ℕ → ℕ → ℕ → OV → List Eff
+openMkt db M qty exec o =
+  [ wfield 8 M 352 (cond (ltb 0 o.fee && premOn db M exec o.mx) (premV db M qty exec o.mx) (fld 8 db M 352))
+  , wfield 8 M 208 o.oiL, wfield 8 M 216 o.oiS, wfield 8 M 224 o.rL, wfield 8 M 232 o.rS
   , wfield 8 M 240 (adlOf o.oiL o.rL), wfield 8 M 248 (adlOf o.oiS o.rS) ]
 
 -- `requirePortfolioIm` of F against the candidate markets
@@ -193,7 +196,7 @@ tradeOpen a A B d0 =
   bind (step o.cs [] d5) (λ d5b.
   bind (feeStep D M A o.fee d5b) (λ d6.
   bind (feeStep D M B o.fee d6) (λ d7.
-  bind (step [] (std.List.◌++◌ (cond (eqb o.fee 0) [] (premEffects d7 M a.qty a.exec o.mx)) (openMkt d7 M o)) d7) (λ d8.
+  bind (step [] (openMkt d7 M a.qty a.exec o) d7) (λ d8.
   bind (step (creditChecks d8 M A kA o.addL) (creditEffects d8 M A kA 1 o.addL) d8) (λ d9.
   bind (syncStep M A kA a.slot d9) (λ d10.
   bind (step (creditChecks d10 M B kB o.addS) (creditEffects d10 M B kB 2 o.addS) d10) (λ d11.

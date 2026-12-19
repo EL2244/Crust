@@ -238,3 +238,98 @@ fee-seg ix db d e X Y fee kx ky yx h ce fm fx = bsp (eqb fee 0)
   (λ z. let q = step-ok _ _ d e (rw z at h) in
     let S = seg-tfee ix.prog (key ix 0) (key ix 1) X fee {E = TE} {CE = TCE ix db} {FS = LFS ix} d e kx q.0 q.1 ce fm fx in
     (S.0, S.1, S.2 Y ky yx))
+
+-- the market step's writes touch only M, at fields no invariant reads
+pub om : (d : Db) (M qty exec : ℕ) (o : perc.CoreTrade.OV) (D F : ℕ) → {prog : ℕ} → Kinds prog d D M F →
+  let es = perc.CoreTrade.openMkt d M qty exec o in
+  ((k : ℕ) → eqb k M ≡ false → mem k (svm.Contract.foot es) ≡ false) × (svm.Serial.noLam es ≡ true) × (quiet es D M F ≡ true)
+  × (missesAll es F 88 8 ≡ true) × (missesAll es F 16 8 ≡ true)
+unfolding perc.CoreTrade.openMkt
+om d M qty exec o D F kd =
+  ( λ k b. unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf b
+  , unfold svm.Serial.noLam in refl
+  , unfold quiet missesAll svm.Contract.misses in grind_qf (kd.dm, kd.df, kd.mf)
+  , unfold missesAll svm.Contract.misses in grind_qf kd.mf
+  , unfold missesAll svm.Contract.misses in grind_qf kd.mf )
+
+-- ---- MODE 0 (open)
+pub open-post : (ix : Ix) (db post : Db) → HeadT ix db → perc.CoreTrade.tradeOpen (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db ≡ ok post
+  → TS ix db db post
+unfolding perc.CoreTrade.tradeOpen
+open-post ix db post H h =
+  let a = perc.CoreTrade.taOf ix in
+  let D = key ix 0 in let M = key ix 1 in let A = key ix 2 in let B = key ix 4 in let mid = fld 8 db M 8 in
+  let ba : eqb B A ≡ false = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 H.ab (sym x)) in
+  let fM : mem M ix.accs ≡ true = mem-key ix 1 (omega H.n6) in
+  let fA : mem A ix.accs ≡ true = mem-key ix 2 (omega H.n6) in
+  let fB : mem B ix.accs ≡ true = mem-key ix 4 (omega H.n6) in
+  let kA = perc.CoreLiq.slotOf db A mid in
+  -- 1., 2. the two allocs
+  let b1 = bind-ok _ _ post h in
+  let q1 = step-ok _ _ db b1.0 b1.1 in
+  let a1 : (allOk (perc.CoreTrade.openPre a db) && allOk (perc.CoreLiq.allocChecks db A M mid)) ≡ true = rw (svm.Contract.allOk-append _ _) at q1.0 in
+  let kA8 : kA < 8 = alloc-k8 db A M mid (grind_qf a1) in
+  let S1 = alloc-seg ix db db b1.0 A B mid _ H.kA H.kB ba b1.1 fM fA in
+  let d1 = b1.0 in let kB = perc.CoreLiq.slotOf d1 B mid in
+  let b2 = bind-ok (step (perc.CoreLiq.allocChecks d1 B M mid) (perc.CoreLiq.allocEffects d1 B M mid) d1) _ post b1.2 in
+  let kB8 : kB < 8 = alloc-k8 d1 B M mid (step-ok _ _ d1 b2.0 b2.1).0 in
+  let S2 = alloc-seg ix db d1 b2.0 B A mid _ S1.2 S1.1 H.ab b2.1 fM fB in
+  -- 3., 4. the two settles
+  let d2 = b2.0 in
+  let uA = perc.CoreRefresh.refreshVG false d2 D M A kA ix.slot in
+  let b3 = bind-ok (step (std.List.◌++◌ (perc.CoreTrade.sidesOk (fld 1 d2 A (perc.CoreRefresh.legB kA + 1)) (fld 1 d2 B (perc.CoreRefresh.legB kB + 1))) uA.cs)
+      (perc.CoreLiq.sarEffects D M A kA ix.slot uA) d2) _ post b2.2 in
+  let q3 = step-ok _ _ d2 b3.0 b3.1 in
+  let a3 = rw (svm.Contract.allOk-append _ uA.cs) at q3.0 in
+  let S3 = seg-sar ix.prog D M A kA ix.slot {E = TE} {CE = TCE ix db} {FS = LFS ix} d2 b3.0 S2.2 kA8 (grind_qf a3) q3.1 (inl (refl, H.sA)) fM fA in
+  let kB3 = S3.2 B S2.1 ba in
+  let d3 = b3.0 in
+  let uB = perc.CoreRefresh.refreshVG false d3 D M B kB ix.slot in
+  let b4 = bind-ok (step uB.cs (perc.CoreLiq.sarEffects D M B kB ix.slot uB) d3) _ post b3.2 in
+  let q4 = step-ok _ _ d3 b4.0 b4.1 in
+  let S4 = seg-sar ix.prog D M B kB ix.slot {E = TE} {CE = TCE ix db} {FS = LFS ix} d3 b4.0 kB3 kB8 q4.0 q4.1 (inr (refl, H.sB)) fM fB in
+  let kA4 = S4.2 A S3.1 H.ab in
+  -- 5. the spread (A pays B when exec > mark)
+  let d4 = b4.0 in
+  let b5 = bind-ok (perc.CoreTrade.spreadStep M A B a.qty a.exec true d4) _ post b4.2 in
+  let q5 = step-ok (perc.CoreTrade.spreadChecks d4 M A B a.qty a.exec true) (perc.CoreTrade.spreadEffects d4 M A B a.qty a.exec) d4 b5.0
+      (unfold perc.CoreTrade.spreadStep in b5.1) in
+  let S5 = seg-spread ix.prog D M A B a.qty a.exec true {E = TE} {CE = TCE ix db} {FS = LFS ix} d4 b5.0
+      (pk-of ix.prog d4 D M A kA4) (pk-of ix.prog d4 D M B S4.1) H.ab q5.0 q5.1 (inl (refl, H.sA)) (inr (refl, H.sB)) fA fB in
+  let kA5 = S5.1 M A kA4 in let kB5 = S5.1 M B S4.1 in
+  -- 6. the OI / fee requires (no writes)
+  let d5 = b5.0 in
+  let o = perc.CoreTrade.openV d5 M A B kA kB a.qty in
+  let b6 = bind-ok (step o.cs [] d5) _ post b5.2 in
+  let e6 : d5 ≡ b6.0 = sym (svm.Contract.apply-nil d5) ∙ (step-ok _ [] d5 b6.0 b6.1).1 in
+  -- 7., 8. the two fees
+  let b7 = bind-ok (perc.CoreTrade.feeStep D M A o.fee b6.0) _ post b6.2 in
+  let S7 = fee-seg ix db b6.0 b7.0 A B o.fee (rw (← e6) kA5) (rw (← e6) kB5) ba b7.1 (inl (refl, H.sA)) fM fA in
+  let b8 = bind-ok (perc.CoreTrade.feeStep D M B o.fee b7.0) _ post b7.2 in
+  let S8 = fee-seg ix db b7.0 b8.0 B A o.fee S7.2 S7.1 H.ab b8.1 (inr (refl, H.sB)) fM fB in
+  -- 9. the market (premium EWMA, OI, raw basis, ADL)
+  let d8 = b8.0 in
+  let e9 = perc.CoreTrade.openMkt d8 M a.qty a.exec o in
+  let b9 = bind-ok (step [] e9 d8) _ post b8.2 in
+  let S9 = seg-mkt ix db d8 b9.0 e9 [] S8.2 S8.1 ba
+      (om d8 M a.qty a.exec o (key ix 0) (key ix 2) S8.2).0 (om d8 M a.qty a.exec o (key ix 0) (key ix 2) S8.2).1
+      (om d8 M a.qty a.exec o (key ix 0) (key ix 2) S8.2).2 (om d8 M a.qty a.exec o (key ix 0) (key ix 2) S8.2).3
+      (om d8 M a.qty a.exec o (key ix 0) (key ix 2) S8.2).4 b9.1 fM fA in
+  -- 10.-13. credit + sync of A, then of B
+  let d9 = b9.0 in
+  let b10 = bind-ok (step (perc.CoreLiq.creditChecks d9 M A kA o.addL) (perc.CoreLiq.creditEffects d9 M A kA 1 o.addL) d9) _ post b9.2 in
+  let S10 = credit-seg ix db d9 b10.0 A B kA 1 o.addL _ S9.1 S9.2 ba b10.1 fM fA in
+  let b11 = bind-ok (perc.CoreLiq.syncStep M A kA ix.slot b10.0) _ post b10.2 in
+  let q11 = step-ok (perc.CoreLiq.syncChecks b10.0 M A kA) (perc.CoreLiq.syncEffects b10.0 M A kA ix.slot) b10.0 b11.0 (unfold perc.CoreLiq.syncStep in b11.1) in
+  let S11 = seg-sync ix.prog D M A kA ix.slot {E = TE} {CE = TCE ix db} {FS = LFS ix} b10.0 b11.0 S10.1 kA8 q11.0 q11.1 fM fA in
+  let kB11 = S11.2 B S10.2 ba in
+  let d11 = b11.0 in
+  let b12 = bind-ok (step (perc.CoreLiq.creditChecks d11 M B kB o.addS) (perc.CoreLiq.creditEffects d11 M B kB 2 o.addS) d11) _ post b11.2 in
+  let S12 = credit-seg ix db d11 b12.0 B A kB 2 o.addS _ kB11 S11.1 H.ab b12.1 fM fB in
+  let b13 = bind-ok (perc.CoreLiq.syncStep M B kB ix.slot b12.0) _ post b12.2 in
+  let q13 = step-ok (perc.CoreLiq.syncChecks b12.0 M B kB) (perc.CoreLiq.syncEffects b12.0 M B kB ix.slot) b12.0 b13.0 (unfold perc.CoreLiq.syncStep in b13.1) in
+  let S13 = seg-sync ix.prog D M B kB ix.slot {E = TE} {CE = TCE ix db} {FS = LFS ix} b12.0 b13.0 S12.1 kB8 q13.0 q13.1 fM fB in
+  -- 14. both IM checks (no writes)
+  let e14 : b13.0 ≡ post = sym (svm.Contract.apply-nil b13.0) ∙ (step-ok _ [] b13.0 post b13.2).1 in
+  seg-app S1.0 (seg-app S2.0 (seg-app S3.0 (seg-app S4.0 (seg-app S5.0 (seg-app (seg-stop d5 b6.0 e6) (seg-app S7.0 (seg-app S8.0
+    (seg-app S9.0 (seg-app S10.0 (seg-app S11.0 (seg-app S12.0 (seg-app S13.0 (seg-stop b13.0 post e14)))))))))))))
