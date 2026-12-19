@@ -88,6 +88,47 @@ invB-keeps core mk fv tO db post m0 d0 dn up fz b i d dd S nd mems =
           (eqb-eq-false_iff _ _).0 e (sym l1 ∙ x.0.1) in
         rw (fr nm, b.sameD d ddb ((eqb-eq-false_iff _ _).0 e)) base)
 
+-- A TRANSFER between two states F → G of the same Dex (the Dex totals unchanged) keeps the bucket bound
+pub invB-xfer : (core : ℕ) (mk : Bool) (fv : List ℕ → ℕ) (tO : ℕ) (db post : Db) (F G amt : ℕ) → Frozen core db post
+  → ((k : ℕ) → stateOf core mk (db k) ≡ true → (k ≡ F → ⊥) → (k ≡ G → ⊥) → fv (post k).bytes ≡ fv (db k).bytes)
+  → ((k : ℕ) → isDex core (db k) ≡ true → fld 8 post k tO ≡ fld 8 db k tO)
+  → fv (post F).bytes + amt ≡ fv (db F).bytes → fv (post G).bytes ≡ fv (db G).bytes + amt → (F ≡ G → ⊥)
+  → ((d : ℕ) → Member core mk db d G → Member core mk db d F)
+  → InvB core mk fv tO db → InvB core mk fv tO post
+invB-xfer core mk fv tO db post F G amt fz same tot mF mG ne gf i d dd S nd mems =
+  let ddb : isDex core (db d) ≡ true = (fz d).0 dd in
+  let mdb : (s : ℕ) → mem s S ≡ true → Member core mk db d s = λ s m. let x = mems s m in let y = (fz s).1 mk x.0 in (y.0, sym y.1 ∙ x.1) in
+  let base = i d ddb S nd mdb in
+  let v = vOf fv in
+  let mid : Db = λ k. cond (eqb k G) (db k) (post k) in
+  let sF : (s : ℕ) → mem s S ≡ true → (s ≡ F → ⊥) → v mid s ≡ v db s = λ s ms n. unfold vOf in bsplit (eqb s G)
+      (λ e. rw e refl) (λ e. rw e (same s (mdb s ms).0 n ((eqb-eq-false_iff _ _).0 e))) in
+  let sG : (s : ℕ) → mem s S ≡ true → (s ≡ G → ⊥) → v post s ≡ v mid s = λ s ms n. unfold vOf in rw ((eqb-eq-false_iff _ _).1 n) refl in
+  let tt : svm.Trace.sumV (vOf fv) db S ≤ fld 8 post d tO = rw (tot d ddb) base in
+  bsplit (mem F S)
+    (λ f. bsplit (mem G S)
+      (λ g. let a1 = svm.Trace.sumv-one v db mid F S nd f sF in let a2 = svm.Trace.sumv-one v mid post G S nd g sG in
+        let x1 : v mid F ≡ v post F = unfold vOf in rw ((eqb-eq-false_iff _ _).1 ne) refl in
+        let x2 : v mid G ≡ v db G = unfold vOf in rw (svm.Account.eqb-refl G) refl in
+        let y1 : v post F + amt ≡ v db F = unfold vOf in mF in let y2 : v post G ≡ v db G + amt = unfold vOf in mG in
+        omega (a1, a2, x1, x2, y1, y2, tt))
+      (λ g. let nG : (s : ℕ) → mem s S ≡ true → (s ≡ G → ⊥) = λ s ms es. let z : mem G S ≡ true = rw es at ms in let w : true ≡ false = rw z at g in absurd cc in
+        let a1 = svm.Trace.sumv-one v db post F S nd f (λ s ms n. unfold vOf in same s (mdb s ms).0 n (nG s ms)) in
+        let y1 : v post F + amt ≡ v db F = unfold vOf in mF in omega (a1, y1, tt)))
+    (λ f. let nF : (s : ℕ) → mem s S ≡ true → (s ≡ F → ⊥) = λ s ms es. let z : mem F S ≡ true = rw es at ms in let w : true ≡ false = rw z at f in absurd cc in
+      bsplit (mem G S)
+        (λ g. let a1 = svm.Trace.sumv-one v db post G S nd g (λ s ms n. unfold vOf in same s (mdb s ms).0 (nF s ms) n) in
+          let y2 : v post G ≡ v db G + amt = unfold vOf in mG in
+          let fm : Member core mk db d F = gf d (mdb G g) in
+          let big = i d ddb (std.List.◌++◌ S [ F ]) (svm.Trace.nodup-snoc F S nd f)
+              (λ s ms. let ms2 : (mem s S || mem s [ F ]) ≡ true = rw (svm.Trace.mem-app s S [ F ]) at ms in
+                bsplit (mem s S) (λ a. mdb s a) (λ a. let es : s ≡ F = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (ms2, a)) in rw es fm)) in
+          let sn = svm.Trace.sumv-snoc v db F S in
+          let y1 : v post F + amt ≡ v db F = unfold vOf in mF in
+          omega (a1, y2, big, sn, y1, tot d ddb))
+        (λ g. let nG : (s : ℕ) → mem s S ≡ true → (s ≡ G → ⊥) = λ s ms es. let z : mem G S ≡ true = rw es at ms in let w : true ≡ false = rw z at g in absurd cc in
+          rw (svm.Trace.sumv-frame v db post S (λ s ms. unfold vOf in same s (mdb s ms).0 (nF s ms) (nG s ms))) tt))
+
 -- ---- transitions that leave every Core account as it was (all non-Core programs, foreign code)
 
 abbrev pub CoreKept : ℕ → Db → Db → Type 0
