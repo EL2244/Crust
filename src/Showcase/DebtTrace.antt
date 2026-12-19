@@ -12,6 +12,8 @@ from svm.Bytes use rd
 from svm.Spl use TOKEN_PROGRAM, TOKEN_2022_PROGRAM
 from perc.CoreRefresh use bsp, legB
 from perc.LegSum use SM, SF, sm-ol, sf-ol
+from perc.CoreOwn use Kinds
+from perc.CoreMatchPost use chain-kinds
 from perc.Showcase.DebtSum use FDI
 
 -- ==== A CASH OP (6, 7, 8, 24 and 9 / 25): one bucket and the Dex total
@@ -331,3 +333,219 @@ case-liq U ix db post r nt n22 W smr h I np =
     fin : {d6 : Db} → (perc.Buckets.CoreKept ix.prog d6 post ⊎ (d6 ≡ post)) → (d6 r).owner ≡ ix.prog → St2 d6 r → St2 post r
     fin {d6} (inl c) o s = st2-b d6 post r (c.0 r o).0 s
     fin {d6} (inr e) o s = rw (← e) s
+
+-- op 17 (claim on a RESOLVED market M): on M the gate never opens; elsewhere a frame
+pub case-claim : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → SM ix.prog db r
+  → perc.CoreClaim.claimResolved ix db ≡ ok post → G ix.prog U db r → G ix.prog U post r
+case-claim U ix db post r smr h I np =
+  let lr = sm-len ix.prog db r smr in
+  let C = perc.CoreClaim.claim-post-all ix db post h in
+  bsp (eqb (key ix 1) r)
+    (λ z. let mr : key ix 1 ≡ r = (eqb-eq-true_iff _ _).0 z in absurd (np (std.Path.subst (λ x. St2 post x) mr (claim-st ix db post h).1)))
+    (λ z. let n : r ≡ key ix 1 → ⊥ = λ x. (eqb-eq-false_iff _ _).0 z (sym x) in
+      let nr : eqb r (key ix 1) ≡ false = perc.Showcase.PnlStep.flp z in
+      let rD : eqb r (key ix 0) ≡ false = perc.LegOps.ne-len db r (key ix 0) 464 136 lr C.dmp.lD (λ x. absurd cc) in
+      let rF : eqb r (key ix 2) ≡ false = perc.LegOps.ne-len db r (key ix 2) 464 976 lr C.dmp.lF (λ x. absurd cc) in
+      let fr : post r ≡ db r = C.frame r rD nr rF in
+      perc.Showcase.DebtOtherOps.claim-other U ix db post r h n smr (I (λ s. np (st2-fr db post r fr s))))
+
+-- op 16 (resolve market M): on M the gate closes; elsewhere a frame
+pub case-resolve : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → rd 1 ix.ixd 0 ≡ 16 → SM ix.prog db r
+  → perc.CoreLife.resolveMkt ix db ≡ ok post → G ix.prog U db r → G ix.prog U post r
+case-resolve U ix db post r op smr h I np =
+  let lr = sm-len ix.prog db r smr in
+  let R = perc.CoreLife.resolve-post ix db post op h in
+  bsp (eqb (key ix 1) r)
+    (λ z. let mr : key ix 1 ≡ r = (eqb-eq-true_iff _ _).0 z in absurd (np (std.Path.subst (λ x. St2 post x) mr (resolve-st2 ix db post op h))))
+    (λ z. let n : r ≡ key ix 1 → ⊥ = λ x. (eqb-eq-false_iff _ _).0 z (sym x) in
+      let nr : eqb r (key ix 1) ≡ false = perc.Showcase.PnlStep.flp z in
+      let rD : eqb r (key ix 0) ≡ false = perc.LegOps.ne-len db r (key ix 0) 464 136 lr R.lD (λ x. absurd cc) in
+      let fr : post r ≡ db r = R.frame r rD nr in
+      perc.Showcase.DebtOtherOps.resolve-other U ix db post r op h n smr (I (λ s. np (st2-fr db post r fr s))))
+
+-- op 14 (wind-down market key 0): a live-status require on its market; a frame elsewhere
+pub case-wind : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → rd 1 ix.ixd 0 ≡ 14
+  → perc.CoreLife.windDown ix db ≡ ok post → G ix.prog U db r → G ix.prog U post r
+case-wind U ix db post r op h I np =
+  let S = perc.CoreLife.wind-post ix db post op h in
+  perc.Showcase.DebtRefresh.wind-fdi U ix db post r op h (I (λ s. bsp (eqb r (key ix 0))
+    (λ z. wind-st0 ix db post h (std.Path.subst (λ x. St2 db x) ((eqb-eq-true_iff _ _).0 z) s))
+    (λ z. np (st2-fr db post r (S.frame r z) s))))
+
+-- op 4 (oracle of market key 0): its status byte is kept; the OI balance of its market comes from OiR
+pub case-oracle : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → rd 1 ix.ixd 0 ≡ 4 → perc.CoreRefresh.OiR db r
+  → perc.CoreOracle.updateOracle ix db ≡ ok post → G ix.prog U db r → G ix.prog U post r
+case-oracle U ix db post r op o h I np =
+  let S = perc.CoreOracle.oracle-post ix db post op h in
+  let gate : St2 db r → St2 post r = λ s. bsp (eqb r (key ix 0))
+      (λ z. let e = (eqb-eq-true_iff _ _).0 z in std.Path.subst (λ x. St2 post x) (sym e) (S.st4 op ∙ std.Path.subst (λ x. St2 db x) e s))
+      (λ z. st2-fr db post r (S.frame r z) s) in
+  perc.Showcase.DebtSum.fdi-oracle ix.prog U ix db post r op h
+    (λ e. let s0 : fld 1 db r 4 ≡ 0 = std.Path.subst (λ x. fld 1 db x 4 ≡ 0) (sym e) (oracle-st0 ix db post h) in (o.4 s0, o.0, o.1))
+    (I (λ s. np (gate s)))
+
+-- a cash op keeps every market's status byte
+pub cash-gate : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post
+  → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → SM core db r → St2 db r → St2 post r
+cash-gate core fresh ix db post r h pc nt n22 smr s = go (perc.Global.core-elim core fresh ix db post h)
+  where
+    lr : length (db r).bytes ≡ 464
+    lr = sm-len core db r smr
+    lenD : perc.Global.isDex core (db (key ix 0)) ≡ true → length (db (key ix 0)).bytes ≡ 136
+    lenD x = (eqb-eq-true_iff _ _).0 (unfold perc.Global.isDex in grind_qf x)
+    c4 : (mk : Bool) (cO tO : ℕ) → perc.Global.Bucket mk cO tO → 4 + 1 ≤ cO
+    c4 mk cO tO (inl x) = rw x.1 omega
+    c4 mk cO tO (inr (inl x)) = rw x.1 omega
+    c4 mk cO tO (inr (inr x)) = rw x.1 omega
+    fin : (cO tO : ℕ) → 4 + 1 ≤ cO → perc.Buckets.CoreWrite core db post (key ix 0) (key ix 1) cO tO → length (db (key ix 0)).bytes ≡ 136 → St2 post r
+    fin cO tO c W lD = bsp (eqb r (key ix 1))
+      (λ z. let e = (eqb-eq-true_iff _ _).0 z in std.Path.subst (λ x. St2 post x) (sym e) (W.at1 1 4 (inl c) ∙ std.Path.subst (λ x. St2 db x) e s))
+      (λ z. let n0 : r ≡ key ix 0 → ⊥ = λ x. let y : 464 ≡ 136 = sym lr ∙ ap (λ k. length (db k).bytes) x ∙ lD in absurd cc in
+        st2-b db post r (W.rest r (sm-ol core db r smr).0 n0 ((eqb-eq-false_iff _ _).0 z)) s)
+    go : perc.Global.DCase core ix db post ⊎ perc.Global.CCase core ix db post → St2 post r
+    go (inl d) =
+      let c = perc.Global.debit-ok d.cs d.cO d.tO ix db post d.run in
+      let an = (d.facts c).3 pc in
+      fin d.cO d.tO (c4 d.mk d.cO d.tO d.bk) (perc.Buckets.debit-cw core d.cs d.cO d.tO d.L ix db post d.run pc (λ x. ((d.facts x).0, (d.facts x).1)) nt n22) (lenD an.1)
+    go (inr cc0) =
+      let c = perc.Global.credit-ok cc0.cs cc0.cO cc0.tO ix db post cc0.run in
+      let an = (cc0.facts c).1 pc in
+      fin cc0.cO cc0.tO (c4 cc0.mk cc0.cO cc0.tO cc0.bk) (perc.Buckets.credit-cw core cc0.cs cc0.cO cc0.tO cc0.L ix db post cc0.run pc (λ x. (cc0.facts x).0) nt n22) (lenD an.1)
+
+pub case-cash : (U : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post
+  → (ix.prog ≡ TOKEN_PROGRAM → ⊥) → (ix.prog ≡ TOKEN_2022_PROGRAM → ⊥) → SM ix.prog db r → G ix.prog U db r → G ix.prog U post r
+case-cash U fresh ix db post r h nt n22 smr I np =
+  cash-fdi ix.prog U fresh ix db post r h refl nt n22 smr (I (λ s. np (cash-gate ix.prog fresh ix db post r h refl nt n22 smr s)))
+
+-- ---- op 23's gate: a leg on a RESOLVED market fails or nets nothing; a leg elsewhere leaves it
+pub trade3-st2 : (a : perc.CoreTrade.TA) (A B md : ℕ) (d e : Db)
+  → cond (eqb md 4) (perc.CoreTrade.tradeNet a A B d) (cond (eqb md 0) (perc.CoreTrade.tradeOpen a A B d) (perc.CoreTrade.tradeClose a A B d)) ≡ ok e
+  → St2 d a.M → St2 e a.M
+trade3-st2 a A B md d e h s = go (eqb md 4) (eqb md 0) h
+  where
+    go : (x y : Bool) → cond x (perc.CoreTrade.tradeNet a A B d) (cond y (perc.CoreTrade.tradeOpen a A B d) (perc.CoreTrade.tradeClose a A B d)) ≡ ok e → St2 e a.M
+    go true y h2 = net-live a A B d e h2 s
+    go false true h2 = absurd (open-live a A B d e h2 s)
+    go false false h2 = absurd (close-live a A B d e h2 s)
+
+pub leg-st2 : (ix : Ix) (i : ℕ) (d e : Db) (r : ℕ)
+  → Kinds ix.prog d (key ix 0) (perc.CoreMatch.mktL ix i) (key ix 1) → Kinds ix.prog d (key ix 0) (perc.CoreMatch.mktL ix i) (key ix 3)
+  → eqb (key ix 1) (key ix 3) ≡ false → perc.LegTrade.LegW ix.prog d → length (d r).bytes ≡ 464 → perc.CoreMatch.legRun ix i d ≡ ok e
+  → St2 d r → St2 e r × (length (e r).bytes ≡ 464)
+unfolding perc.CoreMatch.legRun
+leg-st2 ix i d e r kT kL tl W lr h s =
+  let b = bind-ok _ _ e h in
+  let e1 : d ≡ b.0 = sym (svm.Contract.apply-nil d) ∙ (svm.Contract.step-ok _ [] d b.0 b.1).1 in
+  let x = eqb (perc.CoreMatch.longL ix i) 0 in
+  let K = λ (F : ℕ). Kinds ix.prog b.0 (key ix 0) (perc.CoreMatch.mktL ix i) F in
+  let kT1 : K (key ix 1) = perc.CoreMatchPost.kinds-eq ix.prog d b.0 _ _ _ e1 kT in let kL1 : K (key ix 3) = perc.CoreMatchPost.kinds-eq ix.prog d b.0 _ _ _ e1 kL in
+  let a = perc.CoreMatch.legTA ix d i in
+  let kA = perc.CoreMatchPost.pick {P = K} x _ _ kL1 kT1 in let kB = perc.CoreMatchPost.pick {P = K} x _ _ kT1 kL1 in
+  let W1 = perc.LegTrade.legw-eq ix.prog d b.0 e1 W in
+  let O = perc.Showcase.DebtMatch.trade3-oth a (perc.CoreMatch.legL ix i) (perc.CoreMatch.legS ix i) (perc.CoreMatch.modeL ix i) b.0 e kA kB (nx x) W1 b.2 in
+  let s1 : St2 b.0 r = rw (← e1) s in
+  let lr1 : length (b.0 r).bytes ≡ 464 = rw (← e1) lr in
+  ( bsp (eqb (perc.CoreMatch.mktL ix i) r)
+      (λ z. let mr : perc.CoreMatch.mktL ix i ≡ r = (eqb-eq-true_iff _ _).0 z in
+        std.Path.subst (λ y. St2 e y) mr (trade3-st2 a (perc.CoreMatch.legL ix i) (perc.CoreMatch.legS ix i) (perc.CoreMatch.modeL ix i) b.0 e b.2
+          (std.Path.subst (λ y. St2 b.0 y) (sym mr) s1)))
+      (λ z. let n : r ≡ perc.CoreMatch.mktL ix i → ⊥ = λ y. (eqb-eq-false_iff _ _).0 z (sym y) in st2-fr b.0 e r (O.mf r lr1 n) s1)
+  , O.len r ∙ lr1 )
+  where
+    nx : (y : Bool) → eqb (cond y (key ix 3) (key ix 1)) (cond y (key ix 1) (key ix 3)) ≡ false
+    nx true = perc.CoreMatchPost.sy (key ix 1) (key ix 3) tl
+    nx false = tl
+
+pub legs-st2 : (ix : Ix) (n i : ℕ) (d e : Db) (r : ℕ)
+  → ((j : ℕ) → i ≤ j → j < i + n → Kinds ix.prog d (key ix 0) (perc.CoreMatch.mktL ix j) (key ix 1)
+      × Kinds ix.prog d (key ix 0) (perc.CoreMatch.mktL ix j) (key ix 3))
+  → eqb (key ix 1) (key ix 3) ≡ false → perc.LegTrade.LegW ix.prog d → length (d r).bytes ≡ 464 → perc.CoreMatch.legsRun ix i n d ≡ ok e
+  → St2 d r → St2 e r
+unfolding perc.CoreMatch.legsRun
+legs-st2 ix zero i d e r hk tl W lr h s = rw (← perc.CoreLiqPost.ok-inj d e h) s
+legs-st2 ix (suc n) i d e r hk tl W lr h s =
+  let b = bind-ok _ _ e h in
+  let k0 = hk i omega omega in
+  let S = perc.CoreMatchPost.leg-seg ix i {E = perc.LegTrade.Tv} {CE = perc.LegTrade.Tv} {FS = perc.LegTrade.Tv} d b.0 k0.0 k0.1 tl refl refl refl refl refl b.1 in
+  let L = leg-st2 ix i d b.0 r k0.0 k0.1 tl W lr b.1 s in
+  legs-st2 ix n (suc i) b.0 e r (λ j a c. let kj = hk j (omega a) (omega c) in (chain-kinds S.0 _ _ kj.0, chain-kinds S.0 _ _ kj.1)) tl
+    (perc.LegMatch.leg-w ix i d b.0 k0.0 k0.1 tl W b.1) L.1 b.2 L.0
+
+-- op 23: the matcher CPI keeps Core's accounts, then the legs
+pub match-st2 : (mc : Ix → Db → Res Db) (ix : Ix) (db post : Db) (r : ℕ)
+  → ((mid : Db) → svm.Cpi.invoke mc ix.prog (perc.CoreMatch.matchCix ix db) db ≡ ok mid → perc.Buckets.CoreKept ix.prog db mid)
+  → perc.LegTrade.LegW ix.prog db → perc.CoreMatch.tradeWithMatcher mc ix db ≡ ok post → SM ix.prog db r → St2 db r → St2 post r
+unfolding perc.CoreMatch.tradeWithMatcher
+match-st2 mc ix db post r ck W h smr s =
+  let b0 = bind-ok _ _ post h in
+  let q0 = svm.Contract.step-ok _ [] db b0.0 b0.1 in
+  let e0 : b0.0 ≡ db = sym q0.1 ∙ svm.Contract.apply-nil db in
+  let H = perc.CoreMatchPost.head-m ix db q0.0 in
+  let b1 = bind-ok (svm.Cpi.invoke mc ix.prog (perc.CoreMatch.matchCix ix db) db) _ post (rw e0 at b0.2) in
+  let c = ck b1.0 b1.1 in
+  let W1 : perc.LegTrade.LegW ix.prog b1.0 = perc.LegTrace.ck-w ix.prog db b1.0 c W in
+  let kp = c.0 r (sm-ol ix.prog db r smr).0 in
+  let s1 : St2 b1.0 r = st2-b db b1.0 r kp.0 s in
+  let l1 : length (b1.0 r).bytes ≡ 464 = ap length kp.0 ∙ sm-len ix.prog db r smr in
+  let b2 = bind-ok (svm.Contract.step (perc.CoreMatch.hdrCs ix db b1.0) [] b1.0) _ post b1.2 in
+  let e2 : b1.0 ≡ b2.0 = sym (svm.Contract.apply-nil b1.0) ∙ (svm.Contract.step-ok _ [] b1.0 b2.0 b2.1).1 in
+  let np : (perc.CoreMatch.matchCix ix db).prog ≡ ix.prog → ⊥ = unfold perc.CoreMatch.matchCix in H.np in
+  let kk : (F : ℕ) (j : ℕ) → Kinds ix.prog db (key ix 0) (perc.CoreMatch.mktL ix j) F → Kinds ix.prog b2.0 (key ix 0) (perc.CoreMatch.mktL ix j) F
+    = λ F j k. perc.CoreMatchPost.kinds-eq ix.prog b1.0 b2.0 _ _ _ e2 (perc.CoreMatchPost.kinds-cpi mc ix.prog _ db b1.0 _ _ _ b1.1 np k) in
+  legs-st2 ix (perc.CoreMatch.kM ix) 0 b2.0 post r (λ j a c2. (kk _ j (H.kT j (omega c2)), kk _ j (H.kL j (omega c2)))) H.tl
+    (perc.LegTrade.legw-eq ix.prog b1.0 b2.0 e2 W1) (rw (← e2) l1) b2.2 (rw (← e2) s1)
+
+pub case-match : (I : perc.Global.Ids) (P : perc.Global.Params) (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → ix.prog ≡ I.core
+  → perc.LegTrade.LegW ix.prog db → SM ix.prog db r → perc.CoreMatch.tradeWithMatcher (perc.Global.matcherOf I P) ix db ≡ ok post
+  → G ix.prog U db r → G ix.prog (U + perc.Showcase.DebtMatch.matchD (perc.Global.matcherOf I P) ix db r) post r
+case-match I P U ix db post r pc W smr h I0 np =
+  let ck : (mid : Db) → svm.Cpi.invoke (perc.Global.matcherOf I P) ix.prog (perc.CoreMatch.matchCix ix db) db ≡ ok mid → perc.Buckets.CoreKept ix.prog db mid
+    = λ mid hc. rw pc (perc.Buckets.ck-foreign I.core (perc.Global.base I P) db mid (perc.Global.core-mem I P) (perc.Global.matcher-factsM I P ix.prog ix db mid hc pc).0) in
+  perc.Showcase.DebtMatch.match-fdi (perc.Global.matcherOf I P) U ix db post r ck W h smr
+    (I0 (λ s. np (match-st2 (perc.Global.matcherOf I P) ix db post r ck W h smr s)))
+
+-- ==== ONE TOP-LEVEL CORE INSTRUCTION
+pub g-up : (core U V : ℕ) (e : Db) (r : ℕ) → U ≤ V → G core U e r → G core V e r
+g-up core U V e r le g np = perc.Showcase.DebtSum.fdi-up core U V e r le (g np)
+
+pub core-fd : (I : perc.Global.Ids) (P : perc.Global.Params) (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ)
+  → perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db ≡ ok post → ix.prog ≡ I.core
+  → perc.LegTrade.LegW ix.prog db → SM ix.prog db r → perc.CoreRefresh.OiR db r
+  → G ix.prog U db r → G ix.prog (U + opFD (perc.Global.matcherOf I P) ix db r) post r
+core-fd I P U ix db post r h pc W smr o I0 = sel (run-splitF (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db post h)
+  where
+    nt : ix.prog ≡ TOKEN_PROGRAM → ⊥
+    nt e = I.coreNotTok (sym pc ∙ e)
+    n22 : ix.prog ≡ TOKEN_2022_PROGRAM → ⊥
+    n22 e = I.coreNotTok22 (sym pc ∙ e)
+    z0 : G ix.prog U post r → G ix.prog (U + opFD (perc.Global.matcherOf I P) ix db r) post r
+      → G ix.prog (U + opFD (perc.Global.matcherOf I P) ix db r) post r
+    z0 a b = b
+    sel : CoreF (perc.Global.matcherOf I P) (perc.Global.freshOf P) ix db post → G ix.prog (U + opFD (perc.Global.matcherOf I P) ix db r) post r
+    sel (inl x) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ perc.Showcase.DebtMatch.matchD (perc.Global.matcherOf I P) ix db r = unfold opFD in rw x.0 refl in
+      g-up ix.prog _ _ post r (omega e) (case-match I P U ix db post r pc W smr x.1 I0)
+    sel (inr (inl x)) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ cond (eqb (key ix 1) r) (perc.Showcase.DebtRefresh.rfD ix db) 0 = unfold opFD in rw x.0 refl in
+      g-up ix.prog _ _ post r (omega e) (case-refresh U ix db post r W smr x.1 I0)
+    sel (inr (inr (inl x))) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ 0 = unfold opFD in rw x.0 refl in
+      g-up ix.prog U _ post r (omega e) (case-claim U ix db post r smr x.1 I0)
+    sel (inr (inr (inr (inl x)))) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ 0 = unfold opFD in rw x.0 refl in
+      g-up ix.prog U _ post r (omega e) (case-resolve U ix db post r x.0 smr x.1 I0)
+    sel (inr (inr (inr (inr (inl x))))) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ 0 = unfold opFD in rw x.0 refl in
+      g-up ix.prog U _ post r (omega e) (case-wind U ix db post r x.0 x.1 I0)
+    sel (inr (inr (inr (inr (inr (inl x)))))) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ 0 = unfold opFD in rw x.0 refl in
+      g-up ix.prog U _ post r (omega e) (case-oracle U ix db post r x.0 o x.1 I0)
+    sel (inr (inr (inr (inr (inr (inr (inl x))))))) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ cond (eqb (key ix 1) r) (perc.Showcase.DebtLiq.liqD ix db) 0 = unfold opFD in rw x.0 refl in
+      g-up ix.prog _ _ post r (omega e) (case-liq U ix db post r nt n22 W smr x.1 I0)
+    sel (inr (inr (inr (inr (inr (inr (inr (inl x)))))))) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ cond (eqb (perc.CoreTrade.taOf ix).M r) (perc.Showcase.DebtTrade.tradeD ix db) 0 = unfold opFD in rw x.0 refl in
+      g-up ix.prog _ _ post r (omega e) (case-trade U ix db post r W smr x.1 I0)
+    sel (inr (inr (inr (inr (inr (inr (inr (inr x)))))))) =
+      let e : opFD (perc.Global.matcherOf I P) ix db r ≡ 0 = unfold opFD in rw (x.0, x.1, x.2, x.3) refl in
+      g-up ix.prog U _ post r (omega e) (case-cash U (perc.Global.freshOf P) ix db post r x.4 nt n22 smr I0)
