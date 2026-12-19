@@ -10,7 +10,7 @@ from svm.Account use Db, ok, err
 from svm.sBPF.Prog use Prog, Val, Env, Loc, PS, setL, b2n, ev, exec
 from svm.sBPF.Examples use seqs, req
 from svm.sBPF.MulDiv use U
-from perc.Prog.Chk use Chk, by-ok
+from perc.Prog.Chk use Chk, by-ok, chk-s
 from perc.CoreRefresh use mdc, mdcOk, mdOk
 
 abbrev pub aO : ℕ
@@ -143,3 +143,48 @@ mdc-chk e db L h1 h2 h3 =
              (λ m a b. svm.sBPF.MulDiv.fr L1 4 _ m ((eqb-eq-false_iff m 4).1 b) ∙ md.3 m a b,
               λ K h. svm.sBPF.MulDiv.fr L1 4 _ K ((eqb-eq-false_iff K 4).1 (λ z. absurd omega)) ∙ kp K h)))))
     (λ c. (L, svm.sBPF.MulDiv.ex-seq-e e MF TAIL (db, L) perc.Prog.Core.Common.E_OVERFLOW (md.1 ∙ rw c refl) ∙ rw (mo, c) refl, λ h. absurd (tfz (sym (rw (mo, c) at h))), (λ m a b. refl, λ K h. refl)))
+
+-- ---- `effQtyCeil (loc 103) (loc 105) (loc 106) 107` (rawB, oi, raw) is `effQOk` leaving `effQ` in 107
+abbrev pub KeepHi : Loc → Loc → ℕ → Type 0
+KeepHi L L' dst = (K : ℕ) → 60 ≤ K → (K ≡ dst → ⊥) → L' K ≡ L K
+
+pub ev-ltt : (e : Env) (db : Db) (L : Loc) (n : ℕ) → ev e db L (svm.sBPF.Prog.loc n) ≡ ok (L n)
+unfolding ev
+ev-ltt e db L n = refl
+
+pub effq-chk : (e : Env) (db : Db) (L : Loc) → L 103 < U → L 105 < U → L 106 < U
+  → (L' : Loc) × Chk e (perc.Prog.Core.Kernel.effQtyCeil (svm.sBPF.Prog.loc 103) (svm.sBPF.Prog.loc 105) (svm.sBPF.Prog.loc 106) 107) (db, L)
+      [ (perc.CoreRefresh.effQOk (L 103) (L 105) (L 106), aO) ] (db, L')
+    × (perc.CoreRefresh.effQOk (L 103) (L 105) (L 106) ≡ true → L' 107 ≡ perc.CoreRefresh.effQ (L 103) (L 105) (L 106)) × KeepHi L L' 107
+unfolding perc.CoreRefresh.effQOk perc.CoreRefresh.effQ setL
+effq-chk e db L hr ho hw =
+  let R : ℕ = L 103 in let O : ℕ = L 105 in let W : ℕ = L 106 in
+  let s : PS = (db, L) in
+  let V0 : Val = perc.Prog.Ins.veq (svm.sBPF.Prog.loc 106) (svm.sBPF.Prog.lit 0) in
+  let V1 : Val = perc.Prog.Ins.vle (svm.sBPF.Prog.loc 106) (svm.sBPF.Prog.loc 105) in
+  let e0 : ev e db L V0 ≡ ok (b2n (eqb W 0)) = perc.Prog.InsBridge.ev-eqlit e db L _ W 0 (ev-ltt e db L 106) in
+  let e1 : ev e db L V1 ≡ ok (b2n (leb W O)) = perc.Prog.Core.MathBridge.ev-le e db L 106 105 in
+  let L3 : Loc = setL (setL (setL L 1 R) 2 O) 3 W in
+  let mc = mdc-chk e db L3 hr ho hw in
+  let L4 : Loc = mc.0 in
+  by-ok (eqb W 0)
+    (λ x. (setL L 107 0,
+      perc.Prog.Chk.chk-ite e V0 _ _ s (db, setL L 107 0) _ (eqb W 0) e0
+        (λ y. perc.Prog.Chk.chk-pass e _ s _ _ aO [] (rw x refl) (perc.Prog.Chk.chk-set e s 107 (svm.sBPF.Prog.lit 0) 0 (perc.Prog.Core.MathBridge.ev-lit e db L 0))) (λ y. absurd (tfz (sym x ∙ y))),
+      λ h. rw x refl, λ K a b. rw ((eqb-eq-false_iff K 107).1 b) refl))
+    (λ x. by-ok (leb W O)
+      (λ y. (setL L 107 R,
+        perc.Prog.Chk.chk-ite e V0 _ _ s (db, setL L 107 R) _ (eqb W 0) e0 (λ z. absurd (tfz (sym z ∙ x)))
+          (λ z. perc.Prog.Chk.chk-ite e V1 _ _ s (db, setL L 107 R) _ (leb W O) e1
+            (λ w. perc.Prog.Chk.chk-pass e _ s _ _ aO [] (rw (x, y) refl) (perc.Prog.Chk.chk-set e s 107 (svm.sBPF.Prog.loc 103) R (ev-ltt e db L 103))) (λ w. absurd (tfz (sym y ∙ w)))),
+        λ h. rw (x, y) refl, λ K a b. rw ((eqb-eq-false_iff K 107).1 b) refl))
+      (λ y. (setL L4 107 (L4 4),
+        perc.Prog.Chk.chk-ite e V0 _ _ s (db, setL L4 107 (L4 4)) _ (eqb W 0) e0 (λ z. absurd (tfz (sym z ∙ x)))
+          (λ z. perc.Prog.Chk.chk-ite e V1 _ _ s (db, setL L4 107 (L4 4)) _ (leb W O) e1 (λ w. absurd (tfz (sym w ∙ y)))
+            (λ w. perc.Prog.Chk.chk-b e _ s _ (perc.CoreRefresh.mdcOk R O W) _ aO [] (rw (x, y) refl)
+              (chk-s e 1 (svm.sBPF.Prog.loc 103) _ s _ R _ (ev-ltt e db L 103) (chk-s e 2 (svm.sBPF.Prog.loc 105) _ (db, setL L 1 R) _ O _ (ev-ltt e db (setL L 1 R) 105) (chk-s e 3 (svm.sBPF.Prog.loc 106) _ (db, setL (setL L 1 R) 2 O) _ W _ (ev-ltt e db (setL (setL L 1 R) 2 O) 106)
+                (perc.Prog.Chk.chk-cons e _ _ (db, L3) (db, L4) (db, setL L4 107 (L4 4)) _ [] mc.1 (λ u.
+                  chk-s e 107 (svm.sBPF.Prog.loc 4) _ (db, L4) (db, setL L4 107 (L4 4)) (L4 4) [] (ev-ltt e db L4 4) (perc.Prog.Chk.chk-nil e (db, setL L4 107 (L4 4)))))))))),
+        λ h. svm.sBPF.MulDiv.setL-same L4 107 _ ∙ mc.2 (rw (x, y) at h) ∙ rw (x, y) refl,
+        λ K a b. rw ((eqb-eq-false_iff K 107).1 b) (mc.3.1 K a ∙ rw ((eqb-eq-false_iff K 3).1 (λ q. absurd omega), (eqb-eq-false_iff K 2).1 (λ q. absurd omega),
+          (eqb-eq-false_iff K 1).1 (λ q. absurd omega)) refl))))
