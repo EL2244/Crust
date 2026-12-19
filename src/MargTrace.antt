@@ -2225,3 +2225,48 @@ clear-key ix db post h =
   let a1 = rw (svm.Contract.allOk-append HD u.cs) at q1.0 in
   let a2 = rw (svm.Contract.allOk-append (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) H2) at (let x : allOk HD ≡ true = grind_qf a1 in x) in
   (eqb-eq-true_iff _ _).0 (unfold allOk in grind_qf a2)
+
+-- ==== EVERY SUCCESSFUL TOP-LEVEL CORE INSTRUCTION KEEPS MO (its sync bounds from the leg accounting, every market's
+-- OI / notional and config at its pre-state)
+pub core-mo : (I : perc.Global.Ids) (Pa : perc.Global.Params) (ix : Ix) (db post : Db)
+  → perc.Global.coreRun (perc.Global.freshOf Pa) (perc.Global.matcherOf I Pa) ix db ≡ ok post → ix.prog ≡ I.core
+  → perc.LegTrade.LegW ix.prog db → AllMkt ix.prog db → MO ix.prog db → MO ix.prog post
+core-mo I Pa ix db post h pc W A M0 = go (perc.Global.run-eq (perc.Global.freshOf Pa) (perc.Global.matcherOf I Pa) ix db post h)
+  where
+    nt : ix.prog ≡ svm.Spl.TOKEN_PROGRAM → ⊥
+    nt e = I.coreNotTok (sym pc ∙ e)
+    n22 : ix.prog ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥
+    n22 e = I.coreNotTok22 (sym pc ∙ e)
+    go : perc.Global.CoreEqG (perc.Global.CashC (perc.Global.freshOf Pa) ix db post) (perc.Global.matcherOf I Pa) ix db post → MO ix.prog post
+    go (inl x) = match-mo (perc.Global.matcherOf I Pa) ix db post
+      (λ mid hc. rw pc (perc.Buckets.ck-foreign I.core (perc.Global.base I Pa) db mid (perc.Global.core-mem I Pa) (perc.Global.matcher-factsM I Pa ix.prog ix db mid hc pc).0))
+      W A x.1 M0
+    go (inr (inl x)) =
+      let RS = perc.CoreRefresh.refresh-split ix db post x.1 in
+      let R = perc.CoreRefresh.refresh-post ix db post x.1 in
+      let kd = perc.CoreOwn.kinds-dmp ix db RS.0 in
+      let j8 = RS.1 in
+      let act : eqb (fld 1 db (key ix 2) (legB (perc.CoreRefresh.jOf ix db))) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db (key ix 2) (fld 8 db (key ix 1) 8) j8) in
+      let sm = perc.LegOps.kinds-sm ix.prog db (key ix 0) (key ix 1) (key ix 2) kd in
+      let am = A (key ix 1) sm in
+      let SB = syncb-of ix.prog db (key ix 1) (key ix 2) (perc.CoreRefresh.jOf ix db) W j8 sm (perc.LegOps.kinds-sf ix.prog db (key ix 0) (key ix 1) (key ix 2) kd) act
+          (refresh-key ix db post x.1) am.0 am.1 in
+      λ k o l. let o0 : (db k).owner ≡ ix.prog = sym (R.own k) ∙ o in let l0 = sym (R.len k) ∙ l in refresh-mo ix db post x.1 SB k o0 l0 (M0 k o0 l0)
+    go (inr (inr (inl x))) = claim-mo ix.prog ix db post x.1 M0
+    go (inr (inr (inr (inl x)))) = resolve-mo ix.prog ix db post (perc.CoreLife.resolve-post ix db post x.0 x.1) M0
+    go (inr (inr (inr (inr (inl x))))) = spost-mo ix.prog ix db post (perc.CoreLife.wind-post ix db post x.0 x.1) M0
+    go (inr (inr (inr (inr (inr (inl x)))))) = spost-mo ix.prog ix db post (perc.CoreOracle.oracle-post ix db post x.0 x.1) M0
+    go (inr (inr (inr (inr (inr (inr (inl x))))))) = liq-mo ix db post nt n22 W A x.1 M0
+    go (inr (inr (inr (inr (inr (inr (inr (inl x)))))))) = trade-mo ix db post W A x.1 M0
+    go (inr (inr (inr (inr (inr (inr (inr (inr (inl x))))))))) =
+      let C = perc.CoreClearPost.clear-post ix db post x.0 x.1 in
+      let kd = perc.CoreOwn.kinds-dmp ix db C.dmp in
+      let j8 = C.j8 in
+      let act : eqb (fld 1 db (key ix 2) (legB (perc.CoreRefresh.findLeg db (key ix 2) (fld 8 db (key ix 1) 8)))) 0 ≡ false
+        = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db (key ix 2) (fld 8 db (key ix 1) 8) j8) in
+      let sm = perc.LegOps.kinds-sm ix.prog db (key ix 0) (key ix 1) (key ix 2) kd in
+      let am = A (key ix 1) sm in
+      clear-mo ix.prog ix db post x.1
+        (syncb-of ix.prog db (key ix 1) (key ix 2) _ W j8 sm (perc.LegOps.kinds-sf ix.prog db (key ix 0) (key ix 1) (key ix 2) kd) act (clear-key ix db post x.1) am.0 am.1) M0
+    go (inr (inr (inr (inr (inr (inr (inr (inr (inr x))))))))) =
+      cash-mo ix.prog db post _ _ (perc.Buckets.core-cash ix.prog (perc.Global.freshOf Pa) ix db post x.5 refl nt n22) M0
