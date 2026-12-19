@@ -193,3 +193,101 @@ debit-sync-pass d M F j rc s j8 lF lM mf act sd rle oir mmb imb mnb al rs L cb =
   ( perc.CloseFwd.debit-pass d M F j rc al
   , perc.CloseFwd.sync-step-pass e M F j j8 (rw flagE act) rb nb (rw m136 mmb) (rw m128 imb) (rw m296 mnb)
       (rw (f96, f104, f72, f80) rs) L' (rw (f88, f16) cb) )
+
+-- ---- THE MIDDLE OF A CLOSE (steps 3-7: the market's reduce, A's debit and sync, B's debit and sync) from the
+-- state after both refreshes: A holds the long leg kA, B the short leg kB
+pub close-mid : (d2 : Db) (M A B kA kB qty slot : ℕ) (f : Db → svm.Account.Res Db) → kA < 8 → kB < 8
+  → native.List.length (d2 A).bytes ≡ 976 → native.List.length (d2 B).bytes ≡ 976 → native.List.length (d2 M).bytes ≡ 464
+  → eqb M A ≡ false → eqb M B ≡ false → eqb A B ≡ false
+  → eqb (fld 1 d2 A (legB kA)) 0 ≡ false → eqb (fld 1 d2 B (legB kB)) 0 ≡ false
+  → fld 1 d2 A (legB kA + 1) ≡ 1 → fld 1 d2 B (legB kB + 1) ≡ 2
+  → perc.CoreRefresh.OiR d2 M → fld 8 d2 M 136 ≤ 10000 → fld 8 d2 M 128 ≤ 10000 → fld 8 d2 M 296 ≤ 100000000000000000
+  → 2 ≤ fld 8 d2 M 288
+  → 0 < fld 8 d2 A (legB kA + 48) → fld 8 d2 A (legB kA + 48) ≤ fld 8 d2 M 224
+  → 0 < fld 8 d2 B (legB kB + 48) → fld 8 d2 B (legB kB + 48) ≤ fld 8 d2 M 232
+  → 0 < qty → qty ≤ perc.CoreTrade.capOf (fld 8 d2 M 208) (fld 8 d2 M 224) (fld 8 d2 A (legB kA + 48))
+  → qty ≤ perc.CoreTrade.capOf (fld 8 d2 M 216) (fld 8 d2 M 232) (fld 8 d2 B (legB kB + 48))
+  → perc.CloseFwd.ResCap d2 M A B kA kB qty (perc.CoreTrade.redOf (fld 8 d2 M 208) (fld 8 d2 M 224) (fld 8 d2 A (legB kA + 48)) qty)
+      (perc.CoreTrade.redOf (fld 8 d2 M 216) (fld 8 d2 M 232) (fld 8 d2 B (legB kB + 48)) qty)
+  → perc.CloseFwd.RoomS d2 A kA → perc.CloseFwd.RoomS d2 B kB → perc.LockSum.LockAt d2 A → perc.LockSum.LockAt d2 B
+  → fld 8 d2 A 88 + fld 8 d2 A 16 < 2 ^ 64 → fld 8 d2 B 88 + fld 8 d2 B 16 < 2 ^ 64
+  → let redL = perc.CoreTrade.redOf (fld 8 d2 M 208) (fld 8 d2 M 224) (fld 8 d2 A (legB kA + 48)) qty in
+    let redS = perc.CoreTrade.redOf (fld 8 d2 M 216) (fld 8 d2 M 232) (fld 8 d2 B (legB kB + 48)) qty in
+    let d3 = svm.Contract.apply (perc.CoreTrade.reduceMkt d2 M qty redL redS) d2 in
+    let d4 = svm.Contract.apply (perc.CoreLiq.debitEffects d3 M A kA redL) d3 in
+    let d5 = svm.Contract.apply (perc.CoreLiq.syncEffects d4 M A kA slot) d4 in
+    let d6 = svm.Contract.apply (perc.CoreLiq.debitEffects d5 M B kB redS) d5 in
+    let d7 = svm.Contract.apply (perc.CoreLiq.syncEffects d6 M B kB slot) d6 in
+    svm.Account.bind (svm.Contract.step (redList d2 M A B kA kB qty) (perc.CoreTrade.reduceMkt d2 M qty redL redS) d2) (λ e3.
+    svm.Account.bind (svm.Contract.step (perc.CoreLiq.debitChecks e3 M A kA redL) (perc.CoreLiq.debitEffects e3 M A kA redL) e3) (λ e4.
+    svm.Account.bind (perc.CoreLiq.syncStep M A kA slot e4) (λ e5.
+    svm.Account.bind (svm.Contract.step (perc.CoreLiq.debitChecks e5 M B kB redS) (perc.CoreLiq.debitEffects e5 M B kB redS) e5) (λ e6.
+    svm.Account.bind (perc.CoreLiq.syncStep M B kB slot e6) f)))) ≡ f d7
+close-mid d2 M A B kA kB qty slot f ka kb lA lB lM ma mb ab fA fB sA sB oir mmb imb mnb al pL lL pS lS qp cL cS rc rA rB LA LB cA cB =
+  let am : eqb A M ≡ false = perc.Showcase.PnlStep.flp ma in let bm : eqb B M ≡ false = perc.Showcase.PnlStep.flp mb in
+  let ba : eqb B A ≡ false = perc.Showcase.PnlStep.flp ab in
+  let oiL = fld 8 d2 M 208 in let oiS = fld 8 d2 M 216 in let rML = fld 8 d2 M 224 in let rMS = fld 8 d2 M 232 in
+  let rLL = fld 8 d2 A (legB kA + 48) in let rLS = fld 8 d2 B (legB kB + 48) in
+  let redL = perc.CoreTrade.redOf oiL rML rLL qty in let redS = perc.CoreTrade.redOf oiS rMS rLS qty in
+  let esR = perc.CoreTrade.reduceMkt d2 M qty redL redS in
+  let d3 = svm.Contract.apply esR d2 in
+  -- 3. the reduce
+  let R0 : allOk (redList d2 M A B kA kB qty) ≡ true = perc.CloseFwd.reduce-pass d2 M A B kA kB qty oir.0 oir.1 pL lL pS lS qp cL cS rc in
+  let R1 = rw (svm.Contract.allOk-append (perc.CoreTrade.redOk oiL rML rLL qty) (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS))) at R0 in
+  let R2 : allOk (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS)) ≡ true = grind_qf R1 in
+  let R3 = rw (svm.Contract.allOk-append (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS)) at R2 in
+  let RC : allOk (perc.CoreTrade.reduceCs d2 M A B kA kB qty redL redS) ≡ true = grind_qf R3 in
+  let oir3 = perc.CoreRed.reduce-oir d2 M A B kA kB qty redL redS lM oir RC in
+  let pl = perc.CloseFwd.red-pos oiL rML rLL qty pL qp in let ps = perc.CloseFwd.red-pos oiS rMS rLS qty pS qp in
+  let fA3 : d3 A ≡ d2 A = svm.Contract.apply-frame esR d2 A (unfold perc.CoreTrade.reduceMkt svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf am) in
+  let fB3 : d3 B ≡ d2 B = svm.Contract.apply-frame esR d2 B (unfold perc.CoreTrade.reduceMkt svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf bm) in
+  let mR = λ (o w : ℕ) (h : svm.Contract.missesAll esR M o w ≡ true). svm.Contract.fld-apply-miss esR d2 M o w h in
+  let l3 = λ (o : ℕ). svm.Account.fld-lt 8 d2 M o in
+  let E3 : (fld 8 d3 M 224 ≡ rML - redL) × (fld 8 d3 M 232 ≡ rMS - redS)
+    = unfold perc.CoreTrade.reduceMkt in simp (svm.Contract.fx, lM) (grind (l3 224, l3 232)) in
+  let q3 : (w o : ℕ) → fld w d3 A o ≡ fld w d2 A o = λ w o. unfold fld in rw fA3 refl in
+  let lM3 : native.List.length (d3 M).bytes ≡ 464 = svm.Contract.apply-length esR d2 M ∙ lM in
+  let m136 : fld 8 d3 M 136 ≡ fld 8 d2 M 136 = mR 136 8 (unfold perc.CoreTrade.reduceMkt svm.Contract.missesAll svm.Contract.misses in grind_qf (svm.Account.eqb-refl M)) in
+  let m128 : fld 8 d3 M 128 ≡ fld 8 d2 M 128 = mR 128 8 (unfold perc.CoreTrade.reduceMkt svm.Contract.missesAll svm.Contract.misses in grind_qf (svm.Account.eqb-refl M)) in
+  let m296 : fld 8 d3 M 296 ≡ fld 8 d2 M 296 = mR 296 8 (unfold perc.CoreTrade.reduceMkt svm.Contract.missesAll svm.Contract.misses in grind_qf (svm.Account.eqb-refl M)) in
+  let m288 : fld 8 d3 M 288 ≡ fld 8 d2 M 288 = mR 288 8 (unfold perc.CoreTrade.reduceMkt svm.Contract.missesAll svm.Contract.misses in grind_qf (svm.Account.eqb-refl M)) in
+  let DA = debit-sync-pass d3 M A kA redL 1 ka (rw fA3 lA) lM3 ma (rw (q3 1 (legB kA)) fA) (q3 1 (legB kA + 1) ∙ sA)
+    (rw (q3 8 (legB kA + 48), E3.0) (omega (pl.1, lL))) oir3 (rw m136 mmb) (rw m128 imb) (rw m296 mnb) (rw m288 (omega al))
+    (rw (q3 8 96, q3 8 104, q3 8 (legB kA + 72), q3 8 (legB kA + 80)) rA) (perc.LegOps.lockat-eq d2 d3 A fA3 LA) (rw (q3 8 88, q3 8 16) cA) in
+  -- 4.-5. A's debit and sync leave B and every market field but activeLegs
+  let esD = perc.CoreLiq.debitEffects d3 M A kA redL in
+  let d4 = svm.Contract.apply esD d3 in
+  let esS = perc.CoreLiq.syncEffects d4 M A kA slot in
+  let d5 = svm.Contract.apply esS d4 in
+  let rRA = fld 8 d3 A (legB kA + 48) - redL in
+  let fB4 : d4 B ≡ d3 B = svm.Contract.apply-frame esD d3 B (unfold perc.CoreLiq.debitEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in
+      bsp (eqb rRA 0) (λ z. rw z (grind_qf (ba, bm))) (λ z. rw z (grind_qf ba))) in
+  let fB5 : d5 B ≡ d4 B = svm.Contract.apply-frame esS d4 B (unfold perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf ba) in
+  let fM5 : d5 M ≡ d4 M = svm.Contract.apply-frame esS d4 M (unfold perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf ma) in
+  let frB : d5 B ≡ d2 B = fB5 ∙ fB4 ∙ fB3 in
+  let q5 : (w o : ℕ) → fld w d5 B o ≡ fld w d2 B o = λ w o. unfold fld in rw frB refl in
+  let f5 : (w o : ℕ) → fld w d5 M o ≡ fld w d4 M o = λ w o. unfold fld in rw fM5 refl in
+  let mD = λ (o : ℕ) (h : svm.Contract.missesAll esD M o 8 ≡ true). f5 8 o ∙ svm.Contract.fld-apply-miss esD d3 M o 8 h in
+  let n136 : fld 8 d5 M 136 ≡ fld 8 d3 M 136 = mD 136 (unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses in bsp (eqb rRA 0) (λ z. rw z (grind_qf am)) (λ z. rw z (grind_qf am))) in
+  let n128 : fld 8 d5 M 128 ≡ fld 8 d3 M 128 = mD 128 (unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses in bsp (eqb rRA 0) (λ z. rw z (grind_qf am)) (λ z. rw z (grind_qf am))) in
+  let n296 : fld 8 d5 M 296 ≡ fld 8 d3 M 296 = mD 296 (unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses in bsp (eqb rRA 0) (λ z. rw z (grind_qf am)) (λ z. rw z (grind_qf am))) in
+  let n232 : fld 8 d5 M 232 ≡ fld 8 d3 M 232 = mD 232 (unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses in bsp (eqb rRA 0) (λ z. rw z (grind_qf am)) (λ z. rw z (grind_qf am))) in
+  let lM4 : native.List.length (d4 M).bytes ≡ 464 = svm.Contract.apply-length esD d3 M ∙ lM3 in
+  let lM5 : native.List.length (d5 M).bytes ≡ 464 = svm.Contract.apply-length esS d4 M ∙ lM4 in
+  let a288 : 1 ≤ fld 8 d5 M 288 = rw (f5 8 288) (bsp (eqb rRA 0)
+    (λ z. let v : fld 8 d4 M 288 ≡ fld 8 d3 M 288 - 1 = unfold perc.CoreLiq.debitEffects in rw z (simp (svm.Contract.fx, lM3, am) (grind (svm.Account.fld-lt 8 d3 M 288))) in
+      omega (v, m288, al))
+    (λ z. let v : fld 8 d4 M 288 ≡ fld 8 d3 M 288 = svm.Contract.fld-apply-miss esD d3 M 288 8 (unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses in rw z (grind_qf am)) in
+      omega (v, m288, al))) in
+  let oir4 = perc.CoreRefresh.oir-miss esD d3 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses in bsp (eqb rRA 0) (λ z. rw z (grind_qf am)) (λ z. rw z (grind_qf am))) oir3 in
+  let oir5 = perc.CoreRefresh.oir-eq d4 d5 M fM5 oir4 in
+  let DB = debit-sync-pass d5 M B kB redS 2 kb (rw frB lB) lM5 mb (rw (q5 1 (legB kB)) fB) (q5 1 (legB kB + 1) ∙ sB)
+    (rw (q5 8 (legB kB + 48), n232, E3.1) (omega (ps.1, lS))) oir5 (rw (n136, m136) mmb) (rw (n128, m128) imb) (rw (n296, m296) mnb) a288
+    (rw (q5 8 96, q5 8 104, q5 8 (legB kB + 72), q5 8 (legB kB + 80)) rB) (perc.LegOps.lockat-eq d2 d5 B frB LB) (rw (q5 8 88, q5 8 16) cB) in
+  let esD2 = perc.CoreLiq.debitEffects d5 M B kB redS in
+  let d6 = svm.Contract.apply esD2 d5 in
+  unfold perc.CoreLiq.syncStep in
+    rw (svm.Contract.step-pass (redList d2 M A B kA kB qty) esR d2 R0, svm.Contract.step-pass (perc.CoreLiq.debitChecks d3 M A kA redL) esD d3 DA.0,
+        svm.Contract.step-pass (perc.CoreLiq.syncChecks d4 M A kA) esS d4 DA.1, svm.Contract.step-pass (perc.CoreLiq.debitChecks d5 M B kB redS) esD2 d5 DB.0,
+        svm.Contract.step-pass (perc.CoreLiq.syncChecks d6 M B kB) (perc.CoreLiq.syncEffects d6 M B kB slot) d6 DB.1) refl
+
