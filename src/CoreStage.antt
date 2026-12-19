@@ -1,7 +1,7 @@
 -- Generic `CoreOwn.SP` producers for one `step` of Core's own data: a quiet step (it leaves every field the
 -- invariants read alone, except possibly moving value between a portfolio's capital and lock), the settle
 -- stage (`settleAndRefreshLeg`), and the liquidation fee stage.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌, ◌%◌
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
 from perc.CoreRefresh use U64, bsp
 from native.List use length
@@ -133,16 +133,19 @@ kinds-swap prog db post D M F L R k nf =
     ; kM = K.5 ∙ k.kM ; kF = unfold fld in rw fL (unfold fld in k.kF) }
 
 -- ---- THE SETTLE STAGE (`settleAndRefreshLeg` of leg j of F, bankruptcy allowed iff ab)
-pub record SarPost (prog : ℕ) (db post : Db) (D M F : ℕ) (ab : Bool) : Type 0 where
+pub record SarPost (prog : ℕ) (db post : Db) (D M F : ℕ) (ab : Bool) (j : ℕ) : Type 0 where
   pub sp : SP prog db post D M F
   pub dv0 : sp.dv ≡ 0
   pub mkt : ((fld 8 post M 184 + fld 8 post M 360 ≡ fld 8 db M 184 + fld 8 db M 360) × (fld 8 post M 400 ≡ fld 8 db M 400))
     ⊎ ((ab ≡ true) × (fld 8 post M 184 + fld 8 post M 360 ≡ fld 8 db M 184 + fld 8 db M 360) × (fld 8 post M 400 ≤ fld 8 db M 400))
+  -- the settle's exact buffer charge min(sf, buffer) on its slot j (0 without a shortfall)
+  pub head : (fld 8 post M 400 + perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db D M F j) (fld 8 db M 400) ≡ fld 8 db M 400)
+    × (fld 8 post M 456 ≡ (fld 8 db M 456 + perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db D M F j) (fld 8 db M 400)) % perc.CoreRefresh.U64)
 
 pub sp-sar : (prog : ℕ) (db : Db) (D M F j slot : ℕ) (ab : Bool) → Kinds prog db D M F → j < 8
   → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
   → (M < perc.Showcase.PnlStep.K256 → perc.Showcase.PnlStep.legOn db F j M ≡ true) → (perc.Showcase.PnlStep.st db M ≡ 2 → ⊥)
-  → SarPost prog db (apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG ab db D M F j slot)) db) D M F ab
+  → SarPost prog db (apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG ab db D M F j slot)) db) D M F ab j
 unfolding perc.CoreLiq.sarEffects
 sp-sar prog db D M F j slot ab kd j8 h on nr =
   let v = perc.CoreRefresh.refreshVG ab db D M F j slot in
@@ -178,6 +181,10 @@ sp-sar prog db D M F j slot ab kd j8 h on nr =
       ; pn = perc.Showcase.PnlStep.pnl-sar ab db D M F j slot kd.dm kd.df kd.mf kd.lD kd.lM kd.lF j8 h on nr
       ; cb = perc.Showcase.Charge.cb-settle ab db D M F j j8 p (unfold perc.CoreRefresh.refreshVG in T.6) (unfold perc.CoreRefresh.refreshVG in c456) }
   ; dv0 = refl
+  ; head = let E = perc.Showcase.Charge.sv-eq ab db D M F j in
+      let t6 : fld 8 p M 400 ≡ (perc.CoreRefresh.settleVG ab db D M F j).buf = unfold perc.CoreRefresh.refreshVG in T.6 in
+      let t9 : fld 8 p M 456 ≡ (perc.CoreRefresh.settleVG ab db D M F j).cbd = unfold perc.CoreRefresh.refreshVG in c456 in
+      (rw t6 E.0, t9 ∙ E.1)
   ; mkt = bsp ab
       (λ e. inr (e, omega (T.4, T.5, R.insFr), omega (T.6, R.bufM)))
       (λ e. inl (omega (T.4, T.5, R.insFr), omega (T.6, R.bufM, R.noBc e))) }

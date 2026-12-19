@@ -310,7 +310,7 @@ Not covered by this entry:
 * 12 rows partial, including the two whose stated parts are covered while other conjuncts are only proved
   internally.
 * 1 row analog: the concrete witness.
-* The other 100 rows are not covered.
+* The other 100 rows are not covered by this entry. Entry #2 covers part of the S06 rows.
 
 ### Where the Lean side stands on the same promises (ledger reasons)
 
@@ -371,29 +371,43 @@ Premises: none beyond the step's run. `CB` is a field the producers fill from th
 ```
 counter-trace : (I P) (g d : St) (rc : Reach (world I P) g d) (r : ℕ)
   → (g.db r).owner ≡ I.core → length (g.db r).bytes ≡ MKT_SIZE → 0 < (g.db r).lamports
-  → CR (g.db r) (d.db r) ⊎ reachHas rc (CntFirst (g.db r) r)
-CR a b       = same owner program ∧ same size ∧ same cumBadDebtPaid (+456) ∧ lamports not lower
-CntFirst core a r = ChgEsc core r × CR a (db r)
-ChgEsc core r     = ChgSeen r × (some Core instruction cix, top-level or a module's CPI, is op 12 Liquidate
-                    in mode 0 with r as its market: LiqE cix r)
-ChgSeen r         = one of that liquidation's own-data steps, on market r, is Charged (with the facts above)
+  → CR (g.db r) (d.db r) ⊎ reachHas rc (CntFirst I.core (g.db r) r)
+CR a b = same owner program ∧ same size ∧ same cumBadDebtPaid (+456) ∧ lamports not lower
+CntFirst core a r ix db post = ( (ix.prog ≡ core × LiqCharge ix db post r)              -- the instruction itself
+                               ⊎ (∃ cix d d'. cix.prog ≡ core × LiqCharge cix d d' r) )  -- or a module's CPI
+                             × CR a (db r)                                              -- the counter held until then
+LiqCharge ix db post r = op(ix) = 12 (Liquidate) ∧ key ix 1 = r
+  ∧ cumBadDebtPaid(post, r) = (cumBadDebtPaid(db, r) + chg) mod 2^64
+  ∧ buffer(post, r) + chg = buffer(db, r)            ∧ owner and size of r kept
+chg = min(sf, buffer(db, r)), sf = sfOf db (key ix 0) r (key ix 2) (jOf ix db): the liquidated leg's genuine
+      shortfall at the instruction's own pre-state (0 when it is not bankrupt)
 ```
 
-From any state, along any trace, a Core market's bad-debt counter never changes, except inside a **mode-0
-liquidation of that market** whose bankrupt settle charged it. There the buffer fell by exactly `min(sf, buffer)`
-and the counter rose by that amount. Up to that instruction the counter held.
+From any state, along any trace, a Core market's bad-debt counter never changes, except at a **Core op 12
+Liquidate of that market**. That instruction's own pre-state and post-state satisfy the exact charge equations:
+* the counter rose by `min(sf, buffer)`;
+* the buffer fell by the same amount;
+* sf is the shortfall of the liquidated leg at the pre-state.
 
-Only a step that left its market's buffer kept (`MkB`) is excluded as a source: a Charged step that keeps the buffer
-charged `min(sf, buffer) = 0` (`charged-kept`). The trade and op-23 chains have no buffer escape at all (`TE` is
-empty). Refresh keeps the buffer, and a claim's counter is kept by its run (`claim-456`). So no other op can be the
-escape, by the types and not by their checks.
+Up to that instruction the counter held.
 
-These keep the counter:
-* every other Core op: the cash ops 6/7/8/24 and 9/25 through module CPIs, resolve, claim, refresh, trade,
-  op 23 with its matcher CPI, the liquidation fee transfer, wind-down, and the oracle update;
-* every InsuranceModule and PercolatorVault instruction and CPI;
-* every third-party program;
-* reaping.
+How the equations are tied to the instruction (not to some internal states):
+* `LPost` now records the victim's settle as the chain's first step, from the instruction's pre-state, with
+  `head` giving its exact charge.
+* Every later step of the chain has an empty escape (`tail : … NoE …`). So it keeps the buffer, `chain-bufE`,
+  and the counter, `cb-kept`.
+* The fee transfer keeps the market's bytes.
+
+No other op can be the escape:
+* a step that keeps its market's buffer keeps its counter (`cb-kept`);
+* the trade and op-23 chains have no buffer escape;
+* a claim keeps the counter by its run;
+* cash ops, resolve, wind-down and oracle updates miss +456.
+
+**Op-level frames** (`Counter.antt`), each for every market r, buffer and counter exact:
+* `trade-frame`: op 11;
+* `match-frame`: op 23, including its matcher CPI;
+* `refresh-frame`: op 10.
 
 | premise | class |
 |---|---|
@@ -406,7 +420,7 @@ These keep the counter:
 * `ChargeFx.nv-sf`: on LiqFx's "Adl" mode-0 liquidation, the settled leg's genuine shortfall is 50000. That fixture
   was checked against the independent Python port.
 * `nv-charged`: by `refl` on the liquidation's run, the buffer falls from 1000000 by exactly `min(50000, 1000000)`,
-  and cumBadDebtPaid rises from 0 by the same 50000.
+  and cumBadDebtPaid rises from 0 by the same 50000. These are `LiqCharge`'s equations, with chg = 50000.
 * **Gap:** this exercises the escape at op level, not as a world step. No world-step liquidation fixture exists yet
   in the repo, because it needs a frame lemma for the liquidation run.
 
@@ -428,20 +442,19 @@ S06 has 60 rows:
 
 | Lean row(s) | verdict | by |
 |---|---|---|
-| `compiled_writeOff_counter`, `compiled_bankruptcy_settle_buffer_charge_exact`, `compiled_settle_charge_effect`, `chargeEffect_zero` | covered at model level (per settle step: charge = min(sf, buffer), buffer −= charge, counter += charge mod 2^64; zero shortfall ⇒ no charge) | `sv-charge`, `sv-none`, `cb-settle` |
-| `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered at model level, stronger in scope. Every change of the counter along any trace of the world is a Charged settle with its exact facts. Lean's version is over its `CompiledBufferTrace` of Core steps only. | `counter-trace` |
-| `transaction_settlement_origin` | partial: the shortfall is the settle's at the link's pre-state (`sfOf`), not tied to the transaction pre-state | `SP.cb` |
-| the per-op counter frames (`compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame`) | covered for the counter at model level, stronger in scope. `counter-trace` shows only a mode-0 liquidation of the market changes its counter, over any trace. The buffer half of these rows is `market-cash-trace` (antt-port's). | `counter-trace`, `core-cr` |
-| `compiled_takeover_counter_frame` | partial: a mode-1 liquidation is not excluded as an escape by type. Its `LiqE` requires mode 0, so it is excluded for its market. The takeover's own settle runs with allowBankrupt false. | `counter-trace` |
-| `nonbankrupt_ops_never_charge_buffer` | covered for the counter (refresh, trade, op 23, and liquidation mode 1, since mode 0 is required for the escape). The buffer half is `market-cash-trace`. | `counter-trace` |
-| `buffer_shortfall_trace_conservation`, `counterTrace_modular`, `counter_certificate_trace_conservation`, `CompiledBufferTrace.counterTrace`, `event_trace_conservation`, `event_trace_sufficient_buffer` | not covered. Each needs the trace sum Σ charges (= counter − initial, mod 2^64) and Σ uncovered as functions of the history. That is the same per-step data as the debt ghost U, which is pending. | |
-| `exhausted_buffer_counterexample` | not covered (no restated counterexample) | |
-| `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | not covered: op 13 ClearDeadLeg is not ported (antt-port is porting it) | |
-| `CounterLiquidation.compiled_liquidation_charge_effect`, `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
+| `compiled_writeOff_counter`, `compiled_bankruptcy_settle_buffer_charge_exact`, `compiled_settle_charge_effect`, `chargeEffect_zero` | covered at model level (per settle step: charge = min(sf, buffer), buffer −= charge, counter += charge mod 2^64; zero shortfall ⇒ no charge) | `sv-eq`, `sv-charge`, `sv-none`, `SarPost.head` |
+| `CounterLiquidation.compiled_liquidation_charge_effect`, `transaction_settlement_origin` | covered at model level: the liquidation's exact charge on its own pre- and post-state, with sf taken at the transaction's pre-state | `LPost.head` / `tail`, `core-cr` |
+| `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered at model level, stronger in scope: every change of the counter along any trace of the world is an op-12 charge with its exact equations | `counter-trace` |
+| `compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame` (counter-only statements) | covered at model level, stronger in scope: only op 12 changes a counter, over any trace | `counter-trace` |
+| `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame` (buffer and counter) | covered at model level (op-level frames for every market) | `refresh-frame`, `trade-frame`, `match-frame` |
+| `compiled_takeover_counter_frame`, `nonbankrupt_ops_never_charge_buffer` | partial. A mode-1 liquidation (the takeover) is an op 12, so it is an admitted escape. Its charge is 0 only because its sf is 0, and no theorem states that sf = 0. Refresh, trade and op 23 are covered by the frames. | `counter-trace`, frames |
+| `buffer_shortfall_trace_conservation`, `counterTrace_modular`, `counter_certificate_trace_conservation`, `CompiledBufferTrace.counterTrace`, `event_trace_conservation`, `event_trace_sufficient_buffer` | not covered. Each needs the trace sum Σ chg (= counter − initial, mod 2^64) and Σ uncovered as functions of the history. `chgOf` already defines the summand from the instruction and its pre-state. | |
+| `exhausted_buffer_counterexample` | not covered | |
+| `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | not covered: op 13 is not ported yet. It will be a second escape of `counter-trace`. | |
+| `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
 
 **Count for S06:**
-* 17 covered at model level, for the counter. 10 of them are the counter-frame rows, which also need antt-port's
-  `market-cash-trace` for their buffer half.
-* About 3 partial.
-* About 12 promise rows not covered.
+* 19 covered at model level.
+* 2 partial.
+* 11 promise rows not covered.
 * About 28 plumbing rows with no model counterpart.
