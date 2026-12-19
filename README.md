@@ -1,9 +1,12 @@
-# percolator-rattle
+# percolator-antt
 
-An **experimental, unaudited** port of a slice of
-[percolator-lean](https://github.com/aeyakovenko/percolator-lean) to
-[AnTT](https://github.com/anthropics/rattle), the proof checker of Anthropic's Rattle (research
-preview). Generic runtime lemmas live in [svm-antt](https://github.com/aeyakovenko/svm-antt).
+An **experimental, unaudited** port of
+[percolator-lean](https://github.com/aeyakovenko/percolator-lean) to **AnTT**, the proof assistant
+from [anthropics/rattle](https://github.com/anthropics/rattle) (research preview). Everything here is
+AnTT: executable models and proofs. There is **no Rattle-language code** in this repo and Rattle's
+compiler is not used (it is x86-only and has no sBPF backend). Generic runtime lemmas live in
+[svm-antt](https://github.com/aeyakovenko/svm-antt); the sBPF v3 compiler track (a verified compiler
+from svm-antt's first-order handler language to sBPF, `src/Sbf`) also lives there.
 
 ## What is here (slice 1)
 
@@ -44,12 +47,12 @@ preview). Generic runtime lemmas live in [svm-antt](https://github.com/aeyakoven
   handler reads one); see the gap list in COMPARISON.md.
 * Level: these are **model-level** theorems. The Lean proofs are mostly about the compiled handler
   code, which lean-svm compiles to SBF with certificates; nothing here reaches SBF. Doing so would
-  need a verified SBF backend for Rattle, or an SBF ISA model in AnTT and a refinement proof from
-  these models to the deployed bytecode.
+  need a verified sBPF compiler or an sBPF model in AnTT with a refinement proof from these models
+  to the deployed bytecode; that track lives in svm-antt (`src/Sbf`).
 
 ## Versions
 
-Checked with the AnTT checker of rattle `3237c14` (research preview) against svm-antt `main`;
+Checked with the AnTT checker from anthropics/rattle `3237c14` (research preview) against svm-antt `main`;
 ported from percolator-lean `f216be7` and lean-svm `ce3aca1`.
 
 ## Check
@@ -58,7 +61,7 @@ ported from percolator-lean `f216be7` and lean-svm `ce3aca1`.
 build-tree/
   rattle-src/rattle/antt/   # AnTT checker (antt/target/release/antt) and lib
   svm-antt/                 # dependency, mounted as `svm`
-  percolator-rattle/        # this repo
+  percolator-rattle/        # this repo (GitHub: percolator-antt)
 ```
 
 ```

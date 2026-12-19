@@ -1,3 +1,5 @@
+Written in **AnTT** (the proof assistant from [anthropics/rattle](https://github.com/anthropics/rattle)); no Rattle-language code; sBPF compiler track: [svm-antt](https://github.com/aeyakovenko/svm-antt) `src/Sbf`.
+
 # Lean ↔ AnTT comparison
 
 Lean sources: percolator-lean `origin/main` = `f216be7`, lean-svm `ce3aca1`. AnTT: this repo and
@@ -15,7 +17,7 @@ Lean sources: percolator-lean `origin/main` = `f216be7`, lean-svm `ce3aca1`. AnT
   whatever its statement says. **Exception (slice 2, see "Byte level" below):** for the CPI-free
   handlers (Ins Cancel/Request/Close, Vault Cancel) the model's committed transaction is proved equal
   to the run on the Agave serialized input bytes, so their promises hold at byte level; the gap to the
-  Lean side is then only SBF code + compiler certificate, which AnTT/Rattle lacks for SBF. The verdict column judges the **statement** (what is promised, and
+  Lean side is then only SBF code + compiler certificate, which this AnTT port does not have yet (the sBPF compiler track is in svm-antt `src/Sbf`). The verdict column judges the **statement** (what is promised, and
   under which premises); the level column says what it is about.
 * Lean premises that only exist because Lean models memory (`StackRoom`, `hSpLo/hSpHi`, `inAccMem`,
   `spansDisjoint`, `InsDepositLayoutOk`, `LiquidityLayout`) are **not modeled** here. They are not
@@ -465,7 +467,7 @@ partial registry; "partly" means the AnTT statement covers part of the LOST list
 | repo | cold | contents checked |
 |---|---|---|
 | svm-antt | 1.58 s | 9 modules (Bytes, Account, Contract, Cpi, Spl, Queue, Serial, Trace, Lib), 2711 lines, + the AnTT std/native libraries |
-| percolator-rattle | 2.9 s | 28 modules, ~7000 lines (incl. ABI fixtures, ByteLevel, CoreOps, Linked, Global, Solvency, Buckets, Receipts, Liveness, Exit, Queue, VaultLive, Capital, MarketCash, CoreExit, NonVacuity), + svm-antt + std/native |
+| percolator-antt | 2.9 s | 28 modules, ~7000 lines (incl. ABI fixtures, ByteLevel, CoreOps, Linked, Global, Solvency, Buckets, Receipts, Liveness, Exit, Queue, VaultLive, Capital, MarketCash, CoreExit, NonVacuity), + svm-antt + std/native |
 
 ## Theorem table
 
@@ -598,7 +600,7 @@ the verdict, lines on both sides, and check time.
   `svm_peel_*`) and Verify library are invisible to a name scan, so the Lean column is a lower bound
   on the generic share and not like-for-like with the svm-antt column.
 * **Check time, cold.** AnTT: `ANTT_CACHE_DIR=$(mktemp -d) antt check src` takes **2.1 s for the
-  whole of percolator-rattle** (slice 2 included), svm-antt and the AnTT std/native libraries included
+  whole of percolator-antt** (slice 2 included), svm-antt and the AnTT std/native libraries included
   (svm-antt alone: 1.7 s), on this aarch64 host. Lean: the build time of the theorem's *module* (not of the theorem)
   from the `proofs-*.log` build logs, mean and range over the logs that rebuilt it. The handler
   modules themselves build in 2.1 s (`InsuranceModule`) and 4.0 s (`PercolatorVault`).
@@ -669,12 +671,12 @@ Premise of the byte-level theorems: every account of the pre state fits its seri
 
 What still separates these from the Lean "Compiled" theorems: the step from the serialized-input
 reads/writes to SBF machine code (SBF instruction semantics + compiler certificate: lean-svm has
-both, Rattle/AnTT has no SBF backend). Also, the requires are evaluated as model Booleans — R1 shows
+both; this AnTT port has no sBPF backend yet). Also, the requires are evaluated as model Booleans — R1 shows
 each primitive read they use is the byte read at its address, but the requires are not re-expressed
 as a byte-level program — and the addresses come from `dataAddr` (the theorem says which bytes
 change, not that some machine code computes those addresses).
 
-Cold check times: see the table at the top. (At the time of slice 2: percolator-rattle 2.1 s (everything
+Cold check times: see the table at the top. (At the time of slice 2: percolator-antt 2.1 s (everything
 included), svm-antt 1.7 s.
 
 ## Slice 3: the ported Core debit path
