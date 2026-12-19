@@ -465,8 +465,14 @@ mark| ≤ OI·mark ≤ 1e23). Non-vacuity: `crxo-close` (the fixture's full clos
 header and leg checks, then `tradeClose` on the leg's TradeArgs; from those checks (the LP's reply: AMM-QUOTE) and
 `CloseAt` / `SpreadAt` at the post-CPI state, the instruction succeeds. Non-vacuity: `MatchCloseFx.mcx-close` (the
 generated `CloseWide` op 23: the fixture matcher quotes mark + 3.0, wide; spread 9.0 paid by the LP; only the context
-moved in the CPI, `mcx-frame`). Open: state `CloseAt` at the pre-CPI state (the CPI keeps Core's accounts, so a
-transport lemma suffices), and the world / TRACE lift.
+moved in the CPI, `mcx-frame`). **World / TRACE** (`ExitTrace.exit-a-trace`): from ANY state reachable from a genesis
+with INV-1, INV-3, INV-W and `MargW`, our one-leg op-23 close of a whole leg is a step of the world. Premises:
+`CloseObs` (what we observe about the two legs), AMM-QUOTE (the LP's matcher replies with its header, fill and price,
+touching only its context) and `SpreadAt`. Everything else (`CloseInv`: PB / PB2, MO, locks, OI ≤ raw, config,
+activeLegs ≥ 2, residual rows) is derived from the trace invariants, carried across the matcher CPI (`ck-foreign`:
+it keeps Core's accounts); the step's `Frame` from `match-close-frame` (the close writes only D, M, A, B:
+`close-frame`). Open: `CloseObs` / `SpreadAt` are stated at the post-CPI state (Core's accounts there equal the
+pre-state's, but the record transport is not written); a world-level fixture (a genesis meeting every invariant).
 
 | require | discharged by | status |
 |---|---|---|
