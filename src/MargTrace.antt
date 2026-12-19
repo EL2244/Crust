@@ -301,3 +301,79 @@ refresh-mo ix db post h sb k ow lk m = go (perc.CoreRefresh.refresh-split ix db 
                   let Zc : (v.cMm ≡ 0) × (v.cIm ≡ 0) = unfold perc.CoreRefresh.refreshV perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in ZZ in
                   (H.2 ∙ Zc.0, H.3 ∙ Zc.1))
                 (omega (H.2, cm, B.0)) (omega (H.3, ci, B.1)) mF))
+
+-- zeroing a slot whose margins are 0
+pub zero-mo : (d : Db) (F j : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976
+  → fld 8 d F (legB j + 72) ≡ 0 → fld 8 d F (legB j + 80) ≡ 0 → MargOk d F → MargOk (svm.Contract.apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F
+zero-mo d F j j8 lF z72 z80 m =
+  let es = perc.CoreRefresh.zeroLeg F (legB j) in
+  let y72 : fld 8 (svm.Contract.apply es d) F (legB j + 72) ≡ 0 = unfold perc.CoreRefresh.zeroLeg in simp (svm.Contract.fx, lF) (grind j8) in
+  let y80 : fld 8 (svm.Contract.apply es d) F (legB j + 80) ≡ 0 = unfold perc.CoreRefresh.zeroLeg in simp (svm.Contract.fx, lF) (grind j8) in
+  ( (perc.MargSum.zero-sumat d F j j8 lF z72 z80 m.0.0, perc.MargSum.zero-flat d F j j8 lF m.0.1)
+  , slotb-conf es d F j j8 (perc.LegSum.zero-conf F j) (omega y72) (omega y80) m.1 )
+
+-- ==== THE INVARIANT over every Core portfolio
+abbrev pub MO : ℕ → Db → Type 0
+MO core d = (k : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → MargOk d k
+
+-- a step that leaves every Core portfolio's bytes keeps it
+pub mo-keep : (core : ℕ) (d e : Db) → ((k : ℕ) → (e k).owner ≡ (d k).owner) → ((k : ℕ) → native.List.length (e k).bytes ≡ native.List.length (d k).bytes)
+  → ((k : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → e k ≡ d k) → MO core d → MO core e
+mo-keep core d e ow ln fr I k o l = let o0 : (d k).owner ≡ core = sym (ow k) ∙ o in let l0 = sym (ln k) ∙ l in mo-eq d e k (fr k o0 l0) (I k o0 l0)
+
+-- one portfolio F changed (by `f`), every other Core portfolio left alone
+pub mo-one : (core : ℕ) (d e : Db) (F : ℕ) → ((k : ℕ) → (e k).owner ≡ (d k).owner) → ((k : ℕ) → native.List.length (e k).bytes ≡ native.List.length (d k).bytes)
+  → ((k : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → (k ≡ F → ⊥) → e k ≡ d k)
+  → (MargOk d F → MargOk e F) → MO core d → MO core e
+mo-one core d e F ow ln fr f I k o l =
+  let o0 : (d k).owner ≡ core = sym (ow k) ∙ o in let l0 = sym (ln k) ∙ l in
+  bsp (eqb k F) (λ z. let kf : k ≡ F = (eqb-eq-true_iff _ _).0 z in rw kf (f (rw kf at (I k o0 l0))))
+    (λ z. mo-eq d e k (fr k o0 l0 ((eqb-eq-false_iff _ _).0 z)) (I k o0 l0))
+
+-- ops 16 / 14 / 4 write only the Dex / the market
+pub resolve-mo : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreLife.MPost ix db post → MO core db → MO core post
+resolve-mo core ix db post R = mo-keep core db post R.own R.len (λ k o l.
+  R.frame k (perc.LegOps.ne-len db k (key ix 0) 976 136 l R.lD (λ x. absurd cc)) (perc.LegOps.ne-len db k (key ix 1) 976 464 l R.lM (λ x. absurd cc)))
+
+pub spost-mo : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreLife.SPost ix db post → MO core db → MO core post
+spost-mo core ix db post S = mo-keep core db post S.own S.len (λ k o l. S.frame k (perc.LegOps.ne-len db k (key ix 0) 976 464 l S.lM (λ x. absurd cc)))
+
+-- op 17 (claim on a RESOLVED market): the leg's posPnl zeroed, or the flat leg (margins 0) zeroed
+pub claim-mo : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreClaim.claimResolved ix db ≡ ok post → MO core db → MO core post
+unfolding perc.CoreClaim.claimResolved
+claim-mo core ix db post h I =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let j = perc.CoreRefresh.findLeg db F (fld 8 db M 8) in let lb = legB j in
+  let v = perc.CoreClaim.claimV db D M F j in
+  let C = perc.CoreClaim.claim-post-all ix db post h in
+  let T = C.dmp in
+  let q = svm.Contract.step-ok _ _ db post h in
+  let a = rw (svm.Contract.allOk-append (perc.CoreRefresh.dmpChecks perc.CoreClaim.resSt ix db) _) at q.0 in
+  let tl : (ltb j 8 ≡ true) × (allOk v.cs ≡ true) = unfold allOk in grind_qf a in
+  let j8 : j < 8 = (native.Bool.ltb-eq-true_iff _ _).0 tl.0 in
+  let es = perc.CoreClaim.claimEffects D M F j v in
+  let pe : post ≡ svm.Contract.apply es db = sym q.1 in
+  let fd : eqb F D ≡ false = perc.Showcase.PnlStep.flp T.df in let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp T.mf in
+  mo-one core db post F C.own C.len (λ k o l n. C.frame k (perc.LegOps.ne-len db k D 976 136 l T.lD (λ x. absurd cc)) (perc.LegOps.ne-len db k M 976 464 l T.lM (λ x. absurd cc)) ((eqb-eq-false_iff _ _).1 n))
+    (λ mF. rw pe (bsp v.free
+      (λ fr.
+        let fl : (eqb (fld 1 db F lb) 0 ≡ false) × (fld 1 db F (lb + 1) ≡ 0) = unfold perc.CoreClaim.claimV in grind_qf fr in
+        let zz = mF.0.1 j j8 (λ x. absurd (omega (rw x at j8))) fl.0 fl.1 in
+        let H = [ svm.Contract.wfield 8 D 96 v.C, svm.Contract.wfield 8 D 104 v.I, svm.Contract.wfield 8 D 112 v.R, svm.Contract.wfield 8 D 120 v.Rew, svm.Contract.wfield 8 D 128 v.B
+          , svm.Contract.wfield 8 M 176 v.rp, svm.Contract.wfield 8 M 184 v.ins, svm.Contract.wfield 8 M 192 v.tp, svm.Contract.wfield 8 M 360 v.fr, svm.Contract.wfield 8 M 304 v.rew
+          , svm.Contract.wfield 8 M 400 v.buf, svm.Contract.wfield 8 F 88 v.cap ] in
+        let e1 : es ≡ std.List.◌++◌ H (perc.CoreRefresh.zeroLeg F lb) = unfold perc.CoreClaim.claimEffects in rw fr refl in
+        let mH : MargOk (svm.Contract.apply H db) F = miss-mo H db F (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (fd, fm)) (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (fd, fm))
+          (λ i hi. ( unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, hi), unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, hi)
+                   , unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, hi), unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, hi) )) mF in
+        let lH : native.List.length (svm.Contract.apply H db F).bytes ≡ 976 = svm.Contract.apply-length H db F ∙ T.lF in
+        let g72 : fld 8 (svm.Contract.apply H db) F (lb + 72) ≡ fld 8 db F (lb + 72) = svm.Contract.fld-apply-miss H db F (lb + 72) 8 (unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, j8)) in
+        let g80 : fld 8 (svm.Contract.apply H db) F (lb + 80) ≡ fld 8 db F (lb + 80) = svm.Contract.fld-apply-miss H db F (lb + 80) 8 (unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, j8)) in
+        rw (e1, svm.Contract.apply-append H (perc.CoreRefresh.zeroLeg F lb) db)
+          (zero-mo (svm.Contract.apply H db) F j j8 lH (g72 ∙ zz.0) (g80 ∙ zz.1) mH))
+      (λ fr.
+        miss-mo es db F (unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses in rw fr (grind_qf (fd, fm))) (unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses in rw fr (grind_qf (fd, fm)))
+          (λ i hi. ( unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (fd, fm, hi, j8))
+                   , unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (fd, fm, hi, j8))
+                   , unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (fd, fm, hi, j8))
+                   , unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (fd, fm, hi, j8)) )) mF))) I
