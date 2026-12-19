@@ -3,11 +3,13 @@
 -- percolator-antt's InsuranceModule ops 3/4/5 ARE the handlers that svm-antt's certified sBPF bytes run
 -- (svm.sBPF.InsCert.ins-certified): the three handlers are svm.sBPF.InsSpec's by refl, and for op 3..5 the
 -- dispatcher is svm.sBPF.InsBridge.insModel.
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌^◌, ◌+◌
 from native.Bool use eqb-eq-false_iff
-from std.Bool use cond
-from std.Path use refl, ap, ◌≡◌, ◌∙◌
-from svm.Account use Ix, Db, Res
+from std.Bool use cond, false
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Ix, Db, Res, ok, err
+from std.Logic use ◌⊎◌, inl, inr
+from std.List use List, [], ◌∷◌
 
 pub cancel-same : perc.Ins.Module.cancel ≡ svm.sBPF.InsSpec.cancel
 unfolding perc.Ins.Module.cancel svm.sBPF.InsSpec.cancel perc.Ins.Module.cancelChecks svm.sBPF.InsSpec.cancelChecks perc.Ins.Module.cancelEffects svm.sBPF.InsSpec.cancelEffects perc.Ins.Module.nonDup svm.sBPF.InsSpec.nonDup perc.Ins.Module.len svm.sBPF.InsSpec.len
@@ -36,3 +38,57 @@ dispatch-ops345 init core ix db h =
 pub deposit-same : perc.Ins.Module.deposit ≡ svm.sBPF.InsSpec.deposit
 unfolding perc.Ins.Module.deposit svm.sBPF.InsSpec.deposit perc.Ins.Module.depositChecks svm.sBPF.InsSpec.depositChecks perc.Ins.Module.depositEffects svm.sBPF.InsSpec.depositEffects perc.Ins.Module.depositCpi svm.sBPF.InsSpec.depositCpi perc.Ins.Module.coreIx svm.sBPF.InsSpec.coreIx perc.Ins.Module.depositOp svm.sBPF.InsSpec.depositOp perc.Ins.Module.minted svm.sBPF.InsSpec.minted perc.Ins.Module.newTotal svm.sBPF.InsSpec.newTotal perc.Ins.Module.tokProgOk svm.sBPF.InsSpec.tokProgOk perc.Ins.Module.nonDup svm.sBPF.InsSpec.nonDup perc.Ins.Module.len svm.sBPF.InsSpec.len perc.Ins.Module.poolChecks svm.sBPF.InsSpec.poolChecks perc.Ins.Module.dNav svm.sBPF.InsSpec.dNav perc.Ins.Module.mulDivOk svm.sBPF.InsSpec.mulDivOk perc.Ins.Module.kindOf svm.sBPF.InsSpec.kindOf
 deposit-same = refl
+
+-- the world runs the InsuranceModule as the dispatcher over its model
+pub world-ins345 : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db : Db) → 3 ≤ svm.Bytes.rd 1 ix.ixd 0
+  → (perc.Global.world I P).run I.ins ix db ≡ svm.sBPF.InsBridge.insModel ix db
+unfolding perc.Global.world
+world-ins345 I P ix db h =
+  svm.sBPF.MulDiv.cond-f (native.Bool.eqb I.ins I.core) _ _ ((eqb-eq-false_iff I.ins I.core).1 I.insNotCore)
+  ∙ svm.sBPF.MulDiv.cond-t (native.Bool.eqb I.ins I.ins) _ _ (svm.Account.eqb-refl I.ins)
+  ∙ dispatch-ops345 perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db h
+
+-- the bytes' outcome in the world's terms: halted with the world's result or error, or (only where the
+-- world errs) an abort
+abbrev pub OutW : perc.Global.Ids → perc.Global.Params → svm.sBPF.Sim.Ctx → svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH → Type 0
+OutW I P X t = ((t.stat ≡ svm.sBPF.Isa.halted)
+    × (((db' : Db) × ((perc.Global.world I P).run I.ins X.ix X.db0 ≡ ok db') × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X.ix db'))
+       ⊎ ((perc.Global.world I P).run I.ins X.ix X.db0 ≡ err (t.regs 0))))
+  ⊎ ((t.stat ≡ svm.sBPF.Isa.faulted) × (c0 : ℕ) × ((perc.Global.world I P).run I.ins X.ix X.db0 ≡ err c0))
+
+-- ==== THE SHIPPED INSURANCE MODULE (svm-antt's certified bytes) ON CLOSE / REQUEST / CANCEL (op byte ≥ 3):
+-- with 30,100 compute units the bytes halt with what the world runs for the module (ok db' with r0 = 0
+-- and the input imaged from db', or the world's error code); an abort only where the world errs
+pub ins345-bytes-world : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
+  (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
+  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
+  → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64 → 3 ≤ svm.Bytes.rd 1 X.ix.ixd 0 → 30100 ≤ cu
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × OutW I P X t
+    × ((m : ℕ) → svm.Runtime.Machine.runCode S clk c (N + m) call tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
+ins345-bytes-world I P S clk c call tx stack cu X ec ee ek wx lam nx hs ht op kb =
+  let w = world-ins345 I P X.ix X.db0 op in
+  let r = svm.sBPF.InsS.ins345-runCode-S S clk c call tx stack cu X ec ee ek wx lam nx hs ht (omega op) kb in
+  (r.0, r.1, std.Path.subst (λ y. OutW' y r.1) (sym w) r.2, r.3)
+  where
+    OutW' : svm.Account.Res Db → svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH → Type 0
+    OutW' y t = ((t.stat ≡ svm.sBPF.Isa.halted) × (((db' : Db) × (y ≡ ok db') × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X.ix db')) ⊎ (y ≡ err (t.regs 0))))
+      ⊎ ((t.stat ≡ svm.sBPF.Isa.faulted) × (c0 : ℕ) × (y ≡ err c0))
+
+-- non-vacuity: svm-antt's concrete CloseReceipt meets every premise, and there the world's run succeeds
+-- (it is the bytes' Prog result, svm.sBPF.CorrectS.w3-reach)
+pub ins345-witness : (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
+  → ((perc.Global.world perc.NonVacuity.I0 perc.NonVacuity.P0).run 2 svm.sBPF.CorrectS.wIx3 svm.sBPF.CorrectS.wDb ≡ ok svm.sBPF.CorrectS.g3)
+    × ((N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × OutW perc.NonVacuity.I0 perc.NonVacuity.P0 svm.sBPF.CorrectS.wX3 t
+       × ((m : ℕ) → svm.Runtime.Machine.runCode S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) (record { code = svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull; ro = []; entry = 0 }) (N + m)
+            call tx stack 30100 svm.sBPF.CorrectS.wIx3 svm.sBPF.CorrectS.wDb ≡ svm.Runtime.Machine.endM svm.sBPF.CorrectS.wIx3 svm.sBPF.CorrectS.wDb t))
+unfolding svm.Bytes.rd svm.Bytes.byte
+ins345-witness S call tx stack =
+  let X = svm.sBPF.CorrectS.wX3 in
+  let lam : (k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64 = λ k. svm.sBPF.CorrectS.cnd (λ a. a.lamports < svm.sBPF.Isa.U64) k omega omega omega in
+  let nx : svm.sBPF.RtLift.NX X.db0 X.ix.prog = λ k e. svm.sBPF.CorrectS.cnd (λ a. a.executable ≡ false) k refl refl refl in
+  (world-ins345 perc.NonVacuity.I0 perc.NonVacuity.P0 svm.sBPF.CorrectS.wIx3 svm.sBPF.CorrectS.wDb omega
+     ∙ sym (svm.sBPF.InsS.insFull-is-ins (svm.sBPF.Sim.envOf X) X.db0 omega ∙ svm.sBPF.InsBridge.ins-bridge (svm.sBPF.Sim.envOf X) X.db0 nx lam)
+     ∙ svm.sBPF.CorrectS.w3-reach,
+   ins345-bytes-world perc.NonVacuity.I0 perc.NonVacuity.P0 S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) (record { code = svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull; ro = []; entry = 0 })
+     call tx stack 30100 X refl refl refl svm.sBPF.CorrectS.wf3 lam nx omega omega omega omega)
