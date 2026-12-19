@@ -3,7 +3,7 @@
 -- and the market's buckets together with A's, and leaves the market's OI / raw / mark / configuration; with the
 -- pair facts `PB2` (A's and B's posPnl within the market total, A's and B's capital within the Dex's), B's bounds
 -- still hold after it.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌^◌, ◌/◌
 from native.Bool use eqb, leb, eqb-eq-true_iff
 from std.Bool use Bool, true, false, cond
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
@@ -514,3 +514,91 @@ pub rc-fullB : (d0 : Db) (M A B kA kB qty : ℕ) → qty ≡ perc.CoreTrade.capO
       (perc.CoreTrade.redOf (fld 8 d0 M 216) (fld 8 d0 M 232) (fld 8 d0 B (legB kB + 48)) qty)
 rc-fullB d0 M A B kA kB qty e =
   perc.CloseFwd.rescap-full d0 M A B kA kB qty _ _ (inr (rw (perc.CloseFwd.red-full _ _ _ qty e) omega))
+
+-- ==== A CLOSE OFF THE MARK (exec ≠ mark: every AMM fill): the spread step and the payer's IM row
+-- the spread's quantities, read off the close's starting state (the mark and the bps are unchanged through steps 1-7)
+abbrev pub spDiff : perc.CoreTrade.TA → Db → ℕ
+spDiff a d = cond (leb (fld 8 d a.M 80) a.exec) (a.exec - fld 8 d a.M 80) (fld 8 d a.M 80 - a.exec)
+abbrev pub spSlip : perc.CoreTrade.TA → Db → ℕ
+spSlip a d = perc.CoreTrade.wsub (fld 8 d a.M 128) (fld 8 d a.M 136)
+abbrev pub spAmt : perc.CoreTrade.TA → Db → ℕ
+spAmt a d = perc.CoreRefresh.mdc a.qty (spDiff a d) perc.CoreRefresh.POS_SCALE
+abbrev pub spPayer : perc.CoreTrade.TA → Db → ℕ → ℕ → ℕ
+spPayer a d A B = cond (native.Bool.ltb (fld 8 d a.M 80) a.exec) B A
+abbrev pub spPayee : perc.CoreTrade.TA → Db → ℕ → ℕ → ℕ
+spPayee a d A B = cond (native.Bool.ltb (fld 8 d a.M 80) a.exec) A B
+
+-- the payer's IM row after the spread, as Core evaluates it
+abbrev pub imRow : perc.CoreTrade.TA → ℕ → ℕ → Db → Type 0
+imRow a A B d7 = allOk (cond (eqb a.exec 0 std.Bool.|| eqb a.exec (fld 8 (svm.Contract.apply (perc.CoreTrade.spreadEffects d7 a.M B A a.qty a.exec) d7) a.M 80)) []
+  (perc.CoreTrade.imCs a.prog a.mkts (svm.Contract.apply (perc.CoreTrade.spreadEffects d7 a.M B A a.qty a.exec) d7)
+    (cond (native.Bool.ltb (fld 8 (svm.Contract.apply (perc.CoreTrade.spreadEffects d7 a.M B A a.qty a.exec) d7) a.M 80) a.exec) B A) a.slot)) ≡ true
+
+-- what an off-mark close needs beyond `CloseAt`. Observable at the starting state d0: the quote band (AMM-QUOTE: within
+-- Core's clamp when clamped, within the mark when wide) and the config fact mmBps ≤ imBps under the clamp. At the
+-- settled state d7 (`close-run`: the state Core's own steps 1-7 compute from d0): the payer funds the spread and the
+-- payee has room (SPREAD), and the payer's IM after the spread (IM-GATE: every leg fresh, capital + lock ≥ totalIm)
+pub record SpreadAt (a : perc.CoreTrade.TA) (d0 d7 : Db) (A B : ℕ) : Type 0 where
+  pub quote : (eqb a.exec 0 std.Bool.|| eqb a.exec (fld 8 d0 a.M 80)) ≡ false
+    → spDiff a d0 ≤ cond a.wide (fld 8 d0 a.M 80) (perc.CoreRefresh.md (fld 8 d0 a.M 80) (spSlip a d0) perc.CoreRefresh.BPS_DEN)
+  pub mmim : a.wide ≡ false → fld 8 d0 a.M 136 ≤ fld 8 d0 a.M 128
+  pub pay : spAmt a d0 ≤ fld 8 d7 (spPayer a d0 A B) 88
+  pub room : fld 8 d7 (spPayee a d0 A B) 88 + spAmt a d0 < 2 ^ 64
+  pub im : imRow a A B d7
+
+-- the spread's checks pass at the settled state
+pub spread-ok : (a : perc.CoreTrade.TA) (d0 d7 : Db) (A B : ℕ) → SpreadAt a d0 d7 A B
+  → fld 8 d7 a.M 80 ≡ fld 8 d0 a.M 80 → fld 8 d7 a.M 128 ≡ fld 8 d0 a.M 128 → fld 8 d7 a.M 136 ≡ fld 8 d0 a.M 136
+  → fld 8 d0 a.M 128 ≤ 10000 → a.qty * fld 8 d0 a.M 80 ≤ perc.CoreRefresh.NT
+  → allOk (perc.CoreTrade.spreadChecks d7 a.M B A a.qty a.exec (std.Bool.not a.wide)) ≡ true
+unfolding perc.CoreTrade.spreadChecks allOk
+spread-ok a d0 d7 A B S e80 e128 e136 imb qn = rw (e80, e128, e136) (bsp (eqb a.exec 0 std.Bool.|| eqb a.exec mark)
+    (λ z. rw z refl)
+    (λ z. let q = S.quote z in
+      let dm : spDiff a d0 ≤ mark = bsp a.wide (λ w. rw w at q) (λ w.
+          let sl : spSlip a d0 ≤ 10000 = let mi = S.mmim w in unfold perc.CoreTrade.wsub in rw ((native.Bool.leb-eq-true_iff _ _).1 mi) (omega (mi, imb)) in
+          let x : perc.CoreRefresh.md mark (spSlip a d0) 10000 ≤ mark = rw (native.Nat.mul_comm mark (spSlip a d0)) (perc.CloseFwd.md-le (spSlip a d0) mark 10000 sl) in
+          omega (rw w at q, x)) in
+      let x : a.qty * spDiff a d0 ≤ perc.CoreRefresh.NT = omega (native.Nat.mul-le-mul_left a.qty dm, qn) in
+      let y : a.qty * spDiff a d0 / 1000000 ≤ 100000000000000000 = native.Nat.div-le_of_le-mul 1000000 (omega x) in
+      let mlt : mark < 2 ^ 64 = svm.Account.fld-lt 8 d0 a.M 80 in
+      let r1 : (std.Bool.not (std.Bool.not a.wide) std.Bool.|| perc.CoreRefresh.mdOk mark (spSlip a d0) 10000) ≡ true = bsp a.wide (λ w. rw w refl) (λ w.
+          let sl : spSlip a d0 ≤ 10000 = let mi = S.mmim w in unfold perc.CoreTrade.wsub in rw ((native.Bool.leb-eq-true_iff _ _).1 mi) (omega (mi, imb)) in
+          let x2 : mark * spSlip a d0 / 10000 ≤ mark = rw (native.Nat.mul_comm mark (spSlip a d0)) (perc.CloseFwd.md-le (spSlip a d0) mark 10000 sl) in
+          let lt1 : native.Bool.ltb (mark * spSlip a d0 / 10000) perc.CoreRefresh.U64 ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 (omega (x2, mlt)) in
+          rw w (unfold perc.CoreRefresh.mdOk in grind_qf lt1)) in
+      let r2 : (std.Bool.not (std.Bool.not a.wide) std.Bool.|| leb (spDiff a d0) (perc.CoreRefresh.md mark (spSlip a d0) 10000)) ≡ true
+        = bsp a.wide (λ w. rw w refl) (λ w. let q2 : spDiff a d0 ≤ perc.CoreRefresh.md mark (spSlip a d0) 10000 = rw w at q in
+            let l2 : leb (spDiff a d0) (perc.CoreRefresh.md mark (spSlip a d0) 10000) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 q2 in rw w (grind_qf l2)) in
+      let la : native.Bool.ltb (a.qty * spDiff a d0 / 1000000) perc.CoreRefresh.U64 ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 (omega y) in
+      let lb : native.Bool.ltb (a.qty * spDiff a d0 / 1000000 + 1) perc.CoreRefresh.U64 ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 (omega y) in
+      let r3 : perc.CoreRefresh.mdcOk a.qty (spDiff a d0) 1000000 ≡ true = unfold perc.CoreRefresh.mdcOk perc.CoreRefresh.mdOk in grind_qf (la, lb) in
+      let r4 : allOk (cond (native.Bool.ltb 0 (spAmt a d0)) [ (leb (spAmt a d0) (fld 8 d7 (spPayer a d0 A B) 88), perc.Errors.insufficientFunds)
+          , (native.Bool.ltb (fld 8 d7 (spPayee a d0 A B) 88 + spAmt a d0) perc.Ins.Module.U64, perc.Errors.arithmeticOverflow) ] []) ≡ true
+        = let p1 : leb (spAmt a d0) (fld 8 d7 (spPayer a d0 A B) 88) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 S.pay in
+          let p2 : native.Bool.ltb (fld 8 d7 (spPayee a d0 A B) 88 + spAmt a d0) perc.Ins.Module.U64 ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 (unfold perc.Ins.Module.U64 in S.room) in
+          bsp (native.Bool.ltb 0 (spAmt a d0)) (λ w. rw w (grind_qf (p1, p2)))
+            (λ w. rw w refl) in
+      rw z (unfold allOk in grind_qf (r1, r2, r3, r4))))
+  where
+    mark : ℕ
+    mark = fld 8 d0 a.M 80
+
+-- ==== AN OFF-MARK CLOSE RUNS: from `CloseAt` and `SpreadAt` (at the settled state `close-run` computes), tradeClose
+-- succeeds: the spread moves capital from the payer to the payee, then the payer's IM row, then both frees
+pub close-off-mark : (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : ℕ) → (C : CloseAt core a d0 A B kA kB)
+  → SpreadAt a d0 (close-run core a d0 A B kA kB C).0 A B → (post : Db) × (perc.CoreTrade.tradeClose a A B d0 ≡ svm.Account.ok post)
+close-off-mark core a d0 A B kA kB C S =
+  let R = close-run core a d0 A B kA kB C in
+  let d7 = R.0 in
+  let qo : a.qty ≤ fld 8 d0 a.M 208 = omega (C.cL, perc.CoreRed.cap-le-oi (fld 8 d0 a.M 208) (fld 8 d0 a.M 224) (fld 8 d0 A (legB kA + 48))) in
+  let qn : a.qty * fld 8 d0 a.M 80 ≤ perc.CoreRefresh.NT = omega (native.Nat.mul-le-mul_right (fld 8 d0 a.M 80) qo, C.oir.2) in
+  let ck = spread-ok a d0 d7 A B S R.2 R.3 R.4 C.pA.imb qn in
+  let es = perc.CoreTrade.spreadEffects d7 a.M B A a.qty a.exec in
+  let sp : perc.CoreTrade.spreadStep a.M B A a.qty a.exec (std.Bool.not a.wide) d7 ≡ svm.Account.ok (svm.Contract.apply es d7)
+    = unfold perc.CoreTrade.spreadStep in svm.Contract.step-pass _ es d7 ck in
+  let d8 = svm.Contract.apply es d7 in
+  let im : svm.Contract.step (cond (eqb a.exec 0 std.Bool.|| eqb a.exec (fld 8 d8 a.M 80)) [] (perc.CoreTrade.imCs a.prog a.mkts d8 (cond (native.Bool.ltb (fld 8 d8 a.M 80) a.exec) B A) a.slot)) [] d8 ≡ svm.Account.ok d8
+    = svm.Contract.step-pass _ [] d8 S.im ∙ ap svm.Account.ok (svm.Contract.apply-nil d8) in
+  let fA = free-ok A kA d8 in let fB = free-ok B kB fA.0 in
+  ( fB.0 , R.1 ∙ (unfold closeRest in rw (sp, im, fA.1, fB.1) refl) )
