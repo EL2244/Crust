@@ -526,3 +526,53 @@ ins-ss I P ix db post pi h A =
     go true false false false false true o5 hg = let q = svm.Contract.step-ok _ _ db post hg in std.Path.subst (λ x. ShareSum I x) q.1 (ss-request I (perc.Ins.Module.kindOf ix db) ix db A)
     go true false false false false false true hg = let q = svm.Contract.step-ok _ _ db post hg in std.Path.subst (λ x. ShareSum I x) q.1 (ss-cancel I ix db A)
     go true false false false false false false hg = absurd cc
+
+-- reaping keeps the ledger (a reaped account is empty: no pool, no receipt)
+pub reaps-ss : (I : perc.Global.Ids) (ws : List ℕ) (db : Db) → ShareSum I db → ShareSum I (svm.Trace.reapWs ws db)
+reaps-ss I ws db A p pe =
+  let R = svm.Trace.reapWs ws db in
+  let keep : (k : ℕ) → (R k ≡ svm.Account.empty → ⊥) → R k ≡ db k = λ k n. go k (svm.Trace.reapWs-cases ws db k) n in
+  let ep : R p ≡ db p = keep p (λ z. let w : isPool I svm.Account.empty ≡ true = rw z at pe in absurd (unfold isPool in grind_qf w)) in
+  let pd : isPool I (db p) ≡ true = rw ep at pe in
+  ( (A p pd).0 , λ S nd mm.
+    let er : (r : ℕ) → mem r S ≡ true → R r ≡ db r = λ r m. keep r (λ z. let w : recOf I p svm.Account.empty ≡ true = rw z at (mm r m) in
+        absurd (unfold recOf perc.Receipts.liveRec in grind_qf w)) in
+    let sf = svm.Trace.sumv-frame shV db R S (λ r m. unfold fld in rw (er r m) refl) in
+    let a = (A p pd).1 S nd (λ r m. rw (er r m) at (mm r m)) in
+    let t : fld 8 R p P_totalShares ≡ fld 8 db p P_totalShares = unfold fld in rw ep refl in
+    omega (sf, a, t) )
+  where
+    go : (k : ℕ) → (svm.Trace.reapWs ws db k ≡ db k) ⊎ (svm.Trace.reapWs ws db k ≡ svm.Account.empty) → (svm.Trace.reapWs ws db k ≡ svm.Account.empty → ⊥) → svm.Trace.reapWs ws db k ≡ db k
+    go k (inl e) n = e
+    go k (inr e) n = absurd (n e)
+
+-- ==== EVERY STEP OF THE WORLD KEEPS THE LEDGER
+pub world-ss : (I : perc.Global.Ids) (P : perc.Global.Params) → svm.Trace.RelKeeps (perc.Global.world I P) (ShareSum I)
+unfolding perc.Global.world
+world-ss I P = record
+  { ours = λ ix db post m s h fr a. go ix db post m (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h a
+  ; foreign = λ ix db post m s f sp fr a. ss-ck I db post (perc.Buckets.ck-foreign I.ins W db post cr f) a
+  ; reaps = λ ws db a. reaps-ss I ws db a
+  ; ext = λ d d' e a. rw (std.Path.fun_ext e) a }
+  where
+    W : svm.Trace.World
+    W = perc.Global.world I P
+    cr : mem I.ins W.regIds ≡ true
+    cr = unfold perc.Global.world mem in grind_qf (eqb-refl I.ins)
+    go : (ix : Ix) (db post : Db) → mem ix.prog W.regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
+      → cond t (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+          (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → ShareSum I db → ShareSum I post
+    go ix db post m true u e e2 h a = ss-ck I db post (core-ck I P ix db post h ((eqb-eq-true_iff _ _).0 e)) a
+    go ix db post m false true e e2 h a = ins-ss I P ix db post ((eqb-eq-true_iff _ _).0 e2) h a
+    go ix db post m false false e e2 h a =
+      let ev : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (m, e, e2)) in
+      perc.Global.vault-keepsI (ShareSum I) P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post
+        (local-ss I ix.prog (λ x. I.vaultNotIns (sym ev ∙ x)))
+        (λ cix d d' hc a1. ss-ck I d d' (callee-ck I P I.vault ix.signers cix d d' (rw ev at hc)) a1) h a
+
+-- ==== TRACE THEOREM (THE SHARE LEDGER): from a state where every pool's receipts sum to at most its totalShares (and
+-- pool keys fit 32 bytes), after ANY finite sequence of ANY transactions (any programs, signers, slots, third-party
+-- CPIs) the same holds
+pub share-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) → ShareSum I g.db
+  → svm.Trace.Reach (perc.Global.world I P) g d → ShareSum I d.db
+share-trace I P = svm.Trace.rel-trace (perc.Global.world I P) (ShareSum I) (world-ss I P)
