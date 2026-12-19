@@ -1732,36 +1732,43 @@ net-mo a B S db post bs N0 h =
     c3 true q d e N hc = open-mo (perc.CoreTrade.withQ a q) B S d e N.1 N.2 bs N.0 N.3 N.4 hc N.5
     c3 false q d e N hc = rw (← perc.CoreLiqPost.ok-inj d e hc) N.5
 
+-- every Core market's OI / notional and config
+abbrev pub AllMkt : ℕ → Db → Type 0
+AllMkt core d = (M : ℕ) → perc.LegSum.SM core d M → perc.CoreRefresh.OiR d M × perc.MarketOi.MarketCfg (d M)
+
 -- ==== OP 11 (trade): its head (no writes), then the mode's kernel
-pub trade-mo : (ix : Ix) (db post : Db) → perc.LegTrade.LegW ix.prog db → perc.CoreRefresh.OiR db (key ix 1) → perc.MarketOi.MarketCfg (db (key ix 1))
+pub trade-mo : (ix : Ix) (db post : Db) → perc.LegTrade.LegW ix.prog db → AllMkt ix.prog db
   → perc.CoreTrade.trade ix db ≡ ok post → MO ix.prog db → MO ix.prog post
 unfolding perc.CoreTrade.trade
-trade-mo ix db post W oir cfg h I =
+trade-mo ix db post W A h I =
   let b = bind-ok _ _ post h in
   let q = svm.Contract.step-ok _ [] db b.0 b.1 in
   let e0 : b.0 ≡ db = sym q.1 ∙ svm.Contract.apply-nil db in
   let H = perc.CoreTradePost.head-t ix db q.0 in
+
   let md = perc.CoreTrade.modeT ix in
   go H (eqb md 0) (eqb md 1) (eqb md 2 || eqb md 3) refl (eqb md 4) (rw e0 at b.2)
   where
+    oirOf : perc.CoreTradePost.HeadT ix db → perc.CoreRefresh.OiR db (key ix 1)
+    oirOf H = (A (key ix 1) (perc.LegOps.kinds-sm ix.prog db (key ix 0) (key ix 1) (key ix 2) H.kA)).0
+    cfgOf : perc.CoreTradePost.HeadT ix db → perc.MarketOi.MarketCfg (db (key ix 1))
+    cfgOf H = (A (key ix 1) (perc.LegOps.kinds-sm ix.prog db (key ix 0) (key ix 1) (key ix 2) H.kA)).1
     go : perc.CoreTradePost.HeadT ix db → (x y z : Bool) → (eqb (perc.CoreTrade.modeT ix) 2 || eqb (perc.CoreTrade.modeT ix) 3) ≡ z → (w : Bool)
       → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
           (cond y (perc.CoreTrade.tradeClose (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
           (cond z (perc.CoreTrade.tradeHand (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db)
           (cond w (perc.CoreTrade.tradeNet (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db) (svm.Account.err perc.Errors.invalidParams)))) ≡ ok post
       → MO ix.prog post
-    go H true y z ez w h2 = open-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab W oir cfg h2 I
-    go H false true z ez w h2 = close-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab W oir cfg h2 I
+    go H true y z ez w h2 = open-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab W (oirOf H) (cfgOf H) h2 I
+    go H false true z ez w h2 = close-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab W (oirOf H) (cfgOf H) h2 I
     go H false false true ez w h2 =
       let m23 : (perc.CoreTrade.modeT ix ≡ 2) ⊎ (perc.CoreTrade.modeT ix ≡ 3) = bsp (eqb (perc.CoreTrade.modeT ix) 2)
           (λ e. inl ((eqb-eq-true_iff _ _).0 e)) (λ e. inr ((eqb-eq-true_iff _ _).0 (grind_qf (ez, e)))) in
-      hand-mo (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db post m23 H.kA H.kB H.ab W oir cfg h2 I
-    go H false false false ez true h2 = net-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.ab (W, H.kA, H.kB, oir, cfg, I) h2
+      hand-mo (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db post m23 H.kA H.kB H.ab W (oirOf H) (cfgOf H) h2 I
+    go H false false false ez true h2 = net-mo (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.ab (W, H.kA, H.kB, oirOf H, cfgOf H, I) h2
     go H false false false ez false h2 = absurd (let z : svm.Account.err perc.Errors.invalidParams ≡ ok post = h2 in cc)
 
 -- ==== EVERY CORE MARKET's OI / notional and config (carried across the matcher's legs, which touch several markets)
-abbrev pub AllMkt : ℕ → Db → Type 0
-AllMkt core d = (M : ℕ) → perc.LegSum.SM core d M → perc.CoreRefresh.OiR d M × perc.MarketOi.MarketCfg (d M)
 
 pub allmkt-mko : (core : ℕ) (d e : Db) → ((r : ℕ) → native.List.length (e r).bytes ≡ native.List.length (d r).bytes)
   → ((r : ℕ) → native.List.length (d r).bytes ≡ 464 → perc.MarketOi.MktO (d r) (e r)) → AllMkt core d → AllMkt core e
@@ -2010,10 +2017,10 @@ rc-full0 ix sf j d h m =
 -- the takeover (mode 1, `take-mo`) or the ADL stage (mode 0: the market only, and the close then takes the whole
 -- leg), the victim's debit and sync, its free, the fee's token transfer (Core's accounts kept)
 pub liq-mo : (ix : Ix) (db post : Db) → (ix.prog ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (ix.prog ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
-  → perc.LegTrade.LegW ix.prog db → perc.CoreRefresh.OiR db (key ix 1) → perc.MarketOi.MarketCfg (db (key ix 1))
+  → perc.LegTrade.LegW ix.prog db → AllMkt ix.prog db
   → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → MO ix.prog db → MO ix.prog post
 unfolding perc.CoreLiq.liquidate
-liq-mo ix db post nt n22 W0 oir cfg h I = let L0 = W0.0 in
+liq-mo ix db post nt n22 W0 A h I = let L0 = W0.0 in
   let P = ix.prog in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = perc.CoreLiq.jOf ix db in let lb = legB j in
   let side = fld 1 db F (lb + 1) in let v = perc.CoreLiq.vOf ix db in
   -- 1. the victim's settle-and-refresh
@@ -2027,6 +2034,7 @@ liq-mo ix db post nt n22 W0 oir cfg h I = let L0 = W0.0 in
   let ss : (side ≡ 1) ⊎ (side ≡ 2) = perc.LegLiq.side12 side ((L0.0 F kd.oF kd.lF j j8).1) LF.0 in
   let act : eqb (fld 1 db F lb) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db F (fld 8 db M 8) j8) in
   let smM = perc.LegOps.kinds-sm P db D M F kd in let sfF = perc.LegOps.kinds-sf P db D M F kd in
+  let am = A M smM in let oir = am.0 in let cfg = am.1 in
   let SF0 = syncb-of P db M F j W0 j8 smM sfF act LF.1 oir cfg in
   let hv : allOk v.cs ≡ true = grind_qf a1 in
   let d1 = b1.0 in
@@ -2200,3 +2208,20 @@ refresh-key ix db post h =
       let a = rw (svm.Contract.allOk-append HD _) at q.0 in fromH (grind_qf a))
     (λ z. let q = svm.Contract.step-ok _ _ db post (rw z at h) in
       let a = rw (svm.Contract.allOk-append HD _) at q.0 in fromH (grind_qf a))
+
+-- a dead-leg clear checks its leg's market key
+pub clear-key : (ix : Ix) (db post : Db) → perc.CoreClear.clearDeadLeg ix db ≡ ok post
+  → fld 32 db (key ix 2) (legB (perc.CoreRefresh.findLeg db (key ix 2) (fld 8 db (key ix 1) 8)) + 16) ≡ key ix 1
+unfolding perc.CoreClear.clearDeadLeg perc.CoreClear.clearHead
+clear-key ix db post h =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let j = perc.CoreRefresh.findLeg db F (fld 8 db M 8) in let lb = legB j in
+  let u = perc.CoreRefresh.refreshVG true db D M F j ix.slot in
+  let H2 = [ (ltb j 8, perc.CoreRefresh.legNotFound), (eqb (fld 32 db F (lb + 16)) M, perc.Errors.marketMismatch)
+    , (not (eqb (fld 1 db F (lb + 1)) 0) && ltb 0 (fld 8 db F (lb + 48)), perc.CoreLiq.invalidSide) ] in
+  let HD = std.List.◌++◌ (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) H2 in
+  let b1 = bind-ok (svm.Contract.step (std.List.◌++◌ HD u.cs) (perc.CoreLiq.sarEffects D M F j ix.slot u) db) _ post h in
+  let q1 = svm.Contract.step-ok _ _ db b1.0 b1.1 in
+  let a1 = rw (svm.Contract.allOk-append HD u.cs) at q1.0 in
+  let a2 = rw (svm.Contract.allOk-append (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) H2) at (let x : allOk HD ≡ true = grind_qf a1 in x) in
+  (eqb-eq-true_iff _ _).0 (unfold allOk in grind_qf a2)
