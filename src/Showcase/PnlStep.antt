@@ -1,0 +1,322 @@
+-- The PnL facts of ONE own-data step of Core (a `CoreOwn.SP` step on a Dex D, a market M and a portfolio F):
+-- realizedPool moves with the Dex's totalResidual, rewardAccrued with totalRewards; F's posPnl bound to M
+-- grows no faster than M's totalPosPnl, and F's legs bound to other markets do not grow; no step resolves a
+-- market; the resolved-market invariant and the pot mutex are kept.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from native.List use length
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Db, fld, allOk
+from svm.Contract use Eff, apply, missesAll, fld-apply-miss
+from perc.CoreRefresh use legB, U64, settleVG, realizeV, SV, mn, refreshVG, RV
+
+-- leg slot j of portfolio F is in use and bound (by key, offset 16 of the slot) to market X
+unfoldable pub legOn : Db → ℕ → ℕ → ℕ → Bool
+legOn d F j X = not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 32 d F (legB j + 16)) X
+
+-- its posPnl, counted toward X
+unfoldable pub cnt : Db → ℕ → ℕ → ℕ → ℕ
+cnt d F j X = cond (legOn d F j X) (fld 8 d F (legB j + 64)) 0
+
+-- F's posPnl bound to X, over its 8 leg slots
+unfoldable pub lsum : Db → ℕ → ℕ → ℕ
+lsum d F X = cnt d F 0 X + cnt d F 1 X + cnt d F 2 X + cnt d F 3 X + cnt d F 4 X + cnt d F 5 X + cnt d F 6 X + cnt d F 7 X
+
+-- the market fields: status (4, one byte), realizedPool 176, totalPosPnl 192, resolvedNum 272, resolvedDen 280,
+-- rewardAccrued 304, insFronted 360
+abbrev pub st : Db → ℕ → ℕ
+st d M = fld 1 d M 4
+abbrev pub rp : Db → ℕ → ℕ
+rp d M = fld 8 d M 176
+abbrev pub tp : Db → ℕ → ℕ
+tp d M = fld 8 d M 192
+abbrev pub num : Db → ℕ → ℕ
+num d M = fld 8 d M 272
+abbrev pub den : Db → ℕ → ℕ
+den d M = fld 8 d M 280
+abbrev pub fr : Db → ℕ → ℕ
+fr d M = fld 8 d M 360
+
+-- ON A RESOLVED MARKET the resolution ratio is at most 1 and realizedPool covers the whole remaining claim
+abbrev pub RI : Db → ℕ → Type 0
+RI d M = st d M ≡ 2 → (num d M ≤ den d M) × (tp d M * num d M / den d M ≤ rp d M)
+
+-- THE POT MUTEX: realizedPool and insFronted are never both nonzero
+abbrev pub Mx : Db → ℕ → Type 0
+Mx d M = (eqb (rp d M) 0 || eqb (fr d M) 0) ≡ true
+
+pub record PnlS (db post : Db) (D M F : ℕ) : Type 0 where
+  pub resR : fld 8 post D 112 + fld 8 db M 176 ≡ fld 8 db D 112 + fld 8 post M 176
+  pub rewW : fld 8 post D 120 + fld 8 db M 304 ≡ fld 8 db D 120 + fld 8 post M 304
+  pub oth : (X : ℕ) → eqb X M ≡ false → lsum post F X ≤ lsum db F X
+  pub own : lsum post F M + tp db M ≤ lsum db F M + tp post M
+  pub st2 : st post M ≡ 2 → st db M ≡ 2
+  pub ri : RI db M → RI post M
+  pub mx : Mx db M → Mx post M
+
+-- a transfer step between two portfolios F and G leaves every leg of both
+pub record PnlX (db post : Db) (F G : ℕ) : Type 0 where
+  pub lF : (X : ℕ) → lsum post F X ≡ lsum db F X
+  pub lG : (X : ℕ) → lsum post G X ≡ lsum db G X
+
+-- ---- the leg fields a step may leave alone
+unfoldable pub legQ : List Eff → ℕ → ℕ → Bool
+legQ es F j = missesAll es F (legB j) 1 && missesAll es F (legB j + 16) 32 && missesAll es F (legB j + 64) 8
+
+unfoldable pub legsQ : List Eff → ℕ → Bool
+legsQ es F = legQ es F 0 && legQ es F 1 && legQ es F 2 && legQ es F 3 && legQ es F 4 && legQ es F 5 && legQ es F 6 && legQ es F 7
+
+-- the PnL fields of a step that leaves them all alone
+unfoldable pub pq : List Eff → ℕ → ℕ → ℕ → Bool
+pq es D M F = missesAll es D 112 8 && missesAll es D 120 8 && missesAll es M 4 1 && missesAll es M 176 8 && missesAll es M 192 8
+  && missesAll es M 272 8 && missesAll es M 280 8 && missesAll es M 304 8 && missesAll es M 360 8 && legsQ es F
+
+pub cnt-miss : (es : List Eff) (db : Db) (F j X : ℕ) → legQ es F j ≡ true → cnt (apply es db) F j X ≡ cnt db F j X
+unfolding cnt legOn legQ
+cnt-miss es db F j X h =
+  let x : (missesAll es F (legB j) 1 ≡ true) × (missesAll es F (legB j + 16) 32 ≡ true) × (missesAll es F (legB j + 64) 8 ≡ true) = grind_qf h in
+  rw (fld-apply-miss es db F (legB j) 1 x.0, fld-apply-miss es db F (legB j + 16) 32 x.1, fld-apply-miss es db F (legB j + 64) 8 x.2) refl
+
+pub lsum-miss : (es : List Eff) (db : Db) (F X : ℕ) → legsQ es F ≡ true → lsum (apply es db) F X ≡ lsum db F X
+unfolding lsum legsQ
+lsum-miss es db F X h =
+  let c = λ (j : ℕ) (q : legQ es F j ≡ true). cnt-miss es db F j X q in
+  rw (c 0 (grind_qf h), c 1 (grind_qf h), c 2 (grind_qf h), c 3 (grind_qf h), c 4 (grind_qf h), c 5 (grind_qf h), c 6 (grind_qf h), c 7 (grind_qf h)) refl
+
+-- A STEP THAT LEAVES THE PnL FIELDS ALONE
+pub pnl-quiet : (es : List Eff) (db : Db) (D M F : ℕ) → pq es D M F ≡ true → PnlS db (apply es db) D M F
+pnl-quiet es db D M F h =
+  let x : (missesAll es D 112 8 ≡ true) × (missesAll es D 120 8 ≡ true) × (missesAll es M 4 1 ≡ true) × (missesAll es M 176 8 ≡ true)
+      × (missesAll es M 192 8 ≡ true) × (missesAll es M 272 8 ≡ true) × (missesAll es M 280 8 ≡ true) × (missesAll es M 304 8 ≡ true)
+      × (missesAll es M 360 8 ≡ true) × (legsQ es F ≡ true) = unfold pq in grind_qf h in
+  let f = λ (k o w : ℕ) (q : missesAll es k o w ≡ true). fld-apply-miss es db k o w q in
+  let p = apply es db in
+  let eS : st p M ≡ st db M = f M 4 1 x.2 in
+  let eR : rp p M ≡ rp db M = f M 176 8 x.3 in
+  let eT : tp p M ≡ tp db M = f M 192 8 x.4 in
+  let eN : num p M ≡ num db M = f M 272 8 x.5 in
+  let eD : den p M ≡ den db M = f M 280 8 x.6 in
+  let eF : fr p M ≡ fr db M = f M 360 8 x.8 in
+  record { resR = omega (f D 112 8 x.0, eR) ; rewW = omega (f D 120 8 x.1, f M 304 8 x.7)
+    ; oth = λ X n. rw (lsum-miss es db F X x.9) omega
+    ; own = rw (lsum-miss es db F M x.9, eT) omega
+    ; st2 = λ e. sym eS ∙ e
+    ; ri = λ r e. rw (eR, eT, eN, eD) (r (sym eS ∙ e))
+    ; mx = λ m. rw (eR, eF) m }
+
+-- ---- THE SETTLE (`settleAndRefreshLeg` stage 1): realizedPool moves with totalResidual; posPnl and
+-- totalPosPnl move together; the pot mutex is kept; a settle never makes a market RESOLVED
+pub settle-pnl : (ab : Bool) (db : Db) (D M F j : ℕ) → allOk (settleVG ab db D M F j).cs ≡ true →
+  let v = settleVG ab db D M F j in
+    (v.R + fld 8 db M 176 ≡ fld 8 db D 112 + v.rp) × (v.pos + fld 8 db M 192 ≡ fld 8 db F (legB j + 64) + v.tp) × (v.pos < U64)
+  × ((eqb (fld 8 db M 176) 0 || eqb (fld 8 db M 360) 0) ≡ true → (eqb v.rp 0 || eqb v.fr 0) ≡ true)
+  × (v.st ≡ 2 → fld 1 db M 4 ≡ 2)
+unfolding settleVG mn allOk
+settle-pnl ab db D M F j h =
+  let l = λ (k o : ℕ). svm.Account.fld-lt 8 db k o in
+  grind (h, l F (legB j + 64), l M 192, l M 176, l D 112)
+
+-- ---- THE REALIZE (`realizeWinnerPnl`)
+pub realize-pnl : (db : Db) (M : ℕ) (v : SV) → allOk (realizeV db M v).cs ≡ true →
+  let z = realizeV db M v in
+    (z.R + v.rp ≡ v.R + z.rp) × (z.pos + v.tp ≡ v.pos + z.tp) × (z.pos ≤ v.pos)
+  × ((eqb v.rp 0 || eqb v.fr 0) ≡ true → (eqb z.rp 0 || eqb z.fr 0) ≡ true)
+unfolding realizeV mn allOk
+realize-pnl db M v h = grind h
+
+-- ---- ONE LEG CHANGES: the other slots keep their counts
+pub lsum-one : (db p : Db) (F X j : ℕ) → j < 8 → ((i : ℕ) → i < 8 → eqb i j ≡ false → cnt p F i X ≡ cnt db F i X)
+  → lsum p F X + cnt db F j X ≡ lsum db F X + cnt p F j X
+unfolding lsum
+lsum-one db p F X zero j8 h = omega (h 1 omega refl, h 2 omega refl, h 3 omega refl, h 4 omega refl, h 5 omega refl, h 6 omega refl, h 7 omega refl)
+lsum-one db p F X (suc zero) j8 h = omega (h 0 omega refl, h 2 omega refl, h 3 omega refl, h 4 omega refl, h 5 omega refl, h 6 omega refl, h 7 omega refl)
+lsum-one db p F X (suc (suc zero)) j8 h = omega (h 0 omega refl, h 1 omega refl, h 3 omega refl, h 4 omega refl, h 5 omega refl, h 6 omega refl, h 7 omega refl)
+lsum-one db p F X (suc (suc (suc zero))) j8 h = omega (h 0 omega refl, h 1 omega refl, h 2 omega refl, h 4 omega refl, h 5 omega refl, h 6 omega refl, h 7 omega refl)
+lsum-one db p F X (suc (suc (suc (suc zero)))) j8 h = omega (h 0 omega refl, h 1 omega refl, h 2 omega refl, h 3 omega refl, h 5 omega refl, h 6 omega refl, h 7 omega refl)
+lsum-one db p F X (suc (suc (suc (suc (suc zero))))) j8 h = omega (h 0 omega refl, h 1 omega refl, h 2 omega refl, h 3 omega refl, h 4 omega refl, h 6 omega refl, h 7 omega refl)
+lsum-one db p F X (suc (suc (suc (suc (suc (suc zero)))))) j8 h = omega (h 0 omega refl, h 1 omega refl, h 2 omega refl, h 3 omega refl, h 4 omega refl, h 5 omega refl, h 7 omega refl)
+lsum-one db p F X (suc (suc (suc (suc (suc (suc (suc zero))))))) j8 h = omega (h 0 omega refl, h 1 omega refl, h 2 omega refl, h 3 omega refl, h 4 omega refl, h 5 omega refl, h 6 omega refl)
+lsum-one db p F X (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) j8 h = absurd (omega j8)
+
+-- ---- WINDOWS: every write of a step to F lies in one of a few byte windows; a field outside all of them is
+-- left alone
+unfoldable pub inW : ℕ → ℕ → List (ℕ × ℕ) → Bool
+inW o w [] = false
+inW o w ((a, b) ∷ ws) = (leb a o && leb (o + w) b) || inW o w ws
+
+unfoldable pub effIn : Eff → ℕ → List (ℕ × ℕ) → Bool
+effIn (svm.Contract.wfield w k o v) F ws = not (eqb k F) || inW o w ws
+effIn (svm.Contract.wlam k v) F ws = true
+effIn (svm.Contract.wzero k) F ws = not (eqb k F)
+
+unfoldable pub allIn : List Eff → ℕ → List (ℕ × ℕ) → Bool
+allIn [] F ws = true
+allIn (e ∷ es) F ws = effIn e F ws && allIn es F ws
+
+unfoldable pub disjW : ℕ → ℕ → List (ℕ × ℕ) → Bool
+disjW o w [] = true
+disjW o w ((a, b) ∷ ws) = (leb (o + w) a || leb b o) && disjW o w ws
+
+pub inW-disj : (o w o2 w2 : ℕ) (ws : List (ℕ × ℕ)) → inW o2 w2 ws ≡ true → disjW o w ws ≡ true → (leb (o + w) o2 || leb (o2 + w2) o) ≡ true
+unfolding inW disjW
+inW-disj o w o2 w2 [] h d = absurd cc
+inW-disj o w o2 w2 ((a, b) ∷ ws) h d = go (leb a o2 && leb (o2 + w2) b) refl (λ h3. inW-disj o w o2 w2 ws h3 (grind_qf d))
+  where
+    go : (x : Bool) → (leb a o2 && leb (o2 + w2) b) ≡ x → (inW o2 w2 ws ≡ true → (leb (o + w) o2 || leb (o2 + w2) o) ≡ true)
+      → (leb (o + w) o2 || leb (o2 + w2) o) ≡ true
+    go true e r = let y : (leb a o2 ≡ true) × (leb (o2 + w2) b ≡ true) = grind_qf e in
+      let z : (leb (o + w) a ≡ true) ⊎ (leb b o ≡ true) = bo (leb (o + w) a) refl (grind_qf d) in
+      zz z y
+      where
+        bo : (c : Bool) → leb (o + w) a ≡ c → (c || leb b o) ≡ true → (leb (o + w) a ≡ true) ⊎ (leb b o ≡ true)
+        bo true q r = inl q
+        bo false q r = inr r
+        zz : (leb (o + w) a ≡ true) ⊎ (leb b o ≡ true) → (leb a o2 ≡ true) × (leb (o2 + w2) b ≡ true) → (leb (o + w) o2 || leb (o2 + w2) o) ≡ true
+        zz (inl q) y2 = grind (q, y2.0)
+        zz (inr q) y2 = grind (q, y2.1)
+    go false e r = r (grind_qf (h, e))
+
+pub in-miss : (es : List Eff) (F o w : ℕ) (ws : List (ℕ × ℕ)) → allIn es F ws ≡ true → disjW o w ws ≡ true → missesAll es F o w ≡ true
+unfolding allIn missesAll
+in-miss [] F o w ws h d = refl
+in-miss (e ∷ es) F o w ws h d = grind_qf (one e (grind_qf h), in-miss es F o w ws (grind_qf h) d)
+  where
+    one : (e : Eff) → effIn e F ws ≡ true → svm.Contract.misses e F o w ≡ true
+    one (svm.Contract.wfield w2 k o2 v) h2 = go (eqb F k) refl
+      where
+        go : (x : Bool) → eqb F k ≡ x → svm.Contract.misses (svm.Contract.wfield w2 k o2 v) F o w ≡ true
+        go false q = unfold svm.Contract.misses in grind_qf q
+        go true q = let kf : eqb k F ≡ true = (eqb-eq-true_iff _ _).1 (sym ((eqb-eq-true_iff _ _).0 q)) in
+          unfold svm.Contract.misses in grind_qf (q, inW-disj o w o2 w2 ws (unfold effIn in grind_qf (h2, kf)) d)
+    one (svm.Contract.wlam k v) h2 = unfold svm.Contract.misses in refl
+    one (svm.Contract.wzero k) h2 = unfold svm.Contract.misses effIn in grind_qf h2
+
+-- the settle stage's writes to F: the header [16, 112), the leg's flags [2, 4) and [56, 104)
+abbrev pub sarW : ℕ → List (ℕ × ℕ)
+sarW j = [ (16, 112), (legB j + 2, legB j + 4), (legB j + 56, legB j + 104) ]
+
+pub sar-in : (D M F j slot : ℕ) (r : RV) → j < 8 → eqb D F ≡ false → eqb M F ≡ false
+  → allIn (perc.CoreLiq.sarEffects D M F j slot r) F (sarW j) ≡ true
+unfolding allIn effIn inW perc.CoreLiq.sarEffects legB
+sar-in D M F zero slot r j8 a b = grind_qf (a, b, svm.Account.eqb-refl F)
+sar-in D M F (suc zero) slot r j8 a b = grind_qf (a, b, svm.Account.eqb-refl F)
+sar-in D M F (suc (suc zero)) slot r j8 a b = grind_qf (a, b, svm.Account.eqb-refl F)
+sar-in D M F (suc (suc (suc zero))) slot r j8 a b = grind_qf (a, b, svm.Account.eqb-refl F)
+sar-in D M F (suc (suc (suc (suc zero)))) slot r j8 a b = grind_qf (a, b, svm.Account.eqb-refl F)
+sar-in D M F (suc (suc (suc (suc (suc zero))))) slot r j8 a b = grind_qf (a, b, svm.Account.eqb-refl F)
+sar-in D M F (suc (suc (suc (suc (suc (suc zero)))))) slot r j8 a b = grind_qf (a, b, svm.Account.eqb-refl F)
+sar-in D M F (suc (suc (suc (suc (suc (suc (suc zero))))))) slot r j8 a b = grind_qf (a, b, svm.Account.eqb-refl F)
+sar-in D M F (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) slot r j8 a b = absurd (omega j8)
+
+-- a field of leg slot i is outside the header window, outside every window of another slot j, and outside
+-- the windows of its own slot that it does not overlap
+pub dj-hdr : (i c w a b : ℕ) → b ≤ 144 → disjW (legB i + c) w [ (a, b) ] ≡ true
+unfolding disjW legB
+dj-hdr i c w a b h = let x : leb b (144 + i * 104 + c) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 (omega h) in grind_qf x
+
+pub dj-leg : (i j c w a b : ℕ) → (i ≡ j → ⊥) → c + w ≤ 104 → b ≤ 104 → disjW (legB i + c) w [ (legB j + a, legB j + b) ] ≡ true
+unfolding disjW legB
+dj-leg i j c w a b ne h1 h2 = go (ltb i j) refl
+  where
+    go : (x : Bool) → ltb i j ≡ x → ((leb (144 + i * 104 + c + w) (144 + j * 104 + a) || leb (144 + j * 104 + b) (144 + i * 104 + c)) && true) ≡ true
+    go true e = let lt : i < j = (native.Bool.ltb-eq-true_iff _ _).0 e in
+      let x : leb (144 + i * 104 + c + w) (144 + j * 104 + a) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 (omega (lt, h1)) in grind_qf x
+    go false e = let lt : j < i = omega ((native.Bool.ltb-eq-false_iff _ _).0 e, ne) in
+      let x : leb (144 + j * 104 + b) (144 + i * 104 + c) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 (omega (lt, h2)) in grind_qf x
+
+pub dj-same : (j c w a b : ℕ) → (c + w ≤ a) ⊎ (b ≤ c) → disjW (legB j + c) w [ (legB j + a, legB j + b) ] ≡ true
+unfolding disjW legB
+dj-same j c w a b (inl h) = let x : leb (144 + j * 104 + c + w) (144 + j * 104 + a) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 (omega h) in grind_qf x
+dj-same j c w a b (inr h) = let x : leb (144 + j * 104 + b) (144 + j * 104 + c) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 (omega h) in grind_qf x
+
+pub disjW-app : (o w : ℕ) (x : ℕ × ℕ) (ws : List (ℕ × ℕ)) → disjW o w [ x ] ≡ true → disjW o w ws ≡ true → disjW o w (x ∷ ws) ≡ true
+unfolding disjW
+disjW-app o w (a, b) ws p q = grind_qf (p, q)
+
+-- THE SETTLE STAGE misses every other leg slot of F, and its own slot's in-use byte and market key
+pub sar-legQ : (D M F j slot i : ℕ) (r : RV) → j < 8 → eqb D F ≡ false → eqb M F ≡ false → (i ≡ j → ⊥)
+  → legQ (perc.CoreLiq.sarEffects D M F j slot r) F i ≡ true
+unfolding legQ
+sar-legQ D M F j slot i r j8 a b ne =
+  let es = perc.CoreLiq.sarEffects D M F j slot r in let I = sar-in D M F j slot r j8 a b in
+  let d : (c w : ℕ) → c + w ≤ 104 → disjW (legB i + c) w (sarW j) ≡ true = λ c w h. disjW-app _ _ _ _ (dj-hdr i c w 16 112 omega)
+            (disjW-app _ _ _ _ (dj-leg i j c w 2 4 ne h omega) (disjW-app _ _ _ _ (dj-leg i j c w 56 104 ne h omega) (unfold disjW in refl))) in
+  let e0 : legB i + 0 ≡ legB i = omega in
+  let d0 : disjW (legB i + 0) 1 (sarW j) ≡ true = d 0 1 omega in
+  grind_qf (in-miss es F (legB i) 1 (sarW j) I (rw e0 at d0), in-miss es F (legB i + 16) 32 (sarW j) I (d 16 32 omega),
+    in-miss es F (legB i + 64) 8 (sarW j) I (d 64 8 omega))
+
+pub sar-flagkey : (D M F j slot : ℕ) (r : RV) → j < 8 → eqb D F ≡ false → eqb M F ≡ false
+  → (missesAll (perc.CoreLiq.sarEffects D M F j slot r) F (legB j) 1 ≡ true) × (missesAll (perc.CoreLiq.sarEffects D M F j slot r) F (legB j + 16) 32 ≡ true)
+sar-flagkey D M F j slot r j8 a b =
+  let es = perc.CoreLiq.sarEffects D M F j slot r in let I = sar-in D M F j slot r j8 a b in
+  let e0 : legB j + 0 ≡ legB j = omega in
+  let d0 : disjW (legB j + 0) 1 (sarW j) ≡ true = disjW-app _ _ _ _ (dj-hdr j 0 1 16 112 omega)
+            (disjW-app _ _ _ _ (dj-same j 0 1 2 4 (inl omega)) (disjW-app _ _ _ _ (dj-same j 0 1 56 104 (inl omega)) (unfold disjW in refl))) in
+  let d1 : disjW (legB j + 16) 32 (sarW j) ≡ true = disjW-app _ _ _ _ (dj-hdr j 16 32 16 112 omega)
+            (disjW-app _ _ _ _ (dj-same j 16 32 2 4 (inr omega)) (disjW-app _ _ _ _ (dj-same j 16 32 56 104 (inl omega)) (unfold disjW in refl))) in
+  ( in-miss es F (legB j) 1 (sarW j) I (rw e0 at d0), in-miss es F (legB j + 16) 32 (sarW j) I d1 )
+
+-- the settle stage's values, through its three sub-stages
+pub sar-vals : (ab : Bool) (db : Db) (D M F j slot : ℕ) → allOk (refreshVG ab db D M F j slot).cs ≡ true →
+  let r = refreshVG ab db D M F j slot in
+    (r.R + fld 8 db M 176 ≡ fld 8 db D 112 + r.rp) × (r.pos + fld 8 db M 192 ≡ fld 8 db F (legB j + 64) + r.tp)
+  × (r.pos < U64) × (r.rp < U64) × (r.tp < U64) × (r.R < U64) × (r.fr < U64) × (r.st < 256)
+  × ((eqb (fld 8 db M 176) 0 || eqb (fld 8 db M 360) 0) ≡ true → (eqb r.rp 0 || eqb r.fr 0) ≡ true)
+  × (r.st ≡ 2 → fld 1 db M 4 ≡ 2)
+unfolding refreshVG
+sar-vals ab db D M F j slot h =
+  let v = settleVG ab db D M F j in let z = realizeV db M v in let y = perc.CoreRefresh.syncV db M F j v z in
+  let h0 : allOk (std.List.◌++◌ v.cs (std.List.◌++◌ z.cs y.cs)) ≡ true = h in
+  let hs : (allOk v.cs && (allOk z.cs && allOk y.cs)) ≡ true = rw (svm.Contract.allOk-append v.cs _, svm.Contract.allOk-append z.cs y.cs) at h0 in
+  let hv : allOk v.cs ≡ true = grind_qf hs in let hz : allOk z.cs ≡ true = grind_qf hs in
+  let S = settle-pnl ab db D M F j hv in let Z = realize-pnl db M v hz in
+  let SB = perc.CoreRefresh.settle-boundsG ab db D M F j hv in
+  let ZB = perc.CoreRefresh.realize-bounds db M v hz SB.0 SB.1 SB.2 SB.3 SB.4 SB.5 SB.6 SB.9 in
+  let st0 : fld 1 db M 4 < 256 = svm.Account.fld-lt 1 db M 4 in
+  let vst : v.st < 256 = unfold settleVG in grind st0 in
+  ( omega (S.0, Z.0), omega (S.1, Z.1), omega (S.2, Z.2), ZB.5, ZB.7, ZB.2, ZB.4, vst, λ m. Z.3 (S.3 m), S.4 )
+
+-- THE SETTLE STAGE OF A BOUND LEG ON A MARKET THAT IS NOT RESOLVED
+pub pnl-sar : (ab : Bool) (db : Db) (D M F j slot : ℕ) → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false
+  → length (db D).bytes ≡ 136 → length (db M).bytes ≡ 464 → length (db F).bytes ≡ 976 → j < 8
+  → allOk (refreshVG ab db D M F j slot).cs ≡ true → legOn db F j M ≡ true → (st db M ≡ 2 → ⊥)
+  → PnlS db (apply (perc.CoreLiq.sarEffects D M F j slot (refreshVG ab db D M F j slot)) db) D M F
+pnl-sar ab db D M F j slot dm df mf lD lM lF j8 h on nr =
+  let r = refreshVG ab db D M F j slot in
+  let es = perc.CoreLiq.sarEffects D M F j slot r in let p = apply es db in
+  let md : eqb M D ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 dm (sym e)) in
+  let fd : eqb F D ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 df (sym e)) in
+  let fm : eqb F M ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 mf (sym e)) in
+  let V = sar-vals ab db D M F j slot h in
+  let T : (fld 8 p D 112 ≡ r.R) × (fld 8 p M 176 ≡ r.rp) × (fld 8 p M 192 ≡ r.tp) × (fld 8 p M 360 ≡ r.fr) × (fld 1 p M 4 ≡ r.st)
+      × (fld 8 p F (legB j + 64) ≡ r.pos)
+    = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, dm, df, mf, md, fd, fm, lD, lM, lF) (grind (V.2, V.3, V.4, V.5, V.6, V.7, j8)) in
+  let K : (fld 8 p D 120 ≡ fld 8 db D 120) × (fld 8 p M 272 ≡ fld 8 db M 272) × (fld 8 p M 280 ≡ fld 8 db M 280) × (fld 8 p M 304 ≡ fld 8 db M 304)
+    = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, dm, df, mf, md, fd, fm, lD, lM, lF) (grind j8) in
+  let FK = sar-flagkey D M F j slot r j8 df mf in
+  let ef : fld 1 p F (legB j) ≡ fld 1 db F (legB j) = fld-apply-miss es db F (legB j) 1 FK.0 in
+  let ek : fld 32 p F (legB j + 16) ≡ fld 32 db F (legB j + 16) = fld-apply-miss es db F (legB j + 16) 32 FK.1 in
+  let onX : (X : ℕ) → legOn p F j X ≡ legOn db F j X = λ X. unfold legOn in rw (ef, ek) refl in
+  let oth1 : (X : ℕ) → (i : ℕ) → i < 8 → eqb i j ≡ false → cnt p F i X ≡ cnt db F i X
+    = λ X i i8 ne. cnt-miss es db F i X (sar-legQ D M F j slot i r j8 df mf (λ e. (eqb-eq-false_iff _ _).0 ne e)) in
+  let L = λ (X : ℕ). lsum-one db p F X j j8 (oth1 X) in
+  let cM0 : cnt db F j M ≡ fld 8 db F (legB j + 64) = unfold cnt in rw on refl in
+  let cM1 : cnt p F j M ≡ fld 8 p F (legB j + 64) = unfold cnt in rw (onX M, on) refl in
+  record
+  { resR = omega (T.0, T.1, V.0)
+  ; rewW = omega (K.0, K.3)
+  ; oth = λ X n.
+      let kM : fld 32 db F (legB j + 16) ≡ M = (eqb-eq-true_iff _ _).0 (unfold legOn in grind_qf on) in
+      let kX : eqb (fld 32 db F (legB j + 16)) X ≡ false = rw kM ((eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 n (sym e))) in
+      let offM : legOn db F j X ≡ false = unfold legOn in grind_qf kX in
+      let c0 : cnt db F j X ≡ 0 = unfold cnt in rw offM refl in
+      let c1 : cnt p F j X ≡ 0 = unfold cnt in rw (onX X, offM) refl in
+      omega (L X, c0, c1)
+  ; own = omega (L M, cM0, cM1, T.2, T.5, V.1)
+  ; st2 = λ e. V.9 (sym T.4 ∙ e)
+  ; ri = λ ri e. absurd (nr (V.9 (sym T.4 ∙ e)))
+  ; mx = λ m. rw (T.1, T.3) (V.8 m) }
