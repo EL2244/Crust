@@ -1,0 +1,50 @@
+-- Each Core op's net effect on the leg sums (`LegSum`): which steps leave a portfolio's sums alone, and what
+-- the leg-moving steps (credit, debit, the market's OI / raw writes) do, so that an op's `Op2` holds.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Db, fld
+from svm.Contract use Eff, apply, missesAll, misses
+from perc.CoreRefresh use legB, bsp
+from perc.LegSum use legI, legV, iLo, iW, iSide, iTot, legV-quiet
+
+-- the instances a settle / sync never moves: raw basis and the open-leg count (not posPnl)
+abbrev pub RawI : ℕ → Type 0
+RawI i = (i ≡ 0) ⊎ ((i ≡ 1) ⊎ (i ≡ 2))
+
+pub rawi-lo : (i : ℕ) → RawI i → ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1))
+rawi-lo i (inl e) = inl (rw e (refl, refl))
+rawi-lo i (inr (inl e)) = inl (rw e (refl, refl))
+rawi-lo i (inr (inr e)) = inr (rw e (refl, refl))
+
+-- the settle writes no slot's active flag, side, key or raw basis
+pub sar-quiet : (i : ℕ) → RawI i → (D M F k slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) (M2 : ℕ) → eqb D F ≡ false → eqb M F ≡ false
+  → legI i (apply (perc.CoreLiq.sarEffects D M F k slot v) d) F M2 ≡ legI i d F M2
+sar-quiet i ri D M F k slot v d M2 df mf = go (rawi-lo i ri)
+  where
+    go : ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1)) → legI i (apply (perc.CoreLiq.sarEffects D M F k slot v) d) F M2 ≡ legI i d F M2
+    go (inl x) = legV-quiet _ d F (iLo i) (iW i) M2 (iSide i) (λ j hj. rw (x.0, x.1)
+      (unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (df, mf) steps 12800000))
+    go (inr x) = legV-quiet _ d F (iLo i) (iW i) M2 (iSide i) (λ j hj. rw (x.0, x.1)
+      (unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (df, mf) steps 12800000))
+
+-- the sync writes margins, locks, the refresh slot and the bankrupt / oracle bytes: no counted field
+pub sync-quiet : (i : ℕ) → RawI i → (d : Db) (M F k slot M2 : ℕ) → eqb M F ≡ false
+  → legI i (apply (perc.CoreLiq.syncEffects d M F k slot) d) F M2 ≡ legI i d F M2
+sync-quiet i ri d M F k slot M2 mf = go (rawi-lo i ri)
+  where
+    go : ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1)) → legI i (apply (perc.CoreLiq.syncEffects d M F k slot) d) F M2 ≡ legI i d F M2
+    go (inl x) = legV-quiet _ d F (iLo i) (iW i) M2 (iSide i) (λ j hj. rw (x.0, x.1)
+      (unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf mf steps 12800000))
+    go (inr x) = legV-quiet _ d F (iLo i) (iW i) M2 (iSide i) (λ j hj. rw (x.0, x.1)
+      (unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf mf steps 12800000))
+
+-- a step that writes only header fields of F (capital, lock, totals: below 144) moves no leg sum
+pub header-quiet : (i : ℕ) (es : List Eff) (d : Db) (F M2 : ℕ) → iLo i + iW i ≤ 104
+  → ((j c w : ℕ) → j < 8 → c + w ≤ 104 → missesAll es F (legB j + c) w ≡ true)
+  → legI i (apply es d) F M2 ≡ legI i d F M2
+header-quiet i es d F M2 l h = legV-quiet es d F (iLo i) (iW i) M2 (iSide i)
+  (λ j hj. (perc.LegSum.zero-off (missesAll es F) (legB j) (h j 0 1 hj omega), h j 1 1 hj omega, h j 16 32 hj omega, h j (iLo i) (iW i) hj l))
