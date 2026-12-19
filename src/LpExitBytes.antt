@@ -235,3 +235,53 @@ wd-ready I ix1 ix2 d0 d1 d2 pi hr s1r kp pk ss T =
       let b : leb (fld 8 d0 (key ix1 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d0 (key ix1 0) perc.Ins.Layout.P_cooldownSlots) ix2.slot ≡ true
         = (native.Bool.leb-eq-true_iff _ _).1 x.1 in
       grind_qf (a, b)
+
+-- ==== (D) THE WITHDRAWAL ON THE CERTIFIED BYTES
+-- the runtime context of one insurance-module transaction (named trust: the runtime / SBF TCB): the compiled program,
+-- the serialized input, the clock and the metered budget
+pub record InsRt (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code) (cu : ℕ) (X : svm.sBPF.Sim.Ctx) : Type 0 where
+  pub code : c.code ≡ svm.sBPF.Compile.compile perc.Prog.InsFull.insFull
+  pub entry : c.entry ≡ 0
+  pub clock : clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  pub wf : svm.sBPF.Correct.WfX X
+  pub lam : (k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64
+  pub nx : svm.sBPF.RtLift.NX X.db0 X.ix.prog
+  pub hs : X.ix.slot < 2 ^ 64
+  pub ht : X.ts < 2 ^ 64
+  pub kb : perc.Prog.InsMeter.KIns X ≤ cu
+
+-- ... and for the withdrawal, its pool-PDA-signed Core CPI: the pool is the PDA of its seeds under S, the CPI's
+-- accounts are known with their privileges, Core is passed and pushable, the accounts translate, and Core's
+-- compute (≤ B) fits the CPI budget
+pub record WdRt (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (tx stack : List ℕ) (X : svm.sBPF.Sim.Ctx) : Type 0 where
+  pub cal : X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers
+  pub pda : svm.Runtime.Pda.create S (perc.Prog.WdStrict.wdSeedM X.ix X.db0 (perc.Prog.WdStrict.tagK (perc.Prog.InsSpec.kindOf X.ix X.db0)) (native.Bool.ltb 0 (svm.Account.fld 8 X.db0 (key X.ix 0) 152))) X.ix.prog
+      ≡ std.Option.some (key X.ix 0)
+  pub kn : svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)) ≡ ok 0
+  pub pv : svm.Runtime.Invoke.privAll X.ix (key X.ix 0 ∷ []) (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)) (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)) ≡ ok 0
+  pub pk : svm.Account.mem (key X.ix 9) X.ix.accs ≡ true
+  pub ps : svm.Runtime.Invoke.push stack (key X.ix 9) true ≡ ok 0
+  pub tr : (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. native.List.length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0))) (λ k. native.List.length (X.db0 k).bytes) (λ k. false)
+       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)))) ≡ ok y)
+  pub B : ℕ
+  pub ub : svm.sBPF.CorrectS.CUB X B
+  pub cb : svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * native.List.length (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)) / 250)
+      + (80 * native.List.length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0))) / 250
+         + svm.Runtime.CpiStep.accCost X.db0 (λ k. native.List.length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0))))) + B ≤ svm.sBPF.CorrectI.CPI_COST
+
+-- the bytes halt with r0 = 0 on the world's post-state image
+abbrev pub Halts : svm.Runtime.Pda.Sha → List ℕ → svm.Runtime.Machine.Code → (List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ))
+  → List ℕ → List ℕ → ℕ → svm.sBPF.Sim.Ctx → Db → Type 0
+Halts S clk c call tx stack cu X post = (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0)
+  × (t.mem.input ≡ svm.Serial.image X.ix post) × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) call tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
+
+pub withdraw-on-bytes : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
+  (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx) (post : Db)
+  → InsRt S clk c cu X → WdRt I P S tx stack X → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2
+  → (perc.Global.world I P).run X.ix.prog X.ix X.db0 ≡ ok post
+  → Halts S clk c (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X post
+withdraw-on-bytes I P S clk c tx stack cu X post R W ip k9 op run =
+  let B = perc.Bin.InsCall.withdraw-bytes-world I P S clk c tx stack cu X R.code R.entry R.clock R.wf R.lam R.nx R.hs R.ht W.cal ip k9 op R.kb
+    W.pda W.kn W.pv W.pk W.ps W.tr W.B W.ub W.cb in
+  let O = out-ok I P X B.1 post B.2 (std.Path.subst (λ q. (perc.Global.world I P).run q X.ix X.db0 ≡ ok post) ip run) in
+  (B.0, B.1, O.0, O.1, O.2, B.3)
