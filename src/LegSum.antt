@@ -135,11 +135,28 @@ pub record LegD (i : ℕ) (db post : svm.Account.Db) (M F : ℕ) : Type 0 where
   pub mkt : svm.Account.fld 8 post M (iTot i) + mDn ≡ svm.Account.fld 8 db M (iTot i) + mUp
 
 -- THE INVARIANT for instance i: on every Core market, any set of distinct Core portfolios holds at most
--- the market's total
+-- the market's total (markets and portfolios as `stateOf` sees them: Core-owned, sized, with their magic)
+abbrev pub SM : ℕ → svm.Account.Db → ℕ → Type 0
+SM core db k = perc.Global.stateOf core true (db k) ≡ true
+abbrev pub SF : ℕ → svm.Account.Db → ℕ → Type 0
+SF core db k = perc.Global.stateOf core false (db k) ≡ true
+
 abbrev pub LegInv : ℕ → ℕ → svm.Account.Db → Type 0
-LegInv core i db = (M : ℕ) → (db M).owner ≡ core → native.List.length (db M).bytes ≡ 464
-  → (S : List ℕ) → svm.Trace.nodupL S ≡ true → ((F : ℕ) → svm.Account.mem F S ≡ true → ((db F).owner ≡ core) × (native.List.length (db F).bytes ≡ 976))
+LegInv core i db = (M : ℕ) → SM core db M
+  → (S : List ℕ) → svm.Trace.nodupL S ≡ true → ((F : ℕ) → svm.Account.mem F S ≡ true → SF core db F)
   → svm.Trace.sumV (λ d F. legI i d F M) db S ≤ svm.Account.fld 8 db M (iTot i)
+
+-- what such a state is made of
+pub sm-ol : (core : ℕ) (db : svm.Account.Db) (k : ℕ) → SM core db k → ((db k).owner ≡ core) × (native.List.length (db k).bytes ≡ 464)
+unfolding perc.Global.stateOf
+sm-ol core db k h = ((eqb-eq-true_iff _ _).0 (grind_qf h), (eqb-eq-true_iff _ _).0 (grind_qf h))
+pub sf-ol : (core : ℕ) (db : svm.Account.Db) (k : ℕ) → SF core db k → ((db k).owner ≡ core) × (native.List.length (db k).bytes ≡ 976)
+unfolding perc.Global.stateOf
+sf-ol core db k h = ((eqb-eq-true_iff _ _).0 (grind_qf h), (eqb-eq-true_iff _ _).0 (grind_qf h))
+
+-- a step makes no new market or portfolio
+abbrev pub Back : ℕ → svm.Account.Db → svm.Account.Db → Type 0
+Back core db post = (k : ℕ) (mk : Bool) → perc.Global.stateOf core mk (post k) ≡ true → perc.Global.stateOf core mk (db k) ≡ true
 
 -- slot j of F, before and after, is keyed to M or inactive: it counts for no other market
 abbrev pub SlotKeyed : svm.Account.Db → svm.Account.Db → ℕ → ℕ → ℕ → Type 0
@@ -251,10 +268,10 @@ keyed-keep es d F M j m0 m16 k = (k, go k)
 -- added (σ M: legs up, total down) and paid (π M: legs down, total up). At an op's start σ = π = 0; an op
 -- whose steps net out (σ ≤ π on every market) restores `LegInv`.
 abbrev pub CorePfl : ℕ → svm.Account.Db → List ℕ → Type 0
-CorePfl core db S = (F : ℕ) → svm.Account.mem F S ≡ true → ((db F).owner ≡ core) × (native.List.length (db F).bytes ≡ 976)
+CorePfl core db S = (F : ℕ) → svm.Account.mem F S ≡ true → SF core db F
 
 abbrev pub LegInvS : ℕ → ℕ → svm.Account.Db → (ℕ → ℕ) → (ℕ → ℕ) → Type 0
-LegInvS core i db σ π = (M : ℕ) → (db M).owner ≡ core → native.List.length (db M).bytes ≡ 464
+LegInvS core i db σ π = (M : ℕ) → SM core db M
   → (S : List ℕ) → svm.Trace.nodupL S ≡ true → CorePfl core db S
   → svm.Trace.sumV (λ d F. legI i d F M) db S + π M ≤ svm.Account.fld 8 db M (iTot i) + σ M
 
@@ -263,59 +280,56 @@ upd f M x k = cond (eqb k M) (f k + x) (f k)
 
 -- ONE STEP on market M and portfolio F (its deltas `L`; every other portfolio's sums and every other
 -- market's total unchanged; owners and sizes unchanged): the slack grows by up + mDn, the paid by dn + mUp
-pub step-slack : (core i : ℕ) (db post : svm.Account.Db) (M F : ℕ) (L : LegD i db post M F) (σ π : ℕ → ℕ)
-  → ((k : ℕ) → (post k).owner ≡ (db k).owner) → ((k : ℕ) → native.List.length (post k).bytes ≡ native.List.length (db k).bytes)
+pub step-slack : (core i : ℕ) (db post : svm.Account.Db) (M F : ℕ) (L : LegD i db post M F) (σ π : ℕ → ℕ) → Back core db post
   → ((k M2 : ℕ) → (k ≡ F → ⊥) → (db k).owner ≡ core → native.List.length (db k).bytes ≡ 976 → legI i post k M2 ≡ legI i db k M2)
   → ((M2 : ℕ) → (M2 ≡ M → ⊥) → (db M2).owner ≡ core → native.List.length (db M2).bytes ≡ 464 → svm.Account.fld 8 post M2 (iTot i) ≡ svm.Account.fld 8 db M2 (iTot i))
-  → ((db F).owner ≡ core) × (native.List.length (db F).bytes ≡ 976)
+  → SF core db F
   → LegInvS core i db σ π → LegInvS core i post (upd σ M (L.up + L.mDn)) (upd π M (L.dn + L.mUp))
-step-slack core i db post M F L σ π own len fr mfr fk inv M2 o2 l2 S nd cp =
-  let o2d : (db M2).owner ≡ core = sym (own M2) ∙ o2 in let l2d : native.List.length (db M2).bytes ≡ 464 = sym (len M2) ∙ l2 in
-  let cpd : CorePfl core db S = λ k m. (sym (own k) ∙ (cp k m).0, sym (len k) ∙ (cp k m).1) in
+step-slack core i db post M F L σ π bk fr mfr fk inv M2 s2 S nd cp =
+  let s2d : SM core db M2 = bk M2 true s2 in
+  let ol2 = sm-ol core db M2 s2d in
+  let cpd : CorePfl core db S = λ k m. bk k false (cp k m) in
   let v = λ (d : svm.Account.Db) (k : ℕ). legI i d k M2 in
   bsp (eqb M2 M)
     (λ z. let e : M2 ≡ M = (eqb-eq-true_iff _ _).0 z in
       let s1 : upd σ M (L.up + L.mDn) M2 ≡ σ M2 + (L.up + L.mDn) = unfold upd in rw z refl in
-      let s2 : upd π M (L.dn + L.mUp) M2 ≡ π M2 + (L.dn + L.mUp) = unfold upd in rw z refl in
+      let s2' : upd π M (L.dn + L.mUp) M2 ≡ π M2 + (L.dn + L.mUp) = unfold upd in rw z refl in
       let own2 : legI i post F M2 + L.dn ≡ legI i db F M2 + L.up = rw e L.own in
       let mk2 : svm.Account.fld 8 post M2 (iTot i) + L.mDn ≡ svm.Account.fld 8 db M2 (iTot i) + L.mUp = rw e L.mkt in
       bsp (svm.Account.mem F S)
-        (λ m. let so = svm.Trace.sumv-one v db post F S nd m (λ k mk n. fr k M2 n (cpd k mk).0 (cpd k mk).1) in
-          let base = inv M2 o2d l2d S nd cpd in rw (s1, s2) (omega (so, own2, mk2, base)))
+        (λ m. let so = svm.Trace.sumv-one v db post F S nd m (λ k mk n. let q = sf-ol core db k (cpd k mk) in fr k M2 n q.0 q.1) in
+          let base = inv M2 s2d S nd cpd in rw (s1, s2') (omega (so, own2, mk2, base)))
         (λ m. let fS : svm.Trace.sumV v post S ≡ svm.Trace.sumV v db S
-              = svm.Trace.sumv-frame v db post S (λ k mk. fr k M2 (λ x. let y : svm.Account.mem F S ≡ true = rw x at mk in let w : true ≡ false = rw y at m in absurd cc) (cpd k mk).0 (cpd k mk).1) in
-          bsp (eqb (db F).owner core && eqb (native.List.length (db F).bytes) 976)
-            (λ c. let big = inv M2 o2d l2d (std.List.◌++◌ S [ F ]) (svm.Trace.nodup-snoc F S nd m)
-                (λ k mk. let ms2 : (svm.Account.mem k S || svm.Account.mem k [ F ]) ≡ true = rw (svm.Trace.mem-app k S [ F ]) at mk in
-                  bsp (svm.Account.mem k S) (λ a. cpd k a)
-                    (λ a. let ek : k ≡ F = (eqb-eq-true_iff _ _).0 (unfold svm.Account.mem in grind_qf (ms2, a)) in
-                      rw ek ((eqb-eq-true_iff _ _).0 (grind_qf c), (eqb-eq-true_iff _ _).0 (grind_qf c)))) in
-              let sn = svm.Trace.sumv-snoc v db F S in
-              rw (s1, s2) (omega (fS, big, sn, own2, mk2)))
-            (λ c. absurd (let t : (eqb (db F).owner core && eqb (native.List.length (db F).bytes) 976) ≡ true
-                = rw (fk.0, fk.1) (rw (svm.Account.eqb-refl core, svm.Account.eqb-refl 976) refl) in let y : true ≡ false = rw t at c in cc))))
+              = svm.Trace.sumv-frame v db post S (λ k mk. let q = sf-ol core db k (cpd k mk) in
+                  fr k M2 (λ x. let y : svm.Account.mem F S ≡ true = rw x at mk in let w : true ≡ false = rw y at m in absurd cc) q.0 q.1) in
+          let big = inv M2 s2d (std.List.◌++◌ S [ F ]) (svm.Trace.nodup-snoc F S nd m)
+              (λ k mk. let ms2 : (svm.Account.mem k S || svm.Account.mem k [ F ]) ≡ true = rw (svm.Trace.mem-app k S [ F ]) at mk in
+                bsp (svm.Account.mem k S) (λ a. cpd k a)
+                  (λ a. let ek : k ≡ F = (eqb-eq-true_iff _ _).0 (unfold svm.Account.mem in grind_qf (ms2, a)) in rw ek fk)) in
+          let sn = svm.Trace.sumv-snoc v db F S in
+          rw (s1, s2') (omega (fS, big, sn, own2, mk2))))
     (λ z. let ne : M2 ≡ M → ⊥ = (eqb-eq-false_iff _ _).0 z in
       let s1 : upd σ M (L.up + L.mDn) M2 ≡ σ M2 = unfold upd in rw z refl in
-      let s2 : upd π M (L.dn + L.mUp) M2 ≡ π M2 = unfold upd in rw z refl in
+      let s2' : upd π M (L.dn + L.mUp) M2 ≡ π M2 = unfold upd in rw z refl in
       let fS : svm.Trace.sumV v post S ≡ svm.Trace.sumV v db S
-        = svm.Trace.sumv-frame v db post S (λ k mk. bsp (eqb k F) (λ ek. rw ((eqb-eq-true_iff _ _).0 ek) (L.oth M2 ne)) (λ ek. fr k M2 ((eqb-eq-false_iff _ _).0 ek) (cpd k mk).0 (cpd k mk).1)) in
-      rw (s1, s2, fS, mfr M2 ne o2d l2d) (inv M2 o2d l2d S nd cpd))
+        = svm.Trace.sumv-frame v db post S (λ k mk. bsp (eqb k F) (λ ek. rw ((eqb-eq-true_iff _ _).0 ek) (L.oth M2 ne))
+            (λ ek. let q = sf-ol core db k (cpd k mk) in fr k M2 ((eqb-eq-false_iff _ _).0 ek) q.0 q.1)) in
+      rw (s1, s2', fS, mfr M2 ne ol2.0 ol2.1) (inv M2 s2d S nd cpd))
 
 pub slack-start : (core i : ℕ) (db : svm.Account.Db) → LegInv core i db → LegInvS core i db (λ k. 0) (λ k. 0)
-slack-start core i db inv M o l S nd cp = omega (inv M o l S nd cp)
+slack-start core i db inv M sm S nd cp = omega (inv M sm S nd cp)
 
 -- an op whose steps net out on every market (what they added ≤ what they paid) restores the invariant
 pub slack-end : (core i : ℕ) (db : svm.Account.Db) (σ π : ℕ → ℕ) → ((M : ℕ) → σ M ≤ π M) → LegInvS core i db σ π → LegInv core i db
-slack-end core i db σ π net inv M o l S nd cp = omega (inv M o l S nd cp, net M)
+slack-end core i db σ π net inv M sm S nd cp = omega (inv M sm S nd cp, net M)
 
 -- a step that moves no leg sum and no market total (a transfer between portfolios' capital)
-pub step-still : (core i : ℕ) (db post : svm.Account.Db) (σ π : ℕ → ℕ)
-  → ((k : ℕ) → (post k).owner ≡ (db k).owner) → ((k : ℕ) → native.List.length (post k).bytes ≡ native.List.length (db k).bytes)
+pub step-still : (core i : ℕ) (db post : svm.Account.Db) (σ π : ℕ → ℕ) → Back core db post
   → ((k M2 : ℕ) → legI i post k M2 ≡ legI i db k M2) → ((M2 : ℕ) → svm.Account.fld 8 post M2 (iTot i) ≡ svm.Account.fld 8 db M2 (iTot i))
   → LegInvS core i db σ π → LegInvS core i post σ π
-step-still core i db post σ π own len fr mfr inv M2 o2 l2 S nd cp =
+step-still core i db post σ π bk fr mfr inv M2 s2 S nd cp =
   let fS = svm.Trace.sumv-frame (λ d F. legI i d F M2) db post S (λ k mk. fr k M2) in
-  rw (fS, mfr M2) (inv M2 (sym (own M2) ∙ o2) (sym (len M2) ∙ l2) S nd (λ k m. (sym (own k) ∙ (cp k m).0, sym (len k) ∙ (cp k m).1)))
+  rw (fS, mfr M2) (inv M2 (bk M2 true s2) S nd (λ k m. bk k false (cp k m)))
 
 -- ---- AN OP AS A WHOLE on market M and portfolios A, B (A ≠ B): every other Core portfolio's sums and every
 -- other Core market's total unchanged, A's and B's sums on other markets unchanged, owners and sizes
@@ -337,8 +351,8 @@ abbrev pub half : svm.Account.Db → svm.Account.Db → ℕ → ℕ → svm.Acco
 half db post A M k = cond (eqb k A) (post k) (cond (eqb k M) (post k) (db k))
 
 pub op2-keeps : (core i : ℕ) (db post : svm.Account.Db) (M A B : ℕ) → Op2 core i db post M A B → (native.List.length (db M).bytes ≡ 464)
-  → LegInv core i db → LegInv core i post
-op2-keeps core i db post M A B o lM inv =
+  → Back core db post → SF core db A → SF core db B → LegInv core i db → LegInv core i post
+op2-keeps core i db post M A B o lM bk sA sB inv =
   let h = half db post A M in
   let hA : h A ≡ post A = rw (svm.Account.eqb-refl A) refl in
   let mA : (M ≡ A → ⊥) = λ e. let z : 464 ≡ 976 = sym lM ∙ ap (λ k. native.List.length (db k).bytes) e ∙ o.kA.1 in absurd cc in
@@ -356,20 +370,30 @@ op2-keeps core i db post M A B o lM inv =
   let own1 : (k : ℕ) → (h k).owner ≡ (db k).owner = λ k. sel1 k (hk k) in
   let len1 : (k : ℕ) → native.List.length (h k).bytes ≡ native.List.length (db k).bytes = λ k. sel2 k (hk k) in
   let hB : h B ≡ db B = hO B (λ e. o.ab (sym e)) (ne464 B o.kB.1) in
-  let S1 = step-slack core i db h M A L1 (λ k. 0) (λ k. 0) own1 len1
+  let S1 = step-slack core i db h M A L1 (λ k. 0) (λ k. 0) (λ k mk st. selb1 k (hk k) mk st)
       (λ k M2 na oc lc. rw (hO k na (ne464 k lc)) refl)
-      (λ M2 nm oc lc. unfold svm.Account.fld in rw (hO M2 (neA M2 lc) nm) refl) o.kA (slack-start core i db inv) in
+      (λ M2 nm oc lc. unfold svm.Account.fld in rw (hO M2 (neA M2 lc) nm) refl) sA (slack-start core i db inv) in
   let L2 : LegD i h post M B = record { up = legI i post B M ; dn = legI i h B M ; own = omega ; oth = λ M2 n. rw hB (o.othB M2 n)
       ; mUp = svm.Account.fld 8 post M (iTot i) ; mDn = svm.Account.fld 8 h M (iTot i) ; mkt = omega } in
-  let S2 = step-slack core i h post M B L2 _ _ (λ k. o.own k ∙ sym (own1 k)) (λ k. o.len k ∙ sym (len1 k))
+  let S2 = step-slack core i h post M B L2 _ _ (λ k mk st. selb2 k (hk k) mk st)
       (λ k M2 nb oc lc. fr2 k M2 nb (hk k) (sym (own1 k) ∙ oc) (sym (len1 k) ∙ lc))
       (λ M2 nm oc lc. let ld = sym (len1 M2) ∙ lc in let od = sym (own1 M2) ∙ oc in
         let e : h M2 ≡ db M2 = hO M2 (neA M2 ld) nm in unfold svm.Account.fld in rw e (unfold svm.Account.fld in o.frM M2 nm od ld))
-      (rw hB o.kB) S1 in
+      (rw hB sB) S1 in
   let eM : svm.Account.fld 8 h M (iTot i) ≡ svm.Account.fld 8 post M (iTot i) = unfold svm.Account.fld in rw hM refl in
   let eB : legI i h B M ≡ legI i db B M = rw hB refl in
   slack-end core i post _ _ (λ M2. unfold upd in bsp (eqb M2 M) (λ z. rw z (omega (o.net, eM, eB))) (λ z. rw z omega)) S2
   where
+    selb1 : (k : ℕ) → ((half db post A M k ≡ post k) × (k ≡ A)) ⊎ (((half db post A M k ≡ post k) × (k ≡ M)) ⊎ ((half db post A M k ≡ db k) × (k ≡ A → ⊥) × (k ≡ M → ⊥)))
+      → (mk : Bool) → perc.Global.stateOf core mk (half db post A M k) ≡ true → perc.Global.stateOf core mk (db k) ≡ true
+    selb1 k (inl x) mk st = bk k mk (rw x.0 at st)
+    selb1 k (inr (inl x)) mk st = bk k mk (rw x.0 at st)
+    selb1 k (inr (inr x)) mk st = rw x.0 at st
+    selb2 : (k : ℕ) → ((half db post A M k ≡ post k) × (k ≡ A)) ⊎ (((half db post A M k ≡ post k) × (k ≡ M)) ⊎ ((half db post A M k ≡ db k) × (k ≡ A → ⊥) × (k ≡ M → ⊥)))
+      → (mk : Bool) → perc.Global.stateOf core mk (post k) ≡ true → perc.Global.stateOf core mk (half db post A M k) ≡ true
+    selb2 k (inl x) mk st = rw x.0 st
+    selb2 k (inr (inl x)) mk st = rw x.0 st
+    selb2 k (inr (inr x)) mk st = rw x.0 (bk k mk st)
     sel1 : (k : ℕ) → ((half db post A M k ≡ post k) × (k ≡ A)) ⊎ (((half db post A M k ≡ post k) × (k ≡ M)) ⊎ ((half db post A M k ≡ db k) × (k ≡ A → ⊥) × (k ≡ M → ⊥)))
       → (half db post A M k).owner ≡ (db k).owner
     sel1 k (inl x) = rw x.0 (o.own k)
