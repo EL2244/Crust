@@ -147,11 +147,6 @@ local-ss I p ni cs es d d' h w a =
   let ot : (j : ℕ) → (d' j).owner ≡ (d j).owner = λ j. let s = svm.Contract.step-ok cs es d d' h in rw (← s.1) (svm.Contract.apply-owner es d j) in
   ss-ck I d d' ( λ k o. svm.Trace.step-others p cs es d d' h w k (λ x. ni (sym x ∙ o)) , λ k n o. absurd (n (sym (ot k) ∙ o)) ) a
 
-pub sumv-le : (v : Db → ℕ → ℕ) (d e : Db) (S : List ℕ) → ((s : ℕ) → mem s S ≡ true → v e s ≤ v d s) → sumV v e S ≤ sumV v d S
-unfolding sumV mem
-sumv-le v d e [] h = omega
-sumv-le v d e (s ∷ ss) h = omega (h s (grind_qf (eqb-refl s)), sumv-le v d e ss (λ x m. h x (grind_qf m)))
-
 -- a step under which every pool was a pool with no larger total, and every live receipt was one with no fewer shares
 pub ss-mono : (I : perc.Global.Ids) (d e : Db)
   → ((p : ℕ) → isPool I (e p) ≡ true → (isPool I (d p) ≡ true) × (fld 8 d p P_totalShares ≤ fld 8 e p P_totalShares))
@@ -160,37 +155,28 @@ ss-mono I d e hp hr A p pe =
   let q = hp p pe in
   ( (A p q.0).0 , λ S nd mm.
     let a = (A p q.0).1 S nd (λ r m. (hr p r (mm r m)).0) in
-    omega (sumv-le shV d e S (λ r m. (hr p r (mm r m)).1), a, q.1) )
+    omega (perc.Prog.Ledger.sumv-le shV d e S (λ r m. (hr p r (mm r m)).1), a, q.1) )
 
--- ... in particular a step whose writes miss every module account's owner / size / magic / pool binding / shares /
--- totalShares bytes (reading the same there) keeps the ledger
-pub ss-same : (I : perc.Global.Ids) (d e : Db)
-  → ((k : ℕ) → ((e k).owner ≡ (d k).owner) × (native.List.length (e k).bytes ≡ native.List.length (d k).bytes)
-       × (svm.Bytes.rd 4 (e k).bytes 0 ≡ svm.Bytes.rd 4 (d k).bytes 0) × (svm.Bytes.rd 32 (e k).bytes R_pool ≡ svm.Bytes.rd 32 (d k).bytes R_pool)
-       × (svm.Bytes.rd 8 (e k).bytes R_shares ≡ svm.Bytes.rd 8 (d k).bytes R_shares) × (svm.Bytes.rd 8 (e k).bytes P_totalShares ≡ svm.Bytes.rd 8 (d k).bytes P_totalShares))
-  → ShareSum I d → ShareSum I e
-unfolding isPool recOf perc.Receipts.liveRec
-ss-same I d e h = ss-mono I d e
-  (λ p pe. let x = h p in (rw (← x.0, ← x.1, ← x.2) pe, unfold fld in omega x.5))
-  (λ p r re. let x = h r in (rw (← x.0, ← x.1, ← x.2, ← x.3) re, unfold fld in omega x.4))
+-- ... in particular the ledger reads only owners, sizes, and the magic / pool binding / shares / totalShares bytes
+abbrev pub RS : List (ℕ × ℕ)
+RS = (0, 4) ∷ (R_pool, 32) ∷ (R_shares, 8) ∷ (P_totalShares, 8) ∷ []
 
-pub ss-eff : (I : perc.Global.Ids) (es : List svm.Contract.Eff) (d : Db)
-  → ((k : ℕ) → (svm.Contract.missesAll es k 0 4 && svm.Contract.missesAll es k R_pool 32 && svm.Contract.missesAll es k R_shares 8 && svm.Contract.missesAll es k P_totalShares 8) ≡ true)
-  → ShareSum I d → ShareSum I (svm.Contract.apply es d)
-ss-eff I es d h = ss-same I d (svm.Contract.apply es d) (λ k.
-  let x : (svm.Contract.missesAll es k 0 4 ≡ true) × (svm.Contract.missesAll es k R_pool 32 ≡ true) × (svm.Contract.missesAll es k R_shares 8 ≡ true)
-      × (svm.Contract.missesAll es k P_totalShares 8 ≡ true) = grind_qf (h k) in
-  ( svm.Contract.apply-owner es d k , svm.Contract.apply-length es d k
-  , unfold fld in svm.Contract.fld-apply-miss es d k 0 4 x.0 , unfold fld in svm.Contract.fld-apply-miss es d k R_pool 32 x.1
-  , unfold fld in svm.Contract.fld-apply-miss es d k R_shares 8 x.2 , unfold fld in svm.Contract.fld-apply-miss es d k P_totalShares 8 x.3 ))
+pub ss-dep : (I : perc.Global.Ids) → svm.Contract.DepOn (ShareSum I) RS
+unfolding isPool recOf perc.Receipts.liveRec svm.Contract.memR
+ss-dep I d e h = ss-mono I d e
+  (λ p pe. let x = h p in let m : svm.Bytes.rd 4 (e p).bytes 0 ≡ svm.Bytes.rd 4 (d p).bytes 0 = unfold fld in x.2 0 4 refl in
+    (rw (← x.0, ← x.1, ← m) pe, omega (x.2 P_totalShares 8 refl)))
+  (λ p r re. let x = h r in let m : svm.Bytes.rd 4 (e r).bytes 0 ≡ svm.Bytes.rd 4 (d r).bytes 0 = unfold fld in x.2 0 4 refl in
+    let b : svm.Bytes.rd 32 (e r).bytes R_pool ≡ svm.Bytes.rd 32 (d r).bytes R_pool = unfold fld in x.2 R_pool 32 refl in
+    (rw (← x.0, ← x.1, ← m, ← b) re, omega (x.2 R_shares 8 refl)))
 
 -- the request and the cancel write only the receipt's queue
 pub ss-request : (I : perc.Global.Ids) (k0 : ℕ) (ix : Ix) (d : Db) → ShareSum I d
   → ShareSum I (svm.Contract.apply (perc.Ins.Module.requestEffects k0 ix d) d)
-ss-request I k0 ix d = ss-eff I _ d (λ k. unfold perc.Ins.Module.requestEffects svm.Contract.missesAll svm.Contract.misses in grind_qf)
+ss-request I k0 ix d = svm.Contract.eff-free (ShareSum I) RS _ d (ss-dep I) (unfold perc.Ins.Module.requestEffects svm.Contract.missOffs svm.Contract.missR svm.Contract.offMiss in refl)
 
 pub ss-cancel : (I : perc.Global.Ids) (ix : Ix) (d : Db) → ShareSum I d → ShareSum I (svm.Contract.apply (perc.Ins.Module.cancelEffects ix d) d)
-ss-cancel I ix d = rw (perc.Ins.Module.cancel-effs ix d) (ss-eff I _ d (λ k. unfold svm.Contract.missesAll svm.Contract.misses in grind_qf))
+ss-cancel I ix d = rw (perc.Ins.Module.cancel-effs ix d) (svm.Contract.eff-free (ShareSum I) RS _ d (ss-dep I) (unfold svm.Contract.missOffs svm.Contract.missR svm.Contract.offMiss in refl))
 
 -- the close tombstones the receipt (no longer live, never a pool) and moves only lamports elsewhere
 pub ss-close : (I : perc.Global.Ids) (ix : Ix) (d : Db) → native.List.length (d (key ix 0)).bytes ≡ perc.Ins.Layout.REC_SIZE
@@ -252,10 +238,56 @@ wq-frame ix d k n =
   bsp (eqb (fld 8 d (key ix 0) perc.Ins.Layout.P_withdrawDelaySlots) 0) (λ z. rw z refl)
     (λ z. rw z (bsp (eqb (svm.Queue.consume (perc.Ins.Module.qOf d (key ix 1)) (svm.Bytes.rd 8 ix.ixd 1)).pending 0) (λ y. rw y (unfold mem in grind_qf n)) (λ y. rw y (unfold mem in grind_qf n))))
 
+-- ==== ONE RECEIPT r (bound to pool p0 afterwards) AND p0 CHANGE, NOTHING ELSE DOES: the ledger holds when p0's total
+-- grows by at least r's shares' growth (the generic per-pool ledger step, perc.Prog.Ledger.ledger-one)
+pub ss-two : (I : perc.Global.Ids) (es : List svm.Contract.Eff) (d : Db) (r p0 : ℕ)
+  → ((k : ℕ) → eqb k r ≡ false → eqb k p0 ≡ false → svm.Contract.apply es d k ≡ d k)
+  → native.List.length (d r).bytes ≡ perc.Ins.Layout.REC_SIZE → POOL_SIZE ≤ native.List.length (d p0).bytes
+  → fld 4 (svm.Contract.apply es d) p0 0 ≡ fld 4 d p0 0 → fld 32 (svm.Contract.apply es d) r R_pool ≡ p0
+  → shV (svm.Contract.apply es d) r + fld 8 d p0 P_totalShares ≤ cond (recOf I p0 (d r)) (shV d r) 0 + fld 8 (svm.Contract.apply es d) p0 P_totalShares
+  → ShareSum I d → ShareSum I (svm.Contract.apply es d)
+unfolding isPool recOf perc.Receipts.liveRec
+ss-two I es d r p0 fr lr lp pM rPe hd A p pe =
+  let e = svm.Contract.apply es d in
+  let oE : (k : ℕ) → (e k).owner ≡ (d k).owner = λ k. svm.Contract.apply-owner es d k in
+  let lE : (k : ℕ) → native.List.length (e k).bytes ≡ native.List.length (d k).bytes = λ k. svm.Contract.apply-length es d k in
+  let nP : (k : ℕ) → eqb k r ≡ true → isPool I (e k) ≡ true → ⊥ = λ k z y. let w : isPool I (e r) ≡ true = rw ((eqb-eq-true_iff _ _).0 z) at y in
+      let l2 : POOL_SIZE ≤ native.List.length (e r).bytes = (native.Bool.leb-eq-true_iff _ _).0 (unfold isPool in grind_qf w) in omega (l2, lE r, lr) in
+  let hp : (q : ℕ) → isPool I (e q) ≡ true → isPool I (d q) ≡ true = λ q qe. bsp (eqb q r) (λ z. absurd (nP q z qe))
+      (λ z. bsp (eqb q p0) (λ y. let pp = (eqb-eq-true_iff _ _).0 y in rw pp (let w : isPool I (e p0) ≡ true = rw pp at qe in
+          let pM' : svm.Bytes.rd 4 (e p0).bytes 0 ≡ svm.Bytes.rd 4 (d p0).bytes 0 = unfold fld in pM in rw (← oE p0, ← lE p0, ← pM') w))
+        (λ y. rw (← fr q z y) qe)) in
+  let hb : (q k : ℕ) → eqb k r ≡ false → recOf I q (e k) ≡ true → (recOf I q (d k) ≡ true) × (shV e k ≤ shV d k) = λ q k nr re.
+      let lk : native.List.length (e k).bytes ≡ perc.Ins.Layout.REC_SIZE = (eqb-eq-true_iff _ _).0 (unfold recOf perc.Receipts.liveRec in grind_qf re) in
+      let np : eqb k p0 ≡ false = (eqb-eq-false_iff _ _).1 (λ x. let y : native.List.length (e p0).bytes ≡ perc.Ins.Layout.REC_SIZE = rw x at lk in omega (y, lE p0, lp)) in
+      let ek = fr k nr np in (rw ek at re, unfold fld in rw ek omega) in
+  let hT : (q : ℕ) → eqb q p0 ≡ false → isPool I (e q) ≡ true → fld 8 d q P_totalShares ≤ fld 8 e q P_totalShares = λ q y qe.
+      bsp (eqb q r) (λ z. absurd (nP q z qe)) (λ z. unfold fld in rw (fr q z y) omega) in
+  let hr : (q : ℕ) → recOf I q (e r) ≡ true → q ≡ p0 = λ q re. sym (unfold fld in (eqb-eq-true_iff _ _).0 (unfold recOf in grind_qf re)) ∙ rPe in
+  ( (A p (hp p pe)).0
+  , perc.Prog.Ledger.ledger-one (isPool I) (recOf I) shV (λ x q. fld 8 x q P_totalShares) d e r p0 hp hb hT hr hd (λ q qe. (A q qe).1) p pe )
+
+-- the pool p0 a receipt checks name is a pool holding at least the receipt's shares
+pub pool-at : (I : perc.Global.Ids) (d : Db) (r p0 : ℕ) → (d p0).owner ≡ I.ins → POOL_SIZE ≤ native.List.length (d p0).bytes
+  → fld 4 d p0 perc.Ins.Layout.P_magic ≡ MAGIC_INS_POOL → ShareSum I d → (p0 < 2 ^ 256) × (recOf I p0 (d r) ≡ true → shV d r ≤ fld 8 d p0 P_totalShares)
+unfolding isPool nodupL mem
+pool-at I d r p0 o lp mg A =
+  let mg' : svm.Bytes.rd 4 (d p0).bytes perc.Ins.Layout.P_magic ≡ MAGIC_INS_POOL = unfold fld in mg in
+  let pd : isPool I (d p0) ≡ true = rw (o, mg') (grind_qf (eqb-refl I.ins, (native.Bool.leb-eq-true_iff _ _).1 lp)) in
+  let s1 : sumV shV d (r ∷ []) ≡ shV d r = unfold sumV in omega in
+  ( (A p0 pd).0 , λ rl. let kr : (k : ℕ) → mem k (r ∷ []) ≡ true → k ≡ r = λ k mk. (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf mk) in
+      omega ((A p0 pd).1 (r ∷ []) refl (λ k mk. rw (kr k mk) rl), s1) )
+
+pub rec-at : (I : perc.Global.Ids) (d : Db) (r p0 : ℕ) → (d r).owner ≡ I.ins → native.List.length (d r).bytes ≡ perc.Ins.Layout.REC_SIZE
+  → fld 4 d r perc.Ins.Layout.R_magic ≡ perc.Ins.Layout.MAGIC_INS_RECPT → fld 32 d r R_pool ≡ p0 → recOf I p0 (d r) ≡ true
+unfolding recOf perc.Receipts.liveRec
+rec-at I d r p0 o lr mg rb = let mg' : svm.Bytes.rd 4 (d r).bytes perc.Ins.Layout.R_magic ≡ perc.Ins.Layout.MAGIC_INS_RECPT = unfold fld in mg in
+  let rb' : svm.Bytes.rd 32 (d r).bytes R_pool ≡ p0 = unfold fld in rb in rw (o, lr, mg', rb') (grind_qf (eqb-refl I.ins, eqb-refl p0))
+
 pub ss-withdraw : (I : perc.Global.Ids) (k0 : ℕ) (ix : Ix) (d : Db) → ix.prog ≡ I.ins
   → allOk (perc.Ins.Module.withdrawChecks k0 ix d) ≡ true → ShareSum I d → ShareSum I (svm.Contract.apply (perc.Ins.Module.withdrawEffects ix d) d)
-unfolding isPool recOf perc.Receipts.liveRec perc.Ins.Module.withdrawEffects nodupL mem
-ss-withdraw I k0 ix d pi h A p pe =
+unfolding perc.Ins.Module.withdrawEffects
+ss-withdraw I k0 ix d pi h A =
   let r = key ix 1 in let p0 = key ix 0 in let burn = svm.Bytes.rd 8 ix.ixd 1 in
   let L = perc.Ins.Module.wLocal ix d in let Q = perc.Ins.Module.wQueue ix d in
   let e = svm.Contract.apply (std.List.◌++◌ L Q) d in
@@ -265,108 +297,22 @@ ss-withdraw I k0 ix d pi h A p pe =
       × (leb burn (fld 8 d r R_shares) ≡ true) × (svm.Account.isDup ix 1 ≡ false) × (leb 10 (svm.Account.nAccs ix) ≡ true)
     = unfold perc.Ins.Module.withdrawChecks perc.Ins.Module.poolChecks perc.Ins.Module.receiptChecks perc.Ins.Module.nonDup allOk in grind_qf h in
   let n10 : eqb r p0 ≡ false = (eqb-eq-false_iff _ _).1 (λ x. svm.Account.nonDup-ne ix 1 0 X.8 omega (omega ((native.Bool.leb-eq-true_iff _ _).0 X.9)) x) in
-  let n01 : eqb p0 r ≡ false = perc.Showcase.PnlStep.flp n10 in
   let lr : native.List.length (d r).bytes ≡ perc.Ins.Layout.REC_SIZE = (eqb-eq-true_iff _ _).0 (unfold perc.Ins.Module.len in X.4) in
   let lp : POOL_SIZE ≤ native.List.length (d p0).bytes = (native.Bool.leb-eq-true_iff _ _).0 (unfold perc.Ins.Module.len in X.1) in
-  let bl : burn ≤ fld 8 d r R_shares = (native.Bool.leb-eq-true_iff _ _).0 X.7 in
   let rb : fld 32 d r R_pool ≡ p0 = (eqb-eq-true_iff _ _).0 X.6 in
   let R = wd-reads ix d n10 lr lp in
   let ap0 = svm.Contract.apply-append L Q d in
   let fE : (k o w : ℕ) → svm.Contract.missesAll L k o w ≡ true → o + w ≤ 88 → fld w e k o ≡ fld w d k o = λ k o w mL h88.
       rw ap0 (svm.Contract.fld-apply-miss Q (svm.Contract.apply L d) k o w (wq-miss ix d k o w h88) ∙ svm.Contract.fld-apply-miss L d k o w mL) in
-  let rM : fld 4 e r 0 ≡ fld 4 d r 0 = fE r 0 4 (unfold perc.Ins.Module.wLocal svm.Contract.missesAll svm.Contract.misses in grind_qf n10) omega in
-  let rP : fld 32 e r R_pool ≡ fld 32 d r R_pool = fE r R_pool 32 (unfold perc.Ins.Module.wLocal svm.Contract.missesAll svm.Contract.misses in grind_qf n10) omega in
-  let pM : fld 4 e p0 0 ≡ fld 4 d p0 0 = fE p0 0 4 (unfold perc.Ins.Module.wLocal svm.Contract.missesAll svm.Contract.misses in grind_qf n01) omega in
-  let fr : (k : ℕ) → eqb k r ≡ false → eqb k p0 ≡ false → e k ≡ d k = λ k a b. rw ap0 (svm.Contract.apply-frame Q _ k (wq-frame ix d k a)
-      ∙ svm.Contract.apply-frame L d k (unfold perc.Ins.Module.wLocal svm.Contract.foot svm.Contract.effKey mem in grind_qf (a, b))) in
-  let oE : (k : ℕ) → (e k).owner ≡ (d k).owner = λ k. svm.Contract.apply-owner _ d k in
-  let lE : (k : ℕ) → native.List.length (e k).bytes ≡ native.List.length (d k).bytes = λ k. svm.Contract.apply-length _ d k in
-  -- a live receipt at e is r (bound to p0) or kept; p0 is no receipt (its size)
-  let recE : (k : ℕ) → recOf I p (e k) ≡ true → (eqb k r ≡ false) → (eqb k p0 ≡ false) × (recOf I p (d k) ≡ true) × (shV e k ≡ shV d k) = λ k re nr.
-      let lk : native.List.length (e k).bytes ≡ perc.Ins.Layout.REC_SIZE = (eqb-eq-true_iff _ _).0 (unfold recOf perc.Receipts.liveRec in grind_qf re) in
-      let np : eqb k p0 ≡ false = (eqb-eq-false_iff _ _).1 (λ x. let y : native.List.length (e p0).bytes ≡ perc.Ins.Layout.REC_SIZE = rw x at lk in omega (y, lE p0, lp)) in
-      let ek = fr k nr np in (np, rw ek at re, unfold fld in rw ek refl) in
-  let pE : isPool I (d p) ≡ true = bsp (eqb p r)
-      (λ z. let pr = (eqb-eq-true_iff _ _).0 z in absurd (let y : isPool I (e r) ≡ true = rw pr at pe in
-        let l2 : POOL_SIZE ≤ native.List.length (e r).bytes = (native.Bool.leb-eq-true_iff _ _).0 (unfold isPool in grind_qf y) in omega (l2, lE r, lr)))
-      (λ z. bsp (eqb p p0) (λ y. let pp = (eqb-eq-true_iff _ _).0 y in rw pp (let w : isPool I (e p0) ≡ true = rw pp at pe in
-          let pM' : svm.Bytes.rd 4 (e p0).bytes 0 ≡ svm.Bytes.rd 4 (d p0).bytes 0 = unfold fld in pM in
-          rw (← oE p0, ← lE p0, ← pM') w))
-        (λ y. rw (← fr p z y) pe)) in
-  -- r at e is r at d with burn fewer shares, still bound to p0
-  let rPe : fld 32 e r R_pool ≡ p0 = rP ∙ rb in
-  let rLd : recOf I p0 (d r) ≡ true = unfold recOf perc.Receipts.liveRec in
-      let o : (d r).owner ≡ I.ins = (eqb-eq-true_iff _ _).0 X.3 ∙ pi in
-      let mg : fld 4 d r perc.Ins.Layout.R_magic ≡ perc.Ins.Layout.MAGIC_INS_RECPT = (eqb-eq-true_iff _ _).0 X.5 in
-      let mg' : svm.Bytes.rd 4 (d r).bytes perc.Ins.Layout.R_magic ≡ perc.Ins.Layout.MAGIC_INS_RECPT = unfold fld in mg in
-      let rb' : svm.Bytes.rd 32 (d r).bytes R_pool ≡ p0 = unfold fld in rb in
-      rw (o, lr, mg', rb') (grind_qf (eqb-refl I.ins, eqb-refl p0)) in
-  ( (A p pE).0 , λ S nd mm.
-    -- members of S other than r read as at d
-    let memE : (k : ℕ) → mem k S ≡ true → eqb k r ≡ false → (recOf I p (d k) ≡ true) × (shV e k ≡ shV d k) = λ k mk nk.
-        let x = recE k (mm k mk) nk in (x.1, x.2) in
-    bsp (eqb p p0)
-      (λ y. let pp = (eqb-eq-true_iff _ _).0 y in
-        let tE : fld 8 e p P_totalShares ≡ fld 8 d p P_totalShares - burn = rw pp R.1 in
-        let rL : recOf I p (d r) ≡ true = rw pp rLd in
-        bsp (mem r S)
-          (λ mr. let so = svm.Trace.sumv-one shV d e r S nd mr (λ k mk nk. (memE k mk ((eqb-eq-false_iff _ _).1 nk)).1) in
-            let a = (A p pE).1 S nd (λ k mk. bsp (eqb k r) (λ z. rw ((eqb-eq-true_iff _ _).0 z) rL) (λ z. (memE k mk z).0)) in
-            let a1 = (A p pE).1 (r ∷ []) refl (λ k mk. let kr : k ≡ r = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf mk) in rw kr rL) in
-            let s1 : sumV shV d (r ∷ []) ≡ shV d r = unfold sumV in omega in
-            omega (so, a, tE, R.0, bl, a1, s1))
-          (λ mr. let sf = svm.Trace.sumv-frame shV d e S (λ k mk. (memE k mk (bsp (eqb k r) (λ z. absurd (let q : mem r S ≡ true = rw ((eqb-eq-true_iff _ _).0 z) at mk in let q2 : true ≡ false = sym q ∙ mr in cc)) (λ z. z))).1) in
-            let nd2 : nodupL (r ∷ S) ≡ true = unfold nodupL in grind_qf (mr, nd) in
-            let a = (A p pE).1 (r ∷ S) nd2 (λ k mk. bsp (eqb k r) (λ z. rw ((eqb-eq-true_iff _ _).0 z) rL)
-                (λ z. (memE k (unfold mem in grind_qf (mk, z)) z).0)) in
-            let s2 : sumV shV d (r ∷ S) ≡ shV d r + sumV shV d S = unfold sumV in refl in
-            omega (sf, a, s2, tE, bl)))
-      (λ y. let nrS : (k : ℕ) → mem k S ≡ true → eqb k r ≡ false = λ k mk. bsp (eqb k r)
-            (λ z. absurd (let kr = (eqb-eq-true_iff _ _).0 z in let re : recOf I p (e r) ≡ true = rw kr at (mm k mk) in
-              let pr : fld 32 e r R_pool ≡ p = unfold fld in (eqb-eq-true_iff _ _).0 (unfold recOf in grind_qf re) in
-              let q : eqb p p0 ≡ true = (eqb-eq-true_iff _ _).1 (sym pr ∙ rPe) in let q2 : true ≡ false = sym q ∙ y in cc)) (λ z. z) in
-        let sf = svm.Trace.sumv-frame shV d e S (λ k mk. (memE k mk (nrS k mk)).1) in
-        let npr : eqb p r ≡ false = (eqb-eq-false_iff _ _).1 (λ x. let w : isPool I (e r) ≡ true = rw x at pe in
-            let l2 : POOL_SIZE ≤ native.List.length (e r).bytes = (native.Bool.leb-eq-true_iff _ _).0 (unfold isPool in grind_qf w) in omega (l2, lE r, lr)) in
-        let tE : fld 8 e p P_totalShares ≡ fld 8 d p P_totalShares = unfold fld in rw (fr p npr y) refl in
-        let a = (A p pE).1 S nd (λ k mk. (memE k mk (nrS k mk)).0) in
-        omega (sf, tE, a)) )
-
--- ---- a set without one element
-unfoldable pub drop1 : ℕ → List ℕ → List ℕ
-drop1 r [] = []
-drop1 r (s ∷ ss) = cond (eqb s r) ss (s ∷ drop1 r ss)
-
-pub drop1-mem : (r k : ℕ) (S : List ℕ) → mem k (drop1 r S) ≡ true → mem k S ≡ true
-unfolding drop1 mem
-drop1-mem r k [] h = h
-drop1-mem r k (s ∷ ss) h = bsp (eqb s r) (λ z. let h2 = rw z at h in grind_qf h2) (λ z. let h2 = rw z at h in
-  bsp (eqb k s) (λ y. grind_qf y) (λ y. let h3 : mem k (drop1 r ss) ≡ true = grind_qf (h2, y) in grind_qf (drop1-mem r k ss h3)))
-
-pub drop1-ne : (r k : ℕ) (S : List ℕ) → nodupL S ≡ true → mem k (drop1 r S) ≡ true → eqb k r ≡ false
-unfolding drop1 mem nodupL
-drop1-ne r k [] nd h = absurd (let x : false ≡ true = h in cc)
-drop1-ne r k (s ∷ ss) nd h = bsp (eqb s r)
-  (λ z. let h2 : mem k ss ≡ true = rw z at h in let sr = (eqb-eq-true_iff _ _).0 z in
-    let nm : mem s ss ≡ false = grind_qf nd in (eqb-eq-false_iff _ _).1 (λ e. let y : mem s ss ≡ true = rw (sr, ← e) h2 in let q : true ≡ false = sym y ∙ nm in cc))
-  (λ z. let h2 = rw z at h in bsp (eqb k s) (λ y. rw ((eqb-eq-true_iff _ _).0 y) z)
-    (λ y. drop1-ne r k ss (grind_qf nd) (grind_qf (h2, y))))
-
-pub drop1-nd : (r : ℕ) (S : List ℕ) → nodupL S ≡ true → nodupL (drop1 r S) ≡ true
-unfolding drop1 nodupL
-drop1-nd r [] nd = refl
-drop1-nd r (s ∷ ss) nd = bsp (eqb s r) (λ z. rw z (grind_qf nd))
-  (λ z. rw z (let nm : mem s ss ≡ false = grind_qf nd in
-    let n2 : mem s (drop1 r ss) ≡ false = bsp (mem s (drop1 r ss)) (λ y. absurd (let q = drop1-mem r s ss y in let w : true ≡ false = sym q ∙ nm in cc)) (λ y. y) in
-    grind_qf (n2, drop1-nd r ss (grind_qf nd))))
-
-pub drop1-sum : (v : Db → ℕ → ℕ) (d : Db) (r : ℕ) (S : List ℕ) → nodupL S ≡ true
-  → sumV v d S ≡ cond (mem r S) (v d r) 0 + sumV v d (drop1 r S)
-unfolding drop1 sumV mem nodupL
-drop1-sum v d r [] nd = refl
-drop1-sum v d r (s ∷ ss) nd = bsp (eqb s r)
-  (λ z. let sr = (eqb-eq-true_iff _ _).0 z in rw (z, sr, eqb-refl r) refl)
-  (λ z. let rs : eqb r s ≡ false = perc.Showcase.PnlStep.flp z in rw (z, rs, drop1-sum v d r ss (grind_qf nd)) omega)
+  let rL = rec-at I d r p0 ((eqb-eq-true_iff _ _).0 X.3 ∙ pi) lr ((eqb-eq-true_iff _ _).0 X.5) rb in
+  let pa = pool-at I d r p0 ((eqb-eq-true_iff _ _).0 X.0 ∙ pi) lp ((eqb-eq-true_iff _ _).0 X.2) A in
+  ss-two I (std.List.◌++◌ L Q) d r p0
+    (λ k a b. rw ap0 (svm.Contract.apply-frame Q _ k (wq-frame ix d k a)
+      ∙ svm.Contract.apply-frame L d k (unfold perc.Ins.Module.wLocal svm.Contract.foot svm.Contract.effKey mem in grind_qf (a, b))))
+    lr lp
+    (fE p0 0 4 (unfold perc.Ins.Module.wLocal svm.Contract.missesAll svm.Contract.misses in grind_qf (perc.Showcase.PnlStep.flp n10)) omega)
+    (fE r R_pool 32 (unfold perc.Ins.Module.wLocal svm.Contract.missesAll svm.Contract.misses in grind_qf n10) omega ∙ rb)
+    (rw rL (omega (R.0, R.1, (native.Bool.leb-eq-true_iff _ _).0 X.7, pa.1 rL))) A
 
 -- ==== THE DEPOSIT: the receipt gains its minted shares (a fresh one is stamped live and bound to the pool), the pool's
 -- total gains at least as many
@@ -397,14 +343,13 @@ nt-ge S nav tn amt = bsp (eqb S 0) (λ z. let s0 = (eqb-eq-true_iff _ _).0 z in 
 
 pub ss-deposit : (I : perc.Global.Ids) (k0 : ℕ) (ix : Ix) (d : Db) → ix.prog ≡ I.ins
   → allOk (perc.Ins.Module.depositChecks k0 ix d) ≡ true → ShareSum I d → ShareSum I (svm.Contract.apply (perc.Ins.Module.depositEffects k0 ix d) d)
-unfolding isPool recOf perc.Receipts.liveRec nodupL mem
-ss-deposit I k0 ix d pi h A p pe =
+ss-deposit I k0 ix d pi h A =
   let r = key ix 1 in let p0 = key ix 0 in let m = key ix 4 in let amt = svm.Bytes.rd 8 ix.ixd 1 in
   let S0 = fld 8 d p0 P_totalShares in let nav = perc.Ins.Module.dNav k0 d m in let tn = perc.Ins.Module.tNav k0 d m in
   let mi = perc.Ins.Module.minted S0 tn amt in
   let fresh = eqb (fld 4 d r perc.Ins.Layout.R_magic) 0 in
   let oldSh = cond fresh 0 (fld 8 d r R_shares) in
-  let es = perc.Ins.Module.depositEffects k0 ix d in let e = svm.Contract.apply es d in
+  let es = perc.Ins.Module.depositEffects k0 ix d in
   let X : (eqb (d p0).owner ix.prog ≡ true) × (leb POOL_SIZE (perc.Ins.Module.len d p0) ≡ true) × (eqb (fld 4 d p0 perc.Ins.Layout.P_magic) MAGIC_INS_POOL ≡ true)
       × (eqb (d r).owner ix.prog ≡ true) × (eqb (perc.Ins.Module.len d r) perc.Ins.Layout.REC_SIZE ≡ true)
       × ((fresh || eqb (fld 4 d r perc.Ins.Layout.R_magic) perc.Ins.Layout.MAGIC_INS_RECPT) ≡ true) × ((fresh || eqb (fld 32 d r R_pool) p0) ≡ true)
@@ -416,75 +361,23 @@ ss-deposit I k0 ix d pi h A p pe =
   let n01 : eqb p0 r ≡ false = perc.Showcase.PnlStep.flp n10 in
   let lr : native.List.length (d r).bytes ≡ perc.Ins.Layout.REC_SIZE = (eqb-eq-true_iff _ _).0 (unfold perc.Ins.Module.len in X.4) in
   let lp : POOL_SIZE ≤ native.List.length (d p0).bytes = (native.Bool.leb-eq-true_iff _ _).0 (unfold perc.Ins.Module.len in X.1) in
-  let op0 : (d p0).owner ≡ I.ins = (eqb-eq-true_iff _ _).0 X.0 ∙ pi in
-  let mp0 : svm.Bytes.rd 4 (d p0).bytes perc.Ins.Layout.P_magic ≡ MAGIC_INS_POOL = unfold fld in (eqb-eq-true_iff _ _).0 X.2 in
-  let pd0 : isPool I (d p0) ≡ true = unfold isPool in rw (op0, mp0) (grind_qf (eqb-refl I.ins, (native.Bool.leb-eq-true_iff _ _).1 lp)) in
-  let kb : p0 < 2 ^ 256 = (A p0 pd0).0 in
+  let pa = pool-at I d r p0 ((eqb-eq-true_iff _ _).0 X.0 ∙ pi) lp ((eqb-eq-true_iff _ _).0 X.2) A in
   let tb : perc.Ins.Module.newTotal S0 nav tn amt < 2 ^ 64 = unfold perc.Ins.Module.newTotal in bsp (eqb S0 0)
       (λ z. rw z ((native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.Ins.Module.U64 in grind_qf (X.9, z))))
       (λ z. rw z ((native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.Ins.Module.U64 in grind_qf (X.10, z)))) in
-  let sb : oldSh + mi < 2 ^ 64 = (native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.Ins.Module.U64 in X.11) in
-  let R = dep-reads k0 ix d n10 lr lp kb tb sb in
+  let R = dep-reads k0 ix d n10 lr lp pa.0 tb ((native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.Ins.Module.U64 in X.11)) in
   let ntg = nt-ge S0 nav tn amt in
-  let fr : (k : ℕ) → eqb k r ≡ false → eqb k p0 ≡ false → e k ≡ d k = λ k a b. svm.Contract.apply-frame es d k
-      (unfold perc.Ins.Module.depositEffects svm.Contract.foot svm.Contract.effKey mem in bsp fresh (λ z. rw z (grind_qf (a, b))) (λ z. rw z (grind_qf (a, b)))) in
-  let oE : (k : ℕ) → (e k).owner ≡ (d k).owner = λ k. svm.Contract.apply-owner es d k in
-  let lE : (k : ℕ) → native.List.length (e k).bytes ≡ native.List.length (d k).bytes = λ k. svm.Contract.apply-length es d k in
-  let pM : svm.Bytes.rd 4 (e p0).bytes 0 ≡ svm.Bytes.rd 4 (d p0).bytes 0 = unfold fld in svm.Contract.fld-apply-miss es d p0 0 4
-      (unfold perc.Ins.Module.depositEffects svm.Contract.missesAll svm.Contract.misses in bsp fresh (λ z. rw z (grind_qf n01)) (λ z. rw z (grind_qf n01))) in
-  let recE : (k : ℕ) → recOf I p (e k) ≡ true → (eqb k r ≡ false) → (eqb k p0 ≡ false) × (recOf I p (d k) ≡ true) × (shV e k ≡ shV d k) = λ k re nr.
-      let lk : native.List.length (e k).bytes ≡ perc.Ins.Layout.REC_SIZE = (eqb-eq-true_iff _ _).0 (unfold recOf perc.Receipts.liveRec in grind_qf re) in
-      let np : eqb k p0 ≡ false = (eqb-eq-false_iff _ _).1 (λ x. let y : native.List.length (e p0).bytes ≡ perc.Ins.Layout.REC_SIZE = rw x at lk in omega (y, lE p0, lp)) in
-      let ek = fr k nr np in (np, rw ek at re, unfold fld in rw ek refl) in
-  let pE : isPool I (d p) ≡ true = bsp (eqb p r)
-      (λ z. let pr = (eqb-eq-true_iff _ _).0 z in absurd (let y : isPool I (e r) ≡ true = rw pr at pe in
-        let l2 : POOL_SIZE ≤ native.List.length (e r).bytes = (native.Bool.leb-eq-true_iff _ _).0 (unfold isPool in grind_qf y) in omega (l2, lE r, lr)))
-      (λ z. bsp (eqb p p0) (λ y. let pp = (eqb-eq-true_iff _ _).0 y in rw pp (let w : isPool I (e p0) ≡ true = rw pp at pe in rw (← oE p0, ← lE p0, ← pM) w))
-        (λ y. rw (← fr p z y) pe)) in
-  let rPe : fld 32 e r R_pool ≡ p0 = bsp fresh (λ z. (rw z at R.2).1)
-      (λ z. let q : eqb (fld 32 d r R_pool) p0 ≡ true = rw z at X.6 in (rw z at R.2).1 ∙ (eqb-eq-true_iff _ _).0 q) in
-  ( (A p pE).0 , λ S nd mm.
-    let memE : (k : ℕ) → mem k S ≡ true → eqb k r ≡ false → (recOf I p (d k) ≡ true) × (shV e k ≡ shV d k) = λ k mk nk.
-        let x = recE k (mm k mk) nk in (x.1, x.2) in
-    let Ds = drop1 r S in
-    let ndD : nodupL Ds ≡ true = drop1-nd r S nd in
-    let inDs : (k : ℕ) → mem k Ds ≡ true → (mem k S ≡ true) × (eqb k r ≡ false) = λ k m2. (drop1-mem r k S m2, drop1-ne r k S nd m2) in
-    let sDs : sumV shV e Ds ≡ sumV shV d Ds = svm.Trace.sumv-frame shV d e Ds (λ k m2. let q = inDs k m2 in (memE k q.0 q.1).1) in
-    let spl : sumV shV e S ≡ cond (mem r S) (shV e r) 0 + sumV shV e Ds = drop1-sum shV e r S nd in
-    let cl : cond (mem r S) (shV e r) 0 ≤ shV e r = bsp (mem r S) (λ z. rw z omega) (λ z. rw z omega) in
-    let rD : mem r Ds ≡ false = bsp (mem r Ds) (λ z. absurd (let q = (inDs r z).1 in let w : true ≡ false = sym (eqb-refl r) ∙ q in cc)) (λ z. z) in
-    bsp (eqb p p0)
-      (λ y. let pp = (eqb-eq-true_iff _ _).0 y in
-        let tE : fld 8 e p P_totalShares ≡ perc.Ins.Module.newTotal S0 nav tn amt = rw pp R.0 in
-        let tD : fld 8 d p P_totalShares ≡ S0 = rw pp refl in
-        let membD : (k : ℕ) → mem k Ds ≡ true → recOf I p (d k) ≡ true = λ k m2. let q = inDs k m2 in (memE k q.0 q.1).0 in
-        bsp fresh
-          (λ fz. let a = (A p pE).1 Ds ndD membD in
-            let c0 : oldSh + mi ≡ mi = rw fz omega in
-            let sh0 : shV e r ≡ mi = R.1 ∙ c0 in
-            omega (spl, cl, sDs, a, sh0, tE, tD, ntg))
-          (λ fz. let mg : fld 4 d r perc.Ins.Layout.R_magic ≡ perc.Ins.Layout.MAGIC_INS_RECPT = (eqb-eq-true_iff _ _).0 (let q = rw fz at X.5 in q) in
-            let pl : fld 32 d r R_pool ≡ p0 = (eqb-eq-true_iff _ _).0 (let q = rw fz at X.6 in q) in
-            let mg' : svm.Bytes.rd 4 (d r).bytes perc.Ins.Layout.R_magic ≡ perc.Ins.Layout.MAGIC_INS_RECPT = unfold fld in mg in
-            let pl' : svm.Bytes.rd 32 (d r).bytes R_pool ≡ p0 = unfold fld in pl in
-            let or : (d r).owner ≡ I.ins = (eqb-eq-true_iff _ _).0 X.3 ∙ pi in
-            let rL : recOf I p (d r) ≡ true = rw pp (unfold recOf perc.Receipts.liveRec in rw (or, lr, mg', pl') (grind_qf (eqb-refl I.ins, eqb-refl p0))) in
-            let nd2 : nodupL (r ∷ Ds) ≡ true = unfold nodupL in grind_qf (rD, ndD) in
-            let a = (A p pE).1 (r ∷ Ds) nd2 (λ k mk. bsp (eqb k r) (λ z. rw ((eqb-eq-true_iff _ _).0 z) rL) (λ z. membD k (unfold mem in grind_qf (mk, z)))) in
-            let s2 : sumV shV d (r ∷ Ds) ≡ shV d r + sumV shV d Ds = unfold sumV in refl in
-            let c1 : oldSh + mi ≡ shV d r + mi = rw fz refl in
-            let shr : shV e r ≡ shV d r + mi = R.1 ∙ c1 in
-            omega (spl, cl, sDs, a, s2, shr, tE, tD, ntg)))
-      (λ y. let nrS : (k : ℕ) → mem k S ≡ true → eqb k r ≡ false = λ k mk. bsp (eqb k r)
-            (λ z. absurd (let kr = (eqb-eq-true_iff _ _).0 z in let re : recOf I p (e r) ≡ true = rw kr at (mm k mk) in
-              let pr : fld 32 e r R_pool ≡ p = unfold fld in (eqb-eq-true_iff _ _).0 (unfold recOf in grind_qf re) in
-              let q : eqb p p0 ≡ true = (eqb-eq-true_iff _ _).1 (sym pr ∙ rPe) in let q2 : true ≡ false = sym q ∙ y in cc)) (λ z. z) in
-        let sf = svm.Trace.sumv-frame shV d e S (λ k mk. (memE k mk (nrS k mk)).1) in
-        let npr : eqb p r ≡ false = (eqb-eq-false_iff _ _).1 (λ x. let w : isPool I (e r) ≡ true = rw x at pe in
-            let l2 : POOL_SIZE ≤ native.List.length (e r).bytes = (native.Bool.leb-eq-true_iff _ _).0 (unfold isPool in grind_qf w) in omega (l2, lE r, lr)) in
-        let tE : fld 8 e p P_totalShares ≡ fld 8 d p P_totalShares = unfold fld in rw (fr p npr y) refl in
-        let a = (A p pE).1 S nd (λ k mk. (memE k mk (nrS k mk)).0) in
-        omega (sf, tE, a)) )
+  ss-two I es d r p0
+    (λ k a b. svm.Contract.apply-frame es d k (unfold perc.Ins.Module.depositEffects svm.Contract.foot svm.Contract.effKey mem in
+      bsp fresh (λ z. rw z (grind_qf (a, b))) (λ z. rw z (grind_qf (a, b)))))
+    lr lp
+    (svm.Contract.fld-apply-miss es d p0 0 4 (unfold perc.Ins.Module.depositEffects svm.Contract.missesAll svm.Contract.misses in
+      bsp fresh (λ z. rw z (grind_qf n01)) (λ z. rw z (grind_qf n01))))
+    (bsp fresh (λ z. (rw z at R.2).1) (λ z. let q : eqb (fld 32 d r R_pool) p0 ≡ true = rw z at X.6 in (rw z at R.2).1 ∙ (eqb-eq-true_iff _ _).0 q))
+    (bsp fresh (λ z. let c0 : oldSh ≡ 0 = rw z refl in omega (R.0, R.1, ntg, c0))
+      (λ z. let rL = rec-at I d r p0 ((eqb-eq-true_iff _ _).0 X.3 ∙ pi) lr ((eqb-eq-true_iff _ _).0 (let q = rw z at X.5 in q))
+          ((eqb-eq-true_iff _ _).0 (let q = rw z at X.6 in q)) in
+        let c1 : oldSh ≡ shV d r = rw z refl in rw rL (omega (R.0, R.1, ntg, c1)))) A
 
 -- ==== EVERY SUCCESSFUL INSURANCE MODULE INSTRUCTION KEEPS THE LEDGER (its Core CPIs keep the module's accounts)
 pub ins-ss : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → ix.prog ≡ I.ins
