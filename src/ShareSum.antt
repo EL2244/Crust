@@ -144,3 +144,76 @@ pub local-ss : (I : perc.Global.Ids) (p : ℕ) → (p ≡ I.ins → ⊥) → per
 local-ss I p ni cs es d d' h w a =
   let ot : (j : ℕ) → (d' j).owner ≡ (d j).owner = λ j. let s = svm.Contract.step-ok cs es d d' h in rw (← s.1) (svm.Contract.apply-owner es d j) in
   ss-ck I d d' ( λ k o. svm.Trace.step-others p cs es d d' h w k (λ x. ni (sym x ∙ o)) , λ k n o. absurd (n (sym (ot k) ∙ o)) ) a
+
+pub sumv-le : (v : Db → ℕ → ℕ) (d e : Db) (S : List ℕ) → ((s : ℕ) → mem s S ≡ true → v e s ≤ v d s) → sumV v e S ≤ sumV v d S
+unfolding sumV mem
+sumv-le v d e [] h = omega
+sumv-le v d e (s ∷ ss) h = omega (h s (grind_qf (eqb-refl s)), sumv-le v d e ss (λ x m. h x (grind_qf m)))
+
+-- a step under which every pool was a pool with no larger total, and every live receipt was one with no fewer shares
+pub ss-mono : (I : perc.Global.Ids) (d e : Db)
+  → ((p : ℕ) → isPool I (e p) ≡ true → (isPool I (d p) ≡ true) × (fld 8 d p P_totalShares ≤ fld 8 e p P_totalShares))
+  → ((p r : ℕ) → recOf I p (e r) ≡ true → (recOf I p (d r) ≡ true) × (shV e r ≤ shV d r)) → ShareSum I d → ShareSum I e
+ss-mono I d e hp hr A p pe S nd mm =
+  let q = hp p pe in
+  let a = A p q.0 S nd (λ r m. (hr p r (mm r m)).0) in
+  omega (sumv-le shV d e S (λ r m. (hr p r (mm r m)).1), a, q.1)
+
+-- ... in particular a step whose writes miss every module account's owner / size / magic / pool binding / shares /
+-- totalShares bytes (reading the same there) keeps the ledger
+pub ss-same : (I : perc.Global.Ids) (d e : Db)
+  → ((k : ℕ) → ((e k).owner ≡ (d k).owner) × (native.List.length (e k).bytes ≡ native.List.length (d k).bytes)
+       × (svm.Bytes.rd 4 (e k).bytes 0 ≡ svm.Bytes.rd 4 (d k).bytes 0) × (svm.Bytes.rd 32 (e k).bytes R_pool ≡ svm.Bytes.rd 32 (d k).bytes R_pool)
+       × (svm.Bytes.rd 8 (e k).bytes R_shares ≡ svm.Bytes.rd 8 (d k).bytes R_shares) × (svm.Bytes.rd 8 (e k).bytes P_totalShares ≡ svm.Bytes.rd 8 (d k).bytes P_totalShares))
+  → ShareSum I d → ShareSum I e
+unfolding isPool recOf perc.Receipts.liveRec
+ss-same I d e h = ss-mono I d e
+  (λ p pe. let x = h p in (rw (← x.0, ← x.1, ← x.2) pe, unfold fld in omega x.5))
+  (λ p r re. let x = h r in (rw (← x.0, ← x.1, ← x.2, ← x.3) re, unfold fld in omega x.4))
+
+pub ss-eff : (I : perc.Global.Ids) (es : List svm.Contract.Eff) (d : Db)
+  → ((k : ℕ) → (svm.Contract.missesAll es k 0 4 && svm.Contract.missesAll es k R_pool 32 && svm.Contract.missesAll es k R_shares 8 && svm.Contract.missesAll es k P_totalShares 8) ≡ true)
+  → ShareSum I d → ShareSum I (svm.Contract.apply es d)
+ss-eff I es d h = ss-same I d (svm.Contract.apply es d) (λ k.
+  let x : (svm.Contract.missesAll es k 0 4 ≡ true) × (svm.Contract.missesAll es k R_pool 32 ≡ true) × (svm.Contract.missesAll es k R_shares 8 ≡ true)
+      × (svm.Contract.missesAll es k P_totalShares 8 ≡ true) = grind_qf (h k) in
+  ( svm.Contract.apply-owner es d k , svm.Contract.apply-length es d k
+  , unfold fld in svm.Contract.fld-apply-miss es d k 0 4 x.0 , unfold fld in svm.Contract.fld-apply-miss es d k R_pool 32 x.1
+  , unfold fld in svm.Contract.fld-apply-miss es d k R_shares 8 x.2 , unfold fld in svm.Contract.fld-apply-miss es d k P_totalShares 8 x.3 ))
+
+-- the request and the cancel write only the receipt's queue
+pub ss-request : (I : perc.Global.Ids) (k0 : ℕ) (ix : Ix) (d : Db) → ShareSum I d
+  → ShareSum I (svm.Contract.apply (perc.Ins.Module.requestEffects k0 ix d) d)
+ss-request I k0 ix d = ss-eff I _ d (λ k. unfold perc.Ins.Module.requestEffects svm.Contract.missesAll svm.Contract.misses in grind_qf)
+
+pub ss-cancel : (I : perc.Global.Ids) (ix : Ix) (d : Db) → ShareSum I d → ShareSum I (svm.Contract.apply (perc.Ins.Module.cancelEffects ix d) d)
+ss-cancel I ix d = ss-eff I _ d (λ k. unfold perc.Ins.Module.cancelEffects svm.Contract.missesAll svm.Contract.misses in grind_qf)
+
+-- the close tombstones the receipt (no longer live, never a pool) and moves only lamports elsewhere
+pub ss-close : (I : perc.Global.Ids) (ix : Ix) (d : Db) → native.List.length (d (key ix 0)).bytes ≡ perc.Ins.Layout.REC_SIZE
+  → ShareSum I d → ShareSum I (svm.Contract.apply (svm.Contract.closeEffs d (key ix 0) (key ix 1) perc.Ins.Layout.MAGIC_CLOSED) d)
+unfolding isPool recOf perc.Receipts.liveRec
+ss-close I ix d lr = ss-mono I d e
+  (λ p pe. bsp (eqb p r) (λ z. let pr = (eqb-eq-true_iff _ _).0 z in absurd (dead (λ x. let y : isPool I (e r) ≡ true = rw pr at pe in unfold isPool in grind_qf (y, x))))
+    (λ z. let x = same p z in (rw (← x.0, ← x.1, ← x.2) pe, unfold fld in omega x.4)))
+  (λ p k re. bsp (eqb k r) (λ z. let kr = (eqb-eq-true_iff _ _).0 z in absurd (dead (λ x. let y : recOf I p (e r) ≡ true = rw kr at re in unfold recOf perc.Receipts.liveRec in grind_qf (y, x))))
+    (λ z. let x = same k z in (rw (← x.0, ← x.1, ← x.2, ← x.3) re, unfold fld in omega x.4)))
+  where
+    r : ℕ
+    r = key ix 0
+    es : List svm.Contract.Eff
+    es = svm.Contract.closeEffs d r (key ix 1) perc.Ins.Layout.MAGIC_CLOSED
+    e : Db
+    e = svm.Contract.apply es d
+    -- the receipt's magic is the tombstone
+    dead : (svm.Bytes.rd 4 (e r).bytes 0 ≡ perc.Ins.Layout.MAGIC_CLOSED → ⊥) → ⊥
+    dead f = f (unfold fld in unfold svm.Contract.closeEffs in simp (svm.Contract.fx, lr) refl)
+    same : (k : ℕ) → eqb k r ≡ false
+      → ((e k).owner ≡ (d k).owner) × (native.List.length (e k).bytes ≡ native.List.length (d k).bytes)
+        × (svm.Bytes.rd 4 (e k).bytes 0 ≡ svm.Bytes.rd 4 (d k).bytes 0) × (svm.Bytes.rd 32 (e k).bytes R_pool ≡ svm.Bytes.rd 32 (d k).bytes R_pool)
+        × (svm.Bytes.rd 8 (e k).bytes R_shares ≡ svm.Bytes.rd 8 (d k).bytes R_shares) × (svm.Bytes.rd 8 (e k).bytes P_totalShares ≡ svm.Bytes.rd 8 (d k).bytes P_totalShares)
+    same k n =
+      let m : (w o : ℕ) → svm.Contract.missesAll es k o w ≡ true = λ w o. unfold svm.Contract.closeEffs svm.Contract.missesAll svm.Contract.misses in grind_qf n in
+      ( svm.Contract.apply-owner es d k , svm.Contract.apply-length es d k
+      , unfold fld in svm.Contract.fld-apply-miss es d k 0 4 (m 4 0) , unfold fld in svm.Contract.fld-apply-miss es d k R_pool 32 (m 32 R_pool)
+      , unfold fld in svm.Contract.fld-apply-miss es d k R_shares 8 (m 8 R_shares) , unfold fld in svm.Contract.fld-apply-miss es d k P_totalShares 8 (m 8 P_totalShares) )
