@@ -1770,42 +1770,42 @@ trade-mo ix db post W A h I =
 
 -- ==== EVERY CORE MARKET's OI / notional and config (carried across the matcher's legs, which touch several markets)
 
-pub allmkt-mko : (core : ℕ) (d e : Db) → ((r : ℕ) → native.List.length (e r).bytes ≡ native.List.length (d r).bytes)
-  → ((r : ℕ) → native.List.length (d r).bytes ≡ 464 → perc.MarketOi.MktO (d r) (e r)) → AllMkt core d → AllMkt core e
-allmkt-mko core d e ln mk A M smE =
-  let ol = perc.LegSum.sm-ol core e M smE in
-  let l0 : native.List.length (d M).bytes ≡ 464 = sym (ln M) ∙ ol.1 in
-  let m = mk M l0 in
-  let smD : perc.LegSum.SM core d M = unfold perc.Global.stateOf in
-    let x : (eqb (e M).owner core && (eqb (native.List.length (e M).bytes) 464 && eqb (svm.Bytes.rd 4 (e M).bytes 0) perc.Core.MAGIC_MARKET)) ≡ true
-      = unfold perc.Global.stateOf in smE in
-    rw (← m.0, ← m.1, ← m.2) x in
-  let a = A M smD in
-  mko-carry d e M m a.0 a.1
-
--- a step keeping every Core account
-pub allmkt-ck : (core : ℕ) (d e : Db) → perc.Buckets.CoreKept core d e → AllMkt core d → AllMkt core e
-allmkt-ck core d e c A M smE =
-  let ol = perc.LegSum.sm-ol core e M smE in
-  bsp (eqb (d M).owner core)
-    (λ z. let kp = c.0 M ((eqb-eq-true_iff _ _).0 z) in
-      let m = perc.MarketOi.kept-mko (d M) (e M) kp in
-      let smD : perc.LegSum.SM core d M = unfold perc.Global.stateOf in
-        let x : (eqb (e M).owner core && (eqb (native.List.length (e M).bytes) 464 && eqb (svm.Bytes.rd 4 (e M).bytes 0) perc.Core.MAGIC_MARKET)) ≡ true
-          = unfold perc.Global.stateOf in smE in
-        rw (← m.0, ← m.1, ← m.2) x in
-      let a = A M smD in mko-carry d e M m a.0 a.1)
-    (λ z. let zs = c.1 M ((eqb-eq-false_iff _ _).0 z) ol.0 in
-      let m4 : svm.Bytes.rd 4 (e M).bytes 0 ≡ 0 = svm.Trace.rd-zeros-of 4 (e M).bytes 0 zs in
-      let x : (eqb (e M).owner core && (eqb (native.List.length (e M).bytes) 464 && eqb (svm.Bytes.rd 4 (e M).bytes 0) perc.Core.MAGIC_MARKET)) ≡ true
-        = unfold perc.Global.stateOf in smE in
-      absurd (let y = rw m4 at x in grind_qf y))
-
 pub chain-len : (prog D : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
   → (r : ℕ) → native.List.length (e r).bytes ≡ native.List.length (d r).bytes
 chain-len prog D (perc.CoreStage.stop d) r = refl
 chain-len prog D (perc.CoreStage.link d m e M F R mk ce fm fs rest) r = chain-len prog D rest r ∙ R.len r
 chain-len prog D (perc.CoreStage.xlink d m e F G X ce ff fg rest) r = chain-len prog D rest r ∙ X.len r
+
+-- a step's Core markets were markets before it, OI / config carried (`MktO`)
+pub sm-back : (core : ℕ) (d e : Db) (r : ℕ) → perc.MarketOi.MktO (d r) (e r) → perc.LegSum.SM core e r → perc.LegSum.SM core d r
+sm-back core d e r m s =
+  let x : (eqb (e r).owner core && (eqb (native.List.length (e r).bytes) 464 && eqb (svm.Bytes.rd 4 (e r).bytes 0) perc.Core.MAGIC_MARKET)) ≡ true
+    = unfold perc.Global.stateOf in s in
+  unfold perc.Global.stateOf in rw (← m.0, ← m.1, ← m.2) x
+
+abbrev pub SmK : ℕ → Db → Db → Type 0
+SmK core d e = (r : ℕ) → perc.LegSum.SM core e r → perc.MarketOi.MktO (d r) (e r)
+
+pub allmkt-of : (core : ℕ) (d e : Db) → SmK core d e → AllMkt core d → AllMkt core e
+allmkt-of core d e mk A M s = let m = mk M s in let a = A M (sm-back core d e M m s) in mko-carry d e M m a.0 a.1
+
+pub smk-tr : (core : ℕ) (d m e : Db) → SmK core d m → SmK core m e → SmK core d e
+smk-tr core d m e x y r s = let b = y r s in perc.MarketOi.mko-pre.tr (d r) (m r) (e r) (x r (sm-back core m e r b s)) b
+
+pub ck-smk : (core : ℕ) (d e : Db) → perc.Buckets.CoreKept core d e → SmK core d e
+ck-smk core d e c r s =
+  let ol = perc.LegSum.sm-ol core e r s in
+  bsp (eqb (d r).owner core)
+    (λ z. perc.MarketOi.kept-mko (d r) (e r) (c.0 r ((eqb-eq-true_iff _ _).0 z)))
+    (λ z. let zs = c.1 r ((eqb-eq-false_iff _ _).0 z) ol.0 in
+      let m4 : svm.Bytes.rd 4 (e r).bytes 0 ≡ 0 = svm.Trace.rd-zeros-of 4 (e r).bytes 0 zs in
+      let x : (eqb (e r).owner core && (eqb (native.List.length (e r).bytes) 464 && eqb (svm.Bytes.rd 4 (e r).bytes 0) perc.Core.MAGIC_MARKET)) ≡ true
+        = unfold perc.Global.stateOf in s in
+      absurd (let y = rw m4 at x in grind_qf y))
+
+-- a chain keeps lengths, so a market after it was one before it
+pub chain-smk : (core prog D : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e → SmK core d e
+chain-smk core prog D {d = d} {e = e} ch r s = perc.MarketOi.chain-mko prog D r ch (sym (chain-len prog D ch r) ∙ (perc.LegSum.sm-ol core e r s).1)
 
 -- ==== OP 23's legs: each an open, a close or a netted trade on its market
 pub trade3-mo : (a : perc.CoreTrade.TA) (A B md : ℕ) (d e : Db) → perc.CoreOwn.Kinds a.prog d a.D a.M A → perc.CoreOwn.Kinds a.prog d a.D a.M B → eqb A B ≡ false
@@ -1852,7 +1852,7 @@ legs-mo ix (suc n) i d e hk tl W A h I =
   legs-mo ix n (suc i) b.0 e
     (λ j a c. let kj = hk j (omega a) (omega c) in (perc.CoreMatchPost.chain-kinds S.0 _ _ kj.0, perc.CoreMatchPost.chain-kinds S.0 _ _ kj.1)) tl
     (perc.LegMatch.leg-w ix i d b.0 k0.0 k0.1 tl W b.1)
-    (allmkt-mko ix.prog d b.0 (chain-len ix.prog (key ix 0) S.0) (λ r l. perc.MarketOi.chain-mko ix.prog (key ix 0) r S.0 l) A)
+    (allmkt-of ix.prog d b.0 (chain-smk ix.prog ix.prog (key ix 0) S.0) A)
     b.2 (leg-mo ix i d b.0 k0.0 k0.1 tl W A b.1 I)
 
 -- ==== OP 23 (trade with a matcher): the matcher's CPI keeps every Core account, then the legs
@@ -1876,7 +1876,7 @@ match-mo mc ix db post ck W A h I =
     = λ F j k. perc.CoreMatchPost.kinds-eq ix.prog b1.0 b2.0 _ _ _ e2 (perc.CoreMatchPost.kinds-cpi mc ix.prog _ db b1.0 _ _ _ b1.1 np k) in
   legs-mo ix (perc.CoreMatch.kM ix) 0 b2.0 post
     (λ j a c2. (kk _ j (H.kT j (omega c2)), kk _ j (H.kL j (omega c2)))) H.tl (perc.LegTrade.legw-eq ix.prog b1.0 b2.0 e2 W1)
-    (rw (← e2) (allmkt-ck ix.prog db b1.0 c A)) b2.2 (rw (← e2) (ck-mo ix.prog db b1.0 c I))
+    (rw (← e2) (allmkt-of ix.prog db b1.0 (ck-smk ix.prog db b1.0 c) A)) b2.2 (rw (← e2) (ck-mo ix.prog db b1.0 c I))
 
 pub go8 : {t : ℕ} → (t ≡ 1) ⊎ (t ≡ 2) → t < 256
 go8 (inl e) = rw e omega
@@ -2270,3 +2270,159 @@ core-mo I Pa ix db post h pc W A M0 = go (perc.Global.run-eq (perc.Global.freshO
         (syncb-of ix.prog db (key ix 1) (key ix 2) _ W j8 sm (perc.LegOps.kinds-sf ix.prog db (key ix 0) (key ix 1) (key ix 2) kd) act (clear-key ix db post x.1) am.0 am.1) M0
     go (inr (inr (inr (inr (inr (inr (inr (inr (inr x))))))))) =
       cash-mo ix.prog db post _ _ (perc.Buckets.core-cash ix.prog (perc.Global.freshOf Pa) ix db post x.5 refl nt n22) M0
+
+-- ==== THE WORLD: every step's Core markets come from its pre-state (SmK), so AllMkt steps; one RelKeeps over
+-- LegW × AllMkt × MO
+-- every own-data Core op
+pub own-smk : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreAll.Own ix db post → ix.prog ≡ core
+  → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → SmK core db post
+own-smk core ix db post (inl o) pc nt n22 r s =
+  perc.MarketOi.own-mkoSP ix.prog db post (key ix 0) (key ix 1) (key ix 2) r o.sp (sym (o.sp.len r) ∙ (perc.LegSum.sm-ol core post r s).1)
+own-smk core ix db post (inr (inl m)) pc nt n22 r s = let ol = perc.LegSum.sm-ol core post r s in
+  perc.MarketOi.own-mko core ix db post r (inr (inl m)) pc nt n22 (sym (m.own r) ∙ ol.0) (sym (m.len r) ∙ ol.1)
+own-smk core ix db post (inr (inr (inl w))) pc nt n22 r s = let ol = perc.LegSum.sm-ol core post r s in
+  perc.MarketOi.own-mko core ix db post r (inr (inr (inl w))) pc nt n22 (sym (w.own r) ∙ ol.0) (sym (w.len r) ∙ ol.1)
+own-smk core ix db post (inr (inr (inr (inr (inl T))))) pc nt n22 r s = chain-smk core ix.prog (key ix 0) T.ch r s
+own-smk core ix db post (inr (inr (inr (inr (inr C))))) pc nt n22 r s = chain-smk core ix.prog (key ix 0) C.ch r s
+own-smk core ix db post (inr (inr (inr (inl L)))) pc nt n22 r s = smk-tr core db L.mid post (chain-smk core ix.prog (key ix 0) L.ch) (tk L.tr) r s
+  where
+    tk : ((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post))
+      → SmK core L.mid post
+    tk (inl x) r s = rw x.1 (perc.MarketOi.mko-pre.rf (L.mid r))
+    tk (inr x) r s = let t0 : perc.Ins.Module.tokProgOk (perc.CoreLiq.feeTransfer ix db L.fee).prog ≡ true = unfold perc.CoreLiq.feeTransfer in L.hd.tp in
+        let tp : (perc.CoreLiq.feeTransfer ix db L.fee).prog ≡ core → ⊥ = λ e.
+          let t6 : perc.Ins.Module.tokProgOk core ≡ true = rw e at t0 in
+          unfold perc.Ins.Module.tokProgOk in grind_qf (t6, (eqb-eq-false_iff _ _).1 nt, (eqb-eq-false_iff _ _).1 n22) in
+      ck-smk core L.mid post (perc.Buckets.tok-ck core ix.prog _ L.mid post x.1 pc tp (perc.CoreLiqPost.feeT-op ix db L.fee)) r s
+
+-- a cash op's write keeps every account's owner, and a Core account's size
+pub cash-ol : (core : ℕ) (db post : Db) (k0 k1 : ℕ) → perc.Buckets.CoreCash core db post k0 k1 → (r : ℕ)
+  → ((post r).owner ≡ (db r).owner) × ((db r).owner ≡ core → native.List.length (post r).bytes ≡ native.List.length (db r).bytes)
+cash-ol core db post k0 k1 (inl c) r = (c.cw.own r, c.cw.len r)
+cash-ol core db post k0 k1 (inr (inl c)) r = (c.cw.own r, c.cw.len r)
+cash-ol core db post k0 k1 (inr (inr c)) r = (c.cw.own r, c.cw.len r)
+
+-- EVERY TOP-LEVEL CORE INSTRUCTION: a market after it was one before it, its OI / config carried
+pub core-smk : (I : perc.Global.Ids) (Pa : perc.Global.Params) (ix : Ix) (db post : Db)
+  → perc.Global.coreRun (perc.Global.freshOf Pa) (perc.Global.matcherOf I Pa) ix db ≡ ok post → ix.prog ≡ I.core → SmK I.core db post
+core-smk I Pa ix db post h pc = sp (perc.Global.run-split (perc.Global.freshOf Pa) (perc.Global.matcherOf I Pa) ix db post h)
+  where
+    sp : perc.CoreMatchPost.MPost (perc.Global.matcherOf I Pa) ix db post ⊎ (perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf Pa) ix db ≡ ok post))
+      → SmK I.core db post
+    sp (inl m) r s = smk-tr I.core db m.mid post
+      (ck-smk I.core db m.mid (perc.Buckets.ck-foreign I.core (perc.Global.base I Pa) db m.mid (perc.Global.core-mem I Pa) (perc.Global.matcher-factsM I Pa ix.prog ix db m.mid m.cpi pc).0))
+      (chain-smk I.core ix.prog (key ix 0) m.ch.0) r s
+    sp (inr (inl x)) r s = own-smk I.core ix db post x pc I.coreNotTok I.coreNotTok22 r s
+    sp (inr (inr c)) r s =
+      let ol = perc.LegSum.sm-ol I.core post r s in
+      let co = cash-ol I.core db post _ _ (perc.Buckets.core-cash I.core (perc.Global.freshOf Pa) ix db post c pc I.coreNotTok I.coreNotTok22) r in
+      let o0 : (db r).owner ≡ I.core = sym co.0 ∙ ol.0 in
+      perc.MarketOi.core-mkoC I.core (perc.Global.freshOf Pa) ix db post r c pc I.coreNotTok I.coreNotTok22 o0 (sym (co.1 o0) ∙ ol.1)
+
+-- ---- the world invariant
+abbrev pub MargW : ℕ → Db → Type 0
+MargW core d = perc.LegTrade.LegW core d × AllMkt core d × MO core d
+
+pub mw-ck : (core : ℕ) (d e : Db) → perc.Buckets.CoreKept core d e → MargW core d → MargW core e
+mw-ck core d e c a = (perc.LegTrace.ck-w core d e c a.0, allmkt-of core d e (ck-smk core d e c) a.1, ck-mo core d e c a.2)
+
+pub smk-restrict : (core : ℕ) (ks : List ℕ) (d e : Db) → SmK core d e → SmK core d (svm.Cpi.restrict ks d e)
+smk-restrict core ks d e x r s = bsp (svm.Account.mem r ks)
+  (λ z. let ee : svm.Cpi.restrict ks d e r ≡ e r = unfold svm.Cpi.restrict in rw z refl in rw ee (x r (rw ee at s)))
+  (λ z. let ee : svm.Cpi.restrict ks d e r ≡ d r = unfold svm.Cpi.restrict in rw z refl in rw ee (perc.MarketOi.mko-pre.rf (d r)))
+
+pub mo-restrict : (core : ℕ) (ks : List ℕ) (d e : Db) → MO core d → MO core e → MO core (svm.Cpi.restrict ks d e)
+mo-restrict core ks d e x y k o l = bsp (svm.Account.mem k ks)
+  (λ z. let ee : svm.Cpi.restrict ks d e k ≡ e k = unfold svm.Cpi.restrict in rw z refl in
+    mo-eq e (svm.Cpi.restrict ks d e) k ee (y k (rw ee at o) (rw ee at l)))
+  (λ z. let ee : svm.Cpi.restrict ks d e k ≡ d k = unfold svm.Cpi.restrict in rw z refl in
+    mo-eq d (svm.Cpi.restrict ks d e) k ee (x k (rw ee at o) (rw ee at l)))
+
+pub mw-reaps : (core : ℕ) (ws : List ℕ) (db : Db) → MargW core db → MargW core (svm.Trace.reapWs ws db)
+mw-reaps core ws db a = (perc.LegTrace.reaps-l core ws db a.0, allmkt-of core db R sk a.1, mo)
+  where
+    R : Db
+    R = svm.Trace.reapWs ws db
+    sk : SmK core db R
+    sk r s = go (svm.Trace.reapWs-cases ws db r)
+      where
+        go : (R r ≡ db r) ⊎ (R r ≡ svm.Account.empty) → perc.MarketOi.MktO (db r) (R r)
+        go (inl e) = rw e (perc.MarketOi.mko-pre.rf (db r))
+        go (inr e) = let s2 : perc.Global.stateOf core true svm.Account.empty ≡ true = rw e at s in absurd (unfold perc.Global.stateOf in grind_qf s2)
+    mo : MO core R
+    mo k o l = go (svm.Trace.reapWs-cases ws db k)
+      where
+        go : (R k ≡ db k) ⊎ (R k ≡ svm.Account.empty) → MargOk R k
+        go (inl e) = mo-eq db R k e (a.2 k (rw e at o) (rw e at l))
+        go (inr e) = let z : native.List.length svm.Account.empty.bytes ≡ 976 = rw e at l in absurd cc
+
+-- ---- a step of another program on its own data keeps Core's accounts
+pub local-m : (core p : ℕ) → (p ≡ core → ⊥) → perc.Global.LocalI (MargW core) p
+local-m core p nc cs es d d' h w a =
+  let ot : (j : ℕ) → (d' j).owner ≡ (d j).owner = λ j. let s = svm.Contract.step-ok cs es d d' h in rw (← s.1) (svm.Contract.apply-owner es d j) in
+  mw-ck core d d' ( λ k o. svm.Trace.step-others p cs es d d' h w k (λ x. nc (sym x ∙ o))
+                  , λ k n o. absurd (n (sym (ot k) ∙ o)) ) a
+
+-- core-mo at the program id
+pub mo-cast : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db)
+  → perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db ≡ ok post → ix.prog ≡ I.core → MargW I.core db → MO I.core post
+mo-cast I P ix db post h pc a =
+  std.Path.subst (λ x. MO x post) pc (core-mo I P ix db post h pc (std.Path.subst (λ x. perc.LegTrade.LegW x db) (sym pc) a.0)
+    (std.Path.subst (λ x. AllMkt x db) (sym pc) a.1) (std.Path.subst (λ x. MO x db) (sym pc) a.2))
+
+-- ---- a module CPI: into Core (its accounts merged back), or to any third party (Core's accounts kept)
+pub callee-m : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) → perc.Global.CalleeI (MargW I.core) (perc.Global.coreCallee I P me outer) me
+callee-m I P me outer cix d d' h a = go (perc.Global.callee-elim I P me outer cix d d' h)
+  where
+    go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → MargW I.core d'
+    go (inl c) =
+      let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
+      let pc = c.pc in
+      let mo1 : MO I.core q.0 = mo-cast I P cix d q.0 q.1 pc a in
+      ( perc.LegTrace.callee-l I P me outer cix d d' h a.0
+      , std.Path.subst (λ x. AllMkt I.core x) q.3 (allmkt-of I.core d _ (smk-restrict I.core cix.accs d q.0 (core-smk I P cix d q.0 q.1 pc)) a.1)
+      , std.Path.subst (λ x. MO I.core x) q.3 (mo-restrict I.core cix.accs d q.0 a.2 mo1) )
+    go (inr t) = mw-ck I.core d d' (perc.Buckets.ck-foreign I.core (perc.Global.base I P) d d' (perc.Global.core-mem I P)
+      (svm.Trace.foreign-callee-ok (perc.Global.base I P) me outer P.fc cix d d' t.inv).0) a
+
+-- ==== EVERY STEP OF THE WORLD KEEPS LegW × AllMkt × MO
+pub world-m : (I : perc.Global.Ids) (P : perc.Global.Params) → svm.Trace.RelKeeps (perc.Global.world I P) (MargW I.core)
+unfolding perc.Global.world
+world-m I P = record
+  { ours = λ ix db post m s h fr a. go ix db post m (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h ((perc.LegTrace.world-l I P).ours ix db post m s h fr a.0) a
+  ; foreign = λ ix db post m s f sp fr a. mw-ck I.core db post (perc.Buckets.ck-foreign I.core W db post cr f) a
+  ; reaps = λ ws db a. mw-reaps I.core ws db a
+  ; ext = λ d d' e a. rw (std.Path.fun_ext e) a }
+  where
+    W : svm.Trace.World
+    W = perc.Global.world I P
+    cr : svm.Account.mem I.core W.regIds ≡ true
+    cr = unfold svm.Account.mem in grind_qf (svm.Account.eqb-refl I.core)
+    go : (ix : Ix) (db post : Db) → svm.Account.mem ix.prog W.regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
+      → cond t (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+          (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → perc.LegTrade.LegW I.core post → MargW I.core db → MargW I.core post
+    go ix db post m true u e e2 h lw a =
+      let pc : ix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
+      (lw, allmkt-of I.core db post (core-smk I P ix db post h pc) a.1, mo-cast I P ix db post h pc a)
+    go ix db post m false true e e2 h lw a =
+      let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in
+      perc.Global.ins-keepsI (MargW I.core) perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db post
+        (local-m I.core ix.prog ((eqb-eq-false_iff _ _).0 e)) (rw pi (callee-m I P I.ins ix.signers)) (λ hi. absurd cc) h a
+    go ix db post m false false e e2 h lw a =
+      let ev : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold svm.Account.mem in grind_qf (m, e, e2)) in
+      perc.Global.vault-keepsI (MargW I.core) P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post
+        (local-m I.core ix.prog ((eqb-eq-false_iff _ _).0 e)) (rw ev (callee-m I P I.vault ix.signers)) h a
+
+-- ==== TRACE THEOREM (MARGIN SUMS): from a state where the leg accounting holds (LegW), every Core market has OI ≤
+-- raw basis, OI·mark ≤ 1e23 and its bps / minMm configuration (AllMkt: `MarketCfg` is a GENESIS premise, upstream init
+-- does not enforce it), and every Core portfolio's header margins are the sums of its slots' with each slot ≤ 2^60
+-- and no flat slot holding margin (MO), after ANY finite sequence of ANY transactions (any programs, signers, slots,
+-- module CPIs into Core, third-party CPIs) all three still hold
+pub marg-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) → MargW I.core g.db
+  → svm.Trace.Reach (perc.Global.world I P) g d → MargW I.core d.db
+marg-trace I P = svm.Trace.rel-trace (perc.Global.world I P) (MargW I.core) (world-m I P)
+
+-- so at every reachable state each Core portfolio's header has room for one more slot's margins (HDR-ROOM)
+pub room-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) → MargW I.core g.db
+  → svm.Trace.Reach (perc.Global.world I P) g d → (k : ℕ) → (d.db k).owner ≡ I.core → native.List.length (d.db k).bytes ≡ 976 → Room d.db k
+room-trace I P g d a rc k o l = marg-room d.db k ((marg-trace I P g d a rc).2 k o l)
