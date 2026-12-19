@@ -610,3 +610,88 @@ lp-exit-bytes I P g s0 g1 g2 g3 gs r0 ix1 pi op sl so hr lr lp S1 clk1 c1 call1 
           let run3 : (perc.Global.world I P).run X3.ix.prog X3.ix X3.db0 ≡ ok Cl.4.0 = rw (xi3, xd3) Cl.4.1 in
           let H3 = ins345-on-bytes I P S3 clk3 c3 call3 tx3 st3 cu3 X3 Cl.4.0 R3 cl3 (rw xi3 p3) (rw xi3 (omega Ct.op3)) run3 in
           ( Cl.0 , Cl.1 , Cl.3 , (Cl.4.0 , H3) ) ) )
+
+-- ==== THE INSTANT PATH (delay-0 pools: no request): the withdrawal's requires from what the LP observes of its
+-- receipt and pool at the withdrawal's own pre-state d, and the share ledger (curSh ≤ totalShares, totalShares > 0, and
+-- the overflow rows, derived)
+pub record WdTx0 (I : perc.Global.Ids) (ix : Ix) (d : Db) : Type 0 where
+  pub prog : ix.prog ≡ I.ins
+  pub n10 : leb 10 (svm.Account.nAccs ix) ≡ true
+  pub nd : allOk (perc.Ins.Module.nonDup ix 0 10) ≡ true
+  pub len9 : svm.Account.ixLen ix ≡ 9
+  pub w0 : svm.Account.isWritable ix 0 ≡ true
+  pub w1 : svm.Account.isWritable ix 1 ≡ true
+  pub s2 : svm.Account.isSigner ix 2 ≡ true
+  pub pool : allOk (perc.Ins.Module.poolChecks ix d (key ix 0)) ≡ true
+  pub binds : (eqb (key ix 9) (fld 32 d (key ix 0) perc.Ins.Layout.P_percolatorProg) && eqb (key ix 3) (fld 32 d (key ix 0) perc.Ins.Layout.P_dex)
+      && eqb (key ix 4) (fld 32 d (key ix 0) perc.Ins.Layout.P_market) && eqb (key ix 6) (fld 32 d (key ix 0) perc.Ins.Layout.P_quoteMint)) ≡ true
+  pub rec : allOk (perc.Ins.Module.receiptChecks ix d (key ix 1) (key ix 0) (key ix 2)) ≡ true
+  pub delay0 : fld 8 d (key ix 0) perc.Ins.Layout.P_withdrawDelaySlots ≡ 0
+  pub burn : (0 < svm.Bytes.rd 8 ix.ixd 1) × (svm.Bytes.rd 8 ix.ixd 1 ≤ fld 8 d (key ix 1) perc.Ins.Layout.R_shares)
+  pub cool : (fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots ≡ 0)
+    ⊎ ((fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots < 2 ^ 64)
+       × (fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots ≤ ix.slot))
+
+pub wd-ready0 : (I : perc.Global.Ids) (ix : Ix) (d : Db) → WdTx0 I ix d → perc.ShareSum.ShareSum I d
+  → allOk (perc.Ins.Module.withdrawChecks (perc.Ins.Module.kindOf ix d) ix d) ≡ true
+unfolding allOk
+wd-ready0 I ix d T ss =
+  let p = key ix 0 in let r = key ix 1 in let burn = svm.Bytes.rd 8 ix.ixd 1 in
+  let PC : (eqb (d p).owner ix.prog ≡ true) × (leb perc.Ins.Layout.POOL_SIZE (perc.Ins.Module.len d p) ≡ true)
+      × (eqb (fld 4 d p perc.Ins.Layout.P_magic) perc.Ins.Layout.MAGIC_INS_POOL ≡ true) = unfold perc.Ins.Module.poolChecks in grind_qf T.pool in
+  let RC : (eqb (d r).owner ix.prog ≡ true) × (eqb (perc.Ins.Module.len d r) perc.Ins.Layout.REC_SIZE ≡ true)
+      × (eqb (fld 4 d r perc.Ins.Layout.R_magic) perc.Ins.Layout.MAGIC_INS_RECPT ≡ true) × (eqb (fld 32 d r perc.Ins.Layout.R_pool) p ≡ true)
+    = unfold perc.Ins.Module.receiptChecks in grind_qf T.rec in
+  let ip : perc.ShareSum.isPool I (d p) ≡ true = unfold perc.ShareSum.isPool perc.Ins.Module.len in
+    let o : (d p).owner ≡ I.ins = (eqb-eq-true_iff _ _).0 PC.0 ∙ T.prog in
+    let m : svm.Bytes.rd 4 (d p).bytes perc.Ins.Layout.P_magic ≡ perc.Ins.Layout.MAGIC_INS_POOL = unfold fld in (eqb-eq-true_iff _ _).0 PC.2 in
+    let l : leb perc.Ins.Layout.POOL_SIZE (native.List.length (d p).bytes) ≡ true = unfold perc.Ins.Module.len in PC.1 in
+    rw (o, m) (grind_qf (svm.Account.eqb-refl I.ins, l)) in
+  let ir : perc.ShareSum.recOf I p (d r) ≡ true = unfold perc.ShareSum.recOf perc.Receipts.liveRec perc.Ins.Module.len in
+    let o : (d r).owner ≡ I.ins = (eqb-eq-true_iff _ _).0 RC.0 ∙ T.prog in
+    let m : svm.Bytes.rd 4 (d r).bytes perc.Ins.Layout.R_magic ≡ perc.Ins.Layout.MAGIC_INS_RECPT = unfold fld in (eqb-eq-true_iff _ _).0 RC.2 in
+    let pb : svm.Bytes.rd 32 (d r).bytes perc.Ins.Layout.R_pool ≡ p = unfold fld in (eqb-eq-true_iff _ _).0 RC.3 in
+    let l : eqb (native.List.length (d r).bytes) perc.Ins.Layout.REC_SIZE ≡ true = unfold perc.Ins.Module.len in RC.1 in
+    rw (o, m, pb) (grind_qf (svm.Account.eqb-refl I.ins, svm.Account.eqb-refl p, l)) in
+  let le2 : fld 8 d r perc.Ins.Layout.R_shares ≤ fld 8 d p perc.Ins.Layout.P_totalShares =
+    let a = (ss p ip).1 (r ∷ []) (unfold svm.Trace.nodupL mem in refl) (λ k m. let kr : k ≡ r = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf m) in rw kr ir) in
+    let s1 : svm.Trace.sumV perc.ShareSum.shV d (r ∷ []) ≡ fld 8 d r perc.Ins.Layout.R_shares = unfold svm.Trace.sumV in omega in omega (a, s1) in
+  let S2 = fld 8 d p perc.Ins.Layout.P_totalShares in
+  let bS : burn ≤ S2 = omega (T.burn.1, le2) in
+  let cashB : perc.Ins.Module.wCash (perc.Ins.Module.kindOf ix d) ix d < 2 ^ 64 = unfold perc.Ins.Module.wCash in
+    bsp (perc.Ins.Module.liveMkt d (key ix 4) (key ix 9) (key ix 0)) (λ z. rw z (svm.Account.fld-lt 8 d _ _)) (λ z. rw z omega) in
+  let md2 : burn * perc.Ins.Module.wCash (perc.Ins.Module.kindOf ix d) ix d / S2 ≤ perc.Ins.Module.wCash (perc.Ins.Module.kindOf ix d) ix d
+    = perc.CloseFwd.md-le burn _ _ bS in
+  let ml : allOk (perc.Ins.Module.mktLoads d (key ix 4) (key ix 9)) ≡ true = unfold perc.Ins.Module.mktLoads in
+    bsp (eqb (d (key ix 4)).owner (key ix 9) && leb perc.Core.MKT_SIZE (perc.Ins.Module.len d (key ix 4)))
+      (λ z. rw z (unfold svm.Account.loads allOk perc.Ins.Module.len in let lm : perc.Core.MKT_SIZE ≤ native.List.length (d (key ix 4)).bytes
+          = (native.Bool.leb-eq-true_iff _ _).0 (grind_qf z) in grind lm))
+      (λ z. rw z refl) in
+  let coolOk : ((eqb (fld 8 d p perc.Ins.Layout.P_cooldownSlots) 0 || ltb (fld 8 d r perc.Ins.Layout.R_lastDepositSlot + fld 8 d p perc.Ins.Layout.P_cooldownSlots) perc.Ins.Module.U64)
+      && (eqb (fld 8 d p perc.Ins.Layout.P_cooldownSlots) 0 || leb (fld 8 d r perc.Ins.Layout.R_lastDepositSlot + fld 8 d p perc.Ins.Layout.P_cooldownSlots) ix.slot)) ≡ true
+    = go-cool T.cool in
+  let f-b1 : leb 9 (svm.Account.ixLen ix) ≡ true = rw T.len9 refl in
+  let f-w1 : ltb 0 burn ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 T.burn.0 in
+  let f-w2 : leb (fld 8 d r perc.Ins.Layout.R_shares) S2 ≡ true = (native.Bool.leb-eq-true_iff _ _).1 le2 in
+  let f-w3 : leb burn (fld 8 d r perc.Ins.Layout.R_shares) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 T.burn.1 in
+  let f-w4 : ltb 0 S2 ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 (omega (bS, T.burn.0)) in
+  let f-d0 : eqb (fld 8 d p perc.Ins.Layout.P_withdrawDelaySlots) 0 ≡ true = (eqb-eq-true_iff _ _).1 T.delay0 in
+  let f-m1 : ltb (burn * perc.Ins.Module.wCash (perc.Ins.Module.kindOf ix d) ix d / S2) perc.Ins.Module.U64 ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 (omega (md2, cashB)) in
+  let f-mp : leb (cond (eqb (svm.Account.ixLen ix) 17) (svm.Bytes.rd 8 ix.ixd 9) 0) (perc.Ins.Module.payout (perc.Ins.Module.kindOf ix d) ix d) ≡ true
+    = rw T.len9 ((native.Bool.leb-eq-true_iff _ _).1 omega) in
+  unfold perc.Ins.Module.withdrawChecks perc.Ins.Module.mulDivOk perc.Ins.Module.qOf in
+    rw (svm.Contract.allOk-append (perc.Ins.Module.nonDup ix 0 10) _, svm.Contract.allOk-append (perc.Ins.Module.poolChecks ix d (key ix 0)) _,
+        svm.Contract.allOk-append (perc.Ins.Module.receiptChecks ix d (key ix 1) (key ix 0) (key ix 2)) _, svm.Contract.allOk-append (perc.Ins.Module.mktLoads d (key ix 4) (key ix 9)) _)
+      (grind_qf (T.n10, T.nd, f-b1, T.w0, T.w1, T.s2, T.pool, T.binds, T.rec, f-w1, f-w2, f-w3, f-w4, coolOk, f-d0, ml, f-m1, f-mp))
+  where
+    go-cool : (fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots ≡ 0)
+      ⊎ ((fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots < 2 ^ 64)
+         × (fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots ≤ ix.slot))
+      → ((eqb (fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots) 0 || ltb (fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots) perc.Ins.Module.U64)
+         && (eqb (fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots) 0 || leb (fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots) ix.slot)) ≡ true
+    go-cool (inl z) = rw z refl
+    go-cool (inr x) = let a : ltb (fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots) perc.Ins.Module.U64 ≡ true
+        = (native.Bool.ltb-eq-true_iff _ _).1 x.0 in
+      let b : leb (fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots) ix.slot ≡ true
+        = (native.Bool.leb-eq-true_iff _ _).1 x.1 in
+      grind_qf (a, b)
