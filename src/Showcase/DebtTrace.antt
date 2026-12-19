@@ -10,7 +10,7 @@ from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Account use Db, Ix, key, fld, mem, ok, bind-ok, Res, allOk
 from svm.Bytes use rd
 from svm.Spl use TOKEN_PROGRAM, TOKEN_2022_PROGRAM
-from perc.CoreRefresh use bsp
+from perc.CoreRefresh use bsp, legB
 from perc.LegSum use SM, SF, sm-ol, sf-ol
 from perc.Showcase.DebtSum use FDI
 
@@ -175,3 +175,159 @@ opFD mc ix db r =
 
 unfoldable pub ixFD : ℕ → (Ix → Db → Res Db) → Ix → Db → ℕ → ℕ
 ixFD core mc ix db r = cond (eqb ix.prog core) (opFD mc ix db r) 0
+
+-- ==== PER-INSTRUCTION STEPS, GATED: G U d r = (r not RESOLVED at d) → FDI U d r
+abbrev pub G : ℕ → ℕ → Db → ℕ → Type 0
+G core U d r = (St2 d r → ⊥) → FDI core U d r
+
+pub st2-fr : (d e : Db) (r : ℕ) → e r ≡ d r → St2 d r → St2 e r
+st2-fr d e r p s = svm.Account.fld-bytes 1 d e r 4 (ap (λ y. y.bytes) p) ∙ s
+
+pub live-st2 : (d : Db) (M : ℕ) → perc.CoreRefresh.liveSt (fld 1 d M 4) ≡ true → St2 d M → ⊥
+live-st2 d M l s = grind_qf (rw s at l)
+
+pub fdi-cnd : (core U X : ℕ) (e : Db) (r : ℕ) (b : Bool) → (b ≡ true → FDI core (U + X) e r) → (b ≡ false → FDI core U e r)
+  → FDI core (U + cond b X 0) e r
+fdi-cnd core U X e r true t f = t refl
+fdi-cnd core U X e r false t f = perc.Showcase.DebtSum.fdi-up core U (U + 0) e r omega (f refl)
+
+pub fdi-to : (core U : ℕ) (e : Db) (M r : ℕ) → M ≡ r → FDI core U e M → FDI core U e r
+fdi-to core U e M r p I = std.Path.subst (λ x. FDI core U e x) p I
+
+pub sm-len : (core : ℕ) (d : Db) (r : ℕ) → SM core d r → length (d r).bytes ≡ 464
+sm-len core d r s = (sm-ol core d r s).1
+
+-- op 10
+pub case-refresh : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → perc.LegTrade.LegW ix.prog db → SM ix.prog db r
+  → perc.CoreRefresh.refreshLeg ix db ≡ ok post → G ix.prog U db r
+  → G ix.prog (U + cond (eqb (key ix 1) r) (perc.Showcase.DebtRefresh.rfD ix db) 0) post r
+case-refresh U ix db post r W smr h I np =
+  let RS = perc.CoreRefresh.refresh-split ix db post h in
+  let R = perc.CoreRefresh.refresh-post ix db post h in
+  let lr = sm-len ix.prog db r smr in
+  fdi-cnd ix.prog U _ post r (eqb (key ix 1) r)
+    (λ z. let mr : key ix 1 ≡ r = (eqb-eq-true_iff _ _).0 z in
+      let I1 : FDI ix.prog U db (key ix 1) = fdi-to ix.prog U db r (key ix 1) (sym mr) (I (λ s. live-st2 db (key ix 1) RS.3 (rw mr s))) in
+      fdi-to ix.prog _ post (key ix 1) r mr (perc.Showcase.DebtRefresh.refresh-fdi U ix db post W h I1))
+    (λ z. let nr : eqb r (key ix 1) ≡ false = perc.Showcase.PnlStep.flp z in
+      let rD : eqb r (key ix 0) ≡ false = perc.LegOps.ne-len db r (key ix 0) 464 136 lr RS.0.lD (λ x. absurd cc) in
+      let rF : eqb r (key ix 2) ≡ false = perc.LegOps.ne-len db r (key ix 2) 464 976 lr RS.0.lF (λ x. absurd cc) in
+      let fr : post r ≡ db r = R.frame r rD nr rF in
+      perc.Showcase.DebtRefresh.refresh-other U ix db post r h nr smr (I (λ s. np (st2-fr db post r fr s))))
+
+-- ---- the status facts the cases read
+pub st2-b : (d e : Db) (r : ℕ) → (e r).bytes ≡ (d r).bytes → St2 d r → St2 e r
+st2-b d e r p s = svm.Account.fld-bytes 1 d e r 4 p ∙ s
+
+pub liq-st0 : (ix : Ix) (db post : Db) → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → St2 db (key ix 1) → ⊥
+unfolding perc.CoreLiq.liquidate
+liq-st0 ix db post h s =
+  let v = perc.CoreLiq.vOf ix db in
+  let b1 = bind-ok (svm.Contract.step (std.List.◌++◌ (perc.CoreLiq.liqHead ix db) v.cs) (perc.CoreLiq.sarEffects (key ix 0) (key ix 1) (key ix 2) (perc.CoreLiq.jOf ix db) ix.slot v) db) _ post h in
+  let q1 = svm.Contract.step-ok _ _ db b1.0 b1.1 in
+  let a1 : (allOk (perc.CoreLiq.liqHead ix db) && allOk v.cs) ≡ true = rw (svm.Contract.allOk-append _ _) at q1.0 in
+  let c : eqb (fld 1 db (key ix 1) 4) 0 ≡ true = unfold perc.CoreLiq.liqHead perc.Ins.Module.nonDup allOk in grind_qf a1 in
+  let z : 2 ≡ 0 = sym s ∙ (eqb-eq-true_iff _ _).0 c in absurd cc
+
+pub wind-st0 : (ix : Ix) (db post : Db) → perc.CoreLife.windDown ix db ≡ ok post → St2 db (key ix 0) → ⊥
+unfolding perc.CoreLife.windDown
+wind-st0 ix db post h s =
+  let q = svm.Contract.step-ok _ _ db post h in
+  let c : eqb (fld 1 db (key ix 0) 4) 0 ≡ true = unfold perc.CoreLife.windChecks allOk in grind_qf q.0 in
+  let z : 2 ≡ 0 = sym s ∙ (eqb-eq-true_iff _ _).0 c in absurd cc
+
+pub oracle-st0 : (ix : Ix) (db post : Db) → perc.CoreOracle.updateOracle ix db ≡ ok post → fld 1 db (key ix 0) 4 ≡ 0
+unfolding perc.CoreOracle.updateOracle
+oracle-st0 ix db post h =
+  let q = svm.Contract.step-ok _ _ db post h in
+  let a = rw (svm.Contract.allOk-append (perc.CoreOracle.oracleChecks ix db) _) at q.0 in
+  (eqb-eq-true_iff _ _).0 (unfold perc.CoreOracle.oracleChecks allOk in grind_qf a)
+
+pub claim-st : (ix : Ix) (db post : Db) → perc.CoreClaim.claimResolved ix db ≡ ok post → St2 db (key ix 1) × St2 post (key ix 1)
+unfolding perc.CoreClaim.claimResolved
+claim-st ix db post h =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let j = perc.CoreRefresh.findLeg db F (fld 8 db M 8) in let lb = legB j in
+  let v = perc.CoreClaim.claimV db D M F j in
+  let es = perc.CoreClaim.claimEffects D M F j v in
+  let q = svm.Contract.step-ok _ es db post h in
+  let a1 = rw (svm.Contract.allOk-append (perc.CoreRefresh.dmpChecks perc.CoreClaim.resSt ix db) _) at q.0 in
+  let s0 : perc.CoreClaim.resSt (fld 1 db M 4) ≡ true = perc.CoreRefresh.dmp-st perc.CoreClaim.resSt ix db (grind_qf a1) in
+  let st : St2 db M = (eqb-eq-true_iff _ _).0 s0 in
+  let C = perc.CoreClaim.claim-post-all ix db post h in
+  let kd = perc.CoreOwn.kinds-dmp ix db C.dmp in
+  let m4 : fld 1 (svm.Contract.apply es db) M 4 ≡ fld 1 db M 4 = svm.Contract.fld-apply-miss es db M 4 1
+    (unfold perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg svm.Contract.missesAll svm.Contract.misses in
+      bsp v.free (λ fr. rw fr (grind_qf (kd.dm, kd.mf, perc.Showcase.PnlStep.flp kd.dm))) (λ fr. rw fr (grind_qf (kd.dm, kd.mf, perc.Showcase.PnlStep.flp kd.dm)))) in
+  (st, rw (← q.1) (m4 ∙ st))
+
+pub resolve-st2 : (ix : Ix) (db post : Db) → rd 1 ix.ixd 0 ≡ 16 → perc.CoreLife.resolveMkt ix db ≡ ok post → St2 post (key ix 1)
+unfolding perc.CoreLife.resolveMkt
+resolve-st2 ix db post op h =
+  let R = perc.CoreLife.resolve-post ix db post op h in
+  let D = key ix 0 in let M = key ix 1 in
+  let v = perc.CoreLife.resolveSw db D M in
+  let es = perc.CoreLife.resolveEffects db D M v in
+  let q = svm.Contract.step-ok _ es db post h in
+  let dm : eqb D M ≡ false = R.dm in let md : eqb M D ≡ false = R.md in let lD = R.lD in let lM = R.lM in
+  let s2 : fld 1 (svm.Contract.apply es db) M 4 ≡ 2 = unfold perc.CoreLife.resolveEffects in simp (svm.Contract.fx, dm, md, lD, lM) refl in
+  rw (← q.1) s2
+
+-- op 11 on a RESOLVED market changes nothing it reads (it fails, or nets nothing)
+pub trade-st2 : (ix : Ix) (db post : Db) → perc.CoreTrade.trade ix db ≡ ok post → St2 db (perc.CoreTrade.taOf ix).M → St2 post (perc.CoreTrade.taOf ix).M
+unfolding perc.CoreTrade.trade
+trade-st2 ix db post h s =
+  let b = bind-ok _ _ post h in
+  let q = svm.Contract.step-ok _ [] db b.0 b.1 in
+  let e0 : b.0 ≡ db = sym q.1 ∙ svm.Contract.apply-nil db in
+  let md = perc.CoreTrade.modeT ix in
+  go (eqb md 0) (eqb md 1) (eqb md 2 || eqb md 3) (eqb md 4) (rw e0 at b.2)
+  where
+    go : (x y z w : Bool)
+      → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
+          (cond y (perc.CoreTrade.tradeClose (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
+          (cond z (perc.CoreTrade.tradeHand (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db)
+          (cond w (perc.CoreTrade.tradeNet (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db) (svm.Account.err perc.Errors.invalidParams)))) ≡ ok post
+      → St2 post (perc.CoreTrade.taOf ix).M
+    go true y z w h2 = absurd (open-live (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post h2 s)
+    go false true z w h2 = absurd (close-live (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post h2 s)
+    go false false true w h2 = absurd (hand-live (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db post h2 s)
+    go false false false true h2 = net-live (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post h2 s
+    go false false false false h2 = absurd (let z : svm.Account.err perc.Errors.invalidParams ≡ ok post = h2 in cc)
+
+-- op 11
+pub case-trade : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → perc.LegTrade.LegW ix.prog db → SM ix.prog db r
+  → perc.CoreTrade.trade ix db ≡ ok post → G ix.prog U db r
+  → G ix.prog (U + cond (eqb (perc.CoreTrade.taOf ix).M r) (perc.Showcase.DebtTrade.tradeD ix db) 0) post r
+case-trade U ix db post r W smr h I np =
+  let M = (perc.CoreTrade.taOf ix).M in
+  let lr = sm-len ix.prog db r smr in
+  fdi-cnd ix.prog U _ post r (eqb M r)
+    (λ z. let mr : M ≡ r = (eqb-eq-true_iff _ _).0 z in
+      let I1 : FDI ix.prog U db M = fdi-to ix.prog U db r M (sym mr) (I (λ s. np (std.Path.subst (λ x. St2 post x) mr (trade-st2 ix db post h (std.Path.subst (λ x. St2 db x) (sym mr) s))))) in
+      fdi-to ix.prog _ post M r mr (perc.Showcase.DebtTrade.trade-fdi U ix db post W h I1))
+    (λ z. let n : r ≡ M → ⊥ = λ x. (eqb-eq-false_iff _ _).0 z (sym x) in
+      let O = perc.Showcase.DebtOtherOps.trade-oth ix db post W h in
+      perc.Showcase.DebtOtherOps.trade-other U ix db post r W h n smr (I (λ s. np (st2-fr db post r (O.mf r lr n) s))))
+
+-- op 12
+pub case-liq : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → (ix.prog ≡ TOKEN_PROGRAM → ⊥) → (ix.prog ≡ TOKEN_2022_PROGRAM → ⊥)
+  → perc.LegTrade.LegW ix.prog db → SM ix.prog db r
+  → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → G ix.prog U db r
+  → G ix.prog (U + cond (eqb (key ix 1) r) (perc.Showcase.DebtLiq.liqD ix db) 0) post r
+case-liq U ix db post r nt n22 W smr h I np =
+  let lr = sm-len ix.prog db r smr in
+  fdi-cnd ix.prog U _ post r (eqb (key ix 1) r)
+    (λ z. let mr : key ix 1 ≡ r = (eqb-eq-true_iff _ _).0 z in
+      let I1 : FDI ix.prog U db (key ix 1) = fdi-to ix.prog U db r (key ix 1) (sym mr) (I (λ s. liq-st0 ix db post h (std.Path.subst (λ x. St2 db x) (sym mr) s))) in
+      fdi-to ix.prog _ post (key ix 1) r mr (perc.Showcase.DebtLiq.liq-fdi U ix db post nt n22 W h I1))
+    (λ z. let n : r ≡ key ix 1 → ⊥ = λ x. (eqb-eq-false_iff _ _).0 z (sym x) in
+      let L = perc.Showcase.DebtOtherOps.liq-oth ix db post nt n22 W h in
+      let g6 : St2 db r → St2 L.0 r = λ s. st2-fr db L.0 r (L.1.mf r lr n) s in
+      let o6 : (L.0 r).owner ≡ ix.prog = L.1.own r ∙ (sm-ol ix.prog db r smr).0 in
+      let gp : St2 db r → St2 post r = λ s. fin L.2 o6 (g6 s) in
+      perc.Showcase.DebtOtherOps.liq-other U ix db post r nt n22 W h n smr (I (λ s. np (gp s))))
+  where
+    fin : {d6 : Db} → (perc.Buckets.CoreKept ix.prog d6 post ⊎ (d6 ≡ post)) → (d6 r).owner ≡ ix.prog → St2 d6 r → St2 post r
+    fin {d6} (inl c) o s = st2-b d6 post r (c.0 r o).0 s
+    fin {d6} (inr e) o s = rw (← e) s

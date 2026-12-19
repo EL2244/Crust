@@ -648,6 +648,10 @@ pub record DMP (ix : Ix) (db : Db) : Type 0 where
   pub kF : fld 32 db (key ix 2) 24 ≡ key ix 0
   pub n3 : 3 ≤ nAccs ix
 
+pub dmp-st : (stOk : ℕ → Bool) (ix : Ix) (db : Db) → allOk (dmpChecks stOk ix db) ≡ true → stOk (fld 1 db (key ix 1) 4) ≡ true
+unfolding dmpChecks allOk
+dmp-st stOk ix db h = let y = rw (svm.Contract.allOk-append _ _) at h in grind_qf y
+
 pub dmp-facts : (stOk : ℕ → Bool) (ix : Ix) (db : Db) → allOk (dmpChecks stOk ix db) ≡ true → DMP ix db
 unfolding dmpChecks perc.Ins.Module.nonDup allOk perc.Ins.Module.len
 dmp-facts stOk ix db h =
@@ -672,22 +676,23 @@ pub refresh-split : (ix : Ix) (db post : Db) → refreshLeg ix db ≡ ok post �
   × ((post ≡ svm.Contract.apply [ wfield 1 (key ix 2) (legB (jOf ix db) + 2) 1, wfield 8 (key ix 2) (legB (jOf ix db) + 88) ix.slot ] db)
     ⊎ ((allOk (refreshV db (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot).cs ≡ true)
        × (post ≡ svm.Contract.apply (refreshEffects (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot (refreshV db (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot)) db)))
+  × (liveSt (fld 1 db (key ix 1) 4) ≡ true)
 unfolding refreshLeg
 refresh-split ix db post h =
   let j = jOf ix db in let lb = legB j in
   let hd = std.List.◌++◌ (dmpChecks liveSt ix db) [ (ltb j 8, legNotFound), (eqb (fld 32 db (key ix 2) (lb + 16)) (key ix 1), marketMismatch) ] in
-  let hdOk : allOk hd ≡ true → DMP ix db × (j < 8) = λ x.
+  let hdOk : allOk hd ≡ true → DMP ix db × (j < 8) × (liveSt (fld 1 db (key ix 1) 4) ≡ true) = λ x.
     let y : (allOk (dmpChecks liveSt ix db) && allOk [ (ltb j 8, legNotFound), (eqb (fld 32 db (key ix 2) (lb + 16)) (key ix 1), marketMismatch) ]) ≡ true
       = rw (svm.Contract.allOk-append (dmpChecks liveSt ix db) _) at x in
-    (dmp-facts liveSt ix db (grind_qf y), (native.Bool.ltb-eq-true_iff _ _).0 (unfold allOk in grind_qf y)) in
+    (dmp-facts liveSt ix db (grind_qf y), (native.Bool.ltb-eq-true_iff _ _).0 (unfold allOk in grind_qf y), dmp-st liveSt ix db (grind_qf y)) in
   bsp (eqb (cond (leb 2 (ixLen ix)) (rd 1 ix.ixd 1) 0) 2)
     (λ e. let h2 = rw e at h in let q = svm.Contract.step-ok _ _ db post h2 in
       let a : (allOk hd && allOk _) ≡ true = rw (svm.Contract.allOk-append hd _) at q.0 in
-      let f = hdOk (grind_qf a) in (f.0, f.1, inl (sym q.1)))
+      let f = hdOk (grind_qf a) in (f.0, f.1, inl (sym q.1), f.2))
     (λ e. let h2 = rw e at h in let q = svm.Contract.step-ok _ _ db post h2 in
       let a : (allOk hd && allOk ((eqb (cond (leb 2 (ixLen ix)) (rd 1 ix.ixd 1) 0) 0, invalidParams) ∷ (refreshV db (key ix 0) (key ix 1) (key ix 2) j ix.slot).cs)) ≡ true
         = rw (svm.Contract.allOk-append hd _) at q.0 in
-      let f = hdOk (grind_qf a) in (f.0, f.1, inr (unfold allOk in grind_qf a, sym q.1)))
+      let f = hdOk (grind_qf a) in (f.0, f.1, inr (unfold allOk in grind_qf a, sym q.1), f.2))
 
 -- ==== WHAT A SUCCESSFUL REFRESH DID (probe or settle), in the terms the invariants read
 pub record RPost (ix : Ix) (db post : Db) : Type 0 where
@@ -719,8 +724,9 @@ refresh-post ix db post h = go (refresh-split ix db post h)
       × ((post ≡ svm.Contract.apply [ wfield 1 (key ix 2) (legB (jOf ix db) + 2) 1, wfield 8 (key ix 2) (legB (jOf ix db) + 88) ix.slot ] db)
         ⊎ ((allOk (refreshV db (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot).cs ≡ true)
            × (post ≡ svm.Contract.apply (refreshEffects (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot (refreshV db (key ix 0) (key ix 1) (key ix 2) (jOf ix db) ix.slot)) db)))
+      × (liveSt (fld 1 db (key ix 1) 4) ≡ true)
       → RPost ix db post
-    go (T, j8, inl pe) =
+    go (T, j8, inl pe, lv) =
       let es = [ wfield 1 (key ix 2) (legB (jOf ix db) + 2) 1, wfield 8 (key ix 2) (legB (jOf ix db) + 88) ix.slot ] in
       let fr : (k : ℕ) → eqb k (key ix 2) ≡ false → post k ≡ db k = λ k n. rw pe (svm.Contract.apply-frame es db k (unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf n)) in
       let fD : post (key ix 0) ≡ db (key ix 0) = fr _ T.df in
@@ -737,7 +743,7 @@ refresh-post ix db post h = go (refresh-split ix db post h)
         ; capDeb = 0 ; amt = 0
         ; sumCIR = rw (dF 8 96, dF 8 104, dF 8 112) refl ; capF = rw (fF.3, fF.4) refl ; capD = rw (dF 8 96) refl ; capLe = omega
         ; insFr = rw (mF 8 184, mF 8 360) refl ; insI = rw (dF 8 104, mF 8 184) refl ; oiR = oir-eq db post (key ix 1) fM }
-    go (T, j8, inr (okc, pe)) =
+    go (T, j8, inr (okc, pe), lv) =
       let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = jOf ix db in
       let r = refreshV db D M F j ix.slot in
       let RF = refresh-facts db D M F j ix.slot okc in
