@@ -1,0 +1,318 @@
+-- Core's shared handler head in Prog = the model's: `dmpHead` plus the status test is `perc.CoreRefresh.dmpChecks`
+-- (built from `perc.Prog.Chk`'s pieces), the start of every Dex / market / portfolio handler (ops 10, 13,
+-- 17, 12, ...).
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌, ◌/◌, ◌%◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, not
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Db, key, isDup, nAccs, fld, ok
+from svm.sBPF.Prog use Prog, Val, Env, Loc, PS, setL, b2n, ev, exec, lit, loc, nacc, dat, dlen, keq, bin, kKey, kOwner, kProg, kFld, ceq, cne, cle, oor, oand, oadd, set, ite, skip
+from svm.sBPF.Examples use seqs, req
+from perc.Prog.Chk use Chk, chk-r, chk-s, chk-tt, chk-nil, by-ok
+from perc.Prog.InsBridge use accChk-ok, fits-ok, b2n-and, ev-bin, ev-writable, ev-dlen, ev-dat, kref-key, kref-owner, kref-prog, kref-fld, ev-keq, ev-eqlit, ev-not, isDup1, isDup2, b2n-or
+from perc.Prog.Core.Common use M_status, STATUS_ACTIVE, STATUS_WINDDOWN, invalidStatus, legF, MAX_LEGS, G_active, G_marketId
+from perc.Prog.Ins use vand, veq, vne
+from svm.sBPF.Proc use funext
+from perc.Prog.Core.Life use dmpHead, L_IDX, L_K, L_MID
+from perc.CoreRefresh use dmpChecks, liveSt, legHit, findLeg, legB
+
+abbrev pub L_A : ℕ
+L_A = 66
+
+abbrev pub stP : List Prog
+stP = [ set L_A (dat 1 1 (lit M_status))
+  , req (bin oor (bin ceq (loc L_A) (lit STATUS_ACTIVE)) (bin ceq (loc L_A) (lit STATUS_WINDDOWN))) invalidStatus ]
+
+-- ---- the tests' values
+pub ev-nacc : (e : Env) (db : Db) (L : Loc) (n : ℕ) → ev e db L (bin cle (lit n) nacc) ≡ ok (b2n (leb n (nAccs e.ix)))
+unfolding ev svm.sBPF.Prog.binop
+ev-nacc e db L n = refl
+
+pub ev-dup1 : (e : Env) (db : Db) (L : Loc) → 2 ≤ nAccs e.ix
+  → ev e db L (bin ceq (keq (kKey 1) (kKey 0)) (lit 0)) ≡ ok (b2n (not (isDup e.ix 1)))
+ev-dup1 e db L h = ev-not e db L _ _ (ev-keq e db L _ _ _ _ (kref-key e db 1 (omega h)) (kref-key e db 0 (omega h)))
+  ∙ ap (λ b. ok (b2n (not b))) (sym (isDup1 e.ix h))
+
+pub ev-dup2 : (e : Env) (db : Db) (L : Loc) → 3 ≤ nAccs e.ix
+  → ev e db L (bin ceq (bin oor (keq (kKey 2) (kKey 0)) (keq (kKey 2) (kKey 1))) (lit 0)) ≡ ok (b2n (not (isDup e.ix 2)))
+ev-dup2 e db L h = ev-not e db L _ _ (ev-bin e db L oor _ _ _ _ (ev-keq e db L _ _ _ _ (kref-key e db 2 (omega h)) (kref-key e db 0 (omega h)))
+    (ev-keq e db L _ _ _ _ (kref-key e db 2 (omega h)) (kref-key e db 1 (omega h))) ∙ ap ok (b2n-or _ _))
+  ∙ ap (λ b. ok (b2n (not b))) (sym (isDup2 e.ix h))
+
+pub ev-own : (e : Env) (db : Db) (L : Loc) (i : ℕ) → i < nAccs e.ix
+  → ev e db L (keq (kOwner i) kProg) ≡ ok (b2n (eqb (db (key e.ix i)).owner e.ix.prog))
+ev-own e db L i h = ev-keq e db L _ _ _ _ (kref-owner e db i h) (kref-prog e db)
+
+pub ev-len : (e : Env) (db : Db) (L : Loc) (i n : ℕ) → i < nAccs e.ix
+  → ev e db L (bin ceq (dlen i) (lit n)) ≡ ok (b2n (eqb (length (db (key e.ix i)).bytes) n))
+ev-len e db L i n h = ev-eqlit e db L _ _ n (ev-dlen e db L i h)
+
+pub ev-mag : (e : Env) (db : Db) (L : Loc) (i m : ℕ) → i < nAccs e.ix → 4 ≤ length (db (key e.ix i)).bytes
+  → ev e db L (bin ceq (dat i 4 (lit 0)) (lit m)) ≡ ok (b2n (eqb (fld 4 db (key e.ix i) 0) m))
+ev-mag e db L i m h f = ev-eqlit e db L _ _ m (ev-dat e db L i 4 0 h (omega f))
+
+pub ev-dex : (e : Env) (db : Db) (L : Loc) (i o : ℕ) → i < nAccs e.ix → o + 32 ≤ length (db (key e.ix i)).bytes
+  → ev e db L (keq (kFld i o) (kKey 0)) ≡ ok (b2n (eqb (fld 32 db (key e.ix i) o) (key e.ix 0)))
+ev-dex e db L i o h f = ev-keq e db L _ _ _ _ (kref-fld e db i o h f) (kref-key e db 0 (omega h))
+
+pub ev-st : (e : Env) (db : Db) (L : Loc) (x : ℕ)
+  → ev e db (setL L L_A x) (bin oor (bin ceq (loc L_A) (lit STATUS_ACTIVE)) (bin ceq (loc L_A) (lit STATUS_WINDDOWN))) ≡ ok (b2n (liveSt x))
+unfolding ev svm.sBPF.Prog.binop setL
+ev-st e db L x = ap ok (b2n-or _ _)
+
+pub len-of : (n m : ℕ) → eqb n m ≡ true → n ≡ m
+len-of n m h = (eqb-eq-true_iff n m).0 h
+
+pub dmp-chk : (e : Env) (db : Db) (L : Loc) → Chk e (seqs (dmpHead ++ stP)) (db, L) (dmpChecks liveSt e.ix db) (db, setL L L_A (fld 1 db (key e.ix 1) 4))
+unfolding dmpChecks perc.Ins.Module.nonDup perc.Prog.Core.Common.nonDups svm.sBPF.Opt.Share.aliasReq svm.sBPF.Opt.Share.orK isDup svm.Account.mem perc.Ins.Module.len
+dmp-chk e db L =
+  let s : PS = (db, L) in
+  chk-r e _ _ _ s _ _ _ (ev-nacc e db L 3) (λ a0.
+  let n3 : 3 ≤ nAccs e.ix = (leb-eq-true_iff 3 _).0 a0 in
+  chk-tt e _ s _ _ _ (
+  chk-r e _ _ _ s _ _ _ (ev-dup1 e db L (omega n3)) (λ a1.
+  chk-r e _ _ _ s _ _ _ (ev-dup2 e db L n3) (λ a2.
+  chk-r e _ _ _ s _ _ _ (ev-writable e db L 0 (omega n3)) (λ a3.
+  chk-r e _ _ _ s _ _ _ (ev-writable e db L 1 (omega n3)) (λ a4.
+  chk-r e _ _ _ s _ _ _ (ev-writable e db L 2 (omega n3)) (λ a5.
+  chk-r e _ _ _ s _ _ _ (ev-own e db L 0 (omega n3)) (λ a6.
+  chk-r e _ _ _ s _ _ _ (ev-len e db L 0 _ (omega n3)) (λ a7.
+  chk-r e _ _ _ s _ _ _ (ev-mag e db L 0 _ (omega n3) (omega (len-of _ _ a7))) (λ a8.
+  chk-r e _ _ _ s _ _ _ (ev-own e db L 1 (omega n3)) (λ a9.
+  chk-r e _ _ _ s _ _ _ (ev-len e db L 1 _ (omega n3)) (λ a10.
+  let lM : length (db (key e.ix 1)).bytes ≡ 464 = len-of _ _ a10 in
+  chk-r e _ _ _ s _ _ _ (ev-mag e db L 1 _ (omega n3) (omega lM)) (λ a11.
+  chk-r e _ _ _ s _ _ _ (ev-own e db L 2 (omega n3)) (λ a12.
+  chk-r e _ _ _ s _ _ _ (ev-len e db L 2 _ (omega n3)) (λ a13.
+  let lF : length (db (key e.ix 2)).bytes ≡ 976 = len-of _ _ a13 in
+  chk-r e _ _ _ s _ _ _ (ev-mag e db L 2 _ (omega n3) (omega lF)) (λ a14.
+  chk-r e _ _ _ s _ _ _ (ev-dex e db L 1 16 (omega n3) (omega lM)) (λ a15.
+  chk-r e _ _ _ s _ _ _ (ev-dex e db L 2 24 (omega n3) (omega lF)) (λ a16.
+  chk-s e _ _ _ s _ _ _ (ev-dat e db L 1 1 4 (omega n3) (omega lM)) (
+  chk-r e _ _ _ (db, setL L L_A (fld 1 db (key e.ix 1) 4)) _ _ _ (ev-st e db L _) (λ a17.
+  chk-nil e (db, setL L L_A (fld 1 db (key e.ix 1) 4))))))))))))))))))))))
+
+-- ---- `findLeg` (Life.findLeg, a loop of 8 rounds) = the model's `findLeg`
+-- the search after round k with the slot found so far
+unfoldable pub scan : Db → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+scan db f mid k zero idx = idx
+scan db f mid k (suc n) idx = scan db f mid (suc k) n (cond (eqb idx 8 && legHit db f mid k) k idx)
+
+pub scan-found : (db : Db) (f mid k n idx : ℕ) → eqb idx 8 ≡ false → scan db f mid k n idx ≡ idx
+unfolding scan
+scan-found db f mid k zero idx h = refl
+scan-found db f mid k (suc n) idx h = rw h (scan-found db f mid (suc k) n idx h)
+
+pub scan-8 : (db : Db) (f mid k n : ℕ) → k < 8 → scan db f mid k (suc n) 8 ≡ cond (legHit db f mid k) k (scan db f mid (suc k) n 8)
+unfolding scan
+scan-8 db f mid k n h = by-ok (legHit db f mid k) (λ x. rw x (scan-found db f mid (suc k) n k ((eqb-eq-false_iff k 8).1 (omega h))))
+  (λ x. rw x refl)
+
+pub find-scan : (db : Db) (f mid : ℕ) → findLeg db f mid ≡ scan db f mid 0 8 8
+unfolding findLeg scan
+find-scan db f mid = rw (scan-8 db f mid 0 7 omega, scan-8 db f mid 1 6 omega, scan-8 db f mid 2 5 omega, scan-8 db f mid 3 4 omega,
+  scan-8 db f mid 4 3 omega, scan-8 db f mid 5 2 omega, scan-8 db f mid 6 1 omega, scan-8 db f mid 7 0 omega) refl
+
+-- a computed offset
+pub ev-datv : (e : Env) (db : Db) (L : Loc) (i w : ℕ) (v : Val) (o : ℕ) → ev e db L v ≡ ok o → i < nAccs e.ix
+  → o + w ≤ length (db (key e.ix i)).bytes → ev e db L (dat i w v) ≡ ok (fld w db (key e.ix i) o)
+unfolding ev
+ev-datv e db L i w v o hv h f = rw (hv, accChk-ok e.ix i h, fits-ok o w _ f) refl
+
+-- leg k's field f (the counter / index local n holds k)
+pub ev-legF : (e : Env) (db : Db) (L : Loc) (n k f : ℕ) → L n ≡ k → k < 8 → f < 104 → ev e db L (legF n f) ≡ ok (legB k + f)
+unfolding ev svm.sBPF.Prog.binop svm.sBPF.Isa.wadd svm.sBPF.Isa.wmul
+ev-legF e db L n k f h hk hf = rw h (ap ok (omega (hk, hf)))
+
+abbrev pub fb : Prog
+fb = ite (vand (veq (loc L_IDX) (lit MAX_LEGS)) (vand (vne (dat 2 1 (legF L_K G_active)) (lit 0)) (veq (dat 2 8 (legF L_K G_marketId)) (loc L_MID))))
+    (set L_IDX (loc L_K)) skip
+
+pub setL-same : (l : Loc) (n : ℕ) → setL l n (l n) ≡ l
+unfolding setL
+setL-same l n = funext _ _ (λ j. by-ok (eqb j n) (λ x. rw x (ap l (sym ((eqb-eq-true_iff j n).0 x)))) (λ x. rw x refl))
+
+pub fb-step : (e : Env) (db : Db) (Lt : Loc) (k : ℕ) → Lt L_K ≡ k → k < 8 → 3 ≤ nAccs e.ix → length (db (key e.ix 2)).bytes ≡ 976
+  → exec e fb (db, Lt) ≡ ok (db, setL Lt L_IDX (cond (eqb (Lt L_IDX) 8 && legHit db (key e.ix 2) (Lt L_MID) k) k (Lt L_IDX)))
+unfolding exec legHit b2n ev svm.sBPF.Prog.binop
+fb-step e db Lt k hk k8 n3 lF =
+  let Av : Val = dat 2 1 (legF L_K G_active) in
+  let Mv : Val = dat 2 8 (legF L_K G_marketId) in
+  let a : ev e db Lt (dat 2 1 (legF L_K G_active)) ≡ ok (fld 1 db (key e.ix 2) (legB k)) =
+    ev-datv e db Lt 2 1 (legF L_K G_active) (legB k) (ev-legF e db Lt L_K k 0 hk k8 omega ∙ ap ok omega) (omega n3) (omega (lF, k8)) in
+  let m : ev e db Lt (dat 2 8 (legF L_K G_marketId)) ≡ ok (fld 8 db (key e.ix 2) (legB k + 8)) =
+    ev-datv e db Lt 2 8 (legF L_K G_marketId) (legB k + 8) (ev-legF e db Lt L_K k 8 hk k8 omega) (omega n3) (omega (lF, k8)) in
+  let B : Bool = eqb (Lt L_IDX) 8 && legHit db (key e.ix 2) (Lt L_MID) k in
+  let c : ev e db Lt (vand (veq (loc L_IDX) (lit MAX_LEGS)) (vand (vne (dat 2 1 (legF L_K G_active)) (lit 0)) (veq (dat 2 8 (legF L_K G_marketId)) (loc L_MID)))) ≡ ok (b2n B) =
+    ev-bin e db Lt oand (veq (loc L_IDX) (lit MAX_LEGS)) (vand (vne Av (lit 0)) (veq Mv (loc L_MID))) _ _ (ev-eqlit e db Lt (loc L_IDX) (Lt L_IDX) 8 refl)
+      (ev-bin e db Lt oand (vne Av (lit 0)) (veq Mv (loc L_MID)) _ _ (ev-bin e db Lt cne Av (lit 0) _ 0 a refl) (ev-bin e db Lt ceq Mv (loc L_MID) _ (Lt L_MID) m refl)
+        ∙ ap ok (b2n-and (not (eqb (fld 1 db (key e.ix 2) (legB k)) 0)) (eqb (fld 8 db (key e.ix 2) (legB k + 8)) (Lt L_MID))))
+    ∙ ap ok (b2n-and (eqb (Lt L_IDX) 8) (legHit db (key e.ix 2) (Lt L_MID) k)) in
+  rw c (go B refl)
+  where
+    go : (b : Bool) → b ≡ (eqb (Lt L_IDX) 8 && legHit db (key e.ix 2) (Lt L_MID) k)
+      → cond (eqb (b2n b) 0) (exec e skip (db, Lt)) (exec e (set L_IDX (loc L_K)) (db, Lt)) ≡ ok (db, setL Lt L_IDX (cond b k (Lt L_IDX)))
+    go true h = ap (λ x. ok (db, setL Lt L_IDX x)) hk
+    go false h = ap (λ l. ok (db, l)) (sym (setL-same Lt L_IDX))
+
+-- the rounds k .. 7 of the loop: L_IDX ends as the search's result, other locals but the counter kept
+pub fb-loop : (e : Env) (db : Db) (n k : ℕ) (Lt : Loc) → k + n ≡ 8 → Lt L_K ≡ k → 3 ≤ nAccs e.ix → length (db (key e.ix 2)).bytes ≡ 976
+  → (L' : Loc) × (svm.sBPF.Prog.iterL (λ t. exec e fb t) 8 L_K n (db, Lt) ≡ ok (db, L'))
+    × (L' L_IDX ≡ scan db (key e.ix 2) (Lt L_MID) k n (Lt L_IDX)) × ((x : ℕ) → eqb x L_IDX ≡ false → eqb x L_K ≡ false → L' x ≡ Lt x)
+    × (L' L_K ≡ 8)
+unfolding svm.sBPF.Prog.iterL scan setL svm.sBPF.Isa.wadd
+fb-loop e db zero k Lt hn hk n3 lF = (Lt, refl, refl, λ x a b. refl, hk ∙ omega hn)
+fb-loop e db (suc n) k Lt hn hk n3 lF =
+  let B : Bool = eqb (Lt L_IDX) 8 && legHit db (key e.ix 2) (Lt L_MID) k in
+  let Lu : Loc = setL Lt L_IDX (cond B k (Lt L_IDX)) in
+  let Lv : Loc = setL Lu L_K (svm.sBPF.Isa.wadd (Lu L_K) 1) in
+  let vk : Lv L_K ≡ suc k = rw hk (omega hn) in
+  let vm : Lv L_MID ≡ Lt L_MID = refl in
+  let vi : Lv L_IDX ≡ cond B k (Lt L_IDX) = refl in
+  let r = fb-loop e db n (suc k) Lv (omega hn) vk n3 lF in
+  let lt : ltb (Lt L_K) 8 ≡ true = (ltb-eq-true_iff _ 8).1 (omega (hk, hn)) in
+  (r.0, svm.sBPF.CorrectP.iterL-step (λ t. exec e fb t) 8 L_K n (db, Lt) lt ∙ rw (fb-step e db Lt k hk (omega hn) n3 lF) r.1,
+   r.2 ∙ rw (vm, vi) refl, λ x a b. r.3 x a b ∙ rw (b, a) refl, r.4)
+
+-- the loop's end: L_IDX the model's slot, the counter at 8, every other local kept
+abbrev pub afterFind : Db → ℕ → Loc → Loc
+afterFind db F L = setL (setL L L_IDX (findLeg db F (L L_MID))) L_K 8
+
+pub findLeg-run : (e : Env) (db : Db) (L : Loc) → 3 ≤ nAccs e.ix → length (db (key e.ix 2)).bytes ≡ 976
+  → exec e (perc.Prog.Core.Life.findLeg 2 L_MID) (db, L) ≡ ok (db, afterFind db (key e.ix 2) L)
+unfolding exec ev setL
+findLeg-run e db L n3 lF =
+  let r = fb-loop e db 8 0 (setL (setL L L_IDX 8) L_K 0) refl refl n3 lF in
+  r.1 ∙ ap (λ l. ok (db, l)) (funext _ _ (λ x. by-ok (eqb x L_K) (λ b. rw b (ap r.0 (len-of x L_K b) ∙ r.4))
+    (λ b. by-ok (eqb x L_IDX) (λ a. rw (b, a) (ap r.0 (len-of x L_IDX a) ∙ r.2 ∙ sym (find-scan db (key e.ix 2) (L L_MID))))
+      (λ a. rw (b, a) (r.3 x a b ∙ rw (b, a) refl)))))
+
+-- ---- `keyAt`: four word compares are the 32-byte compare (the key is 32 bytes)
+pub rd-add : (m n : ℕ) (d : List ℕ) (o : ℕ) → svm.Bytes.rd (m + n) d o ≡ svm.Bytes.rd m d o + 256 ^ m * svm.Bytes.rd n d (o + m)
+unfolding svm.Bytes.rd
+rd-add zero n d o = let z : o + 0 ≡ o = omega in rw (native.Nat.zero-add n, z) (omega)
+rd-add (suc m) n d o = let ih = rd-add m n d (suc o) in rw (native.Nat.suc-add m n) (grind (ih, native.Nat.suc-add o m))
+
+pub rd32 : (d : List ℕ) (o : ℕ) → svm.Bytes.rd 32 d o ≡ svm.Bytes.rd 8 d o + 18446744073709551616 * (svm.Bytes.rd 8 d (o + 8)
+  + 18446744073709551616 * (svm.Bytes.rd 8 d (o + 16) + 18446744073709551616 * svm.Bytes.rd 8 d (o + 24)))
+rd32 d o =
+  let a = rd-add 8 24 d o in let b = rd-add 8 16 d (o + 8) in let c = rd-add 8 8 d (o + 16) in
+  let b' : o + 8 + 8 ≡ o + 16 = omega in let c' : o + 16 + 8 ≡ o + 24 = omega in
+  rw (a, b, b', c, c') refl
+
+abbrev pub W : ℕ
+W = 18446744073709551616
+
+pub words-eq : (a0 a1 a2 a3 m : ℕ) → a0 < W → a1 < W → a2 < W → a3 < W → m < W * W * W * W
+  → ((eqb a0 (m / 1 % W) && eqb a1 (m / W % W)) && (eqb a2 (m / (W * W) % W) && eqb a3 (m / (W * W * W) % W)))
+    ≡ eqb (a0 + W * (a1 + W * (a2 + W * a3))) m
+words-eq a0 a1 a2 a3 m h0 h1 h2 h3 hm = go _ _ _ _ refl refl refl refl
+  where
+    nq : (x y : ℕ) → (x ≡ y → ⊥) → eqb x y ≡ false
+    nq x y f = (eqb-eq-false_iff x y).1 f
+    ne : (x y : ℕ) → eqb x y ≡ false → x ≡ y → ⊥
+    ne x y h = (eqb-eq-false_iff x y).0 h
+    go : (b0 b1 b2 b3 : Bool) → eqb a0 (m / 1 % W) ≡ b0 → eqb a1 (m / W % W) ≡ b1 → eqb a2 (m / (W * W) % W) ≡ b2
+      → eqb a3 (m / (W * W * W) % W) ≡ b3 → ((b0 && b1) && (b2 && b3)) ≡ eqb (a0 + W * (a1 + W * (a2 + W * a3))) m
+    go true true true true e0 e1 e2 e3 = sym ((eqb-eq-true_iff _ m).1 (omega (len-of _ _ e0, len-of _ _ e1, len-of _ _ e2, len-of _ _ e3, hm)))
+    go false b1 b2 b3 e0 e1 e2 e3 = sym (nq _ m (λ q. ne _ _ e0 (omega (q, h0, h1, h2, h3))))
+    go true false b2 b3 e0 e1 e2 e3 = sym (nq _ m (λ q. ne _ _ e1 (omega (q, h0, h1, h2, h3))))
+    go true true false b3 e0 e1 e2 e3 = sym (nq _ m (λ q. ne _ _ e2 (omega (q, h0, h1, h2, h3))))
+    go true true true false e0 e1 e2 e3 = sym (nq _ m (λ q. ne _ _ e3 (omega (q, h0, h1, h2, h3))))
+
+pub ev-kw : (e : Env) (db : Db) (L : Loc) (j k : ℕ) → j < nAccs e.ix → ev e db L (svm.sBPF.Prog.kw j k) ≡ ok (key e.ix j / 2 ^ (64 * k) % 18446744073709551616)
+unfolding ev
+ev-kw e db L j k h = rw (accChk-ok e.ix j h) refl
+
+pub ev-weq : (e : Env) (db : Db) (L : Loc) (o : Val) (x j k : ℕ) → ev e db L o ≡ ok x → 2 < nAccs e.ix → j < nAccs e.ix
+  → x + 8 ≤ length (db (key e.ix 2)).bytes
+  → ev e db L (veq (dat 2 8 o) (svm.sBPF.Prog.kw j k)) ≡ ok (b2n (eqb (fld 8 db (key e.ix 2) x) (key e.ix j / 2 ^ (64 * k) % 18446744073709551616)))
+unfolding svm.sBPF.Prog.binop
+ev-weq e db L o x j k ho h2 hj f = ev-bin e db L ceq _ _ _ _ (ev-datv e db L 2 8 o x ho h2 f) (ev-kw e db L j k hj)
+
+pub ev-add : (e : Env) (db : Db) (L : Loc) (o : Val) (x n : ℕ) → ev e db L o ≡ ok x → x + n < 18446744073709551616 → ev e db L (bin oadd o (lit n)) ≡ ok (x + n)
+unfolding svm.sBPF.Prog.binop svm.sBPF.Isa.wadd ev
+ev-add e db L o x n h b = ev-bin e db L oadd o (lit n) x n h refl ∙ ap ok (omega b)
+
+-- the leg's market key (32 bytes at the leg's offset 16) is account j's key
+pub ev-keyAt : (e : Env) (db : Db) (L : Loc) (n i j : ℕ) → L n ≡ i → i < 8 → 3 ≤ nAccs e.ix → length (db (key e.ix 2)).bytes ≡ 976
+  → key e.ix 1 < W * W * W * W
+  → ev e db L (perc.Prog.Core.Common.keyAt 2 (legF n perc.Prog.Core.Common.G_market) 1) ≡ ok (b2n (eqb (fld 32 db (key e.ix 2) (legB i + 16)) (key e.ix 1)))
+unfolding fld
+ev-keyAt e db L n i j hn hi n3 lF hk =
+  let o : Val = legF n perc.Prog.Core.Common.G_market in
+  let x : ℕ = legB i + 16 in
+  let ho : ev e db L o ≡ ok x = ev-legF e db L n i 16 hn hi omega in
+  let w0 = ev-weq e db L o x 1 0 ho (omega n3) (omega n3) (omega (lF, hi)) in
+  let w1 = ev-weq e db L (bin oadd o (lit 8)) (x + 8) 1 1 (ev-add e db L o x 8 ho (omega hi)) (omega n3) (omega n3) (omega (lF, hi)) in
+  let w2 = ev-weq e db L (bin oadd o (lit 16)) (x + 16) 1 2 (ev-add e db L o x 16 ho (omega hi)) (omega n3) (omega n3) (omega (lF, hi)) in
+  let w3 = ev-weq e db L (bin oadd o (lit 24)) (x + 24) 1 3 (ev-add e db L o x 24 ho (omega hi)) (omega n3) (omega n3) (omega (lF, hi)) in
+  ev-bin e db L oand _ _ _ _ (ev-bin e db L oand _ _ _ _ w0 w1 ∙ ap ok (b2n-and _ _)) (ev-bin e db L oand _ _ _ _ w2 w3 ∙ ap ok (b2n-and _ _))
+  ∙ ap ok (b2n-and _ _)
+  ∙ ap (λ b. ok (b2n b)) (words-eq _ _ _ _ (key e.ix 1) (svm.Bytes.rd-lt 8 _ _) (svm.Bytes.rd-lt 8 _ _) (svm.Bytes.rd-lt 8 _ _) (svm.Bytes.rd-lt 8 _ _) hk
+    ∙ ap (λ v. eqb v (key e.ix 1)) (sym (rd32 _ x)))
+
+-- ---- `legHead` (ops 10 and 13): the head, the status, the clock, and the market's leg
+abbrev pub midL : Env → Db → Loc → Loc
+midL e db L = setL (setL (setL (setL L L_A (fld 1 db (key e.ix 1) 4)) perc.Prog.Core.Kernel.CUR e.ix.slot) perc.Prog.Core.Refresh.L_TS e.ts)
+  L_MID (fld 8 db (key e.ix 1) 8)
+
+abbrev pub legL : Env → Db → Loc → Loc
+legL e db L = setL (afterFind db (key e.ix 2) (midL e db L)) perc.Prog.Core.Kernel.LEG (perc.CoreRefresh.jOf e.ix db)
+
+abbrev pub legRest : List Prog
+legRest =
+  [ svm.sBPF.Prog.clock perc.Prog.Core.Kernel.CUR perc.Prog.Core.Refresh.L_TS
+  , set L_MID (perc.Prog.Core.Kernel.fd 1 perc.Prog.Core.Common.M_marketId), perc.Prog.Core.Life.findLeg 2 L_MID
+  , set perc.Prog.Core.Kernel.LEG (loc L_IDX)
+  , req (bin svm.sBPF.Prog.clt (loc perc.Prog.Core.Kernel.LEG) (lit MAX_LEGS)) perc.Prog.Core.Common.legNotFound
+  , req (perc.Prog.Core.Common.keyAt 2 (legF perc.Prog.Core.Kernel.LEG perc.Prog.Core.Common.G_market) 1) perc.Prog.Core.Common.marketMismatch ]
+
+pub legHead-eq : perc.Prog.Core.Refresh.legHead ≡ (dmpHead ++ stP) ++ legRest
+unfolding perc.Prog.Core.Common.nonDups
+legHead-eq = refl
+
+pub exec-clock : (e : Env) (s : PS) (a b : ℕ) → exec e (svm.sBPF.Prog.clock a b) s ≡ ok (s.0, setL (setL s.1 a e.ix.slot) b e.ts)
+unfolding exec
+exec-clock e s a b = refl
+
+pub ev-idx : (e : Env) (db : Db) (L : Loc) → ev e db (afterFind db (key e.ix 2) (midL e db L)) (loc L_IDX) ≡ ok (perc.CoreRefresh.jOf e.ix db)
+unfolding ev setL
+ev-idx e db L = refl
+
+pub ev-legLt : (e : Env) (db : Db) (L : Loc) → ev e db (legL e db L) (bin svm.sBPF.Prog.clt (loc perc.Prog.Core.Kernel.LEG) (lit MAX_LEGS))
+  ≡ ok (b2n (ltb (perc.CoreRefresh.jOf e.ix db) 8))
+unfolding ev setL svm.sBPF.Prog.binop
+ev-legLt e db L = refl
+
+pub legL-LEG : (e : Env) (db : Db) (L : Loc) → legL e db L perc.Prog.Core.Kernel.LEG ≡ perc.CoreRefresh.jOf e.ix db
+unfolding setL
+legL-LEG e db L = refl
+
+pub legL-CUR : (e : Env) (db : Db) (L : Loc) → legL e db L perc.Prog.Core.Kernel.CUR ≡ e.ix.slot
+unfolding setL
+legL-CUR e db L = refl
+
+pub leg-chk : (e : Env) (db : Db) (L : Loc) → key e.ix 1 < W * W * W * W
+  → Chk e (seqs perc.Prog.Core.Refresh.legHead) (db, L)
+      (dmpChecks liveSt e.ix db ++ [ (ltb (perc.CoreRefresh.jOf e.ix db) 8, perc.CoreRefresh.legNotFound)
+        , (eqb (fld 32 db (key e.ix 2) (legB (perc.CoreRefresh.jOf e.ix db) + 16)) (key e.ix 1), perc.Errors.marketMismatch) ])
+      (db, legL e db L)
+leg-chk e db L hk = rw legHead-eq (perc.Prog.Chk.chk-app e (dmpHead ++ stP) legRest (db, L) (db, setL L L_A (fld 1 db (key e.ix 1) 4)) (db, legL e db L)
+  (dmpChecks liveSt e.ix db) _ (dmp-chk e db L) (λ a.
+  let F : perc.CoreRefresh.DMP e.ix db = perc.CoreRefresh.dmp-facts liveSt e.ix db a in
+  let L1 : Loc = setL L L_A (fld 1 db (key e.ix 1) 4) in
+  let L2 : Loc = setL (setL L1 perc.Prog.Core.Kernel.CUR e.ix.slot) perc.Prog.Core.Refresh.L_TS e.ts in
+  let L3 : Loc = midL e db L in
+  let L4 : Loc = afterFind db (key e.ix 2) L3 in
+  let j : ℕ = perc.CoreRefresh.jOf e.ix db in
+  perc.Prog.Chk.chk-cons e _ _ (db, L1) (db, L2) (db, legL e db L) [] _ (perc.Prog.Chk.chk-pure e _ (db, L1) (db, L2) (exec-clock e (db, L1) _ _)) (λ _.
+  chk-s e _ _ _ (db, L2) (db, legL e db L) _ _ (ev-dat e db L2 1 8 8 (omega F.n3) (omega F.lM)) (
+  perc.Prog.Chk.chk-cons e _ _ (db, L3) (db, L4) (db, legL e db L) [] _ (perc.Prog.Chk.chk-pure e _ (db, L3) (db, L4) (findLeg-run e db L3 F.n3 F.lF)) (λ _.
+  chk-s e _ _ _ (db, L4) (db, legL e db L) j _ (ev-idx e db L) (
+  chk-r e _ _ _ (db, legL e db L) (db, legL e db L) _ _ (ev-legLt e db L) (λ a8.
+  chk-r e _ _ _ (db, legL e db L) (db, legL e db L) _ _
+    (ev-keyAt e db (legL e db L) perc.Prog.Core.Kernel.LEG j j (legL-LEG e db L) ((ltb-eq-true_iff j 8).0 a8) F.n3 F.lF hk) (λ a9.
+  chk-nil e (db, legL e db L)))))))))
