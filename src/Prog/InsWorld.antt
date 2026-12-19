@@ -1,0 +1,38 @@
+-- THE WORLD RUNNING THE DECLARED INSURANCE MODULE (single source: the declarations are the model): perc.Global.world
+-- with the insurance entry replaced by the declared handlers' elaboration (ops 1-5; op 0 fails, as noInit today).
+-- The entry dispatches on the instruction's first byte without touching the locals, so each handler starts from
+-- zero locals exactly as runP does.
+from std.Bool use cond
+from std.Path use refl, ◌≡◌
+from native.Bool use eqb
+from svm.sBPF.Prog use Prog, Env, lit, ixd, ixlen, ite, seq, fail
+from svm.sBPF.Decl use elab
+from perc.Prog.Ins use E_IXDATA, E_INSTR, veq, vle
+
+abbrev pub entryD : Prog
+entryD = seq (svm.sBPF.Examples.req (vle (lit 1) ixlen) E_IXDATA)
+  (ite (veq (ixd 1 (lit 0)) (lit 1)) (elab perc.Prog.InsDecl.depositD)
+  (ite (veq (ixd 1 (lit 0)) (lit 2)) (elab perc.Prog.InsDecl2.withdrawD)
+  (ite (veq (ixd 1 (lit 0)) (lit 3)) (elab perc.Prog.InsDecl2.closeD)
+  (ite (veq (ixd 1 (lit 0)) (lit 4)) (elab perc.Prog.InsDecl2.requestD)
+  (ite (veq (ixd 1 (lit 0)) (lit 5)) (elab perc.Prog.InsDecl2.cancelD) (fail E_INSTR))))))
+
+abbrev pub envD : perc.Global.Ids → perc.Global.Params → svm.Account.Ix → Env
+envD I P ix = record { ix = ix ; ts = 0 ; callee = perc.Global.coreCallee I P I.ins ix.signers }
+
+unfoldable pub worldD : perc.Global.Ids → perc.Global.Params → svm.Trace.World
+worldD I P = record
+  { regIds = (perc.Global.world I P).regIds
+  ; run = λ p ix db. cond (eqb p I.core) (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db)
+      (cond (eqb p I.ins) (svm.sBPF.Prog.runP (envD I P ix) entryD db) (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db))
+  ; isPda = P.isPda ; pdaOf = P.pdaOf }
+
+-- the declared entry observes as the shipped insFull entry on the ABI fixtures of ops 1-5
+pub entry-diff : (perc.Prog.InsDecl2.obsL entryD perc.Abi.ixDeposit perc.Abi.dbDeposit ≡ perc.Prog.InsDecl2.obsL perc.Prog.InsFull.insFull perc.Abi.ixDeposit perc.Abi.dbDeposit)
+  × (perc.Prog.InsDecl2.obsL entryD perc.Abi.ixDepositFresh perc.Abi.dbDepositFresh ≡ perc.Prog.InsDecl2.obsL perc.Prog.InsFull.insFull perc.Abi.ixDepositFresh perc.Abi.dbDepositFresh)
+  × (perc.Prog.InsDecl2.obsL entryD perc.Abi.ixWithdraw perc.Abi.dbWithdrawLive ≡ perc.Prog.InsDecl2.obsL perc.Prog.InsFull.insFull perc.Abi.ixWithdraw perc.Abi.dbWithdrawLive)
+  × (perc.Prog.InsDecl2.obsL entryD perc.Abi.ixClose perc.Abi.dbClose ≡ perc.Prog.InsDecl2.obsL perc.Prog.InsFull.insFull perc.Abi.ixClose perc.Abi.dbClose)
+  × (perc.Prog.InsDecl2.obsL entryD perc.Abi.ixRequest perc.Abi.dbRequest ≡ perc.Prog.InsDecl2.obsL perc.Prog.InsFull.insFull perc.Abi.ixRequest perc.Abi.dbRequest)
+  × (perc.Prog.InsDecl2.obsL entryD perc.Abi.ixCancel perc.Abi.dbCancel ≡ perc.Prog.InsDecl2.obsL perc.Prog.InsFull.insFull perc.Abi.ixCancel perc.Abi.dbCancel)
+unfolding perc.Prog.DeclDiff.RUN svm.sBPF.Decl.DECL perc.Prog.InsFull.insFull perc.Prog.InsFull.depositP perc.Prog.InsFull.withdrawP perc.Prog.InsFull.initP perc.Prog.Ins.closeP perc.Prog.Ins.cancelP perc.Prog.Ins.requestP perc.Abi.lamOf
+entry-diff = (refl, refl, refl, refl, refl, refl)
