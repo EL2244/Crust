@@ -1,0 +1,41 @@
+-- FRONTED DEBT ALONG EVERY TRACE: the per-instruction steps assembled. This file holds the world-level pieces
+-- (cash ops, module CPIs, foreign programs, reaping) and the TRACE theorem.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Db, Ix, key, fld, mem, ok, bind-ok, Res, allOk
+from svm.Bytes use rd
+from svm.Spl use TOKEN_PROGRAM, TOKEN_2022_PROGRAM
+from perc.CoreRefresh use bsp
+from perc.LegSum use SM, SF, sm-ol, sf-ol
+from perc.Showcase.DebtSum use FDI
+
+-- ==== A CASH OP (6, 7, 8, 24 and 9 / 25): one bucket and the Dex total
+pub cash-fdi : (core U : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post
+  → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → SM core db r → FDI core U db r → FDI core U post r
+cash-fdi core U fresh ix db post r h pc nt n22 smr I0 = go (perc.Global.core-elim core fresh ix db post h)
+  where
+    lenD : perc.Global.isDex core (db (key ix 0)) ≡ true → length (db (key ix 0)).bytes ≡ 136
+    lenD x = (eqb-eq-true_iff _ _).0 (unfold perc.Global.isDex in grind_qf x)
+    kc : (mk : Bool) (cO tO : ℕ) → perc.Global.Bucket mk cO tO → perc.Global.stateOf core mk (db (key ix 1)) ≡ true
+      → (96 ≤ tO) × ((((cO ≡ 184) ⊎ (cO ≡ 400)) × (length (db (key ix 1)).bytes ≡ 464)) ⊎ ((cO ≡ 88) × (length (db (key ix 1)).bytes ≡ 976)))
+    kc mk cO tO (inl x) st = (rw x.2 omega, inl (inl x.1, (sm-ol core db (key ix 1) (rw x.0 at st)).1))
+    kc mk cO tO (inr (inl x)) st = (rw x.2 omega, inl (inr x.1, (sm-ol core db (key ix 1) (rw x.0 at st)).1))
+    kc mk cO tO (inr (inr x)) st = (rw x.2 omega, inr (x.1, (sf-ol core db (key ix 1) (rw x.0 at st)).1))
+    go : perc.Global.DCase core ix db post ⊎ perc.Global.CCase core ix db post → FDI core U post r
+    go (inl d) =
+      let c = perc.Global.debit-ok d.cs d.cO d.tO ix db post d.run in
+      let an = (d.facts c).3 pc in
+      let W = perc.Buckets.debit-cw core d.cs d.cO d.tO d.L ix db post d.run pc (λ x. ((d.facts x).0, (d.facts x).1)) nt n22 in
+      let K = kc d.mk d.cO d.tO d.bk an.0.0 in
+      perc.Showcase.DebtRefresh.fdi-cw core U db post (key ix 0) (key ix 1) d.cO d.tO r W (lenD an.1) K.0 K.1 smr I0
+    go (inr cc0) =
+      let c = perc.Global.credit-ok cc0.cs cc0.cO cc0.tO ix db post cc0.run in
+      let an = (cc0.facts c).1 pc in
+      let W = perc.Buckets.credit-cw core cc0.cs cc0.cO cc0.tO cc0.L ix db post cc0.run pc (λ x. (cc0.facts x).0) nt n22 in
+      let K = kc cc0.mk cc0.cO cc0.tO cc0.bk an.0.0 in
+      perc.Showcase.DebtRefresh.fdi-cw core U db post (key ix 0) (key ix 1) cc0.cO cc0.tO r W (lenD an.1) K.0 K.1 smr I0
