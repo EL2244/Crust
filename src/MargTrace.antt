@@ -9,7 +9,7 @@ from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.List use List, [], ◌∷◌
 from svm.Bytes use rd
-from svm.Account use Db, fld, allOk
+from svm.Account use Db, Ix, key, fld, allOk, ok
 from perc.CoreRefresh use legB, bsp
 from perc.CloseFwd use BND, Room
 from perc.LockSum use sslot, ssumS
@@ -193,3 +193,111 @@ free-mo d e F j j8 lF h m = bsp (not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 1 
     let z80 : fld 8 (svm.Contract.apply es d) F (legB j + 80) ≡ 0 = unfold perc.CoreRefresh.zeroLeg in simp (svm.Contract.fx, lF) (grind j8) in
     (perc.MargSum.free-margat d e F j j8 lF h m.0, rw (← q.1) (slotb-conf es d F j j8 (perc.LegSum.zero-conf F j) (omega z72) (omega z80) m.1)))
   (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (unfold perc.CoreLiq.freeStep in rw z at h) in rw (← p) m)
+
+-- ==== A WRITE CONFINED TO F's SLOT j (header totals aside) keeps MargOk when: each header total becomes at most
+-- (old total − slot j's old margin, saturating) + slot j's new margin, slot j left in use and flat carries margin 0,
+-- and slot j's new margins are ≤ BND
+pub conf-mo : (es : List svm.Contract.Eff) (d : Db) (F j : ℕ) → j < 8 → perc.LegSum.confined es F j ≡ true
+  → fld 8 (svm.Contract.apply es d) F 96 ≤ perc.MargSum.satsub (fld 8 d F 96) (sslot 72 (d F).bytes j) + sslot 72 (svm.Contract.apply es d F).bytes j
+  → fld 8 (svm.Contract.apply es d) F 104 ≤ perc.MargSum.satsub (fld 8 d F 104) (sslot 80 (d F).bytes j) + sslot 80 (svm.Contract.apply es d F).bytes j
+  → (eqb (fld 1 (svm.Contract.apply es d) F (legB j)) 0 ≡ false → fld 1 (svm.Contract.apply es d) F (legB j + 1) ≡ 0
+      → (fld 8 (svm.Contract.apply es d) F (legB j + 72) ≡ 0) × (fld 8 (svm.Contract.apply es d) F (legB j + 80) ≡ 0))
+  → fld 8 (svm.Contract.apply es d) F (legB j + 72) ≤ BND → fld 8 (svm.Contract.apply es d) F (legB j + 80) ≤ BND
+  → MargOk d F → MargOk (svm.Contract.apply es d) F
+conf-mo es d F j j8 cf h1 h2 fj b1 b2 m =
+  let fx = perc.MargSum.conf-flatex es d F j j8 cf (perc.MargSum.flat-ex d F j m.0.1) in
+  ( ( perc.MargSum.slot-sumat es d F j j8 cf h1 h2 m.0.0
+    , λ i hi ni. bsp (eqb i j) (λ z. let e : i ≡ j = (eqb-eq-true_iff _ _).0 z in rw e fj) (λ z. fx i hi ((eqb-eq-false_iff _ _).0 z)) )
+  , slotb-conf es d F j j8 cf b1 b2 m.1 )
+
+-- a write missing F's header totals and every slot's in-use byte, side and margins keeps MargOk
+pub miss-mo : (es : List svm.Contract.Eff) (d : Db) (F : ℕ) → svm.Contract.missesAll es F 96 8 ≡ true → svm.Contract.missesAll es F 104 8 ≡ true
+  → ((i : ℕ) → i < 8 → (svm.Contract.missesAll es F (legB i) 1 ≡ true) × (svm.Contract.missesAll es F (legB i + 1) 1 ≡ true)
+      × (svm.Contract.missesAll es F (legB i + 72) 8 ≡ true) × (svm.Contract.missesAll es F (legB i + 80) 8 ≡ true))
+  → MargOk d F → MargOk (svm.Contract.apply es d) F
+miss-mo es d F m96 m104 ms m =
+  ( ( perc.MargSum.miss-sumat es d F m96 m104 (λ i hi. ((ms i hi).0, (ms i hi).2, (ms i hi).3)) m.0.0
+    , perc.MargSum.miss-flatex es d F 8 ms m.0.1 )
+  , slotb-miss es d F (λ i hi. ((ms i hi).2, (ms i hi).3)) m.1 )
+
+-- ==== OP 10 (refresh): the settle-and-refresh of the leg, or the leg freed (its margins already 0), or the stale
+-- flag only; every other portfolio is untouched
+pub refresh-mo : (ix : Ix) (db post : Db) → perc.CoreRefresh.refreshLeg ix db ≡ ok post
+  → SyncB db (key ix 1) (key ix 2) (perc.CoreRefresh.jOf ix db)
+  → (k : ℕ) → (db k).owner ≡ ix.prog → native.List.length (db k).bytes ≡ 976 → MargOk db k → MargOk post k
+unfolding perc.CoreRefresh.refreshV
+refresh-mo ix db post h sb k ow lk m = go (perc.CoreRefresh.refresh-split ix db post h)
+  where
+    D : ℕ
+    D = key ix 0
+    M : ℕ
+    M = key ix 1
+    F : ℕ
+    F = key ix 2
+    j : ℕ
+    j = perc.CoreRefresh.jOf ix db
+    go : perc.CoreRefresh.DMP ix db × (j < 8)
+      × ((post ≡ svm.Contract.apply [ svm.Contract.wfield 1 F (legB j + 2) 1, svm.Contract.wfield 8 F (legB j + 88) ix.slot ] db)
+        ⊎ ((allOk (perc.CoreRefresh.refreshV db D M F j ix.slot).cs ≡ true)
+           × (post ≡ svm.Contract.apply (perc.CoreRefresh.refreshEffects D M F j ix.slot (perc.CoreRefresh.refreshV db D M F j ix.slot)) db)))
+      × (perc.CoreRefresh.liveSt (fld 1 db M 4) ≡ true)
+      → MargOk post k
+    go (T, j8, br, lv) = bsp (eqb k F) (λ z. let kf : k ≡ F = (eqb-eq-true_iff _ _).0 z in rw kf (onF T j8 br (rw kf at m))) (λ z.
+      let nD : eqb k D ≡ false = perc.LegOps.ne-len db k D 976 136 lk T.lD (λ x. absurd cc) in
+      let nM : eqb k M ≡ false = perc.LegOps.ne-len db k M 976 464 lk T.lM (λ x. absurd cc) in
+      let R = perc.CoreRefresh.refresh-post ix db post h in
+      mo-eq db post k (R.frame k nD nM z) m)
+      where
+        onF : perc.CoreRefresh.DMP ix db → j < 8
+          → ((post ≡ svm.Contract.apply [ svm.Contract.wfield 1 F (legB j + 2) 1, svm.Contract.wfield 8 F (legB j + 88) ix.slot ] db)
+            ⊎ ((allOk (perc.CoreRefresh.refreshV db D M F j ix.slot).cs ≡ true)
+               × (post ≡ svm.Contract.apply (perc.CoreRefresh.refreshEffects D M F j ix.slot (perc.CoreRefresh.refreshV db D M F j ix.slot)) db)))
+          → MargOk db F → MargOk post F
+        onF T j8 (inl pe) mF = rw pe (miss-mo _ db F (unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf j8) (unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf j8)
+          (λ i hi. ( unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (j8, hi), unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (j8, hi)
+                   , unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (j8, hi), unfold svm.Contract.missesAll svm.Contract.misses legB in grind_qf (j8, hi) )) mF)
+        onF T j8 (inr (okc, pe)) mF =
+          let v = perc.CoreRefresh.refreshV db D M F j ix.slot in
+          let es = perc.CoreRefresh.refreshEffects D M F j ix.slot v in
+          let lb = legB j in
+          let lF = T.lF in
+          let fd : eqb F D ≡ false = perc.Showcase.PnlStep.flp T.df in let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp T.mf in
+          let act : eqb (fld 1 db F lb) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db F (fld 8 db M 8) j8) in
+          let act' : eqb (rd 1 (db F).bytes lb) 0 ≡ false = unfold fld in act in
+          let R = perc.MargSum.refresh-tot false db D M F j ix.slot okc in
+          let st = perc.CoreRefresh.settleVG false db D M F j in let zv = perc.CoreRefresh.realizeV db M st in
+          let B = syncN-bnd db M F j st.lock st.tl zv.cap sb.0 sb.1 sb.2 sb.3 sb.4 in
+          let cm : v.cMm ≡ (perc.CoreRefresh.syncN db M F j st.lock st.tl zv.cap).cMm = unfold perc.CoreRefresh.refreshV perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in refl in
+          let ci : v.cIm ≡ (perc.CoreRefresh.syncN db M F j st.lock st.tl zv.cap).cIm = unfold perc.CoreRefresh.refreshV perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in refl in
+          let b1 : v.cMm < 2 ^ 64 = omega (cm, B.0) in let b2 : v.cIm < 2 ^ 64 = omega (ci, B.1) in
+          let o72 : sslot 72 (db F).bytes j ≡ fld 8 db F (lb + 72) = unfold fld in rw act' refl in
+          let o80 : sslot 80 (db F).bytes j ≡ fld 8 db F (lb + 80) = unfold fld in rw act' refl in
+          let cf = perc.LegOwn.refresh-conf D M F j ix.slot v T.df T.mf in
+          rw pe (bsp v.free
+            (λ fr.
+              let Z = perc.LegOwn.refresh-zero D M F j ix.slot v db j8 T.df T.mf lF fr in
+              let s0 : fld 1 db F (lb + 1) ≡ 0 = unfold perc.CoreRefresh.refreshV perc.CoreRefresh.refreshVG in grind_qf fr in
+              let ZZ = perc.MargSum.syncN-flat db M F j st.lock st.tl zv.cap s0 in
+              let Zc : (v.cMm ≡ 0) × (v.cIm ≡ 0) = unfold perc.CoreRefresh.refreshV perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in ZZ in
+              let H : (fld 8 (svm.Contract.apply es db) F 96 ≡ v.tMm) × (fld 8 (svm.Contract.apply es db) F 104 ≡ v.tIm)
+                  × (fld 8 (svm.Contract.apply es db) F (lb + 72) ≡ 0) × (fld 8 (svm.Contract.apply es db) F (lb + 80) ≡ 0)
+                = unfold perc.CoreRefresh.refreshEffects perc.CoreRefresh.zeroLeg in rw fr (simp (svm.Contract.fx, lF, T.df, T.mf, fd, fm) (grind (R.2, R.3, j8))) in
+              let z0 : rd 1 (svm.Contract.apply es db F).bytes lb ≡ 0 = unfold fld in Z.0 in
+              let n72 : sslot 72 (svm.Contract.apply es db F).bytes j ≡ 0 = unfold perc.LockSum.sslot in rw z0 refl in
+              let n80 : sslot 80 (svm.Contract.apply es db F).bytes j ≡ 0 = unfold perc.LockSum.sslot in rw z0 refl in
+              conf-mo es db F j j8 cf (rw (H.0, o72, n72) (omega (R.0, Zc.0))) (rw (H.1, o80, n80) (omega (R.1, Zc.1)))
+                (λ fl sd. absurd (let w : true ≡ false = sym ((eqb-eq-true_iff _ _).1 Z.0) ∙ fl in cc)) (rw H.2 (unfold BND in omega)) (rw H.3 (unfold BND in omega)) mF)
+            (λ fr.
+              let H : (fld 8 (svm.Contract.apply es db) F 96 ≡ v.tMm) × (fld 8 (svm.Contract.apply es db) F 104 ≡ v.tIm)
+                  × (fld 8 (svm.Contract.apply es db) F (lb + 72) ≡ v.cMm) × (fld 8 (svm.Contract.apply es db) F (lb + 80) ≡ v.cIm)
+                  × (fld 1 (svm.Contract.apply es db) F lb ≡ fld 1 db F lb) × (fld 1 (svm.Contract.apply es db) F (lb + 1) ≡ fld 1 db F (lb + 1))
+                = unfold perc.CoreRefresh.refreshEffects in rw fr (simp (svm.Contract.fx, lF, T.df, T.mf, fd, fm) (grind (R.2, R.3, b1, b2, j8))) in
+              let aE : eqb (rd 1 (svm.Contract.apply es db F).bytes lb) 0 ≡ false = unfold fld in rw H.4 act in
+              let n72 : sslot 72 (svm.Contract.apply es db F).bytes j ≡ v.cMm = rw aE (unfold fld in H.2) in
+              let n80 : sslot 80 (svm.Contract.apply es db F).bytes j ≡ v.cIm = rw aE (unfold fld in H.3) in
+              conf-mo es db F j j8 cf (rw (H.0, o72, n72) (omega R.0)) (rw (H.1, o80, n80) (omega R.1))
+                (λ fl sd. let s0 : fld 1 db F (lb + 1) ≡ 0 = sym H.5 ∙ sd in
+                  let ZZ = perc.MargSum.syncN-flat db M F j st.lock st.tl zv.cap s0 in
+                  let Zc : (v.cMm ≡ 0) × (v.cIm ≡ 0) = unfold perc.CoreRefresh.refreshV perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in ZZ in
+                  (H.2 ∙ Zc.0, H.3 ∙ Zc.1))
+                (omega (H.2, cm, B.0)) (omega (H.3, ci, B.1)) mF))
