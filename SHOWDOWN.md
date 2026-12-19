@@ -29,8 +29,12 @@ Fairness rules for every entry:
     * **Coverage impact: none yet.** INV-W reads neither k nor the mark, so op 4 needed only a frame argument
       (`w-oracle`) and moved no row of the coverage count below. It is the prerequisite for the debt rows, whose
       invariant reads k (see `src/Showcase/Debt.antt`, `oracle-kmass`).
-  * Every other Core opcode is rejected: InitDex / CreateMarket / InitPortfolio, op 13 (being ported by antt-port)
-    and op 19.
+  * Every other Core opcode is rejected: InitDex / CreateMarket / InitPortfolio, op 13 and op 19.
+    * **Op 13 (ClearDeadLeg) is a scope exclusion of every TRACE theorem here.** Its handler is ported
+      (`perc.CoreClear.clearDeadLeg`, fixtures in `ClearFx`), and `clear-fdi` proves its FDI step.
+    * But `perc.Global.coreRun` does not dispatch it, so no `Reach` trace contains it.
+    * Op 13's settle may be bankrupt (ab = true), like op 12's. A world that dispatches it would therefore add an
+      op-13 term to `ixSf` / `ixChg` / `ixUnc` (S06, W1's uncovered U) and to FDI's δ (`clD`).
   * The InsuranceModule and PercolatorVault run their ported handlers.
   * Every other program, including third-party CPI callees, is arbitrary within the Agave and SPL rules
     (svm-antt `ForeignOk` / `SplSpec` / `Frame`).
@@ -350,7 +354,7 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
 * "PnL solvency" in the sense of Lean's `FrontedDebtInv`, (rp + U)·D + unrealized ≥ (tp + fronted)·D, is **not
   proved**.
   * U is now defined from the executed history: `CounterSum.reachUnc`, the uncovered op-12 shortfall per
-    instruction, summed. Op 13 is pending.
+    instruction, summed. Op 13 is outside the world's dispatch (see the scope list above).
   * The oracle step is proved: `Debt.oracle-kmass`.
   * What is missing is the exact signed sum over every open leg of a market, which needs exact (=) raw sums per
     side and a raw·entry summand.
@@ -566,7 +570,7 @@ So the top-level sum is complete. Every other instruction keeps the counter (`co
 Companions, each a fold over the history:
 * `reachSf`: the history's genuine shortfalls.
 * `reachUnc`: the uncovered shortfall `sf − charge` of each instruction, summed. This is the trace-defined U for
-  op 12. Op 13 is pending.
+  op 12. Op 13 is outside the world's dispatch (see the scope list above).
 * `reach-chg-le`: Σ charges ≤ Σ shortfalls.
 * `reach-conservation`: Σ charged + Σ uncovered = Σ genuine shortfall, by induction over the history.
 * `reach-suff`: if every op-12 event had sf ≤ buffer at its pre-state (`reachSuff`), then Σ charged = Σ genuine.

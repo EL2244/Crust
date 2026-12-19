@@ -382,6 +382,9 @@ CPI's signers. These traces are real: Lean `InitPool` (InsuranceModule.lean:436-
 * **Source facts reported to the lead:** op 12 requires ACTIVE and a fresh oracle on entry; mode 0 is
   bankruptcy-only (`mode == 1 || shortfall > 0`); on a WINDDOWN market legs leave only by a counterparty's
   close (tradeCore mode 1/2/3) or op 13 for dead legs.
+* **Scope exclusion: op 13 (ClearDeadLeg).** It is ported (`perc.CoreClear.clearDeadLeg`) but the world's
+  `perc.Global.coreRun` does not dispatch it. Every TRACE row in this file therefore covers traces without
+  op 13, and on a WINDDOWN market a dead leg can then leave only by a counterparty's close.
 
 ## Core's own-data ops: op 10 RefreshLeg, op 17 ClaimResolved, op 16 ResolveMarket, op 14 StartWindDown (ported, in the world)
 
