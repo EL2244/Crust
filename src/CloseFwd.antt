@@ -211,3 +211,23 @@ effq-pass rawB oi raw h ob = bsp (eqb raw 0 || leb raw oi) (λ z. rw z refl) (λ
           let m2 = md-lt rawB oi raw rl op in
           let lt2 : ltb (rawB * oi / raw + 1) (2 ^ 64) ≡ true = (ltb-eq-true_iff _ _).1 (omega (m2, ob)) in
           grind_qf (r0n, lt1, lt2)))))
+
+-- what the settle leaves for the realize: posPnl ≤ totalPosPnl, realizedPool ≤ R, insurance ≤ I
+pub settle-after : (ab : Bool) (db : Db) (D M F j : ℕ) → allOk (perc.CoreRefresh.settleVG ab db D M F j).cs ≡ true
+  → fld 8 db F (legB j + 64) ≤ fld 8 db M 192 → fld 8 db M 176 ≤ fld 8 db D 112 → fld 8 db M 184 ≤ fld 8 db D 104
+  → let v = perc.CoreRefresh.settleVG ab db D M F j in (v.pos ≤ v.tp) × (v.rp ≤ v.R) × (v.ins ≤ v.I)
+unfolding perc.CoreRefresh.settleVG allOk
+settle-after ab db D M F j ck p1 p2 p3 = grind (ck, p1, p2, p3, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
+
+-- THE REALIZE's REQUIRES, on any settled values with posPnl ≤ totalPosPnl, realizedPool ≤ R, insurance ≤ I,
+-- capital ≤ C, C + I + R < 2^64, and the market's maxFrontBps ≤ 10000 (a configuration fact: init is not ported)
+pub realize-pass : (db : Db) (M : ℕ) (v : perc.CoreRefresh.SV) → v.pos ≤ v.tp → v.rp ≤ v.R → v.ins ≤ v.I → v.cap ≤ v.C
+  → v.C + v.I + v.R < 2 ^ 64 → v.fr < 2 ^ 64 → fld 2 db M 6 ≤ 10000 → allOk (perc.CoreRefresh.realizeV db M v).cs ≡ true
+realize-pass db M v pt rr ii cc sum frb mfb =
+  let mf = fld 2 db M 6 in
+  let nav = cond (ltb (perc.CoreRefresh.MAXU - v.fr) v.ins) perc.CoreRefresh.MAXU (v.ins + v.fr) in
+  let navb : nav < 2 ^ 64 = unfold perc.CoreRefresh.MAXU in bsp (ltb (2 ^ 64 - 1 - v.fr) v.ins) (λ z. rw z omega)
+    (λ z. let w : v.ins ≤ 2 ^ 64 - 1 - v.fr = (ltb-eq-false_iff _ _).0 z in rw z (omega (w, frb))) in
+  let mdl : nav * mf / 10000 ≤ nav = rw (mul_comm nav mf) (md-le mf nav 10000 mfb) in
+  unfold perc.CoreRefresh.realizeV allOk perc.CoreRefresh.mdOk perc.CoreRefresh.md perc.CoreRefresh.U64 perc.CoreRefresh.BPS_DEN in
+    grind (pt, rr, ii, cc, sum, mfb, navb, mdl, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
