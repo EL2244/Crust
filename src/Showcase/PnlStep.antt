@@ -449,3 +449,105 @@ pnl-refresh db D M F j slot dm df mf lD lM lF j8 h on nr =
   ; st2 = λ e. sym T.4 ∙ e
   ; ri = λ ri e. absurd (nr (sym T.4 ∙ e))
   ; mx = λ m. rw (T.1, T.3) (V.8 m) }
+
+-- ---- floors: pro-rata shares of parts never exceed the share of the whole
+pub fl-add : (a b n d : ℕ) → a * n / d + b * n / d ≤ (a + b) * n / d
+fl-add a b n zero = rw (native.Nat.div-zero (a * n), native.Nat.div-zero (b * n), native.Nat.div-zero ((a + b) * n)) omega
+fl-add a b n (suc d) =
+  let x = native.Nat.div-mul-le_self (a * n) (suc d) in let y = native.Nat.div-mul-le_self (b * n) (suc d) in
+  (native.Nat.le-div_iff_mul-le {k = suc d} {x = a * n / suc d + b * n / suc d} {y = (a + b) * n} omega).1 (grind (x, y))
+
+pub fl-le : (a b n d : ℕ) → a ≤ b → a * n / d ≤ b * n / d
+fl-le a b n d h = let x = fl-add a (b - a) n d in let e : a + (b - a) ≡ b = omega in let y = rw e at x in omega y
+
+-- ---- OP 17 CLAIM: the values (when the requires pass)
+pub claim-vals : (db : Db) (D M F j : ℕ) → allOk (perc.CoreClaim.claimV db D M F j).cs ≡ true →
+  let v = perc.CoreClaim.claimV db D M F j in let pos0 = fld 8 db F (legB j + 64) in
+    (v.R + fld 8 db M 176 ≡ fld 8 db D 112 + v.rp) × (v.Rew + fld 8 db M 304 ≡ fld 8 db D 120 + v.rew)
+  × (v.tp + pos0 ≡ fld 8 db M 192)
+  × ((eqb v.tp 0 || eqb (v.rp + v.pay) (fld 8 db M 176)) ≡ true)
+  × (v.pay ≡ cond (eqb (fld 8 db M 280) 0 || eqb pos0 0) 0 (pos0 * fld 8 db M 272 / fld 8 db M 280))
+  × ((eqb (fld 8 db M 176) 0 || eqb (fld 8 db M 360) 0) ≡ true → (eqb v.rp 0 || eqb v.fr 0) ≡ true)
+unfolding perc.CoreClaim.claimV allOk
+claim-vals db D M F j h = grind h
+
+-- the resolved invariant survives a claim
+pub ri-claim : (tp0 rp0 pos0 n d tp1 rp1 pay : ℕ) → tp1 + pos0 ≡ tp0 → (eqb tp1 0 || eqb (rp1 + pay) rp0) ≡ true
+  → pay ≡ cond (eqb d 0 || eqb pos0 0) 0 (pos0 * n / d) → tp0 * n / d ≤ rp0 → tp1 * n / d ≤ rp1
+ri-claim tp0 rp0 pos0 n d tp1 rp1 pay e1 e2 e3 h = go (eqb tp1 0) refl
+  where
+    go : (b : Bool) → eqb tp1 0 ≡ b → tp1 * n / d ≤ rp1
+    go true q = let z : tp1 ≡ 0 = (eqb-eq-true_iff _ _).0 q in let w : 0 * n ≡ 0 = omega in rw (z, w, native.Nat.zero-div d) omega
+    go false q = let r : rp1 + pay ≡ rp0 = (eqb-eq-true_iff _ _).0 (grind_qf (e2, q)) in
+      let F = fl-add tp1 pos0 n d in
+      perc.CoreRefresh.bsp (eqb d 0 || eqb pos0 0)
+        (λ c. let pz : pay ≡ 0 = rw c at e3 in let L = fl-le tp1 tp0 n d omega in omega (L, h, r, pz))
+        (λ c. let pe : pay ≡ pos0 * n / d = rw c at e3 in let h2 : (tp1 + pos0) * n / d ≤ rp0 = rw (← e1) at h in omega (F, pe, h2, r))
+
+-- the claim's writes to F lie in the header and its own slot; the slot's posPnl reads 0 after it
+pub claim-in : (D M F j : ℕ) (v : perc.CoreClaim.CV) → j < 8 → eqb D F ≡ false → eqb M F ≡ false
+  → allIn (perc.CoreClaim.claimEffects D M F j v) F (zW j) ≡ true
+unfolding allIn effIn inW perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg legB
+claim-in D M F zero v j8 a b = perc.CoreRefresh.bsp v.free (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F))) (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F)))
+claim-in D M F (suc zero) v j8 a b = perc.CoreRefresh.bsp v.free (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F))) (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F)))
+claim-in D M F (suc (suc zero)) v j8 a b = perc.CoreRefresh.bsp v.free (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F))) (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F)))
+claim-in D M F (suc (suc (suc zero))) v j8 a b = perc.CoreRefresh.bsp v.free (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F))) (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F)))
+claim-in D M F (suc (suc (suc (suc zero)))) v j8 a b = perc.CoreRefresh.bsp v.free (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F))) (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F)))
+claim-in D M F (suc (suc (suc (suc (suc zero))))) v j8 a b = perc.CoreRefresh.bsp v.free (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F))) (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F)))
+claim-in D M F (suc (suc (suc (suc (suc (suc zero)))))) v j8 a b = perc.CoreRefresh.bsp v.free (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F))) (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F)))
+claim-in D M F (suc (suc (suc (suc (suc (suc (suc zero))))))) v j8 a b = perc.CoreRefresh.bsp v.free (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F))) (λ e. rw e (grind_qf (a, b, svm.Account.eqb-refl F)))
+claim-in D M F (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) v j8 a b = absurd (omega j8)
+
+pub claim-pos : (db : Db) (D M F j : ℕ) (v : perc.CoreClaim.CV) → j < 8 → eqb F D ≡ false → eqb F M ≡ false → length (db F).bytes ≡ 976
+  → fld 8 (apply (perc.CoreClaim.claimEffects D M F j v) db) F (legB j + 64) ≡ 0
+unfolding perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg legB
+claim-pos db D M F zero v j8 a b c = perc.CoreRefresh.bsp v.free (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl)) (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl))
+claim-pos db D M F (suc zero) v j8 a b c = perc.CoreRefresh.bsp v.free (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl)) (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl))
+claim-pos db D M F (suc (suc zero)) v j8 a b c = perc.CoreRefresh.bsp v.free (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl)) (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl))
+claim-pos db D M F (suc (suc (suc zero))) v j8 a b c = perc.CoreRefresh.bsp v.free (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl)) (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl))
+claim-pos db D M F (suc (suc (suc (suc zero)))) v j8 a b c = perc.CoreRefresh.bsp v.free (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl)) (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl))
+claim-pos db D M F (suc (suc (suc (suc (suc zero))))) v j8 a b c = perc.CoreRefresh.bsp v.free (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl)) (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl))
+claim-pos db D M F (suc (suc (suc (suc (suc (suc zero)))))) v j8 a b c = perc.CoreRefresh.bsp v.free (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl)) (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl))
+claim-pos db D M F (suc (suc (suc (suc (suc (suc (suc zero))))))) v j8 a b c = perc.CoreRefresh.bsp v.free (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl)) (λ q. rw q (simp (svm.Contract.fx, a, b, c) refl))
+claim-pos db D M F (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) v j8 a b c = absurd (omega j8)
+
+-- THE CLAIM OF A BOUND LEG
+pub pnl-claim : (db : Db) (D M F j : ℕ) → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false
+  → length (db D).bytes ≡ 136 → length (db M).bytes ≡ 464 → length (db F).bytes ≡ 976 → j < 8
+  → allOk (perc.CoreClaim.claimV db D M F j).cs ≡ true → legOn db F j M ≡ true
+  → PnlS db (apply (perc.CoreClaim.claimEffects D M F j (perc.CoreClaim.claimV db D M F j)) db) D M F
+pnl-claim db D M F j dm df mf lD lM lF j8 h on =
+  let v = perc.CoreClaim.claimV db D M F j in
+  let es = perc.CoreClaim.claimEffects D M F j v in let p = apply es db in
+  let md : eqb M D ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 dm (sym e)) in
+  let fd : eqb F D ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 df (sym e)) in
+  let fm : eqb F M ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 mf (sym e)) in
+  let V = claim-vals db D M F j h in
+  let BD = perc.CoreClaim.claim-bD db D M F j h in let BM = perc.CoreClaim.claim-bM db D M F j h in
+  let T1 : (fld 8 p D 112 ≡ v.R) × (fld 8 p D 120 ≡ v.Rew) × (fld 8 p M 176 ≡ v.rp) × (fld 8 p M 192 ≡ v.tp) × (fld 8 p M 304 ≡ v.rew) × (fld 8 p M 360 ≡ v.fr)
+    = unfold perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg in
+      simp (svm.Contract.fx, svm.Contract.apply-cond, svm.Contract.fld-cond, dm, df, mf, md, fd, fm, lD, lM, lF) (grind (BD.2, BD.3, BM.0, BM.2, BM.3, BM.6)) in
+  let ms : (k o w : ℕ) → missesAll es k o w ≡ true → fld w p k o ≡ fld w db k o = λ k o w q. fld-apply-miss es db k o w q in
+  let mq : (o w : ℕ) → missesAll es M o w ≡ true → fld w p M o ≡ fld w db M o = λ o w q. ms M o w q in
+  let q4 : missesAll es M 4 1 ≡ true = unfold perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in
+      perc.CoreRefresh.bsp v.free (λ q. rw q (grind_qf (md, mf, svm.Account.eqb-refl M))) (λ q. rw q (grind_qf (md, mf, svm.Account.eqb-refl M))) in
+  let q6 : missesAll es M 272 8 ≡ true = unfold perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in
+      perc.CoreRefresh.bsp v.free (λ q. rw q (grind_qf (md, mf, svm.Account.eqb-refl M))) (λ q. rw q (grind_qf (md, mf, svm.Account.eqb-refl M))) in
+  let q7 : missesAll es M 280 8 ≡ true = unfold perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in
+      perc.CoreRefresh.bsp v.free (λ q. rw q (grind_qf (md, mf, svm.Account.eqb-refl M))) (λ q. rw q (grind_qf (md, mf, svm.Account.eqb-refl M))) in
+  let eS : st p M ≡ st db M = mq 4 1 q4 in let eN : num p M ≡ num db M = mq 272 8 q6 in let eD : den p M ≡ den db M = mq 280 8 q7 in
+  let I = claim-in D M F j v j8 df mf in
+  let z : fld 8 p F (legB j + 64) ≡ 0 = claim-pos db D M F j v j8 fd fm lF in
+  let c0 : (X : ℕ) → cnt p F j X ≡ 0 = λ X. unfold cnt in rw z (perc.CoreRefresh.bsp (legOn p F j X) (λ q. rw q refl) (λ q. rw q refl)) in
+  let L = λ (X : ℕ). lsum-one db p F X j j8 (λ i i8 ne. cnt-miss es db F i X (legQ-zW es F j i I (λ q. (eqb-eq-false_iff _ _).0 ne q))) in
+  let cM0 : cnt db F j M ≡ fld 8 db F (legB j + 64) = unfold cnt in rw on refl in
+  record
+  { resR = omega (T1.0, T1.2, V.0)
+  ; rewW = omega (T1.1, T1.4, V.1)
+  ; oth = λ X n. omega (L X, c0 X)
+  ; own = omega (L M, c0 M, cM0, T1.3, V.2)
+  ; st2 = λ e. sym eS ∙ e
+  ; ri = λ ri e. let R0 = ri (sym eS ∙ e) in
+      ( rw (eN, eD) R0.0
+      , rw (eN, eD, T1.2, T1.3) (ri-claim (tp db M) (rp db M) (fld 8 db F (legB j + 64)) (num db M) (den db M) v.tp v.rp v.pay V.2 V.3 V.4 R0.1) )
+  ; mx = λ m. rw (T1.2, T1.5) (V.5 m) }
