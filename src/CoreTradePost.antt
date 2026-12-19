@@ -333,3 +333,42 @@ open-post ix db post H h =
   let e14 : b13.0 ≡ post = sym (svm.Contract.apply-nil b13.0) ∙ (step-ok _ [] b13.0 post b13.2).1 in
   seg-app S1.0 (seg-app S2.0 (seg-app S3.0 (seg-app S4.0 (seg-app S5.0 (seg-app (seg-stop d5 b6.0 e6) (seg-app S7.0 (seg-app S8.0
     (seg-app S9.0 (seg-app S10.0 (seg-app S11.0 (seg-app S12.0 (seg-app S13.0 (seg-stop b13.0 post e14)))))))))))))
+
+-- ---- THE WHOLE OP
+pub record TPost (ix : Ix) (db post : Db) : Type 0 where
+  pub op : svm.Bytes.rd 1 ix.ixd 0 ≡ 11
+  pub hd : HeadT ix db
+  pub ch : TC ix db db post
+  pub dv0 : dvs ch ≡ 0
+
+pub trade-post : (ix : Ix) (db post : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 11 → perc.CoreTrade.trade ix db ≡ ok post → TPost ix db post
+unfolding perc.CoreTrade.trade
+trade-post ix db post op h =
+  let b = bind-ok _ _ post h in
+  let q = step-ok _ [] db b.0 b.1 in
+  let e0 : b.0 ≡ db = sym q.1 ∙ svm.Contract.apply-nil db in
+  let H = head-t ix db q.0 in
+  let S = go (eqb (perc.CoreTrade.modeT ix) 0) refl (eqb (perc.CoreTrade.modeT ix) 1) refl (rw e0 at b.2) in
+  record { op = op ; hd = H ; ch = S.0 ; dv0 = S.1 }
+  where
+    go : (x : Bool) → eqb (perc.CoreTrade.modeT ix) 0 ≡ x → (y : Bool) → eqb (perc.CoreTrade.modeT ix) 1 ≡ y
+      → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
+          (cond y (perc.CoreTrade.tradeClose (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db) (err perc.Errors.invalidParams)) ≡ ok post
+      → TS ix db db post
+    go true e y e2 h2 = open-post ix db post (head-t ix db (step-ok _ [] db _ (bind-ok _ _ post h).1).0) h2
+    go false e true e2 h2 = close-post ix db post (head-t ix db (step-ok _ [] db _ (bind-ok _ _ post h).1).0) h2
+    go false e false e2 h2 = absurd (let z : err perc.Errors.invalidParams ≡ ok post = h2 in cc)
+
+-- AS A CPI CALLEE ITS RESULT STANDS AS IS: it writes only accounts it was passed
+pub trade-invoke : (me : ℕ) (cix : Ix) (d d' : Db) → svm.Bytes.rd 1 cix.ixd 0 ≡ 11 → svm.Cpi.invoke perc.CoreTrade.trade me cix d ≡ ok d'
+  → perc.CoreTrade.trade cix d ≡ ok d'
+trade-invoke me cix d d' op h =
+  let q = svm.Cpi.invoke-ok _ me cix d d' h in
+  let T = trade-post cix d q.0 op q.1 in
+  let e : q.0 ≡ d' = std.Path.fun_ext (λ k. bsp (mem k cix.accs)
+      (λ m. sym (svm.Cpi.restrict-in cix.accs d q.0 k m) ∙ ap (λ x. x k) q.3)
+      (λ m. let ro : svm.Cpi.restrict cix.accs d q.0 k ≡ d k = unfold svm.Cpi.restrict in rw m refl in
+        let fr : q.0 k ≡ d k = perc.CoreStage.chain-frame T.ch k (perc.CoreLiqPost.ne-mem _ k _ m (mem-key cix 0 (omega T.hd.n6)))
+            (λ X fs. perc.CoreLiqPost.ne-mem _ k X m fs) in
+        fr ∙ sym ro ∙ ap (λ x. x k) q.3)) in
+  rw (← e) q.1
