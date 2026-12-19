@@ -1,0 +1,118 @@
+-- FRONTED DEBT through OP 10 (RefreshLeg): optFlag 2 marks the leg for liquidation (two slot bytes: no FDI term);
+-- optFlag 0 settles and realizes it — an open leg's settle grows U by its uncovered shortfall and saturation
+-- excess (fdis-rf3), a flat slot's moves no debt term (fdis-settle-flat; the realize keeps rp − tp − fronted).
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from svm.Bytes use rd
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Db, Ix, key, fld, mem, allOk, ok
+from svm.Contract use Eff, wfield, apply, step-ok, missesAll, misses
+from perc.CoreRefresh use legB, bsp
+from perc.LegSum use SF, SM
+from perc.Showcase.DebtSum use FDI, FDIs, fdis-start, fdis-end, fdis-same, fdis-rf3, fdis-settle-flat, satOf, eI, eSlot, ei-conf, ei-quiet
+from perc.Showcase.DebtTrade use FdiGo, fdi-eq
+
+-- optFlag 2: the slot's liquidation mark and slot number (no FDI term)
+pub refresh-mark-fdi : (U : ℕ) (ix : Ix) (db post : Db) → perc.CoreRefresh.refreshLeg ix db ≡ ok post → FDI ix.prog U db (key ix 1)
+  → post ≡ apply [ wfield 1 (key ix 2) (legB (perc.CoreRefresh.jOf ix db) + 2) 1, wfield 8 (key ix 2) (legB (perc.CoreRefresh.jOf ix db) + 88) ix.slot ] db
+  → FdiGo ix.prog U post (key ix 1)
+refresh-mark-fdi U ix db post h I0 pe =
+  let P = ix.prog in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let RS = perc.CoreRefresh.refresh-split ix db post h in
+  let T = RS.0 in let j8 = RS.1 in
+  let j = perc.CoreRefresh.jOf ix db in
+  let kd = perc.CoreOwn.kinds-dmp ix db T in
+  let smM : SM P db M = perc.LegOps.kinds-sm P db D M F kd in
+  let S0 = perc.LegOwn.refresh-same 0 (inl refl) ix db post h in
+  let S1 = perc.LegOwn.refresh-same 1 (inr (inl refl)) ix db post h in
+  let es = [ wfield 1 F (legB j + 2) 1, wfield 8 F (legB j + 88) ix.slot ] in
+  let ei : (k : ℕ) → SF P db k → eI post k M ≡ eI db k M
+    = λ k sk. rw pe (ei-quiet es db k M (λ i hi. bsp (eqb i j)
+        (λ z. let e = (eqb-eq-true_iff _ _).0 z in rw e (unfold missesAll misses legB in (grind_qf j8, grind_qf j8, grind_qf j8, grind_qf j8, grind_qf j8)))
+        (λ z. let ap2 = perc.LegSum.apart i j ((eqb-eq-false_iff _ _).0 z) in
+          (unfold missesAll misses legB in grind (ap2, hi, j8), unfold missesAll misses legB in grind (ap2, hi, j8), unfold missesAll misses legB in grind (ap2, hi, j8),
+           unfold missesAll misses legB in grind (ap2, hi, j8), unfold missesAll misses legB in grind (ap2, hi, j8))))) in
+  let eM : post M ≡ db M = rw pe (svm.Contract.apply-frame es db M (unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf kd.mf)) in
+  let fM : (o : ℕ) → fld 8 post M o ≡ fld 8 db M o = λ o. svm.Account.fld-bytes 8 db post M o (ap (λ y. y.bytes) eM) in
+  let F1 = fdis-same P U db post M 0 0 S0 S1 ei smM (fM 192) (fM 360) (fM 256) (fM 264) (fM 176) (fdis-start P U db M I0) in
+  (U, omega, fdis-end P U post M 0 0 omega F1)
+
+pub refresh-fdi : (U : ℕ) (ix : Ix) (db post : Db) → perc.LegTrade.LegW ix.prog db → perc.CoreRefresh.refreshLeg ix db ≡ ok post
+  → FDI ix.prog U db (key ix 1) → FdiGo ix.prog U post (key ix 1)
+unfolding perc.CoreRefresh.refreshLeg perc.CoreRefresh.refreshV
+refresh-fdi U ix db post W h I0 =
+  let P = ix.prog in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let RS = perc.CoreRefresh.refresh-split ix db post h in
+  let T = RS.0 in
+  let kd = perc.CoreOwn.kinds-dmp ix db T in
+  let sfF : SF P db F = perc.LegOps.kinds-sf P db D M F kd in
+  let smM : SM P db M = perc.LegOps.kinds-sm P db D M F kd in
+  let flag = cond (leb 2 (svm.Account.ixLen ix)) (rd 1 ix.ixd 1) 0 in
+  let j = perc.CoreRefresh.findLeg db F (fld 8 db M 8) in
+  bsp (eqb flag 2)
+    (λ z. let es = [ wfield 1 F (legB j + 2) 1, wfield 8 F (legB j + 88) ix.slot ] in
+      let q = step-ok _ es db post (rw z at h) in
+      refresh-mark-fdi U ix db post h I0 (sym q.1))
+    (λ z. let v = perc.CoreRefresh.refreshVG false db D M F j ix.slot in
+      let es = perc.CoreRefresh.refreshEffects D M F j ix.slot v in
+      let HD = std.List.◌++◌ (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) [ (ltb j 8, perc.CoreRefresh.legNotFound), (eqb (fld 32 db F (legB j + 16)) M, perc.Errors.marketMismatch) ] in
+      let q = step-ok (std.List.◌++◌ HD ((eqb flag 0, perc.Errors.invalidParams) ∷ v.cs)) es db post (rw z at h) in
+      let a1 = rw (svm.Contract.allOk-append HD ((eqb flag 0, perc.Errors.invalidParams) ∷ v.cs)) at q.0 in
+      let a2 = rw (svm.Contract.allOk-append (perc.CoreRefresh.dmpChecks perc.CoreRefresh.liveSt ix db) [ (ltb j 8, perc.CoreRefresh.legNotFound), (eqb (fld 32 db F (legB j + 16)) M, perc.Errors.marketMismatch) ]) at a1 in
+      let j8 : j < 8 = (ltb-eq-true_iff _ _).0 (unfold allOk in grind_qf a2) in
+      let key : fld 32 db F (legB j + 16) ≡ M = (eqb-eq-true_iff _ _).0 (unfold allOk in grind_qf a2) in
+      let actF : eqb (fld 1 db F (legB j)) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db F (fld 8 db M 8) j8) in
+      let a3 : allOk ((eqb flag 0, perc.Errors.invalidParams) ∷ v.cs) ≡ true = grind_qf a1 in
+      let ckv : allOk v.cs ≡ true = perc.CoreLiqPost.allOk-tail _ v.cs a3 in
+      let s2 : fld 1 db F (legB j + 1) ≤ 2 = (W.0.0 F kd.oF kd.lF j j8).1 in
+      let F0 = fdis-start P U db M I0 in
+      bsp (eqb (fld 1 db F (legB j + 1)) 0)
+        (λ y. let s0 : fld 1 db F (legB j + 1) ≡ 0 = (eqb-eq-true_iff _ _).0 y in
+          let H = perc.Showcase.DebtSum.rv-cs false db D M F j ix.slot ckv in
+          let br : v.rp < perc.CoreRefresh.U64
+            = unfold perc.CoreRefresh.refreshVG in omega (perc.Showcase.DebtSum.zv-rp db M (perc.CoreRefresh.settleVG false db D M F j), perc.Showcase.DebtSum.sv-rp false db D M F j H.0) in
+          let dM : eqb D M ≡ false = kd.dm in let fM' : eqb F M ≡ false = perc.Showcase.PnlStep.flp kd.mf in
+          let RM = perc.Showcase.DebtSum.rf-mkt2 false db D M F j ix.slot dM fM' kd.lM br in
+          let LE = perc.Showcase.DebtSum.rf-le false db D M F j ix.slot dM fM' in
+          let S0 = perc.LegOwn.refresh-same 0 (inl refl) ix db post h in
+          let S1 = perc.LegOwn.refresh-same 1 (inr (inl refl)) ix db post h in
+          let bk = perc.LegOps.back-of P db post S0.own S0.len S0.mg in
+          let fw = perc.LegRev.fwd-of P db post S0.own S0.len S0.mg in
+          -- F's flat slot holds no raw·entry term before or after
+          let eiF : eI post F M ≡ eI db F M
+            = let c = ei-conf es db F M j (perc.LegOwn.refresh-conf D M F j ix.slot v kd.df kd.mf) j8 in
+              let pre0 : eSlot (db F).bytes M j ≡ 0 = unfold eSlot perc.LegSum.slotOn perc.LegSum.sideSel in
+                  let a1 : rd 1 (db F).bytes (legB j + 1) ≡ 0 = unfold fld in s0 in
+                  rw a1 (bsp (not (eqb (rd 1 (db F).bytes (legB j)) 0) && eqb (rd 32 (db F).bytes (legB j + 16)) M) (λ t. rw t refl) (λ t. rw t refl)) in
+              let post0 : eSlot (apply es db F).bytes M j ≡ 0 = bsp v.free
+                  (λ fr. let rz = perc.LegOwn.refresh-zero D M F j ix.slot v db j8 kd.df kd.mf kd.lF fr in
+                    let a0 : rd 1 (apply es db F).bytes (legB j) ≡ 0 = unfold fld in rz.0 in unfold eSlot perc.LegSum.slotOn in rw a0 refl)
+                  (λ fr. let m1 : missesAll es F (legB j + 1) 1 ≡ true = unfold perc.CoreRefresh.refreshEffects missesAll misses legB in rw fr (grind_qf (kd.df, kd.mf)) in
+                    let a1 : rd 1 (apply es db F).bytes (legB j + 1) ≡ 0 = unfold fld in svm.Contract.fld-apply-miss es db F (legB j + 1) 1 m1 ∙ s0 in
+                    unfold eSlot perc.LegSum.slotOn perc.LegSum.sideSel in
+                      rw a1 (bsp (not (eqb (rd 1 (apply es db F).bytes (legB j)) 0) && eqb (rd 32 (apply es db F).bytes (legB j + 16)) M) (λ t. rw t refl) (λ t. rw t refl))) in
+              rw (← q.1) (omega (c, pre0, post0)) in
+          let R = perc.CoreRefresh.refresh-post ix db post h in
+          let ei : (k : ℕ) → SF P db k → eI post k M ≡ eI db k M
+            = λ k sk. bsp (eqb k F) (λ e. rw ((eqb-eq-true_iff _ _).0 e) eiF)
+                (λ e. let l = (perc.LegSum.sf-ol P db k sk).1 in
+                  rw (R.frame k (perc.LegOps.ne-len db k D 976 136 l kd.lD (λ x. absurd cc)) (perc.LegOps.ne-len db k M 976 464 l kd.lM (λ x. absurd cc)) e) refl) in
+          let F1 = fdis-settle-flat P U false db post D M F j 0 0 F0 s0 H.0 H.1
+              (λ S o k m. bk k false (o k m))
+              (λ S o c G sg p. c G (fw G sg) (rw (let ol = perc.LegSum.sf-ol P db G sg in S0.pf G M ol.0 ol.1) p))
+              (λ S o c G sg p. c G (fw G sg) (rw (let ol = perc.LegSum.sf-ol P db G sg in S1.pf G M ol.0 ol.1) p))
+              ei (rw (← q.1) RM.3) (rw (← q.1) RM.4) (rw (← q.1) RM.1) (rw (← q.1) RM.2)
+              (rw (← q.1) (unfold perc.CoreRefresh.refreshVG in RM.0)) (rw (← q.1) (unfold perc.CoreRefresh.refreshVG in LE.0)) (rw (← q.1) (unfold perc.CoreRefresh.refreshVG in LE.1)) in
+          let xV = (perc.CoreRefresh.settleVG false db D M F j).sf - (perc.CoreRefresh.settleVG false db D M F j).bc + satOf db M F j in
+          (U + xV, omega, fdis-end P (U + xV) post M 0 0 omega F1))
+        (λ y. let on : perc.LegSum.slotOn (db F).bytes M 9 j ≡ true
+                = let ac2 : not (eqb (rd 1 (db F).bytes (legB j)) 0) ≡ true = unfold fld in grind_qf actF in
+                  let ky2 : eqb (rd 32 (db F).bytes (legB j + 16)) M ≡ true = (eqb-eq-true_iff _ _).1 (unfold fld in key) in
+                  let sd2 : not (eqb (rd 1 (db F).bytes (legB j + 1)) 0) ≡ true = unfold fld in grind_qf y in
+                  unfold perc.LegSum.slotOn perc.LegSum.sideSel in rw (ac2, ky2, sd2) refl in
+          let F1 = fdis-rf3 P U false db D M F j ix.slot 0 0 F0 sfF j8 on s2 kd.dm kd.df kd.mf kd.lD kd.lM ckv in
+          let xV = (perc.CoreRefresh.settleVG false db D M F j).sf - (perc.CoreRefresh.settleVG false db D M F j).bc + satOf db M F j in
+          (U + xV, omega, fdis-end P (U + xV) post M 0 0 omega (perc.Showcase.DebtOpen.fdis-eq P (U + xV) _ post M 0 0 q.1 F1))))
