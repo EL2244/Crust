@@ -11,6 +11,10 @@ from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Bytes use rd
 from perc.CoreRefresh use legB, bsp
 
+-- the raw-basis instances (0 long, 1 short): their ops net out exactly
+abbrev pub RawE : ℕ → Type 0
+RawE i = (i ≡ 0) ⊎ (i ≡ 1)
+
 -- the side selector: 1 long, 2 short, 9 any open side (≠ 0), 10 any side (flat legs too)
 abbrev pub sideSel : ℕ → ℕ → Bool
 sideSel s side = cond (eqb s 10) true (cond (eqb s 9) (not (eqb side 0)) (eqb side s))
@@ -345,6 +349,8 @@ pub record Op2 (core i : ℕ) (db post : svm.Account.Db) (M A B : ℕ) : Type 0 
   pub othA : (M2 : ℕ) → (M2 ≡ M → ⊥) → legI i post A M2 ≡ legI i db A M2
   pub othB : (M2 : ℕ) → (M2 ≡ M → ⊥) → legI i post B M2 ≡ legI i db B M2
   pub net : legI i post A M + legI i post B M + svm.Account.fld 8 db M (iTot i) ≤ legI i db A M + legI i db B M + svm.Account.fld 8 post M (iTot i)
+  -- for the raw-basis instances the op nets out exactly: the reverse also holds
+  pub rev : RawE i → legI i db A M + legI i db B M + svm.Account.fld 8 post M (iTot i) ≤ legI i post A M + legI i post B M + svm.Account.fld 8 db M (iTot i)
 
 -- the state halfway: A and M as after, everything else as before
 abbrev pub half : svm.Account.Db → svm.Account.Db → ℕ → ℕ → svm.Account.Db
@@ -415,6 +421,9 @@ sel-raw s x = refl
 
 -- ---- AN OP ON ONE PORTFOLIO F and market M (a liquidation's ADL / wind-down close, a dead-leg clear)
 pub record Op1 (core i : ℕ) (db post : svm.Account.Db) (M F : ℕ) : Type 0 where
+  pub own : (k : ℕ) → (post k).owner ≡ (db k).owner
+  pub len : (k : ℕ) → native.List.length (post k).bytes ≡ native.List.length (db k).bytes
+  pub rev : RawE i → legI i db F M + svm.Account.fld 8 post M (iTot i) ≤ legI i post F M + svm.Account.fld 8 db M (iTot i)
   pub frP : (k M2 : ℕ) → (k ≡ F → ⊥) → (db k).owner ≡ core → native.List.length (db k).bytes ≡ 976 → legI i post k M2 ≡ legI i db k M2
   pub frM : (M2 : ℕ) → (M2 ≡ M → ⊥) → (db M2).owner ≡ core → native.List.length (db M2).bytes ≡ 464 → svm.Account.fld 8 post M2 (iTot i) ≡ svm.Account.fld 8 db M2 (iTot i)
   pub oth : (M2 : ℕ) → (M2 ≡ M → ⊥) → legI i post F M2 ≡ legI i db F M2
