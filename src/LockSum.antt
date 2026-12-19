@@ -12,41 +12,57 @@ from svm.Account use Db, fld
 from svm.Contract use apply, missesAll, misses
 from perc.CoreRefresh use legB, bsp
 
--- slot j's lock if it is in use
-abbrev pub lslot : List ℕ → ℕ → ℕ
-lslot bs j = cond (eqb (rd 1 bs (legB j)) 0) 0 (rd 8 bs (legB j + 96))
+-- slot j's 8-byte field at +o if the slot is in use, and the sum over the first n slots (locks +96, margins +72 / +80)
+abbrev pub sslot : ℕ → List ℕ → ℕ → ℕ
+sslot o bs j = cond (eqb (rd 1 bs (legB j)) 0) 0 (rd 8 bs (legB j + o))
 
-unfoldable pub lsumS : List ℕ → ℕ → ℕ
-lsumS bs zero = 0
-lsumS bs (suc n) = lsumS bs n + lslot bs n
+unfoldable pub ssumS : ℕ → List ℕ → ℕ → ℕ
+ssumS o bs zero = 0
+ssumS o bs (suc n) = ssumS o bs n + sslot o bs n
+
+pub ssum-eq : (o : ℕ) (b b' : List ℕ) (n : ℕ) → ((i : ℕ) → i < n → sslot o b' i ≡ sslot o b i) → ssumS o b' n ≡ ssumS o b n
+unfolding ssumS
+ssum-eq o b b' zero f = refl
+ssum-eq o b b' (suc n) f = omega (ssum-eq o b b' n (λ i h. f i omega), f n omega)
+
+pub ssum-slot : (o : ℕ) (b b' : List ℕ) (j n : ℕ) → j < n → ((i : ℕ) → i < n → (i ≡ j → ⊥) → sslot o b' i ≡ sslot o b i)
+  → ssumS o b' n + sslot o b j ≡ ssumS o b n + sslot o b' j
+unfolding ssumS
+ssum-slot o b b' j zero h f = absurd (omega h)
+ssum-slot o b b' j (suc n) h f = bsp (eqb j n)
+  (λ z. let e : j ≡ n = (eqb-eq-true_iff _ _).0 z in
+    let q = ssum-eq o b b' n (λ i hi. f i omega (λ x. let y : n < n = rw (x ∙ e) at hi in absurd (omega y))) in
+    rw e (omega q))
+  (λ z. let ne : (j ≡ n → ⊥) = (eqb-eq-false_iff _ _).0 z in
+    let ih = ssum-slot o b b' j n (omega (h, ne)) (λ i hi ni. f i omega ni) in
+    let fn = f n omega (λ x. ne (sym x)) in
+    omega (ih, fn))
+
+pub sslot-le : (o : ℕ) (b : List ℕ) (j n : ℕ) → j < n → sslot o b j ≤ ssumS o b n
+unfolding ssumS
+sslot-le o b j zero h = absurd (omega h)
+sslot-le o b j (suc n) h = bsp (eqb j n) (λ z. rw ((eqb-eq-true_iff _ _).0 z) omega)
+  (λ z. omega (sslot-le o b j n (omega (h, (eqb-eq-false_iff _ _).0 z))))
+
+-- the locks
+abbrev pub lslot : List ℕ → ℕ → ℕ
+lslot bs j = sslot 96 bs j
+
+abbrev pub lsumS : List ℕ → ℕ → ℕ
+lsumS bs n = ssumS 96 bs n
 
 abbrev pub lsum : List ℕ → ℕ
 lsum bs = lsumS bs 8
 
 pub lsum-eq : (b b' : List ℕ) (n : ℕ) → ((i : ℕ) → i < n → lslot b' i ≡ lslot b i) → lsumS b' n ≡ lsumS b n
-unfolding lsumS
-lsum-eq b b' zero f = refl
-lsum-eq b b' (suc n) f = omega (lsum-eq b b' n (λ i h. f i omega), f n omega)
+lsum-eq b b' n f = ssum-eq 96 b b' n f
 
 pub lsum-slot : (b b' : List ℕ) (j n : ℕ) → j < n → ((i : ℕ) → i < n → (i ≡ j → ⊥) → lslot b' i ≡ lslot b i)
   → lsumS b' n + lslot b j ≡ lsumS b n + lslot b' j
-unfolding lsumS
-lsum-slot b b' j zero h f = absurd (omega h)
-lsum-slot b b' j (suc n) h f = bsp (eqb j n)
-  (λ z. let e : j ≡ n = (eqb-eq-true_iff _ _).0 z in
-    let q = lsum-eq b b' n (λ i hi. f i omega (λ x. let y : n < n = rw (x ∙ e) at hi in absurd (omega y))) in
-    rw e (omega q))
-  (λ z. let ne : (j ≡ n → ⊥) = (eqb-eq-false_iff _ _).0 z in
-    let ih = lsum-slot b b' j n (omega (h, ne)) (λ i hi ni. f i omega ni) in
-    let fn = f n omega (λ x. ne (sym x)) in
-    omega (ih, fn))
+lsum-slot b b' j n h f = ssum-slot 96 b b' j n h f
 
--- a slot is at most the sum
 pub lslot-le : (b : List ℕ) (j n : ℕ) → j < n → lslot b j ≤ lsumS b n
-unfolding lsumS
-lslot-le b j zero h = absurd (omega h)
-lslot-le b j (suc n) h = bsp (eqb j n) (λ z. rw ((eqb-eq-true_iff _ _).0 z) omega)
-  (λ z. omega (lslot-le b j n (omega (h, (eqb-eq-false_iff _ _).0 z))))
+lslot-le b j n h = sslot-le 96 b j n h
 
 -- account k's header lock is its slots' sum
 abbrev pub LockAt : Db → ℕ → Type 0
