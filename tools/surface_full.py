@@ -10,7 +10,7 @@ PR = ['perc.ShareSumD:share-traceD', 'perc.InsPromisesD:owner-onlyD', 'perc.InsP
 NV = ['perc.ShareSumDFx:nv-share-traceD', 'perc.ShareSumDFx:nv-owner-onlyD', 'perc.ShareSumDFx:nv-delay-wd', 'perc.ShareSumDFx:nv-wd-claim', 'perc.ShareSumDFx:nv-dep-cons',
       'perc.ShareSumDFx:nv-close-rent', 'perc.ShareSumDFx:nv-req-cancel',
       'perc.ShareSumDFx:nv-req-live', 'perc.ShareSumDFx:nv-wd-live', 'perc.ShareSumDFx:nv-claim-no-exit']
-TRUST = ['perc.InsPromisesD:CorePays']
+TRUST = ['perc.InsPromisesD:CorePays', 'perc.InsPromisesD:wdCpiRun', 'perc.InsPromisesD:wdCpiIx', 'perc.InsPromisesD:burnSt']
 def cat(x, roots):
     m = decl[x]['mod']
     if x in roots: return 'P2' if x in PR else 'P4'
