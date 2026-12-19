@@ -200,6 +200,16 @@ adl-branch i ri ix side rc j d2 d3 d4 d5 d6 kd j8 ss le act ky sd h3 h4 h5 h6 =
   (t2.0, omega (t2.1, t2.2, t1.1, t1.2, r3.1, r3.2, m34.1, m34.2, r4.1, r4.2, m46.1, m46.2, adl-bal i ri side ss rc z),
    λ re. omega (t2.1, t2.2, t1.1, t1.2, r3.1, r3.2, m34.1, m34.2, r4.1, r4.2, m46.1, m46.2, adl-bal-r i re side ss rc z))
 
+pub side0 : {side : ℕ} → (side ≡ 1) ⊎ (side ≡ 2) → side ≡ 0 → ⊥
+side0 (inl e) z = let x : 1 ≡ 0 = sym e ∙ z in absurd cc
+side0 (inr e) z = let x : 2 ≡ 0 = sym e ∙ z in absurd cc
+
+-- the close size is positive when the leg holds raw
+pub rc-pos : (ix : Ix) (sf j : ℕ) (d : Db) → 0 < fld 8 d (key ix 2) (legB j + 48) → 0 < (perc.CoreLiq.feeV ix sf j d).rawClose
+rc-pos ix sf j d p = unfold perc.CoreLiq.feeV in
+  bsp (ltb 0 sf || (eqb (fld 8 d (key ix 2) 88) 0 && eqb (fld 8 d (key ix 2) (legB j + 96)) 0) || eqb (perc.CoreLiq.qtyOf ix) 0 || leb (fld 8 d (key ix 2) (legB j + 48)) (perc.CoreLiq.qtyOf ix))
+    (λ z. rw z p) (λ z. rw z (let q0 : eqb (perc.CoreLiq.qtyOf ix) 0 ≡ false = grind_qf z in omega ((eqb-eq-false_iff _ _).0 q0)))
+
 -- ---- THE TAKEOVER BRANCH (mode 1): the liquidator L's leg on the side takes what the victim's gives up
 pub take-bal : (i : ℕ) → RawI i → (side : ℕ) → (side ≡ 1) ⊎ (side ≡ 2) → (rc zl zf : ℕ)
   → perc.LegOps.crUp i side rc zl + perc.LegOps.dbUp i zf ≤ perc.LegOps.crDn i zl + perc.LegOps.dbDn i side rc zf
@@ -221,7 +231,7 @@ pub take-branch : (i : ℕ) → RawI i → (ix : Ix) (sf side rc j : ℕ) (d2 d3
   → LK ix.prog d2 (key ix 0) (key ix 1) (key ix 2) → j < 8 → (side ≡ 1) ⊎ (side ≡ 2)
   → rc ≤ fld 8 d2 (key ix 2) (legB j + 48) → eqb (fld 1 d2 (key ix 2) (legB j)) 0 ≡ false
   → fld 32 d2 (key ix 2) (legB j + 16) ≡ key ix 1 → fld 1 d2 (key ix 2) (legB j + 1) ≡ side
-  → key ix 1 < perc.Showcase.PnlStep.K256 → Flat ix.prog d2
+  → key ix 1 < perc.Showcase.PnlStep.K256 → Flat ix.prog d2 → 0 < rc
   → perc.CoreLiq.takeover ix sf side rc d2 ≡ ok d3
   → svm.Contract.step (perc.CoreLiq.debitChecks d3 (key ix 1) (key ix 2) j rc) (perc.CoreLiq.debitEffects d3 (key ix 1) (key ix 2) j rc) d3 ≡ ok d4
   → perc.CoreLiq.syncStep (key ix 1) (key ix 2) j ix.slot d4 ≡ ok d5 → perc.CoreLiq.freeStep (key ix 2) j d5 ≡ ok d6
@@ -229,7 +239,7 @@ pub take-branch : (i : ℕ) → RawI i → (ix : Ix) (sf side rc j : ℕ) (d2 d3
     × (eqb (key ix 2) (key ix 7) ≡ false)
     × ((m : perc.LegOps.Mv ix.prog i d2 d6 (key ix 1) (key ix 2) (key ix 7)) × (m.up ≤ m.dn) × (perc.LegSum.RawE i → m.dn ≤ m.up))
 unfolding perc.CoreLiq.takeover
-take-branch i ri ix sf side rc j d2 d3 d4 d5 d6 kd j8 ss le act ky sd kb fl h3 h4 h5 h6 =
+take-branch i ri ix sf side rc j d2 d3 d4 d5 d6 kd j8 ss le act ky sd kb fl rcp h3 h4 h5 h6 =
   let P = ix.prog in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let L = key ix 7 in
   let mid = fld 8 d2 M 8 in let k = perc.CoreLiq.slotOf d2 L mid in
   -- 1. L's alloc (the takeover's requires in front)
@@ -270,7 +280,7 @@ take-branch i ri ix sf side rc j d2 d3 d4 d5 d6 kd j8 ss le act ky sd kb fl h3 h
   let e3 = b3.0 in
   let keyL : fld 32 e2 L (legB k + 16) ≡ M = KL2.k ∙ onL.1 in
   let r3 = perc.LegOps.credit-mv P i ri e2 M L F k rc side k8 mL (o2.1 L ∙ TK.1) (o2.1 F ∙ kd.lF) (o2.1 M ∙ kd.lM) nFL ss
-      (rw KL2.a onL.0) keyL (rw KL2.s sdL) (o2.0 L ∙ TK.0) (s02.fz fl) q3.0 in
+      (rw KL2.a onL.0) keyL (rw KL2.s sdL) (o2.0 L ∙ TK.0) (s02.fz fl) q3.0 (omega rcp) in
   let m23 = perc.LegOps.mv-cast P i e2 _ e3 M L F r3.0 q3.1 in
   let m23s = perc.LegOps.mv-swap P i e2 e3 M L F m23.0 in
   let o3 = perc.LegClose.ol-trans d2 e2 e3 o2 (perc.LegClose.ol-mv P i e2 e3 M F L m23s.0) in
@@ -433,7 +443,8 @@ liq-core ix db post nt n22 W0 h = let L0 = W0.0 in
       × ((k : ℕ) → (db k).owner ≡ P → native.List.length (db k).bytes ≡ 976 → perc.LockSum.LockAt db k → perc.LockSum.LockAt d6 k)
       × perc.LegClose.OL db d6 × ((k : ℕ) → (d6 k).lamports ≡ (db k).lamports) = bsp (eqb (perc.CoreLiq.modeOf ix) 1)
     (λ z. let h3 = rw z at b3.1 in
-      let T = λ (i : ℕ) (ri : RawI i). take-branch i ri ix v.sf side rc j d2 b3.0 b4.0 b5.0 d6 lk j8 ss le2 act2 key2 sd2 kb (s0.fz L0.0) h3 b4.1 b5.1 b6.1 in
+      let rcp : 0 < rc = rc-pos ix v.sf j d1 (let r0 : fld 8 db F (lb + 48) ≡ 0 → ⊥ = λ z. let s0z = (L0.0 F kd.oF kd.lF j j8).2 z in side0 ss s0z in omega (K1.r, r0)) in
+      let T = λ (i : ℕ) (ri : RawI i). take-branch i ri ix v.sf side rc j d2 b3.0 b4.0 b5.0 d6 lk j8 ss le2 act2 key2 sd2 kb (s0.fz L0.0) rcp h3 b4.1 b5.1 b6.1 in
       let L = key ix 7 in
       let T0 = T 0 (inl refl) in
       let oL : (db L).owner ≡ P = sym (s0.own L) ∙ T0.0 in let lL : native.List.length (db L).bytes ≡ 976 = sym (s0.len L) ∙ T0.1 in
