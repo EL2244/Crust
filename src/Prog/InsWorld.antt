@@ -3,19 +3,28 @@
 -- The entry dispatches on the instruction's first byte without touching the locals, so each handler starts from
 -- zero locals exactly as runP does.
 from std.Bool use cond
-from std.Path use refl, ◌≡◌
+from std.Path use refl, sym, ◌≡◌
+from std.Logic use ◌⊎◌, inl, inr
+from Prim.Native.Nat use ℕ
 from native.Bool use eqb
 from svm.sBPF.Prog use Prog, Env, lit, ixd, ixlen, ite, seq, fail
 from svm.sBPF.Decl use elab
 from perc.Prog.Ins use E_IXDATA, E_INSTR, veq, vle
 
+abbrev pub opIs : ℕ → svm.sBPF.Prog.Val
+opIs k = veq (ixd 1 (lit 0)) (lit k)
+
+abbrev pub tl5 : Prog
+tl5 = ite (opIs 5) (elab perc.Prog.InsDecl2.cancelD) (fail E_INSTR)
+abbrev pub tl4 : Prog
+tl4 = ite (opIs 4) (elab perc.Prog.InsDecl2.requestD) tl5
+abbrev pub tl3 : Prog
+tl3 = ite (opIs 3) (elab perc.Prog.InsDecl2.closeD) tl4
+abbrev pub tl2 : Prog
+tl2 = ite (opIs 2) (elab perc.Prog.InsDecl2.withdrawD) tl3
+
 abbrev pub entryD : Prog
-entryD = seq (svm.sBPF.Examples.req (vle (lit 1) ixlen) E_IXDATA)
-  (ite (veq (ixd 1 (lit 0)) (lit 1)) (elab perc.Prog.InsDecl.depositD)
-  (ite (veq (ixd 1 (lit 0)) (lit 2)) (elab perc.Prog.InsDecl2.withdrawD)
-  (ite (veq (ixd 1 (lit 0)) (lit 3)) (elab perc.Prog.InsDecl2.closeD)
-  (ite (veq (ixd 1 (lit 0)) (lit 4)) (elab perc.Prog.InsDecl2.requestD)
-  (ite (veq (ixd 1 (lit 0)) (lit 5)) (elab perc.Prog.InsDecl2.cancelD) (fail E_INSTR))))))
+entryD = seq (svm.sBPF.Examples.req (vle (lit 1) ixlen) E_IXDATA) (ite (opIs 1) (elab perc.Prog.InsDecl.depositD) tl2)
 
 abbrev pub envD : perc.Global.Ids → perc.Global.Params → svm.Account.Ix → Env
 envD I P ix = record { ix = ix ; ts = 0 ; callee = perc.Global.coreCallee I P I.ins ix.signers }
@@ -36,3 +45,37 @@ pub entry-diff : (perc.Prog.InsDecl2.obsL entryD perc.Abi.ixDeposit perc.Abi.dbD
   × (perc.Prog.InsDecl2.obsL entryD perc.Abi.ixCancel perc.Abi.dbCancel ≡ perc.Prog.InsDecl2.obsL perc.Prog.InsFull.insFull perc.Abi.ixCancel perc.Abi.dbCancel)
 unfolding perc.Prog.DeclDiff.RUN svm.sBPF.Decl.DECL perc.Prog.InsFull.insFull perc.Prog.InsFull.depositP perc.Prog.InsFull.withdrawP perc.Prog.InsFull.initP perc.Prog.Ins.closeP perc.Prog.Ins.cancelP perc.Prog.Ins.requestP perc.Abi.lamOf
 entry-diff = (refl, refl, refl, refl, refl, refl)
+
+-- ---- THE ENTRY'S DISPATCH: a passing run of the entry is a passing run of one declared handler (from zero locals)
+pub cs : {A B C : Type 0} → (A → C) → (B → C) → A ⊎ B → C
+cs f g (inl a) = f a
+cs f g (inr b) = g b
+
+pub ite-ok : (e : Env) (v : svm.sBPF.Prog.Val) (p q : Prog) (s t : svm.sBPF.Prog.PS) → svm.sBPF.Prog.exec e (ite v p q) s ≡ svm.Account.ok t
+  → (svm.sBPF.Prog.exec e p s ≡ svm.Account.ok t) ⊎ (svm.sBPF.Prog.exec e q s ≡ svm.Account.ok t)
+unfolding svm.sBPF.Prog.exec
+ite-ok e v p q s t h = let b = svm.Account.bind-ok (svm.sBPF.Prog.ev e s.0 s.1 v) (λ x. cond (eqb x 0) (svm.sBPF.Prog.exec e q s) (svm.sBPF.Prog.exec e p s)) t h in
+  svm.sBPF.StepB.bcase (eqb b.0 0) (λ z. inr (let w = b.2 in rw z at w)) (λ z. inl (let w = b.2 in rw z at w))
+
+pub req-ok : (e : Env) (v : svm.sBPF.Prog.Val) (c : ℕ) (s t : svm.sBPF.Prog.PS) → svm.sBPF.Prog.exec e (svm.sBPF.Examples.req v c) s ≡ svm.Account.ok t → t ≡ s
+unfolding svm.sBPF.Prog.exec svm.sBPF.Examples.req
+req-ok e v c s t h = let b = svm.Account.bind-ok (svm.sBPF.Prog.ev e s.0 s.1 v) (λ x. cond (eqb x 0) (svm.sBPF.Prog.exec e (fail c) s) (svm.sBPF.Prog.exec e svm.sBPF.Prog.skip s)) t h in
+  svm.sBPF.StepB.bcase (eqb b.0 0) (λ z. absurd (let w = b.2 in let w2 = rw z at w in cc)) (λ z. let w = b.2 in sym (svm.sBPF.Decl.okI _ _ (rw z at w)))
+
+abbrev pub RunOk : Env → Prog → svm.Account.Db → svm.Account.Db → Type 0
+RunOk e p db post = svm.Account.bind (svm.sBPF.Prog.exec e p (db, λ j. 0)) (λ t. svm.Account.ok t.0) ≡ svm.Account.ok post
+
+pub entry-split : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : svm.Account.Ix) (db post : svm.Account.Db) → svm.sBPF.Prog.runP (envD I P ix) entryD db ≡ svm.Account.ok post
+  → RunOk (envD I P ix) (elab perc.Prog.InsDecl.depositD) db post ⊎ RunOk (envD I P ix) (elab perc.Prog.InsDecl2.withdrawD) db post
+    ⊎ RunOk (envD I P ix) (elab perc.Prog.InsDecl2.closeD) db post ⊎ RunOk (envD I P ix) (elab perc.Prog.InsDecl2.requestD) db post ⊎ RunOk (envD I P ix) (elab perc.Prog.InsDecl2.cancelD) db post
+unfolding svm.sBPF.Prog.runP svm.sBPF.Prog.exec svm.sBPF.Examples.req
+entry-split I P ix db post h =
+  let e = envD I P ix in let b = svm.Account.bind-ok _ _ post h in let s = b.0 in
+  let r = svm.Account.bind-ok _ _ s b.1 in
+  let r0 = req-ok e _ _ _ _ r.1 in
+  let fin : (p : Prog) → svm.sBPF.Prog.exec e p r.0 ≡ svm.Account.ok s → RunOk e p db post = λ p k. rw (← r0, k) b.2 in
+  cs (λ k. inl (fin (elab perc.Prog.InsDecl.depositD) k)) (λ k1. cs (λ k. inr (inl (fin (elab perc.Prog.InsDecl2.withdrawD) k)))
+    (λ k2. cs (λ k. inr (inr (inl (fin (elab perc.Prog.InsDecl2.closeD) k)))) (λ k3. cs (λ k. inr (inr (inr (inl (fin (elab perc.Prog.InsDecl2.requestD) k)))))
+    (λ k4. cs (λ k. inr (inr (inr (inr (fin (elab perc.Prog.InsDecl2.cancelD) k))))) (λ k5. absurd (let w : svm.Account.err E_INSTR ≡ svm.Account.ok s = unfold svm.sBPF.Prog.exec in k5 in cc))
+    (ite-ok e (opIs 5) (elab perc.Prog.InsDecl2.cancelD) (fail E_INSTR) r.0 s k4)) (ite-ok e (opIs 4) (elab perc.Prog.InsDecl2.requestD) tl5 r.0 s k3)) (ite-ok e (opIs 3) (elab perc.Prog.InsDecl2.closeD) tl4 r.0 s k2)) (ite-ok e (opIs 2) (elab perc.Prog.InsDecl2.withdrawD) tl3 r.0 s k1))
+    (ite-ok e (opIs 1) (elab perc.Prog.InsDecl.depositD) tl2 r.0 s r.2)
