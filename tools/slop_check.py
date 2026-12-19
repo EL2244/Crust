@@ -24,7 +24,7 @@ ALLOWED_INV = [r"(perc\.Global\.)?AllP \((perc\.Global\.)?DexCons I\.core\) g\.d
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g [ds]", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports",
-               r"LpExit I P s ix", r"CollExit I P s ix",   # records of pre-state facts: text pinned, fields classified below
+               r"LpExit I P s ix", r"CollExit I P s ix", r"WinExit I P s ixC ix",   # records of pre-state facts: text pinned, fields classified below
                r"(perc\.Receipts\.)?liveRec I \(g\.db r\) ≡ true", r"(perc\.Receipts\.)?liveVRec I \(g\.db r\) ≡ true",
                r"0 < \(g\.db r\)\.lamports", r"\(g\.db r\)\.owner ≡ I\.core", r"length \(g\.db r\)\.bytes ≡ PFL_SIZE", r"length \(g\.db r\)\.bytes ≡ MKT_SIZE"]
 
@@ -139,8 +139,19 @@ COLL_FIELDS = {
   "dstNotVault": "destination", "dstRoom": "destination", "dstFunded": "destination",
   "pos": "instruction amount > 0", "flat": "own portfolio is flat (no open leg)", "cap": "own free capital covers the amount",
   "room": "own portfolio arithmetic", "margin": "own portfolio initial margin after the withdrawal" }
-FIELD_CLASSES = {"LpExit": LP_FIELDS, "CollExit": COLL_FIELDS}
-PREFACT_RECORDS = [("Exit", "LpExit"), ("CoreExit", "CollExit")]
+WIN_FIELDS = dict(COLL_FIELDS)
+WIN_FIELDS.update({
+  "cProg": "claim instruction", "cOp": "claim instruction", "cSlot": "claim instruction", "cSig": "claim instruction (signers are no registry PDA)",
+  "cShape": "claim instruction (accounts, no duplicates)", "cWr": "claim instruction (writable accounts: Dex, market, portfolio)",
+  "mkt": "the claim's market is a Core market", "mLink": "binding: market -> Dex", "pLink": "binding: portfolio -> Dex",
+  "res": "the market is RESOLVED", "fund0": "funded account (Dex)", "fund1": "funded account (market)", "fund2": "funded account (portfolio)",
+  "leg8": "own leg found on the market", "legKey": "own leg keyed to the market", "legSide": "own leg flat (side)", "legRaw": "own leg flat (raw basis)",
+  "wD": "withdraw instruction: the claim's Dex", "wF": "withdraw instruction: the claim's portfolio", "wAmt": "withdraw instruction: amount = the payout",
+  "wSlot": "withdraw instruction after the claim" })
+for k in ("pfl", "link", "cap", "room"): WIN_FIELDS.pop(k, None)
+WIN_FIELDS["pfl"] = "own portfolio is a Core portfolio"
+FIELD_CLASSES = {"LpExit": LP_FIELDS, "CollExit": COLL_FIELDS, "WinExit": WIN_FIELDS}
+PREFACT_RECORDS = [("Exit", "LpExit"), ("CoreExit", "CollExit"), ("Showcase/Winner", "WinExit")]
 for mod, name in PREFACT_RECORDS:
     t = (ROOT / "src" / (mod + ".antt")).read_text()
     m = re.search(r"^pub record " + name + r"\b.*?(?=\n\S)", t, re.S | re.M)
