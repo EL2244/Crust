@@ -488,13 +488,14 @@ close-run core a d0 A B kA kB C =
   , mid.1 80 omega ∙ m 8 80 qB.4 qA.4, mid.1 128 omega ∙ m 8 128 qB.7 qA.7, mid.1 136 omega ∙ m 8 136 qB.6 qA.6 )
 
 -- a free never fails (it frees an empty slot, or does nothing)
-pub free-ok : (F j : ℕ) (d : Db) → (x : Db) × (perc.CoreLiq.freeStep F j d ≡ svm.Account.ok x)
+pub free-ok : (F j : ℕ) (d : Db) → (x : Db) × (perc.CoreLiq.freeStep F j d ≡ svm.Account.ok x) × ((k : ℕ) → eqb k F ≡ false → x k ≡ d k)
 unfolding perc.CoreLiq.freeStep allOk
 free-ok F j d =
   let c = std.Bool.◌&&◌ (std.Bool.◌&&◌ (std.Bool.◌&&◌ (std.Bool.◌&&◌ (std.Bool.not (eqb (fld 1 d F (legB j)) 0)) (eqb (fld 1 d F (legB j + 1)) 0)) (eqb (fld 8 d F (legB j + 48)) 0))
         (eqb (fld 8 d F (legB j + 64)) 0)) (eqb (fld 8 d F (legB j + 96)) 0) in
-  bsp c (λ z. (svm.Contract.apply (perc.CoreRefresh.zeroLeg F (legB j)) d, rw z (svm.Contract.step-pass [] _ d refl)))
-    (λ z. (d, rw z refl))
+  bsp c (λ z. (svm.Contract.apply (perc.CoreRefresh.zeroLeg F (legB j)) d, rw z (svm.Contract.step-pass [] _ d refl),
+      λ k n. svm.Contract.apply-frame _ d k (unfold perc.CoreRefresh.zeroLeg svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf n)))
+    (λ z. (d, rw z refl, λ k n. refl))
 
 -- ==== A CLOSE AT THE MARK RUNS: from the starting state's `CloseAt` facts, a close whose exec price is the mark
 -- (no spread, so no IM row) succeeds
@@ -527,6 +528,33 @@ pub rc-fullB : (d0 : Db) (M A B kA kB qty : ℕ) → qty ≡ perc.CoreTrade.capO
       (perc.CoreTrade.redOf (fld 8 d0 M 216) (fld 8 d0 M 232) (fld 8 d0 B (legB kB + 48)) qty)
 rc-fullB d0 M A B kA kB qty e =
   perc.CloseFwd.rescap-full d0 M A B kA kB qty _ _ (inr (rw (perc.CloseFwd.red-full _ _ _ qty e) omega))
+
+-- ==== THE CLOSE WRITES ONLY D, M, A AND B
+pub close-frame : (a : perc.CoreTrade.TA) (A B kA kB : ℕ) (d0 : Db) (k : ℕ)
+  → eqb k a.D ≡ false → eqb k a.M ≡ false → eqb k A ≡ false → eqb k B ≡ false → closeD7 a A B kA kB d0 k ≡ d0 k
+unfolding closeD7
+close-frame a A B kA kB d0 k nD nM nA nB =
+  let D = a.D in let M = a.M in let slot = a.slot in let qty = a.qty in
+  let e1 = perc.CoreLiq.sarEffects D M A kA slot (perc.CoreRefresh.refreshVG false d0 D M A kA slot) in
+  let d1 = svm.Contract.apply e1 d0 in
+  let e2 = perc.CoreLiq.sarEffects D M B kB slot (perc.CoreRefresh.refreshVG false d1 D M B kB slot) in
+  let d2 = svm.Contract.apply e2 d1 in
+  let redL = aRedL d2 M A B kA kB qty in let redS = aRedS d2 M A B kA kB qty in
+  let e3 = perc.CoreTrade.reduceMkt d2 M qty redL redS in let d3 = svm.Contract.apply e3 d2 in
+  let e4 = perc.CoreLiq.debitEffects d3 M A kA redL in let d4 = svm.Contract.apply e4 d3 in
+  let e5 = perc.CoreLiq.syncEffects d4 M A kA slot in let d5 = svm.Contract.apply e5 d4 in
+  let e6 = perc.CoreLiq.debitEffects d5 M B kB redS in let d6 = svm.Contract.apply e6 d5 in
+  let e7 = perc.CoreLiq.syncEffects d6 M B kB slot in
+  let f1 : d1 k ≡ d0 k = svm.Contract.apply-frame e1 d0 k (unfold perc.CoreLiq.sarEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (nD, nM, nA)) in
+  let f2 : d2 k ≡ d1 k = svm.Contract.apply-frame e2 d1 k (unfold perc.CoreLiq.sarEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (nD, nM, nB)) in
+  let f3 : d3 k ≡ d2 k = svm.Contract.apply-frame e3 d2 k (unfold perc.CoreTrade.reduceMkt svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf nM) in
+  let f4 : d4 k ≡ d3 k = svm.Contract.apply-frame e4 d3 k (unfold perc.CoreLiq.debitEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in
+      bsp (eqb (fld 8 d3 A (legB kA + 48) - redL) 0) (λ z. rw z (grind_qf (nM, nA))) (λ z. rw z (grind_qf (nM, nA)))) in
+  let f5 : d5 k ≡ d4 k = svm.Contract.apply-frame e5 d4 k (unfold perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (nM, nA)) in
+  let f6 : d6 k ≡ d5 k = svm.Contract.apply-frame e6 d5 k (unfold perc.CoreLiq.debitEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in
+      bsp (eqb (fld 8 d5 B (legB kB + 48) - redS) 0) (λ z. rw z (grind_qf (nM, nB))) (λ z. rw z (grind_qf (nM, nB)))) in
+  let f7 : svm.Contract.apply e7 d6 k ≡ d6 k = svm.Contract.apply-frame e7 d6 k (unfold perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (nM, nB)) in
+  f7 ∙ f6 ∙ f5 ∙ f4 ∙ f3 ∙ f2 ∙ f1
 
 -- ==== A CLOSE OFF THE MARK (exec ≠ mark: every AMM fill): the spread step and the payer's IM row
 -- the spread's quantities, read off the close's starting state (the mark and the bps are unchanged through steps 1-7)
@@ -601,6 +629,7 @@ spread-ok a d0 d7 A B S e80 e128 e136 imb qn = rw (e80, e128, e136) (bsp (eqb a.
 -- succeeds: the spread moves capital from the payer to the payee, then the payer's IM row, then both frees
 pub close-off-mark : (core : ℕ) (a : perc.CoreTrade.TA) (d0 : Db) (A B kA kB : ℕ) → (C : CloseAt core a d0 A B kA kB)
   → SpreadAt a d0 (closeD7 a A B kA kB d0) A B → (post : Db) × (perc.CoreTrade.tradeClose a A B d0 ≡ svm.Account.ok post)
+    × ((k : ℕ) → eqb k a.D ≡ false → eqb k a.M ≡ false → eqb k A ≡ false → eqb k B ≡ false → post k ≡ d0 k)
 close-off-mark core a d0 A B kA kB C S =
   let R = close-run core a d0 A B kA kB C in
   let d7 = closeD7 a A B kA kB d0 in
@@ -614,4 +643,8 @@ close-off-mark core a d0 A B kA kB C S =
   let im : svm.Contract.step (cond (eqb a.exec 0 std.Bool.|| eqb a.exec (fld 8 d8 a.M 80)) [] (perc.CoreTrade.imCs a.prog a.mkts d8 (cond (native.Bool.ltb (fld 8 d8 a.M 80) a.exec) B A) a.slot)) [] d8 ≡ svm.Account.ok d8
     = svm.Contract.step-pass _ [] d8 S.im ∙ ap svm.Account.ok (svm.Contract.apply-nil d8) in
   let fA = free-ok A kA d8 in let fB = free-ok B kB fA.0 in
-  ( fB.0 , R.0 ∙ (unfold closeRest in rw (sp, im, fA.1, fB.1) refl) )
+  let fs : (k : ℕ) → eqb k A ≡ false → eqb k B ≡ false → d8 k ≡ d7 k = λ k nA nB. svm.Contract.apply-frame es d7 k
+      (unfold perc.CoreTrade.spreadEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in
+        bsp (perc.CoreTrade.spreadOn d7 a.M a.qty a.exec) (λ w. rw w (bsp (native.Bool.ltb (fld 8 d7 a.M 80) a.exec) (λ u. rw u (grind_qf (nA, nB))) (λ u. rw u (grind_qf (nA, nB))))) (λ w. rw w refl)) in
+  ( fB.0 , R.0 ∙ (unfold closeRest in rw (sp, im, fA.1, fB.1) refl)
+  , λ k nD nM nA nB. fB.2 k nB ∙ fA.2 k nA ∙ fs k nA nB ∙ close-frame a A B kA kB d0 k nD nM nA nB )
