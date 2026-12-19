@@ -1980,3 +1980,28 @@ take-mo ix sf side rc j d2 d3 ss j8 W oir cfg kd actF keyF sF rle h I =
       (unfold perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf lm')) refl)) in rw (← q3.1) at x in
   ( rw (← e5) (rw e4 at I4'), fF, mf-trans d2 e3 d3 M mf03 mf4
   , λ x. rw (← e5) (rw (← e4) (svm.Contract.apply-length es34 d5 x)) ∙ l2 x )
+
+-- the kinds of D / M / F survive a write missing their magics and links
+pub kinds-miss : (prog : ℕ) (es : List svm.Contract.Eff) (d : Db) (D M F : ℕ) → perc.CoreOwn.Kinds prog d D M F
+  → (svm.Contract.missesAll es D 0 4 && svm.Contract.missesAll es M 0 4 && svm.Contract.missesAll es F 0 4
+     && svm.Contract.missesAll es M 16 32 && svm.Contract.missesAll es F 24 32) ≡ true
+  → perc.CoreOwn.Kinds prog (svm.Contract.apply es d) D M F
+kinds-miss prog es d D M F k h =
+  let x : (svm.Contract.missesAll es D 0 4 ≡ true) × (svm.Contract.missesAll es M 0 4 ≡ true) × (svm.Contract.missesAll es F 0 4 ≡ true)
+      × (svm.Contract.missesAll es M 16 32 ≡ true) × (svm.Contract.missesAll es F 24 32 ≡ true) = grind_qf h in
+  let f = λ (kk o w : ℕ) (y : svm.Contract.missesAll es kk o w ≡ true). svm.Contract.fld-apply-miss es d kk o w y in
+  record { dm = k.dm ; df = k.df ; mf = k.mf
+    ; oD = svm.Contract.apply-owner es d D ∙ k.oD ; oM = svm.Contract.apply-owner es d M ∙ k.oM ; oF = svm.Contract.apply-owner es d F ∙ k.oF
+    ; lD = svm.Contract.apply-length es d D ∙ k.lD ; lM = svm.Contract.apply-length es d M ∙ k.lM ; lF = svm.Contract.apply-length es d F ∙ k.lF
+    ; mD = f D 0 4 x.0 ∙ k.mD ; mM = f M 0 4 x.1 ∙ k.mM ; mF = f F 0 4 x.2 ∙ k.mF ; kM = f M 16 32 x.3 ∙ k.kM ; kF = f F 24 32 x.4 ∙ k.kF }
+
+-- mode 0 is bankruptcy-only: its close takes the whole leg
+pub rc-full0 : (ix : Ix) (sf j : ℕ) (d : Db) → allOk (perc.CoreLiq.feeCs (perc.CoreLiq.feeV ix sf j d)) ≡ true → eqb (perc.CoreLiq.modeOf ix) 1 ≡ false
+  → (perc.CoreLiq.feeV ix sf j d).rawClose ≡ fld 8 d (key ix 2) (legB j + 48)
+unfolding perc.CoreLiq.feeV
+rc-full0 ix sf j d h m =
+  let f = perc.CoreLiq.feeV ix sf j d in
+  let h0 : allOk (std.List.◌++◌ f.cf f.ct) ≡ true = unfold perc.CoreLiq.feeCs in h in
+  let a : (allOk f.cf && allOk f.ct) ≡ true = rw (svm.Contract.allOk-append f.cf f.ct) at h0 in
+  let c : allOk f.cf ≡ true = grind_qf a in
+  let s : ltb 0 sf ≡ true = unfold allOk in grind (c, m) in rw s refl
