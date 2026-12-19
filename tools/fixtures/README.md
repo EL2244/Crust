@@ -15,6 +15,14 @@ the generator.
   verify with `sha256sum -c tools/fixtures/SHA256SUMS` from the repo root).
 - **Full manifest:** `MANIFEST.txt` in this directory.
 
+**CI.** The three read-only checks above run on every pull request and every
+push to `main` via `.github/workflows/fixture-check.yml`, which calls the local
+composite action `.github/actions/fixture-check` (`tools/gen_abi.py --check`,
+`tools/check_op9_fixture.py --check`, `sha256sum -c tools/fixtures/SHA256SUMS`).
+CI never regenerates fixtures: regeneration (`python3 tools/gen_abi.py`) is a
+local, deliberate act, and a fixture change must be committed together with its
+updated digests.
+
 **What the fixtures do and do not prove.** The expected bytes are computed by
 Python code that re-follows the Lean handler code — they are not compiled-Lean
 output. A passing fixture shows the AnTT model and the Python re-implementation
