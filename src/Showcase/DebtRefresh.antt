@@ -138,3 +138,84 @@ wind-fdi U ix db post r op h I0 =
       (λ k sk. rw (pf k sk) refl) (λ k sk. rw (pf k sk) refl) (λ k sk. rw (pf k sk) refl)
       (unfold perc.Showcase.DebtSum.lhsOf in rw (fr2 192 omega, fr2 360 omega, fr2 256 omega, fr2 264 omega, fr2 224 omega, fr2 232 omega) refl) (fr2 176 omega) (fdis-start P U db r I0) in
   fdis-end P U post r 0 0 omega F1
+
+-- a portfolio whose slot fields read the same holds the same raw·entry sums
+pub ei-fld : (d e : Db) (F M : ℕ) → ((j o w : ℕ) → j < 8 → legB j ≤ o → o + w ≤ legB j + 104 → fld w e F o ≡ fld w d F o) → eI e F M ≡ eI d F M
+ei-fld d e F M h = perc.Showcase.DebtSum.es-eq (d F).bytes (e F).bytes M 8 (λ j hj.
+  let f0 : rd 1 (e F).bytes (legB j) ≡ rd 1 (d F).bytes (legB j) = unfold fld in h j (legB j) 1 hj omega omega in
+  let f1 : rd 1 (e F).bytes (legB j + 1) ≡ rd 1 (d F).bytes (legB j + 1) = unfold fld in h j (legB j + 1) 1 hj omega omega in
+  let f16 : rd 32 (e F).bytes (legB j + 16) ≡ rd 32 (d F).bytes (legB j + 16) = unfold fld in h j (legB j + 16) 32 hj omega omega in
+  let f48 : rd 8 (e F).bytes (legB j + 48) ≡ rd 8 (d F).bytes (legB j + 48) = unfold fld in h j (legB j + 48) 8 hj omega omega in
+  let f56 : rd 8 (e F).bytes (legB j + 56) ≡ rd 8 (d F).bytes (legB j + 56) = unfold fld in h j (legB j + 56) 8 hj omega omega in
+  unfold eSlot perc.LegSum.slotOn perc.LegSum.sideSel in rw (f0, f1, f16, f48, f56) refl)
+
+-- ==== A CASH OP (6, 7, 8, 24, and 9 / 25 through module CPIs): one bucket (insurance 184 / buffer 400 of a market,
+-- capital 88 of a portfolio) and the Dex's total; no FDI term of any market moves
+pub fdi-cw : (core U : ℕ) (db post : Db) (k0 k1 cO tO r : ℕ) → perc.Buckets.CoreWrite core db post k0 k1 cO tO
+  → native.List.length (db k0).bytes ≡ 136 → 96 ≤ tO
+  → (((cO ≡ 184) ⊎ (cO ≡ 400)) × (native.List.length (db k1).bytes ≡ 464)) ⊎ ((cO ≡ 88) × (native.List.length (db k1).bytes ≡ 976))
+  → SM core db r → FDI core U db r → FDI core U post r
+fdi-cw core U db post k0 k1 cO tO r c l0 t96 kc smr I0 =
+  let fs : (k o w : ℕ) → (db k).owner ≡ core → (k ≡ k0 → ⊥) → (k ≡ k1 → (o + w ≤ cO) ⊎ (cO + 8 ≤ o)) → fld w post k o ≡ fld w db k o
+    = λ k o w oc n0 d1. bsp (eqb k k1)
+        (λ y. let e = (eqb-eq-true_iff _ _).0 y in rw e (c.at1 w o (d1 e)))
+        (λ y. svm.Account.fld-bytes w db post k o (c.rest k oc n0 ((eqb-eq-false_iff _ _).0 y))) in
+  let n0 : (k : ℕ) (n : ℕ) → native.List.length (db k).bytes ≡ n → (n ≡ 136 → ⊥) → (k ≡ k0 → ⊥)
+    = λ k n l nn e. nn (sym l ∙ ap (λ x. native.List.length (db x).bytes) e ∙ l0) in
+  let mg : (k : ℕ) → (db k).owner ≡ core → fld 4 post k 0 ≡ fld 4 db k 0 = λ k oc. bsp (eqb k k0)
+      (λ y. let e = (eqb-eq-true_iff _ _).0 y in rw e (c.at0 4 0 (inl (omega t96)) (inl omega)))
+      (λ y. fs k 0 4 oc ((eqb-eq-false_iff _ _).0 y) (λ e. inl (cw4 kc))) in
+  let bk : perc.LegSum.Back core db post = λ k mk st.
+      let oc : (db k).owner ≡ core = sym (c.own k) ∙ (eqb-eq-true_iff _ _).0 (unfold perc.Global.stateOf in grind_qf st) in
+      let m : rd 4 (post k).bytes 0 ≡ rd 4 (db k).bytes 0 = unfold fld in mg k oc in
+      unfold perc.Global.stateOf in rw (← c.own k, ← c.len k oc, ← m) (unfold perc.Global.stateOf in st) in
+  let fw : perc.LegRev.Fwd core db post = λ k st.
+      let oc : (db k).owner ≡ core = (eqb-eq-true_iff _ _).0 (unfold perc.Global.stateOf in grind_qf st) in
+      let m : rd 4 (post k).bytes 0 ≡ rd 4 (db k).bytes 0 = unfold fld in mg k oc in
+      unfold perc.Global.stateOf in rw (c.own k, c.len k oc, m) (unfold perc.Global.stateOf in st) in
+  -- a Core portfolio's slot fields (offsets ≥ 144) are kept
+  let pf : (k o w : ℕ) → SF core db k → 144 ≤ o → fld w post k o ≡ fld w db k o
+    = λ k o w sk ho. let ol = perc.LegSum.sf-ol core db k sk in fs k o w ol.0 (n0 k 976 ol.1 (λ z. absurd cc)) (λ e. pfd kc (rw e at ol.1) ho) in
+  let olr = perc.LegSum.sm-ol core db r smr in
+  let rf : (o : ℕ) → (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 256) ⊎ ((o ≡ 264) ⊎ ((o ≡ 224) ⊎ (o ≡ 232)))))) → fld 8 post r o ≡ fld 8 db r o
+    = λ o ro. fs r o 8 olr.0 (n0 r 464 olr.1 (λ z. absurd cc)) (λ e. mfd kc (rw e at olr.1) ro) in
+  let F1 = perc.Showcase.DebtSum.fdis-frame core U db post r 0 0 bk fw
+      (λ k sk. ei-fld db post k r (λ j o w hj a b. pf k o w sk (omega a)))
+      (λ k sk. perc.LegWorld.legI-fld 0 (inl refl) db post k r (λ j o w hj a b. pf k o w sk (omega a)))
+      (λ k sk. perc.LegWorld.legI-fld 1 (inr (inl refl)) db post k r (λ j o w hj a b. pf k o w sk (omega a)))
+      (unfold perc.Showcase.DebtSum.lhsOf in rw (rf 192 (inr (inl refl)), rf 360 (inr (inr (inl refl))), rf 256 (inr (inr (inr (inl refl)))), rf 264 (inr (inr (inr (inr (inl refl))))),
+         rf 224 (inr (inr (inr (inr (inr (inl refl)))))), rf 232 (inr (inr (inr (inr (inr (inr refl))))))) refl)
+      (rf 176 (inl refl)) (fdis-start core U db r I0) in
+  fdis-end core U post r 0 0 omega F1
+  where
+    cw4 : (((cO ≡ 184) ⊎ (cO ≡ 400)) × (native.List.length (db k1).bytes ≡ 464)) ⊎ ((cO ≡ 88) × (native.List.length (db k1).bytes ≡ 976)) → 0 + 4 ≤ cO
+    cw4 (inl x) = sel x.0
+      where
+        sel : (cO ≡ 184) ⊎ (cO ≡ 400) → 0 + 4 ≤ cO
+        sel (inl e) = rw e omega
+        sel (inr e) = rw e omega
+    cw4 (inr x) = rw x.0 omega
+    pfd : {o w : ℕ} → (((cO ≡ 184) ⊎ (cO ≡ 400)) × (native.List.length (db k1).bytes ≡ 464)) ⊎ ((cO ≡ 88) × (native.List.length (db k1).bytes ≡ 976))
+      → native.List.length (db k1).bytes ≡ 976 → 144 ≤ o → (o + w ≤ cO) ⊎ (cO + 8 ≤ o)
+    pfd (inl x) l h = absurd (let z : 464 ≡ 976 = sym x.1 ∙ l in cc)
+    pfd (inr x) l h = inr (rw x.0 (omega h))
+    mfd : {o : ℕ} → (((cO ≡ 184) ⊎ (cO ≡ 400)) × (native.List.length (db k1).bytes ≡ 464)) ⊎ ((cO ≡ 88) × (native.List.length (db k1).bytes ≡ 976))
+      → native.List.length (db k1).bytes ≡ 464 → (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 256) ⊎ ((o ≡ 264) ⊎ ((o ≡ 224) ⊎ (o ≡ 232)))))) → (o + 8 ≤ cO) ⊎ (cO + 8 ≤ o)
+    mfd (inr x) l ro = absurd (let z : 976 ≡ 464 = sym x.1 ∙ l in cc)
+    mfd {o} (inl x) l ro = sel2 x.0 ro
+      where
+        sel2 : (cO ≡ 184) ⊎ (cO ≡ 400) → (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 256) ⊎ ((o ≡ 264) ⊎ ((o ≡ 224) ⊎ (o ≡ 232)))))) → (o + 8 ≤ cO) ⊎ (cO + 8 ≤ o)
+        sel2 (inl e) (inl f) = inl (rw (e, f) omega)
+        sel2 (inl e) (inr (inl f)) = inr (rw (e, f) omega)
+        sel2 (inl e) (inr (inr (inl f))) = inr (rw (e, f) omega)
+        sel2 (inl e) (inr (inr (inr (inl f)))) = inr (rw (e, f) omega)
+        sel2 (inl e) (inr (inr (inr (inr (inl f))))) = inr (rw (e, f) omega)
+        sel2 (inl e) (inr (inr (inr (inr (inr (inl f)))))) = inr (rw (e, f) omega)
+        sel2 (inl e) (inr (inr (inr (inr (inr (inr f)))))) = inr (rw (e, f) omega)
+        sel2 (inr e) (inl f) = inl (rw (e, f) omega)
+        sel2 (inr e) (inr (inl f)) = inl (rw (e, f) omega)
+        sel2 (inr e) (inr (inr (inl f))) = inl (rw (e, f) omega)
+        sel2 (inr e) (inr (inr (inr (inl f)))) = inl (rw (e, f) omega)
+        sel2 (inr e) (inr (inr (inr (inr (inl f))))) = inl (rw (e, f) omega)
+        sel2 (inr e) (inr (inr (inr (inr (inr (inl f)))))) = inl (rw (e, f) omega)
+        sel2 (inr e) (inr (inr (inr (inr (inr (inr f)))))) = inl (rw (e, f) omega)
