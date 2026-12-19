@@ -450,3 +450,92 @@ fdi-rf core U ab db D M F j slot I sF j8 on s2 dm df mf lD lM h1 h2 ns br bt bf 
     (λ k n sk. rw (ne k n (perc.LegSum.sf-ol core db k sk).1) refl)
     (rf-ei ab db D M F j slot j8 on df mf lF)
     RM.5 RM.6 RM.3 RM.4 (unfold perc.CoreRefresh.refreshVG in RM.0) (unfold perc.CoreRefresh.refreshVG in RM.1) (unfold perc.CoreRefresh.refreshVG in RM.2)
+
+-- ==== A PORTFOLIO HOLDING NO RAW ON M (both sides) HAS NO raw·entry TERM THERE
+pub eslot-zero : (bs : List ℕ) (M j : ℕ) → rd 1 bs (legB j + 1) ≤ 2
+  → perc.LegSum.slotV 48 8 bs M 1 j ≡ 0 → perc.LegSum.slotV 48 8 bs M 2 j ≡ 0 → eSlot bs M j ≡ 0
+eslot-zero bs M j s2 z1 z2 =
+  let r : cond (slotOn bs M 9 j) (rd 8 bs (legB j + 48)) 0 ≡ 0
+    = unfold slotOn perc.LegSum.sideSel in
+      bsp ((not (eqb (rd 1 bs (legB j)) 0) && eqb (rd 32 bs (legB j + 16)) M) && not (eqb (rd 1 bs (legB j + 1)) 0))
+        (λ t. let a : (not (eqb (rd 1 bs (legB j)) 0) && eqb (rd 32 bs (legB j + 16)) M) ≡ true = grind_qf t in
+          let sd : not (eqb (rd 1 bs (legB j + 1)) 0) ≡ true = grind_qf t in
+          bsp (eqb (rd 1 bs (legB j + 1)) 1)
+            (λ y. let v : perc.LegSum.slotV 48 8 bs M 1 j ≡ rd 8 bs (legB j + 48) = unfold perc.LegSum.slotV slotOn perc.LegSum.sideSel perc.LegSum.valOf in rw (a, y) refl in
+              rw t (omega (v, z1)))
+            (λ y. let e2 : eqb (rd 1 bs (legB j + 1)) 2 ≡ true = (eqb-eq-true_iff _ _).1 (omega (s2, (eqb-eq-false_iff _ _).0 y, (eqb-eq-false_iff (rd 1 bs (legB j + 1)) 0).0 (grind_qf sd))) in
+              let v : perc.LegSum.slotV 48 8 bs M 2 j ≡ rd 8 bs (legB j + 48) = unfold perc.LegSum.slotV slotOn perc.LegSum.sideSel perc.LegSum.valOf in rw (a, e2) refl in
+              rw t (omega (v, z2))))
+        (λ t. rw t refl) in
+  unfold eSlot in bsp (slotOn bs M 9 j) (λ t. let r2 : rd 8 bs (legB j + 48) ≡ 0 = rw t at r in rw (t, r2) omega) (λ t. rw t refl)
+
+pub es-zero : (bs : List ℕ) (M n : ℕ) → ((j : ℕ) → j < n → eSlot bs M j ≡ 0) → eS bs M n ≡ 0
+unfolding eS
+es-zero bs M zero h = refl
+es-zero bs M (suc n) h = omega (es-zero bs M n (λ j hj. h j omega), h n omega)
+
+pub ei-zero : (core : ℕ) (d : Db) (F M : ℕ) → perc.LegOps.Flat core d → (d F).owner ≡ core → length (d F).bytes ≡ 976
+  → legI 0 d F M ≡ 0 → legI 1 d F M ≡ 0 → eI d F M ≡ 0
+ei-zero core d F M fl o l z0 z1 =
+  es-zero (d F).bytes M 8 (λ j hj. eslot-zero (d F).bytes M j (let q = fl F o l j hj in unfold fld in q.1)
+    (omega (z0, sv-ge 48 8 (d F).bytes M 1 j 8 hj)) (omega (z1, sv-ge 48 8 (d F).bytes M 2 j 8 hj)))
+
+-- ==== FDI WITH SLACK (inside one op, between its stages): the liabilities carry σ, the assets π
+abbrev pub FDIs : ℕ → ℕ → Db → ℕ → ℕ → ℕ → Type 0
+FDIs core U db M σ π = (S : List ℕ) → nodupL S ≡ true → perc.LegRev.OLs core db S → perc.LegRev.Cover core 0 db M S → perc.LegRev.Cover core 1 db M S
+  → lhsOf db M + σ ≤ (fld 8 db M 176 + U) * DS + sumV (λ d F. eI d F M) db S + π
+
+pub fdis-start : (core U : ℕ) (db : Db) (M : ℕ) → FDI core U db M → FDIs core U db M 0 0
+fdis-start core U db M I S nd o c0 c1 = let h = I S nd o c0 c1 in unfold lhsOf in omega h
+
+pub fdis-end : (core U : ℕ) (db : Db) (M σ π : ℕ) → π ≤ σ → FDIs core U db M σ π → FDI core U db M
+fdis-end core U db M σ π le I S nd o c0 c1 = let h = I S nd o c0 c1 in
+  let h2 : (fld 8 db M 192 + fld 8 db M 360) * DS + (fld 8 db M 256 * fld 8 db M 224 + fld 8 db M 264 * fld 8 db M 232) + σ
+      ≤ (fld 8 db M 176 + U) * DS + sumV (λ d F. eI d F M) db S + π = h in
+  omega (h2, le)
+
+-- U may grow (a settle's uncovered shortfall)
+pub fdis-u : (core U V : ℕ) (db : Db) (M σ π : ℕ) → U ≤ V → FDIs core U db M σ π → FDIs core V db M σ π
+fdis-u core U V db M σ π le I S nd o c0 c1 = let l2 : fld 8 db M 176 + U ≤ fld 8 db M 176 + V = omega le in omega (I S nd o c0 c1, native.Nat.mul-le-mul_right DS l2)
+
+-- ONE STAGE moving market M's liabilities (lhs), its rp, and ONE portfolio F's raw·entry sum by known deltas;
+-- every other Core portfolio's sums kept
+pub fdis-step : (core U : ℕ) (db post : Db) (M F σ π uL dL uR dR uE dE : ℕ)
+  → perc.LegSum.Back core db post → perc.LegRev.Fwd core db post → perc.LegOps.Flat core post → SF core db F
+  → ((k : ℕ) → (k ≡ F → ⊥) → SF core db k → eI post k M ≡ eI db k M)
+  → ((k : ℕ) → (k ≡ F → ⊥) → SF core db k → legI 0 post k M ≡ legI 0 db k M)
+  → ((k : ℕ) → (k ≡ F → ⊥) → SF core db k → legI 1 post k M ≡ legI 1 db k M)
+  → lhsOf post M + dL ≡ lhsOf db M + uL → fld 8 post M 176 + dR ≡ fld 8 db M 176 + uR → eI post F M + dE ≡ eI db F M + uE
+  → FDIs core U db M σ π → FDIs core U post M (σ + dL + uR * DS + uE) (π + uL + dR * DS + dE)
+fdis-step core U db post M F σ π uL dL uR dR uE dE bk fw flp sF oth o0 o1 eL eR eE I S nd ol c0 c1 =
+  let old : perc.LegRev.OLs core db S = λ k m. bk k false (ol k m) in
+  let Ev = λ (d : Db) (G : ℕ). eI d G M in
+  let cvo : (i : ℕ) → ((k : ℕ) → (k ≡ F → ⊥) → SF core db k → legI i post k M ≡ legI i db k M) → perc.LegRev.Cover core i post M S
+      → (G : ℕ) → (G ≡ F → ⊥) → SF core db G → 0 < legI i db G M → mem G S ≡ true
+    = λ i oi c G n sg p. c G (fw G sg) (rw (oi G n sg) p) in
+  let rD : (fld 8 post M 176 + U) * DS + dR * DS ≡ (fld 8 db M 176 + U) * DS + uR * DS
+    = rw (← native.Nat.add-mul (fld 8 post M 176 + U) dR DS, ← native.Nat.add-mul (fld 8 db M 176 + U) uR DS) (ap (λ x. x * DS) (omega eR)) in
+  bsp (mem F S)
+    (λ m. let cv : (i : ℕ) → ((k : ℕ) → (k ≡ F → ⊥) → SF core db k → legI i post k M ≡ legI i db k M) → perc.LegRev.Cover core i post M S → perc.LegRev.Cover core i db M S
+          = λ i oi c G sg p. bsp (eqb G F) (λ x. rw ((eqb-eq-true_iff _ _).0 x) m) (λ x. cvo i oi c G ((eqb-eq-false_iff _ _).0 x) sg p) in
+      let so = svm.Trace.sumv-one Ev db post F S nd m (λ k mk n. oth k n (old k mk)) in
+      let base = I S nd old (cv 0 o0 c0) (cv 1 o1 c1) in
+      omega (base, so, eL, eE, rD))
+    (λ m. let nF : (k : ℕ) → mem k S ≡ true → (k ≡ F → ⊥) = λ k mk x. let y : mem F S ≡ true = rw x at mk in let w : true ≡ false = rw y at m in absurd cc in
+      let fS : sumV Ev post S ≡ sumV Ev db S = svm.Trace.sumv-frame Ev db post S (λ k mk. oth k (nF k mk) (old k mk)) in
+      -- F is not covered after: it holds no raw on M, so no raw·entry term
+      let sFp = fw F sF in let olp = perc.LegSum.sf-ol core post F sFp in
+      let zI : (i : ℕ) → perc.LegRev.Cover core i post M S → legI i post F M ≡ 0
+        = λ i c. bsp (ltb 0 (legI i post F M)) (λ p. let y = c F sFp ((ltb-eq-true_iff _ _).0 p) in let w : true ≡ false = rw y at m in absurd cc)
+            (λ p. omega ((ltb-eq-false_iff _ _).0 p)) in
+      let e0 = ei-zero core post F M flp olp.0 olp.1 (zI 0 c0) (zI 1 c1) in
+      let S1 = std.List.◌++◌ S [ F ] in
+      let cv1 : (i : ℕ) → ((k : ℕ) → (k ≡ F → ⊥) → SF core db k → legI i post k M ≡ legI i db k M) → perc.LegRev.Cover core i post M S → perc.LegRev.Cover core i db M S1
+        = λ i oi c G sg p. rw (svm.Trace.mem-app G S [ F ]) (bsp (eqb G F)
+            (λ x. let y : mem G [ F ] ≡ true = rw ((eqb-eq-true_iff _ _).0 x) (unfold mem in grind_qf (svm.Account.eqb-refl F)) in grind_qf y)
+            (λ x. let y = cvo i oi c G ((eqb-eq-false_iff _ _).0 x) sg p in grind_qf y)) in
+      let ol1 : perc.LegRev.OLs core db S1 = λ k mk. let ms2 : (mem k S || mem k [ F ]) ≡ true = rw (svm.Trace.mem-app k S [ F ]) at mk in
+          bsp (mem k S) (λ a. old k a) (λ a. let ek : k ≡ F = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (ms2, a)) in rw ek sF) in
+      let big = I S1 (svm.Trace.nodup-snoc F S nd m) ol1 (cv1 0 o0 c0) (cv1 1 o1 c1) in
+      let sn = svm.Trace.sumv-snoc Ev db F S in
+      omega (big, sn, fS, eL, eE, e0, rD))
