@@ -3,7 +3,7 @@
 -- raw·entry (`eI`, per portfolio) and the market's k mass kL·rawL + kS·rawS. FrontedDebtInv then reads
 --     (tp + fronted)·D + kL·rawL + kS·rawS ≤ (rp + U)·D + Σ_S eI          (S any covering list of Core portfolios)
 -- and every leg's debt / claim (DebtStep's dPos / dNeg) is recovered from it by `bridge`.
-from native.Nat use mul-add
+from native.Nat use mul-add, mul-sub
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, ltb-eq-true_iff, ltb-eq-false_iff
 from native.List use length
@@ -118,3 +118,27 @@ fdi-flat core U db M W sm I z0 z1 =
   let h1 = rw (z0, z1, e) at h in
   let h2 : (fld 8 db M 192 + fld 8 db M 360) * DS ≤ (fld 8 db M 176 + U) * DS = omega h1 in
   native.Nat.le_of_mul-le-mul_right h2 (unfold DS perc.CoreRefresh.POS_SCALE perc.CoreRefresh.K_SCALE in omega)
+
+-- ==== THE BRIDGE: an open leg's debt / claim (DebtStep's dPos / dNeg) against its raw·k and raw·entry terms
+pub br : (a : Bool) (r e k : ℕ) → (a ≡ false → r ≡ 0)
+  → cond (a && ltb k e) (r * (e - k)) 0 + r * k ≡ cond (a && ltb e k) (r * (k - e)) 0 + r * e
+br false r e k z = rw (z refl) omega
+br true r e k z = bsp (ltb k e)
+  (λ x. let lt = (ltb-eq-true_iff _ _).0 x in
+    let y : ltb e k ≡ false = (ltb-eq-false_iff _ _).1 (omega lt) in
+    let m = mul-sub r e k in let ke : k ≤ e = omega lt in let le = native.Nat.mul-le-mul_left r ke in
+    rw (x, y) (omega (m, le)))
+  (λ x. bsp (ltb e k)
+    (λ y. let lt = (ltb-eq-true_iff _ _).0 y in
+      let m = mul-sub r k e in let ek : e ≤ k = omega lt in let le = native.Nat.mul-le-mul_left r ek in
+      rw (x, y) (omega (m, le)))
+    (λ y. let ek : e ≡ k = omega ((ltb-eq-false_iff _ _).0 x, (ltb-eq-false_iff _ _).0 y) in rw (x, y, ek) omega))
+
+pub bridge : (db : Db) (M F j : ℕ) → slotOn (db F).bytes M 9 j ≡ true
+  → perc.Showcase.DebtStep.dPos db M F j + fld 8 db F (legB j + 48) * perc.Showcase.DebtStep.kOf db M F j
+    ≡ perc.Showcase.DebtStep.dNeg db M F j + fld 8 db F (legB j + 48) * fld 8 db F (legB j + 56)
+bridge db M F j on = unfold perc.Showcase.DebtStep.dPos perc.Showcase.DebtStep.dNeg in
+  br (perc.Showcase.DebtStep.actOf db F j) (fld 8 db F (legB j + 48)) (fld 8 db F (legB j + 56)) (perc.Showcase.DebtStep.kOf db M F j)
+    (λ z. let s : not (eqb (fld 1 db F (legB j + 1)) 0) ≡ true = unfold fld slotOn perc.LegSum.sideSel in grind_qf on in
+      let q : ltb 0 (fld 8 db F (legB j + 48)) ≡ false = unfold perc.Showcase.DebtStep.actOf in grind_qf (z, s) in
+      omega ((ltb-eq-false_iff _ _).0 q))
