@@ -231,3 +231,29 @@ realize-pass db M v pt rr ii cc sum frb mfb =
   let mdl : nav * mf / 10000 ≤ nav = rw (mul_comm nav mf) (md-le mf nav 10000 mfb) in
   unfold perc.CoreRefresh.realizeV allOk perc.CoreRefresh.mdOk perc.CoreRefresh.md perc.CoreRefresh.U64 perc.CoreRefresh.BPS_DEN in
     grind (pt, rr, ii, cc, sum, mfb, navb, mdl, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
+
+-- THE SYNC's MARGIN ROWS (no invariant bounds mark × OI, nor the header margin totals yet): carried as they are
+unfoldable pub syncMargCs : Db → ℕ → ℕ → ℕ → ℕ → List (Bool × ℕ)
+syncMargCs db M F j tl1 = let lb = legB j in
+  let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
+  let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
+  let oi = fld 8 db M (cond isLong 208 216) in let raw = fld 8 db M (cond isLong 224 232) in
+  let mark = fld 8 db M 80 in let minMm = fld 8 db M 296 in let mmB = fld 8 db M 136 in let imB = fld 8 db M 128 in
+  let eff = cond act (perc.CoreRefresh.effQ rawB oi raw) 0 in
+  let nMm0 = perc.CoreRefresh.marg eff oi raw mark mmB minMm in let nIm0 = perc.CoreRefresh.marg eff oi raw mark imB minMm in
+  let nMm = cond (act && ltb nMm0 minMm) minMm nMm0 in let nIm = cond (act && ltb nIm0 minMm) minMm nIm0 in
+  let oldMm = fld 8 db F (lb + 72) in let oldIm = fld 8 db F (lb + 80) in let tMm0 = fld 8 db F 96 in let tIm0 = fld 8 db F 104 in
+  let tMm1 = cond (leb oldMm tMm0) (tMm0 - oldMm) 0 + nMm in let tIm1 = cond (leb oldIm tIm0) (tIm0 - oldIm) 0 + nIm in
+  [ (perc.CoreRefresh.margOk eff oi raw mark mmB minMm, perc.Errors.arithmeticOverflow), (perc.CoreRefresh.margOk eff oi raw mark imB minMm, perc.Errors.arithmeticOverflow)
+  , (ltb tMm1 perc.CoreRefresh.U64, perc.Errors.arithmeticOverflow), (ltb tIm1 perc.CoreRefresh.U64, perc.Errors.arithmeticOverflow) ]
+
+-- THE SYNC's REQUIRES: the lock rows from lock ≤ header lock and capital + header lock < 2^64, the effective-quantity
+-- row from leg raw ≤ market raw (`effq-pass`), the margin rows carried
+pub sync-pass : (db : Db) (M F j lock1 tl1 cap2 : ℕ) → allOk (syncMargCs db M F j tl1) ≡ true
+  → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
+  → lock1 ≤ tl1 → cap2 + tl1 < 2 ^ 64
+  → allOk (perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).cs ≡ true
+sync-pass db M F j lock1 tl1 cap2 mc le lt cb =
+  let e = effq-pass (fld 8 db F (legB j + 48)) (fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216)) (fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)) le
+    (svm.Account.fld-lt 8 db M _) in
+  unfold perc.CoreRefresh.syncN syncMargCs allOk perc.CoreRefresh.U64 in grind (mc, e, lt, cb, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
