@@ -539,3 +539,44 @@ fdis-step core U db post M F σ π uL dL uR dR uE dE bk fw flp sF oth o0 o1 eL e
       let big = I S1 (svm.Trace.nodup-snoc F S nd m) ol1 (cv1 0 o0 c0) (cv1 1 o1 c1) in
       let sn = svm.Trace.sumv-snoc Ev db F S in
       omega (big, sn, fS, eL, eE, e0, rD))
+
+-- the settle of one open leg, inside an op (slack carried through)
+pub fdis-settle : (core U : ℕ) (ab : Bool) (db post : Db) (D M F j σ π : ℕ)
+  → FDIs core U db M σ π → SF core db F → j < 8 → slotOn (db F).bytes M 9 j ≡ true → fld 1 db F (legB j + 1) ≤ 2
+  → svm.Account.allOk (perc.CoreRefresh.settleVG ab db D M F j).cs ≡ true
+  → svm.Account.allOk (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).cs ≡ true
+  → fld 8 db F (legB j + 48) * (fld 8 db F (legB j + 56) - perc.Showcase.DebtStep.kOf db M F j) ≤ perc.CoreRefresh.MAXU * DS
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.OLs core db S)
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.Cover core 0 post M S → perc.LegRev.Cover core 0 db M S)
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.Cover core 1 post M S → perc.LegRev.Cover core 1 db M S)
+  → ((k : ℕ) → (k ≡ F → ⊥) → SF core db k → eI post k M ≡ eI db k M)
+  → eI post F M + fld 8 db F (legB j + 48) * fld 8 db F (legB j + 56) ≡ eI db F M + fld 8 db F (legB j + 48) * perc.Showcase.DebtStep.kOf db M F j
+  → (fld 8 post M 256 ≡ fld 8 db M 256) → (fld 8 post M 264 ≡ fld 8 db M 264) → (fld 8 post M 224 ≡ fld 8 db M 224) → (fld 8 post M 232 ≡ fld 8 db M 232)
+  → (fld 8 post M 176 ≡ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).rp)
+  → (fld 8 post M 192 ≡ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).tp)
+  → (fld 8 post M 360 ≡ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).fr)
+  → FDIs core (U + ((perc.CoreRefresh.settleVG ab db D M F j).sf - (perc.CoreRefresh.settleVG ab db D M F j).bc)) post M σ π
+fdis-settle core U ab db post D M F j σ π I sF j8 on s2 h1 h2 ns olb cv0 cv1 oth eF k1 k2 r1 r2 erp etp efr S nd o c0 c1 =
+  let od = olb S o in
+  let c0d = cv0 S o c0 in let c1d = cv1 S o c1 in
+  let raw = fld 8 db F (legB j + 48) in let en = fld 8 db F (legB j + 56) in let kk = perc.Showcase.DebtStep.kOf db M F j in
+  let Ev = λ (d : Db) (G : ℕ). eI d G M in
+  let K = fld 8 db M 256 * fld 8 db M 224 + fld 8 db M 264 * fld 8 db M 232 in
+  let base0 = I S nd od c0d c1d in
+  let base : (fld 8 db M 192 + fld 8 db M 360) * DS + K + σ ≤ (fld 8 db M 176 + U) * DS + sumV Ev db S + π = base0 in
+  let br = bridge db M F j on in
+  let es : raw * en ≤ eI db F M = let e1 : eSlot (db F).bytes M j ≡ raw * en = unfold eSlot fld in rw on refl in omega (e1, es-ge (db F).bytes M j 8 j8) in
+  bsp (mem F S)
+    (λ m. let so = svm.Trace.sumv-one Ev db post F S nd m (λ k mk n. oth k n (od k mk)) in
+      let ge = perc.LegRev.sumv-ge Ev db F S m in
+      let rd = perc.Showcase.DebtStep.refresh-debt ab db D M F j U (sumV Ev db S - raw * en + raw * kk + π) (K + σ) h1 h2 ns (omega (base, br, ge, es)) in
+      unfold lhsOf in rw (k1, k2, r1, r2, erp, etp, efr) (omega (rd, so, eF, ge, es)))
+    (λ m. let r0 : raw ≡ 0 = bsp (ltb 0 raw) (λ p. let y = open-covered core db M F j S j8 on s2 ((ltb-eq-true_iff _ _).0 p) sF c0d c1d in let w : true ≡ false = rw y at m in absurd cc)
+          (λ p. omega ((ltb-eq-false_iff _ _).0 p)) in
+      let nF : (k : ℕ) → mem k S ≡ true → (k ≡ F → ⊥) = λ k mk x. let y : mem F S ≡ true = rw x at mk in let w : true ≡ false = rw y at m in absurd cc in
+      let fS : sumV Ev post S ≡ sumV Ev db S = svm.Trace.sumv-frame Ev db post S (λ k mk. oth k (nF k mk) (od k mk)) in
+      let z0 : raw * en ≡ 0 = rw r0 omega in let z1 : raw * kk ≡ 0 = rw r0 omega in
+      let rd = perc.Showcase.DebtStep.refresh-debt ab db D M F j U (sumV Ev db S + π) (K + σ) h1 h2 ns (omega (base, br, z0, z1)) in
+      unfold lhsOf in rw (k1, k2, r1, r2, erp, etp, efr, fS) (omega rd))
+
+
