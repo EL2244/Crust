@@ -2,10 +2,10 @@
 -- test list and an effect list. `sym-exec`: a run of p is exactly "the first failing test's code, else the
 -- effects applied". A handler's model is then its Prog's denotation, and promises are proved over the
 -- extracted lists; no hand-written checks / effects and no bridge. (Generic: to move into svm-antt.)
-from Prim.Native.Nat use ℕ, ◌*◌, ◌/◌, ◌%◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌
 from native.Bool use ltb, eqb
 from native.List use length
-from std.Bool use Bool, true, false, cond, ◌&&◌
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Account use Db, Res, ok, err, bind, guard, allOk, key, nAccs
@@ -137,32 +137,12 @@ symV-ok e db L (svm.sBPF.Prog.kw i k) = bc e i (λ x. ok (x / 2 ^ (64 * k) % 184
 -- an arm that only fails (a `req`'s else): its effects never matter
 unfoldable pub failP : Prog → Bool
 failP (fail c) = true
-failP skip = false
-failP (seq p q) = false
-failP (set n v) = false
-failP (ite v p q) = false
-failP (wfld i w o v) = false
-failP (wkey i o r) = false
-failP (wlam i v) = false
-failP (loop n k b) = false
-failP (clock a b) = false
-failP (log5 a b c d f) = false
-failP (invoke pid ms ds sd) = false
+failP p = false
 
 pub failP-inv : (p : Prog) → failP p ≡ true → (c : ℕ) × (p ≡ fail c)
 unfolding failP
 failP-inv (fail c) h = (c, refl)
-failP-inv skip h = absurd cc
-failP-inv (seq p q) h = absurd cc
-failP-inv (set n v) h = absurd cc
-failP-inv (ite v p q) h = absurd cc
-failP-inv (wfld i w o v) h = absurd cc
-failP-inv (wkey i o r) h = absurd cc
-failP-inv (wlam i v) h = absurd cc
-failP-inv (loop n k b) h = absurd cc
-failP-inv (clock a b) h = absurd cc
-failP-inv (log5 a b c d f) h = absurd cc
-failP-inv (invoke pid ms ds sd) h = absurd cc
+failP-inv p h = absurd cc
 
 -- the class: no loop, CPI, key write or lamport write
 unfoldable pub symOk : Prog → Bool
@@ -174,10 +154,7 @@ symOk (fail c) = true
 symOk (wfld i w o v) = true
 symOk (clock a b) = true
 symOk (log5 a b c d f) = true
-symOk (wkey i o r) = false
-symOk (wlam i v) = false
-symOk (loop n k b) = false
-symOk (invoke pid ms ds sd) = false
+symOk p = false
 
 -- tests, effects (reads see the effects so far, applied to db), and the locals
 abbrev pub SR : Type 0
@@ -197,10 +174,7 @@ symP e db es L (wfld i w o v) = let d = apply es db in let ao = symV e d L o in 
    es ++ [ wfield w k ao.1 av.1 ], L)
 symP e db es L (clock a b) = ([], es, setL (setL L a e.ix.slot) b e.ts)
 symP e db es L (log5 a b c d f) = ([], es, L)
-symP e db es L (wkey i o r) = ([], es, L)
-symP e db es L (wlam i v) = ([], es, L)
-symP e db es L (loop n k b) = ([], es, L)
-symP e db es L (invoke pid ms ds sd) = ([], es, L)
+symP e db es L p = ([], es, L)
 
 -- THE EXTRACTION THEOREM
 pub sym-exec : (e : Env) (p : Prog) (db : Db) (es : List Eff) (L : Loc) → symOk p ≡ true
@@ -252,3 +226,28 @@ sym-exec e (wkey i o r) db es L h = absurd cc
 sym-exec e (wlam i v) db es L h = absurd cc
 sym-exec e (loop n k b) db es L h = absurd cc
 sym-exec e (invoke pid ms ds sd) db es L h = absurd cc
+
+-- ---- generic helpers for the handlers' facts
+abbrev pub envOf : svm.Account.Ix → Env
+envOf ix = record { ix = ix ; ts = 0 ; callee = λ i d. err 0 }
+
+pub unfolding SYM = (symP, failP, symV, symK, svm.sBPF.Examples.seqs, svm.sBPF.Prog.binop, svm.sBPF.Prog.accChk, svm.sBPF.Prog.b2n,
+  fits, setL, apply, canChange)
+
+pub dup0 : (ix : svm.Account.Ix) → svm.Account.isDup ix 0 ≡ false
+unfolding svm.Account.isDup svm.Account.mem
+dup0 ix = refl
+
+-- account 1 is a duplicate iff its key is account 0's
+pub dup1 : (ix : svm.Account.Ix) → 2 ≤ nAccs ix → svm.Account.isDup ix 1 ≡ eqb (key ix 1) (key ix 0)
+unfolding svm.Account.isDup svm.Account.mem key
+dup1 ix h = go ix.accs h
+  where
+    go : (l : List ℕ) → 2 ≤ length l → svm.Account.mem (native.List.get_or l 1 0) (native.List.take 1 l) ≡ eqb (native.List.get_or l 1 0) (native.List.get_or l 0 0)
+    go [] h = absurd (omega h)
+    go (a ∷ []) h = absurd (omega h)
+    go (a ∷ (b ∷ r)) h = of (eqb b a)
+      where
+        of : (c : Bool) → (c || false) ≡ c
+        of true = refl
+        of false = refl
