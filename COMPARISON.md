@@ -421,6 +421,29 @@ keeper assumptions are excluded.
 | F5 buffer receipts | **`ins-exit-trace`** (same theorem, buffer kind) | partial: as F4 |
 | F6 liquidator collateral | partial: `collateral-exit-trace` (TRACE) for a flat liquidator portfolio; liquidation ported (op 12, both modes), the exit after a takeover still needs the trade close | partial: `capital-trace` covers its portfolio over the ported ops; a takeover into it needs its owner's signature |
 
+## F1 EXIT (a): what Core requires of a voluntary close (plan; nothing below is proved yet)
+
+Path (a) for the cross portfolio is ONE transaction we sign: op 10 on the legs, one op 23 per leg (the
+OracleAmm takes k = 1; a reducing fill: mode 1 or 4, priced off mark/feed with `reduceSpreadBps`, size
+capped at the AMM's inventory), then op 7. The checks the mode-1 close path (`tradeClose`) runs, by who can
+discharge them:
+
+| check (where) | ours | from INV-1/2/3 | counterparty (LP, matcher) | market aggregate (no invariant yet) |
+|---|---|---|---|---|
+| qty > 0, status ∈ {active, wind-down}; our leg found, its market, its side (`closePre`) | ✓ (a resolved market goes to path (b)) | | the LP's opposite leg | |
+| settle of our leg: not bankrupt once settled (`sf = 0`; else the liquidated branch), `lockDeb ≤ tl` | ✓ | | | |
+| settle sums: `capDeb ≤ totalCapital`, `bc ≤ totalBuffer`, ins / R / rewards + repay < 2^64, `burned ≤ totalPosPnl` | | candidates from INV-3 (buckets) | | `burned ≤ totalPosPnl` |
+| the same for the LP's leg | | | the LP is not bankrupt once settled | |
+| the matcher's quote passes `validateMatcherLeg`, fill = our close capacity | | | premise (option 2) | |
+| reduce: qty ≤ OI per side, 0 < leg raw ≤ market raw, OI − qty ≤ raw − red, remaining close caps > 0 (`redOk`, `reduceCs`) | | | | Σ leg raw = market raw, OI ≤ raw |
+| debit: `activeLegs ≥ 1` when a leg empties (`debitChecks`) | | | | activeLegs counts the open legs |
+| syncs: margin / total overflow (`syncN`) | bounded by our values | | | |
+| spread: clamp (no limit) and the payer's capital (`spreadChecks`) | we give a limit, so no clamp; we pay from capital | | | |
+| the payer's IM (`imCs`) when exec ≠ mark: all its legs fresh this slot, IM covered | ✓ with op 10 first in the same tx (margin premise for the other leg) | | | |
+
+The market-aggregate column needs new TRACE invariants (per market and side: the open legs' raw basis sums
+to the market's, OI ≤ raw, activeLegs = the number of open legs), or premises listed as not derived.
+
 ## Ledger coverage (#200: 546 WEAKER rows at percolator-lean `8d2d566`)
 
 `proof-ledger/replacements.tsv` WEAKER rows by story, and what the AnTT TRACE theorems address (model level,
