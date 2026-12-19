@@ -57,3 +57,35 @@ head-t ix db h =
     ; ab = grind_qf h
     ; sA = svm.Contract.signed-by ix _ 3 i3 o2 ; sB = svm.Contract.signed-by ix _ 5 i5 o4
     ; n6 = (leb-eq-true_iff _ _).0 (grind_qf h) }
+
+-- a quiet market step (writes only M): a segment on (D, M, A); the kinds of B come along
+pub seg-mkt : (ix : Ix) (db d e : Db) (es : List Eff) (cs : List (Bool × ℕ)) → Kinds ix.prog d (key ix 0) (key ix 1) (key ix 2)
+  → Kinds ix.prog d (key ix 0) (key ix 1) (key ix 4) → eqb (key ix 4) (key ix 2) ≡ false
+  → ((k : ℕ) → eqb k (key ix 1) ≡ false → mem k (svm.Contract.foot es) ≡ false) → svm.Serial.noLam es ≡ true
+  → quiet es (key ix 0) (key ix 1) (key ix 2) ≡ true → missesAll es (key ix 2) 88 8 ≡ true → missesAll es (key ix 2) 16 8 ≡ true
+  → step cs es d ≡ ok e → mem (key ix 1) ix.accs ≡ true → mem (key ix 2) ix.accs ≡ true
+  → TS ix db d e × Kinds ix.prog e (key ix 0) (key ix 1) (key ix 2) × Kinds ix.prog e (key ix 0) (key ix 1) (key ix 4)
+seg-mkt ix db d e es cs ka kb ba ft nl q m1 m2 h fm fa =
+  let r = step-ok cs es d e h in
+  let S = seg-quiet ix.prog (key ix 0) (key ix 1) (key ix 2) d e es ka (λ k a b c. ft k b) nl q m1 m2 r.1 fm fa in
+  (S.0, S.1, S.2 (key ix 4) kb ba)
+
+-- free-if-empty of leg j of F (a quiet step, or nothing)
+pub seg-free : (ix : Ix) (db d e : Db) (F j : ℕ) → Kinds ix.prog d (key ix 0) (key ix 1) F
+  → perc.CoreLiq.freeStep F j d ≡ ok e → mem (key ix 1) ix.accs ≡ true → mem F ix.accs ≡ true
+  → TS ix db d e × ((X : ℕ) → Kinds ix.prog d (key ix 0) (key ix 1) X → eqb X F ≡ false → Kinds ix.prog e (key ix 0) (key ix 1) X)
+    × Kinds ix.prog e (key ix 0) (key ix 1) F
+unfolding perc.CoreLiq.freeStep
+seg-free ix db d e F j kd h fm ff = bsp (not (eqb (fld 1 d F (perc.CoreRefresh.legB j)) 0) && eqb (fld 1 d F (perc.CoreRefresh.legB j + 1)) 0
+          && eqb (fld 8 d F (perc.CoreRefresh.legB j + 48)) 0 && eqb (fld 8 d F (perc.CoreRefresh.legB j + 64)) 0 && eqb (fld 8 d F (perc.CoreRefresh.legB j + 96)) 0)
+  (λ c. let D = key ix 0 in let M = key ix 1 in
+    let es = perc.CoreRefresh.zeroLeg F (perc.CoreRefresh.legB j) in
+    let r = step-ok [] es d e (rw c at h) in
+    let S = seg-quiet ix.prog D M F d e es kd
+      (λ k a b x. unfold perc.CoreRefresh.zeroLeg svm.Contract.foot svm.Contract.effKey mem in grind_qf x)
+      (unfold perc.CoreRefresh.zeroLeg svm.Serial.noLam in refl)
+      (unfold quiet perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf (kd.df, kd.mf))
+      (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf)
+      (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf) r.1 fm ff in
+    (S.0, S.2, S.1))
+  (λ c. let p : d ≡ e = ok-inj d e (rw c at h) in (seg-stop d e p, λ X k n. rw (← p) k, rw (← p) kd))
