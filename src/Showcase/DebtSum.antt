@@ -824,3 +824,34 @@ fdis-mkt core U db post M σ π bk fw ei l0 l1 t f kl ks r I S nd ol c0 c1 =
   let h2 : (fld 8 db M 192 + fld 8 db M 360) * DS + (fld 8 db M 256 * fld 8 db M 224 + fld 8 db M 264 * fld 8 db M 232) + σ
       ≤ (fld 8 db M 176 + U) * DS + sumV (λ d F. eI d F M) db S + π = h in
   unfold lhsOf in rw (fS, t, f, kl, ks, r) (omega h2)
+
+-- the credit as a stage of an op: σ grows by rc·k_side
+pub fdis-credit : (core U : ℕ) (db : Db) (M F k s rc σ π : ℕ) → k < 8 → eqb M F ≡ false → length (db M).bytes ≡ 464
+  → SF core db F → (s ≡ 1) ⊎ (s ≡ 2) → eqb (fld 1 db F (legB k)) 0 ≡ false → fld 32 db F (legB k + 16) ≡ M
+  → (eqb (fld 1 db F (legB k + 1)) 0 || eqb (fld 1 db F (legB k + 1)) s) ≡ true
+  → perc.LegOps.Flat core db → ((fld 1 db F (legB k + 1) ≡ 0 → ⊥) → fld 8 db F (legB k + 56) ≡ fld 8 db M (perc.CoreLiq.kO s))
+  → fld 8 db F (legB k + 48) + rc < perc.CoreRefresh.U64 → 0 < fld 8 db F (legB k + 48) + rc
+  → FDIs core U db M σ π
+  → FDIs core U (svm.Contract.apply (perc.CoreLiq.creditEffects db M F k s rc) db) M (σ + 0 + 0 * DS + rc * fld 8 db M (perc.CoreLiq.kO s)) (π + 0 + 0 * DS + 0)
+fdis-credit core U db M F k s rc σ π k8 mf lM sF ss act key sd fl en ov pos I =
+  let es = perc.CoreLiq.creditEffects db M F k s rc in let p = svm.Contract.apply es db in
+  let olF = perc.LegSum.sf-ol core db F sF in
+  let fp = perc.LegOps.credit-fp db M F k s rc mf key in
+  let a4 = perc.LegOps.credit-a4 db M F k s rc in
+  let own = λ (x : ℕ). svm.Contract.apply-owner es db x in let len = λ (x : ℕ). svm.Contract.apply-length es db x in
+  let mg = perc.LegOps.mg-of es db a4 in
+  let nM : (x : ℕ) → length (db x).bytes ≡ 976 → (x ≡ M → ⊥) = λ x l e. let z : 976 ≡ 464 = sym l ∙ ap (λ y. length (db y).bytes) e ∙ lM in absurd cc in
+  let fr : (x : ℕ) → (x ≡ F → ⊥) → length (db x).bytes ≡ 976 → p x ≡ db x = λ x n l. svm.Contract.apply-frame es db x (fp.0 x n (nM x l)) in
+  let fmk : (o : ℕ) → (o + 8 ≤ 288) ⊎ (296 ≤ o) → fld 8 p M o ≡ fld 8 db M o = fp.5 in
+  let ei2 = ei-conf es db F M k fp.1 k8 in
+  let ce = cr-eslot db M F k s rc k8 mf olF.1 ss act key sd ((fl F olF.0 olF.1 k k8).0) en ov in
+  fdis-step core U db p M F σ π 0 0 0 0 (rc * fld 8 db M (perc.CoreLiq.kO s)) 0
+    (perc.LegOps.back-of core db p own len mg) (perc.LegRev.fwd-of core db p own len mg)
+    (perc.LegOps.credit-flat core db M F k s rc k8 mf olF.1 lM ss sd ov pos fl) sF
+    (λ x n sx. rw (fr x n (perc.LegSum.sf-ol core db x sx).1) refl)
+    (λ x n sx. rw (fr x n (perc.LegSum.sf-ol core db x sx).1) refl)
+    (λ x n sx. rw (fr x n (perc.LegSum.sf-ol core db x sx).1) refl)
+    (unfold lhsOf in rw (fmk 192 (inl omega), fmk 360 (inr omega), fmk 256 (inl omega), fmk 264 (inl omega), fmk 224 (inl omega), fmk 232 (inl omega)) omega)
+    (rw (fmk 176 (inl omega)) omega)
+    (omega (ei2, ce))
+    I
