@@ -288,7 +288,7 @@ Not covered by this entry:
 * S08: the live-refresh / realize rows (`TypedLiveRefresh.*`, `TypedLiveWinnerSeq.*`): W3 is pending.
 * S08: the fronted op-23 chains (`TypedWinnerFronted*`).
 * S07: every `TypedCoreExactRules.*` row and `liquidation_dust_snap`.
-* S06: all 60 rows. A rough split (by pattern on the statements, not audited one by one):
+* S06: see Entry #2 for the S06 rows. Entry #1 itself covers none of them. The split of the 60 S06 rows is rough (by pattern on the statements, not audited one by one):
   * About 28 are handler-internal lemmas over `Ptr` / stack / `SvmState`. These have no model-level counterpart by
     construction: `adl_step`, `prop_step`, `*_counter` over `Frame d m p`, `FinancialEffect.*`, `mode0_effect`,
     `mode1_effect`, `compiled_*_buffer_charge_exact`, `nonbankrupt_settle_never_charges_buffer`, and others.
@@ -333,3 +333,106 @@ Lean issues on these promises:
 
 The forward-existence gap G3 is what `winner-exit-trace` closes here at model level. The trace scope that is now
 conditional on G1 is what `pnl-trace` gives unconditionally, also at model level, within the ported registry.
+
+---
+
+## Entry #2: buffer charges and the bad-debt counter (S06)
+
+Pushed to origin `main` (percolator-antt). The files:
+* `src/Showcase/Charge.antt`: the per-step record `CB`, carried by every chain step as `SP.cb`.
+* `src/Showcase/Counter.antt`: the TRACE theorem.
+* `src/Showcase/ChargeFx.antt`: non-vacuity.
+
+### S06a: every own-data step says what it did to its market's buffer and counter (`SP.cb`)
+
+Every chain step `SP prog db post D M F` of every Core op carries `cb : CB db post D M F`:
+
+```
+CB db post D M F = Kept ⊎ Charged ⊎ Swept
+  Kept    : buffer(post) = buffer(db)  ∧  cumBadDebtPaid(post) = cumBadDebtPaid(db)
+  Charged : ∃ j < 8.  0 < sf  ∧  buffer(post) + min(sf, buffer(db)) = buffer(db)
+                            ∧  cumBadDebtPaid(post) = (cumBadDebtPaid(db) + min(sf, buffer(db))) mod 2^64
+            where sf = sfOf db D M F j, the genuine shortfall of leg j at the step's pre-state:
+            loss − min(loss, posPnl) − free capital taken − the leg's lock taken, when the leg lost
+  Swept   : the market is RESOLVED (a claim's dust sweep) ∧ cumBadDebtPaid kept
+```
+
+How each kind of step is classified:
+* The settle stage (`sp-sar`) is Charged exactly when its shortfall is positive. Its buffer charge is then exactly
+  `min(sf, buffer)`, which is at most the shortfall.
+* Every quiet step is Kept. `quiet` now also requires the effects to miss +456.
+* The fee stages and the refresh are Kept.
+* The claim is Swept.
+
+Premises: none beyond the step's run. `CB` is a field the producers fill from the effects they run.
+
+### S06b: `perc.Showcase.Counter.counter-trace` (TRACE)
+
+```
+counter-trace : (I P) (g d : St) (rc : Reach (world I P) g d) (r : ℕ)
+  → (g.db r).owner ≡ I.core → length (g.db r).bytes ≡ MKT_SIZE → 0 < (g.db r).lamports
+  → CR (g.db r) (d.db r) ⊎ reachHas rc (CntFirst (g.db r) r)
+CR a b       = same owner program ∧ same size ∧ same cumBadDebtPaid (+456) ∧ lamports not lower
+CntFirst a r = ChgSeen r × CR a (db r)
+ChgSeen r    = some own-data step inside the instruction, on market r, is Charged (with the facts above)
+```
+
+From any state, along any trace, a Core market's bad-debt counter never changes, except inside an instruction that
+ran a bankrupt settle on that market. There the buffer fell by exactly `min(sf, buffer)` and the counter rose by
+that amount. Up to that instruction the counter held.
+
+These keep the counter:
+* every other Core op: the cash ops 6/7/8/24 and 9/25 through module CPIs, resolve, claim, refresh, trade,
+  op 23 with its matcher CPI, the liquidation fee transfer, wind-down, and the oracle update;
+* every InsuranceModule and PercolatorVault instruction and CPI;
+* every third-party program;
+* reaping.
+
+| premise | class |
+|---|---|
+| `I`, `P`, `g d`, `r` | parameter |
+| `rc : Reach …` | trace |
+| `(g.db r).owner ≡ I.core`, `length … ≡ MKT_SIZE`, `0 < lamports` | pre-state facts (same as `market-cash-trace`) |
+
+### Non-vacuity
+
+* `ChargeFx.nv-sf`: on LiqFx's "Adl" mode-0 liquidation, the settled leg's genuine shortfall is 50000. That fixture
+  was checked against the independent Python port.
+* `nv-charged`: by `refl` on the liquidation's run, the buffer falls from 1000000 by exactly `min(50000, 1000000)`,
+  and cumBadDebtPaid rises from 0 by the same 50000.
+* **Gap:** this exercises the escape at op level, not as a world step. No world-step liquidation fixture exists yet
+  in the repo, because it needs a frame lemma for the liquidation run.
+
+### Lines and cold check time
+
+| entry module | Showcase files | rest of percolator-antt | svm-antt | cold check |
+|---|---:|---:|---:|---:|
+| `Counter` (S06b) | 2280 (Counter 233, Charge 124, + the PnL files it imports for the step split) | 11043 (32 modules) | 2797 | 34 s |
+| `ChargeFx` | 1265 | 10263 (31) | 2797 | |
+
+The `SP.cb` integration took about 25 changed lines in CoreOwn / CoreStage. antt-port held those files during the
+edit.
+
+### Lean S06 rows
+
+S06 has 60 rows:
+* About 28 are compiled-plumbing lemmas, with no model counterpart by construction. Entry #1 lists them.
+* Of the about 32 promise rows:
+
+| Lean row(s) | verdict | by |
+|---|---|---|
+| `compiled_writeOff_counter`, `compiled_bankruptcy_settle_buffer_charge_exact`, `compiled_settle_charge_effect`, `chargeEffect_zero` | covered at model level (per settle step: charge = min(sf, buffer), buffer −= charge, counter += charge mod 2^64; zero shortfall ⇒ no charge) | `sv-charge`, `sv-none`, `cb-settle` |
+| `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered at model level, stronger in scope. Every change of the counter along any trace of the world is a Charged settle with its exact facts. Lean's version is over its `CompiledBufferTrace` of Core steps only. | `counter-trace` |
+| `transaction_settlement_origin` | partial: the shortfall is the settle's at the link's pre-state (`sfOf`), not tied to the transaction pre-state | `SP.cb` |
+| the per-op counter frames (`compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame`, `compiled_takeover_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame`) | partial. `counter-trace` shows these ops change the counter only through a Charged settle. That their settles are never Charged (allowBankrupt = false forces sf = 0) holds by their checks, but no theorem states it yet. Deposit, withdraw, resolve, wind-down, oracle and the fee transfer are frames outright. | `counter-trace`, `res-cr`, `hdr-cr`, `cash-cr` |
+| `nonbankrupt_ops_never_charge_buffer` | partial: the same gap as the frames | |
+| `buffer_shortfall_trace_conservation`, `counterTrace_modular`, `counter_certificate_trace_conservation`, `CompiledBufferTrace.counterTrace`, `event_trace_conservation`, `event_trace_sufficient_buffer` | not covered. Each needs the trace sum Σ charges (= counter − initial, mod 2^64) and Σ uncovered as functions of the history. That is the same per-step data as the debt ghost U, which is pending. | |
+| `exhausted_buffer_counterexample` | not covered (no restated counterexample) | |
+| `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | not covered: op 13 ClearDeadLeg is not ported (antt-port is porting it) | |
+| `CounterLiquidation.compiled_liquidation_charge_effect`, `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
+
+**Count for S06:**
+* 7 covered at model level.
+* About 13 partial.
+* About 12 promise rows not covered.
+* About 28 plumbing rows with no model counterpart.

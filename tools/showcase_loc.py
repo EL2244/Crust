@@ -27,7 +27,7 @@ def closure(mod):
         seen.add(m); todo += refs(path(m))
     return seen
 def lines(m): return len(path(m).read_text().splitlines())
-for entry in ["perc.Showcase.PnlTrace", "perc.Showcase.Winner", "perc.Showcase.WinnerFx", "perc.Showcase.WinnerClaim", "perc.Showcase.WinnerClaimFx", "perc.Showcase.CounterFx"]:
+for entry in ["perc.Showcase.Counter", "perc.Showcase.ChargeFx", "perc.Showcase.PnlTrace", "perc.Showcase.Winner", "perc.Showcase.WinnerFx", "perc.Showcase.WinnerClaim", "perc.Showcase.WinnerClaimFx", "perc.Showcase.CounterFx"]:
     c = closure(entry)
     sc = sorted(m for m in c if m.startswith("perc.Showcase"))
     pr = sorted(m for m in c if m.startswith("perc.") and not m.startswith("perc.Showcase"))
