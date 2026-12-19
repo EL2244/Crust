@@ -1,6 +1,6 @@
 -- FRONTED DEBT ALONG EVERY TRACE: the per-instruction steps assembled. This file holds the world-level pieces
 -- (cash ops, module CPIs, foreign programs, reaping) and the TRACE theorem.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
 from native.List use length
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
@@ -39,3 +39,139 @@ cash-fdi core U fresh ix db post r h pc nt n22 smr I0 = go (perc.Global.core-eli
       let W = perc.Buckets.credit-cw core cc0.cs cc0.cO cc0.tO cc0.L ix db post cc0.run pc (λ x. (cc0.facts x).0) nt n22 in
       let K = kc cc0.mk cc0.cO cc0.tO cc0.bk an.0.0 in
       perc.Showcase.DebtRefresh.fdi-cw core U db post (key ix 0) (key ix 1) cc0.cO cc0.tO r W (lenD an.1) K.0 K.1 smr I0
+
+-- ==== THE STATUS GATE: FDI is carried while the market is not RESOLVED (status 2). No op but resolve makes a
+-- market RESOLVED, and every op on a RESOLVED market fails its live-status require or leaves the status byte.
+abbrev pub St2 : Db → ℕ → Type 0
+St2 d M = fld 1 d M 4 ≡ 2
+
+pub open-live : (a : perc.CoreTrade.TA) (A B : ℕ) (d e : Db) → perc.CoreTrade.tradeOpen a A B d ≡ ok e → St2 d a.M → ⊥
+unfolding perc.CoreTrade.tradeOpen
+open-live a A B d e h s =
+  let b1 = bind-ok _ _ e h in
+  let q1 = svm.Contract.step-ok _ _ d b1.0 b1.1 in
+  let a1 : (allOk (perc.CoreTrade.openPre a d) && allOk (perc.CoreLiq.allocChecks d A a.M (fld 8 d a.M 8))) ≡ true = rw (svm.Contract.allOk-append _ _) at q1.0 in
+  let c : eqb (fld 1 d a.M 4) 0 ≡ true = unfold perc.CoreTrade.openPre allOk in grind_qf a1 in
+  let z : 2 ≡ 0 = sym s ∙ (eqb-eq-true_iff _ _).0 c in absurd cc
+
+pub close-live : (a : perc.CoreTrade.TA) (A B : ℕ) (d e : Db) → perc.CoreTrade.tradeClose a A B d ≡ ok e → St2 d a.M → ⊥
+unfolding perc.CoreTrade.tradeClose
+close-live a A B d e h s =
+  let b1 = bind-ok _ _ e h in
+  let q1 = svm.Contract.step-ok _ _ d b1.0 b1.1 in
+  let a1 = rw (svm.Contract.allOk-append (perc.CoreTrade.closePre a A B d) _) at q1.0 in
+  let c : (eqb (fld 1 d a.M 4) 0 || eqb (fld 1 d a.M 4) 1) ≡ true = unfold perc.CoreTrade.closePre allOk in grind_qf a1 in
+  grind_qf (c, s)
+
+pub hand-live : (a : perc.CoreTrade.TA) (mode L S : ℕ) (d e : Db) → perc.CoreTrade.tradeHand a mode L S d ≡ ok e → St2 d a.M → ⊥
+unfolding perc.CoreTrade.tradeHand
+hand-live a mode L S d e h s =
+  let b1 = bind-ok _ _ e h in
+  let q1 = svm.Contract.step-ok _ _ d b1.0 b1.1 in
+  let a1 = rw (svm.Contract.allOk-append (perc.CoreTrade.handPre a mode L d) _) at q1.0 in
+  let c : (eqb (fld 1 d a.M 4) 0 || eqb (fld 1 d a.M 4) 1) ≡ true = unfold perc.CoreTrade.handPre allOk in grind_qf a1 in
+  grind_qf (c, s)
+
+-- mode 4: a segment that runs requires a live market at the op's state (no earlier segment ran), or none ran
+pub net-live : (a : perc.CoreTrade.TA) (B S : ℕ) (d e : Db) → perc.CoreTrade.tradeNet a B S d ≡ ok e → St2 d a.M → St2 e a.M
+unfolding perc.CoreTrade.tradeNet
+net-live a B S d e h s =
+  let M = a.M in
+  let both = perc.CoreRefresh.mn a.qty (perc.CoreRefresh.mn (perc.CoreTrade.closeCapOf d M B 2) (perc.CoreTrade.closeCapOf d M S 1)) in
+  let b0 = bind-ok _ _ e h in
+  let e0 : d ≡ b0.0 = sym (svm.Contract.apply-nil d) ∙ (svm.Contract.step-ok _ [] d b0.0 b0.1).1 in
+  let b1 = bind-ok (cond (ltb 0 both) (perc.CoreTrade.tradeClose (perc.CoreTrade.withQ a both) S B b0.0) (ok b0.0)) _ e b0.2 in
+  let d1 = b1.0 in
+  let h1 : cond (ltb 0 both) (perc.CoreTrade.tradeClose (perc.CoreTrade.withQ a both) S B d) (ok d) ≡ ok d1 = rw (← e0) at b1.1 in
+  let p1 : d ≡ d1 = c1 (ltb 0 both) d d1 s h1 in
+  let s1 : St2 d1 M = rw (← p1) s in
+  let rem1 = a.qty - both in
+  let rS = perc.CoreTrade.closeCapOf d1 M S 1 in let rB = perc.CoreTrade.closeCapOf d1 M B 2 in
+  let b1b = bind-ok _ _ e b1.2 in
+  let e1 : d1 ≡ b1b.0 = sym (svm.Contract.apply-nil d1) ∙ (svm.Contract.step-ok _ [] d1 b1b.0 b1b.1).1 in
+  let hS = perc.CoreRefresh.mn rem1 rS in let hB = perc.CoreRefresh.mn rem1 rB in
+  let b2 = bind-ok (cond (eqb rem1 0) (ok b1b.0) (cond (ltb 0 rS) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hS) 2 S B b1b.0)
+      (cond (ltb 0 rB) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hB) 3 B S b1b.0) (ok b1b.0)))) _ e b1b.2 in
+  let d2 = b2.0 in
+  let h2 : cond (eqb rem1 0) (ok d1) (cond (ltb 0 rS) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hS) 2 S B d1)
+      (cond (ltb 0 rB) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hB) 3 B S d1) (ok d1))) ≡ ok d2 = rw (← e1) at b2.1 in
+  let p2 : d1 ≡ d2 = c2 (eqb rem1 0) (ltb 0 rS) (ltb 0 rB) hS hB d1 d2 s1 h2 in
+  let rem2 = cond (eqb rem1 0) 0 (cond (ltb 0 rS) (rem1 - hS) (cond (ltb 0 rB) (rem1 - hB) rem1)) in
+  let p3 : d2 ≡ e = c3 (ltb 0 rem2) rem2 d2 e (rw (← p2) s1) b2.2 in
+  rw (← p3) (rw (← p2) s1)
+  where
+    c1 : (x : Bool) (d0 e0 : Db) → St2 d0 a.M
+      → cond x (perc.CoreTrade.tradeClose (perc.CoreTrade.withQ a (perc.CoreRefresh.mn a.qty (perc.CoreRefresh.mn (perc.CoreTrade.closeCapOf d a.M B 2) (perc.CoreTrade.closeCapOf d a.M S 1)))) S B d0) (ok d0) ≡ ok e0
+      → d0 ≡ e0
+    c1 true d0 e0 s0 hc = absurd (close-live (perc.CoreTrade.withQ a _) S B d0 e0 hc s0)
+    c1 false d0 e0 s0 hc = perc.CoreLiqPost.ok-inj d0 e0 hc
+    c2 : (x y z : Bool) (qS qB : ℕ) (d0 e0 : Db) → St2 d0 a.M
+      → cond x (ok d0) (cond y (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a qS) 2 S B d0) (cond z (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a qB) 3 B S d0) (ok d0))) ≡ ok e0
+      → d0 ≡ e0
+    c2 true y z qS qB d0 e0 s0 hc = perc.CoreLiqPost.ok-inj d0 e0 hc
+    c2 false true z qS qB d0 e0 s0 hc = absurd (hand-live (perc.CoreTrade.withQ a qS) 2 S B d0 e0 hc s0)
+    c2 false false true qS qB d0 e0 s0 hc = absurd (hand-live (perc.CoreTrade.withQ a qB) 3 B S d0 e0 hc s0)
+    c2 false false false qS qB d0 e0 s0 hc = perc.CoreLiqPost.ok-inj d0 e0 hc
+    c3 : (x : Bool) (q : ℕ) (d0 e0 : Db) → St2 d0 a.M → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.withQ a q) B S d0) (ok d0) ≡ ok e0 → d0 ≡ e0
+    c3 true q d0 e0 s0 hc = absurd (open-live (perc.CoreTrade.withQ a q) B S d0 e0 hc s0)
+    c3 false q d0 e0 s0 hc = perc.CoreLiqPost.ok-inj d0 e0 hc
+
+-- ==== A TOP-LEVEL CORE INSTRUCTION, split by opcode (the dispatch's facts kept)
+abbrev pub Op : Ix → ℕ
+Op ix = rd 1 ix.ixd 0
+
+abbrev pub CoreF : (Ix → Db → Res Db) → (Ix → Db → List (Bool × ℕ)) → Ix → Db → Db → Type 0
+CoreF mc fresh ix db post = ((Op ix ≡ 23) × (perc.CoreMatch.tradeWithMatcher mc ix db ≡ ok post))
+  ⊎ (((Op ix ≡ 10) × (perc.CoreRefresh.refreshLeg ix db ≡ ok post))
+  ⊎ (((Op ix ≡ 17) × (perc.CoreClaim.claimResolved ix db ≡ ok post))
+  ⊎ (((Op ix ≡ 16) × (perc.CoreLife.resolveMkt ix db ≡ ok post))
+  ⊎ (((Op ix ≡ 14) × (perc.CoreLife.windDown ix db ≡ ok post))
+  ⊎ (((Op ix ≡ 4) × (perc.CoreOracle.updateOracle ix db ≡ ok post))
+  ⊎ (((Op ix ≡ 12) × (perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post))
+  ⊎ (((Op ix ≡ 11) × (perc.CoreTrade.trade ix db ≡ ok post))
+  ⊎ ((eqb (Op ix) 23 ≡ false) × (eqb (Op ix) 10 ≡ false) × (eqb (Op ix) 12 ≡ false) × (eqb (Op ix) 11 ≡ false) × (perc.Global.coreRunC fresh ix db ≡ ok post)))))))))
+
+pub run-splitF : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → Res Db) (ix : Ix) (db post : Db)
+  → perc.Global.coreRun fresh mc ix db ≡ ok post → CoreF mc fresh ix db post
+unfolding perc.Global.coreRun perc.CoreAll.ownRun
+run-splitF fresh mc ix db post h = g (eqb (rd 1 ix.ixd 0) 23) refl h
+  where
+    T : (x : ℕ) → eqb (rd 1 ix.ixd 0) x ≡ true → Op ix ≡ x
+    T x e = (eqb-eq-true_iff _ _).0 e
+    go : eqb (rd 1 ix.ixd 0) 23 ≡ false → eqb (rd 1 ix.ixd 0) 4 ≡ false
+      → (b : Bool) → eqb (rd 1 ix.ixd 0) 10 ≡ b → (c : Bool) → eqb (rd 1 ix.ixd 0) 17 ≡ c → (e : Bool) → eqb (rd 1 ix.ixd 0) 16 ≡ e → (f : Bool) → eqb (rd 1 ix.ixd 0) 14 ≡ f
+      → (g : Bool) → eqb (rd 1 ix.ixd 0) 12 ≡ g → (t : Bool) → eqb (rd 1 ix.ixd 0) 11 ≡ t
+      → cond b (perc.CoreRefresh.refreshLeg ix db) (cond c (perc.CoreClaim.claimResolved ix db)
+          (cond e (perc.CoreLife.resolveMkt ix db) (cond f (perc.CoreLife.windDown ix db)
+          (cond g (perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db) (cond t (perc.CoreTrade.trade ix db) (perc.Global.coreRunC fresh ix db)))))) ≡ ok post
+      → CoreF mc fresh ix db post
+    go n23 n4 true e1 c e2 e e3 f e4 g e5 t e6 h2 = inr (inl (T 10 e1, h2))
+    go n23 n4 false e1 true e2 e e3 f e4 g e5 t e6 h2 = inr (inr (inl (T 17 e2, h2)))
+    go n23 n4 false e1 false e2 true e3 f e4 g e5 t e6 h2 = inr (inr (inr (inl (T 16 e3, h2))))
+    go n23 n4 false e1 false e2 false e3 true e4 g e5 t e6 h2 = inr (inr (inr (inr (inl (T 14 e4, h2)))))
+    go n23 n4 false e1 false e2 false e3 false e4 true e5 t e6 h2 = inr (inr (inr (inr (inr (inr (inl (T 12 e5, h2)))))))
+    go n23 n4 false e1 false e2 false e3 false e4 false e5 true e6 h2 = inr (inr (inr (inr (inr (inr (inr (inl (T 11 e6, h2))))))))
+    go n23 n4 false e1 false e2 false e3 false e4 false e5 false e6 h2 = inr (inr (inr (inr (inr (inr (inr (inr (n23, e1, e5, e6, h2))))))))
+    g4 : eqb (rd 1 ix.ixd 0) 23 ≡ false → (b : Bool) → eqb (rd 1 ix.ixd 0) 4 ≡ b → cond b (perc.CoreOracle.updateOracle ix db)
+          (cond (eqb (rd 1 ix.ixd 0) 10) (perc.CoreRefresh.refreshLeg ix db) (cond (eqb (rd 1 ix.ixd 0) 17) (perc.CoreClaim.claimResolved ix db)
+          (cond (eqb (rd 1 ix.ixd 0) 16) (perc.CoreLife.resolveMkt ix db) (cond (eqb (rd 1 ix.ixd 0) 14) (perc.CoreLife.windDown ix db)
+          (cond (eqb (rd 1 ix.ixd 0) 12) (perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db) (cond (eqb (rd 1 ix.ixd 0) 11) (perc.CoreTrade.trade ix db) (perc.Global.coreRunC fresh ix db))))))) ≡ ok post
+      → CoreF mc fresh ix db post
+    g4 n23 true e h2 = inr (inr (inr (inr (inr (inl (T 4 e, h2))))))
+    g4 n23 false e h2 = go n23 e (eqb (rd 1 ix.ixd 0) 10) refl (eqb (rd 1 ix.ixd 0) 17) refl (eqb (rd 1 ix.ixd 0) 16) refl (eqb (rd 1 ix.ixd 0) 14) refl
+      (eqb (rd 1 ix.ixd 0) 12) refl (eqb (rd 1 ix.ixd 0) 11) refl h2
+    g : (b : Bool) → eqb (rd 1 ix.ixd 0) 23 ≡ b → cond b (perc.CoreMatch.tradeWithMatcher mc ix db) (perc.CoreAll.ownRun ix db (perc.Global.coreRunC fresh ix db)) ≡ ok post
+      → CoreF mc fresh ix db post
+    g true e h2 = inl (T 23 e, h2)
+    g false e h2 = g4 e (eqb (rd 1 ix.ixd 0) 4) refl (unfold perc.CoreAll.ownRun in h2)
+
+-- ==== THE INCREMENT OF ONE INSTRUCTION (top-level Core ops on market r; 0 for everything else)
+unfoldable pub opFD : (Ix → Db → Res Db) → Ix → Db → ℕ → ℕ
+opFD mc ix db r =
+  cond (eqb (Op ix) 23) (perc.Showcase.DebtMatch.matchD mc ix db r)
+  (cond (eqb (Op ix) 10) (cond (eqb (key ix 1) r) (perc.Showcase.DebtRefresh.rfD ix db) 0)
+  (cond (eqb (Op ix) 12) (cond (eqb (key ix 1) r) (perc.Showcase.DebtLiq.liqD ix db) 0)
+  (cond (eqb (Op ix) 11) (cond (eqb (perc.CoreTrade.taOf ix).M r) (perc.Showcase.DebtTrade.tradeD ix db) 0) 0)))
+
+unfoldable pub ixFD : ℕ → (Ix → Db → Res Db) → Ix → Db → ℕ → ℕ
+ixFD core mc ix db r = cond (eqb ix.prog core) (opFD mc ix db r) 0
