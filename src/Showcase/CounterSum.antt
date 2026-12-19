@@ -16,34 +16,47 @@ from perc.Solvency use bsplit
 from perc.Showcase.Counter use CR, LiqCharge, chgOf
 from svm.Trace use Kept
 
--- ==== MODULE CPIs NEVER ISSUE A CORE OP 12
+-- ==== MODULE CPIs ISSUE ONLY CORE CASH OPS (7 WithdrawCollateral, 8 / 24 deposits, 9 / 25 pool withdrawals)
+abbrev pub CashOp : ℕ → Type 0
+CashOp op = (op ≡ 7) ⊎ ((op ≡ 8) ⊎ ((op ≡ 9) ⊎ ((op ≡ 24) ⊎ (op ≡ 25))))
+
+pub cash-n : (op n : ℕ) → CashOp op → (n ≡ 7 → ⊥) → (n ≡ 8 → ⊥) → (n ≡ 9 → ⊥) → (n ≡ 24 → ⊥) → (n ≡ 25 → ⊥) → op ≡ n → ⊥
+cash-n op n (inl e) a b c d f x = a (sym x ∙ e)
+cash-n op n (inr (inl e)) a b c d f x = b (sym x ∙ e)
+cash-n op n (inr (inr (inl e))) a b c d f x = c (sym x ∙ e)
+cash-n op n (inr (inr (inr (inl e)))) a b c d f x = d (sym x ∙ e)
+cash-n op n (inr (inr (inr (inr e)))) a b c d f x = f (sym x ∙ e)
+
+pub cash-n12 : (op : ℕ) → CashOp op → op ≡ 12 → ⊥
+cash-n12 op c = cash-n op 12 c (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+
 abbrev pub CalleeN : (Db → Type 0) → (Ix → Db → svm.Account.Res Db) → ℕ → Type 0
-CalleeN I core p = (cix : Ix) (d d' : Db) → (rd 1 cix.ixd 0 ≡ 12 → ⊥) → svm.Cpi.invoke core p cix d ≡ ok d' → I d → I d'
+CalleeN I core p = (cix : Ix) (d d' : Db) → CashOp (rd 1 cix.ixd 0) → svm.Cpi.invoke core p cix d ≡ ok d' → I d → I d'
 
-pub dep-op : (k : ℕ) (ix : Ix) → rd 1 (perc.Ins.Module.depositCpi k ix).ixd 0 ≡ 12 → ⊥
+pub dep-op : (k : ℕ) (ix : Ix) → CashOp (rd 1 (perc.Ins.Module.depositCpi k ix).ixd 0)
 unfolding perc.Ins.Module.depositCpi perc.Ins.Module.depositOp
-dep-op k ix e = bsplit (eqb k 0)
+dep-op k ix = bsplit (eqb k 0)
   (λ t. let x = perc.Ins.Promises.coreIx-op ix (key ix 9) _ _ _ (perc.Ins.Module.depositOp k) (rd 8 ix.ixd 1) (unfold perc.Ins.Module.depositOp in rw t omega) in
-    let y : perc.Ins.Module.depositOp k ≡ 12 = sym x ∙ e in let z : 8 ≡ 12 = unfold perc.Ins.Module.depositOp in rw t at y in absurd cc)
+    let y : perc.Ins.Module.depositOp k ≡ 8 = unfold perc.Ins.Module.depositOp in rw t refl in inr (inl (x ∙ y)))
   (λ t. let x = perc.Ins.Promises.coreIx-op ix (key ix 9) _ _ _ (perc.Ins.Module.depositOp k) (rd 8 ix.ixd 1) (unfold perc.Ins.Module.depositOp in rw t omega) in
-    let y : perc.Ins.Module.depositOp k ≡ 12 = sym x ∙ e in let z : 24 ≡ 12 = unfold perc.Ins.Module.depositOp in rw t at y in absurd cc)
+    let y : perc.Ins.Module.depositOp k ≡ 24 = unfold perc.Ins.Module.depositOp in rw t refl in inr (inr (inr (inl (x ∙ y)))))
 
-pub wd-op : (k : ℕ) (ix : Ix) (amt : ℕ) → rd 1 (perc.Ins.Module.withdrawCpi k ix amt).ixd 0 ≡ 12 → ⊥
+pub wd-op : (k : ℕ) (ix : Ix) (amt : ℕ) → CashOp (rd 1 (perc.Ins.Module.withdrawCpi k ix amt).ixd 0)
 unfolding perc.Ins.Module.withdrawCpi perc.Ins.Module.withdrawOp
-wd-op k ix amt e = bsplit (eqb k 0)
+wd-op k ix amt = bsplit (eqb k 0)
   (λ t. let x = perc.Ins.Promises.coreIx-op ix (key ix 9) _ _ _ (perc.Ins.Module.withdrawOp k) amt (unfold perc.Ins.Module.withdrawOp in rw t omega) in
-    let y : perc.Ins.Module.withdrawOp k ≡ 12 = sym x ∙ e in let z : 9 ≡ 12 = unfold perc.Ins.Module.withdrawOp in rw t at y in absurd cc)
+    let y : perc.Ins.Module.withdrawOp k ≡ 9 = unfold perc.Ins.Module.withdrawOp in rw t refl in inr (inr (inl (x ∙ y))))
   (λ t. let x = perc.Ins.Promises.coreIx-op ix (key ix 9) _ _ _ (perc.Ins.Module.withdrawOp k) amt (unfold perc.Ins.Module.withdrawOp in rw t omega) in
-    let y : perc.Ins.Module.withdrawOp k ≡ 12 = sym x ∙ e in let z : 25 ≡ 12 = unfold perc.Ins.Module.withdrawOp in rw t at y in absurd cc)
+    let y : perc.Ins.Module.withdrawOp k ≡ 25 = unfold perc.Ins.Module.withdrawOp in rw t refl in inr (inr (inr (inr (x ∙ y)))))
 
-pub settle-op : (env : perc.Vault.Module.VaultEnv) (ix : Ix) (db : Db) (amt : ℕ) → rd 1 (perc.Vault.Module.settleCpi env ix db amt).ixd 0 ≡ 12 → ⊥
+pub settle-op : (env : perc.Vault.Module.VaultEnv) (ix : Ix) (db : Db) (amt : ℕ) → CashOp (rd 1 (perc.Vault.Module.settleCpi env ix db amt).ixd 0)
 unfolding perc.Vault.Module.settleCpi native.List.replicate
-settle-op env ix db amt e =
+settle-op env ix db amt =
   let x : rd 1 (svm.Bytes.wr 1 (svm.Bytes.wr 8 (native.List.replicate 9 0) 1 amt) 0 perc.Core.OP_WITHDRAW_COLLATERAL) 0 ≡ 7
     = svm.Bytes.rd-wr_same 1 _ 0 7 (rw (svm.Bytes.length-wr 8 (native.List.replicate 9 0) 1 amt) omega) omega in
-  let z : 7 ≡ 12 = sym x ∙ e in absurd cc
+  inl x
 
--- the module keeps-lemmas, with CPIs that are no op 12
+-- the module keeps-lemmas, with CPIs that are cash ops
 pub ins-keepsN : (I : Db → Type 0) (init core : Ix → Db → svm.Account.Res Db) (ix : Ix) (db post : Db)
   → perc.Global.LocalI I ix.prog → CalleeN I core ix.prog → (init ix db ≡ ok post → I db → I post)
   → perc.Ins.Module.dispatch init core ix db ≡ ok post → I db → I post
@@ -172,7 +185,7 @@ local-hold core p r c nc cs es d d' hs w a =
 pub callee-hold : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) (r c : ℕ)
   → CalleeN (Hold I.core r c) (perc.Global.coreCallee I P me outer) me
 unfolding svm.Cpi.restrict perc.Global.base
-callee-hold I P me outer r c cix d d' n12 h a = go (perc.Global.callee-elim I P me outer cix d d' h)
+callee-hold I P me outer r c cix d d' cop h a = go (perc.Global.callee-elim I P me outer cix d d' h)
   where
     go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → Hold I.core r c d'
     go (inl cc0) =
@@ -181,7 +194,7 @@ callee-hold I P me outer r c cix d d' n12 h a = go (perc.Global.callee-elim I P 
       where
         pick : (p : Db) → CR (d r) (p r) ⊎ LiqCharge cix d p r → d' r ≡ cond (mem r cix.accs) (p r) (d r) → Hold I.core r c d'
         pick p (inl cp) e = hold-kept I.core r c d d' a (rw e (bsplit (mem r cix.accs) (λ m. rw m cp) (λ m. rw m (perc.Showcase.Counter.cr-pre.rf (d r)))))
-        pick p (inr z) e = absurd (n12 z.0)
+        pick p (inr z) e = absurd (cash-n12 _ cop z.0)
     go (inr t) =
       let k = (svm.Trace.foreign-callee-ok (perc.Global.base I P) me outer P.fc cix d d' t.inv).0.others r (rw a.0.0 (perc.Global.core-mem I P)) in
       hold-kept I.core r c d d' a (kept-cr2 (d r) (d' r) k)
@@ -208,14 +221,14 @@ run-sum I P ix db post r m h a = go (eqb ix.prog I.core) (eqb ix.prog I.ins) ref
       let nc : ix.prog ≡ I.core → ⊥ = (eqb-eq-false_iff _ _).0 e in
       fromHold nc (ins-keepsN (Hold I.core r (fld 8 db r 456)) perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db post
         (local-hold I.core ix.prog r (fld 8 db r 456) nc)
-        (λ cix d d' n12 hc j. callee-hold I P I.ins ix.signers r (fld 8 db r 456) cix d d' n12 (rw pi at hc) j)
+        (λ cix d d' cop hc j. callee-hold I P I.ins ix.signers r (fld 8 db r 456) cix d d' cop (rw pi at hc) j)
         (λ hi. absurd cc) h2 (a, refl))
     go false false e e2 h2 =
       let pv : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (m, e, e2)) in
       let nc : ix.prog ≡ I.core → ⊥ = (eqb-eq-false_iff _ _).0 e in
       fromHold nc (vault-keepsN (Hold I.core r (fld 8 db r 456)) P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post
         (local-hold I.core ix.prog r (fld 8 db r 456) nc)
-        (λ cix d d' n12 hc j. callee-hold I P I.vault ix.signers r (fld 8 db r 456) cix d d' n12 (rw pv at hc) j)
+        (λ cix d d' cop hc j. callee-hold I P I.vault ix.signers r (fld 8 db r 456) cix d d' cop (rw pv at hc) j)
         h2 (a, refl))
 
 -- ==== THE HISTORY'S CHARGES: a function of the executed instructions and their own pre-states
