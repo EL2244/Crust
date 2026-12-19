@@ -714,6 +714,23 @@ debit-mq d M F j rc o mf (inr (inr (inr (inr (inr (inl e)))))) = bsp (eqb (fld 8
 debit-mq d M F j rc o mf (inr (inr (inr (inr (inr (inr (inl e))))))) = bsp (eqb (fld 8 d F (legB j + 48) - rc) 0) (λ z. rw (z, e) (grind_qf mf)) (λ z. rw (z, e) (grind_qf mf))
 debit-mq d M F j rc o mf (inr (inr (inr (inr (inr (inr (inr e))))))) = bsp (eqb (fld 8 d F (legB j + 48) - rc) 0) (λ z. rw (z, e) (grind_qf mf)) (λ z. rw (z, e) (grind_qf mf))
 
+-- a spread writes two portfolios' capital (+88) only
+pub spread-miss : (d : Db) (M A B qty exec k o : ℕ) → (o < 96 → ⊥) → svm.Contract.missesAll (perc.CoreTrade.spreadEffects d M A B qty exec) k o 8 ≡ true
+unfolding perc.CoreTrade.spreadEffects svm.Contract.missesAll svm.Contract.misses
+spread-miss d M A B qty exec k o n = let ge : 96 ≤ o = omega n in bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf ge)) (λ z. rw z refl)
+pub spread-miss1 : (d : Db) (M A B qty exec k o : ℕ) → (o < 96 → ⊥) → svm.Contract.missesAll (perc.CoreTrade.spreadEffects d M A B qty exec) k o 1 ≡ true
+unfolding perc.CoreTrade.spreadEffects svm.Contract.missesAll svm.Contract.misses
+spread-miss1 d M A B qty exec k o n = let ge : 96 ≤ o = omega n in bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf ge)) (λ z. rw z refl)
+
+-- a free leaves every other account
+pub free-frame : (d e : Db) (F j k : ℕ) → perc.CoreLiq.freeStep F j d ≡ ok e → (k ≡ F → ⊥) → e k ≡ d k
+free-frame d e F j k h n = bsp (not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 1 d F (legB j + 1)) 0 && eqb (fld 8 d F (legB j + 48)) 0
+        && eqb (fld 8 d F (legB j + 64)) 0 && eqb (fld 8 d F (legB j + 96)) 0)
+  (λ z. let es = perc.CoreRefresh.zeroLeg F (legB j) in
+    let q = svm.Contract.step-ok [] es d e (unfold perc.CoreLiq.freeStep in rw z at h) in
+    rw (← q.1) (svm.Contract.apply-frame es d k (unfold perc.CoreRefresh.zeroLeg svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf ((eqb-eq-false_iff _ _).1 n))))
+  (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (unfold perc.CoreLiq.freeStep in rw z at h) in rw (← p) refl)
+
 -- ==== MODE 1 (close): both settle-and-refreshes (bounded at the pre-state), the market's reduce, each leg's debit
 -- and sync (bounded by `syncb-red`), the spread (capital only), both frees
 pub close-mo : (a : perc.CoreTrade.TA) (A B : ℕ) (db post : Db) → perc.CoreOwn.Kinds a.prog db a.D a.M A → perc.CoreOwn.Kinds a.prog db a.D a.M B
@@ -852,5 +869,52 @@ close-mo a A B db post kA0 kB0 ab W oir cfg h I =
   let nBA : B ≡ A → ⊥ = λ e. absurd ((eqb-eq-false_iff _ _).0 ba e) in
   let nMA : M ≡ A → ⊥ = λ e. absurd ((eqb-eq-false_iff _ _).0 kA0.mf e) in
   let fB5 : d5 B ≡ d3 B = f5 B nBA ∙ f4 B nBA (λ e. absurd ((eqb-eq-false_iff _ _).0 bm e)) in
-  let m5 : (o : ℕ) → O8 o → fld 8 d5 M o ≡ fld 8 d3 M o = λ o c. (unfold fld in rw (f5 M nMA) refl) ∙ rw (← q4.1) (m4 o c) in
-  ?
+  let m5 : (o : ℕ) → O8 o → fld 8 d5 M o ≡ fld 8 d3 M o = λ o c. let x : fld 8 d5 M o ≡ fld 8 b4.0 M o = unfold fld in rw (f5 M nMA) refl in let y : fld 8 b4.0 M o ≡ fld 8 d3 M o = rw (← q4.1) (m4 o c) in x ∙ y in
+  let g5B : (w o : ℕ) → fld w d5 B o ≡ fld w d2 B o = λ w o. (unfold fld in rw fB5 refl) ∙ g3B w o in
+  let lB5 : native.List.length (d5 B).bytes ≡ 976 = rw fB5 lB3 in
+  -- 5. B's debit and its sync
+  let es6 = perc.CoreLiq.debitEffects d5 M B kB redS in
+  let b6 = bind-ok (svm.Contract.step (perc.CoreLiq.debitChecks d5 M B kB redS) es6 d5) _ post b5.2 in
+  let q6 = svm.Contract.step-ok _ _ d5 b6.0 b6.1 in
+  let e6 = svm.Contract.apply es6 d5 in
+  let DB = debit-reads d5 M B kB redS kB8 lB5 kB0.mf in
+  let m6 : (o : ℕ) → O8 o → fld 8 e6 M o ≡ fld 8 d5 M o = λ o c. svm.Contract.fld-apply-miss es6 d5 M o 8 (debit-mq d5 M B kB redS o kB0.mf c) in
+  let SB6 : SyncB e6 M B kB = syncb-red d2 e6 M B kB 2 a.qty redS (inr refl) sB2' rc.1 leB2 nL2 nS2
+      (DB.0 ∙ ap (λ x. x - redS) (g5B 8 (legB kB + 48)))
+      (DB.1 ∙ rw (g5B 8 (legB kB + 48), g5B 1 (legB kB + 1), sB2') refl)
+      (m6 232 (inr (inr (inr (inr (inr (inr (inr refl))))))) ∙ m5 232 (inr (inr (inr (inr (inr (inr (inr refl))))))) ∙ E3.3)
+      (rw (m6 208 (inr (inr (inr (inr (inl refl))))), m5 208 (inr (inr (inr (inr (inl refl))))), E3.0) omega)
+      (rw (m6 216 (inr (inr (inr (inr (inr (inl refl)))))), m5 216 (inr (inr (inr (inr (inr (inl refl)))))), E3.1) omega)
+      (m6 80 (inl refl) ∙ m5 80 (inl refl) ∙ mk3 80 (inl refl)) (m6 136 (inr (inr (inl refl))) ∙ m5 136 (inr (inr (inl refl))) ∙ mk3 136 (inr (inr (inl refl))))
+      (m6 128 (inr (inl refl)) ∙ m5 128 (inr (inl refl)) ∙ mk3 128 (inr (inl refl))) (m6 296 (inr (inr (inr (inl refl)))) ∙ m5 296 (inr (inr (inr (inl refl)))) ∙ mk3 296 (inr (inr (inr refl))))
+      cf2.0 cf2.1 cf2.2 in
+  let b7 = bind-ok (perc.CoreLiq.syncStep M B kB a.slot b6.0) _ post b6.2 in
+  let q7 = svm.Contract.step-ok (perc.CoreLiq.syncChecks b6.0 M B kB) (perc.CoreLiq.syncEffects b6.0 M B kB a.slot) b6.0 b7.0 (unfold perc.CoreLiq.syncStep in b7.1) in
+  let es67 = std.List.◌++◌ es6 (perc.CoreLiq.syncEffects e6 M B kB a.slot) in
+  let l5 : (k : ℕ) → native.List.length (d5 k).bytes ≡ native.List.length (d3 k).bytes = λ k. rw (← e5) (svm.Contract.apply-length es45 d3 k) in
+  let I7' : MO P (svm.Contract.apply es67 d5) = mo-step P es67 d5 D M B (l5 D ∙ lD3) (l5 M ∙ lM3)
+      (λ k x y z. unfold perc.CoreLiq.debitEffects perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in
+        bsp (eqb (fld 8 d5 B (legB kB + 48) - redS) 0) (λ w. rw w (grind_qf (x, y, z))) (λ w. rw w (grind_qf (x, y, z))))
+      (λ mB. rw (svm.Contract.apply-append es6 (perc.CoreLiq.syncEffects e6 M B kB a.slot) d5)
+        (debit-sync-mo d5 M B kB redS a.slot kB8 lB5 kB0.mf (rw (g5B 1 (legB kB)) fB2) (rw q6.1 q7.0) SB6 mB)) I5 in
+  let e7 : svm.Contract.apply es67 d5 ≡ b7.0 = svm.Contract.apply-append es6 _ d5 ∙ rw q6.1 q7.1 in
+  let d7 = b7.0 in
+  let I7 : MO P d7 = rw e7 at I7' in
+  let l7 : (k : ℕ) → native.List.length (d7 k).bytes ≡ native.List.length (db k).bytes = λ k. rw (← e7) (svm.Contract.apply-length es67 d5 k) ∙ l5 k ∙ l3 k in
+  -- 6. the spread (capital only), 7. the payer's IM check (no writes)
+  let b8 = bind-ok (perc.CoreTrade.spreadStep M B A a.qty a.exec (not a.wide) d7) _ post b7.2 in
+  let es8 = perc.CoreTrade.spreadEffects d7 M B A a.qty a.exec in
+  let q8 = svm.Contract.step-ok (perc.CoreTrade.spreadChecks d7 M B A a.qty a.exec (not a.wide)) es8 d7 b8.0 (unfold perc.CoreTrade.spreadStep in b8.1) in
+  let I8 : MO P b8.0 = rw (← q8.1) (mo-cap P es8 d7 (λ k.
+      ( spread-miss d7 M B A a.qty a.exec k 96 (λ x. omega x), spread-miss d7 M B A a.qty a.exec k 104 (λ x. omega x)
+      , λ i hi. (spread-miss1 d7 M B A a.qty a.exec k (legB i) (unfold legB in omega), spread-miss1 d7 M B A a.qty a.exec k (legB i + 1) (unfold legB in omega)
+          , spread-miss d7 M B A a.qty a.exec k (legB i + 72) (unfold legB in omega), spread-miss d7 M B A a.qty a.exec k (legB i + 80) (unfold legB in omega)) )) I7) in
+  let d8 = b8.0 in
+  let b9 = bind-ok (svm.Contract.step (cond (eqb a.exec 0 || eqb a.exec (fld 8 d8 M 80)) [] (perc.CoreTrade.imCs a.prog a.mkts d8 (cond (ltb (fld 8 d8 M 80) a.exec) B A) a.slot)) [] d8) _ post b8.2 in
+  let e9 : d8 ≡ b9.0 = sym (svm.Contract.apply-nil d8) ∙ (svm.Contract.step-ok _ [] d8 b9.0 b9.1).1 in
+  let l9 : (k : ℕ) → native.List.length (b9.0 k).bytes ≡ native.List.length (db k).bytes = λ k. rw (← e9, ← q8.1) (svm.Contract.apply-length es8 d7 k) ∙ l7 k in
+  -- 8. the frees
+  let b10 = bind-ok (perc.CoreLiq.freeStep A kA b9.0) _ post b9.2 in
+  let I10 = free-moI P b9.0 b10.0 A kA kA8 (l9 A ∙ kA0.lF) b10.1 (rw (← e9) I8) in
+  let l10B : native.List.length (b10.0 B).bytes ≡ 976 = rw (free-frame b9.0 b10.0 A kA B b10.1 nBA) (l9 B ∙ kB0.lF) in
+  free-moI P b10.0 post B kB kB8 l10B b10.2 I10
