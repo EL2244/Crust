@@ -377,13 +377,27 @@ marg-le eff oi raw mark bps floor le ob nt bb fb =
   let m2 = mdc-bps (perc.CoreRefresh.mdc eff mark 1000000) bps m1 bb in
   grind (m1, m2, le, ob, fb)
 
+-- the header room a sync needs: each total has 2^61 to spare (observable; a margin-sum invariant is to come)
+abbrev pub Room : Db → ℕ → Type 0
+Room db F = (fld 8 db F 96 + BND < 2 ^ 64) × (fld 8 db F 104 + BND < 2 ^ 64)
+
+-- what a sync of slot j needs: the totals without slot j's margins have that room (a sync of slot j keeps it)
+abbrev pub RoomS : Db → ℕ → ℕ → Type 0
+RoomS db F j = (cond (leb (fld 8 db F (legB j + 72)) (fld 8 db F 96)) (fld 8 db F 96 - fld 8 db F (legB j + 72)) 0 + BND < 2 ^ 64)
+  × (cond (leb (fld 8 db F (legB j + 80)) (fld 8 db F 104)) (fld 8 db F 104 - fld 8 db F (legB j + 80)) 0 + BND < 2 ^ 64)
+
+pub room-s : (db : Db) (F j : ℕ) → Room db F → RoomS db F j
+room-s db F j r =
+  ( bsp (leb (fld 8 db F (legB j + 72)) (fld 8 db F 96)) (λ z. rw z (omega r.0)) (λ z. rw z (omega r.0))
+  , bsp (leb (fld 8 db F (legB j + 80)) (fld 8 db F 104)) (λ z. rw z (omega r.1)) (λ z. rw z (omega r.1)) )
+
 pub tot-pass : (db : Db) (M F j : ℕ)
   → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
   → fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216) * fld 8 db M 80 ≤ perc.CoreRefresh.NT
   → fld 8 db M 136 ≤ 10000 → fld 8 db M 128 ≤ 10000 → fld 8 db M 296 ≤ 100000000000000000
-  → fld 8 db F 96 + BND < 2 ^ 64 → fld 8 db F 104 + BND < 2 ^ 64
-  → allOk (syncTotCs db M F j) ≡ true
-tot-pass db M F j le nt mmb imb mnb t1 t2 =
+  → RoomS db F j → allOk (syncTotCs db M F j) ≡ true
+tot-pass db M F j le nt mmb imb mnb rs =
+  let t1 = rs.0 in let t2 = rs.1 in
   let lb = legB j in let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
   let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
   let oi = fld 8 db M (cond isLong 208 216) in let raw = fld 8 db M (cond isLong 224 232) in
@@ -394,16 +408,12 @@ tot-pass db M F j le nt mmb imb mnb t1 t2 =
   let g1 = marg-le eff oi raw (fld 8 db M 80) (fld 8 db M 128) (fld 8 db M 296) el ob nt imb mnb in
   unfold syncTotCs allOk perc.CoreRefresh.U64 in grind (g0, g1, t1, t2, mnb)
 
--- the header room a sync needs: each total has 2^61 to spare (observable; a margin-sum invariant is to come)
-abbrev pub Room : Db → ℕ → Type 0
-Room db F = (fld 8 db F 96 + BND < 2 ^ 64) × (fld 8 db F 104 + BND < 2 ^ 64)
-
 -- THE WHOLE REFRESH OF ONE LEG passes from its pointwise bounds, no shortfall, and the header room
 pub refresh-core : (ab : Bool) (db : Db) (D M F j slot : ℕ) → PB db D M F j
   → (ab ≡ true) ⊎ ((perc.CoreRefresh.settleVG ab db D M F j).sf ≡ 0) → Room db F
   → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
 refresh-core ab db D M F j slot P nb rm =
-  let mc = tot-pass db M F j P.raw P.nt P.mmb P.imb P.mnb rm.0 rm.1 in
+  let mc = tot-pass db M F j P.raw P.nt P.mmb P.imb P.mnb (room-s db F j rm) in
   let v = perc.CoreRefresh.settleVG ab db D M F j in
   let z = perc.CoreRefresh.realizeV db M v in
   let s1 : allOk v.cs ≡ true = settle-core ab db D M F j P nb in
@@ -431,3 +441,16 @@ pub refresh-pass : (ab : Bool) (core : ℕ) (db : Db) (D M F j slot : ℕ) → j
   → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
 refresh-pass ab core db D M F j slot j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb mnb nb rm =
   refresh-core ab db D M F j slot (pb-of core db D M F j j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb mnb) nb rm
+
+-- A STANDALONE SYNC (`syncStep`, after a raw-basis change) passes from the slot's raw bound, its side's notional, the
+-- bps / minMm configuration, the slot's header room, the lock bookkeeping and capital + header lock < 2^64
+pub sync-step-pass : (db : Db) (M F j : ℕ) → j < 8 → eqb (fld 1 db F (legB j)) 0 ≡ false
+  → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
+  → fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216) * fld 8 db M 80 ≤ perc.CoreRefresh.NT
+  → fld 8 db M 136 ≤ 10000 → fld 8 db M 128 ≤ 10000 → fld 8 db M 296 ≤ 100000000000000000
+  → RoomS db F j → perc.LockSum.LockAt db F → fld 8 db F 88 + fld 8 db F 16 < 2 ^ 64
+  → allOk (perc.CoreLiq.syncChecks db M F j) ≡ true
+sync-step-pass db M F j j8 act le nt mmb imb mnb rs L cb =
+  let mc = tot-pass db M F j le nt mmb imb mnb rs in
+  unfold perc.CoreLiq.syncChecks in
+    sync-pass db M F j (fld 8 db F (legB j + 96)) (fld 8 db F 16) (fld 8 db F 88) mc le nt mmb imb (lock-le db F j j8 act L) cb
