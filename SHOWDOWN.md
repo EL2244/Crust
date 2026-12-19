@@ -689,7 +689,16 @@ Stage library for the op compositions (slack form `FDIs`, inside one op):
 
 The credit balances only because `Live` holds: it is the third `FlatS` clause in LegW (raw 0 → side 0).
 
-**Per-op steps proved (STEP; each only from the op's own requires plus LegW and FDI before the op):**
+**Per-op steps, with a caveat (they are NOT promises yet).** The op-level lemmas below conclude `∃V ≥ U. FDI V post`.
+That holds for any state (pick V large), so as stated they say nothing. The stage lemmas they are built from do name
+the increment: the settle stages give `U + (sf − bc) + satOf`, and every other stage gives `U`. The op-level
+statements are being restated as `FDI U db → FDI (U + δ ix db) post`, with δ a function of the instruction and its
+pre-state. Until that lands, none of them is listed in tools/promises.txt.
+
+Only the frames are non-vacuous today: `wind-fdi`, `fdi-cw`, `fdi-ck`, `fdi-oracle` and `refresh-other` conclude
+`FDI U post` for the same U.
+
+Op-level lemmas, still in the vacuous form:
 * op 11, every mode: `trade-fdi`, built from `open-fdi`, `close-fdi`, `hand-fdi` and `net-fdi`.
 * op 12, both modes: `liq-fdi`, built from `take-fdi` and `adl-fdi`.
 * op 13: `clear-fdi`.
