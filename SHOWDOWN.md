@@ -788,6 +788,14 @@ and no carried invariant gives that.
   * To build this split, `rfD` was redefined as saturation alone, since a refresh never settles bankrupt.
   * Op 13 is in the world (since db6fe7d): its summand of `ixUnc` is its settle's `sf − min(sf, buffer)`
     and of `reachSat` its `satOf` (`clU-unc`).
+* **Fresh market, U = 0: `frontedDebtInv-fresh-trace`.** A market with tp = fronted = 0 and no raw basis on
+  either side (what CreateMarket leaves; `fdi-fresh`) satisfies the bound at U = 0. So from there, along any
+  trace, the allowance is exactly `reachUnc + reachSat`, with no free constant. Its premises are the four zero
+  fields plus `Ctx` (LegW, r a funded Core market with OiR). Witness: `nv-fdi-fresh` on the oracle-update trace.
+* **The settle-gain caps** (Lean's `satAddGain` into posPnl and totalPosPnl): the model's gain is
+  `min(raw gain, MAXU − pos, MAXU − tp)`. The `RefreshFx` fixtures `CapBoth` / `CapPos` / `CapTp` check it against
+  the Python port (tools/gen_refresh.py): a raw gain of 60000 against room 1000 on both (both land on u64::MAX),
+  room 500 on pos alone, and room 1000 on tp alone.
 
 
 | Lean row | verdict | by |
