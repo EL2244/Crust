@@ -24,7 +24,7 @@ source. Fragments are named after percolator-antt's model (`crHead`, `crDex`, `c
 | `Core/Clear.antt` | op 13 ClearDeadLeg (`closeSingleSide`) |
 | `Core/Trade.antt` | trade kernels (tradeCore modes 0-3, tradeNetted) and op 11. Written and checked, but **not dispatched** (see Blockers) |
 | `Core/Main.antt` | the dispatcher `core`, plain ELF `coreElf` |
-| `Core/Measure.antt` | build targets `coreOptElf`, `coreShareElf` (shipped test build), sizes, per-handler `wfP` |
+| `Core/Measure.antt` | sizes, per-handler `wfP` |
 | `tools/sbpf/core/snap_core.rs` | snapshot generator over percolator-lean's svm-runner: the LEAN Core runs at the harness key sha256("program"), and every signer is name-seeded |
 | `tools/sbpf/core/snap-*.json` | snapshots ("base": Dex, market with authorities, deposits, 2 funded portfolios; "traded": after a trade) from r16 (85709e4), bc2a0c6, 5803a0d (the last two are byte-identical builds) |
 | `tools/sbpf/core/core-cases` | case builder: success paths, one case per check, double faults (check order) |
@@ -62,8 +62,9 @@ Not yet: 7 WithdrawCollateral, 9 WithdrawInsurance, 25 WithdrawBuffer, 21 ClaimR
 11 Trade (written), 23 TradeWithMatcher, 0 InitDex.
 
 Builds (after op 13): plain `coreElf` is about 440+ KB and does NOT load: LiteSVM's verifier reports "jump out
-of code", because the 16-bit jump range is exceeded. `coreOptElf` (compileOpt) runs. `coreShareElf`
-(compileShare: alias checks and mulDivF's body shared) is 230 KB. Lean's Core is 114 KB.
+of code", because the 16-bit jump range is exceeded. The optimizer builds that ran (`coreOptElf`,
+`coreShareElf`) were deleted with the optimizer (12-19); Core builds again once B2 procedures land. Lean's
+Core is 114 KB.
 
 CU: the deposits, UpdateOracle and RefreshLeg run within about 2x of lean. The ops that zero accounts take
 4-6K CU vs 1-1.2K (58-122 checked word writes). All are far under budget.
@@ -82,10 +83,7 @@ CU: the deposits, UpdateOracle and RefreshLeg run within about 2x of lean. The o
    - tradeNetted: 1.43M;
    - op 11: 1.79M (14 MB).
 
-   Opt.Share shares a statement as an Outline block, but blocks do not nest. So a kernel shared as a block
-   carries its own mulDivF copies: sharing requireIm makes a 49.5K-instruction block, and op 11 alone comes
-   to about 1.25 MB. Proposal: Prog `call j` over a procedure table, compiled as Outline sites with
-   nesting.
+   Being built: B2 procedures (svm-antt `Proc` / `ProcRun`: nested internal calls, proved).
 3. **Jump range** of the plain build (wfP limits each `ite` branch to 32K instructions).
 4. **4-byte seed.** The vault PDA seeds are ["dvlt" (4 B), dex key, bump]. `sVal` is 8 bytes, so ops 7, 9,
    21, 25 and op 12's fee transfer can't be expressed.

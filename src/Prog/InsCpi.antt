@@ -15,13 +15,13 @@ from svm.sBPF.CpiDec use bind-inv, ok-inj
 
 -- ---- invoke-free code asks nothing
 pub callOk-noInv : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
-  (p : Prog) → svm.sBPF.Opt.Fast.noInv p ≡ true → (db : Db) (L : svm.sBPF.Prog.Loc) → CallOkI X S call tx stack p db L
-unfolding svm.sBPF.Opt.Fast.noInv CallOkI
+  (p : Prog) → svm.sBPF.CorrectI.noInv p ≡ true → (db : Db) (L : svm.sBPF.Prog.Loc) → CallOkI X S call tx stack p db L
+unfolding svm.sBPF.CorrectI.noInv CallOkI
 callOk-noInv X S call tx stack (seq a b) h db L =
-  (callOk-noInv X S call tx stack a (svm.sBPF.Correct.and-l h) db L, λ r e. callOk-noInv X S call tx stack b (svm.sBPF.Correct.and-r {a = svm.sBPF.Opt.Fast.noInv a} h) r.0 r.1)
+  (callOk-noInv X S call tx stack a (svm.sBPF.Correct.and-l h) db L, λ r e. callOk-noInv X S call tx stack b (svm.sBPF.Correct.and-r {a = svm.sBPF.CorrectI.noInv a} h) r.0 r.1)
 callOk-noInv X S call tx stack (ite v a b) h db L = λ x e. svm.sBPF.Tail.by-cases (eqb x 0)
   (λ q. std.Path.subst (λ c. cond c (CallOkI X S call tx stack b db L) (CallOkI X S call tx stack a db L)) (sym q)
-     (callOk-noInv X S call tx stack b (svm.sBPF.Correct.and-r {a = svm.sBPF.Opt.Fast.noInv a} h) db L))
+     (callOk-noInv X S call tx stack b (svm.sBPF.Correct.and-r {a = svm.sBPF.CorrectI.noInv a} h) db L))
   (λ q. std.Path.subst (λ c. cond c (CallOkI X S call tx stack b db L) (CallOkI X S call tx stack a db L)) (sym q)
      (callOk-noInv X S call tx stack a (svm.sBPF.Correct.and-l h) db L))
 callOk-noInv X S call tx stack (invoke pid ms ds sd) h db L = absurd (std.Path.subst (λ c. cond c ⊥ svm.sBPF.Isa.One) h svm.sBPF.Isa.u0)
@@ -29,7 +29,7 @@ callOk-noInv X S call tx stack p h db L = svm.sBPF.Isa.u0
 
 unfoldable pub allNI : List Prog → Bool
 allNI [] = true
-allNI (p ∷ ps) = svm.sBPF.Opt.Fast.noInv p && allNI ps
+allNI (p ∷ ps) = svm.sBPF.CorrectI.noInv p && allNI ps
 
 pub callOk-seqs-app : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
   (pre tl : List Prog) → allNI pre ≡ true → ((db : Db) (L : svm.sBPF.Prog.Loc) → CallOkI X S call tx stack (svm.sBPF.Examples.seqs tl) db L)
@@ -38,7 +38,7 @@ unfolding allNI svm.sBPF.Examples.seqs CallOkI
 callOk-seqs-app X S call tx stack [] tl h k db L = k db L
 callOk-seqs-app X S call tx stack (p ∷ ps) tl h k db L =
   (callOk-noInv X S call tx stack p (svm.sBPF.Correct.and-l h) db L,
-   λ r e. callOk-seqs-app X S call tx stack ps tl (svm.sBPF.Correct.and-r {a = svm.sBPF.Opt.Fast.noInv p} h) k r.0 r.1)
+   λ r e. callOk-seqs-app X S call tx stack ps tl (svm.sBPF.Correct.and-r {a = svm.sBPF.CorrectI.noInv p} h) k r.0 r.1)
 
 -- ---- DEPOSIT: its CPI is the only premise, with the tag 8 or 24 in local 17
 abbrev pub DepCall : svm.sBPF.Sim.Ctx → svm.Runtime.Pda.Sha → (List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) → List ℕ → List ℕ → Type 0
@@ -59,12 +59,12 @@ tag17 X db L r h =
       inl (ap (λ z. z.1 17) (sym (ok-inj (db, svm.sBPF.Prog.setL L 17 8) r e)) ∙ svm.sBPF.Sim.setL-at L 17 8 17))
 
 pub depositPre-ni : allNI perc.Prog.InsFull.depositPre ≡ true
-unfolding allNI svm.sBPF.Opt.Fast.noInv svm.sBPF.Opt.MulDivF.mulDivF svm.sBPF.Examples.seqs
+unfolding allNI svm.sBPF.CorrectI.noInv svm.sBPF.MulDivF.mulDivF svm.sBPF.Examples.seqs
 depositPre-ni = refl
 
 pub depositP-callOk : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
   → DepCall X S call tx stack → (db : Db) (L : svm.sBPF.Prog.Loc) → CallOkI X S call tx stack perc.Prog.InsFull.depositP db L
-unfolding perc.Prog.InsFull.depositP svm.sBPF.Examples.seqs CallOkI svm.sBPF.Opt.Fast.noInv
+unfolding perc.Prog.InsFull.depositP svm.sBPF.Examples.seqs CallOkI svm.sBPF.CorrectI.noInv
 depositP-callOk X S call tx stack dc db L =
   callOk-seqs-app X S call tx stack perc.Prog.InsFull.depositPre perc.Prog.InsFull.depositInv depositPre-ni
     (λ db1 L1. (callOk-noInv X S call tx stack (ite (perc.Prog.Ins.veq (loc 1) (lit 0)) (set 17 (lit 8)) (set 17 (lit 24))) refl db1 L1,
@@ -112,7 +112,7 @@ set-op X db L r h =
 
 pub insFull-callOk-dep : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
   → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1 → DepCall X S call tx stack → (db : Db) (L : svm.sBPF.Prog.Loc) → CallOkI X S call tx stack perc.Prog.InsFull.insFull db L
-unfolding perc.Prog.InsFull.insFull svm.sBPF.Examples.seqs CallOkI svm.sBPF.Opt.Fast.noInv svm.sBPF.Prog.b2n
+unfolding perc.Prog.InsFull.insFull svm.sBPF.Examples.seqs CallOkI svm.sBPF.CorrectI.noInv svm.sBPF.Prog.b2n
 insFull-callOk-dep X S call tx stack op dc db L =
   (callOk-noInv X S call tx stack (svm.sBPF.Examples.req (perc.Prog.Ins.vle (lit 1) svm.sBPF.Prog.ixlen) perc.Prog.Ins.E_IXDATA) refl db L,
    λ r1 e1. (callOk-noInv X S call tx stack (set 0 (svm.sBPF.Prog.ixd 1 (lit 0))) refl r1.0 r1.1,
@@ -152,7 +152,7 @@ unfolding exec svm.sBPF.Prog.ev
 set-lit X db L i n r h = ap (λ z. z.1 i) (sym (ok-inj _ _ h)) ∙ svm.sBPF.Sim.setL-at L i n i ∙ std.Path.subst (λ c. cond c n (L i) ≡ n) (sym ((native.Bool.eqb-eq-true_iff i i).1 refl)) refl
 
 pub withdrawPre-ni : allNI perc.Prog.InsFull.withdrawPre ≡ true
-unfolding allNI svm.sBPF.Opt.Fast.noInv svm.sBPF.Opt.MulDivF.mulDivF svm.sBPF.Examples.seqs
+unfolding allNI svm.sBPF.CorrectI.noInv svm.sBPF.MulDivF.mulDivF svm.sBPF.Examples.seqs
 withdrawPre-ni = refl
 
 pub or-map : (a g : ℕ) → a ≡ g → (g ≡ 9) ⊎ (g ≡ 25) → (a ≡ 9) ⊎ (a ≡ 25)
@@ -162,7 +162,7 @@ or-map a g e (inr h) = inr (e ∙ h)
 pub wd-branch : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
   → WdCall X S call tx stack → (t g : ℕ) → (g ≡ 9) ⊎ (g ≡ 25) → (db : Db) (L : svm.sBPF.Prog.Loc)
   → CallOkI X S call tx stack (svm.sBPF.Examples.seqs [ set 19 (lit g), ite (perc.Prog.Ins.vne (loc 9) (lit 0)) (perc.Prog.InsFull.wInvoke t true) (perc.Prog.InsFull.wInvoke t false) ]) db L
-unfolding svm.sBPF.Examples.seqs CallOkI svm.sBPF.Opt.Fast.noInv
+unfolding svm.sBPF.Examples.seqs CallOkI svm.sBPF.CorrectI.noInv
 wd-branch X S call tx stack wc t g hg db L =
   (svm.sBPF.Isa.u0,
    λ r e. let w = wc r.0 r.1 (or-map (r.1 19) g (set-lit X db L 19 g r e) hg) in
@@ -170,7 +170,7 @@ wd-branch X S call tx stack wc t g hg db L =
 
 pub withdrawP-callOk : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
   → WdCall X S call tx stack → (db : Db) (L : svm.sBPF.Prog.Loc) → CallOkI X S call tx stack perc.Prog.InsFull.withdrawP db L
-unfolding perc.Prog.InsFull.withdrawP svm.sBPF.Examples.seqs CallOkI svm.sBPF.Opt.Fast.noInv allNI
+unfolding perc.Prog.InsFull.withdrawP svm.sBPF.Examples.seqs CallOkI svm.sBPF.CorrectI.noInv allNI
 withdrawP-callOk X S call tx stack wc db L =
   let RQ = svm.sBPF.Examples.req in let W = svm.sBPF.Prog.writable in let E_ACCDATA = perc.Prog.Ins.E_ACCDATA in
   let br : ℕ → ℕ → Prog = λ g t. svm.sBPF.Examples.seqs [ set 19 (lit g), ite (perc.Prog.Ins.vne (loc 9) (lit 0)) (perc.Prog.InsFull.wInvoke t true) (perc.Prog.InsFull.wInvoke t false) ] in
@@ -192,7 +192,7 @@ withdrawP-callOk X S call tx stack wc db L =
 -- ---- THE WHOLE MODULE ON A WITHDRAW INSTRUCTION (op byte 2): only Withdraw's CPI is asked for
 pub insFull-callOk-wd : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
   → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2 → WdCall X S call tx stack → (db : Db) (L : svm.sBPF.Prog.Loc) → CallOkI X S call tx stack perc.Prog.InsFull.insFull db L
-unfolding perc.Prog.InsFull.insFull svm.sBPF.Examples.seqs CallOkI svm.sBPF.Opt.Fast.noInv svm.sBPF.Prog.b2n
+unfolding perc.Prog.InsFull.insFull svm.sBPF.Examples.seqs CallOkI svm.sBPF.CorrectI.noInv svm.sBPF.Prog.b2n
 insFull-callOk-wd X S call tx stack op wc db L =
   (callOk-noInv X S call tx stack (svm.sBPF.Examples.req (perc.Prog.Ins.vle (lit 1) svm.sBPF.Prog.ixlen) perc.Prog.Ins.E_IXDATA) refl db L,
    λ r1 e1. (callOk-noInv X S call tx stack (set 0 (svm.sBPF.Prog.ixd 1 (lit 0))) refl r1.0 r1.1,
