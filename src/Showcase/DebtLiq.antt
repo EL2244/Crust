@@ -336,12 +336,10 @@ liqfee-ei core ix j d f M2 j8 =
   , λ o md mf. svm.Contract.fld-apply-miss es d (key ix 1) o 8 (unfold perc.CoreLiq.feeEffects missesAll misses in grind_qf (md, mf)) )
 
 -- ---- FOREIGN CODE (a token CPI, another program): Core's accounts kept, FDI kept on every Core market
-pub fdi-ck : (core U : ℕ) (d e : Db) (M : ℕ) → perc.Buckets.CoreKept core d e → SM core e M → FDI core U d M → FDI core U e M
-fdi-ck core U d e M c sm I =
+pub fdi-ck : (core U : ℕ) (d e : Db) (M : ℕ) → perc.Buckets.CoreKept core d e → (d M).owner ≡ core → FDI core U d M → FDI core U e M
+fdi-ck core U d e M c oM I =
   let bk = perc.LegCk.ck-back core d e c in
   let fw = perc.LegCk.ck-fwd core d e c in
-  let smd : SM core d M = bk M true sm in
-  let oM : (d M).owner ≡ core = (perc.LegSum.sm-ol core d M smd).0 in
   let kM = c.0 M oM in
   let fM : (o : ℕ) → fld 8 e M o ≡ fld 8 d M o = λ o. svm.Account.fld-bytes 8 d e M o kM.0 in
   let F0 = fdis-start core U d M I in
@@ -351,3 +349,131 @@ fdi-ck core U d e M c sm I =
       (λ k sk. let kk = c.0 k (perc.LegSum.sf-ol core d k sk).0 in rw kk.0 refl)
       (unfold perc.Showcase.DebtSum.lhsOf in rw (fM 192, fM 360, fM 256, fM 264, fM 224, fM 232) refl) (fM 176) F0 in
   fdis-end core U e M 0 0 omega F1
+
+pub ko12t : {t : ℕ} → (t ≡ 1) ⊎ (t ≡ 2) → (perc.CoreLiq.kO t ≡ 256) ⊎ ((perc.CoreLiq.kO t ≡ 264) ⊎ ((perc.CoreLiq.kO t ≡ 224) ⊎ (perc.CoreLiq.kO t ≡ 232)))
+ko12t (inl e) = inl (rw e refl)
+ko12t (inr e) = inr (inl (rw e refl))
+
+-- a Core step changes no owner
+pub step-own : (cs : List (Bool × ℕ)) (es : List Eff) (d e : Db) → svm.Contract.step cs es d ≡ ok e → (k : ℕ) → (e k).owner ≡ (d k).owner
+step-own cs es d e h k = let q = step-ok cs es d e h in rw (← q.1) (svm.Contract.apply-owner es d k)
+
+pub sync-own : (M F j slot : ℕ) (d e : Db) → perc.CoreLiq.syncStep M F j slot d ≡ ok e → (k : ℕ) → (e k).owner ≡ (d k).owner
+unfolding perc.CoreLiq.syncStep
+sync-own M F j slot d e h k = step-own (perc.CoreLiq.syncChecks d M F j) (perc.CoreLiq.syncEffects d M F j slot) d e h k
+
+pub take-own : (ix : Ix) (sf side rc : ℕ) (d e : Db) → perc.CoreLiq.takeover ix sf side rc d ≡ ok e → (k : ℕ) → (e k).owner ≡ (d k).owner
+unfolding perc.CoreLiq.takeover
+take-own ix sf side rc d e h k =
+  let b1 = bind-ok _ _ e h in let b2 = bind-ok _ _ e b1.2 in let b3 = bind-ok _ _ e b2.2 in let b4 = bind-ok _ _ e b3.2 in
+  step-own _ [] b4.0 e b4.2 k ∙ sync-own _ _ _ _ b3.0 b4.0 b4.1 k ∙ step-own _ _ b2.0 b3.0 b3.1 k
+    ∙ step-own _ _ b1.0 b2.0 b2.1 k ∙ step-own _ _ d b1.0 b1.1 k
+
+pub free-own : (F j : ℕ) (d e : Db) → perc.CoreLiq.freeStep F j d ≡ ok e → (k : ℕ) → (e k).owner ≡ (d k).owner
+free-own F j d e h k =
+  let fl = not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 1 d F (legB j + 1)) 0 && eqb (fld 8 d F (legB j + 48)) 0
+        && eqb (fld 8 d F (legB j + 64)) 0 && eqb (fld 8 d F (legB j + 96)) 0 in
+  let h1 : cond fl (svm.Contract.step [] (perc.CoreRefresh.zeroLeg F (legB j)) d) (ok d) ≡ ok e = unfold perc.CoreLiq.freeStep in h in
+  bsp fl (λ z. step-own [] _ d e (rw z at h1) k) (λ z. ap (λ x. (x k).owner) (sym (perc.CoreLiqPost.ok-inj d e (rw z at h1))))
+
+-- ==== OP 12: the victim's settle (bankrupt allowed in mode 0: U grows by sf − charge + excess), the fee, the branch,
+-- the victim's sync / free, the fee transfer
+pub liq-fdi : (U : ℕ) (ix : Ix) (db post : Db) → (ix.prog ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (ix.prog ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → perc.LegTrade.LegW ix.prog db
+  → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → FDI ix.prog U db (key ix 1) → FdiGo ix.prog U post (key ix 1)
+unfolding perc.CoreLiq.liquidate
+liq-fdi U ix db post nt n22 W0 h I0 = let L0 = W0.0 in
+  let P = ix.prog in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = perc.CoreLiq.jOf ix db in let lb = legB j in
+  let side = fld 1 db F (lb + 1) in let v = perc.CoreLiq.vOf ix db in
+  -- 1. the victim's settle
+  let b1 = bind-ok (svm.Contract.step (std.List.◌++◌ (perc.CoreLiq.liqHead ix db) v.cs) (perc.CoreLiq.sarEffects D M F j ix.slot v) db) _ post h in
+  let q1 = step-ok _ _ db b1.0 b1.1 in
+  let a1 : (allOk (perc.CoreLiq.liqHead ix db) && allOk v.cs) ≡ true = rw (svm.Contract.allOk-append _ _) at q1.0 in
+  let H = perc.CoreLiqPost.head-facts ix db (grind_qf a1) in
+  let LF = perc.LegLiq.liq-facts ix db (grind_qf a1) in
+  let kd = H.kd in let j8 = H.j8 in
+  let kb = perc.LegTrade.kb-of P db D M F kd W0.1 in
+  let ss : (side ≡ 1) ⊎ (side ≡ 2) = perc.LegLiq.side12 side ((L0.0 F kd.oF kd.lF j j8).1) LF.0 in
+  let act : eqb (fld 1 db F lb) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db F (fld 8 db M 8) j8) in
+  let d1 = b1.0 in
+  let K1 = perc.LegClose.keep-sar D M F j ix.slot v db d1 F j (perc.Showcase.PnlStep.flp kd.df) (perc.Showcase.PnlStep.flp kd.mf) q1.1 in
+  let lF1 : native.List.length (d1 F).bytes ≡ 976 = rw (← q1.1) (svm.Contract.apply-length (perc.CoreLiq.sarEffects D M F j ix.slot v) db F ∙ kd.lF) in
+  -- 2. the fee
+  let f = perc.CoreLiq.feeV ix v.sf j d1 in
+  let b2 = bind-ok (svm.Contract.step (perc.CoreLiq.feeCs f) (perc.CoreLiq.feeEffects ix j d1 f) d1) _ post b1.2 in
+  let q2 = step-ok _ _ d1 b2.0 b2.1 in
+  let d2 = b2.0 in
+  let K2 = perc.LegClose.keep-trans db d1 d2 F j K1 (rw (← q2.1) (perc.LegLiq.liqfee-keep ix j f d1 j8)) in
+  let S02 = λ (i : ℕ) (ri : RawI i). perc.LegOps.same-trans P i db d1 d2
+      (perc.LegOps.same-trans P i db _ d1 (perc.LegOps.sar-same P i ri D M F j ix.slot v db kd.lD kd.lM kd.lF (perc.LockSum.sar-lk (eqb (perc.CoreLiq.modeOf ix) 0) D M F j ix.slot db j8 kd.lF kd.df kd.mf act (grind_qf a1))) (perc.LegOps.same-eq P i _ d1 q1.1))
+      (perc.LegLiq.liqfee-same P i ri ix j f d1 d2 j8 (perc.LegLiq.liqfee-lockat ix v.sf j d1 j8 lF1 kd.df (rw K1.a act) q2.0) b2.1) in
+  let s0 = S02 0 (inl refl) in
+  let lk = perc.LegLiq.lk-same P 0 db d2 D M F kd s0 in
+  let rc = f.rawClose in
+  let le2 : rc ≤ fld 8 d2 F (lb + 48) = omega (perc.LegLiq.rc-le ix v.sf j d1, K2.r, K1.r) in
+  let act2 : eqb (fld 1 d2 F lb) 0 ≡ false = rw K2.a act in
+  let key2 : fld 32 d2 F (lb + 16) ≡ M = K2.k ∙ LF.1 in
+  let sd2 : fld 1 d2 F (lb + 1) ≡ side = K2.s in
+  -- 3.-6. the takeover or the ADL stage, then the victim's debit, sync and free
+  let b3 = bind-ok (cond (eqb (perc.CoreLiq.modeOf ix) 1) (perc.CoreLiq.takeover ix v.sf side rc d2) (perc.CoreLiq.adlStage ix side rc d2)) _ post b2.2 in
+  let b4 = bind-ok (svm.Contract.step (perc.CoreLiq.debitChecks b3.0 M F j rc) (perc.CoreLiq.debitEffects b3.0 M F j rc) b3.0) _ post b3.2 in
+  let b5 = bind-ok (perc.CoreLiq.syncStep M F j ix.slot b4.0) _ post b4.2 in
+  let b6 = bind-ok (perc.CoreLiq.freeStep F j b5.0) _ post b5.2 in
+  let d6 = b6.0 in
+  -- ==== FDI along the op
+  let ab = eqb (perc.CoreLiq.modeOf ix) 0 in
+  let sfF : SF P db F = perc.LegOps.kinds-sf P db D M F kd in
+  let smM : SM P db M = perc.LegOps.kinds-sm P db D M F kd in
+  let hcV : allOk v.cs ≡ true = grind_qf only (a1) in
+  -- 1. the victim's settle
+  let F1' = fdis-sar-any P U ab db D M F j ix.slot 0 0 (fdis-start P U db M I0) sfF j8 act LF.1 ((L0.0 F kd.oF kd.lF j j8).1) kd.dm kd.df kd.mf kd.lD kd.lM hcV in
+  let xV = (perc.CoreRefresh.settleVG ab db D M F j).sf - (perc.CoreRefresh.settleVG ab db D M F j).bc + satOf db M F j in
+  let U1 = U + xV in
+  let FD1 : FDI P U1 d1 M = fdis-end P U1 d1 M 0 0 omega (fdis-eq P U1 _ d1 M 0 0 q1.1 F1') in
+  -- 2. the fee
+  let s01a = perc.LegOps.same-trans P 0 db _ d1 (perc.LegOps.sar-same P 0 (inl refl) D M F j ix.slot v db kd.lD kd.lM kd.lF (perc.LockSum.sar-lk (eqb (perc.CoreLiq.modeOf ix) 0) D M F j ix.slot db j8 kd.lF kd.df kd.mf act (grind_qf a1))) (perc.LegOps.same-eq P 0 _ d1 q1.1) in
+  let lkat = perc.LegLiq.liqfee-lockat ix v.sf j d1 j8 lF1 kd.df (rw K1.a act) q2.0 in
+  let s12a = perc.LegLiq.liqfee-same P 0 (inl refl) ix j f d1 d2 j8 lkat b2.1 in
+  let s12b = perc.LegLiq.liqfee-same P 1 (inr (inl refl)) ix j f d1 d2 j8 lkat b2.1 in
+  let LFE = liqfee-ei P ix j d1 f M j8 in
+  let md : eqb M D ≡ false = flp kd.dm in
+  let fm2 : (o : ℕ) → fld 8 d2 M o ≡ fld 8 d1 M o = λ o. rw (← q2.1) (LFE.1 o md kd.mf) in
+  let sm1 : SM P d1 M = fwd-sm P db d1 M (s01a.own M) (s01a.len M) (s01a.mg M) smM in
+  let F2 = fdis-same P U1 d1 d2 M 0 0 s12a s12b (λ k sk. rw (← q2.1) (LFE.0 k)) sm1 (fm2 192) (fm2 360) (fm2 256) (fm2 264) (fm2 176) (fdis-start P U1 d1 M FD1) in
+  let FD2 : FDI P U1 d2 M = fdis-end P U1 d2 M 0 0 omega F2 in
+  -- the victim's entry at d2 is its side's k
+  let sn : side ≡ 0 → ⊥ = λ z. perc.LegLiq.side0 ss z in
+  let rawV : 0 < fld 8 db F (lb + 48) = bsp (eqb (fld 8 db F (lb + 48)) 0)
+      (λ z. absurd (sn ((L0.0 F kd.oF kd.lF j j8).2 ((eqb-eq-true_iff _ _).0 z))))
+      (λ z. omega ((eqb-eq-false_iff _ _).0 z)) in
+  let kT = perc.CoreLiq.kO side in
+  let kr = ko12t ss in
+  let e1 : fld 8 d1 F (lb + 56) ≡ fld 8 db M kT = rw (← q1.1) (perc.Showcase.DebtSum.sar-entry ab db D M F j ix.slot j8 kd.df kd.mf kd.lF sn rawV) in
+  let e21 : fld 8 d2 F (lb + 56) ≡ fld 8 d1 F (lb + 56)
+    = rw (← q2.1) (svm.Contract.fld-apply-miss (perc.CoreLiq.feeEffects ix j d1 f) d1 F (lb + 56) 8 (unfold perc.CoreLiq.feeEffects missesAll misses legB in grind_qf (kd.df, j8))) in
+  let k1 : fld 8 d1 M kT ≡ fld 8 db M kT = rw (← q1.1) (perc.Showcase.DebtSum.sar-mk D M F j ix.slot v db kT md kd.mf kr) in
+  let entF : fld 8 d2 F (lb + 56) ≡ fld 8 d2 M kT = e21 ∙ e1 ∙ sym k1 ∙ sym (fm2 kT) in
+  let sm2 : SM P d2 M = fwd-sm P d1 d2 M (s12a.own M) (s12a.len M) (s12a.mg M) sm1 in
+  let s02 = perc.LegOps.same-trans P 0 db d1 d2 s01a s12a in
+  let sfF2 : SF P d2 F = perc.LegRev.fwd-of P db d2 s02.own s02.len s02.mg F sfF in
+  let fl2 : Flat P d2 = s02.fz L0.0 in
+  -- 3.-6. the branch, the victim's debit, sync and free
+  let BR : FdiGo P U1 d6 M = bsp (eqb (perc.CoreLiq.modeOf ix) 1)
+    (λ z. let h3 = rw z at b3.1 in
+      let rcp : 0 < rc = perc.LegLiq.rc-pos ix v.sf j d1 (let r0 : fld 8 db F (lb + 48) ≡ 0 → ⊥ = λ z2. let s0z = (L0.0 F kd.oF kd.lF j j8).2 z2 in perc.LegLiq.side0 ss s0z in omega (K1.r, r0)) in
+      take-fdi U1 ix v.sf side rc j d2 b3.0 b4.0 b5.0 d6 lk j8 ss le2 act2 key2 sd2 kb fl2 rcp h3 b4.1 b5.1 b6.1 entF sm2 sfF2 kd.dm FD2)
+    (λ z. let h3 = rw z at b3.1 in
+      adl-fdi U1 ix side rc j d2 b3.0 b4.0 b5.0 d6 lk j8 ss le2 act2 key2 sd2 h3 b4.1 b5.1 b6.1 entF sm2 sfF2 fl2 FD2) in
+  -- 7. the fee transfer (Core's accounts kept)
+  bsp (ltb 0 f.fee)
+    (λ z. let ht = rw z at b6.2 in
+      let c = perc.Buckets.tok-ck P P _ d6 post ht refl
+          (λ e. let t6 : perc.Ins.Module.tokProgOk P ≡ true = rw (← e) (unfold perc.CoreLiq.feeTransfer in H.tp) in
+            unfold perc.Ins.Module.tokProgOk in grind_qf (t6, (eqb-eq-false_iff _ _).1 nt, (eqb-eq-false_iff _ _).1 n22))
+          (perc.CoreLiqPost.feeT-op ix db f.fee) in
+      let o3 : (b3.0 M).owner ≡ (d2 M).owner = bsp (eqb (perc.CoreLiq.modeOf ix) 1)
+          (λ z2. take-own ix v.sf side rc d2 b3.0 (rw z2 at b3.1) M) (λ z2. step-own (perc.CoreLiq.adlV ix side rc d2).0 (perc.CoreLiq.adlV ix side rc d2).1 d2 b3.0 (unfold perc.CoreLiq.adlStage in rw z2 at b3.1) M) in
+      let o6 : (d6 M).owner ≡ P = free-own F j b5.0 d6 b6.1 M ∙ sync-own M F j ix.slot b4.0 b5.0 b5.1 M ∙ step-own _ _ b3.0 b4.0 b4.1 M
+          ∙ o3 ∙ step-own _ _ d1 d2 b2.1 M ∙ step-own _ _ db d1 b1.1 M ∙ kd.oM in
+      (BR.0, omega (BR.1), fdi-ck P BR.0 d6 post M c o6 BR.2))
+    (λ z. let e = perc.CoreLiqPost.ok-inj d6 post (rw z at b6.2) in (BR.0, omega (BR.1), perc.Showcase.DebtTrade.fdi-eq P BR.0 d6 post M e BR.2))
