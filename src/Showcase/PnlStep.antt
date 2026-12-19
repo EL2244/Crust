@@ -69,10 +69,14 @@ legQ es F j = missesAll es F (legB j) 1 && missesAll es F (legB j + 16) 32 && mi
 unfoldable pub legsQ : List Eff → ℕ → Bool
 legsQ es F = legQ es F 0 && legQ es F 1 && legQ es F 2 && legQ es F 3 && legQ es F 4 && legQ es F 5 && legQ es F 6 && legQ es F 7
 
--- the PnL fields of a step that leaves them all alone
+-- the PnL fields of the Dex and the market a step may leave alone (all but the status byte)
+unfoldable pub pqM : List Eff → ℕ → ℕ → Bool
+pqM es D M = missesAll es D 112 8 && missesAll es D 120 8 && missesAll es M 176 8 && missesAll es M 192 8
+  && missesAll es M 272 8 && missesAll es M 280 8 && missesAll es M 304 8 && missesAll es M 360 8
+
+-- ... and every leg slot of F too
 unfoldable pub pq : List Eff → ℕ → ℕ → ℕ → Bool
-pq es D M F = missesAll es D 112 8 && missesAll es D 120 8 && missesAll es M 4 1 && missesAll es M 176 8 && missesAll es M 192 8
-  && missesAll es M 272 8 && missesAll es M 280 8 && missesAll es M 304 8 && missesAll es M 360 8 && legsQ es F
+pq es D M F = pqM es D M && legsQ es F
 
 pub cnt-miss : (es : List Eff) (db : Db) (F j X : ℕ) → legQ es F j ≡ true → cnt (apply es db) F j X ≡ cnt db F j X
 unfolding cnt legOn legQ
@@ -86,26 +90,37 @@ lsum-miss es db F X h =
   let c = λ (j : ℕ) (q : legQ es F j ≡ true). cnt-miss es db F j X q in
   rw (c 0 (grind_qf h), c 1 (grind_qf h), c 2 (grind_qf h), c 3 (grind_qf h), c 4 (grind_qf h), c 5 (grind_qf h), c 6 (grind_qf h), c 7 (grind_qf h)) refl
 
--- A STEP THAT LEAVES THE PnL FIELDS ALONE
-pub pnl-quiet : (es : List Eff) (db : Db) (D M F : ℕ) → pq es D M F ≡ true → PnlS db (apply es db) D M F
-pnl-quiet es db D M F h =
-  let x : (missesAll es D 112 8 ≡ true) × (missesAll es D 120 8 ≡ true) × (missesAll es M 4 1 ≡ true) × (missesAll es M 176 8 ≡ true)
-      × (missesAll es M 192 8 ≡ true) × (missesAll es M 272 8 ≡ true) × (missesAll es M 280 8 ≡ true) × (missesAll es M 304 8 ≡ true)
-      × (missesAll es M 360 8 ≡ true) × (legsQ es F ≡ true) = unfold pq in grind_qf h in
+-- the PnL facts of a step that leaves the Dex's and market's PnL fields alone, from what it does to F's legs
+pub pnl-mkt : (es : List Eff) (db : Db) (D M F : ℕ) → pqM es D M ≡ true → (st (apply es db) M ≡ 2 → st db M ≡ 2)
+  → ((X : ℕ) → lsum (apply es db) F X ≤ lsum db F X) → PnlS db (apply es db) D M F
+pnl-mkt es db D M F h s2 ls =
+  let x : (missesAll es D 112 8 ≡ true) × (missesAll es D 120 8 ≡ true) × (missesAll es M 176 8 ≡ true) × (missesAll es M 192 8 ≡ true)
+      × (missesAll es M 272 8 ≡ true) × (missesAll es M 280 8 ≡ true) × (missesAll es M 304 8 ≡ true) × (missesAll es M 360 8 ≡ true)
+    = unfold pqM in grind_qf h in
   let f = λ (k o w : ℕ) (q : missesAll es k o w ≡ true). fld-apply-miss es db k o w q in
   let p = apply es db in
-  let eS : st p M ≡ st db M = f M 4 1 x.2 in
-  let eR : rp p M ≡ rp db M = f M 176 8 x.3 in
-  let eT : tp p M ≡ tp db M = f M 192 8 x.4 in
-  let eN : num p M ≡ num db M = f M 272 8 x.5 in
-  let eD : den p M ≡ den db M = f M 280 8 x.6 in
-  let eF : fr p M ≡ fr db M = f M 360 8 x.8 in
-  record { resR = omega (f D 112 8 x.0, eR) ; rewW = omega (f D 120 8 x.1, f M 304 8 x.7)
-    ; oth = λ X n. rw (lsum-miss es db F X x.9) omega
-    ; own = rw (lsum-miss es db F M x.9, eT) omega
-    ; st2 = λ e. sym eS ∙ e
-    ; ri = λ r e. rw (eR, eT, eN, eD) (r (sym eS ∙ e))
+  let eR : rp p M ≡ rp db M = f M 176 8 x.2 in
+  let eT : tp p M ≡ tp db M = f M 192 8 x.3 in
+  let eN : num p M ≡ num db M = f M 272 8 x.4 in
+  let eD : den p M ≡ den db M = f M 280 8 x.5 in
+  let eF : fr p M ≡ fr db M = f M 360 8 x.7 in
+  record { resR = omega (f D 112 8 x.0, eR) ; rewW = omega (f D 120 8 x.1, f M 304 8 x.6)
+    ; oth = λ X n. ls X
+    ; own = rw eT (omega (ls M))
+    ; st2 = s2
+    ; ri = λ r e. rw (eR, eT, eN, eD) (r (s2 e))
     ; mx = λ m. rw (eR, eF) m }
+
+-- the status byte left alone
+pub st-miss : (es : List Eff) (db : Db) (M : ℕ) → missesAll es M 4 1 ≡ true → st (apply es db) M ≡ 2 → st db M ≡ 2
+st-miss es db M h e = sym (fld-apply-miss es db M 4 1 h) ∙ e
+
+-- A STEP THAT LEAVES THE PnL FIELDS ALONE (the status byte too, or written to no RESOLVED)
+pub pnl-quiet : (es : List Eff) (db : Db) (D M F : ℕ) → pq es D M F ≡ true → (st (apply es db) M ≡ 2 → st db M ≡ 2)
+  → PnlS db (apply es db) D M F
+pnl-quiet es db D M F h s2 =
+  pnl-mkt es db D M F (unfold pq in grind_qf h) s2 (λ X. rw (lsum-miss es db F X (unfold pq in grind_qf h)) omega)
+
 
 -- ---- THE SETTLE (`settleAndRefreshLeg` stage 1): realizedPool moves with totalResidual; posPnl and
 -- totalPosPnl move together; the pot mutex is kept; a settle never makes a market RESOLVED
@@ -551,3 +566,118 @@ pnl-claim db D M F j dm df mf lD lM lF j8 h on =
       ( rw (eN, eD) R0.0
       , rw (eN, eD, T1.2, T1.3) (ri-claim (tp db M) (rp db M) (fld 8 db F (legB j + 64)) (num db M) (den db M) v.tp v.rp v.pay V.2 V.3 V.4 R0.1) )
   ; mx = λ m. rw (T1.2, T1.5) (V.5 m) }
+
+-- A STEP THAT, ON F, WRITES ONLY ITS HEADER AND ONE SLOT j, WHOSE posPnl IT LEAVES AT 0 (an alloc, a free)
+pub pnl-zslot : (es : List Eff) (db : Db) (D M F j : ℕ) → j < 8 → pqM es D M ≡ true → (st (apply es db) M ≡ 2 → st db M ≡ 2)
+  → allIn es F (zW j) ≡ true → fld 8 (apply es db) F (legB j + 64) ≡ 0 → PnlS db (apply es db) D M F
+pnl-zslot es db D M F j j8 h s2 I z =
+  let p = apply es db in
+  let c0 : (X : ℕ) → cnt p F j X ≡ 0 = λ X. unfold cnt in rw z (perc.CoreRefresh.bsp (legOn p F j X) (λ q. rw q refl) (λ q. rw q refl)) in
+  let L = λ (X : ℕ). lsum-one db p F X j j8 (λ i i8 ne. cnt-miss es db F i X (legQ-zW es F j i I (λ q. (eqb-eq-false_iff _ _).0 ne q))) in
+  pnl-mkt es db D M F h s2 (λ X. omega (L X, c0 X))
+
+-- ---- THE FREE (`freeLegIfEmpty`: the slot zeroed) and THE ALLOC (a fresh slot bound to M, posPnl 0)
+pub zero-in : (F j : ℕ) → j < 8 → allIn (perc.CoreRefresh.zeroLeg F (legB j)) F (zW j) ≡ true
+unfolding allIn effIn inW perc.CoreRefresh.zeroLeg legB
+zero-in F zero j8 = grind_qf (svm.Account.eqb-refl F)
+zero-in F (suc zero) j8 = grind_qf (svm.Account.eqb-refl F)
+zero-in F (suc (suc zero)) j8 = grind_qf (svm.Account.eqb-refl F)
+zero-in F (suc (suc (suc zero))) j8 = grind_qf (svm.Account.eqb-refl F)
+zero-in F (suc (suc (suc (suc zero)))) j8 = grind_qf (svm.Account.eqb-refl F)
+zero-in F (suc (suc (suc (suc (suc zero))))) j8 = grind_qf (svm.Account.eqb-refl F)
+zero-in F (suc (suc (suc (suc (suc (suc zero)))))) j8 = grind_qf (svm.Account.eqb-refl F)
+zero-in F (suc (suc (suc (suc (suc (suc (suc zero))))))) j8 = grind_qf (svm.Account.eqb-refl F)
+zero-in F (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) j8 = absurd (omega j8)
+
+pub zero-pos : (db : Db) (F j : ℕ) → j < 8 → length (db F).bytes ≡ 976 → fld 8 (apply (perc.CoreRefresh.zeroLeg F (legB j)) db) F (legB j + 64) ≡ 0
+unfolding perc.CoreRefresh.zeroLeg legB
+zero-pos db F zero j8 c = simp (svm.Contract.fx, c) refl
+zero-pos db F (suc zero) j8 c = simp (svm.Contract.fx, c) refl
+zero-pos db F (suc (suc zero)) j8 c = simp (svm.Contract.fx, c) refl
+zero-pos db F (suc (suc (suc zero))) j8 c = simp (svm.Contract.fx, c) refl
+zero-pos db F (suc (suc (suc (suc zero)))) j8 c = simp (svm.Contract.fx, c) refl
+zero-pos db F (suc (suc (suc (suc (suc zero))))) j8 c = simp (svm.Contract.fx, c) refl
+zero-pos db F (suc (suc (suc (suc (suc (suc zero)))))) j8 c = simp (svm.Contract.fx, c) refl
+zero-pos db F (suc (suc (suc (suc (suc (suc (suc zero))))))) j8 c = simp (svm.Contract.fx, c) refl
+zero-pos db F (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) j8 c = absurd (omega j8)
+
+pub pnl-zero : (db : Db) (D M F j : ℕ) → j < 8 → eqb D F ≡ false → eqb M F ≡ false → length (db F).bytes ≡ 976
+  → PnlS db (apply (perc.CoreRefresh.zeroLeg F (legB j)) db) D M F
+pnl-zero db D M F j j8 df mf lF =
+  let es = perc.CoreRefresh.zeroLeg F (legB j) in
+  pnl-zslot es db D M F j j8 (unfold pqM perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf (df, mf))
+    (st-miss es db M (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf mf)) (zero-in F j j8) (zero-pos db F j j8 lF)
+
+-- the alloc's writes at slot j
+abbrev pub allocL : ℕ → ℕ → ℕ → ℕ → List Eff
+allocL L M mid j = let lb = legB j in
+  [ svm.Contract.wfield 1 L lb 1, svm.Contract.wfield 1 L (lb + 1) 0, svm.Contract.wfield 8 L (lb + 8) mid, svm.Contract.wfield 32 L (lb + 16) M
+  , svm.Contract.wfield 8 L (lb + 48) 0, svm.Contract.wfield 8 L (lb + 56) perc.CoreLiq.K_ZERO, svm.Contract.wfield 8 L (lb + 64) 0
+  , svm.Contract.wfield 8 L (lb + 72) 0, svm.Contract.wfield 8 L (lb + 80) 0, svm.Contract.wfield 8 L (lb + 88) 0, svm.Contract.wfield 8 L (lb + 96) 0 ]
+
+pub alloc-in : (L M mid j : ℕ) → j < 8 → allIn (allocL L M mid j) L (zW j) ≡ true
+unfolding allIn effIn inW legB
+alloc-in L M mid zero j8 = grind_qf (svm.Account.eqb-refl L)
+alloc-in L M mid (suc zero) j8 = grind_qf (svm.Account.eqb-refl L)
+alloc-in L M mid (suc (suc zero)) j8 = grind_qf (svm.Account.eqb-refl L)
+alloc-in L M mid (suc (suc (suc zero))) j8 = grind_qf (svm.Account.eqb-refl L)
+alloc-in L M mid (suc (suc (suc (suc zero)))) j8 = grind_qf (svm.Account.eqb-refl L)
+alloc-in L M mid (suc (suc (suc (suc (suc zero))))) j8 = grind_qf (svm.Account.eqb-refl L)
+alloc-in L M mid (suc (suc (suc (suc (suc (suc zero)))))) j8 = grind_qf (svm.Account.eqb-refl L)
+alloc-in L M mid (suc (suc (suc (suc (suc (suc (suc zero))))))) j8 = grind_qf (svm.Account.eqb-refl L)
+alloc-in L M mid (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) j8 = absurd (omega j8)
+
+pub alloc-pos : (db : Db) (L M mid j : ℕ) → j < 8 → length (db L).bytes ≡ 976 → fld 8 (apply (allocL L M mid j) db) L (legB j + 64) ≡ 0
+unfolding legB
+alloc-pos db L M mid zero j8 c = simp (svm.Contract.fx, c) refl
+alloc-pos db L M mid (suc zero) j8 c = simp (svm.Contract.fx, c) refl
+alloc-pos db L M mid (suc (suc zero)) j8 c = simp (svm.Contract.fx, c) refl
+alloc-pos db L M mid (suc (suc (suc zero))) j8 c = simp (svm.Contract.fx, c) refl
+alloc-pos db L M mid (suc (suc (suc (suc zero)))) j8 c = simp (svm.Contract.fx, c) refl
+alloc-pos db L M mid (suc (suc (suc (suc (suc zero))))) j8 c = simp (svm.Contract.fx, c) refl
+alloc-pos db L M mid (suc (suc (suc (suc (suc (suc zero)))))) j8 c = simp (svm.Contract.fx, c) refl
+alloc-pos db L M mid (suc (suc (suc (suc (suc (suc (suc zero))))))) j8 c = simp (svm.Contract.fx, c) refl
+alloc-pos db L M mid (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) j8 c = absurd (omega j8)
+
+pub pnl-alloc : (db : Db) (D M L mid : ℕ) → eqb D L ≡ false → eqb M L ≡ false → length (db L).bytes ≡ 976
+  → allOk (perc.CoreLiq.allocChecks db L M mid) ≡ true → PnlS db (apply (perc.CoreLiq.allocEffects db L M mid) db) D M L
+unfolding perc.CoreLiq.allocEffects
+pnl-alloc db D M L mid dl ml lL h = perc.CoreRefresh.bsp (ltb (perc.CoreRefresh.findLeg db L mid) 8)
+  (λ e. rw e (pnl-quiet [] db D M L (unfold pq pqM legsQ legQ missesAll in refl) (λ x. unfold apply in x)))
+  (λ e. let j = perc.CoreLiq.findEmpty db L in
+    let j8 : j < 8 = (native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at h)) in
+    let es = allocL L M mid j in
+    rw e (pnl-zslot es db D M L j j8 (unfold pqM missesAll svm.Contract.misses in grind_qf (dl, ml))
+      (st-miss es db M (unfold missesAll svm.Contract.misses in grind_qf ml)) (alloc-in L M mid j j8) (alloc-pos db L M mid j j8 lL)))
+
+-- ---- THE TRADE FEE: rewardAccrued and totalRewards rise together; nothing else of the PnL moves
+pub pnl-tfee : (db : Db) (D M F fee : ℕ) → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false
+  → length (db D).bytes ≡ 136 → length (db M).bytes ≡ 464 → length (db F).bytes ≡ 976
+  → allOk (perc.CoreTrade.feeChecks db D M F fee) ≡ true → PnlS db (apply (perc.CoreTrade.feeEffects db D M F fee) db) D M F
+pnl-tfee db D M F fee dm df mf lD lM lF h =
+  let es = perc.CoreTrade.feeEffects db D M F fee in let p = apply es db in
+  let md : eqb M D ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 dm (sym e)) in
+  let fd : eqb F D ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 df (sym e)) in
+  let fm : eqb F M ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 mf (sym e)) in
+  let c : (fld 8 db M 304 + fee < U64) × (fld 8 db D 120 + fee < U64) = unfold perc.CoreTrade.feeChecks allOk in
+    ((native.Bool.ltb-eq-true_iff _ _).0 (grind_qf h), (native.Bool.ltb-eq-true_iff _ _).0 (grind_qf h)) in
+  let l = λ (k o : ℕ). svm.Account.fld-lt 8 db k o in
+  let T : (fld 8 p D 120 ≡ fld 8 db D 120 + fee) × (fld 8 p M 304 ≡ fld 8 db M 304 + fee)
+    = unfold perc.CoreTrade.feeEffects in simp (svm.Contract.fx, dm, df, mf, md, fd, fm, lD, lM, lF) (grind (c.0, c.1, l F 88, l D 96)) in
+  let ms = λ (k o w : ℕ) (q : missesAll es k o w ≡ true). fld-apply-miss es db k o w q in
+  let mm : (o : ℕ) → missesAll es M o 8 ≡ true → fld 8 p M o ≡ fld 8 db M o = λ o q. ms M o 8 q in
+  let q : (missesAll es D 112 8 ≡ true) × (missesAll es M 176 8 ≡ true) × (missesAll es M 192 8 ≡ true) × (missesAll es M 272 8 ≡ true)
+      × (missesAll es M 280 8 ≡ true) × (missesAll es M 360 8 ≡ true) × (missesAll es M 4 1 ≡ true) × (legsQ es F ≡ true)
+    = unfold perc.CoreTrade.feeEffects missesAll svm.Contract.misses legsQ legQ legB in
+      grind_qf (dm, md, mf, fm, df, fd, svm.Account.eqb-refl M, svm.Account.eqb-refl D, svm.Account.eqb-refl F) in
+  let eR : rp p M ≡ rp db M = mm 176 q.1 in let eT : tp p M ≡ tp db M = mm 192 q.2 in
+  let eN : num p M ≡ num db M = mm 272 q.3 in let eD : den p M ≡ den db M = mm 280 q.4 in let eF : fr p M ≡ fr db M = mm 360 q.5 in
+  let s2 = st-miss es db M q.6 in
+  record { resR = omega (ms D 112 8 q.0, eR) ; rewW = omega (T.0, T.1)
+    ; oth = λ X n. rw (lsum-miss es db F X q.7) omega
+    ; own = rw (lsum-miss es db F M q.7, eT) omega
+    ; st2 = s2 ; ri = λ r e. rw (eR, eT, eN, eD) (r (s2 e)) ; mx = λ m. rw (eR, eF) m }
+
+-- ---- A TRANSFER between two portfolios (a spread) writes only their free capital
+pub pnl-xp : (es : List Eff) (db : Db) (F G : ℕ) → legsQ es F ≡ true → legsQ es G ≡ true → PnlX db (apply es db) F G
+pnl-xp es db F G a b = record { lF = λ X. lsum-miss es db F X a ; lG = λ X. lsum-miss es db G X b }
