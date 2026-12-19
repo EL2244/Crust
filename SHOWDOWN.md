@@ -201,7 +201,7 @@ claimed slot is either kept or zeroed.
 
 **Irreducible** (same as every exit): the Dex vault and the destination are not frozen.
 
-### W3 (realize step only): `perc.Showcase.Realize.winner-realize-trace` (TRACE liveness): a live winner's realize pays exactly
+### W3: `perc.Showcase.Realize.winner-realize-trace` and `winner-realize-exit-trace` (TRACE liveness): a live winner realizes, then withdraws, exactly
 
 ```
 winner-realize-trace : (I P) (g s : St) → AllP (DexCons I.core) g.db → Inv3 I.core g.db → InvW I.core g.db
@@ -237,10 +237,20 @@ Every Core require of the refresh is derived, none assumed (`realize-cs`):
 * `nv-realize`: one refresh through the world gives capital 1000 → 1200, rp 300 → 100, tp 200 → 0.
 * `nv-trace-r`: INV-W holds after it, so `pnl-trace` is exercised across a realize step.
 
-**Not covered by W3**, against the task's W3 ("op 10 realize, including fronting, then op 7 withdraw exactly"):
-* The **op 7 withdrawal** of the realized capital is not composed. It would be `collateral-exit-trace` at the
-  post-realize state, as in W2b, after an analog of `claim-flat` for the refresh.
-* The fronting path: tp > rp, with the insurance fronting the gap.
+**Realize, then withdraw** (`winner-realize-exit-trace`):
+* From every reachable state, the realize (op 10) and then the owner's withdrawal (op 7) both succeed through the
+  world.
+* The withdrawal pays **exactly** the realized posPnl into the owner's token account.
+* It is composed with `collateral-exit-trace` at the post-realize state:
+  * `refresh-flat`: the realized slot is freed, and no other slot is written;
+  * the portfolio's initial margin can only fall in the realize, and capital + locked margin rises by posPnl.
+* Its extra pre-state record is `RealizeWd`: the withdraw instruction (amount = posPnl), the portfolio flat, and
+  im ≤ capital + locked margin. It is pinned and classified.
+* Non-vacuity: `RealizeFx.nv-realize-exit` realizes 200, then withdraws 200 into the owner's token account,
+  through the world.
+
+**Not covered by W3:** the fronting path, where tp > rp and the insurance fronts the gap. Lean's `Payout.fronted`
+covers it.
 * The open → close → realize chain. The losers' settles before the winner's realize are the `cover` premise here,
   where Lean's `FlatWinnerSeqPre` builds them as a sequence.
 
@@ -326,7 +336,7 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
     makes the claim true by adding the unrealized loser debt U, and U is not on chain.
 * `insFronted ≤ uncovered winner debt` is **not covered**: it needs `FrontedDebtInv`. The pot mutex (MX) is proved;
   that is the half Lean took from `MktGlobalInv`.
-* W3 is proved for the realize step only. It has no withdrawal and no fronting.
+* W3 is proved for the realizedPool path: realize, then the exact withdrawal. The fronting path is not.
 * S06 is entry #2.
 * **World restriction:** a third-party program cannot CPI into Core in the svm-antt world (`ForeignOk` keeps every
   account of a registered program). Real liquidator bots may call the permissionless op 12 from their own
@@ -348,7 +358,7 @@ Of the 113 WEAKER rows of S06/S07/S08:
 | `TypedResolveDebtTrace.genesis_agaveTrace_establishes_marketDebtHistory`, `genesis_debtChainTrace_establishes_marketDebtHistory` | partial: of MarketDebtHistory = FrontedDebtInv ∧ PotMutex ∧ raw-basis sums, the PotMutex conjunct at TRACE scope. FrontedDebtInv (U) and the raw-basis sums are not covered (antt-port's LegSum targets raw basis). | `pnl-trace` (MX) |
 | `TypedPnlSolvent.typed_bounty_not_claimable_maxFront5000`, `typed_chain_…` | partial: the `insFronted > 0 → realizedPool = 0` conjunct (MX). The NAV bound and the unrealized terms are not covered. | `pnl-trace` (MX) |
 | `TypedMarketSumsTrace.programAgaveTrace_preserves_fullInv` | partial: the posPnl ↔ totalPosPnl market sum and the residual / rewards Dex buckets, over every trace. Lean's full invariant has more clauses (raw basis / OI sums …). | `pnl-trace` (LS, BR, BW) |
-| `TypedWinnerPayoutChain.winner_open_close_realise_withdraw_exact_payout` | partial: the realise step on an ACTIVE market (W3, exact, from any reachable state) and the resolved claim → withdraw. The open/close chain and the op-23 OracleAmm path are not covered. | `winner-realize-trace`, `winner-exit-trace` |
+| `TypedWinnerPayoutChain.winner_open_close_realise_withdraw_exact_payout` | partial: realise → withdraw exact on an ACTIVE market (W3, from any reachable state), and the resolved claim → withdraw. The open/close chain and the op-23 OracleAmm path are not covered. | `winner-realize-exit-trace`, `winner-exit-trace` |
 | `TypedLiveWinnerSeq.permissionless_live_realize_flat_winner_exact_seq` | partial, stronger in scope for the winner's own step: a flat winner's realize from ANY reachable state pays exactly posPnl, given the cover fact. Lean builds the losers' refresh sequence that establishes the cover; here the cover is a market pre-state fact. | `winner-realize-trace` |
 | `TypedLiveRefresh.winner_exists` | partial: forward existence of the realize on the realizedPool path, through the world. Lean's `Payout` also has the fronted and deferred cases. | `winner-realize-trace` |
 | `TypedLiveRefresh.dispatch_refreshLeg_active_exists` | partial: forward existence of a refresh from its requires (`refresh-live`). The requires are derived only for a closed winner leg, not for an open leg. | `refresh-live`, `winner-realize-trace` |
