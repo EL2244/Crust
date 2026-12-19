@@ -445,6 +445,14 @@ Path (a) for the cross portfolio is ONE transaction we sign: op 10 on our legs a
 OracleAmm takes k = 1; a reducing fill, mode 1, priced off mark/feed with `reduceSpreadBps`, size capped at the AMM's
 inventory), then op 7. What discharges each of `tradeClose`'s requires (src/CloseFwd.antt, src/LegUse.antt):
 
+**Composed (src/CloseRun.antt):** `close-run` — from `CloseAt` (facts observable at the state the close starts from:
+kinds, legs found / keyed / open on their sides, pointwise bounds `PB` and pair facts `PB2` (from the invariants by
+`pb-of` / `pb2-of`), no shortfall once settled, the header room (TEMP HDR-ROOM), lock bookkeeping, OI / notional,
+activeLegs ≥ 2, qty within both close caps, `ResCap`), `tradeClose`'s steps 1-7 (both refreshes, the reduce, both
+debits and syncs) all pass. `close-at-mark`: a close at the mark (no spread, no IM row) succeeds outright. Non-vacuity:
+`CloseRunFx` (the generated close fixture satisfies every `CloseAt` fact; `crx-mark`). Not yet lifted to op 23 / the
+world, and the spread / IM rows for exec ≠ mark stay open.
+
 | require | discharged by | status |
 |---|---|---|
 | qty > 0, status ∈ {active, wind-down}, both legs found / keyed / on their sides (`closePre`) | our leg: ours; the LP's opposite leg: AMM-QUOTE | premise |
