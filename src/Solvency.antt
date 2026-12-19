@@ -525,6 +525,28 @@ spG core w prog db post D M F t0 R pc nt vk = let Mv = own-moveSP core w prog db
     an (inl z) = let m : svm.Bytes.rd 4 (db D).bytes 0 ≡ perc.Core.MAGIC_DEX = unfold fld in R.kd.mD in
       (unfold isDex in grind_qf ((eqb-eq-true_iff _ _).1 (R.kd.oD ∙ pc), (eqb-eq-true_iff _ _).1 R.kd.lD, (eqb-eq-true_iff _ _).1 m), vk)
 
+-- A TRANSFER STEP moves nothing of a Dex or a vault
+pub xpG : (core : ℕ) (w : World) (prog : ℕ) (db post : Db) (D F G t0 : ℕ) → perc.CoreOwn.XP prog db post D F G → prog ≡ core
+  → (core ≡ TOKEN_PROGRAM → ⊥) → MovesG core w db post D t0 0 0
+unfolding isDex fld
+xpG core w prog db post D F G t0 X pc nt = record { anchor = inl (refl, refl) ; dex = dx
+  ; tok = λ t v. let nt2 : (k : ℕ) → (db k).owner ≡ prog → eqb t k ≡ false = λ k o. (eqb-eq-false_iff _ _).1 (λ e. nt (sym (o ∙ pc) ∙ ap (λ z. (db z).owner) (sym e) ∙ v.0)) in
+      let ft = X.frame t (nt2 F X.oF) (nt2 G X.oG) in (rw ft v, rw (ft, cond00 (eqb t t0)) omega, unfold fld in rw ft refl) }
+  where
+    dx : (k : ℕ) → isDex core (post k) ≡ true → (isDex core (db k) ≡ true) × (vaultKey post k ≡ vaultKey db k)
+      × (fld 8 post k D_vaultBalance + cond (eqb k D) 0 0 ≤ fld 8 db k D_vaultBalance) × (fld 32 post k perc.Core.D_quoteMint ≡ fld 32 db k perc.Core.D_quoteMint)
+    dx k d = bsplit (eqb k F)
+      (λ e. absurd (let l : length (post k).bytes ≡ 976 = X.len k ∙ rw ((eqb-eq-true_iff _ _).0 e) X.lF in grind_qf (d, l)))
+      (λ e. bsplit (eqb k G)
+        (λ e2. absurd (let l : length (post k).bytes ≡ 976 = X.len k ∙ rw ((eqb-eq-true_iff _ _).0 e2) X.lG in grind_qf (d, l)))
+        (λ e2. let f = X.frame k e e2 in
+          let fv : fld 8 post k D_vaultBalance ≡ fld 8 db k D_vaultBalance = unfold fld in rw f refl in
+          ( rw (← f) d, unfold vaultKey fld in rw f refl, rw (cond00 (eqb k D)) (omega fv), unfold fld in rw f refl )))
+
+pub movesG-cast : (core : ℕ) (w : World) (db post : Db) (k0 t0 a b a2 b2 : ℕ) → MovesG core w db post k0 t0 a b → a ≡ a2 → b ≡ b2
+  → MovesG core w db post k0 t0 a2 b2
+movesG-cast core w db post k0 t0 a b a2 b2 m p q = rw (← p, ← q) m
+
 -- A CHAIN OF THEM: the Dex's balance falls by `dvs`
 pub chainG : (core : ℕ) (w : World) (prog D t0 : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → (c : perc.CoreStage.Chain prog D E CE FS d e)
   → prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → vaultKey d D ≡ t0 → MovesG core w d e D t0 (perc.CoreStage.dvs c) 0
@@ -536,6 +558,11 @@ chainG core w prog D t0 (perc.CoreStage.link d m e M F R mk ce fm fs r) pc nt vk
   let vk2 : vaultKey m D ≡ t0 = (unfold vaultKey in R.keep.2) ∙ vk in
   let B = chainG core w prog D t0 r pc nt vk2 in
   movesG-trans core w d m e D t0 R.dv 0 (perc.CoreStage.dvs r) 0 A B
+chainG core w prog D t0 (perc.CoreStage.xlink d m e F G X ce ff fg r) pc nt vk =
+  let A = xpG core w prog d m D F G t0 X pc nt in
+  let dD : vaultKey m D ≡ vaultKey d D = unfold vaultKey fld in rw (X.frame D X.dF X.dG) refl in
+  let B = chainG core w prog D t0 r pc nt (dD ∙ vk) in
+  movesG-cast core w d e D t0 _ _ _ _ (movesG-trans core w d m e D t0 0 0 (perc.CoreStage.dvs r) 0 A B) omega omega
 
 -- the chain's Dex stays a Dex with the same vault
 pub chain-dexD : (core prog D : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
@@ -547,6 +574,13 @@ chain-dexD core prog D (perc.CoreStage.link d m e M F R mk ce fm fs r) x =
   let y : isDex core (m D) ≡ true = rw (R.own D, R.len D, m0) x in
   let z = chain-dexD core prog D r y in
   (z.0, z.1 ∙ (unfold vaultKey in R.keep.2))
+chain-dexD core prog D (perc.CoreStage.xlink d m e F G X ce ff fg r) x =
+  let l : length (d D).bytes ≡ 136 = (eqb-eq-true_iff _ _).0 (grind_qf x) in
+  let nf : eqb D F ≡ false = (eqb-eq-false_iff _ _).1 (λ q. let z : 136 ≡ 976 = sym l ∙ ap (λ k. length (d k).bytes) q ∙ X.lF in absurd cc) in
+  let ng : eqb D G ≡ false = (eqb-eq-false_iff _ _).1 (λ q. let z : 136 ≡ 976 = sym l ∙ ap (λ k. length (d k).bytes) q ∙ X.lG in absurd cc) in
+  let f = X.frame D nf ng in
+  let z = chain-dexD core prog D r (rw f x) in
+  (z.0, z.1 ∙ (unfold vaultKey in rw f refl))
 
 -- THE FEE'S TRANSFER (Core's vault-PDA-signed CPI): the vault's tokens fall by `fee`, no Core account moves
 pub tokG : (core : ℕ) (w : World) (me : ℕ) (T : Ix) (mid post : Db) (D V fee : ℕ) → svm.Cpi.invoke svm.Spl.tokenProgram me T mid ≡ ok post

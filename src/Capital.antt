@@ -142,6 +142,26 @@ own-capO core ix db post r R l = go (own-capSP ix.prog db post (key ix 0) (key i
     go (inr x) = inr (inr (inl (x.0, R.dnOp x.1)))
 
 -- A RESOLVE OR A WIND-DOWN TOUCHES NO PORTFOLIO
+-- A TRANSFER STEP LOWERS ONLY ITS PAYER F, BY ITS `amt`; THE PAYEE ONLY GAINS
+pub own-capXP : (prog : ℕ) (db post : Db) (D F G r : ℕ) → (X : perc.CoreOwn.XP prog db post D F G)
+  → length (db r).bytes ≡ PFL_SIZE → CapR (db r) (post r) ⊎ ((r ≡ F) × (0 < X.amt))
+own-capXP prog db post D F G r X l = bsplit (eqb r F)
+  (λ e. let rk : r ≡ F = (eqb-eq-true_iff _ _).0 e in
+    bsplit (eqb X.amt 0)
+      (λ z. let a4 : rd 4 (post F).bytes 0 ≡ rd 4 (db F).bytes 0 = unfold fld in X.keep.0 in
+        let ao : rd 32 (post F).bytes F_owner ≡ rd 32 (db F).bytes F_owner = unfold fld in X.keep.2 in
+        let cvv : perc.Buckets.capVal (db F).bytes ≤ perc.Buckets.capVal (post F).bytes
+          = unfold perc.Buckets.capVal fld perc.CoreOwn.cv in omega (X.capF, (eqb-eq-true_iff _ _).0 z) in
+        inl (rw rk (X.own F, X.len F, a4, ao, cvv, omega (X.lam F))))
+      (λ z. inr (rk, omega ((eqb-eq-false_iff _ _).0 z))))
+  (λ e. bsplit (eqb r G)
+    (λ e2. let rk : r ≡ G = (eqb-eq-true_iff _ _).0 e2 in
+      let a4 : rd 4 (post G).bytes 0 ≡ rd 4 (db G).bytes 0 = unfold fld in X.keep.3 in
+      let ao : rd 32 (post G).bytes F_owner ≡ rd 32 (db G).bytes F_owner = unfold fld in X.keep.5 in
+      let cvv : perc.Buckets.capVal (db G).bytes ≤ perc.Buckets.capVal (post G).bytes = unfold perc.Buckets.capVal fld perc.CoreOwn.cv in omega X.capG in
+      inl (rw rk (X.own G, X.len G, a4, ao, cvv, omega (X.lam G))))
+    (λ e2. inl (rw (X.frame r e e2) (cap-pre.rf (db r)))))
+
 -- A CHAIN OF OWN-DATA STEPS LOWERS A PORTFOLIO ONLY AS ONE OF ITS STEPS ALLOWS (`CE`)
 pub chain-cap : (prog D r : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
   → length (d r).bytes ≡ PFL_SIZE → CapR (d r) (e r) ⊎ CE r
@@ -149,6 +169,12 @@ chain-cap prog D r (perc.CoreStage.stop d) l = inl (cap-pre.rf (d r))
 chain-cap prog D r {CE = CE} (perc.CoreStage.link d m e M F R mk ce fm fs rest) l = go (own-capSP prog d m D M F r R l) (chain-cap prog D r rest (R.len r ∙ l))
   where
     go : CapR (d r) (m r) ⊎ ((r ≡ F) × (0 < R.dnC)) → CapR (m r) (e r) ⊎ CE r → CapR (d r) (e r) ⊎ CE r
+    go (inr x) y = inr (rw x.0 (ce x.1))
+    go (inl c) (inl c2) = inl (cap-pre.tr (d r) (m r) (e r) c c2)
+    go (inl c) (inr z) = inr z
+chain-cap prog D r {CE = CE} (perc.CoreStage.xlink d m e F G X ce ff fg rest) l = go (own-capXP prog d m D F G r X l) (chain-cap prog D r rest (X.len r ∙ l))
+  where
+    go : CapR (d r) (m r) ⊎ ((r ≡ F) × (0 < X.amt)) → CapR (m r) (e r) ⊎ CE r → CapR (d r) (e r) ⊎ CE r
     go (inr x) y = inr (rw x.0 (ce x.1))
     go (inl c) (inl c2) = inl (cap-pre.tr (d r) (m r) (e r) c c2)
     go (inl c) (inr z) = inr z

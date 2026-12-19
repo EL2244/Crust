@@ -697,11 +697,48 @@ own-inv3S core ix db post R i =
       (λ e0. absurd (let x : length (db k).bytes ≡ 136 = (eqb-eq-true_iff _ _).0 (grind_qf d) in let y : 464 ≡ 136 = sym R.lM ∙ ap (λ j. length (db j).bytes) (sym ((eqb-eq-true_iff _ _).0 e0)) ∙ x in cc))
       (λ e0. unfold fld in rw (R.frame k e0) refl)
 
+-- A TRANSFER STEP KEEPS INV-3: no market or Dex moves; capital + lock moves between two portfolios of one Dex
+pub xp-inv3 : (core prog : ℕ) (db post : Db) (D F G : ℕ) → perc.CoreOwn.XP prog db post D F G → prog ≡ core → Inv3 core db → Inv3 core post
+unfolding isDex stateOf
+xp-inv3 core prog db post D F G X pc i =
+  ( invB-same core true (rd8 perc.Core.M_insurance) perc.Core.D_totalInsurance db post fz (sm (rd8 perc.Core.M_insurance), sd _) i.0
+  , invB-same core true (rd8 perc.Core.M_buffer) perc.Core.D_totalBuffer db post fz (sm (rd8 perc.Core.M_buffer), sd _) i.1
+  , invB-xfer core false capVal perc.Core.D_totalCapital db post F G X.amt fz
+      (λ k st n1 n2. ap (λ a. capVal a.bytes) (X.frame k ((eqb-eq-false_iff _ _).1 n1) ((eqb-eq-false_iff _ _).1 n2)))
+      (sd _) (unfold capVal fld perc.CoreOwn.cv in X.capF) (unfold capVal fld perc.CoreOwn.cv in X.capG)
+      (λ e. (eqb-eq-false_iff _ _).0 X.fg e) gf i.2 )
+  where
+    nk : (k : ℕ) (A : Type 0) → (eqb k F ≡ false → eqb k G ≡ false → A) → ((eqb k F ≡ true) ⊎ (eqb k G ≡ true) → A) → A
+    nk k A f g = bsplit (eqb k F) (λ e. g (inl e)) (λ e. bsplit (eqb k G) (λ e2. g (inr e2)) (λ e2. f e e2))
+    ln : (k : ℕ) → (eqb k F ≡ true) ⊎ (eqb k G ≡ true) → (length (db k).bytes ≡ 976) × (length (post k).bytes ≡ 976)
+    ln k (inl e) = let q = (eqb-eq-true_iff _ _).0 e in (rw q X.lF, X.len k ∙ rw q X.lF)
+    ln k (inr e) = let q = (eqb-eq-true_iff _ _).0 e in (rw q X.lG, X.len k ∙ rw q X.lG)
+    kp : (k : ℕ) → (eqb k F ≡ true) ⊎ (eqb k G ≡ true) → (svm.Bytes.rd 4 (post k).bytes 0 ≡ svm.Bytes.rd 4 (db k).bytes 0)
+      × (fld 32 post k 24 ≡ fld 32 db k 24)
+    kp k (inl e) = let q = (eqb-eq-true_iff _ _).0 e in rw q (unfold fld in X.keep.0, X.keep.1)
+    kp k (inr e) = let q = (eqb-eq-true_iff _ _).0 e in rw q (unfold fld in X.keep.3, X.keep.4)
+    fz : Frozen core db post
+    fz k = nk k _ (λ e e2. let f = X.frame k e e2 in (λ d. rw (← f) d, λ mk s2. (rw (← f) s2, unfold fld in rw f refl)))
+      (λ g. let L = ln k g in let K = kp k g in
+        ( λ d. absurd (grind_qf (d, L.1))
+        , λ mk st. bsplit mk (λ t. absurd (let s3 = rw t at st in grind_qf (s3, L.1)))
+            (λ t. (rw (← X.own k, ← X.len k, ← K.0) st, rw t (unfold linkOf in K.1))) ))
+    sm : (fv : List ℕ → ℕ) (k : ℕ) → stateOf core true (db k) ≡ true → fv (post k).bytes ≡ fv (db k).bytes
+    sm fv k st = nk k _ (λ e e2. ap (λ a. fv a.bytes) (X.frame k e e2)) (λ g. absurd (grind_qf (st, (ln k g).0)))
+    sd : (t : ℕ) (k : ℕ) → isDex core (db k) ≡ true → fld 8 post k t ≡ fld 8 db k t
+    sd t k dx = nk k _ (λ e e2. unfold fld in rw (X.frame k e e2) refl) (λ g. absurd (grind_qf (dx, (ln k g).0)))
+    gf : (d : ℕ) → Member core false db d G → Member core false db d F
+    gf d m = let dd : d ≡ D = sym (unfold linkOf in m.1) ∙ X.kG in
+      let m4 : svm.Bytes.rd 4 (db F).bytes 0 ≡ perc.Core.MAGIC_PORTFOLIO = unfold fld in X.mF in
+      ( grind_qf ((eqb-eq-true_iff _ _).1 (X.oF ∙ pc), (eqb-eq-true_iff _ _).1 X.lF, (eqb-eq-true_iff _ _).1 m4)
+      , unfold linkOf in X.kF ∙ sym dd )
+
 -- A CHAIN OF OWN-DATA STEPS KEEPS INV-3
 pub chain-inv3 : (core prog D : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
   → prog ≡ core → Inv3 core d → Inv3 core e
 chain-inv3 core prog D (perc.CoreStage.stop d) pc i = i
 chain-inv3 core prog D (perc.CoreStage.link d m e M F R mk ce fm fs r) pc i = chain-inv3 core prog D r pc (own-inv3SP core prog d m D M F R pc i)
+chain-inv3 core prog D (perc.CoreStage.xlink d m e F G X ce ff fg r) pc i = chain-inv3 core prog D r pc (xp-inv3 core prog d m D F G X pc i)
 
 -- the token program's transfer (a CPI by Core) keeps every Core account
 pub tok-ck : (core me : ℕ) (T : Ix) (d post : Db) → svm.Cpi.invoke svm.Spl.tokenProgram me T d ≡ ok post → me ≡ core → (T.prog ≡ core → ⊥)

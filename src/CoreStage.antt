@@ -10,7 +10,7 @@ from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from std.Logic use ◌⊎◌, inl, inr
 from svm.Account use Db, Ix, key, fld, mem, allOk
 from svm.Contract use Eff, wfield, apply, foot, missesAll
-from perc.CoreOwn use Kinds, SP, cv
+from perc.CoreOwn use Kinds, SP, XP, cv
 
 -- the fields of D, M, F an own-data step leaves alone when it is quiet
 unfoldable pub quiet : List Eff → ℕ → ℕ → ℕ → Bool
@@ -73,23 +73,28 @@ pub data Chain (prog D : ℕ) (E : ℕ → Type 0) (CE : ℕ → Type 0) (FS : �
   stop : (d : Db) → Chain prog D E CE FS d d
   link : (d m e : Db) (M F : ℕ) (R : SP prog d m D M F) → MkI d m M × (MkB d m M ⊎ E M) → (0 < R.dnC → CE F) → FS M → FS F
     → Chain prog D E CE FS m e → Chain prog D E CE FS d e
+  xlink : (d m e : Db) (F G : ℕ) (X : XP prog d m D F G) → (0 < X.amt → CE F) → FS F → FS G
+    → Chain prog D E CE FS m e → Chain prog D E CE FS d e
 
 -- what the steps of a chain took out of the vault
 unfoldable pub dvs : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d e : Db} → Chain prog D E CE FS d e → ℕ
 dvs (stop d) = 0
 dvs (link d m e M F R k c fm f r) = R.dv + dvs r
+dvs (xlink d m e F G X c ff fg r) = dvs r
 
 pub chain-app : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d m e : Db} → (a : Chain prog D E CE FS d m) → (b : Chain prog D E CE FS m e)
   → (c : Chain prog D E CE FS d e) × (dvs c ≡ dvs a + dvs b)
 unfolding dvs
 chain-app (stop d) b = (b, omega)
 chain-app (link d m0 m M F R k c fm f r) b = let x = chain-app r b in (link d m0 _ M F R k c fm f x.0, omega x.1)
+chain-app (xlink d m0 m F G X c ff fg r) b = let x = chain-app r b in (xlink d m0 _ F G X c ff fg x.0, x.1)
 
 -- the chain writes only D, M and its portfolios
 pub chain-frame : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d e : Db} → Chain prog D E CE FS d e
   → (k : ℕ) → eqb k D ≡ false → ((X : ℕ) → FS X → eqb k X ≡ false) → e k ≡ d k
 chain-frame (stop d) k a c = refl
 chain-frame (link d m e M F R mk ce fm fs r) k a c = chain-frame r k a c ∙ R.frame k a (c M fm) (c F fs)
+chain-frame (xlink d m e F G X ce ff fg r) k a c = chain-frame r k a c ∙ X.frame k (c F ff) (c G fg)
 
 -- and leaves every account its program does not own alone
 pub chain-frameO : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d e : Db} → Chain prog D E CE FS d e
@@ -98,6 +103,10 @@ chain-frameO {prog} (stop d) k n = refl
 chain-frameO {prog} {D} (link d m e M F R mk ce fm fs r) k n =
   let ne : (a : ℕ) → (d a).owner ≡ prog → eqb k a ≡ false = λ a o. (eqb-eq-false_iff _ _).1 (λ x. n (ap (λ z. (d z).owner) x ∙ o)) in
   let f : m k ≡ d k = R.frame k (ne D R.kd.oD) (ne M R.kd.oM) (ne F R.kd.oF) in
+  chain-frameO r k (λ o. n (sym (ap (λ a. a.owner) f) ∙ o)) ∙ f
+chain-frameO {prog} {D} (xlink d m e F G X ce ff fg r) k n =
+  let ne : (a : ℕ) → (d a).owner ≡ prog → eqb k a ≡ false = λ a o. (eqb-eq-false_iff _ _).1 (λ x. n (ap (λ z. (d z).owner) x ∙ o)) in
+  let f : m k ≡ d k = X.frame k (ne F X.oF) (ne G X.oG) in
   chain-frameO r k (λ o. n (sym (ap (λ a. a.owner) f) ∙ o)) ∙ f
 
 -- the kinds survive an SP step on the same accounts

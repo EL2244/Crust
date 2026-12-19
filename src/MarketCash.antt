@@ -147,6 +147,10 @@ own-mktO core ix db post r R l = go (own-mktSP ix.prog db post (key ix 0) (key i
     go (inr x) = inr (inr (x.0, inl x.1))
 
 -- A RESOLVE MAY LOWER ONLY ITS OWN MARKET; A WIND-DOWN WRITES ONLY ITS MARKET'S STATUS BYTE
+-- a market is not a portfolio (by size)
+pub xne : (d : Db) (r F : ℕ) → length (d r).bytes ≡ MKT_SIZE → length (d F).bytes ≡ 976 → eqb r F ≡ false
+xne d r F l lf = (eqb-eq-false_iff _ _).1 (λ q. let z : 464 ≡ 976 = sym l ∙ ap (λ k. length (d k).bytes) q ∙ lf in absurd cc)
+
 -- A CHAIN OF OWN-DATA STEPS MOVES A MARKET ONLY ALONG `MktR`, except as one of its steps allows (`E`)
 pub chain-mkt : (prog D r : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
   → length (d r).bytes ≡ MKT_SIZE → MktR (d r) (e r) ⊎ E r
@@ -161,6 +165,13 @@ chain-mkt prog D r {E = E} (perc.CoreStage.link d m e M F R mk ce fm fs rest) l 
     go (inr x) y = inr (rw x.0 x.1)
     go (inl c) (inl c2) = inl (mkt-pre.tr (d r) (m r) (e r) c c2)
     go (inl c) (inr z) = inr z
+chain-mkt prog D r {E = E} (perc.CoreStage.xlink d m e F G X ce ff fg rest) l =
+  let f : m r ≡ d r = X.frame r (xne d r F l X.lF) (xne d r G l X.lG) in
+  sel (rw f (mkt-pre.rf (d r))) (chain-mkt prog D r rest (X.len r ∙ l))
+  where
+    sel : MktR (d r) (m r) → MktR (m r) (e r) ⊎ E r → MktR (d r) (e r) ⊎ E r
+    sel c (inl c2) = inl (mkt-pre.tr (d r) (m r) (e r) c c2)
+    sel c (inr z) = inr z
 
 pub own-mkt : (core : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → perc.CoreAll.Own ix db post → ix.prog ≡ core
   → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → (db r).owner ≡ core
