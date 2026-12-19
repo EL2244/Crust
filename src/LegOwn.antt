@@ -23,12 +23,13 @@ refresh-conf D M F j slot v df mf = bsp v.free (λ z. rw z (grind_qf (df, mf))) 
 pub refresh-zero : (D M F j slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) → j < 8 → eqb D F ≡ false → eqb M F ≡ false
   → native.List.length (d F).bytes ≡ 976 → v.free ≡ true
   → (fld 1 (apply (perc.CoreRefresh.refreshEffects D M F j slot v) d) F (legB j) ≡ 0) × (fld 8 (apply (perc.CoreRefresh.refreshEffects D M F j slot v) d) F (legB j + 48) ≡ 0)
+    × (fld 1 (apply (perc.CoreRefresh.refreshEffects D M F j slot v) d) F (legB j + 1) ≡ 0)
 refresh-zero D M F j slot v d j8 df mf lF fr =
   let H = [ wfield 8 D 96 v.C, wfield 8 D 104 v.I, wfield 8 D 112 v.R, wfield 8 M 176 v.rp, wfield 8 M 184 v.ins, wfield 8 M 192 v.tp
     , wfield 8 M 360 v.fr, wfield 8 M 440 v.cf, wfield 8 M 448 v.cr, wfield 8 F 16 v.tl, wfield 8 F 88 v.cap, wfield 8 F 96 v.tMm, wfield 8 F 104 v.tIm ] in
   let e1 : perc.CoreRefresh.refreshEffects D M F j slot v ≡ std.List.◌++◌ H (perc.CoreRefresh.zeroLeg F (legB j)) = unfold perc.CoreRefresh.refreshEffects in rw fr refl in
   let z = perc.LegOps.zero-reads (apply H d) F j j8 (svm.Contract.apply-length H d F ∙ lF) in
-  rw (e1, svm.Contract.apply-append H (perc.CoreRefresh.zeroLeg F (legB j)) d) (z.0, z.2)
+  rw (e1, svm.Contract.apply-append H (perc.CoreRefresh.zeroLeg F (legB j)) d) (z.0, z.2, z.1)
 
 -- OP 10
 pub refresh-same : (i : ℕ) → RawI i → (ix : Ix) (db post : Db) → perc.CoreRefresh.refreshLeg ix db ≡ ok post → Same ix.prog i db post
@@ -69,7 +70,7 @@ refresh-same i ri ix db post h =
               rw (slotV-fld (iLo i) (iW i) db F M2 (iSide i) j, sd0, sel0 i ri)
                 (bsp (not (eqb (fld 1 db F (legB j)) 0) && eqb (fld 32 db F (legB j + 16)) M2) (λ y. rw y refl) (λ y. rw y refl)))
             (λ M2. rw (slotV-fld (iLo i) (iW i) (apply es db) F M2 (iSide i) j, (refresh-zero D M F j ix.slot v db j8 P.df P.mf P.lF fr).0) refl)
-            (λ f o zz. (refresh-zero D M F j ix.slot v db j8 P.df P.mf P.lF fr).1))
+            (λ f o. let rz = refresh-zero D M F j ix.slot v db j8 P.df P.mf P.lF fr in (λ zz. rz.1, rw rz.2 omega)))
           (λ fr. same-step' ix.prog i es db (unfold perc.CoreRefresh.refreshEffects above4 legB in rw fr grind_qf)
             (unfold perc.CoreRefresh.refreshEffects svm.Serial.noLam in rw fr refl)
             (λ k o l j2 h2. let a = nD k l in let b = nM k l in
@@ -144,7 +145,7 @@ claim-same i ri ix db post h =
         (bsp (not (eqb (fld 1 db F (legB j)) 0) && eqb (fld 32 db F (legB j + 16)) M2) (λ y. rw y refl) (λ y. rw y refl)))
       (λ M2. rw (slotV-fld (iLo i) (iW i) (apply es db) F M2 (iSide i) j, CR.0, sel0 i ri)
         (bsp (not (eqb (fld 1 (apply es db) F (legB j)) 0) && eqb (fld 32 (apply es db) F (legB j + 16)) M2) (λ y. rw y refl) (λ y. rw y refl)))
-      (λ f o zz. CR.1))
+      (λ f o. (λ zz. CR.1, rw CR.0 omega)))
     (same-eq ix.prog i _ post q.1)
 
 -- ---- OP 14: one status byte (offset 4)
