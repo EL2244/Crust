@@ -15,7 +15,7 @@ from svm.Account use Db, fld, mem, allOk
 from svm.Bytes use rd
 from svm.Trace use sumV, nodupL
 from perc.CoreRefresh use legB, bsp
-from perc.LegSum use slotOn, sumS, legI, legV, SF, SM
+from perc.LegSum use slotOn, sumS, legI, legV, SF, SM, sm-ol
 
 -- slot j's raw·entry if it is an open leg (active, keyed to M, side ≠ 0)
 abbrev pub eSlot : List ℕ → ℕ → ℕ → ℕ
@@ -916,3 +916,16 @@ alloc-ei d L M mid M2 lL ac = unfold perc.CoreLiq.allocEffects in bsp (ltb (perc
     let post0 : eSlot (svm.Contract.apply es d L).bytes M2 j ≡ 0 = unfold eSlot slotOn perc.LegSum.sideSel in
         rw s0 (bsp (not (eqb (rd 1 (svm.Contract.apply es d L).bytes (legB j)) 0) && eqb (rd 32 (svm.Contract.apply es d L).bytes (legB j + 16)) M2) (λ t. rw t refl) (λ t. rw t refl)) in
     rw e (omega (c, pre0, post0)))
+
+-- ==== FROM A `Same` STAGE (no counted field, no market raw moved): FDI's slack kept, given the raw·entry sums and
+-- the market's other FDI fields kept
+pub fdis-same : (core U : ℕ) (d e : Db) (M σ π : ℕ) → perc.LegOps.Same core 0 d e → perc.LegOps.Same core 1 d e
+  → ((k : ℕ) → SF core d k → eI e k M ≡ eI d k M) → SM core d M
+  → fld 8 e M 192 ≡ fld 8 d M 192 → fld 8 e M 360 ≡ fld 8 d M 360 → fld 8 e M 256 ≡ fld 8 d M 256 → fld 8 e M 264 ≡ fld 8 d M 264
+  → fld 8 e M 176 ≡ fld 8 d M 176
+  → FDIs core U d M σ π → FDIs core U e M σ π
+fdis-same core U d e M σ π s0 s1 ei sm t f kl ks r I =
+  let ol = sm-ol core d M sm in
+  fdis-frame core U d e M σ π (perc.LegOps.back-of core d e s0.own s0.len s0.mg) (perc.LegRev.fwd-of core d e s0.own s0.len s0.mg) ei
+    (λ k sk. let q = perc.LegSum.sf-ol core d k sk in s0.pf k M q.0 q.1) (λ k sk. let q = perc.LegSum.sf-ol core d k sk in s1.pf k M q.0 q.1)
+    (unfold lhsOf in rw (t, f, kl, ks, s0.mk M ol.0 ol.1, s1.mk M ol.0 ol.1) refl) r I
