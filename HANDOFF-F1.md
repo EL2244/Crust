@@ -97,7 +97,10 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
 ## IM gate
 
 - Fixtures `CloseBelowIm` (refused, 107) and `CloseAllBelowIm` (passes) exist, single-leg.
-- The two-market cross fixture (both leg orders, plus the boundary pair) is NOT built. Nothing has been filed.
+- The two-market cross fixture is built (`CrossFx`, tools/gen_cross.py; model = Python port): big-leg-first passes,
+  small-leg-first 107 with its boundary pair, and equal legs between MM and IM are refused in BOTH orders. So F1 carries
+  the named premise "equity ≥ IM left + spread for some leg order, else a top-up (outside funds)". Not filed upstream:
+  the IM gate on a spread-paying reduce is the protocol's rule, not a defect.
 - If a top-up works, F1 carries "needs outside funds" as a named premise.
 
 ## #236 counts (one enumeration)
