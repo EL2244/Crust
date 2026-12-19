@@ -23,3 +23,5 @@ threading an existing pattern runs ~0.5-1x.
 - Half 1: generic per-pool ledger step `perc.Prog.Ledger.ledger-one` (+ drop1, sumv-le moved), 69 generic lines, checked first try.
 - Half 2: ShareSum call sites: `ss-two` (one receipt + its pool change), `pool-at`, `rec-at`; ss-withdraw 79 -> 29, ss-deposit 90 -> 37; ss-same/ss-eff -> `RS` + `ss-dep : DepOn (ShareSum I) RS`, request/cancel by `eff-free ... refl`.
 - Result (closure_loc): ShareSum 499 -> 394 per-program, + 69 generic (Ledger). No GPU used for this step (the obligations were one-shot edits that checked first try).
+- Step 2 (12-19, after A-E landed): ShareSum on svm.Trace.pinv-trace (`ss-pinv : PInv world I.ins ShareSum`); generic Prog/Owned (`Back`, pkeep-back, reap-back: loc + reaps from one per-invariant lemma `ss-back`); InsBridge adapted to exN's new K argument (K0, k0-ok, mk0).
+  Result: ShareSum file 364 = 301 ShareSum-specific + 63 shared Percolator world frame (Core/token keep module accounts; also used by PoolWatch, LpExitBytes); generic 69 Ledger + 12 Owned. vs 499: 1.37x file, 1.66x specific -> NO-GO by the bar (>250).

@@ -43,31 +43,25 @@ pub rec-nz : (I : perc.Global.Ids) (p : ℕ) (a : Account) → recOf I p a ≡ t
 unfolding recOf perc.Receipts.liveRec
 rec-nz I p a h z = let m : svm.Bytes.rd 4 a.bytes perc.Ins.Layout.R_magic ≡ 0 = svm.Trace.rd-zeros-of 4 a.bytes _ z in absurd (grind_qf (h, m))
 
--- a module account at the post-state came, kept, from the pre-state (a step keeping the module's accounts)
-pub ck-back : (I : perc.Global.Ids) (d e : Db) (k : ℕ) → perc.Buckets.CoreKept I.ins d e → (e k).owner ≡ I.ins
-  → (svm.Trace.zeros (e k).bytes ≡ true → ⊥) → svm.Trace.Kept (d k) (e k)
-ck-back I d e k c o nz = bsp (eqb (d k).owner I.ins)
-  (λ z. c.0 k ((eqb-eq-true_iff _ _).0 z)) (λ z. absurd (nz (c.1 k ((eqb-eq-false_iff _ _).0 z) o)))
+-- a step under which every pool was a pool with no larger total, and every live receipt was one with no fewer shares
+pub ss-mono : (I : perc.Global.Ids) (d e : Db)
+  → ((p : ℕ) → isPool I (e p) ≡ true → (isPool I (d p) ≡ true) × (fld 8 d p P_totalShares ≤ fld 8 e p P_totalShares))
+  → ((p r : ℕ) → recOf I p (e r) ≡ true → (recOf I p (d r) ≡ true) × (shV e r ≤ shV d r)) → ShareSum I d → ShareSum I e
+ss-mono I d e hp hr A p pe =
+  let q = hp p pe in
+  ( (A p q.0).0 , λ S nd mm.
+    let a = (A p q.0).1 S nd (λ r m. (hr p r (mm r m)).0) in
+    omega (perc.Prog.Ledger.sumv-le shV d e S (λ r m. (hr p r (mm r m)).1), a, q.1) )
 
-pub pool-back : (I : perc.Global.Ids) (a b : Account) → svm.Trace.Kept a b → isPool I b ≡ true → isPool I a ≡ true
-unfolding isPool
-pool-back I a b k h = rw (← k.0, ← k.1) h
+-- ==== THE LEDGER READS ONLY THE MODULE'S ACCOUNTS WITH DATA: a step after which every such account came unchanged keeps it
+pub ss-back : (I : perc.Global.Ids) (d e : Db) → perc.Prog.Owned.Back I.ins d e → ShareSum I d → ShareSum I e
+unfolding isPool recOf perc.Receipts.liveRec
+ss-back I d e b = ss-mono I d e
+  (λ p pe. let x = b p (pool-own I (e p) pe) (pool-nz I (e p) pe) in (rw (← x.0, ← x.1) pe, omega (svm.Account.fld-bytes 8 d e p P_totalShares x.0)))
+  (λ p r re. let x = b r (rec-own I p (e r) re) (rec-nz I p (e r) re) in (rw (← x.0, ← x.1) re, omega (svm.Account.fld-bytes 8 d e r R_shares x.0)))
 
-pub rec-back : (I : perc.Global.Ids) (p : ℕ) (a b : Account) → svm.Trace.Kept a b → recOf I p b ≡ true → recOf I p a ≡ true
-unfolding recOf perc.Receipts.liveRec
-rec-back I p a b k h = rw (← k.0, ← k.1) h
-
--- ==== A STEP KEEPING EVERY MODULE ACCOUNT (and admitting no new module account with data) KEEPS THE LEDGER
 pub ss-ck : (I : perc.Global.Ids) (d e : Db) → perc.Buckets.CoreKept I.ins d e → ShareSum I d → ShareSum I e
-ss-ck I d e c A p pe =
-  let kp = ck-back I d e p c (pool-own I (e p) pe) (pool-nz I (e p) pe) in
-  let pd = pool-back I (d p) (e p) kp pe in
-  ( (A p pd).0 , λ S nd mm.
-    let kr : (r : ℕ) → mem r S ≡ true → svm.Trace.Kept (d r) (e r) = λ r m. ck-back I d e r c (rec-own I p (e r) (mm r m)) (rec-nz I p (e r) (mm r m)) in
-    let s1 : sumV shV e S ≡ sumV shV d S = svm.Trace.sumv-frame shV d e S (λ r m. svm.Account.fld-bytes 8 d e r R_shares (kr r m).0) in
-    let t1 : fld 8 e p P_totalShares ≡ fld 8 d p P_totalShares = svm.Account.fld-bytes 8 d e p P_totalShares kp.0 in
-    let a = (A p pd).1 S nd (λ r m. rec-back I p (d r) (e r) (kr r m) (mm r m)) in
-    omega (s1, t1, a) )
+ss-ck I d e c = ss-back I d e (perc.Prog.Owned.pkeep-back I.ins d e c)
 
 -- ==== CORE KEEPS THE MODULE'S ACCOUNTS (and only the matcher CPI can hand Core-unrelated accounts to the module, zeroed)
 pub chain-own : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
@@ -146,16 +140,6 @@ pub local-ss : (I : perc.Global.Ids) (p : ℕ) → (p ≡ I.ins → ⊥) → per
 local-ss I p ni cs es d d' h w a =
   let ot : (j : ℕ) → (d' j).owner ≡ (d j).owner = λ j. let s = svm.Contract.step-ok cs es d d' h in rw (← s.1) (svm.Contract.apply-owner es d j) in
   ss-ck I d d' ( λ k o. svm.Trace.step-others p cs es d d' h w k (λ x. ni (sym x ∙ o)) , λ k n o. absurd (n (sym (ot k) ∙ o)) ) a
-
--- a step under which every pool was a pool with no larger total, and every live receipt was one with no fewer shares
-pub ss-mono : (I : perc.Global.Ids) (d e : Db)
-  → ((p : ℕ) → isPool I (e p) ≡ true → (isPool I (d p) ≡ true) × (fld 8 d p P_totalShares ≤ fld 8 e p P_totalShares))
-  → ((p r : ℕ) → recOf I p (e r) ≡ true → (recOf I p (d r) ≡ true) × (shV e r ≤ shV d r)) → ShareSum I d → ShareSum I e
-ss-mono I d e hp hr A p pe =
-  let q = hp p pe in
-  ( (A p q.0).0 , λ S nd mm.
-    let a = (A p q.0).1 S nd (λ r m. (hr p r (mm r m)).0) in
-    omega (perc.Prog.Ledger.sumv-le shV d e S (λ r m. (hr p r (mm r m)).1), a, q.1) )
 
 -- ... in particular the ledger reads only owners, sizes, and the magic / pool binding / shares / totalShares bytes
 abbrev pub RS : List (ℕ × ℕ)
@@ -420,39 +404,20 @@ ins-ss I P ix db post pi h A =
     go true false false false false false true hg = let q = svm.Contract.step-ok _ _ db post hg in std.Path.subst (λ x. ShareSum I x) q.1 (ss-cancel I ix db A)
     go true false false false false false false hg = absurd cc
 
--- reaping keeps the ledger (a reaped account is empty: no pool, no receipt)
-pub reaps-ss : (I : perc.Global.Ids) (ws : List ℕ) (db : Db) → ShareSum I db → ShareSum I (svm.Trace.reapWs ws db)
-reaps-ss I ws db A p pe =
-  let R = svm.Trace.reapWs ws db in
-  let keep : (k : ℕ) → (R k ≡ svm.Account.empty → ⊥) → R k ≡ db k = λ k n. go k (svm.Trace.reapWs-cases ws db k) n in
-  let ep : R p ≡ db p = keep p (λ z. let w : isPool I svm.Account.empty ≡ true = rw z at pe in absurd (unfold isPool in grind_qf w)) in
-  let pd : isPool I (db p) ≡ true = rw ep at pe in
-  ( (A p pd).0 , λ S nd mm.
-    let er : (r : ℕ) → mem r S ≡ true → R r ≡ db r = λ r m. keep r (λ z. let w : recOf I p svm.Account.empty ≡ true = rw z at (mm r m) in
-        absurd (unfold recOf perc.Receipts.liveRec in grind_qf w)) in
-    let sf = svm.Trace.sumv-frame shV db R S (λ r m. unfold fld in rw (er r m) refl) in
-    let a = (A p pd).1 S nd (λ r m. rw (er r m) at (mm r m)) in
-    let t : fld 8 R p P_totalShares ≡ fld 8 db p P_totalShares = unfold fld in rw ep refl in
-    omega (sf, a, t) )
-  where
-    go : (k : ℕ) → (svm.Trace.reapWs ws db k ≡ db k) ⊎ (svm.Trace.reapWs ws db k ≡ svm.Account.empty) → (svm.Trace.reapWs ws db k ≡ svm.Account.empty → ⊥) → svm.Trace.reapWs ws db k ≡ db k
-    go k (inl e) n = e
-    go k (inr e) n = absurd (n e)
-
--- ==== EVERY STEP OF THE WORLD KEEPS THE LEDGER
-pub world-ss : (I : perc.Global.Ids) (P : perc.Global.Params) → svm.Trace.RelKeeps (perc.Global.world I P) (ShareSum I)
+-- ==== EVERY STEP OF THE WORLD KEEPS THE LEDGER (foreign programs, reaping and the trace lifting: svm.Trace.pinv-trace)
+pub ss-pinv : (I : perc.Global.Ids) (P : perc.Global.Params) → svm.Trace.PInv (perc.Global.world I P) I.ins (ShareSum I)
 unfolding perc.Global.world
-world-ss I P = record
-  { ours = λ ix db post m s h fr a. go ix db post m (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h a
-  ; foreign = λ ix db post m s f sp fr a. ss-ck I db post (perc.Buckets.ck-foreign I.ins W db post cr f) a
-  ; reaps = λ ws db a. reaps-ss I ws db a
-  ; ext = λ d d' e a. rw (std.Path.fun_ext e) a }
+ss-pinv I P = record
+  { loc = λ d e c a. ss-ck I d e c a
+  ; own = λ ix db post pi s h fr a. go ix db post (std.Path.subst (λ z. mem z (perc.Global.world I P).regIds ≡ true) (sym pi) cr) (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl
+      (std.Path.subst (λ z. (perc.Global.world I P).run z ix db ≡ ok post) (sym pi) h) a
+  ; others = λ ix db post m ni s h fr a. go ix db post m (eqb ix.prog I.core) (eqb ix.prog I.ins) refl refl h a
+  ; reaps = λ ws db a. ss-back I db _ (perc.Prog.Owned.reap-back I.ins ws db) a
+  ; reg = cr }
   where
-    W : svm.Trace.World
-    W = perc.Global.world I P
-    cr : mem I.ins W.regIds ≡ true
+    cr : mem I.ins (perc.Global.world I P).regIds ≡ true
     cr = unfold perc.Global.world mem in grind_qf (eqb-refl I.ins)
-    go : (ix : Ix) (db post : Db) → mem ix.prog W.regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
+    go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
       → cond t (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → ShareSum I db → ShareSum I post
     go ix db post m true u e e2 h a = ss-ck I db post (core-ck I P ix db post h ((eqb-eq-true_iff _ _).0 e)) a
@@ -468,4 +433,4 @@ world-ss I P = record
 -- CPIs) the same holds
 pub share-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) → ShareSum I g.db
   → svm.Trace.Reach (perc.Global.world I P) g d → ShareSum I d.db
-share-trace I P = svm.Trace.rel-trace (perc.Global.world I P) (ShareSum I) (world-ss I P)
+share-trace I P = svm.Trace.pinv-trace (perc.Global.world I P) I.ins (ShareSum I) (ss-pinv I P)
