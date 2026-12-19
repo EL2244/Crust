@@ -6,12 +6,12 @@ from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
-from svm.Account use Db, fld, mem, allOk, ok, bind-ok
+from svm.Account use Db, Ix, key, fld, mem, allOk, ok, bind-ok
 from svm.Contract use Eff, apply, step-ok
 from perc.CoreRefresh use legB, bsp
 from perc.CoreOwn use Kinds
 from perc.Showcase.PnlStep use flp
-from perc.Showcase.DebtOther use OthM, Off, othm-refl, othm-trans, othm-eq, off-of, off-key, snoc, sar-oth, credit-oth, debit-oth, sync-oth, free-oth, hdr-oth, spread-oth, alloc-oth, tfee-oth, alloc-off0
+from perc.Showcase.DebtOther use OthM, Off, othm-refl, othm-trans, othm-eq, off-of, off-key, snoc, sar-oth, credit-oth, debit-oth, sync-oth, free-oth, hdr-oth, spread-oth, alloc-oth, tfee-oth, alloc-off0, spread-step-oth, mkt-oth, opt-oth, spread-cond-oth
 
 -- ==== OP 11, MODE 1: the close of A's long and B's short
 pub close-oth : (a : perc.CoreTrade.TA) (A B : ℕ) (db post : Db)
@@ -195,3 +195,175 @@ open-oth a A B db post kA0 kB0 ab kb h =
   -- 14. the IM checks (no writes)
   let e14 : d13 ≡ post = sym (svm.Contract.apply-nil d13) ∙ (step-ok _ [] d13 post b13.2).1 in
   othm-trans db d1 post M O1 (othm-trans d1 d13 post M O13 (othm-eq d13 post M e14))
+
+-- ==== OP 11, MODES 2 / 3: the hand-off of L's leg to S
+pub hand-oth : (a : perc.CoreTrade.TA) (mode L S : ℕ) (db post : Db)
+  → Kinds a.prog db a.D a.M L → Kinds a.prog db a.D a.M S → eqb L S ≡ false → a.M < perc.Showcase.PnlStep.K256
+  → perc.CoreTrade.tradeHand a mode L S db ≡ ok post → OthM db post a.M
+unfolding perc.CoreTrade.tradeHand
+hand-oth a mode L S db post kL0 kS0 ls kb h =
+  let D = a.D in let M = a.M in let mid = fld 8 db M 8 in
+  let lD = kL0.lD in let lM = kL0.lM in let lL = kL0.lF in let lS = kS0.lF in
+  let tgt = cond (eqb mode 2) 1 2 in
+  let oiSide = fld 8 db M (cond (eqb mode 2) 208 216) in
+  let kS = perc.CoreRefresh.findLeg db L mid in let kB = perc.CoreLiq.slotOf db S mid in
+  -- 1. the buyer's alloc
+  let b1 = bind-ok _ _ post h in
+  let q1 = step-ok _ _ db b1.0 b1.1 in
+  let a1 : (allOk (perc.CoreTrade.handPre a mode L db) && allOk (perc.CoreLiq.allocChecks db S M mid)) ≡ true = rw (svm.Contract.allOk-append _ _) at q1.0 in
+  let ac1 : allOk (perc.CoreLiq.allocChecks db S M mid) ≡ true = grind_qf a1 in
+  let kB8 : kB < 8 = perc.CoreTradePost.alloc-k8 db S M mid ac1 in
+  let pre : allOk (perc.CoreTrade.handPre a mode L db) ≡ true = grind_qf a1 in
+  let hp : (ltb kS 8 ≡ true) × (eqb (fld 1 db L (legB kS + 1)) tgt ≡ true) = unfold perc.CoreTrade.handPre allOk in grind_qf pre in
+  let kS8 : kS < 8 = (ltb-eq-true_iff _ _).0 hp.0 in
+  let onL = perc.LegOpen.on-act db L kS M (perc.Showcase.PnlStep.hand-live a mode L db pre).0 in
+  let oL : Off (db L).bytes M kS = off-key db L kS M onL.1 in
+  let oS : Off (db S).bytes M kB = alloc-off0 db S M mid ac1 in
+  let d1 = b1.0 in
+  let O1 = snoc db db d1 M _ (othm-refl db M) q1.1 (alloc-oth db D M S mid lD lM lS ac1 kb) in
+  let Lg = λ (e : Db) (O : OthM db e M) (k n : ℕ) (l : native.List.length (db k).bytes ≡ n). let z : native.List.length (e k).bytes ≡ n = O.len k ∙ l in z in
+  let OL = λ (e : Db) (O : OthM db e M). off-of db e M L kS O lL kS8 oL in
+  let OS = λ (e : Db) (O : OthM db e M). off-of db e M S kB O lS kB8 oS in
+  -- 2. the seller's settle (after the buyer's side check), 3. the buyer's settle
+  let uL = perc.CoreRefresh.refreshVG false d1 D M L kS a.slot in
+  let b2 = bind-ok (svm.Contract.step ((eqb (fld 1 d1 S (legB kB + 1)) 0 || eqb (fld 1 d1 S (legB kB + 1)) tgt, perc.CoreLiq.invalidSide) ∷ uL.cs)
+      (perc.CoreLiq.sarEffects D M L kS a.slot uL) d1) _ post b1.2 in
+  let q2 = step-ok _ _ d1 b2.0 b2.1 in
+  let d2 = b2.0 in
+  let O2 = snoc db d1 d2 M _ O1 q2.1 (sar-oth D M L kS a.slot uL d1 kS8 (Lg d1 O1 D 136 lD) (Lg d1 O1 M 464 lM) (Lg d1 O1 L 976 lL) (OL d1 O1)) in
+  let uS = perc.CoreRefresh.refreshVG false d2 D M S kB a.slot in
+  let b3 = bind-ok (svm.Contract.step uS.cs (perc.CoreLiq.sarEffects D M S kB a.slot uS) d2) _ post b2.2 in
+  let q3 = step-ok _ _ d2 b3.0 b3.1 in
+  let d3 = b3.0 in
+  let O3 = snoc db d2 d3 M _ O2 q3.1 (sar-oth D M S kB a.slot uS d2 kB8 (Lg d2 O2 D 136 lD) (Lg d2 O2 M 464 lM) (Lg d2 O2 S 976 lS) (OS d2 O2)) in
+  -- 4. the seller's debit, 5. its sync
+  let rSell = fld 8 d3 L (legB kS + 48) in let rMkt = fld 8 d3 M (cond (eqb mode 2) 224 232) in
+  let xf = perc.CoreTrade.redOf oiSide rMkt rSell a.qty in
+  let RA = perc.CoreTrade.redOk oiSide rMkt rSell a.qty in
+  let RB = [ (eqb (rSell - xf) 0 || (perc.CoreLiq.closeCapOk (rSell - xf) oiSide rMkt && ltb 0 (perc.CoreLiq.closeCap (rSell - xf) oiSide rMkt)), perc.Errors.invalidParams) ] in
+  let RC = perc.CoreLiq.debitChecks d3 M L kS xf in
+  let e4 = perc.CoreLiq.debitEffects d3 M L kS xf in
+  let b4 = bind-ok (svm.Contract.step (std.List.◌++◌ RA (std.List.◌++◌ RB RC)) e4 d3) _ post b3.2 in
+  let q4 = step-ok _ _ d3 b4.0 b4.1 in
+  let d4 = b4.0 in
+  let O4 = snoc db d3 d4 M e4 O3 q4.1 (debit-oth d3 D M L kS xf kS8 (Lg d3 O3 D 136 lD) (Lg d3 O3 M 464 lM) (Lg d3 O3 L 976 lL) (OL d3 O3)) in
+  let b5 = bind-ok (perc.CoreLiq.syncStep M L kS a.slot d4) _ post b4.2 in
+  let q5 = step-ok (perc.CoreLiq.syncChecks d4 M L kS) (perc.CoreLiq.syncEffects d4 M L kS a.slot) d4 b5.0 (unfold perc.CoreLiq.syncStep in b5.1) in
+  let d5 = b5.0 in
+  let O5 = snoc db d4 d5 M _ O4 q5.1 (sync-oth d4 D M L kS a.slot kS8 (Lg d4 O4 D 136 lD) (Lg d4 O4 M 464 lM) (Lg d4 O4 L 976 lL) (OL d4 O4)) in
+  -- 6. the spread
+  let b6 = bind-ok (cond (eqb mode 2) (perc.CoreTrade.spreadStep M S L a.qty a.exec true d5) (perc.CoreTrade.spreadStep M L S a.qty a.exec true d5)) _ post b5.2 in
+  let d6 = b6.0 in
+  let lD5 = Lg d5 O5 D 136 lD in let lM5 = Lg d5 O5 M 464 lM in let lL5 = Lg d5 O5 L 976 lL in let lS5 = Lg d5 O5 S 976 lS in
+  let S6 : OthM d5 d6 M = spread-cond-oth (eqb mode 2) d5 d6 D M L S a.qty a.exec true lD5 lM5 lL5 lS5 b6.1 in
+  let O6 = othm-trans db d5 d6 M O5 S6 in
+  -- 7. the fee's require (no writes), 8. the buyer's fee
+  let fee = perc.CoreRefresh.mreq a.qty (fld 8 d6 M 80) (fld 8 d6 M 152) in
+  let b7 = bind-ok (svm.Contract.step _ [] d6) _ post b6.2 in
+  let d7 = b7.0 in
+  let O7 = othm-trans db d6 d7 M O6 (othm-eq d6 d7 M (sym (svm.Contract.apply-nil d6) ∙ (step-ok _ [] d6 d7 b7.1).1)) in
+  let b8 = bind-ok (perc.CoreTrade.feeStep D M S fee d7) _ post b7.2 in
+  let d8 = b8.0 in
+  let O8 = othm-trans db d7 d8 M O7 (tfee-oth d7 d8 D M S fee (Lg d7 O7 D 136 lD) (Lg d7 O7 M 464 lM) (Lg d7 O7 S 976 lS) b8.1) in
+  -- 9. the premium EWMA
+  let x9 = cond (perc.CoreTrade.premOn d8 M a.exec oiSide) (perc.CoreTrade.premV d8 M a.qty a.exec oiSide) (fld 8 d8 M 352) in
+  let e9 = cond (eqb fee 0) [] [ svm.Contract.wfield 8 M 352 x9 ] in
+  let b9 = bind-ok (svm.Contract.step [] e9 d8) _ post b8.2 in
+  let q9 = step-ok [] e9 d8 b9.0 b9.1 in
+  let d9 = b9.0 in
+  let O9 = snoc db d8 d9 M e9 O8 q9.1 (opt-oth (eqb fee 0) d8 D M S 352 x9 omega (Lg d8 O8 D 136 lD) (Lg d8 O8 M 464 lM) (Lg d8 O8 S 976 lS)) in
+  -- 10. the buyer's credit, 11. its sync
+  let b10 = bind-ok (svm.Contract.step (perc.CoreLiq.creditChecks d9 M S kB xf) (perc.CoreLiq.creditEffects d9 M S kB tgt xf) d9) _ post b9.2 in
+  let q10 = step-ok _ _ d9 b10.0 b10.1 in
+  let d10 = b10.0 in
+  let O10 = snoc db d9 d10 M _ O9 q10.1 (credit-oth d9 D M S kB tgt xf kB8 (Lg d9 O9 D 136 lD) (Lg d9 O9 M 464 lM) (Lg d9 O9 S 976 lS) (OS d9 O9)) in
+  let b11 = bind-ok (perc.CoreLiq.syncStep M S kB a.slot d10) _ post b10.2 in
+  let q11 = step-ok (perc.CoreLiq.syncChecks d10 M S kB) (perc.CoreLiq.syncEffects d10 M S kB a.slot) d10 b11.0 (unfold perc.CoreLiq.syncStep in b11.1) in
+  let d11 = b11.0 in
+  let O11 = snoc db d10 d11 M _ O10 q11.1 (sync-oth d10 D M S kB a.slot kB8 (Lg d10 O10 D 136 lD) (Lg d10 O10 M 464 lM) (Lg d10 O10 S 976 lS) (OS d10 O10)) in
+  -- 12. the IM checks (no writes), 13. the seller's free
+  let b12 = bind-ok (svm.Contract.step _ [] d11) _ post b11.2 in
+  let d12 = b12.0 in
+  let O12 = othm-trans db d11 d12 M O11 (othm-eq d11 d12 M (sym (svm.Contract.apply-nil d11) ∙ (step-ok _ [] d11 d12 b12.1).1)) in
+  othm-trans db d12 post M O12 (free-oth d12 post D M L kS kS8 (Lg d12 O12 D 136 lD) (Lg d12 O12 M 464 lM) (Lg d12 O12 L 976 lL) (OL d12 O12) b12.2)
+
+-- ==== OP 11, MODE 4: a close, a hand-off, an open, each maybe empty
+pub net-oth : (a : perc.CoreTrade.TA) (B S : ℕ) (db post : Db) → Kinds a.prog db a.D a.M B → Kinds a.prog db a.D a.M S → eqb B S ≡ false
+  → a.M < perc.Showcase.PnlStep.K256 → perc.CoreTrade.tradeNet a B S db ≡ ok post → OthM db post a.M
+unfolding perc.CoreTrade.tradeNet
+net-oth a B S db post kB0 kS0 bs kb h =
+  let M = a.M in
+  let both = perc.CoreRefresh.mn a.qty (perc.CoreRefresh.mn (perc.CoreTrade.closeCapOf db M B 2) (perc.CoreTrade.closeCapOf db M S 1)) in
+  let b0 = bind-ok _ _ post h in
+  let e0 : db ≡ b0.0 = sym (svm.Contract.apply-nil db) ∙ (step-ok _ [] db b0.0 b0.1).1 in
+  let b1 = bind-ok (cond (ltb 0 both) (perc.CoreTrade.tradeClose (perc.CoreTrade.withQ a both) S B b0.0) (ok b0.0)) _ post b0.2 in
+  let d1 = b1.0 in
+  let h1 : cond (ltb 0 both) (perc.CoreTrade.tradeClose (perc.CoreTrade.withQ a both) S B db) (ok db) ≡ ok d1 = rw (← e0) at b1.1 in
+  let C1 = c1 (ltb 0 both) db d1 kB0 kS0 h1 in
+  let rem1 = a.qty - both in
+  let rS = perc.CoreTrade.closeCapOf d1 M S 1 in let rB = perc.CoreTrade.closeCapOf d1 M B 2 in
+  let b1b = bind-ok _ _ post b1.2 in
+  let e1 : d1 ≡ b1b.0 = sym (svm.Contract.apply-nil d1) ∙ (step-ok _ [] d1 b1b.0 b1b.1).1 in
+  let hS = perc.CoreRefresh.mn rem1 rS in let hB = perc.CoreRefresh.mn rem1 rB in
+  let b2 = bind-ok (cond (eqb rem1 0) (ok b1b.0) (cond (ltb 0 rS) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hS) 2 S B b1b.0)
+      (cond (ltb 0 rB) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hB) 3 B S b1b.0) (ok b1b.0)))) _ post b1b.2 in
+  let d2 = b2.0 in
+  let h2 : cond (eqb rem1 0) (ok d1) (cond (ltb 0 rS) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hS) 2 S B d1)
+      (cond (ltb 0 rB) (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a hB) 3 B S d1) (ok d1))) ≡ ok d2 = rw (← e1) at b2.1 in
+  let C2 = c2 (eqb rem1 0) (ltb 0 rS) (ltb 0 rB) hS hB d1 d2 C1.1 C1.2 h2 in
+  let rem2 = cond (eqb rem1 0) 0 (cond (ltb 0 rS) (rem1 - hS) (cond (ltb 0 rB) (rem1 - hB) rem1)) in
+  let O3 = c3 (ltb 0 rem2) rem2 d2 post C2.1 C2.2 b2.2 in
+  othm-trans db d1 post M C1.0 (othm-trans d1 d2 post M C2.0 O3)
+  where
+    sb : eqb S B ≡ false
+    sb = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 bs (sym x))
+    c1 : (x : Bool) (d e : Db) → Kinds a.prog d a.D a.M B → Kinds a.prog d a.D a.M S
+      → cond x (perc.CoreTrade.tradeClose (perc.CoreTrade.withQ a (perc.CoreRefresh.mn a.qty (perc.CoreRefresh.mn (perc.CoreTrade.closeCapOf db a.M B 2) (perc.CoreTrade.closeCapOf db a.M S 1)))) S B d) (ok d) ≡ ok e
+      → OthM d e a.M × Kinds a.prog e a.D a.M B × Kinds a.prog e a.D a.M S
+    c1 true d e kb2 ks hc =
+      let r = perc.CoreTradePost.close-seg (perc.CoreTrade.withQ a _) S B {E = perc.LegTrade.Tv} {CE = perc.LegTrade.Tv} {FS = perc.LegTrade.Tv} d e ks kb2 sb refl refl refl refl refl hc in
+      (close-oth (perc.CoreTrade.withQ a _) S B d e ks kb2 sb hc, r.2, r.1)
+    c1 false d e kb2 ks hc = let p : d ≡ e = perc.CoreLiqPost.ok-inj d e hc in (othm-eq d e a.M p, rw (← p) kb2, rw (← p) ks)
+    c2 : (x y z : Bool) (qS qB : ℕ) (d e : Db) → Kinds a.prog d a.D a.M B → Kinds a.prog d a.D a.M S
+      → cond x (ok d) (cond y (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a qS) 2 S B d) (cond z (perc.CoreTrade.tradeHand (perc.CoreTrade.withQ a qB) 3 B S d) (ok d))) ≡ ok e
+      → OthM d e a.M × Kinds a.prog e a.D a.M B × Kinds a.prog e a.D a.M S
+    c2 true y z qS qB d e kb2 ks hc = let p : d ≡ e = perc.CoreLiqPost.ok-inj d e hc in (othm-eq d e a.M p, rw (← p) kb2, rw (← p) ks)
+    c2 false true z qS qB d e kb2 ks hc =
+      let r = perc.CoreTradePost.hand-seg (perc.CoreTrade.withQ a qS) 2 S B {E = perc.LegTrade.Tv} {CE = perc.LegTrade.Tv} {FS = perc.LegTrade.Tv} d e ks kb2 sb refl refl refl refl refl hc in
+      (hand-oth (perc.CoreTrade.withQ a qS) 2 S B d e ks kb2 sb kb hc, r.2, r.1)
+    c2 false false true qS qB d e kb2 ks hc =
+      let r = perc.CoreTradePost.hand-seg (perc.CoreTrade.withQ a qB) 3 B S {E = perc.LegTrade.Tv} {CE = perc.LegTrade.Tv} {FS = perc.LegTrade.Tv} d e kb2 ks bs refl refl refl refl refl hc in
+      (hand-oth (perc.CoreTrade.withQ a qB) 3 B S d e kb2 ks bs kb hc, r.1, r.2)
+    c2 false false false qS qB d e kb2 ks hc = let p : d ≡ e = perc.CoreLiqPost.ok-inj d e hc in (othm-eq d e a.M p, rw (← p) kb2, rw (← p) ks)
+    c3 : (x : Bool) (q : ℕ) (d e : Db) → Kinds a.prog d a.D a.M B → Kinds a.prog d a.D a.M S
+      → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.withQ a q) B S d) (ok d) ≡ ok e → OthM d e a.M
+    c3 true q d e kb2 ks hc = open-oth (perc.CoreTrade.withQ a q) B S d e kb2 ks bs kb hc
+    c3 false q d e kb2 ks hc = othm-eq d e a.M (perc.CoreLiqPost.ok-inj d e hc)
+
+-- ==== OP 11
+pub trade-oth : (ix : Ix) (db post : Db) → perc.LegTrade.LegW ix.prog db → perc.CoreTrade.trade ix db ≡ ok post → OthM db post (perc.CoreTrade.taOf ix).M
+unfolding perc.CoreTrade.trade
+trade-oth ix db post W h =
+  let b = bind-ok _ _ post h in
+  let q = step-ok _ [] db b.0 b.1 in
+  let e0 : b.0 ≡ db = sym q.1 ∙ svm.Contract.apply-nil db in
+  let H = perc.CoreTradePost.head-t ix db q.0 in
+  let md = perc.CoreTrade.modeT ix in
+  go H (eqb md 0) (eqb md 1) (eqb md 2 || eqb md 3) (eqb md 4) (rw e0 at b.2)
+  where
+    go : perc.CoreTradePost.HeadT ix db → (x y z w : Bool)
+      → cond x (perc.CoreTrade.tradeOpen (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
+          (cond y (perc.CoreTrade.tradeClose (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db)
+          (cond z (perc.CoreTrade.tradeHand (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db)
+          (cond w (perc.CoreTrade.tradeNet (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db) (svm.Account.err perc.Errors.invalidParams)))) ≡ ok post
+      → OthM db post (perc.CoreTrade.taOf ix).M
+    go H true y z w h2 = open-oth (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab (perc.LegTrade.kb-of ix.prog db _ _ (key ix 2) H.kA W.1) h2
+    go H false true z w h2 = close-oth (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab h2
+    go H false false true w h2 = hand-oth (perc.CoreTrade.taOf ix) (perc.CoreTrade.modeT ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab (perc.LegTrade.kb-of ix.prog db _ _ (key ix 2) H.kA W.1) h2
+    go H false false false true h2 = net-oth (perc.CoreTrade.taOf ix) (key ix 2) (key ix 4) db post H.kA H.kB H.ab (perc.LegTrade.kb-of ix.prog db _ _ (key ix 2) H.kA W.1) h2
+    go H false false false false h2 = absurd (let z : svm.Account.err perc.Errors.invalidParams ≡ ok post = h2 in cc)
+
+-- op 11 keeps FDI on every market other than its own
+pub trade-other : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → perc.LegTrade.LegW ix.prog db → perc.CoreTrade.trade ix db ≡ ok post
+  → (r ≡ (perc.CoreTrade.taOf ix).M → ⊥) → perc.LegSum.SM ix.prog db r → perc.Showcase.DebtSum.FDI ix.prog U db r → perc.Showcase.DebtSum.FDI ix.prog U post r
+trade-other U ix db post r W h n smr I0 = perc.Showcase.DebtOther.othm-fdi ix.prog U db post _ r (trade-oth ix db post W h) n smr I0

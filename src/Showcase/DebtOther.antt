@@ -300,3 +300,35 @@ alloc-off0 d L M mid ac = unfold perc.CoreLiq.slotOf in bsp (ltb (perc.CoreRefre
     rw e (off-key d L _ M ((eqb-eq-true_iff _ _).0 k)))
   (λ e. let j8 : perc.CoreLiq.findEmpty d L < 8 = (ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
     rw e (inl (unfold fld in perc.LegOps.findEmpty-hit d L j8)))
+
+-- a spread step (its two parties' capital)
+pub spread-step-oth : (d e : Db) (D M A B qty exec : ℕ) (clamp : Bool)
+  → length (d D).bytes ≡ 136 → length (d M).bytes ≡ 464 → length (d A).bytes ≡ 976 → length (d B).bytes ≡ 976
+  → perc.CoreTrade.spreadStep M A B qty exec clamp d ≡ ok e → OthM d e M
+spread-step-oth d e D M A B qty exec clamp lD lM lA lB h =
+  let q = step-ok (perc.CoreTrade.spreadChecks d M A B qty exec clamp) (perc.CoreTrade.spreadEffects d M A B qty exec) d e (unfold perc.CoreTrade.spreadStep in h) in
+  rw (← q.1) (spread-oth d D M A B qty exec lD lM lA lB)
+
+-- a write of market fields only
+pub mkt-oth : (es : List Eff) (d : Db) (D M F : ℕ) → perc.LegOps.above4 es ≡ true
+  → length (d D).bytes ≡ 136 → length (d M).bytes ≡ 464 → length (d F).bytes ≡ 976
+  → ((k : ℕ) → eqb k M ≡ false → apply es d k ≡ d k) → OthM d (apply es d) M
+mkt-oth es d D M F a4 lD lM lF fr =
+  let mF : eqb F M ≡ false = perc.LegOps.ne-len d F M 976 464 lF lM (λ x. absurd cc) in
+  let s = λ (i : ℕ) (hi : i < 8). sl-same d (apply es d) F M (fr F mF) i in
+  othm-st es d D M F F a4 lD lM lF lF (λ k x y z w. fr k y) s s
+
+-- an optional single market write
+pub opt-oth : (x : Bool) (d : Db) (D M F o v : ℕ) → 4 ≤ o
+  → length (d D).bytes ≡ 136 → length (d M).bytes ≡ 464 → length (d F).bytes ≡ 976
+  → OthM d (apply (cond x [] [ svm.Contract.wfield 8 M o v ]) d) M
+opt-oth true d D M F o v ho lD lM lF = othm-eq d (apply [] d) M (sym (svm.Contract.apply-nil d))
+opt-oth false d D M F o v ho lD lM lF = mkt-oth [ svm.Contract.wfield 8 M o v ] d D M F (unfold perc.LegOps.above4 in grind_qf ho) lD lM lF
+  (λ k n. svm.Contract.apply-frame _ d k (unfold svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf n))
+
+-- a spread step whose order of parties hangs on a flag
+pub spread-cond-oth : (x : Bool) (d e : Db) (D M A B qty exec : ℕ) (clamp : Bool)
+  → length (d D).bytes ≡ 136 → length (d M).bytes ≡ 464 → length (d A).bytes ≡ 976 → length (d B).bytes ≡ 976
+  → cond x (perc.CoreTrade.spreadStep M B A qty exec clamp d) (perc.CoreTrade.spreadStep M A B qty exec clamp d) ≡ ok e → OthM d e M
+spread-cond-oth true d e D M A B qty exec clamp lD lM lA lB h = spread-step-oth d e D M B A qty exec clamp lD lM lB lA h
+spread-cond-oth false d e D M A B qty exec clamp lD lM lA lB h = spread-step-oth d e D M A B qty exec clamp lD lM lA lB h
