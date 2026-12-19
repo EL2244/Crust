@@ -943,3 +943,24 @@ pair-le-raw core db M A B jA jB s ss a8 b8 i0 i1 sm sA sB ab aA kA sAs aB kB sBs
       let sb : perc.LegSum.slotV 48 8 (db B).bytes M 2 jB ≡ fld 8 db B (legB jB + 48)
         = rw (perc.LegOps.slotV-fld 48 8 db B M 2 jB, kB, rw e at sBs, svm.Account.eqb-refl M) (rw aB refl) in
       rw e (omega (va, vb, sa, sb, perc.LegUse.two-le core 1 db M A B i1 sm sA sB ab))
+
+-- ==== A FIND-OR-ALLOC's SLOT IS SYNC-BOUNDED: an existing slot by the leg accounting, a new one flat (raw 0)
+pub alloc-syncb : (core : ℕ) (db : Db) (M S mid : ℕ) → perc.LegTrade.LegW core db → perc.LegSum.SM core db M → perc.LegSum.SF core db S
+  → eqb M S ≡ false → perc.CoreRefresh.OiR db M → perc.MarketOi.MarketCfg (db M) → allOk (perc.CoreLiq.allocChecks db S M mid) ≡ true
+  → mid ≡ fld 8 db M 8
+  → SyncB (svm.Contract.apply (perc.CoreLiq.allocEffects db S M mid) db) M S (perc.CoreLiq.slotOf db S mid)
+unfolding perc.CoreLiq.allocEffects
+alloc-syncb core db M S mid W sm sf ms oir cfg ac me = bsp (ltb (perc.CoreRefresh.findLeg db S mid) 8)
+  (λ e. let k8 : perc.CoreRefresh.findLeg db S mid < 8 = (native.Bool.ltb-eq-true_iff _ _).0 e in
+    let key : fld 32 db S (legB (perc.CoreRefresh.findLeg db S mid) + 16) ≡ M = (eqb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
+    let act : eqb (fld 1 db S (legB (perc.CoreRefresh.findLeg db S mid))) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db S mid k8) in
+    rw (e, svm.Contract.apply-nil db) (syncb-of core db M S _ W k8 sm sf act key oir cfg))
+  (λ e. let j = perc.CoreLiq.findEmpty db S in
+    let j8 : j < 8 = (native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
+    let lS = (perc.LegSum.sf-ol core db S sf).1 in
+    let es = perc.Showcase.PnlStep.allocL S M mid j in
+    let z1 : fld 1 (svm.Contract.apply es db) S (legB j + 1) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lS) (grind j8) in
+    let z48 : fld 8 (svm.Contract.apply es db) S (legB j + 48) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lS) (grind j8) in
+    let fM : svm.Contract.apply es db M ≡ db M = svm.Contract.apply-frame es db M (unfold perc.Showcase.PnlStep.allocL svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf ms) in
+    let g : (w o : ℕ) → fld w (svm.Contract.apply es db) M o ≡ fld w db M o = λ w o. unfold fld in rw fM refl in
+    rw e (rw (z1, z48) (omega, rw (g 8 216, g 8 80) oir.3, rw (g 8 136) (unfold fld in cfg.1), rw (g 8 128) (unfold fld in cfg.2), rw (g 8 296) (unfold fld in cfg.3))))
