@@ -225,16 +225,19 @@ reduceMkt db M qty redL redS =
   let oiL = fld 8 db M 208 - qty in let oiS = fld 8 db M 216 - qty in let rL = fld 8 db M 224 - redL in let rS = fld 8 db M 232 - redS in
   [ wfield 8 M 208 oiL, wfield 8 M 216 oiS, wfield 8 M 224 rL, wfield 8 M 232 rS, wfield 8 M 240 (adlOf oiL rL), wfield 8 M 248 (adlOf oiS rS) ]
 
+unfoldable pub closePre : TA → ℕ → ℕ → Db → List (Bool × ℕ)
+closePre a A B d0 = let M = a.M in let mid = fld 8 d0 M 8 in let st = fld 1 d0 M 4 in
+  let kA = findLeg d0 A mid in let kB = findLeg d0 B mid in
+  [ (ltb 0 a.qty, invalidParams), (eqb st 0 || eqb st 1, invalidStatus), (ltb kA 8 && ltb kB 8, legNotFound)
+  , (eqb (fld 32 d0 A (legB kA + 16)) M, marketMismatch), (eqb (fld 32 d0 B (legB kB + 16)) M, marketMismatch)
+  , (eqb (fld 1 d0 A (legB kA + 1)) 1 && eqb (fld 1 d0 B (legB kB + 1)) 2, invalidSide) ]
+
 unfoldable pub tradeClose : TA → ℕ → ℕ → Db → Res Db
 tradeClose a A B d0 =
   let D = a.D in let M = a.M in let mid = fld 8 d0 M 8 in let st = fld 1 d0 M 4 in
   let kA = findLeg d0 A mid in let kB = findLeg d0 B mid in
   let uA = refreshVG false d0 D M A kA a.slot in
-  bind (step (std.List.◌++◌
-      [ (ltb 0 a.qty, invalidParams), (eqb st 0 || eqb st 1, invalidStatus), (ltb kA 8 && ltb kB 8, legNotFound)
-      , (eqb (fld 32 d0 A (legB kA + 16)) M, marketMismatch), (eqb (fld 32 d0 B (legB kB + 16)) M, marketMismatch)
-      , (eqb (fld 1 d0 A (legB kA + 1)) 1 && eqb (fld 1 d0 B (legB kB + 1)) 2, invalidSide) ] uA.cs)
-      (sarEffects D M A kA a.slot uA) d0) (λ d1.
+  bind (step (std.List.◌++◌ (closePre a A B d0) uA.cs) (sarEffects D M A kA a.slot uA) d0) (λ d1.
   let uB = refreshVG false d1 D M B kB a.slot in
   bind (step uB.cs (sarEffects D M B kB a.slot uB) d1) (λ d2.
   let oiL = fld 8 d2 M 208 in let oiS = fld 8 d2 M 216 in let rML = fld 8 d2 M 224 in let rMS = fld 8 d2 M 232 in
