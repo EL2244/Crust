@@ -15,6 +15,7 @@ from perc.LegSum use SM, SF, sm-ol, sf-ol
 from perc.CoreOwn use Kinds
 from perc.CoreMatchPost use chain-kinds
 from perc.Showcase.DebtSum use FDI
+from perc.Showcase.PnlInv use InvW
 
 -- ==== A CASH OP (6, 7, 8, 24 and 9 / 25): one bucket and the Dex total
 pub cash-fdi : (core U : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post
@@ -873,7 +874,7 @@ reach-split (svm.Trace.next rc (svm.Trace.step le t)) core mc r = omega (reach-s
 
 -- ==== TRACE THEOREM in Lean's terms: the allowance grows by the history's uncovered op-12 shortfalls (CounterSum's
 -- reachUnc, the same summands S06 counts) plus the history's u64 loss saturation (reachSat; 0 unless a settle's loss
--- passed u64::MAX)
+-- passed u64::MAX: each summand is satOf, the excess of a settle's loss over the u64 value it is charged)
 pub frontedDebtInv-unc-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) (rc : svm.Trace.Reach (perc.Global.world I P) g d) (r U : ℕ)
   → B I.core U g.db r
   → B I.core (U + perc.Showcase.CounterSum.reachUnc rc I.core r + reachSat rc I.core (perc.Global.matcherOf I P) r) d.db r
@@ -881,3 +882,91 @@ frontedDebtInv-unc-trace I P g d rc r U a =
   let x = frontedDebtInv-trace I P g d rc r U a in
   let e = reach-split rc I.core (perc.Global.matcherOf I P) r in
   b-up I.core _ _ d.db r (omega e) x
+
+-- ==== FRONTED ≤ U AT EVERY RESOLVE: at a resolve's own pre-state (ACTIVE → RESOLVED needs status 1 and a flat
+-- market), the bundle and INV-W's `rp = 0 or fronted = 0` give fronted ≤ U
+pub res-chk : (ix : Ix) (db : Db) → allOk (perc.CoreLife.resolveChecks ix db) ≡ true
+  → (eqb (fld 1 db (key ix 1) 4) 1 ≡ true) × ((eqb (fld 8 db (key ix 1) 208) 0 && eqb (fld 8 db (key ix 1) 216) 0 && eqb (fld 8 db (key ix 1) 224) 0
+      && eqb (fld 8 db (key ix 1) 232) 0 && eqb (fld 8 db (key ix 1) 288) 0) ≡ true)
+unfolding perc.CoreLife.resolveChecks allOk
+res-chk ix db h = let y = rw (svm.Contract.allOk-append _ _) at h in (grind_qf y, grind_qf y)
+
+pub resolve-req : (ix : Ix) (db post : Db) → perc.CoreLife.resolveMkt ix db ≡ ok post
+  → (fld 1 db (key ix 1) 4 ≡ 1) × (fld 8 db (key ix 1) 224 ≡ 0) × (fld 8 db (key ix 1) 232 ≡ 0)
+unfolding perc.CoreLife.resolveMkt
+resolve-req ix db post h =
+  let q = svm.Contract.step-ok _ _ db post h in
+  let a = rw (svm.Contract.allOk-append (perc.CoreLife.resolveChecks ix db) _) at q.0 in
+  let c = res-chk ix db (grind_qf a) in
+  ((eqb-eq-true_iff _ _).0 c.0, (eqb-eq-true_iff _ _).0 (grind_qf c.1), (eqb-eq-true_iff _ _).0 (grind_qf c.1))
+
+pub resolve-fronted : (core U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → B core U db r → perc.Showcase.PnlInv.InvW core db
+  → perc.CoreLife.resolveMkt ix db ≡ ok post → key ix 1 ≡ r → fld 8 db r 360 ≤ U
+resolve-fronted core U ix db post r a w h kr =
+  let R = resolve-req ix db post h in
+  let s1 : fld 1 db r 4 ≡ 1 = std.Path.subst (λ x. fld 1 db x 4 ≡ 1) kr R.0 in
+  let z0 : fld 8 db r 224 ≡ 0 = std.Path.subst (λ x. fld 8 db x 224 ≡ 0) kr R.1 in
+  let z1 : fld 8 db r 232 ≡ 0 = std.Path.subst (λ x. fld 8 db x 232 ≡ 0) kr R.2 in
+  let ns : St2 db r → ⊥ = λ s. let y : 1 ≡ 2 = sym s1 ∙ s in absurd cc in
+  let fl = perc.Showcase.DebtSum.fdi-flat core U db r a.0.0 a.0.1 (a.1 ns) z0 z1 in
+  let mx : (eqb (perc.Showcase.PnlStep.rp db r) 0 || eqb (perc.Showcase.PnlStep.fr db r) 0) ≡ true = w.2 r a.0.1 in
+  bsp (eqb (perc.Showcase.PnlStep.rp db r) 0)
+    (λ e. let z : perc.Showcase.PnlStep.rp db r ≡ 0 = (eqb-eq-true_iff _ _).0 e in unfold perc.Showcase.PnlStep.rp in omega (fl, z))
+    (λ e. let z : perc.Showcase.PnlStep.fr db r ≡ 0 = (eqb-eq-true_iff _ _).0 (rw e at mx) in unfold perc.Showcase.PnlStep.fr in omega z)
+
+pub runc-16 : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → Op ix ≡ 16 → perc.Global.coreRunC fresh ix db ≡ ok post → ⊥
+unfolding perc.Global.coreRunC perc.CoreOps.coreProgram
+runc-16 fresh ix db post o h = let y = rw o at h in cc
+
+pub res-of-run : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → (perc.Global.world I P).run ix.prog ix db ≡ ok post
+  → ix.prog ≡ I.core → Op ix ≡ 16 → perc.CoreLife.resolveMkt ix db ≡ ok post
+unfolding perc.Global.world
+res-of-run I P ix db post h pc o =
+  let pe : eqb ix.prog I.core ≡ true = rw pc (svm.Account.eqb-refl I.core) in
+  sel (run-splitF (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db post (rw pe at h))
+  where
+    N : (n : ℕ) → Op ix ≡ n → (n ≡ 16 → ⊥) → perc.CoreLife.resolveMkt ix db ≡ ok post
+    N n e ne = absurd (ne (sym e ∙ o))
+    sel : CoreF (perc.Global.matcherOf I P) (perc.Global.freshOf P) ix db post → perc.CoreLife.resolveMkt ix db ≡ ok post
+    sel (inl x) = N 23 x.0 (λ z. absurd cc)
+    sel (inr (inl x)) = N 10 x.0 (λ z. absurd cc)
+    sel (inr (inr (inl x))) = N 17 x.0 (λ z. absurd cc)
+    sel (inr (inr (inr (inl x)))) = x.1
+    sel (inr (inr (inr (inr (inl x))))) = N 14 x.0 (λ z. absurd cc)
+    sel (inr (inr (inr (inr (inr (inl x)))))) = N 4 x.0 (λ z. absurd cc)
+    sel (inr (inr (inr (inr (inr (inr (inl x))))))) = N 12 x.0 (λ z. absurd cc)
+    sel (inr (inr (inr (inr (inr (inr (inr (inl x)))))))) = N 11 x.0 (λ z. absurd cc)
+    sel (inr (inr (inr (inr (inr (inr (inr (inr x)))))))) =
+      absurd (runc-16 (perc.Global.freshOf P) ix db post o x.4)
+
+-- every top-level resolve of r in a transaction / a history happened with fronted ≤ the allowance at its pre-state
+unfoldable pub TxRes : {w : svm.Trace.World} {slot : ℕ} {db post : Db} {ws : List ℕ} → svm.Trace.Tx w slot db post ws → ℕ → (Ix → Db → Res Db) → ℕ → ℕ → Type 0
+TxRes (svm.Trace.tnil) core mc r U = (true ≡ true)
+TxRes (svm.Trace.tours {db = d0} ix p e m s h fr t) core mc r U =
+  ((ix.prog ≡ core) → (Op ix ≡ 16) → (key ix 1 ≡ r) → fld 8 d0 r 360 ≤ U) × TxRes t core mc r (U + ixFD core mc ix d0 r)
+TxRes (svm.Trace.tforeign {db = d0} ix p e m s f sp fr t) core mc r U = TxRes t core mc r U
+
+unfoldable pub ReachRes : {w : svm.Trace.World} {g d : svm.Trace.St} → svm.Trace.Reach w g d → ℕ → (Ix → Db → Res Db) → ℕ → ℕ → Type 0
+ReachRes (svm.Trace.here) core mc r U = (true ≡ true)
+ReachRes (svm.Trace.next rc (svm.Trace.step le t)) core mc r U = ReachRes rc core mc r U × TxRes t core mc r (U + reachFD rc core mc r)
+
+pub tx-res : (I : perc.Global.Ids) (P : perc.Global.Params) {slot : ℕ} {db post : Db} {ws : List ℕ} (t : svm.Trace.Tx (perc.Global.world I P) slot db post ws) (r U : ℕ)
+  → B I.core U db r → perc.Showcase.PnlInv.InvW I.core db → TxRes t I.core (perc.Global.matcherOf I P) r U
+unfolding TxRes
+tx-res I P (svm.Trace.tnil {db = d0}) r U a w = refl
+tx-res I P (svm.Trace.tours {db = d0} ix p e mm s h fr t) r U a w =
+  ( λ pc o kr. resolve-fronted I.core U ix d0 p r a w (res-of-run I P ix d0 p h pc o) kr
+  , tx-res I P t r _ (run-fd I P ix d0 p r U mm s h fr a) ((perc.Showcase.PnlTrace.world-w I P).ours ix d0 p mm s h fr w) )
+tx-res I P (svm.Trace.tforeign {db = d0} ix p e mm s f sp fr t) r U a w =
+  tx-res I P t r U (foreign-fd I P ix d0 p r U mm s f sp fr a) ((perc.Showcase.PnlTrace.world-w I P).foreign ix d0 p mm s f sp fr w)
+
+-- ==== TRACE THEOREM (fronted ≤ U at resolve): along ANY trace from a state with the bundle and INV-W, every
+-- top-level resolve of market r runs at a pre-state where r's insFronted is at most the allowance there
+-- (U + the history's increments before it)
+pub resolve-fronted-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) (rc : svm.Trace.Reach (perc.Global.world I P) g d) (r U : ℕ)
+  → B I.core U g.db r → InvW I.core g.db → ReachRes rc I.core (perc.Global.matcherOf I P) r U
+unfolding ReachRes
+resolve-fronted-trace I P g d (svm.Trace.here) r U a w = refl
+resolve-fronted-trace I P g d (svm.Trace.next {d = d0} rc0 (svm.Trace.step le t)) r U a w =
+  ( resolve-fronted-trace I P g d0 rc0 r U a w
+  , tx-res I P t r _ (reach-fd I P g d0 rc0 r U a) (perc.Showcase.PnlTrace.pnl-trace I P g d0 w rc0) )

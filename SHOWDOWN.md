@@ -750,12 +750,15 @@ and no carried invariant gives that.
 * **The status gate.** FDI is carried while r is not RESOLVED (status 2). Every op but resolve either fails its
   live-status require on a RESOLVED market or keeps its status byte; net mode either runs a segment that requires
   a live market or changes nothing.
-* **The resolve consequence.** `fronted-flat-trace`: at a reachable FLAT, not-RESOLVED market, which is the state
-  resolve requires, tp + fronted ≤ rp + U'.
+* **The resolve consequence.**
+  * `fronted-flat-trace` (STEP): at a reachable FLAT, not-RESOLVED market, tp + fronted ≤ rp + U'.
+  * **`resolve-fronted-trace` (TRACE):** from a state with the bundle and INV-W, along any trace, every top-level
+    resolve of r runs at a pre-state where r's insFronted ≤ the allowance there (U plus the history's increments
+    before it). This holds mid-transaction too.
+    * It uses `resolve-fronted`: resolve requires status 1 and a flat market, and FDI with INV-W's
+      `rp = 0 or fronted = 0` gives fronted ≤ U.
+    * `TxRes` / `ReachRes` record this at each resolve instruction's own pre-state.
 * **Disclosed gaps:**
-  * **Mid-transaction resolves.** `fronted-flat-trace` reads a Reach endpoint, so it does not directly cover a
-    resolve that runs mid-transaction. `tx-fd` carries the bundle to every instruction's pre-state, but the
-    corollary is not stated there.
   * **Non-vacuity is shallow.** `DebtFx.nv-fdi-trace` runs the theorem on a FLAT genesis `dbZ`, through one real
     op-4 transaction (`zfx-b` gives `B` at allowance 0).
     * `dbZ` is an ACTIVE market with no OI, raw basis or leg, and no portfolio.
@@ -765,7 +768,9 @@ and no carried invariant gives that.
 * **In Lean's terms: `frontedDebtInv-unc-trace`.** The allowance grows by `reachUnc + reachSat` (`reach-split`).
   * `reachUnc` is CounterSum's history sum: op 12's `sf − min(sf, buffer)` at each instruction's own pre-state.
     These are the same summands S06 counts (`liqU-unc`).
-  * `reachSat` is the history's u64 loss saturation. It is 0 unless some settle's loss passed u64::MAX.
+  * `reachSat` is the history's u64 loss saturation. Each summand is `satOf`, the excess of a settle's loss over
+    the u64 value it is charged. That this excess is 0 when no loss exceeds u64::MAX follows from `mdcSat`'s
+    definition but is not stated as a lemma.
   * With `reachSat ≡ 0`, the statement is Lean's FrontedDebtInv with U = U0 + Σ uncovered.
   * To build this split, `rfD` was redefined as saturation alone, since a refresh never settles bankrupt.
   * **Op 13 is out of scope** of the world's dispatch (see the scope list).
