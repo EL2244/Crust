@@ -771,17 +771,25 @@ own-inv3 core ix db post (inr (inr (inl w))) pc nt n22 i = own-inv3S core ix db 
 own-inv3 core ix db post (inr (inr (inr (inl l)))) pc nt n22 i = liq-inv3 core ix db post l pc nt n22 i
 own-inv3 core ix db post (inr (inr (inr (inr t)))) pc nt n22 i = chain-inv3 core ix.prog (key ix 0) t.ch pc i
 
+-- Core op 23 keeps INV-3: its matcher CPI is a third-party step, then the legs' chain
+pub match-inv3 : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → perc.CoreMatchPost.MPost (perc.Global.matcherOf I P) ix db post
+  → ix.prog ≡ I.core → Inv3 I.core db → Inv3 I.core post
+match-inv3 I P ix db post m pc a =
+  let f = perc.Global.matcher-factsM I P ix.prog ix db m.mid m.cpi pc in
+  chain-inv3 I.core ix.prog (key ix 0) m.ch.0 pc (inv3-ck I.core db m.mid (ck-foreign I.core (perc.Global.base I P) db m.mid (perc.Global.core-mem I P) f.0) a)
+
 -- a module CPI (to Core or any third party) keeps INV-3
 pub callee-inv3 : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) → perc.Global.CalleeI (Inv3 I.core) (perc.Global.coreCallee I P me outer) me
 unfolding key
 callee-inv3 I P me outer cix d d' h a = go (perc.Global.callee-elim I P me outer cix d d' h)
   where
     go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → Inv3 I.core d'
-    go (inl c) = sp c (perc.Global.invoke-run-split (perc.Global.freshOf P) me cix d d' c.inv)
+    go (inl c) = sp c (perc.Global.invoke-run-split (perc.Global.freshOf P) (perc.Global.matcherOf I P) me cix d d' c.inv)
       where
-        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv3 I.core d'
-        sp c (inl rf) = own-inv3 I.core cix d d' rf c.pc I.coreNotTok I.coreNotTok22 a
-        sp c (inr ic) =
+        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreMatchPost.MPost (perc.Global.matcherOf I P) cix d d' ⊎ (perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d')) → Inv3 I.core d'
+        sp c (inl mp) = match-inv3 I P cix d d' mp c.pc a
+        sp c (inr (inl rf)) = own-inv3 I.core cix d d' rf c.pc I.coreNotTok I.coreNotTok22 a
+        sp c (inr (inr ic)) =
           let q = svm.Cpi.invoke-ok _ me cix d d' ic in
           let n7 = core-n7 (perc.Global.freshOf P) cix d q.0 q.1 in
           rw (← q.3) (cash-inv3 I.core d _ _ _ (cash-restrict I.core d q.0 _ _ cix.accs (core-cash I.core (perc.Global.freshOf P) cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22)
@@ -823,13 +831,14 @@ world-inv3 I P = record
     cr : mem I.core W.regIds ≡ true
     cr = unfold mem in grind_qf (eqb-refl I.core)
     go : (ix : Ix) (db post : Db) → mem ix.prog W.regIds ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
-      → cond t (perc.Global.coreRun (perc.Global.freshOf P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+      → cond t (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → Inv3 I.core db → Inv3 I.core post
-    go ix db post m true u e e2 h a = sp (perc.Global.run-split (perc.Global.freshOf P) ix db post h)
+    go ix db post m true u e e2 h a = sp (perc.Global.run-split (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db post h)
       where
-        sp : perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv3 I.core post
-        sp (inl r) = own-inv3 I.core ix db post r ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
-        sp (inr c) = core-inv3 I.core (perc.Global.freshOf P) ix db post c ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
+        sp : perc.CoreMatchPost.MPost (perc.Global.matcherOf I P) ix db post ⊎ (perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post)) → Inv3 I.core post
+        sp (inl mp) = match-inv3 I P ix db post mp ((eqb-eq-true_iff _ _).0 e) a
+        sp (inr (inl r)) = own-inv3 I.core ix db post r ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
+        sp (inr (inr c)) = core-inv3 I.core (perc.Global.freshOf P) ix db post c ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
     go ix db post m false true e e2 h a =
       let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in
       perc.Global.ins-keepsI (Inv3 I.core) perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db post

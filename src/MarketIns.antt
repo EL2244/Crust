@@ -173,14 +173,17 @@ own-mki core ix db post r (inr (inr (inr (inl L)))) pc nt n22 ow l =
       kept-mki (L.mid r) (post r) (svm.Cpi.invoke-caller-owned svm.Spl.tokenProgram ix.prog _ L.mid post r x.1 (o ∙ sym pc) tp)
 
 -- WHAT ONE CORE OP DOES TO A MARKET'S INSURANCE
-pub core-mki : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRun fresh ix db ≡ ok post
+pub core-mki : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRun fresh mc ix db ≡ ok post
   → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → (db r).owner ≡ core → length (db r).bytes ≡ MKT_SIZE
   → MktI (db r) (post r) ⊎ MktIEsc ix db r
-core-mki core fresh ix db post r h pc nt n22 o l = sp (perc.Global.run-split fresh ix db post h)
+core-mki core fresh mc ix db post r h pc nt n22 o l = sp (perc.Global.run-split fresh mc ix db post h)
   where
-    sp : perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC fresh ix db ≡ ok post) → MktI (db r) (post r) ⊎ MktIEsc ix db r
-    sp (inl x) = own-mki core ix db post r x pc nt n22 o l
-    sp (inr c) = core-mkiC core fresh ix db post r c pc nt n22 o l
+    sp : perc.CoreMatchPost.MPost mc ix db post ⊎ (perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC fresh ix db ≡ ok post)) → MktI (db r) (post r) ⊎ MktIEsc ix db r
+    sp (inl m) =
+      let k = svm.Cpi.invoke-caller-owned mc ix.prog _ db m.mid r m.cpi (o ∙ sym pc) (unfold perc.CoreMatch.matchCix in m.hd.np) in
+      inl (mki-pre.tr (db r) (m.mid r) (post r) (kept-mki (db r) (m.mid r) k) (chain-mki ix.prog (key ix 0) r m.ch.0 (ap length k.0 ∙ l)))
+    sp (inr (inl x)) = own-mki core ix db post r x pc nt n22 o l
+    sp (inr (inr c)) = core-mkiC core fresh ix db post r c pc nt n22 o l
 
 -- the insurance auth acted: a Core op 9 on `r` (the instruction itself or a module's CPI) whose insurance auth,
 -- as recorded in `a`, signed the instruction or is the PDA of the instruction's program
@@ -214,7 +217,7 @@ callee-mki I P me outer r a1 X o1 l1 toX toR cix d d' h j = go1 j
         go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → MktI a1 (d' r) ⊎ X
         go (inl c) =
           let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
-          pick q.0 (core-mki I.core (perc.Global.freshOf P) cix d q.0 r q.1 c.pc I.coreNotTok I.coreNotTok22 (cr.0 ∙ o1) (cr.1 ∙ l1)) (rw (← q.3) refl)
+          pick q.0 (core-mki I.core (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d q.0 r q.1 c.pc I.coreNotTok I.coreNotTok22 (cr.0 ∙ o1) (cr.1 ∙ l1)) (rw (← q.3) refl)
           where
             pick : (p : Db) → MktI (d r) (p r) ⊎ MktIEsc cix d r → d' r ≡ cond (mem r cix.accs) (p r) (d r) → MktI a1 (d' r) ⊎ X
             pick p (inl cp) e = inl (rw e (bsplit (mem r cix.accs) (λ m. rw m (mki-pre.tr a1 (d r) (p r) cr cp)) (λ m. rw m cr)))
@@ -253,12 +256,12 @@ mki-watch I P r a0 o0 l0 = record
     toX ix db k0 q e cix pc k1 o9 (inl x) = inl (cix, pc, k1, o9, inl (rw (← k0.3) x))
     toX ix db k0 q e cix pc k1 o9 (inr x) = inl (cix, pc, k1, o9, inr (rw (← k0.3) x.0, rw (← k0.3) (x.1 ∙ e)))
     go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
-      → cond t (perc.Global.coreRun (perc.Global.freshOf P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+      → cond t (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post
       → MktI a0 (db r) → MktI (db r) (post r) ⊎ MkiFirst I P a0 r ix db post
     go ix db post m so true u e e2 h k0 =
       let pc : ix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
-      fin ix db post so k0 (sw (core-mki I.core (perc.Global.freshOf P) ix db post r h pc I.coreNotTok I.coreNotTok22 (k0.0 ∙ o0) (k0.1 ∙ l0)))
+      fin ix db post so k0 (sw (core-mki I.core (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db post r h pc I.coreNotTok I.coreNotTok22 (k0.0 ∙ o0) (k0.1 ∙ l0)))
       where
         sw : MktI (db r) (post r) ⊎ MktIEsc ix db r → MktI (db r) (post r) ⊎ MkiX I P a0 r ix
         sw (inl c) = inl c

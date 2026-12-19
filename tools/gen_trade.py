@@ -258,7 +258,7 @@ for (name, mode, qty, ex, la, lb, mk) in cases:
         for k in sorted(acc1):
             if acc1[k][1] != acc0[k][1]:
                 out.append(f"pub fx-trade-{name.lower()}-{k} : perc.RefreshFx.after (perc.CoreTrade.trade ix{name} db{name}) {k} ≡ {lit(acc1[k][1])}\nunfolding K\nfx-trade-{name.lower()}-{k} = refl\n")
-        out.append(f"pub fx-trade-{name.lower()}-world : perc.RefreshFx.after (perc.Global.coreRun (λ i d. []) ix{name} db{name}) {A_} ≡ {lit(acc1[A_][1])}\nunfolding K perc.Global.coreRun perc.CoreAll.ownRun\nfx-trade-{name.lower()}-world = refl\n")
+        out.append(f"pub fx-trade-{name.lower()}-world : perc.RefreshFx.after (perc.Global.coreRun (λ i d. []) (λ c d. svm.Account.err 0) ix{name} db{name}) {A_} ≡ {lit(acc1[A_][1])}\nunfolding K perc.Global.coreRun perc.CoreAll.ownRun\nfx-trade-{name.lower()}-world = refl\n")
         print(name, "ok")
     except Fail as e:
         assert isinstance(e.code, int), e.code

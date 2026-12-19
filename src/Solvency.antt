@@ -718,6 +718,21 @@ reaps-inv2 core w ws db i = (bk, ds)
       let ev3 : svm.Bytes.rd 32 (db k).bytes D_vaultPda ≡ svm.Bytes.rd 32 (db j).bytes D_vaultPda = rw (ek, ej) at ev2 in
       i.1 k j (rw ek at dk) (rw ej at dj) (unfold vaultKey fld in ev3)
 
+-- Core op 23 keeps INV-2: its matcher CPI is a third-party step with no signers (so no Dex vault can
+-- move: the vault's authority is a Core PDA), then the legs' chain moves no cash
+pub match-inv2 : (I : perc.Global.Ids) (P : perc.Global.Params) (w : World)
+  → (perc.Global.base I P).regIds ≡ w.regIds → (perc.Global.base I P).isPda ≡ w.isPda → (perc.Global.base I P).pdaOf ≡ w.pdaOf
+  → (ix : Ix) (db post : Db) → perc.CoreMatchPost.MPost (perc.Global.matcherOf I P) ix db post → ix.prog ≡ I.core
+  → Inv2 I.core w db → Inv2 I.core w post
+match-inv2 I P w er ei ep ix db post m pc a =
+  let B = perc.Global.base I P in
+  let cix = perc.CoreMatch.matchCix ix db in
+  let f = perc.Global.matcher-factsM I P ix.prog ix db m.mid m.cpi pc in
+  let a1 : Inv2 I.core w m.mid = moves-keeps I.core w db m.mid 0 0 0 (moves-foreign I.core w cix db m.mid 0 0 (rw (← er) (perc.Global.core-mem I P))
+      (λ tt v. unfold perc.CoreMatch.matchCix mem in refl) (svm.Trace.foreignOk-to B w db m.mid er f.0) (svm.Trace.splSpec-to B w cix db m.mid er ei ep f.1)) a in
+  movesG-keeps I.core w m.mid post _ _ 0 0 (movesG-cast I.core w m.mid post _ _ _ _ 0 0
+    (chainG I.core w ix.prog (key ix 0) (vaultKey m.mid (key ix 0)) m.ch.0 pc I.coreNotTok refl) m.ch.1 refl) omega a1
+
 -- a CPI by a module `me` (to Core, or to ANY third-party program) keeps INV-2
 pub callee-inv2 : (I : perc.Global.Ids) (P : perc.Global.Params) (w : World) (me : ℕ) (outer : List ℕ) → (me ≡ I.core → ⊥)
   → (perc.Global.base I P).regIds ≡ w.regIds → (perc.Global.base I P).isPda ≡ w.isPda → (perc.Global.base I P).pdaOf ≡ w.pdaOf
@@ -730,14 +745,15 @@ callee-inv2 I P w me outer nc er ei ep sok cix d d' h a = go (perc.Global.callee
     nsig so t v = svm.Trace.sigOk-not-reg (perc.Global.base I P) me outer t cix.signers so sok (svm.Trace.regPda-eq (perc.Global.base I P) w t er ei ep ∙ v.3)
       (λ x. nc (sym x ∙ (ap (λ g. g t) ep ∙ v.7)))
     go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → Inv2 I.core w d'
-    go (inl c) = sp c (perc.Global.invoke-run-split (perc.Global.freshOf P) me cix d d' c.inv)
+    go (inl c) = sp c (perc.Global.invoke-run-split (perc.Global.freshOf P) (perc.Global.matcherOf I P) me cix d d' c.inv)
       where
         pickR : (p : Db) → CoreMove I.core w d p cix → Inv2 I.core w (svm.Cpi.restrict cix.accs d p)
         pickR p (inl mv, n7) = moves-keeps I.core w d _ _ _ _ (moves-restrict I.core w d p _ _ _ cix.accs mv (svm.Serial.mem-get cix.accs 0 (omega n7))) a
         pickR p (inr cr, n7) = credits-keeps I.core w d _ _ _ _ (credits-restrict I.core w d p _ _ _ cix.accs cr (svm.Serial.mem-get cix.accs 5 (omega n7))) a
-        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv2 I.core w d'
-        sp c (inl rf) = own-inv2 I.core w cix d d' rf c.pc I.coreNotTok I.coreNotTok22 a
-        sp c (inr ic) =
+        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreMatchPost.MPost (perc.Global.matcherOf I P) cix d d' ⊎ (perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d')) → Inv2 I.core w d'
+        sp c (inl mp) = match-inv2 I P w er ei ep cix d d' mp c.pc a
+        sp c (inr (inl rf)) = own-inv2 I.core w cix d d' rf c.pc I.coreNotTok I.coreNotTok22 a
+        sp c (inr (inr ic)) =
           let q = svm.Cpi.invoke-ok _ me cix d d' ic in
           let m = core-move I.core w (perc.Global.freshOf P) cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22 (nsig c.so) in
           rw (← q.3) (pickR q.0 m)
@@ -772,13 +788,14 @@ world-inv2 I P = record
     pickT db post ix (inl mv, n7) a = moves-keeps I.core W db post _ _ _ mv a
     pickT db post ix (inr cr, n7) a = credits-keeps I.core W db post _ _ _ cr a
     go : (ix : Ix) (db post : Db) → mem ix.prog W.regIds ≡ true → svm.Trace.signersOk W ix.signers ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
-      → cond t (perc.Global.coreRun (perc.Global.freshOf P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+      → cond t (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → Inv2 I.core W db → Inv2 I.core W post
-    go ix db post m s true u e e2 h a = sp (perc.Global.run-split (perc.Global.freshOf P) ix db post h)
+    go ix db post m s true u e e2 h a = sp (perc.Global.run-split (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db post h)
       where
-        sp : perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv2 I.core W post
-        sp (inl r) = own-inv2 I.core W ix db post r ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
-        sp (inr c) = pickT db post ix (core-move I.core W (perc.Global.freshOf P) ix db post c ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22
+        sp : perc.CoreMatchPost.MPost (perc.Global.matcherOf I P) ix db post ⊎ (perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post)) → Inv2 I.core W post
+        sp (inl mp) = match-inv2 I P W (unfold perc.Global.base in refl) (unfold perc.Global.base in refl) (unfold perc.Global.base in refl) ix db post mp ((eqb-eq-true_iff _ _).0 e) a
+        sp (inr (inl r)) = own-inv2 I.core W ix db post r ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
+        sp (inr (inr c)) = pickT db post ix (core-move I.core W (perc.Global.freshOf P) ix db post c ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22
           (λ t v. svm.Trace.signersOk-pda W ix.signers t s v.3)) a
     go ix db post m s false true e e2 h a =
       let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in

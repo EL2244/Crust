@@ -66,7 +66,8 @@ bk-mkt (inr (inr x)) = inr (x.0, x.1)
 -- how a Core op may lower a portfolio `r`: its owner's op 7 on it, or a refresh of one of its legs
 abbrev pub CapEsc : Ix → Db → ℕ → Type 0
 CapEsc ix db r = ((r ≡ key ix 1) × (rd 1 ix.ixd 0 ≡ 7) × (mem (fld 32 db r F_owner) ix.signers ≡ true)) ⊎ ((r ≡ key ix 2) × (rd 1 ix.ixd 0 ≡ 10))
-  ⊎ (((rd 1 ix.ixd 0 ≡ 12) × perc.CoreLiqPost.LiqCE ix db r) ⊎ ((rd 1 ix.ixd 0 ≡ 11) × perc.CoreTradePost.TCE ix db r))
+  ⊎ (((rd 1 ix.ixd 0 ≡ 12) × perc.CoreLiqPost.LiqCE ix db r) ⊎ (((rd 1 ix.ixd 0 ≡ 11) × perc.CoreTradePost.TCE ix db r)
+  ⊎ ((rd 1 ix.ixd 0 ≡ 23) × perc.CoreMatchPost.MCE ix db r)))
 
 -- WHAT ONE CASH OP DOES TO A PORTFOLIO `r`: moves it along `CapR`, or was signed by its recorded owner
 pub core-capC : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRunC fresh ix db ≡ ok post
@@ -194,7 +195,7 @@ own-cap core ix db post r (inr (inr (inr (inr T)))) pc nt n22 ow l = tg (chain-c
   where
     tg : CapR (db r) (post r) ⊎ perc.CoreTradePost.TCE ix db r → CapR (db r) (post r) ⊎ CapEsc ix db r
     tg (inl c) = inl c
-    tg (inr z) = inr (inr (inr (inr (T.op, z))))
+    tg (inr z) = inr (inr (inr (inr (inl (T.op, z)))))
 own-cap core ix db post r (inr (inr (inr (inl L)))) pc nt n22 ow l = go (chain-cap ix.prog (key ix 0) r L.ch l) L.tr
   where
     tk : ((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post))
@@ -212,14 +213,28 @@ own-cap core ix db post r (inr (inr (inr (inl L)))) pc nt n22 ow l = go (chain-c
     go (inl c) t = inl (cap-pre.tr (db r) (L.mid r) (post r) c (tk t (c.0 ∙ ow)))
 
 -- WHAT ONE CORE OP (own-data ops included) DOES TO A PORTFOLIO `r`
-pub core-cap : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRun fresh ix db ≡ ok post
+-- op 23: the matcher CPI cannot touch a Core portfolio; the legs' chain lowers only the taker (owner signed)
+-- or the LP (pinned this matcher context)
+pub match-cap : (core : ℕ) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (db post : Db) (r : ℕ) → perc.CoreMatchPost.MPost mc ix db post
+  → ix.prog ≡ core → (db r).owner ≡ core → length (db r).bytes ≡ PFL_SIZE → CapR (db r) (post r) ⊎ CapEsc ix db r
+match-cap core mc ix db post r m pc o l =
+  let k = svm.Cpi.invoke-caller-owned mc ix.prog _ db m.mid r m.cpi (o ∙ sym pc) (unfold perc.CoreMatch.matchCix in m.hd.np) in
+  let c0 : CapR (db r) (m.mid r) = kept-cap (db r) (m.mid r) k in
+  go c0 (chain-cap ix.prog (key ix 0) r m.ch.0 (ap length k.0 ∙ l))
+  where
+    go : CapR (db r) (m.mid r) → CapR (m.mid r) (post r) ⊎ perc.CoreMatchPost.MCE ix db r → CapR (db r) (post r) ⊎ CapEsc ix db r
+    go c0 (inl c) = inl (cap-pre.tr (db r) (m.mid r) (post r) c0 c)
+    go c0 (inr z) = inr (inr (inr (inr (inr (m.op, z)))))
+
+pub core-cap : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (db post : Db) (r : ℕ) → perc.Global.coreRun fresh mc ix db ≡ ok post
   → ix.prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ TOKEN_2022_PROGRAM → ⊥) → (db r).owner ≡ core → length (db r).bytes ≡ PFL_SIZE
   → CapR (db r) (post r) ⊎ CapEsc ix db r
-core-cap core fresh ix db post r h pc nt n22 o l = sp (perc.Global.run-split fresh ix db post h)
+core-cap core fresh mc ix db post r h pc nt n22 o l = sp (perc.Global.run-split fresh mc ix db post h)
   where
-    sp : perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC fresh ix db ≡ ok post) → CapR (db r) (post r) ⊎ CapEsc ix db r
-    sp (inl x) = own-cap core ix db post r x pc nt n22 o l
-    sp (inr c) = core-capC core fresh ix db post r c pc nt n22 o l
+    sp : perc.CoreMatchPost.MPost mc ix db post ⊎ (perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC fresh ix db ≡ ok post)) → CapR (db r) (post r) ⊎ CapEsc ix db r
+    sp (inl m) = match-cap core mc ix db post r m pc o l
+    sp (inr (inl x)) = own-cap core ix db post r x pc nt n22 o l
+    sp (inr (inr c)) = core-capC core fresh ix db post r c pc nt n22 o l
 
 -- the owner acted: the portfolio's recorded owner signed the instruction, or the instruction's program
 -- is the one whose PDA that owner is (a module acting for its own PDA-owned portfolio)
@@ -246,9 +261,16 @@ Op12V I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 12) × (key cix 2 �
 abbrev pub Op12L : perc.Global.Ids → ℕ → Ix → Type 0
 Op12L I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 12) × (key cix 7 ≡ r)
 
--- a Core op 11 (Trade) with portfolio `r` as one of its two sides (account 2 or 4), signed by both owners
+-- a Core op 11 (Trade) with portfolio `r` as one of its two sides (account 2 or 4), signed by both owners;
+-- or a Core op 23 (TradeWithMatcher) with `r` as the taker (account 1), signed by its owner
 abbrev pub Op11On : perc.Global.Ids → ℕ → Ix → Type 0
-Op11On I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 11) × ((key cix 2 ≡ r) ⊎ (key cix 4 ≡ r))
+Op11On I r cix = ((cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 11) × ((key cix 2 ≡ r) ⊎ (key cix 4 ≡ r)))
+  ⊎ ((cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 23) × (key cix 1 ≡ r))
+
+-- a Core op 23 (TradeWithMatcher) with portfolio `r` as the LP (account 3), whose matcher context (pinned
+-- on `r`, nonzero) is the instruction's account 5: the LP's standing consent to that matcher's quotes
+abbrev pub Op23L : perc.Global.Ids → ℕ → Ix → Db → Type 0
+Op23L I r cix d = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 23) × (key cix 3 ≡ r) × (fld 32 d r 112 ≡ key cix 5) × (eqb (fld 32 d r 112) 0 ≡ false)
 
 -- how an instruction (run on state `db`) may lower a portfolio: its owner acted, through an op 7 on it or a
 -- takeover into it; or it was permissionless: a refresh of one of its legs, or its liquidation under the
@@ -256,7 +278,7 @@ Op11On I r cix = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 11) × ((key cix 2
 -- on (no ported module issues an op 12 CPI)
 abbrev pub CapX : perc.Global.Ids → perc.Global.Params → Account → ℕ → Ix → Db → Type 0
 CapX I P a0 r ix db = (OwnerAct P a0 ix × ((cix : Ix) × (Op7On I r cix ⊎ (Op12L I r cix ⊎ Op11On I r cix)))) ⊎ ((cix : Ix) × Op10On I r cix)
-  ⊎ ((Op12V I r ix × perc.CoreLiq.LiqOk ix db) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d)))
+  ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix db) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d))
 
 abbrev pub CapFirst : perc.Global.Ids → perc.Global.Params → Account → ℕ → Ix → Db → Db → Type 0
 CapFirst I P a0 r ix d p = CapX I P a0 r ix d × CapR a0 (d r) × (svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true)
@@ -267,9 +289,10 @@ pub callee-cap : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (oute
   → a1.owner ≡ I.core → length a1.bytes ≡ PFL_SIZE
   → ((cix : Ix) → Op7On I r cix ⊎ (Op12L I r cix ⊎ Op11On I r cix) → (mem (rd 32 a1.bytes F_owner) outer ≡ true) ⊎ ((P.isPda (rd 32 a1.bytes F_owner) ≡ true) × (P.pdaOf (rd 32 a1.bytes F_owner) ≡ me)) → X)
   → ((cix : Ix) → Op10On I r cix → X) → ((cix : Ix) (d : Db) → Op12V I r cix → perc.CoreLiq.LiqOk cix d → X)
+  → ((cix : Ix) (d : Db) → Op23L I r cix d → X)
   → perc.Global.CalleeI (λ d. CapR a1 (d r) ⊎ X) (perc.Global.coreCallee I P me outer) me
 unfolding svm.Cpi.restrict perc.Global.base
-callee-cap I P me outer r a1 X o1 l1 toX toR toL cix d d' h j = go1 j
+callee-cap I P me outer r a1 X o1 l1 toX toR toL toM cix d d' h j = go1 j
   where
     go1 : CapR a1 (d r) ⊎ X → CapR a1 (d' r) ⊎ X
     go1 (inr x) = inr x
@@ -280,7 +303,7 @@ callee-cap I P me outer r a1 X o1 l1 toX toR toL cix d d' h j = go1 j
           let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
           let od : (d r).owner ≡ I.core = cr.0 ∙ o1 in
           let ld : length (d r).bytes ≡ PFL_SIZE = cr.1 ∙ l1 in
-          pick q.0 (core-cap I.core (perc.Global.freshOf P) cix d q.0 r q.1 c.pc I.coreNotTok I.coreNotTok22 od ld) (rw (← q.3) refl)
+          pick q.0 (core-cap I.core (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d q.0 r q.1 c.pc I.coreNotTok I.coreNotTok22 od ld) (rw (← q.3) refl)
           where
             pick : (p : Db) → CapR (d r) (p r) ⊎ CapEsc cix d r
               → d' r ≡ cond (mem r cix.accs) (p r) (d r) → CapR a1 (d' r) ⊎ X
@@ -296,15 +319,22 @@ callee-cap I P me outer r a1 X o1 l1 toX toR toL cix d d' h j = go1 j
                 lq o (inr v) =
                   let fo : fld 32 d (key cix 7) 56 ≡ rd 32 a1.bytes F_owner = rw (← v.0) (unfold fld in cr.3) in
                   toX cix (inr (inl (c.pc, o, sym v.0))) (rw fo at (svm.Trace.sigOk-mem (perc.Global.base I P) me outer _ cix.signers c.so v.1))
-            pick p (inr (inr (inr (inr m)))) e = inr (tq m.0 m.1)
+            pick p (inr (inr (inr (inr (inr m))))) e = inr (mq m.0 m.1)
+              where
+                mq : rd 1 cix.ixd 0 ≡ 23 → perc.CoreMatchPost.MCE cix d r → X
+                mq o (inl v) =
+                  let fo : fld 32 d (key cix 1) 56 ≡ rd 32 a1.bytes F_owner = rw (← v.0) (unfold fld in cr.3) in
+                  toX cix (inr (inr (inr (c.pc, o, sym v.0)))) (rw fo at (svm.Trace.sigOk-mem (perc.Global.base I P) me outer _ cix.signers c.so v.1))
+                mq o (inr v) = toM cix d (c.pc, o, sym v.0, rw v.0 v.1, rw v.0 v.2)
+            pick p (inr (inr (inr (inr (inl m))))) e = inr (tq m.0 m.1)
               where
                 tq : rd 1 cix.ixd 0 ≡ 11 → perc.CoreTradePost.TCE cix d r → X
                 tq o (inl v) =
                   let fo : fld 32 d (key cix 2) 56 ≡ rd 32 a1.bytes F_owner = rw (← v.0) (unfold fld in cr.3) in
-                  toX cix (inr (inr (c.pc, o, inl (sym v.0)))) (rw fo at (svm.Trace.sigOk-mem (perc.Global.base I P) me outer _ cix.signers c.so v.1))
+                  toX cix (inr (inr (inl (c.pc, o, inl (sym v.0))))) (rw fo at (svm.Trace.sigOk-mem (perc.Global.base I P) me outer _ cix.signers c.so v.1))
                 tq o (inr v) =
                   let fo : fld 32 d (key cix 4) 56 ≡ rd 32 a1.bytes F_owner = rw (← v.0) (unfold fld in cr.3) in
-                  toX cix (inr (inr (c.pc, o, inr (sym v.0)))) (rw fo at (svm.Trace.sigOk-mem (perc.Global.base I P) me outer _ cix.signers c.so v.1))
+                  toX cix (inr (inr (inl (c.pc, o, inr (sym v.0))))) (rw fo at (svm.Trace.sigOk-mem (perc.Global.base I P) me outer _ cix.signers c.so v.1))
         go (inr t) =
           let od : (d r).owner ≡ I.core = cr.0 ∙ o1 in
           let k = (svm.Trace.foreign-callee-ok (perc.Global.base I P) me outer P.fc cix d d' t.inv).0.others r (rw od (perc.Global.core-mem I P)) in
@@ -334,19 +364,21 @@ cap-watch I P r a0 o0 l0 = record
     toR : (ix : Ix) (db : Db) (cix : Ix) → Op10On I r cix → CapX I P a0 r ix db
     toR ix db cix o10 = inr (inl (cix, o10))
     toL : (ix : Ix) (db : Db) (cix : Ix) (d : Db) → Op12V I r cix → perc.CoreLiq.LiqOk cix d → CapX I P a0 r ix db
-    toL ix db cix d o lk = inr (inr (inr (cix, o, (d, lk))))
+    toL ix db cix d o lk = inr (inr (inl (inr (cix, o, (d, lk)))))
+    toM : (ix : Ix) (db : Db) (cix : Ix) (d : Db) → Op23L I r cix d → CapX I P a0 r ix db
+    toM ix db cix d o = inr (inr (inr (cix, d, o)))
     toX : (ix : Ix) (db : Db) → CapR a0 (db r) → (q : ℕ) → q ≡ ix.prog → (cix : Ix) → Op7On I r cix ⊎ (Op12L I r cix ⊎ Op11On I r cix)
       → (mem (rd 32 (db r).bytes F_owner) ix.signers ≡ true) ⊎ ((P.isPda (rd 32 (db r).bytes F_owner) ≡ true) × (P.pdaOf (rd 32 (db r).bytes F_owner) ≡ q))
       → CapX I P a0 r ix db
     toX ix db k0 q e cix o7 (inl x) = inl (inl (rw (← k0.3) x), (cix, o7))
     toX ix db k0 q e cix o7 (inr x) = inl (inr (rw (← k0.3) x.0, rw (← k0.3) (x.1 ∙ e)), (cix, o7))
     go : (ix : Ix) (db post : Db) → mem ix.prog (perc.Global.world I P).regIds ≡ true → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true → (t u : Bool) → eqb ix.prog I.core ≡ t → eqb ix.prog I.ins ≡ u
-      → cond t (perc.Global.coreRun (perc.Global.freshOf P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+      → cond t (perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db) (cond u (perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post
       → CapR a0 (db r) → CapR (db r) (post r) ⊎ CapFirst I P a0 r ix db post
     go ix db post m so true u e e2 h k0 =
       let pc : ix.prog ≡ I.core = (eqb-eq-true_iff _ _).0 e in
-      fin ix db post so k0 (sw (core-cap I.core (perc.Global.freshOf P) ix db post r h pc I.coreNotTok I.coreNotTok22 (k0.0 ∙ o0) (k0.1 ∙ l0)))
+      fin ix db post so k0 (sw (core-cap I.core (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db post r h pc I.coreNotTok I.coreNotTok22 (k0.0 ∙ o0) (k0.1 ∙ l0)))
       where
         sw : CapR (db r) (post r) ⊎ CapEsc ix db r → CapR (db r) (post r) ⊎ CapX I P a0 r ix db
         sw (inl c) = inl c
@@ -355,32 +387,39 @@ cap-watch I P r a0 o0 l0 = record
         sw (inr (inr (inr (inl x)))) = lq x.0 x.1
           where
             lq : rd 1 ix.ixd 0 ≡ 12 → perc.CoreLiqPost.LiqCE ix db r → CapR (db r) (post r) ⊎ CapX I P a0 r ix db
-            lq o (inl v) = inr (inr (inr (inl (((eqb-eq-true_iff _ _).0 e, o, sym v.0), v.1))))
+            lq o (inl v) = inr (inr (inr (inl (inl (((eqb-eq-true_iff _ _).0 e, o, sym v.0), v.1)))))
             lq o (inr v) =
               let s1 : mem (fld 32 db r F_owner) ix.signers ≡ true = rw v.0 v.1 in
               inr (inl (inl (rw (← k0.3) (unfold fld in s1)), (ix, inr (inl ((eqb-eq-true_iff _ _).0 e, o, sym v.0)))))
-        sw (inr (inr (inr (inr x)))) = tq x.0 x.1
+        sw (inr (inr (inr (inr (inr x))))) = mq x.0 x.1
+          where
+            mq : rd 1 ix.ixd 0 ≡ 23 → perc.CoreMatchPost.MCE ix db r → CapR (db r) (post r) ⊎ CapX I P a0 r ix db
+            mq o (inl v) =
+              let s1 : mem (fld 32 db r F_owner) ix.signers ≡ true = rw v.0 v.1 in
+              inr (inl (inl (rw (← k0.3) (unfold fld in s1)), (ix, inr (inr (inr ((eqb-eq-true_iff _ _).0 e, o, sym v.0))))))
+            mq o (inr v) = inr (inr (inr (inr (ix, db, ((eqb-eq-true_iff _ _).0 e, o, sym v.0, rw v.0 v.1, rw v.0 v.2)))))
+        sw (inr (inr (inr (inr (inl x))))) = tq x.0 x.1
           where
             tq : rd 1 ix.ixd 0 ≡ 11 → perc.CoreTradePost.TCE ix db r → CapR (db r) (post r) ⊎ CapX I P a0 r ix db
             tq o (inl v) =
               let s1 : mem (fld 32 db r F_owner) ix.signers ≡ true = rw v.0 v.1 in
-              inr (inl (inl (rw (← k0.3) (unfold fld in s1)), (ix, inr (inr ((eqb-eq-true_iff _ _).0 e, o, inl (sym v.0))))))
+              inr (inl (inl (rw (← k0.3) (unfold fld in s1)), (ix, inr (inr (inl ((eqb-eq-true_iff _ _).0 e, o, inl (sym v.0)))))))
             tq o (inr v) =
               let s1 : mem (fld 32 db r F_owner) ix.signers ≡ true = rw v.0 v.1 in
-              inr (inl (inl (rw (← k0.3) (unfold fld in s1)), (ix, inr (inr ((eqb-eq-true_iff _ _).0 e, o, inr (sym v.0))))))
+              inr (inl (inl (rw (← k0.3) (unfold fld in s1)), (ix, inr (inr (inl ((eqb-eq-true_iff _ _).0 e, o, inr (sym v.0)))))))
     go ix db post m so false true e e2 h k0 =
       let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in
       let a1 = db r in
       fin ix db post so k0 (perc.Global.ins-keepsI (λ d. CapR a1 (d r) ⊎ CapX I P a0 r ix db) perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db post
         (local-cap I ix.prog r a1 (CapX I P a0 r ix db) (k0.0 ∙ o0) ((eqb-eq-false_iff _ _).0 e))
-        (λ cix d d' hc j. callee-cap I P I.ins ix.signers r a1 (CapX I P a0 r ix db) (k0.0 ∙ o0) (k0.1 ∙ l0) (toX ix db k0 I.ins (sym pi)) (toR ix db) (toL ix db) cix d d' (rw pi at hc) j)
+        (λ cix d d' hc j. callee-cap I P I.ins ix.signers r a1 (CapX I P a0 r ix db) (k0.0 ∙ o0) (k0.1 ∙ l0) (toX ix db k0 I.ins (sym pi)) (toR ix db) (toL ix db) (toM ix db) cix d d' (rw pi at hc) j)
         (λ hi. absurd cc) h (inl (cap-pre.rf a1)))
     go ix db post m so false false e e2 h k0 =
       let pv : ix.prog ≡ I.vault = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (m, e, e2)) in
       let a1 = db r in
       fin ix db post so k0 (perc.Global.vault-keepsI (λ d. CapR a1 (d r) ⊎ CapX I P a0 r ix db) P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db post
         (local-cap I ix.prog r a1 (CapX I P a0 r ix db) (k0.0 ∙ o0) ((eqb-eq-false_iff _ _).0 e))
-        (λ cix d d' hc j. callee-cap I P I.vault ix.signers r a1 (CapX I P a0 r ix db) (k0.0 ∙ o0) (k0.1 ∙ l0) (toX ix db k0 I.vault (sym pv)) (toR ix db) (toL ix db) cix d d' (rw pv at hc) j)
+        (λ cix d d' hc j. callee-cap I P I.vault ix.signers r a1 (CapX I P a0 r ix db) (k0.0 ∙ o0) (k0.1 ∙ l0) (toX ix db k0 I.vault (sym pv)) (toR ix db) (toL ix db) (toM ix db) cix d d' (rw pv at hc) j)
         h (inl (cap-pre.rf a1)))
 
 -- ==== TRACE THEOREM (F1 SAFE, portfolio capital): from ANY state `g`, along ANY trace to ANY `d` (any
@@ -400,12 +439,12 @@ capital-trace I P g d rc r o l lp = svm.Trace.watch-reach (perc.Global.world I P
 pub cap-pda-only : (I : perc.Global.Ids) (P : perc.Global.Params) (a0 : Account) (r : ℕ) (ix : Ix) (d p : Db) (q : ℕ)
   → mem q (perc.Global.world I P).regIds ≡ true → P.isPda (rd 32 a0.bytes F_owner) ≡ true → P.pdaOf (rd 32 a0.bytes F_owner) ≡ q
   → CapFirst I P a0 r ix d p → (ix.prog ≡ q) ⊎ (((cix : Ix) × Op10On I r cix)
-      ⊎ ((Op12V I r ix × perc.CoreLiq.LiqOk ix d) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))))
+      ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix d) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d)))
 unfolding perc.Global.world
 cap-pda-only I P a0 r ix d p q mq pd po m = go m.0
   where
     go : CapX I P a0 r ix d → (ix.prog ≡ q) ⊎ (((cix : Ix) × Op10On I r cix)
-      ⊎ ((Op12V I r ix × perc.CoreLiq.LiqOk ix d) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))))
+      ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix d) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d)))
     go (inr x) = inr x
     go (inl (inr x, c)) = inl (sym x.1 ∙ po)
     go (inl (inl x, c)) =

@@ -160,6 +160,7 @@ for (name, (pm, am), offs, lt, ll, mks, pinned) in cases:
         for kk in sorted(acc1):
             if acc1[kk][1] != acc0[kk][1]:
                 out.append(f"pub fx-match-{name.lower()}-{kk} : perc.RefreshFx.after ({run}) {kk} ≡ {lit(acc1[kk][1])}\nunfolding K\nfx-match-{name.lower()}-{kk} = refl\n")
+        out.append(f"pub fx-match-{name.lower()}-world : perc.RefreshFx.after (perc.Global.coreRun (λ i d. []) {am} ix{name} db{name}) {TK} ≡ {lit(acc1[TK][1])}\nunfolding K perc.Global.coreRun perc.CoreAll.ownRun\nfx-match-{name.lower()}-world = refl\n")
         print(name, "ok")
     except Fail as e:
         assert isinstance(e.code, int), e.code
