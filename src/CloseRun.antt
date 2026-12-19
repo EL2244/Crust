@@ -4,7 +4,7 @@
 -- pair facts `PB2` (A's and B's posPnl within the market total, A's and B's capital within the Dex's), B's bounds
 -- still hold after it.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌^◌
-from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.Bool use eqb, leb, eqb-eq-true_iff, eqb-eq-false_iff
 from std.Bool use Bool, true, false, cond
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from std.List use List, [], ◌∷◌
@@ -18,7 +18,7 @@ abbrev pub MQ : Db → Db → ℕ → Type 0
 MQ d e M = (fld 8 e M 208 ≡ fld 8 d M 208) × (fld 8 e M 216 ≡ fld 8 d M 216) × (fld 8 e M 224 ≡ fld 8 d M 224)
   × (fld 8 e M 232 ≡ fld 8 d M 232) × (fld 8 e M 80 ≡ fld 8 d M 80) × (fld 2 e M 6 ≡ fld 2 d M 6)
   × (fld 8 e M 136 ≡ fld 8 d M 136) × (fld 8 e M 128 ≡ fld 8 d M 128) × (fld 8 e M 296 ≡ fld 8 d M 296)
-  × (fld 8 e M 256 ≡ fld 8 d M 256) × (fld 8 e M 264 ≡ fld 8 d M 264)
+  × (fld 8 e M 256 ≡ fld 8 d M 256) × (fld 8 e M 264 ≡ fld 8 d M 264) × (fld 8 e M 288 ≡ fld 8 d M 288)
 
 -- the pair facts for portfolios A and B on market M of Dex D
 pub record PB2 (db : Db) (D M A B kB : ℕ) : Type 0 where
@@ -63,7 +63,8 @@ sar-mq D M A j slot v d dm ma j8 =
   , f 128 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
   , f 296 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
   , f 256 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
-  , f 264 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md)) )
+  , f 264 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 288 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md)) )
   where
     f : (o w : ℕ) → svm.Contract.missesAll (perc.CoreLiq.sarEffects D M A j slot v) M o w ≡ true
       → fld w (svm.Contract.apply (perc.CoreLiq.sarEffects D M A j slot v) d) M o ≡ fld w d M o
@@ -291,3 +292,45 @@ close-mid d2 M A B kA kB qty slot f ka kb lA lB lM ma mb ab fA fB sA sB oir mmb 
         svm.Contract.step-pass (perc.CoreLiq.syncChecks d4 M A kA) esS d4 DA.1, svm.Contract.step-pass (perc.CoreLiq.debitChecks d5 M B kB redS) esD2 d5 DB.0,
         svm.Contract.step-pass (perc.CoreLiq.syncChecks d6 M B kB) (perc.CoreLiq.syncEffects d6 M B kB slot) d6 DB.1) refl
 
+
+-- ---- HEADER ROOM ACROSS A REFRESH OF SLOT j: the header totals become (old totals − slot j's old margin) + its new
+-- margin and slot j holds the new margin, so the totals without slot j are unchanged
+pub refresh-tot : (ab : Bool) (db : Db) (D M F j slot : ℕ) → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true →
+  let v = perc.CoreRefresh.refreshVG ab db D M F j slot in
+    (v.tMm ≡ cond (leb (fld 8 db F (legB j + 72)) (fld 8 db F 96)) (fld 8 db F 96 - fld 8 db F (legB j + 72)) 0 + v.cMm)
+  × (v.tIm ≡ cond (leb (fld 8 db F (legB j + 80)) (fld 8 db F 104)) (fld 8 db F 104 - fld 8 db F (legB j + 80)) 0 + v.cIm)
+  × (v.tMm < 2 ^ 64) × (v.tIm < 2 ^ 64)
+unfolding perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV
+refresh-tot ab db D M F j slot h =
+  let sv = perc.CoreRefresh.settleVG ab db D M F j in let z = perc.CoreRefresh.realizeV db M sv in
+  let y = perc.CoreRefresh.syncN db M F j sv.lock sv.tl z.cap in
+  let a1 = rw (svm.Contract.allOk-append sv.cs (std.List.◌++◌ z.cs y.cs)) at h in
+  let a1b : allOk (std.List.◌++◌ z.cs y.cs) ≡ true = grind_qf a1 in
+  let a2 = rw (svm.Contract.allOk-append z.cs y.cs) at a1b in
+  let ay : allOk y.cs ≡ true = grind_qf a2 in
+  unfold perc.CoreRefresh.syncN allOk perc.CoreRefresh.U64 in grind ay
+
+pub sar-rooms : (ab : Bool) (db : Db) (D M F j slot : ℕ) → j < 8 → native.List.length (db F).bytes ≡ 976
+  → eqb D F ≡ false → eqb M F ≡ false → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
+  → perc.CloseFwd.RoomS db F j
+  → perc.CloseFwd.RoomS (svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG ab db D M F j slot)) db) F j
+sar-rooms ab db D M F j slot j8 lF df mf h rs =
+  let v = perc.CoreRefresh.refreshVG ab db D M F j slot in
+  let e = svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot v) db in
+  let fd : eqb F D ≡ false = perc.Showcase.PnlStep.flp df in let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+  let R = refresh-tot ab db D M F j slot h in
+  let b1 : v.cMm < 2 ^ 64 = omega (R.0, R.2) in let b2 : v.cIm < 2 ^ 64 = omega (R.1, R.3) in
+  let T : (fld 8 e F 96 ≡ v.tMm) × (fld 8 e F 104 ≡ v.tIm) × (fld 8 e F (legB j + 72) ≡ v.cMm) × (fld 8 e F (legB j + 80) ≡ v.cIm)
+    = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, lF, df, mf, fd, fm) (grind (R.2, R.3, b1, b2, j8)) in
+  rw (T.0, T.1, T.2, T.3)
+    ( bsp (leb v.cMm v.tMm) (λ z. rw z (omega (R.0, rs.0))) (λ z. rw z (omega (R.0, rs.0, (native.Bool.leb-eq-false_iff _ _).0 z)))
+    , bsp (leb v.cIm v.tIm) (λ z. rw z (omega (R.1, rs.1))) (λ z. rw z (omega (R.1, rs.1, (native.Bool.leb-eq-false_iff _ _).0 z))) )
+
+-- an SP step of portfolio F keeps F's and another portfolio G's capital + lock within the Dex's capital total
+pub pair-cap-sp : (prog : ℕ) (d e : Db) (D M F G : ℕ) → perc.CoreOwn.SP prog d e D M F
+  → eqb G D ≡ false → eqb G M ≡ false → eqb G F ≡ false
+  → perc.CoreOwn.cv d F + perc.CoreOwn.cv d G ≤ fld 8 d D 96 → perc.CoreOwn.cv e F + perc.CoreOwn.cv e G ≤ fld 8 e D 96
+pair-cap-sp prog d e D M F G R gd gm gf c =
+  let fG : e G ≡ d G = R.frame G gd gm gf in
+  let x : perc.CoreOwn.cv e G ≡ perc.CoreOwn.cv d G = unfold perc.CoreOwn.cv fld in rw fG refl in
+  omega (x, R.capF, R.capD, c)
