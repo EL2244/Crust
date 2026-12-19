@@ -136,3 +136,39 @@ abbrev pub LegInv : ℕ → ℕ → svm.Account.Db → Type 0
 LegInv core i db = (M : ℕ) → (db M).owner ≡ core → native.List.length (db M).bytes ≡ 464
   → (S : List ℕ) → svm.Trace.nodupL S ≡ true → ((F : ℕ) → svm.Account.mem F S ≡ true → ((db F).owner ≡ core) × (native.List.length (db F).bytes ≡ 976))
   → svm.Trace.sumV (λ d F. legI i d F M) db S ≤ svm.Account.fld 8 db M (iTot i)
+
+-- slot j of F, before and after, is keyed to M or inactive: it counts for no other market
+abbrev pub SlotKeyed : svm.Account.Db → svm.Account.Db → ℕ → ℕ → ℕ → Type 0
+SlotKeyed d e F M j = ((eqb (rd 1 (d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (d F).bytes (legB j + 16) ≡ M))
+  × ((eqb (rd 1 (e F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (e F).bytes (legB j + 16) ≡ M))
+
+pub slot-other : (lo w : ℕ) (bs : List ℕ) (M M2 s j : ℕ) → (M2 ≡ M → ⊥)
+  → ((eqb (rd 1 bs (legB j)) 0 ≡ true) ⊎ (rd 32 bs (legB j + 16) ≡ M)) → slotV lo w bs M2 s j ≡ 0
+slot-other lo w bs M M2 s j n (inl z) = rw z refl
+slot-other lo w bs M M2 s j n (inr k) =
+  let e : eqb (rd 32 bs (legB j + 16)) M2 ≡ false = rw k ((eqb-eq-false_iff _ _).1 (λ x. n (sym x))) in
+  bsp (eqb (rd 1 bs (legB j)) 0) (λ z. rw z refl) (λ z. rw (z, e) refl)
+
+-- THE DELTAS OF A STEP CONFINED TO SLOT j OF F (keyed to M), for instance i: up / down = the slot's
+-- value after / before; the market's total moves from its value before to its value after
+pub legd-slot : (i : ℕ) (es : List svm.Contract.Eff) (d : svm.Account.Db) (F M j : ℕ) → j < 8
+  → OtherSlotsMissed es F (iLo i) (iW i) j → SlotKeyed d (svm.Contract.apply es d) F M j
+  → LegD i d (svm.Contract.apply es d) M F
+legd-slot i es d F M j h o k =
+  let e = svm.Contract.apply es d in
+  record { up = slotV (iLo i) (iW i) (e F).bytes M (iSide i) j ; dn = slotV (iLo i) (iW i) (d F).bytes M (iSide i) j
+    ; own = legV-step es d F (iLo i) (iW i) M (iSide i) j h o
+    ; oth = λ M2 n. let s = legV-step es d F (iLo i) (iW i) M2 (iSide i) j h o in
+        omega (s, slot-other (iLo i) (iW i) (d F).bytes M M2 (iSide i) j n k.0, slot-other (iLo i) (iW i) (e F).bytes M M2 (iSide i) j n k.1)
+    ; mUp = svm.Account.fld 8 e M (iTot i) ; mDn = svm.Account.fld 8 d M (iTot i) ; mkt = omega }
+
+-- a step that misses every slot's counted fields of F: no leg delta; the market's total from before to after
+pub legd-quiet : (i : ℕ) (es : List svm.Contract.Eff) (d : svm.Account.Db) (F M : ℕ)
+  → ((j : ℕ) → j < 8 → (svm.Contract.missesAll es F (legB j) 1 ≡ true) × (svm.Contract.missesAll es F (legB j + 1) 1 ≡ true)
+      × (svm.Contract.missesAll es F (legB j + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB j + iLo i) (iW i) ≡ true))
+  → LegD i d (svm.Contract.apply es d) M F
+legd-quiet i es d F M o =
+  let e = svm.Contract.apply es d in
+  record { up = 0 ; dn = 0 ; own = omega (legV-quiet es d F (iLo i) (iW i) M (iSide i) o)
+    ; oth = λ M2 n. legV-quiet es d F (iLo i) (iW i) M2 (iSide i) o
+    ; mUp = svm.Account.fld 8 e M (iTot i) ; mDn = svm.Account.fld 8 d M (iTot i) ; mkt = omega }
