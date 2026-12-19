@@ -1065,3 +1065,36 @@ alloc-pair core db M L S kS mid s ss k8 W sm sL sS ls aL kL sLs ac sd = bsp (ltb
     let z1 : fld 1 (svm.Contract.apply es db) S (legB j + 1) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lS) (grind j8) in
     let z48 : fld 8 (svm.Contract.apply es db) S (legB j + 48) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lS) (grind j8) in
     rw e (inl (z1, z48)))
+
+-- a fee step (the portfolio's capital, the Dex's totals, the market's rewards)
+pub fee-moI : (core : ℕ) (d e : Db) (D M F fee : ℕ) → native.List.length (d D).bytes ≡ 136 → native.List.length (d M).bytes ≡ 464
+  → eqb D F ≡ false → eqb M F ≡ false → perc.CoreTrade.feeStep D M F fee d ≡ ok e → MO core d → MO core e
+fee-moI core d e D M F fee lD lM df mf h I = bsp (eqb fee 0)
+  (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (unfold perc.CoreTrade.feeStep in rw z at h) in rw (← p) I)
+  (λ z. let es = perc.CoreTrade.feeEffects d D M F fee in
+    let q = svm.Contract.step-ok (perc.CoreTrade.feeChecks d D M F fee) es d e (unfold perc.CoreTrade.feeStep in rw z at h) in
+    let fd : eqb F D ≡ false = perc.Showcase.PnlStep.flp df in let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+    rw (← q.1) (mo-step core es d D M F lD lM
+      (λ k a b c. unfold perc.CoreTrade.feeEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (a, b, c))
+      (λ mF. miss-mo es d F (unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (fd, fm))
+        (unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (fd, fm))
+        (λ i hi. ( unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, hi)
+                 , unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, hi)
+                 , unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, hi)
+                 , unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (fd, fm, hi) )) mF) I))
+
+-- a fee step writes no market field a sync's bounds read
+pub fee-mf : (d e : Db) (D M F fee : ℕ) → eqb D M ≡ false → eqb M F ≡ false → perc.CoreTrade.feeStep D M F fee d ≡ ok e → MF d e M
+fee-mf d e D M F fee dm mf h = bsp (eqb fee 0)
+  (λ z. mf-dbeq d e M (perc.CoreLiqPost.ok-inj d e (unfold perc.CoreTrade.feeStep in rw z at h)))
+  (λ z. let es = perc.CoreTrade.feeEffects d D M F fee in
+    let q = svm.Contract.step-ok (perc.CoreTrade.feeChecks d D M F fee) es d e (unfold perc.CoreTrade.feeStep in rw z at h) in
+    rw (← q.1) (mf-apply es d M (λ o c. let f = o8-far o c in unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses in grind (dm, mf, f.1))))
+
+-- a fee step leaves every other account
+pub fee-frame : (d e : Db) (D M F fee k : ℕ) → perc.CoreTrade.feeStep D M F fee d ≡ ok e → eqb k D ≡ false → eqb k M ≡ false → eqb k F ≡ false → e k ≡ d k
+fee-frame d e D M F fee k h a b c = bsp (eqb fee 0)
+  (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (unfold perc.CoreTrade.feeStep in rw z at h) in rw (← p) refl)
+  (λ z. let es = perc.CoreTrade.feeEffects d D M F fee in
+    let q = svm.Contract.step-ok (perc.CoreTrade.feeChecks d D M F fee) es d e (unfold perc.CoreTrade.feeStep in rw z at h) in
+    rw (← q.1) (svm.Contract.apply-frame es d k (unfold perc.CoreTrade.feeEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (a, b, c))))
