@@ -3,7 +3,7 @@
 -- about the two legs (`CloseObs`), the LP's reply (AMM-QUOTE: the matcher returns its header and the leg's fill and
 -- price, and leaves every account but its context alone), and the spread / IM facts (`SpreadAt`). Every other close
 -- fact (`CloseInv`) comes from the trace invariants, carried across the matcher CPI (it keeps Core's accounts).
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
 from std.Bool use Bool, true, false, cond
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
@@ -21,6 +21,12 @@ allp-ck core d e c A k = bsp (eqb (d k).owner core)
     (λ y. (perc.Global.dexCons-guarded core).zero (e k) (c.1 k ((eqb-eq-false_iff _ _).0 z) ((eqb-eq-true_iff _ _).0 y)))
     (λ y. (perc.Global.dexCons-guarded core).other (e k) ((eqb-eq-false_iff _ _).0 y)))
 
+-- a written-back account reads as the run left it, or is reaped (empty: every field reads 0)
+pub commit-raw : (w : List ℕ) (pre post : Db) (k o : ℕ) → svm.Account.mem k w ≡ true → svm.Account.fld 8 post k o ≡ 0
+  → svm.Account.fld 8 (svm.Account.commit w pre post) k o ≡ 0
+unfolding svm.Account.commit svm.Account.reap svm.Account.fld svm.Bytes.byte
+commit-raw w pre post k o m z = rw m (bsp (eqb (post k).lamports 0) (λ y. rw y (unfold svm.Bytes.rd in refl)) (λ y. rw y z))
+
 pub exit-a-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g s : svm.Trace.St)
   → perc.Global.AllP (perc.Global.DexCons I.core) g.db → perc.Buckets.Inv3 I.core g.db → perc.Showcase.PnlInv.InvW I.core g.db
   → perc.MargTrace.MargW I.core g.db → svm.Trace.Reach (perc.Global.world I P) g s
@@ -35,6 +41,9 @@ pub exit-a-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g s : svm.Tra
   → perc.CloseInv.CloseObs I.core (legTA ix d1 0) d1 (legL ix 0) (legS ix 0) kA kB
   → perc.CloseRun.SpreadAt (legTA ix d1 0) d1 (perc.CloseRun.closeD7 (legTA ix d1 0) (legL ix 0) (legS ix 0) kA kB d1) (legL ix 0) (legS ix 0)
   → (s1 : svm.Trace.St) × svm.Trace.Step (perc.Global.world I P) s s1 × (s1.slot ≡ ix.slot)
+    -- the fully closed leg is flat after the step: its raw basis is 0
+    × (perc.MatchClose.CapL ix d1 kA → svm.Account.fld 8 s1.db (legL ix 0) (perc.CoreRefresh.legB kA + 48) ≡ 0)
+    × (perc.MatchClose.CapS ix d1 kB → svm.Account.fld 8 s1.db (legS ix 0) (perc.CoreRefresh.legB kB + 48) ≡ 0)
 exit-a-trace I P g s g1 g3 gw gm r ix d1 kA kB pc op sl so hh hc hm hd k1 m1 hl O S =
   let db = s.db in
   let i1 = perc.Global.dex-conservation-trace I P g s g1 r in
@@ -54,4 +63,11 @@ exit-a-trace I P g s g1 g3 gw gm r ix d1 kA kB pc op sl so hh hc hm hd k1 m1 hl 
     = unfold perc.Global.world perc.Global.coreRun perc.CoreAll.ownRun in rw (c1, op) R.1 in
   let mr : svm.Account.mem ix.prog (perc.Global.world I P).regIds ≡ true = rw pc (unfold perc.Global.world svm.Account.mem in grind_qf (svm.Account.eqb-refl I.core)) in
   let stp = svm.Trace.step {s = s} sl (svm.Trace.tours ix post refl mr so run R.2 svm.Trace.tnil) in
-  ( record { db = svm.Account.commit (std.List.◌++◌ ix.writable []) db post ; slot = ix.slot } , stp , refl )
+  let HW = perc.MatchClose.head-w ix db hh k1 in
+  let ws = std.List.◌++◌ ix.writable [] in
+  let wsE : ws ≡ ix.writable = std.List.append-nil ix.writable in
+  let inL : svm.Account.mem (legL ix 0) ws ≡ true = rw wsE (bsp (eqb (perc.CoreMatch.longL ix 0) 0) (λ z. rw z HW.2) (λ z. rw z HW.1)) in
+  let inS : svm.Account.mem (legS ix 0) ws ≡ true = rw wsE (bsp (eqb (perc.CoreMatch.longL ix 0) 0) (λ z. rw z HW.1) (λ z. rw z HW.2)) in
+  ( record { db = svm.Account.commit ws db post ; slot = ix.slot } , stp , refl
+  , λ e. commit-raw ws db post (legL ix 0) _ inL (R.3 e)
+  , λ e. commit-raw ws db post (legS ix 0) _ inS (R.4 e) )

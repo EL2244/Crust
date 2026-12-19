@@ -1,7 +1,7 @@
 -- F1 EXIT (a), THE OP-23 LIFT: a one-leg op 23 whose leg is a close (mode 1) runs Core's header checks, the matcher
 -- CPI, the returned header and leg checks, then `tradeClose` on the leg's TradeArgs. So from the matcher's reply (the
 -- LP's quote: AMM-QUOTE) and the close facts at the post-CPI state, the whole instruction succeeds.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌
 from native.Bool use eqb
 from std.Bool use Bool, true, false, cond
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
@@ -34,6 +34,14 @@ pub head-w : (ix : Ix) (db : Db) → allOk (perc.CoreMatch.matchHead ix db) ≡ 
 unfolding perc.CoreMatch.matchHead perc.CoreMatch.matchPre perc.CoreMatch.prepCs perc.CoreMatch.prepOne perc.CoreMatch.distinctCs allOk svm.Account.isWritable
 head-w ix db h k1 = let h1 = rw k1 at h in grind_qf h1
 
+-- the leg's fill is the whole close cap of the long (CapL) / short (CapS) side at the post-CPI state
+abbrev pub CapL : Ix → Db → ℕ → Type 0
+CapL ix d1 kA = (legTA ix d1 0).qty ≡ perc.CoreTrade.capOf (svm.Account.fld 8 d1 (legTA ix d1 0).M 208) (svm.Account.fld 8 d1 (legTA ix d1 0).M 224)
+  (svm.Account.fld 8 d1 (legL ix 0) (perc.CoreRefresh.legB kA + 48))
+abbrev pub CapS : Ix → Db → ℕ → Type 0
+CapS ix d1 kB = (legTA ix d1 0).qty ≡ perc.CoreTrade.capOf (svm.Account.fld 8 d1 (legTA ix d1 0).M 216) (svm.Account.fld 8 d1 (legTA ix d1 0).M 232)
+  (svm.Account.fld 8 d1 (legS ix 0) (perc.CoreRefresh.legB kB + 48))
+
 pub ne-w : (k x : ℕ) (w : List ℕ) → svm.Account.mem k w ≡ false → svm.Account.mem x w ≡ true → eqb k x ≡ false
 ne-w k x w n m = perc.CoreRefresh.bsp (eqb k x) (λ z. absurd (let y = rw ((native.Bool.eqb-eq-true_iff _ _).0 z) at n in let q : true ≡ false = sym m ∙ y in cc)) (λ z. z)
 
@@ -48,6 +56,8 @@ pub match-close-frame : (core : ℕ) (mc : Ix → Db → svm.Account.Res Db) (ix
   → (C : perc.CloseRun.CloseAt core (legTA ix d1 0) d1 (legL ix 0) (legS ix 0) kA kB)
   → perc.CloseRun.SpreadAt (legTA ix d1 0) d1 (perc.CloseRun.closeD7 (legTA ix d1 0) (legL ix 0) (legS ix 0) kA kB d1) (legL ix 0) (legS ix 0)
   → (post : Db) × (perc.CoreMatch.tradeWithMatcher mc ix db ≡ ok post) × svm.Trace.Frame ix db post
+    × (CapL ix d1 kA → svm.Account.fld 8 post (legL ix 0) (perc.CoreRefresh.legB kA + 48) ≡ 0)
+    × (CapS ix d1 kB → svm.Account.fld 8 post (legS ix 0) (perc.CoreRefresh.legB kB + 48) ≡ 0)
 unfolding perc.CoreMatch.tradeWithMatcher perc.CoreMatch.legsRun perc.CoreMatch.legRun
 match-close-frame core mc ix db d1 kA kB hh hc hm hd k1 m1 hl C S =
   let R = perc.CloseRun.close-off-mark core (legTA ix d1 0) d1 (legL ix 0) (legS ix 0) kA kB C S in
@@ -61,4 +71,5 @@ match-close-frame core mc ix db d1 kA kB hh hc hm hd k1 m1 hl C S =
       let n5 = ne-w k _ ix.writable n HW.3 in let n6 = ne-w k _ ix.writable n HW.4 in
       let nL : eqb k (legL ix 0) ≡ false = perc.CoreRefresh.bsp (eqb (perc.CoreMatch.longL ix 0) 0) (λ z. rw z n3) (λ z. rw z n1) in
       let nS : eqb k (legS ix 0) ≡ false = perc.CoreRefresh.bsp (eqb (perc.CoreMatch.longL ix 0) 0) (λ z. rw z n1) (λ z. rw z n3) in
-      R.2 k n0 n6 nL nS ∙ hm k n5 )
+      R.2 k n0 n6 nL nS ∙ hm k n5
+  , R.3 , R.4 )

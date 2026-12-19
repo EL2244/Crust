@@ -467,17 +467,17 @@ header and leg checks, then `tradeClose` on the leg's TradeArgs; from those chec
 generated `CloseWide` op 23: the fixture matcher quotes mark + 3.0, wide; spread 9.0 paid by the LP; only the context
 moved in the CPI, `mcx-frame`). **One op-23 close is a world step** (`ExitTrace.exit-a-trace`, listed as STEP in
 tools/promises.txt: it is NOT yet F1 EXIT (a)): from ANY state reachable from a genesis with INV-1, INV-3, INV-W and
-`MargW`, our one-leg op-23 close of a whole leg is a step of the world (the conclusion is only that the step exists;
-"the leg is flat after it", the op 10s / op 7 of the exit transaction, the second leg of the cross and the top-up route
-are not proved). Premises:
+`MargW`, our one-leg op-23 close of a whole leg is a step of the world, and the fully closed leg's raw basis is 0 in
+the step's post-state (`close-rawA` / `close-rawB`: the snap takes the whole leg and no auto-clear changes that; the
+spread and frees keep it; a reaped account reads 0). Not proved: the op 10s / op 7 of the exit transaction, the second
+leg of the cross and the top-up route. Premises:
 `CloseObs` (what we observe about the two legs), AMM-QUOTE (the LP's matcher replies with its header, fill and price,
 touching only its context) and `SpreadAt`. Everything else (`CloseInv`: PB / PB2, MO, locks, OI ≤ raw, config,
 activeLegs ≥ 2, residual rows) is derived from the trace invariants, carried across the matcher CPI (`ck-foreign`:
 it keeps Core's accounts); the step's `Frame` from `match-close-frame` (the close writes only D, M, A, B:
 `close-frame`). Open (why it is not a TRACE promise yet): `CloseObs` / AMM-QUOTE are stated at the post-CPI state and `SpreadAt`'s
 pay / room / IM at the settled state (Core's own rows mid-instruction, not the approved pre-state premise "equity ≥ IM
-left + spread"); slop_check refuses such premises. Also open: the post-state clause (the closed leg's raw is 0), the
-full exit transaction, a world-level fixture.
+left + spread"); slop_check refuses such premises. Also open: the full exit transaction, a world-level fixture.
 
 | require | discharged by | status |
 |---|---|---|
