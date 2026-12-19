@@ -212,3 +212,33 @@ match-post mc ix db post op h =
     (λ j a c. (kk _ j (H.kT j (omega c)), kk _ j (H.kL j (omega c)), mem-key ix (6 + j) (omega (H.nk, c))))
     H.tl (inl (refl, H.sT)) (inr (refl, H.pin, H.pnz)) (mem-key ix 1 (omega H.nk)) (mem-key ix 3 (omega H.nk)) b2.2 in
   record { op = op ; hd = H ; mid = b1.0 ; cpi = b1.1 ; ch = seg-app (seg-stop b1.0 b2.0 e2) L }
+
+-- AS A CPI CALLEE ITS RESULT STANDS AS IS: it (and the matcher it calls) writes only accounts it was passed
+pub match-cpi-accs : (ix : Ix) (db : Db) (k : ℕ) → HeadM ix db → mem k ix.accs ≡ false
+  → mem k (perc.CoreMatch.matchCix ix db).accs ≡ false
+unfolding perc.CoreMatch.matchCix
+match-cpi-accs ix db k H m = go (perc.CoreMatch.hasExtra ix) refl
+  where
+    n5 : eqb k (key ix 5) ≡ false
+    n5 = perc.CoreLiqPost.ne-mem _ k _ m (mem-key ix 5 (omega H.nk))
+    n3 : eqb k (key ix 3) ≡ false
+    n3 = perc.CoreLiqPost.ne-mem _ k _ m (mem-key ix 3 (omega H.nk))
+    go : (x : Bool) → perc.CoreMatch.hasExtra ix ≡ x
+      → mem k (cond x [ key ix 5, key ix (6 + perc.CoreMatch.kM ix), key ix 3 ] [ key ix 5 ]) ≡ false
+    go true e = let n6 : eqb k (key ix (6 + perc.CoreMatch.kM ix)) ≡ false
+        = perc.CoreLiqPost.ne-mem _ k _ m (mem-key ix (6 + perc.CoreMatch.kM ix) (omega ((leb-eq-true_iff _ _).0 e))) in unfold mem in grind_qf (n5, n6, n3)
+    go false e = unfold mem in grind_qf n5
+
+pub match-invoke : (mc : Ix → Db → Res Db) (me : ℕ) (cix : Ix) (d d' : Db) → svm.Bytes.rd 1 cix.ixd 0 ≡ 23
+  → svm.Cpi.invoke (perc.CoreMatch.tradeWithMatcher mc) me cix d ≡ ok d' → perc.CoreMatch.tradeWithMatcher mc cix d ≡ ok d'
+match-invoke mc me cix d d' op h =
+  let q = svm.Cpi.invoke-ok _ me cix d d' h in
+  let T = match-post mc cix d q.0 op q.1 in
+  let e : q.0 ≡ d' = std.Path.fun_ext (λ k. bsp (mem k cix.accs)
+      (λ m. sym (svm.Cpi.restrict-in cix.accs d q.0 k m) ∙ ap (λ x. x k) q.3)
+      (λ m. let ro : svm.Cpi.restrict cix.accs d q.0 k ≡ d k = unfold svm.Cpi.restrict in rw m refl in
+        let f1 : q.0 k ≡ T.mid k = perc.CoreStage.chain-frame T.ch.0 k (perc.CoreLiqPost.ne-mem _ k _ m (mem-key cix 0 (omega T.hd.nk)))
+            (λ X fs. perc.CoreLiqPost.ne-mem _ k X m fs) in
+        let f2 : T.mid k ≡ d k = svm.Cpi.invoke-unpassed mc cix.prog _ d T.mid k T.cpi (match-cpi-accs cix d k T.hd m) in
+        f1 ∙ f2 ∙ sym ro ∙ ap (λ x. x k) q.3)) in
+  rw (← e) q.1
