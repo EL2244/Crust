@@ -761,12 +761,14 @@ and no carried invariant gives that.
       `rp = 0 or fronted = 0` gives fronted ≤ U.
     * `TxRes` / `ReachRes` record this at each resolve instruction's own pre-state.
 * **Disclosed gaps:**
-  * **Non-vacuity is shallow.** `DebtFx.nv-fdi-trace` runs the theorem on a FLAT genesis `dbZ`, through one real
-    op-4 transaction (`zfx-b` gives `B` at allowance 0).
-    * `dbZ` is an ACTIVE market with no OI, raw basis or leg, and no portfolio.
-    * So the premises are jointly satisfiable, but the leg terms are all zero there.
-    * A fixture with a long / short pair of open legs (the W1 genesis `dbCx` fails the balance clause) is still
-      to come.
+  * **Non-vacuity.** Two witnesses, both in `DebtFx`:
+    * `nv-fdi-trace` runs the theorem through one op-4 transaction from a flat genesis `dbZ`.
+    * `nv-fdi-open` runs it through one real op-23 open from the matcher fixture's genesis `MatchFx.dbOpen1`.
+      * `ofx-b` proves `B` at allowance 0 there: flat market 11, and portfolios 16 / 18 with no legs.
+      * `mfx-frame` gives the op's frame.
+      * The end state holds a long / short pair, with raw basis > 0 on both sides (`ofx-legs-end`). The theorem
+        gives the bundle there, leg terms included.
+    * No witness yet runs a trace where an increment δ is non-zero.
 * **In Lean's terms: `frontedDebtInv-unc-trace`.** The allowance grows by `reachUnc + reachSat` (`reach-split`).
   * `reachUnc` is CounterSum's history sum: op 12's `sf − min(sf, buffer)` at each instruction's own pre-state.
     These are the same summands S06 counts (`liqU-unc`).
