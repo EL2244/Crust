@@ -278,7 +278,7 @@ Op23L I r cix d = (cix.prog ≡ I.core) × (rd 1 cix.ixd 0 ≡ 23) × (key cix 3
 -- on (no ported module issues an op 12 CPI)
 abbrev pub CapX : perc.Global.Ids → perc.Global.Params → Account → ℕ → Ix → Db → Type 0
 CapX I P a0 r ix db = (OwnerAct P a0 ix × ((cix : Ix) × (Op7On I r cix ⊎ (Op12L I r cix ⊎ Op11On I r cix)))) ⊎ ((cix : Ix) × Op10On I r cix)
-  ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix db) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d))
+  ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix db) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ (Op23L I r ix db ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d)))
 
 abbrev pub CapFirst : perc.Global.Ids → perc.Global.Params → Account → ℕ → Ix → Db → Db → Type 0
 CapFirst I P a0 r ix d p = CapX I P a0 r ix d × CapR a0 (d r) × (svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true)
@@ -366,7 +366,7 @@ cap-watch I P r a0 o0 l0 = record
     toL : (ix : Ix) (db : Db) (cix : Ix) (d : Db) → Op12V I r cix → perc.CoreLiq.LiqOk cix d → CapX I P a0 r ix db
     toL ix db cix d o lk = inr (inr (inl (inr (cix, o, (d, lk)))))
     toM : (ix : Ix) (db : Db) (cix : Ix) (d : Db) → Op23L I r cix d → CapX I P a0 r ix db
-    toM ix db cix d o = inr (inr (inr (cix, d, o)))
+    toM ix db cix d o = inr (inr (inr (inr (cix, d, o))))
     toX : (ix : Ix) (db : Db) → CapR a0 (db r) → (q : ℕ) → q ≡ ix.prog → (cix : Ix) → Op7On I r cix ⊎ (Op12L I r cix ⊎ Op11On I r cix)
       → (mem (rd 32 (db r).bytes F_owner) ix.signers ≡ true) ⊎ ((P.isPda (rd 32 (db r).bytes F_owner) ≡ true) × (P.pdaOf (rd 32 (db r).bytes F_owner) ≡ q))
       → CapX I P a0 r ix db
@@ -397,7 +397,7 @@ cap-watch I P r a0 o0 l0 = record
             mq o (inl v) =
               let s1 : mem (fld 32 db r F_owner) ix.signers ≡ true = rw v.0 v.1 in
               inr (inl (inl (rw (← k0.3) (unfold fld in s1)), (ix, inr (inr (inr ((eqb-eq-true_iff _ _).0 e, o, sym v.0))))))
-            mq o (inr v) = inr (inr (inr (inr (ix, db, ((eqb-eq-true_iff _ _).0 e, o, sym v.0, rw v.0 v.1, rw v.0 v.2)))))
+            mq o (inr v) = inr (inr (inr (inr (inl ((eqb-eq-true_iff _ _).0 e, o, sym v.0, rw v.0 v.1, rw v.0 v.2)))))
         sw (inr (inr (inr (inr (inl x))))) = tq x.0 x.1
           where
             tq : rd 1 ix.ixd 0 ≡ 11 → perc.CoreTradePost.TCE ix db r → CapR (db r) (post r) ⊎ CapX I P a0 r ix db
@@ -439,12 +439,12 @@ capital-trace I P g d rc r o l lp = svm.Trace.watch-reach (perc.Global.world I P
 pub cap-pda-only : (I : perc.Global.Ids) (P : perc.Global.Params) (a0 : Account) (r : ℕ) (ix : Ix) (d p : Db) (q : ℕ)
   → mem q (perc.Global.world I P).regIds ≡ true → P.isPda (rd 32 a0.bytes F_owner) ≡ true → P.pdaOf (rd 32 a0.bytes F_owner) ≡ q
   → CapFirst I P a0 r ix d p → (ix.prog ≡ q) ⊎ (((cix : Ix) × Op10On I r cix)
-      ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix d) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d)))
+      ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix d) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ (Op23L I r ix d ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d))))
 unfolding perc.Global.world
 cap-pda-only I P a0 r ix d p q mq pd po m = go m.0
   where
     go : CapX I P a0 r ix d → (ix.prog ≡ q) ⊎ (((cix : Ix) × Op10On I r cix)
-      ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix d) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d)))
+      ⊎ (((Op12V I r ix × perc.CoreLiq.LiqOk ix d) ⊎ ((cix : Ix) × Op12V I r cix × ((d : Db) × perc.CoreLiq.LiqOk cix d))) ⊎ (Op23L I r ix d ⊎ ((cix : Ix) × (d : Db) × Op23L I r cix d))))
     go (inr x) = inr x
     go (inl (inr x, c)) = inl (sym x.1 ∙ po)
     go (inl (inl x, c)) =

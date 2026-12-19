@@ -132,12 +132,19 @@ cases = [
   ("CloseClamp", (quote(3_000_000), "(fxQuote 3000000)"), [(1, 1, 3_000_000, 0)], [LEG], [SLEG], [(77, 3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)], True),
   ("CloseWide", (quote(3_000_000), "(fxQuote 3000000)"), [(1, 1, 3_000_000, 1)], [LEG], [SLEG], [(77, 3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)], True),
   ("Net", (quote(0), "(fxQuote 0)"), [(4, 0, 2_000_000, 0)], [LEG], [SLEG], [(77, 3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)], True),
+  # netted with exec off mark: the sub-close inherits the clamp flag (no limit: clamped, fails; a limit: wide)
+  ("NetClamp", (quote(3_000_000), "(fxQuote 3000000)"), [(4, 0, 2_000_000, 0)], [LEG], [SLEG], [(77, 3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)], True),
+  ("NetWide", (quote(3_000_000), "(fxQuote 3000000)"), [(4, 0, 2_000_000, 1)], [LEG], [SLEG], [(77, 3_000_000, 3_000_000, 3_000_000, 3_000_000, 2)], True),
+  # any nonzero takerIsLong byte makes the taker the long side
+  ("Long5", (quote(0), "(fxQuote 0)"), [(0, 5, 1_000_000, 0)], [], [], [(77, 0, 0, 0, 0, 0)], True),
   ("Noop", (noop, "fxNoop"), [(0, 1, 1_000_000, 0)], [], [], [(77, 0, 0, 0, 0, 0)], True),
   ("Shrink", (shrink, "fxShrink"), [(0, 1, 1_000_000, 0)], [], [], [(77, 0, 0, 0, 0, 0)], True),
   ("Unpinned", (quote(0), "(fxQuote 0)"), [(0, 1, 1_000_000, 0)], [], [], [(77, 0, 0, 0, 0, 0)], False),
 ]
 MK = [M1, M2]
 EXEC = {MP}
+# with an extraAcc (account 6 + k): the CPI passes [ctx, extraAcc, LP]
+cases.append(("Extra", (quote(0), "(fxQuote 0)"), [(0, 1, 1_000_000, 0)], [], [], [(77, 0, 0, 0, 0, 0)], True))
 for (name, (pm, am), offs, lt, ll, mks, pinned) in cases:
     k = len(offs)
     G["M"] = M1
@@ -147,7 +154,7 @@ for (name, (pm, am), offs, lt, ll, mks, pinned) in cases:
     ctx = bytearray(16 + 16 * k); u64(ctx, 8, 5)
     acc0 = {D: (CORE, dex), TK: (CORE, tk), LP: (CORE, lp), MP: (2, bytearray()), CX: (MP, ctx)}
     for i, mk in enumerate(mks): acc0[MK[i]] = (CORE, mktM(*mk))
-    keys = [D, TK, TO, LP, MP, CX] + MK[:k]
+    keys = [D, TK, TO, LP, MP, CX] + MK[:k] + ([XA] if name == "Extra" else [])
     data = bytearray(2 + 18 * k); u8(data, 0, 23); u8(data, 1, k)
     for i, (mode, long_, maxq, lim) in enumerate(offs):
         u8(data, 2 + 18 * i, mode); u8(data, 3 + 18 * i, long_); u64(data, 4 + 18 * i, maxq); u64(data, 12 + 18 * i, lim)
