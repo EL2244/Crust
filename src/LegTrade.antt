@@ -29,13 +29,15 @@ sf {prog} {db} {D} {M} {F} k = perc.LegOps.kinds-sf prog db D M F k
 
 -- THE INVARIANT carried along: the leg accounting, and every market's key fitting 32 bytes (as `KB`)
 abbrev pub LegW : ℕ → Db → Type 0
-LegW core db = LegAll core db × perc.Showcase.PnlInv.KB core db
+LegW core db = LegAll core db × perc.Showcase.PnlInv.KB core db × perc.LockSum.LockInv core db
 
 pub legw-eq : (core : ℕ) (d e : Db) → d ≡ e → LegW core d → LegW core e
 legw-eq core d e p W = rw (← p) W
 
-pub legw-back : (core : ℕ) (db post : Db) → perc.LegSum.Back core db post → LegAll core post → LegW core db → LegW core post
-legw-back core db post bk A W = (A, λ k s. W.1 k (bk k true s))
+pub legw-back : (core : ℕ) (db post : Db) → perc.LegSum.Back core db post → LegAll core post
+  → ((k : ℕ) → (db k).owner ≡ core → native.List.length (db k).bytes ≡ 976 → perc.LockSum.LockAt db k → perc.LockSum.LockAt post k)
+  → LegW core db → LegW core post
+legw-back core db post bk A lk W = (A, λ k s. W.1 k (bk k true s), perc.LockSum.lockinv-step core db post bk lk W.2)
 
 pub kb-of : (prog : ℕ) (db : Db) (D M F : ℕ) → Kinds prog db D M F → perc.Showcase.PnlInv.KB prog db → M < K256
 kb-of prog db D M F k K = K M (perc.LegOps.kinds-sm prog db D M F k)
@@ -47,7 +49,7 @@ close-all a A B db post kA kB ab W h =
   let r0 = close-op2 0 (inl refl) a A B db post kA kB ab h in
   legw-back a.prog db post r0.2
     ( r0.1 W.0.0
-    , λ i ri. let r = close-op2 i ri a A B db post kA kB ab h in op2-keeps a.prog i db post a.M A B r.0 kA.lM r.2 (sf kA) (sf kB) (W.0.1 i ri) ) W
+    , λ i ri. let r = close-op2 i ri a A B db post kA kB ab h in op2-keeps a.prog i db post a.M A B r.0 kA.lM r.2 (sf kA) (sf kB) (W.0.1 i ri) ) r0.3 W
 
 pub open-all : (a : perc.CoreTrade.TA) (A B : ℕ) (db post : Db) → Kinds a.prog db a.D a.M A → Kinds a.prog db a.D a.M B → eqb A B ≡ false
   → LegW a.prog db → perc.CoreTrade.tradeOpen a A B db ≡ ok post → LegW a.prog post
@@ -56,7 +58,7 @@ open-all a A B db post kA kB ab W h =
   let r0 = open-op2 0 (inl refl) a A B db post kA kB ab kb W.0.0 h in
   legw-back a.prog db post r0.2
     ( r0.1
-    , λ i ri. let r = open-op2 i ri a A B db post kA kB ab kb W.0.0 h in op2-keeps a.prog i db post a.M A B r.0 kA.lM r.2 (sf kA) (sf kB) (W.0.1 i ri) ) W
+    , λ i ri. let r = open-op2 i ri a A B db post kA kB ab kb W.0.0 h in op2-keeps a.prog i db post a.M A B r.0 kA.lM r.2 (sf kA) (sf kB) (W.0.1 i ri) ) r0.3 W
 
 pub hand-all : (a : perc.CoreTrade.TA) (mode L S : ℕ) (db post : Db) → Kinds a.prog db a.D a.M L → Kinds a.prog db a.D a.M S → eqb L S ≡ false
   → LegW a.prog db → perc.CoreTrade.tradeHand a mode L S db ≡ ok post → LegW a.prog post
@@ -65,7 +67,7 @@ hand-all a mode L S db post kL kS ls W h =
   let r0 = hand-op2 0 (inl refl) a mode L S db post kL kS ls kb W.0.0 h in
   legw-back a.prog db post r0.2
     ( r0.1
-    , λ i ri. let r = hand-op2 i ri a mode L S db post kL kS ls kb W.0.0 h in op2-keeps a.prog i db post a.M L S r.0 kL.lM r.2 (sf kL) (sf kS) (W.0.1 i ri) ) W
+    , λ i ri. let r = hand-op2 i ri a mode L S db post kL kS ls kb W.0.0 h in op2-keeps a.prog i db post a.M L S r.0 kL.lM r.2 (sf kL) (sf kS) (W.0.1 i ri) ) r0.3 W
 
 -- the kinds a kernel keeps (its Seg's by-product, with trivial escape families)
 abbrev pub Tv : ℕ → Type 0
