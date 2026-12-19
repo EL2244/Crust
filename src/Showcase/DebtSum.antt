@@ -1276,3 +1276,56 @@ fdis-sar-any core U ab db D M F j slot σ π I sF j8 act key s2 dm df mf lD lM h
               let sd : not (eqb (rd 1 (db F).bytes (legB j + 1)) 0) ≡ true = unfold fld in grind_qf z in
               unfold slotOn perc.LegSum.sideSel in rw (ac, ky, sd) refl in
       fdis-sar3 core U ab db D M F j slot σ π I sF j8 on s2 dm df mf lD lM hc)
+
+-- ==== THE QUIET STAGES' WRITES on FDI's terms: a fee, a spread, a sync move no raw·entry term of any Core
+-- portfolio and none of the market's FDI fields
+pub fee-ei : (core : ℕ) (d e : Db) (D M F fee M2 : ℕ) → length (d D).bytes ≡ 136 → length (d M).bytes ≡ 464 → eqb M F ≡ false
+  → perc.CoreTrade.feeStep D M F fee d ≡ svm.Account.ok e
+  → ((k : ℕ) → SF core d k → eI e k M2 ≡ eI d k M2) × ((o : ℕ) → (o + 8 ≤ 304) ⊎ (312 ≤ o) → fld 8 e M o ≡ fld 8 d M o)
+fee-ei core d e D M F fee M2 lD lM mf h = bsp (eqb fee 0)
+  (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (unfold perc.CoreTrade.feeStep in rw z at h) in (λ k s. rw p refl, λ o r. rw p refl))
+  (λ z. let es = perc.CoreTrade.feeEffects d D M F fee in
+    let q = svm.Contract.step-ok (perc.CoreTrade.feeChecks d D M F fee) es d e (unfold perc.CoreTrade.feeStep in rw z at h) in
+    let dm : eqb M D ≡ false = perc.LegOps.ne-len d M D 464 136 lM lD (λ x. absurd cc) in
+    ( λ k s. let l = (perc.LegSum.sf-ol core d k s).1 in
+        let nD : eqb k D ≡ false = perc.LegOps.ne-len d k D 976 136 l lD (λ x. absurd cc) in
+        let nM : eqb k M ≡ false = perc.LegOps.ne-len d k M 976 464 l lM (λ x. absurd cc) in
+        let mi : (o w : ℕ) → 144 ≤ o → svm.Contract.missesAll es k o w ≡ true
+          = λ o w h2. unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (nD, nM, h2) in
+        let r : eI (svm.Contract.apply es d) k M2 ≡ eI d k M2 = ei-quiet es d k M2 (λ i hi. (mi _ 1 (unfold legB in omega), mi _ 1 (unfold legB in omega), mi _ 32 (unfold legB in omega), mi _ 8 (unfold legB in omega), mi _ 8 (unfold legB in omega))) in
+        rw (← q.1) r
+    , λ o r. rw (← q.1) (svm.Contract.fld-apply-miss es d M o 8 (unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, mf, r))) ))
+
+pub spread-ei : (core : ℕ) (d : Db) (M A B qty exec M2 : ℕ) → eqb M A ≡ false → eqb M B ≡ false
+  → let es = perc.CoreTrade.spreadEffects d M A B qty exec in
+    ((k : ℕ) → eI (svm.Contract.apply es d) k M2 ≡ eI d k M2) × ((o : ℕ) → fld 8 (svm.Contract.apply es d) M o ≡ fld 8 d M o)
+spread-ei core d M A B qty exec M2 ma mb =
+  let es = perc.CoreTrade.spreadEffects d M A B qty exec in
+  let mi : (k o w : ℕ) → 144 ≤ o → svm.Contract.missesAll es k o w ≡ true
+    = λ k o w h2. unfold perc.CoreTrade.spreadEffects svm.Contract.missesAll svm.Contract.misses in
+        bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (bsp (ltb (fld 8 d M 80) exec) (λ y. rw y (grind_qf h2)) (λ y. rw y (grind_qf h2)))) (λ z. rw z refl) in
+  ( λ k. ei-quiet es d k M2 (λ i hi. (mi k _ 1 (unfold legB in omega), mi k _ 1 (unfold legB in omega), mi k _ 32 (unfold legB in omega), mi k _ 8 (unfold legB in omega), mi k _ 8 (unfold legB in omega)))
+  , λ o. svm.Contract.fld-apply-miss es d M o 8 (unfold perc.CoreTrade.spreadEffects svm.Contract.missesAll svm.Contract.misses in
+        bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (bsp (ltb (fld 8 d M 80) exec) (λ y. rw y (grind_qf (ma, mb))) (λ y. rw y (grind_qf (ma, mb))))) (λ z. rw z refl)) )
+
+pub sync-ei : (d : Db) (M F j slot M2 : ℕ) → j < 8 → eqb M F ≡ false
+  → let es = perc.CoreLiq.syncEffects d M F j slot in
+    ((k : ℕ) → eI (svm.Contract.apply es d) k M2 ≡ eI d k M2) × ((o : ℕ) → fld 8 (svm.Contract.apply es d) M o ≡ fld 8 d M o)
+sync-ei d M F j slot M2 j8 mf =
+  let es = perc.CoreLiq.syncEffects d M F j slot in
+  let cf = perc.LegSum.sync-conf d M F j slot in
+  let o48 = perc.LegSum.confined-osm es F 48 8 j cf j8 omega in
+  let o56 = perc.LegSum.confined-osm es F 56 8 j cf j8 omega in
+  let sl : (k i : ℕ) → i < 8 → (svm.Contract.missesAll es k (legB i) 1 ≡ true) × (svm.Contract.missesAll es k (legB i + 1) 1 ≡ true)
+      × (svm.Contract.missesAll es k (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es k (legB i + 48) 8 ≡ true) × (svm.Contract.missesAll es k (legB i + 56) 8 ≡ true)
+    = λ k i hi. bsp (eqb k F)
+        (λ kf. let ek = (eqb-eq-true_iff _ _).0 kf in rw ek (bsp (eqb i j)
+          (λ z. let e = (eqb-eq-true_iff _ _).0 z in rw e (unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses legB in
+            (grind_qf j8, grind_qf j8, grind_qf j8, grind_qf j8, grind_qf j8)))
+          (λ z. let ne = (eqb-eq-false_iff _ _).0 z in let a = o48 i hi ne in let b = o56 i hi ne in (a.0, a.1, a.2, a.3, b.3))))
+        (λ kf.
+          (unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf kf, unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf kf,
+           unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf kf, unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf kf,
+           unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf kf)) in
+  ( λ k. ei-quiet es d k M2 (sl k)
+  , λ o. svm.Contract.fld-apply-miss es d M o 8 (unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf mf) )
