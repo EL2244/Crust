@@ -1461,3 +1461,43 @@ fdis-rf3 core U ab db D M F j slot σ π I sF j8 on s2 dm df mf lD lM hc =
     (rf-ei ab db D M F j slot j8 on df mf lF)
     RM.3 RM.4 RM.1 RM.2 (unfold perc.CoreRefresh.refreshVG in RM.0) (unfold perc.CoreRefresh.refreshVG in LE.0) (unfold perc.CoreRefresh.refreshVG in LE.1)
 
+
+-- ==== A STEP CONFINED TO A SLOT KEYED TO M (or inactive), its flag and key kept: on every other market X the
+-- portfolio's raw·entry sum and raw sums do not move
+pub eslot-off : (bs : List ℕ) (M X j : ℕ) → (eqb X M ≡ false) → ((eqb (rd 1 bs (legB j)) 0 ≡ true) ⊎ (rd 32 bs (legB j + 16) ≡ M))
+  → eSlot bs X j ≡ 0
+eslot-off bs X M j n (inl z) = unfold eSlot slotOn in rw z refl
+eslot-off bs M X j n (inr k) = unfold eSlot slotOn in
+  let kx : eqb (rd 32 bs (legB j + 16)) X ≡ false = rw k ((eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 n (sym x))) in
+  rw kx (bsp (not (eqb (rd 1 bs (legB j)) 0)) (λ t. rw t refl) (λ t. rw t refl))
+
+pub svoff : (bs : List ℕ) (M X s j : ℕ) → (eqb X M ≡ false) → ((eqb (rd 1 bs (legB j)) 0 ≡ true) ⊎ (rd 32 bs (legB j + 16) ≡ M))
+  → perc.LegSum.slotV 48 8 bs X s j ≡ 0
+svoff bs M X s j n (inl z) = unfold perc.LegSum.slotV slotOn in rw z refl
+svoff bs M X s j n (inr k) = unfold perc.LegSum.slotV slotOn in
+  let kx : eqb (rd 32 bs (legB j + 16)) X ≡ false = rw k ((eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 n (sym x))) in
+  rw kx (bsp (not (eqb (rd 1 bs (legB j)) 0)) (λ t. rw t refl) (λ t. rw t refl))
+
+pub ei-other : (es : List svm.Contract.Eff) (d : Db) (F M j X : ℕ) → perc.LegSum.confined es F j ≡ true → j < 8 → eqb X M ≡ false
+  → svm.Contract.missesAll es F (legB j) 1 ≡ true → svm.Contract.missesAll es F (legB j + 16) 32 ≡ true
+  → ((eqb (rd 1 (d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (d F).bytes (legB j + 16) ≡ M))
+  → (eI (svm.Contract.apply es d) F X ≡ eI d F X)
+    × (legI 0 (svm.Contract.apply es d) F X ≡ legI 0 d F X) × (legI 1 (svm.Contract.apply es d) F X ≡ legI 1 d F X)
+ei-other es d F M j X cf j8 nX m0 m16 kd =
+  let p = svm.Contract.apply es d in
+  let a0 : rd 1 (p F).bytes (legB j) ≡ rd 1 (d F).bytes (legB j) = unfold fld in svm.Contract.fld-apply-miss es d F (legB j) 1 m0 in
+  let a16 : rd 32 (p F).bytes (legB j + 16) ≡ rd 32 (d F).bytes (legB j + 16) = unfold fld in svm.Contract.fld-apply-miss es d F (legB j + 16) 32 m16 in
+  let kdp : (eqb (rd 1 (p F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (p F).bytes (legB j + 16) ≡ M) = kk kd a0 a16 in
+  let c = ei-conf es d F X j cf j8 in
+  let o48 = perc.LegSum.confined-osm es F 48 8 j cf j8 omega in
+  let st0 = perc.LegSum.legV-step es d F 48 8 X 1 j j8 o48 in
+  let st1 = perc.LegSum.legV-step es d F 48 8 X 2 j j8 o48 in
+  ( omega (c, eslot-off (d F).bytes M X j nX kd, eslot-off (p F).bytes M X j nX kdp)
+  , omega (st0, svoff (d F).bytes M X 1 j nX kd, svoff (p F).bytes M X 1 j nX kdp)
+  , omega (st1, svoff (d F).bytes M X 2 j nX kd, svoff (p F).bytes M X 2 j nX kdp) )
+  where
+    kk : ((eqb (rd 1 (d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (d F).bytes (legB j + 16) ≡ M))
+      → rd 1 (svm.Contract.apply es d F).bytes (legB j) ≡ rd 1 (d F).bytes (legB j) → rd 32 (svm.Contract.apply es d F).bytes (legB j + 16) ≡ rd 32 (d F).bytes (legB j + 16)
+      → (eqb (rd 1 (svm.Contract.apply es d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (svm.Contract.apply es d F).bytes (legB j + 16) ≡ M)
+    kk (inl z) e0 e16 = inl (rw e0 z)
+    kk (inr k) e0 e16 = inr (e16 ∙ k)
