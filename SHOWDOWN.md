@@ -834,7 +834,8 @@ receipt exits with signed transactions:
 4. after a full withdrawal, **close** (op 3) is a step of the world. The receipt's rent comes back to the owner in full.
 
 Each of the three runs on the compiled insurance program under the metered budget and **halts with r0 = 0**, leaving
-the serialized image of the world's post-state (`Halts`). The delay-0 instant path is not stated yet (caveats).
+the serialized image of the world's post-state (`Halts`). On delay-0 pools, `lp-exit-instant` gives the same with no
+request: withdraw, then close.
 
 **Criterion 1: the program is in Prog.** `perc.Prog.InsFull.insFull` (src/Prog/InsFull.antt) is compiled by
 svm-antt's compiler `svm.sBPF.Compile.compile`.
@@ -903,5 +904,9 @@ New for this entry: src/LpExitBytes.antt 614, src/ShareSum.antt 578, src/PoolWat
   - Named runtime trust: `InsRt` (code = `compile insFull`, input serialization, clock, the KIns budget, lamports < 2^64)
     and `WdRt` (pool PDA under S, CPI metas and privileges, account translation, Core's CU ≤ B within the CPI budget).
   - The ELF loader (`elf` → code) is runtime TCB.
-* **Not yet stated:** the delay-0 instant path (no request).
+* **The delay-0 instant path** is `lp-exit-instant` (TRACE): withdraw, then close, with no request.
+  - Its requires come from `wd-ready0`: the receipt and pool facts the LP observes at the withdrawal's own pre-state
+    (`WdTx0`, fields classified in slop_check), plus the share ledger, which derives `curSh ≤ S`, `S > 0` and the
+    overflow rows.
+  - Lean's `instant_withdraw_cpi_settled` assumes `en` there instead.
 * **LOC:** name-based closures over-approximate where bare names collide, on both sides.

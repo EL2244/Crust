@@ -627,6 +627,7 @@ pub record WdTx0 (I : perc.Global.Ids) (ix : Ix) (d : Db) : Type 0 where
       && eqb (key ix 4) (fld 32 d (key ix 0) perc.Ins.Layout.P_market) && eqb (key ix 6) (fld 32 d (key ix 0) perc.Ins.Layout.P_quoteMint)) ≡ true
   pub rec : allOk (perc.Ins.Module.receiptChecks ix d (key ix 1) (key ix 0) (key ix 2)) ≡ true
   pub delay0 : fld 8 d (key ix 0) perc.Ins.Layout.P_withdrawDelaySlots ≡ 0
+  pub fund : 0 < (d (key ix 1)).lamports
   pub burn : (0 < svm.Bytes.rd 8 ix.ixd 1) × (svm.Bytes.rd 8 ix.ixd 1 ≤ fld 8 d (key ix 1) perc.Ins.Layout.R_shares)
   pub cool : (fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots ≡ 0)
     ⊎ ((fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots < 2 ^ 64)
@@ -695,3 +696,76 @@ wd-ready0 I ix d T ss =
       let b : leb (fld 8 d (key ix 1) perc.Ins.Layout.R_lastDepositSlot + fld 8 d (key ix 0) perc.Ins.Layout.P_cooldownSlots) ix.slot ≡ true
         = (native.Bool.leb-eq-true_iff _ _).1 x.1 in
       grind_qf (a, b)
+
+
+-- ... the close after an instant full withdrawal (receipt facts observed at the withdrawal's pre-state)
+pub close-ready0 : (I : perc.Global.Ids) (ix1 ix3 : Ix) (d0 d3 : Db) → ClTx ix1 ix3 → ix3.prog ≡ I.ins → ix1.prog ≡ I.ins
+  → allOk (perc.Ins.Module.receiptChecks ix1 d0 (key ix1 1) (key ix1 0) (key ix1 2)) ≡ true
+  → fld 8 d3 (key ix1 1) perc.Ins.Layout.R_shares ≡ 0 → fld 4 d3 (key ix1 1) 0 ≡ fld 4 d0 (key ix1 1) 0
+  → fld 32 d3 (key ix1 1) perc.Ins.Layout.R_owner ≡ fld 32 d0 (key ix1 1) perc.Ins.Layout.R_owner
+  → (d3 (key ix1 1)).owner ≡ (d0 (key ix1 1)).owner → native.List.length (d3 (key ix1 1)).bytes ≡ native.List.length (d0 (key ix1 1)).bytes
+  → (d3 (key ix3 1)).lamports + (d3 (key ix3 0)).lamports < 2 ^ 64
+  → allOk (perc.Ins.Module.closeChecks ix3 d3) ≡ true
+unfolding allOk
+close-ready0 I ix1 ix3 d0 d3 C p3 pi hr sh mg ow oo ll lm =
+  let r = key ix1 1 in
+  let X : (eqb (d0 r).owner ix1.prog ≡ true) × (eqb (perc.Ins.Module.len d0 r) perc.Ins.Layout.REC_SIZE ≡ true)
+      × (eqb (fld 4 d0 r perc.Ins.Layout.R_magic) perc.Ins.Layout.MAGIC_INS_RECPT ≡ true) × (eqb (fld 32 d0 r perc.Ins.Layout.R_owner) (key ix1 2) ≡ true)
+    = unfold perc.Ins.Module.receiptChecks allOk in grind_qf hr in
+  let f1 : eqb (d3 r).owner ix3.prog ≡ true = (eqb-eq-true_iff _ _).1 (oo ∙ (eqb-eq-true_iff _ _).0 X.0 ∙ pi ∙ sym p3) in
+  let f2 : eqb (native.List.length (d3 r).bytes) perc.Ins.Layout.REC_SIZE ≡ true = (eqb-eq-true_iff _ _).1 (ll ∙ (eqb-eq-true_iff _ _).0 (unfold perc.Ins.Module.len in X.1)) in
+  let f3 : eqb (fld 4 d3 r perc.Ins.Layout.R_magic) perc.Ins.Layout.MAGIC_INS_RECPT ≡ true = (eqb-eq-true_iff _ _).1 (mg ∙ (eqb-eq-true_iff _ _).0 X.2) in
+  let f4 : eqb (fld 32 d3 r perc.Ins.Layout.R_owner) (key ix3 1) ≡ true = (eqb-eq-true_iff _ _).1 (ow ∙ (eqb-eq-true_iff _ _).0 X.3 ∙ sym C.own) in
+  let f5 : eqb (fld 8 d3 r perc.Ins.Layout.R_shares) 0 ≡ true = (eqb-eq-true_iff _ _).1 sh in
+  let f6 : ltb ((d3 (key ix3 1)).lamports + (d3 (key ix3 0)).lamports) perc.Ins.Module.U64 ≡ true = (native.Bool.ltb-eq-true_iff _ _).1 lm in
+  unfold perc.Ins.Module.closeChecks perc.Ins.Module.len in
+    rw (svm.Contract.allOk-append ((leb 2 (svm.Account.nAccs ix3), perc.Errors.notEnoughAccountKeys) ∷ perc.Ins.Module.nonDup ix3 0 2) _, C.rec)
+      (grind_qf (C.n2, C.nd, C.w0, C.w1, C.s1, f1, f2, f3, f4, f5, f6))
+
+-- ==== THE CLEAR WIN, INSTANT PATH (TRACE, ON THE CERTIFIED BYTES): on a delay-0 pool, from ANY reachable state, the LP's
+-- withdrawal is a step of the world paying exactly `wPay`, run by the certified bytes to the world's result; after a full
+-- withdrawal the close returns the rent
+pub lp-exit-instant : (I : perc.Global.Ids) (P : perc.Global.Params) (g s : svm.Trace.St)
+  → perc.Global.AllP (perc.Global.DexCons I.core) g.db → perc.Solvency.Inv2 I.core (perc.Global.world I P) g.db → perc.Buckets.Inv3 I.core g.db
+  → perc.ShareSum.ShareSum I g.db → svm.Trace.Reach (perc.Global.world I P) g s
+  → (ix : Ix) → WdTx0 I ix s.db → WdCore I P s ix
+  → (S2 : svm.Runtime.Pda.Sha) (clk2 : List ℕ) (c2 : svm.Runtime.Machine.Code) (tx2 st2 : List ℕ) (cu2 : ℕ) (X2 : svm.sBPF.Sim.Ctx)
+  → InsRt S2 clk2 c2 cu2 X2 → WdRt I P S2 tx2 st2 X2 → X2.ix ≡ ix → X2.db0 ≡ s.db
+  → (s3 : svm.Trace.St) × svm.Trace.Step (perc.Global.world I P) s s3
+    × (svm.Spl.amount s3.db (key ix 5) ≡ svm.Spl.amount s.db (key ix 5) + perc.Liveness.wPay ix s.db)
+    × ((post : Db) × Halts S2 clk2 c2 (svm.Runtime.CpiStep.liftC X2.cuse X2.callee) tx2 st2 cu2 X2 post)
+    × (svm.Bytes.rd 8 ix.ixd 1 ≡ fld 8 s.db (key ix 1) perc.Ins.Layout.R_shares
+       → (ix3 : Ix) → ClTx ix ix3 → ix3.prog ≡ I.ins → s3.slot ≤ ix3.slot → svm.Trace.signersOk (perc.Global.world I P) ix3.signers ≡ true
+       → (s3.db (key ix3 1)).lamports + (s3.db (key ix3 0)).lamports < 2 ^ 64
+       → (S3 : svm.Runtime.Pda.Sha) (clk3 : List ℕ) (c3 : svm.Runtime.Machine.Code) (call3 : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ))
+         (tx3 st3 : List ℕ) (cu3 : ℕ) (X3 : svm.sBPF.Sim.Ctx) → InsRt S3 clk3 c3 cu3 X3 → svm.sBPF.MeterSim.CallLaw call3 → X3.ix ≡ ix3 → X3.db0 ≡ s3.db
+       → (s4 : svm.Trace.St) × svm.Trace.Step (perc.Global.world I P) s3 s4
+         × ((s4.db (key ix3 1)).lamports ≡ (s3.db (key ix3 1)).lamports + (s3.db (key ix3 0)).lamports)
+         × ((post3 : Db) × Halts S3 clk3 c3 call3 tx3 st3 cu3 X3 post3))
+lp-exit-instant I P g s g1 g2 g3 gs r ix T C S2 clk2 c2 tx2 st2 cu2 X2 R2 W2 xi2 xd2 =
+  let ss = perc.ShareSum.share-trace I P g s gs r in
+  let wok = wd-ready0 I ix s.db T ss in
+  let E = perc.Exit.ins-exit-step I P g s g1 g2 g3 r ix (lpexit-of I P s ix C wok) in
+  let post = E.3.0 in
+  let run2 : (perc.Global.world I P).run X2.ix.prog X2.ix X2.db0 ≡ ok post = rw (xi2, xd2) E.3.1 in
+  let H2 = withdraw-on-bytes I P S2 clk2 c2 tx2 st2 cu2 X2 post R2 W2 (rw xi2 C.prog) (rw xi2 C.core9) (rw xi2 C.op2) run2 in
+  let WR = wd-rec I P ix s.db post C.prog C.op2 wok E.3.1 in
+  let r = key ix 1 in
+  let w1' : mem r ix.writable ≡ true = unfold svm.Account.isWritable in T.w1 in
+  let w1 : mem r (std.List.◌++◌ ix.writable []) ≡ true = rw (svm.Trace.mem-app r ix.writable []) (grind_qf w1') in
+  let lpp : 0 < (post r).lamports = omega (WR.5, T.fund) in
+  let s3r : E.0.db r ≡ post r = ap (λ x. x r) E.3.2 ∙ svm.Account.commit-live _ s.db post r w1 (λ z. omega (z, lpp)) in
+  ( E.0 , E.1 , E.2 , (post , H2)
+  , λ full ix3 Ct p3 sl3 so3 lm3 S3 clk3 c3 call3 tx3 st3 cu3 X3 R3 cl3 xi3 xd3.
+      let d3 = E.0.db in
+      let sh0 : fld 8 d3 r perc.Ins.Layout.R_shares ≡ 0 = (unfold fld in rw s3r refl) ∙ WR.0 ∙ rw full (native.Nat.sub_self _) in
+      let mg3 : fld 4 d3 r 0 ≡ fld 4 s.db r 0 = (unfold fld in rw s3r refl) ∙ WR.1 in
+      let ow3 : fld 32 d3 r perc.Ins.Layout.R_owner ≡ fld 32 s.db r perc.Ins.Layout.R_owner = (unfold fld in rw s3r refl) ∙ WR.2 in
+      let oo3 : (d3 r).owner ≡ (s.db r).owner = ap (λ a. a.owner) s3r ∙ WR.3 in
+      let ll3 : native.List.length (d3 r).bytes ≡ native.List.length (s.db r).bytes = ap (λ a. native.List.length a.bytes) s3r ∙ WR.4 in
+      let ck = close-ready0 I ix ix3 s.db d3 Ct p3 T.prog T.rec sh0 mg3 ow3 oo3 ll3 lm3 in
+      let lp3 : 0 < (d3 (key ix3 0)).lamports = rw Ct.rec (rw s3r lpp) in
+      let Cl = close-live I P E.0 ix3 p3 Ct.op3 sl3 so3 ck lp3 in
+      let run3 : (perc.Global.world I P).run X3.ix.prog X3.ix X3.db0 ≡ ok Cl.4.0 = rw (xi3, xd3) Cl.4.1 in
+      let H3 = ins345-on-bytes I P S3 clk3 c3 call3 tx3 st3 cu3 X3 Cl.4.0 R3 cl3 (rw xi3 p3) (rw xi3 (omega Ct.op3)) run3 in
+      ( Cl.0 , Cl.1 , Cl.3 , (Cl.4.0 , H3) ) )

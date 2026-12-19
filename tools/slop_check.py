@@ -35,9 +35,12 @@ ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ t
                # the LP's request transaction at its pre-state s0 (Lean: LocalTxSetup / RequestReady / Funded)
                r"ix1\.prog ≡ I\.ins", r"svm\.Bytes\.rd 1 ix1\.ixd 0 ≡ 4", r"s0\.slot ≤ ix1\.slot", r"svm\.Trace\.signersOk \(perc\.Global\.world I P\) ix1\.signers ≡ true",
                r"allOk \(perc\.Ins\.Module\.requestChecks \(perc\.Ins\.Module\.kindOf ix1 s0\.db\) ix1 s0\.db\) ≡ true",
-               r"0 < \(s0\.db \(key ix1 1\)\)\.lamports", r"0 < \(s0\.db \(key ix1 0\)\)\.lamports"]
+               r"0 < \(s0\.db \(key ix1 1\)\)\.lamports", r"0 < \(s0\.db \(key ix1 0\)\)\.lamports",
+               # the instant path: records of pre-state facts (text pinned, fields classified below)
+               r"WdTx0 I ix s\.db", r"WdCore I P s ix"]
 # named runtime trust (svm-antt runtime / SBF TCB): the compiled program, serialized input, clock, metered budget, the CPI callee law
-ALLOWED_RT = [r"InsRt S1 clk1 c1 cu1 X1", r"svm\.sBPF\.MeterSim\.CallLaw call1", r"X1\.ix ≡ ix1", r"X1\.db0 ≡ s0\.db"]
+ALLOWED_RT = [r"InsRt S1 clk1 c1 cu1 X1", r"svm\.sBPF\.MeterSim\.CallLaw call1", r"X1\.ix ≡ ix1", r"X1\.db0 ≡ s0\.db",
+              r"InsRt S2 clk2 c2 cu2 X2", r"WdRt I P S2 tx2 st2 X2", r"X2\.ix ≡ ix", r"X2\.db0 ≡ s\.db"]
 
 
 def source(mod):
@@ -184,8 +187,14 @@ RWD_FIELDS.update({"wD": "withdraw instruction: the refresh's Dex", "wF": "withd
 FRONT_FIELDS = {k: v for k, v in REAL_FIELDS.items() if k != "cover"}
 FRONT_FIELDS.update({"short": "market fact: realizedPool short of totalPosPnl", "cover": "market fact: realizedPool + the insurance available to front covers totalPosPnl",
   "mfb0": "market parameter: fronting enabled (maxFrontBps > 0)", "mfb1": "market parameter: maxFrontBps <= 10000"})
-FIELD_CLASSES = {"LpExit": LP_FIELDS, "CollExit": COLL_FIELDS, "WinExit": WIN_FIELDS, "WinClaim": CLAIM_FIELDS, "WinRealize": REAL_FIELDS, "RealizeWd": RWD_FIELDS, "WinFront": FRONT_FIELDS, "FrontWd": RWD_FIELDS}
-PREFACT_RECORDS = [("Exit", "LpExit"), ("CoreExit", "CollExit"), ("Showcase/Winner", "WinExit"), ("Showcase/WinnerClaim", "WinClaim"), ("Showcase/Realize", "WinRealize"), ("Showcase/Realize", "RealizeWd"), ("Showcase/Realize", "WinFront"), ("Showcase/Realize", "FrontWd")]
+WD0_FIELDS = {
+  "prog": "instruction", "n10": "instruction (accounts)", "nd": "instruction (no duplicate accounts)", "len9": "instruction (data, no min payout)",
+  "w0": "instruction (writable pool)", "w1": "instruction (writable receipt)", "s2": "instruction (owner signs)",
+  "pool": "the pool account (owner, size, magic)", "binds": "instruction accounts match the pool's bindings",
+  "rec": "own receipt (owner, size, magic, pool, owner binding)", "delay0": "the pool has no withdrawal delay",
+  "fund": "own receipt is funded", "burn": "instruction amount: 0 < burn <= own shares", "cool": "own deposit cooldown passed" }
+FIELD_CLASSES = {"WdTx0": WD0_FIELDS, "WdCore": LP_FIELDS, "LpExit": LP_FIELDS, "CollExit": COLL_FIELDS, "WinExit": WIN_FIELDS, "WinClaim": CLAIM_FIELDS, "WinRealize": REAL_FIELDS, "RealizeWd": RWD_FIELDS, "WinFront": FRONT_FIELDS, "FrontWd": RWD_FIELDS}
+PREFACT_RECORDS = [("LpExitBytes", "WdTx0"), ("LpExitBytes", "WdCore"), ("Exit", "LpExit"), ("CoreExit", "CollExit"), ("Showcase/Winner", "WinExit"), ("Showcase/WinnerClaim", "WinClaim"), ("Showcase/Realize", "WinRealize"), ("Showcase/Realize", "RealizeWd"), ("Showcase/Realize", "WinFront"), ("Showcase/Realize", "FrontWd")]
 for mod, name in PREFACT_RECORDS:
     t = (ROOT / "src" / (mod + ".antt")).read_text()
     m = re.search(r"^pub record " + name + r"\b.*?(?=\n\S)", t, re.S | re.M)
