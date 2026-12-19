@@ -85,3 +85,21 @@ debit-raw d M F k rc k8 mf lF s ss le on =
   let pre : perc.LegSum.slotV 48 8 (d F).bytes M s k ≡ r = rw on (unfold perc.LegSum.valOf fld in refl) in
   let post : perc.LegSum.slotV 48 8 (apply es d F).bytes M s k ≡ r - rc = debit-post d M F k rc k8 mf lF s ss le on in
   omega (st, pre, post, le)
+
+-- ---- THE CREDIT of rc to slot k of F on side s (the slot active, keyed to M, flat with no raw basis or
+-- already on side s): its side's raw sum grows by exactly rc
+pub credit-post : (d : Db) (M F k s rc : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976 → (s ≡ 1) ⊎ (s ≡ 2)
+  → fld 8 d F (legB k + 48) + rc < 2 ^ 64
+  → eqb (fld 1 d F (legB k)) 0 ≡ false → fld 32 d F (legB k + 16) ≡ M → (eqb (fld 1 d F (legB k + 1)) 0 || eqb (fld 1 d F (legB k + 1)) s) ≡ true
+  → perc.LegSum.slotV 48 8 (apply (perc.CoreLiq.creditEffects d M F k s rc) d F).bytes M s k ≡ fld 8 d F (legB k + 48) + rc
+unfolding perc.CoreLiq.creditEffects
+credit-post d M F k s rc k8 mf lF ss ov act key sd =
+  let sS : perc.LegSum.sideSel s s ≡ true = go ss in
+  rw (slotV-fld 48 8 (apply (perc.CoreLiq.creditEffects d M F k s rc) d) F M s k) (bsp (eqb (fld 1 d F (legB k + 1)) 0)
+    (λ z. rw z (simp (svm.Contract.fx, lF, mf) (grind (act, key, sS, k8, ov, mf, svm.Account.eqb-refl M))))
+    (λ z. let e : fld 1 d F (legB k + 1) ≡ s = (eqb-eq-true_iff _ _).0 (grind_qf (sd, z)) in
+      rw z (simp (svm.Contract.fx, lF, mf) (grind (act, key, sS, k8, ov, mf, svm.Account.eqb-refl M, e)))))
+  where
+    go : (s ≡ 1) ⊎ (s ≡ 2) → perc.LegSum.sideSel s s ≡ true
+    go (inl e) = rw e refl
+    go (inr e) = rw e refl
