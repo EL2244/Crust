@@ -24,7 +24,7 @@ ALLOWED_INV = [r"(perc\.Global\.)?AllP \((perc\.Global\.)?DexCons I\.core\) g\.d
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g [ds]", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports",
-               r"LpExit I P s ix", r"CollExit I P s ix", r"WinExit I P s ixC ix",   # records of pre-state facts: text pinned, fields classified below
+               r"LpExit I P s ix", r"CollExit I P s ix", r"WinExit I P s ixC ix", r"WinClaim I P s ixC",   # records of pre-state facts: text pinned, fields classified below
                r"(perc\.Receipts\.)?liveRec I \(g\.db r\) ≡ true", r"(perc\.Receipts\.)?liveVRec I \(g\.db r\) ≡ true",
                r"0 < \(g\.db r\)\.lamports", r"\(g\.db r\)\.owner ≡ I\.core", r"length \(g\.db r\)\.bytes ≡ PFL_SIZE", r"length \(g\.db r\)\.bytes ≡ MKT_SIZE"]
 
@@ -150,8 +150,9 @@ WIN_FIELDS.update({
   "wSlot": "withdraw instruction after the claim" })
 for k in ("pfl", "link", "cap", "room"): WIN_FIELDS.pop(k, None)
 WIN_FIELDS["pfl"] = "own portfolio is a Core portfolio"
-FIELD_CLASSES = {"LpExit": LP_FIELDS, "CollExit": COLL_FIELDS, "WinExit": WIN_FIELDS}
-PREFACT_RECORDS = [("Exit", "LpExit"), ("CoreExit", "CollExit"), ("Showcase/Winner", "WinExit")]
+CLAIM_FIELDS = {k: v for k, v in WIN_FIELDS.items() if k in ("cProg","cOp","cSlot","cSig","cShape","cWr","dex","mkt","pfl","mLink","pLink","res","fund0","fund1","fund2","leg8","legKey","legSide","legRaw")}
+FIELD_CLASSES = {"LpExit": LP_FIELDS, "CollExit": COLL_FIELDS, "WinExit": WIN_FIELDS, "WinClaim": CLAIM_FIELDS}
+PREFACT_RECORDS = [("Exit", "LpExit"), ("CoreExit", "CollExit"), ("Showcase/Winner", "WinExit"), ("Showcase/WinnerClaim", "WinClaim")]
 for mod, name in PREFACT_RECORDS:
     t = (ROOT / "src" / (mod + ".antt")).read_text()
     m = re.search(r"^pub record " + name + r"\b.*?(?=\n\S)", t, re.S | re.M)
