@@ -1329,3 +1329,32 @@ sync-ei d M F j slot M2 j8 mf =
            unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf kf)) in
   ( λ k. ei-quiet es d k M2 (sl k)
   , λ o. svm.Contract.fld-apply-miss es d M o 8 (unfold perc.CoreLiq.syncEffects svm.Contract.missesAll svm.Contract.misses in grind_qf mf) )
+
+-- slot fields (offset ≥ 144) of a Core portfolio survive a fee and a spread (they write capital, the Dex, the reward pot)
+pub fee-fld : (d e : Db) (D M F fee k o w : ℕ) → perc.CoreTrade.feeStep D M F fee d ≡ svm.Account.ok e
+  → eqb k D ≡ false → eqb k M ≡ false → 144 ≤ o → fld w e k o ≡ fld w d k o
+fee-fld d e D M F fee k o w h nD nM ho = bsp (eqb fee 0)
+  (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (unfold perc.CoreTrade.feeStep in rw z at h) in rw p refl)
+  (λ z. let es = perc.CoreTrade.feeEffects d D M F fee in
+    let q = svm.Contract.step-ok (perc.CoreTrade.feeChecks d D M F fee) es d e (unfold perc.CoreTrade.feeStep in rw z at h) in
+    rw (← q.1) (svm.Contract.fld-apply-miss es d k o w (unfold perc.CoreTrade.feeEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (nD, nM, ho))))
+
+pub spread-fld : (d : Db) (M A B qty exec k o w : ℕ) → 144 ≤ o
+  → fld w (svm.Contract.apply (perc.CoreTrade.spreadEffects d M A B qty exec) d) k o ≡ fld w d k o
+spread-fld d M A B qty exec k o w ho = svm.Contract.fld-apply-miss _ d k o w (unfold perc.CoreTrade.spreadEffects svm.Contract.missesAll svm.Contract.misses in
+  bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (bsp (ltb (fld 8 d M 80) exec) (λ y. rw y (grind_qf ho)) (λ y. rw y (grind_qf ho)))) (λ z. rw z refl))
+
+-- a settle stage of F leaves every other account's bytes, and the market's k and raw fields
+pub sar-frame : (D M F j slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) (k : ℕ) → eqb k D ≡ false → eqb k M ≡ false → eqb k F ≡ false
+  → svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot v) d k ≡ d k
+sar-frame D M F j slot v d k nD nM nF = svm.Contract.apply-frame _ d k (unfold perc.CoreLiq.sarEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf (nD, nM, nF))
+
+pub sar-mk : (D M F j slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) (o : ℕ) → eqb M D ≡ false → eqb M F ≡ false
+  → (o ≡ 256) ⊎ ((o ≡ 264) ⊎ ((o ≡ 224) ⊎ (o ≡ 232))) → fld 8 (svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot v) d) M o ≡ fld 8 d M o
+sar-mk D M F j slot v d o md mf r = svm.Contract.fld-apply-miss _ d M o 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in sel r)
+  where
+    sel : (o ≡ 256) ⊎ ((o ≡ 264) ⊎ ((o ≡ 224) ⊎ (o ≡ 232))) → svm.Contract.missesAll (perc.CoreLiq.sarEffects D M F j slot v) M o 8 ≡ true
+    sel (inl e) = rw e (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (md, mf))
+    sel (inr (inl e)) = rw e (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (md, mf))
+    sel (inr (inr (inl e))) = rw e (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (md, mf))
+    sel (inr (inr (inr e))) = rw e (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (md, mf))
