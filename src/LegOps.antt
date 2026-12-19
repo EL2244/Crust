@@ -300,21 +300,39 @@ debit-flat core d M F k rc k8 mf lF lM = flat-slot core (perc.CoreLiq.debitEffec
       let c : eqb (fld 8 d F (legB k + 48) - rc) 0 ≡ true = rw r0 ((eqb-eq-true_iff _ _).1 omega) in
       let w : false ≡ true = sym zz ∙ c in absurd cc))
 
+-- ---- no step writes an account's first 4 bytes (its magic): every write is at offset 4 or above
+unfoldable pub above4 : List Eff → Bool
+above4 [] = true
+above4 (svm.Contract.wfield w k o v ∷ es) = leb 4 o && above4 es
+above4 (svm.Contract.wlam k v ∷ es) = above4 es
+above4 (svm.Contract.wzero k ∷ es) = false
+
+pub above4-miss : (es : List Eff) (k : ℕ) → above4 es ≡ true → missesAll es k 0 4 ≡ true
+unfolding above4 missesAll misses
+above4-miss [] k h = refl
+above4-miss (svm.Contract.wfield w k2 o v ∷ es) k h = grind_qf (h, above4-miss es k (grind_qf h))
+above4-miss (svm.Contract.wlam k2 v ∷ es) k h = above4-miss es k h
+above4-miss (svm.Contract.wzero k2 ∷ es) k h = absurd (let z : false ≡ true = h in cc)
+
+pub mg-of : (es : List Eff) (d : Db) → above4 es ≡ true → (k : ℕ) → fld 4 (apply es d) k 0 ≡ fld 4 d k 0
+mg-of es d h k = svm.Contract.fld-apply-miss es d k 0 4 (above4-miss es k h)
+
 pub record Same (core i : ℕ) (d e : Db) : Type 0 where
   pub own : (k : ℕ) → (e k).owner ≡ (d k).owner
   pub len : (k : ℕ) → native.List.length (e k).bytes ≡ native.List.length (d k).bytes
   pub pf : (k M2 : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → legI i e k M2 ≡ legI i d k M2
   pub mk : (M2 : ℕ) → (d M2).owner ≡ core → native.List.length (d M2).bytes ≡ 464 → fld 8 e M2 (iTot i) ≡ fld 8 d M2 (iTot i)
   pub fz : Flat core d → Flat core e
+  pub mg : (k : ℕ) → fld 4 e k 0 ≡ fld 4 d k 0
 
 pub same-refl : (core i : ℕ) (d : Db) → Same core i d d
-same-refl core i d = record { own = λ k. refl ; len = λ k. refl ; pf = λ k M2 o l. refl ; mk = λ M2 o l. refl ; fz = λ f. f }
+same-refl core i d = record { own = λ k. refl ; len = λ k. refl ; pf = λ k M2 o l. refl ; mk = λ M2 o l. refl ; fz = λ f. f ; mg = λ k. refl }
 
 pub same-trans : (core i : ℕ) (d e f : Db) → Same core i d e → Same core i e f → Same core i d f
 same-trans core i d e f x y = record { own = λ k. y.own k ∙ x.own k ; len = λ k. y.len k ∙ x.len k
   ; pf = λ k M2 o l. y.pf k M2 (x.own k ∙ o) (x.len k ∙ l) ∙ x.pf k M2 o l
   ; mk = λ M2 o l. y.mk M2 (x.own M2 ∙ o) (x.len M2 ∙ l) ∙ x.mk M2 o l
-  ; fz = λ z. y.fz (x.fz z) }
+  ; fz = λ z. y.fz (x.fz z) ; mg = λ k. y.mg k ∙ x.mg k }
 
 pub same-eq : (core i : ℕ) (d e : Db) → d ≡ e → Same core i d e
 same-eq core i d e p = rw (← p) (same-refl core i d)
@@ -327,12 +345,22 @@ pub same-step : (core i : ℕ) (es : List Eff) (d : Db) → svm.Serial.noLam es 
   → ((M2 : ℕ) → (d M2).owner ≡ core → native.List.length (d M2).bytes ≡ 464 → missesAll es M2 (iTot i) 8 ≡ true)
   → ((k : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → (j : ℕ) → j < 8
       → (missesAll es k (legB j + 1) 1 ≡ true) × (missesAll es k (legB j + 48) 8 ≡ true))
-  → Same core i d (apply es d)
-same-step core i es d nl p m q = record
+  → above4 es ≡ true → Same core i d (apply es d)
+same-step core i es d nl p m q a4 = record
   { own = λ k. svm.Contract.apply-owner es d k ; len = λ k. svm.Contract.apply-length es d k
   ; pf = λ k M2 o l. legV-quiet es d k (iLo i) (iW i) M2 (iSide i) (p k o l)
   ; mk = λ M2 o l. svm.Contract.fld-apply-miss es d M2 (iTot i) 8 (m M2 o l)
-  ; fz = flat-miss core es d q }
+  ; fz = flat-miss core es d q ; mg = mg-of es d a4 }
+
+pub same-step' : (core i : ℕ) (es : List Eff) (d : Db) → above4 es ≡ true → svm.Serial.noLam es ≡ true
+  → ((k : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → (j : ℕ) → j < 8
+      → (missesAll es k (legB j) 1 ≡ true) × (missesAll es k (legB j + 1) 1 ≡ true) × (missesAll es k (legB j + 16) 32 ≡ true) × (missesAll es k (legB j + iLo i) (iW i) ≡ true))
+  → ((M2 : ℕ) → (d M2).owner ≡ core → native.List.length (d M2).bytes ≡ 464 → missesAll es M2 (iTot i) 8 ≡ true)
+  → ((k : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → (j : ℕ) → j < 8
+      → (missesAll es k (legB j + 1) 1 ≡ true) × (missesAll es k (legB j + 48) 8 ≡ true))
+  → Same core i d (apply es d)
+same-step' core i es d a4 nl p m q = same-step core i es d nl p m q a4
+
 
 -- the settle of F's leg: no counted field, no market total
 pub sar-same : (core i : ℕ) → RawI i → (D M F k slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db)
@@ -341,14 +369,14 @@ pub sar-same : (core i : ℕ) → RawI i → (D M F k slot : ℕ) (v : perc.Core
 sar-same core i ri D M F k slot v d lD lM lF = go (rawi-lo i ri)
   where
     go : ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1)) → Same core i d (apply (perc.CoreLiq.sarEffects D M F k slot v) d)
-    go (inl x) = same-step core i _ d (unfold perc.CoreLiq.sarEffects svm.Serial.noLam in refl)
+    go (inl x) = same-step' core i (perc.CoreLiq.sarEffects D M F k slot v) d (unfold perc.CoreLiq.sarEffects above4 perc.CoreRefresh.legB in grind_qf) (unfold perc.CoreLiq.sarEffects svm.Serial.noLam in refl)
       (λ k2 o l j hj. let a = ne-len d k2 D 976 136 l lD (λ z. absurd cc) in let b = ne-len d k2 M 976 464 l lM (λ z. absurd cc) in
         rw (x.0, x.1) (unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (a, b) steps 12800000))
       (λ M2 o l. let a = ne-len d M2 D 464 136 l lD (λ z. absurd cc) in let c = ne-len d M2 F 464 976 l lF (λ z. absurd cc) in
         unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (a, c, ri) steps 12800000)
       (λ k2 o l j hj. let a = ne-len d k2 D 976 136 l lD (λ z. absurd cc) in let b = ne-len d k2 M 976 464 l lM (λ z. absurd cc) in
         unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (a, b) steps 12800000)
-    go (inr x) = same-step core i _ d (unfold perc.CoreLiq.sarEffects svm.Serial.noLam in refl)
+    go (inr x) = same-step' core i (perc.CoreLiq.sarEffects D M F k slot v) d (unfold perc.CoreLiq.sarEffects above4 perc.CoreRefresh.legB in grind_qf) (unfold perc.CoreLiq.sarEffects svm.Serial.noLam in refl)
       (λ k2 o l j hj. let a = ne-len d k2 D 976 136 l lD (λ z. absurd cc) in let b = ne-len d k2 M 976 464 l lM (λ z. absurd cc) in
         rw (x.0, x.1) (unfold perc.CoreLiq.sarEffects missesAll misses in grind_qf (a, b) steps 12800000))
       (λ M2 o l. let a = ne-len d M2 D 464 136 l lD (λ z. absurd cc) in let c = ne-len d M2 F 464 976 l lF (λ z. absurd cc) in
@@ -361,11 +389,11 @@ pub sync-same : (core i : ℕ) → RawI i → (d : Db) (M F k slot : ℕ) → na
 sync-same core i ri d M F k slot lF = go (rawi-lo i ri)
   where
     go : ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1)) → Same core i d (apply (perc.CoreLiq.syncEffects d M F k slot) d)
-    go (inl x) = same-step core i _ d (unfold perc.CoreLiq.syncEffects svm.Serial.noLam in refl)
+    go (inl x) = same-step' core i (perc.CoreLiq.syncEffects d M F k slot) d (unfold perc.CoreLiq.syncEffects above4 in grind_qf) (unfold perc.CoreLiq.syncEffects svm.Serial.noLam in refl)
       (λ k2 o l j hj. rw (x.0, x.1) (unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf steps 12800000))
       (λ M2 o l. let c = ne-len d M2 F 464 976 l lF (λ z. absurd cc) in unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf (c, ri))
       (λ k2 o l j hj. unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf steps 12800000)
-    go (inr x) = same-step core i _ d (unfold perc.CoreLiq.syncEffects svm.Serial.noLam in refl)
+    go (inr x) = same-step' core i (perc.CoreLiq.syncEffects d M F k slot) d (unfold perc.CoreLiq.syncEffects above4 in grind_qf) (unfold perc.CoreLiq.syncEffects svm.Serial.noLam in refl)
       (λ k2 o l j hj. rw (x.0, x.1) (unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf steps 12800000))
       (λ M2 o l. let c = ne-len d M2 F 464 976 l lF (λ z. absurd cc) in unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf (c, ri))
       (λ k2 o l j hj. unfold perc.CoreLiq.syncEffects missesAll misses in grind_qf steps 12800000)
@@ -375,12 +403,12 @@ pub spread-same : (core i : ℕ) → RawI i → (d : Db) (M A B qty exec : ℕ) 
 spread-same core i ri d M A B qty exec lA lB = go (rawi-lo i ri)
   where
     go : ((iLo i ≡ 48) × (iW i ≡ 8)) ⊎ ((iLo i ≡ 0) × (iW i ≡ 1)) → Same core i d (apply (perc.CoreTrade.spreadEffects d M A B qty exec) d)
-    go (inl x) = same-step core i _ d (unfold perc.CoreTrade.spreadEffects svm.Serial.noLam in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z refl) (λ z. rw z refl))
+    go (inl x) = same-step' core i (perc.CoreTrade.spreadEffects d M A B qty exec) d (unfold perc.CoreTrade.spreadEffects above4 in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z refl) (λ z. rw z refl)) (unfold perc.CoreTrade.spreadEffects svm.Serial.noLam in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z refl) (λ z. rw z refl))
       (λ k2 o l j hj. rw (x.0, x.1) (unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf hj)) (λ z. rw z (refl, refl, refl, refl))))
       (λ M2 o l. let a = ne-len d M2 A 464 976 l lA (λ z. absurd cc) in let b = ne-len d M2 B 464 976 l lB (λ z. absurd cc) in
         unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf (a, b))) (λ z. rw z refl))
       (λ k2 o l j hj. unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf hj)) (λ z. rw z (refl, refl)))
-    go (inr x) = same-step core i _ d (unfold perc.CoreTrade.spreadEffects svm.Serial.noLam in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z refl) (λ z. rw z refl))
+    go (inr x) = same-step' core i (perc.CoreTrade.spreadEffects d M A B qty exec) d (unfold perc.CoreTrade.spreadEffects above4 in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z refl) (λ z. rw z refl)) (unfold perc.CoreTrade.spreadEffects svm.Serial.noLam in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z refl) (λ z. rw z refl))
       (λ k2 o l j hj. rw (x.0, x.1) (unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf hj)) (λ z. rw z (refl, refl, refl, refl))))
       (λ M2 o l. let a = ne-len d M2 A 464 976 l lA (λ z. absurd cc) in let b = ne-len d M2 B 464 976 l lB (λ z. absurd cc) in
         unfold perc.CoreTrade.spreadEffects missesAll misses in perc.CoreRefresh.bsp (perc.CoreTrade.spreadOn d M qty exec) (λ z. rw z (grind_qf (a, b))) (λ z. rw z refl))
@@ -401,6 +429,7 @@ free-same core i ri d e F j j8 lF h =
         ; pf = λ k M2 o l. bsp (eqb k F) (λ y. rw ((eqb-eq-true_iff _ _).0 y) (free-quiet i ri d e F j M2 j8 lF h))
             (λ y. rw (fr k ((eqb-eq-false_iff _ _).0 y)) refl)
         ; fz = λ f2. rw (← q.1) (zero-flat core d F j j8 lF f2)
+        ; mg = λ k. rw (← q.1) (mg-of es d (unfold perc.CoreRefresh.zeroLeg above4 legB in grind_qf) k)
         ; mk = λ M2 o l. unfold fld in rw (fr M2 (λ x. let z2 : 464 ≡ 976 = sym l ∙ ap (λ y. native.List.length (d y).bytes) x ∙ lF in absurd cc)) refl })
     (λ z. same-eq core i d e (perc.CoreLiqPost.ok-inj d e (rw z at h1)))
 
@@ -418,13 +447,14 @@ pub record Mv (core i : ℕ) (d e : Db) (M A B : ℕ) : Type 0 where
   pub dn : ℕ
   pub bal : legI i e A M + legI i e B M + fld 8 d M (iTot i) + dn ≡ legI i d A M + legI i d B M + fld 8 e M (iTot i) + up
   pub fz : Flat core d → Flat core e
+  pub mg : (k : ℕ) → fld 4 e k 0 ≡ fld 4 d k 0
 
 pub mv-same : (core i : ℕ) (d e : Db) (M A B : ℕ) → native.List.length (d A).bytes ≡ 976 → native.List.length (d B).bytes ≡ 976
   → (d A).owner ≡ core → (d B).owner ≡ core → (d M).owner ≡ core → native.List.length (d M).bytes ≡ 464 → Same core i d e
   → (m : Mv core i d e M A B) × (m.up ≡ 0) × (m.dn ≡ 0)
 mv-same core i d e M A B lA lB oA oB oM lM s = (record { own = s.own ; len = s.len ; frP = λ k M2 na nb o l. s.pf k M2 o l ; frM = λ M2 n o l. s.mk M2 o l
   ; othA = λ M2 n. s.pf A M2 oA lA ; othB = λ M2 n. s.pf B M2 oB lB ; up = 0 ; dn = 0
-  ; bal = omega (s.pf A M oA lA, s.pf B M oB lB, s.mk M oM lM) ; fz = s.fz }, refl, refl)
+  ; bal = omega (s.pf A M oA lA, s.pf B M oB lB, s.mk M oM lM) ; fz = s.fz ; mg = s.mg }, refl, refl)
 
 pub mv-cast : (core i : ℕ) (d e f : Db) (M A B : ℕ) (m : Mv core i d e M A B) → e ≡ f → (n : Mv core i d f M A B) × (n.up ≡ m.up) × (n.dn ≡ m.dn)
 mv-cast core i d e f M A B m p = rw (← p) (m, refl, refl)
@@ -436,7 +466,7 @@ mv-trans core i d e f M A B x y =
       ; frP = λ k M2 na nb o l. y.frP k M2 na nb (x.own k ∙ o) (x.len k ∙ l) ∙ x.frP k M2 na nb o l
       ; frM = λ M2 n o l. y.frM M2 n (x.own M2 ∙ o) (x.len M2 ∙ l) ∙ x.frM M2 n o l
       ; othA = λ M2 n. y.othA M2 n ∙ x.othA M2 n ; othB = λ M2 n. y.othB M2 n ∙ x.othB M2 n
-      ; up = x.up + y.up ; dn = x.dn + y.dn ; bal = omega (x.bal, y.bal) ; fz = λ z. y.fz (x.fz z) }
+      ; up = x.up + y.up ; dn = x.dn + y.dn ; bal = omega (x.bal, y.bal) ; fz = λ z. y.fz (x.fz z) ; mg = λ k. y.mg k ∙ x.mg k }
   , refl, refl )
 
 pub mv-op2 : (core i : ℕ) (d e : Db) (M A B : ℕ) (m : Mv core i d e M A B) → m.up ≤ m.dn → (A ≡ B → ⊥)
@@ -453,9 +483,9 @@ pub slot-mv : (core i : ℕ) (es : List Eff) (d : Db) (M F G j : ℕ) → j < 8 
   → missesAll es F (legB j) 1 ≡ true → missesAll es F (legB j + 16) 32 ≡ true
   → ((eqb (rd 1 (d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (d F).bytes (legB j + 16) ≡ M))
   → (upL dnL upT dnT : ℕ) → legI i (apply es d) F M + dnL ≡ legI i d F M + upL
-  → fld 8 (apply es d) M (iTot i) + dnT ≡ fld 8 d M (iTot i) + upT → (Flat core d → Flat core (apply es d))
+  → fld 8 (apply es d) M (iTot i) + dnT ≡ fld 8 d M (iTot i) + upT → (Flat core d → Flat core (apply es d)) → above4 es ≡ true
   → (m : Mv core i d (apply es d) M F G) × (m.up ≡ upL + dnT) × (m.dn ≡ dnL + upT)
-slot-mv core i es d M F G j j8 lw lF lG lM gf ft cf m0 m16 kd upL dnL upT dnT dl dt fz =
+slot-mv core i es d M F G j j8 lw lF lG lM gf ft cf m0 m16 kd upL dnL upT dnT dl dt fz a4 =
   let e = apply es d in
   let L = perc.LegSum.legd-slot i es d F M j j8 (perc.LegSum.confined-osm es F (iLo i) (iW i) j cf j8 lw) (perc.LegSum.keyed-keep es d F M j m0 m16 kd) in
   let fr : (k : ℕ) → (k ≡ F → ⊥) → (k ≡ M → ⊥) → e k ≡ d k = λ k a b. svm.Contract.apply-frame es d k (ft k a b) in
@@ -466,12 +496,12 @@ slot-mv core i es d M F G j j8 lw lF lG lM gf ft cf m0 m16 kd upL dnL upT dnT dl
       ; frP = λ k M2 na nb o l. rw (fr k na (nM k l)) refl
       ; frM = λ M2 n o l. unfold fld in rw (fr M2 (nF M2 l) n) refl
       ; othA = L.oth ; othB = λ M2 n. rw (fr G gf (nM G lG)) refl
-      ; up = upL + dnT ; dn = dnL + upT ; bal = omega (dl, dt, gE) ; fz = fz }
+      ; up = upL + dnT ; dn = dnL + upT ; bal = omega (dl, dt, gE) ; fz = fz ; mg = mg-of es d a4 }
   , refl, refl )
 
 pub mv-swap : (core i : ℕ) (d e : Db) (M A B : ℕ) (m : Mv core i d e M A B) → (n : Mv core i d e M B A) × (n.up ≡ m.up) × (n.dn ≡ m.dn)
 mv-swap core i d e M A B m = ( record { own = m.own ; len = m.len ; frP = λ k M2 na nb. m.frP k M2 nb na ; frM = m.frM
-  ; othA = m.othB ; othB = m.othA ; up = m.up ; dn = m.dn ; bal = omega m.bal ; fz = m.fz }, refl, refl )
+  ; othA = m.othB ; othB = m.othA ; up = m.up ; dn = m.dn ; bal = omega m.bal ; fz = m.fz ; mg = m.mg }, refl, refl )
 
 -- the debit leaves the other side's raw sum: its slot (on side s) never counts there
 pub debit-other : (d : Db) (M F k rc s s2 : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976
@@ -508,6 +538,14 @@ onS d M F k s act key sd ss = unfold fld in rw (key, sd) (rw (svm.Account.eqb-re
     sel : (s ≡ 1) ⊎ (s ≡ 2) → perc.LegSum.sideSel s s ≡ true
     sel (inl e) = rw e refl
     sel (inr e) = rw e refl
+
+pub debit-a4 : (d : Db) (M F k rc : ℕ) → above4 (perc.CoreLiq.debitEffects d M F k rc) ≡ true
+unfolding perc.CoreLiq.debitEffects above4 legB
+debit-a4 d M F k rc = bsp (eqb (fld 8 d F (legB k + 48) - rc) 0) (λ z. rw z grind_qf) (λ z. rw z grind_qf)
+
+pub credit-a4 : (d : Db) (M F k s rc : ℕ) → above4 (perc.CoreLiq.creditEffects d M F k s rc) ≡ true
+unfolding perc.CoreLiq.creditEffects above4 legB
+credit-a4 d M F k s rc = bsp (eqb (fld 1 d F (legB k + 1)) 0) (λ z. rw z grind_qf) (λ z. rw z grind_qf)
 
 -- the debit's footprint facts
 pub debit-fp : (d : Db) (M F k rc : ℕ) → eqb M F ≡ false → fld 32 d F (legB k + 16) ≡ M →
@@ -549,10 +587,10 @@ debit-mv core i (inl e) d M F G k rc s k8 mf lF lG lM gf ss le act key sd ck =
       let h0 = debit-raw d M F k rc k8 mf lF s ss le (onS d M F k s act key sd ss) in
       let h1 = rw sy at h0 in
       let dl : legI i (apply es d) F M + rc ≡ legI i d F M + 0 = rw e (omega h1) in
-      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 rc 0 0 dl tt (debit-flat core d M F k rc k8 mf lF lM) in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 rc 0 0 dl tt (debit-flat core d M F k rc k8 mf lF lM) (debit-a4 d M F k rc) in
       (r.0, rw e (omega r.1), rw (e, sy) (omega r.2)))
     (λ y. let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + 0 = rw e (omega (debit-other d M F k rc s 1 k8 mf lF (inl refl) y sd)) in
-      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt (debit-flat core d M F k rc k8 mf lF lM) in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt (debit-flat core d M F k rc k8 mf lF lM) (debit-a4 d M F k rc) in
       let y2 = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 y (sym x)) in
       (r.0, rw e (omega r.1), rw (e, y2) (omega r.2)))
 debit-mv core i (inr (inl e)) d M F G k rc s k8 mf lF lG lM gf ss le act key sd ck =
@@ -564,10 +602,10 @@ debit-mv core i (inr (inl e)) d M F G k rc s k8 mf lF lG lM gf ss le act key sd 
       let h0 = debit-raw d M F k rc k8 mf lF s ss le (onS d M F k s act key sd ss) in
       let h1 = rw sy at h0 in
       let dl : legI i (apply es d) F M + rc ≡ legI i d F M + 0 = rw e (omega h1) in
-      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 rc 0 0 dl tt (debit-flat core d M F k rc k8 mf lF lM) in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 rc 0 0 dl tt (debit-flat core d M F k rc k8 mf lF lM) (debit-a4 d M F k rc) in
       (r.0, rw e (omega r.1), rw (e, sy) (omega r.2)))
     (λ y. let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + 0 = rw e (omega (debit-other d M F k rc s 2 k8 mf lF (inr refl) y sd)) in
-      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt (debit-flat core d M F k rc k8 mf lF lM) in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt (debit-flat core d M F k rc k8 mf lF lM) (debit-a4 d M F k rc) in
       let y2 = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 y (sym x)) in
       (r.0, rw e (omega r.1), rw (e, y2) (omega r.2)))
 debit-mv core i (inr (inr e)) d M F G k rc s k8 mf lF lG lM gf ss le act key sd ck =
@@ -578,7 +616,7 @@ debit-mv core i (inr (inr e)) d M F G k rc s k8 mf lF lG lM gf ss le act key sd 
   let z = cond (eqb (fld 8 d F (legB k + 48) - rc) 0) 1 0 in
   let dl : legI i (apply es d) F M + z ≡ legI i d F M + 0 = rw e (omega c.0) in
   let tt : fld 8 (apply es d) M (iTot i) + z ≡ fld 8 d M (iTot i) + 0 = rw e (omega c.1) in
-  let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 z 0 z dl tt (debit-flat core d M F k rc k8 mf lF lM) in
+  let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 z 0 z dl tt (debit-flat core d M F k rc k8 mf lF lM) (debit-a4 d M F k rc) in
   (r.0, rw e (omega r.1), rw e (omega r.2))
 
 
@@ -586,9 +624,9 @@ debit-mv core i (inr (inr e)) d M F G k rc s k8 mf lF lG lM gf ss le act key sd 
 pub mkt-mv : (core i : ℕ) (es : List Eff) (d : Db) (M A B : ℕ) → native.List.length (d M).bytes ≡ 464
   → native.List.length (d A).bytes ≡ 976 → native.List.length (d B).bytes ≡ 976
   → ((k : ℕ) → (k ≡ M → ⊥) → mem k (svm.Contract.foot es) ≡ false)
-  → (upT dnT : ℕ) → fld 8 (apply es d) M (iTot i) + dnT ≡ fld 8 d M (iTot i) + upT
+  → (upT dnT : ℕ) → fld 8 (apply es d) M (iTot i) + dnT ≡ fld 8 d M (iTot i) + upT → above4 es ≡ true
   → (m : Mv core i d (apply es d) M A B) × (m.up ≡ dnT) × (m.dn ≡ upT)
-mkt-mv core i es d M A B lM lA lB ft upT dnT dt =
+mkt-mv core i es d M A B lM lA lB ft upT dnT dt a4 =
   let fr : (k : ℕ) → (k ≡ M → ⊥) → apply es d k ≡ d k = λ k n. svm.Contract.apply-frame es d k (ft k n) in
   let nM : (k : ℕ) → native.List.length (d k).bytes ≡ 976 → (k ≡ M → ⊥) = λ k l x. let z : 976 ≡ 464 = sym l ∙ ap (λ y. native.List.length (d y).bytes) x ∙ lM in absurd cc in
   ( record { own = λ k. svm.Contract.apply-owner es d k ; len = λ k. svm.Contract.apply-length es d k
@@ -598,7 +636,8 @@ mkt-mv core i es d M A B lM lA lB ft upT dnT dt =
       ; up = dnT ; dn = upT
       ; bal = let a : legI i (apply es d) A M ≡ legI i d A M = rw (fr A (nM A lA)) refl in
               let b : legI i (apply es d) B M ≡ legI i d B M = rw (fr B (nM B lB)) refl in omega (a, b, dt)
-      ; fz = flat-fr core d (apply es d) (λ k. svm.Contract.apply-owner es d k) (λ k. svm.Contract.apply-length es d k) (λ k l. fr k (nM k l)) }
+      ; fz = flat-fr core d (apply es d) (λ k. svm.Contract.apply-owner es d k) (λ k. svm.Contract.apply-length es d k) (λ k l. fr k (nM k l))
+      ; mg = mg-of es d a4 }
   , refl, refl )
 
 -- the close's market write: raw long / short fall by redL / redS (checked ≤ before); activeLegs unchanged
@@ -622,9 +661,9 @@ reduce-mv core i ri d M A B qty redL redS lM lA lB l1 l2 =
       → (fld 8 (apply (perc.CoreTrade.reduceMkt d M qty redL redS) d) M 224 ≡ fld 8 d M 224 - redL) × (fld 8 (apply (perc.CoreTrade.reduceMkt d M qty redL redS) d) M 232 ≡ fld 8 d M 232 - redS)
         × (fld 8 (apply (perc.CoreTrade.reduceMkt d M qty redL redS) d) M 288 ≡ fld 8 d M 288)
       → (m : Mv core i d (apply (perc.CoreTrade.reduceMkt d M qty redL redS) d) M A B) × (m.up ≡ rdUp i redL redS) × (m.dn ≡ 0)
-    go (inl e) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft 0 redL (rw e (omega (E.0, l1))) in (r.0, rw e r.1, r.2)
-    go (inr (inl e)) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft 0 redS (rw e (omega (E.1, l2))) in (r.0, rw e r.1, r.2)
-    go (inr (inr e)) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft 0 0 (rw e (omega E.2)) in (r.0, rw e r.1, r.2)
+    go (inl e) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft 0 redL (rw e (omega (E.0, l1))) (unfold perc.CoreTrade.reduceMkt above4 in refl) in (r.0, rw e r.1, r.2)
+    go (inr (inl e)) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft 0 redS (rw e (omega (E.1, l2))) (unfold perc.CoreTrade.reduceMkt above4 in refl) in (r.0, rw e r.1, r.2)
+    go (inr (inr e)) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft 0 0 (rw e (omega E.2)) (unfold perc.CoreTrade.reduceMkt above4 in refl) in (r.0, rw e r.1, r.2)
 
 -- ---- THE CREDIT AS AN Mv STEP
 pub credit-fp : (d : Db) (M F k s rc : ℕ) → eqb M F ≡ false → fld 32 d F (legB k + 16) ≡ M →
@@ -741,10 +780,10 @@ credit-mv core i ri d M F G k rc s k8 mf lF lG lM gf ss act key sd oF fl ck =
           let h0 = credit-raw d M F k s rc k8 mf lF ss ov act key sd fe in
           let h1 = std.Path.subst (λ x. legV 48 8 (apply es d F).bytes M x ≡ legV 48 8 (d F).bytes M x + rc) sy h0 in
           let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + rc = rw e (omega h1) in
-          let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 rc 0 0 0 dl tt cf in
+          let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 rc 0 0 0 dl tt cf (credit-a4 d M F k s rc) in
           (r.0, rw (e, sy) (omega r.1), rw e (omega r.2)))
         (λ y. let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + 0 = rw e (omega (credit-other d M F k s rc 1 k8 mf lF ss (inl refl) y sd)) in
-          let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt cf in
+          let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt cf (credit-a4 d M F k s rc) in
           let y2 = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 y (sym x)) in
           (r.0, rw (e, y2) (omega r.1), rw e (omega r.2)))
     go (inr (inl e)) fp cf ov fe c1 =
@@ -755,10 +794,10 @@ credit-mv core i ri d M F G k rc s k8 mf lF lG lM gf ss act key sd oF fl ck =
           let h0 = credit-raw d M F k s rc k8 mf lF ss ov act key sd fe in
           let h1 = std.Path.subst (λ x. legV 48 8 (apply es d F).bytes M x ≡ legV 48 8 (d F).bytes M x + rc) sy h0 in
           let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + rc = rw e (omega h1) in
-          let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 rc 0 0 0 dl tt cf in
+          let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 rc 0 0 0 dl tt cf (credit-a4 d M F k s rc) in
           (r.0, rw (e, sy) (omega r.1), rw e (omega r.2)))
         (λ y. let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + 0 = rw e (omega (credit-other d M F k s rc 2 k8 mf lF ss (inr refl) y sd)) in
-          let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt cf in
+          let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt cf (credit-a4 d M F k s rc) in
           let y2 = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 y (sym x)) in
           (r.0, rw (e, y2) (omega r.1), rw e (omega r.2)))
     go (inr (inr e)) fp cf ov fe c1 =
@@ -767,7 +806,7 @@ credit-mv core i ri d M F G k rc s k8 mf lF lG lM gf ss act key sd oF fl ck =
       let z = cond (eqb (fld 1 d F (legB k + 1)) 0) 1 0 in
       let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + z = rw e (omega c.0) in
       let tt : fld 8 (apply es d) M (iTot i) + 0 ≡ fld 8 d M (iTot i) + z = rw e (omega c.1) in
-      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 z 0 z 0 dl tt cf in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 z 0 z 0 dl tt cf (credit-a4 d M F k s rc) in
       (r.0, rw e (omega r.1), rw e (omega r.2))
 
 -- ---- THE ALLOC: a found leg is untouched; a new slot is set up flat (side 0, raw 0), so no sum moves
@@ -821,7 +860,8 @@ alloc-new core i ri d L M mid j j8 lL hit =
   ; fz = flat-slot core es d L j
       (λ k j2 l h2 y. bsp (eqb k L) (λ y1. conf-ms es L j j8 (allocL-conf L M mid j) k j2 h2 y1 y)
         (λ y1. (unfold perc.Showcase.PnlStep.allocL missesAll misses in grind_qf y1, unfold perc.Showcase.PnlStep.allocL missesAll misses in grind_qf y1)))
-      (λ f o z. unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lL) (grind j8)) }
+      (λ f o z. unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lL) (grind j8))
+  ; mg = mg-of es d (unfold perc.Showcase.PnlStep.allocL above4 legB in grind_qf) }
 
 pub alloc-same : (core i : ℕ) → RawI i → (d : Db) (L M mid : ℕ) → native.List.length (d L).bytes ≡ 976
   → allOk (perc.CoreLiq.allocChecks d L M mid) ≡ true → Same core i d (apply (perc.CoreLiq.allocEffects d L M mid) d)
@@ -841,7 +881,7 @@ fee-same core i ri d e D M F fee lD lM lF h = bsp (eqb fee 0)
   (λ z. let q = svm.Contract.step-ok _ _ d e (rw z at h) in
     let es = perc.CoreTrade.feeEffects d D M F fee in
     same-trans core i d (apply es d) e
-      (same-step core i es d (unfold perc.CoreTrade.feeEffects svm.Serial.noLam in refl)
+      (same-step' core i es d (unfold perc.CoreTrade.feeEffects above4 in refl) (unfold perc.CoreTrade.feeEffects svm.Serial.noLam in refl)
         (λ k o l j hj. let a = ne-len d k D 976 136 l lD (λ x. absurd cc) in let b = ne-len d k M 976 464 l lM (λ x. absurd cc) in
           go1 k j a b (lw104 i ri))
         (λ M2 o l. let a = ne-len d M2 D 464 136 l lD (λ x. absurd cc) in let c = ne-len d M2 F 464 976 l lF (λ x. absurd cc) in
@@ -875,6 +915,6 @@ open-mv core i ri d M A B qty exec o lM lA lB pL pS bL bS =
       → (fld 8 (apply (perc.CoreTrade.openMkt d M qty exec o) d) M 224 ≡ o.rL) × (fld 8 (apply (perc.CoreTrade.openMkt d M qty exec o) d) M 232 ≡ o.rS)
         × (fld 8 (apply (perc.CoreTrade.openMkt d M qty exec o) d) M 288 ≡ fld 8 d M 288)
       → (m : Mv core i d (apply (perc.CoreTrade.openMkt d M qty exec o) d) M A B) × (m.up ≡ 0) × (m.dn ≡ opUp i o.addL o.addS)
-    go (inl e) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft o.addL 0 (rw e (omega (E.0, pL))) in (r.0, r.1, rw e r.2)
-    go (inr (inl e)) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft o.addS 0 (rw e (omega (E.1, pS))) in (r.0, r.1, rw e r.2)
-    go (inr (inr e)) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft 0 0 (rw e (omega E.2)) in (r.0, r.1, rw e r.2)
+    go (inl e) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft o.addL 0 (rw e (omega (E.0, pL))) (unfold perc.CoreTrade.openMkt above4 in refl) in (r.0, r.1, rw e r.2)
+    go (inr (inl e)) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft o.addS 0 (rw e (omega (E.1, pS))) (unfold perc.CoreTrade.openMkt above4 in refl) in (r.0, r.1, rw e r.2)
+    go (inr (inr e)) ft E = let r = mkt-mv core i _ d M A B lM lA lB ft 0 0 (rw e (omega E.2)) (unfold perc.CoreTrade.openMkt above4 in refl) in (r.0, r.1, rw e r.2)
