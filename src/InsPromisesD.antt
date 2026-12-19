@@ -1,5 +1,5 @@
 -- THE INSURANCE MODULE'S PROMISES OVER THE DECLARED MODULE (worldD), one instruction at a time, op-agnostic.
-from Prim.Native.Nat use ℕ, ◌≤◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌-◌, ◌+◌, ◌<◌, ◌*◌, ◌/◌
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from std.Bool use true, false
 from std.Logic use ◌⊎◌, inl, inr
@@ -250,3 +250,24 @@ pub cancel-cons : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db p
   → ((k : ℕ) → eqb k (key ix 0) ≡ false → (post k).bytes ≡ (db k).bytes) × (svm.Account.fld 8 post (key ix 0) 8 ≡ svm.Account.fld 8 db (key ix 0) 8)
 unfolding svm.sBPF.Decl.DECL svm.sBPF.ProgSpecN.SPECN svm.sBPF.Decl.rdB svm.sBPF.Decl.rdS svm.sBPF.Decl.tB svm.sBPF.Decl.tS svm.sBPF.DeclVC.onBL svm.sBPF.DeclVC.onSL svm.sBPF.DeclVC.onS svm.sBPF.DeclVC.onB svm.sBPF.ProgSpecN.noWrite svm.sBPF.ProgSpec.noCpi svm.sBPF.Examples.req svm.sBPF.Decl.wB svm.sBPF.Decl.wS svm.sBPF.Decl.bS svm.sBPF.Decl.bB svm.sBPF.Decl.setB svm.sBPF.Decl.bndV svm.sBPF.Decl.opBnd svm.sBPF.CorrectP.assigns
 cancel-cons I P ix db post r = frame-op I _ perc.Prog.InsDecl2.cancelD 0 db post perc.Prog.InsDecl2.decl2-wf.1 refl refl refl r refl
+
+-- ==== (6) LIVENESS, the request: an owner's request that names the pool, its market, the receipt and its owner (signing),
+-- for at most the receipt's shares (and the pool's total), with no request pending, on a pool with a delay, succeeds
+abbrev pub ReqOk : Ix → Db → Type 0
+ReqOk ix db = (4 ≤ svm.Account.nAccs ix) × (9 ≤ svm.Account.ixLen ix) × (svm.Account.isWritable ix 1 ≡ true) × (svm.Account.isSigner ix 2 ≡ true)
+  × (eqb (key ix 1) (key ix 0) ≡ false) × (eqb (key ix 2) (key ix 0) ≡ false) × (eqb (key ix 2) (key ix 1) ≡ false)
+  × (eqb (key ix 3) (key ix 0) ≡ false) × (eqb (key ix 3) (key ix 1) ≡ false) × (eqb (key ix 3) (key ix 2) ≡ false)
+  × ((db (key ix 0)).owner ≡ ix.prog) × (168 ≤ native.List.length (db (key ix 0)).bytes) × (svm.Account.fld 4 db (key ix 0) 0 ≡ perc.Prog.Ins.MAGIC_INS_POOL)
+  × (svm.Account.fld 32 db (key ix 0) 88 ≡ key ix 3) × (0 < svm.Account.fld 8 db (key ix 0) 152)
+  × ((db (key ix 1)).owner ≡ ix.prog) × (native.List.length (db (key ix 1)).bytes ≡ 136) × (svm.Account.fld 4 db (key ix 1) 0 ≡ perc.Prog.Ins.MAGIC_INS_RECPT)
+  × (svm.Account.fld 32 db (key ix 1) 16 ≡ key ix 0) × (svm.Account.fld 32 db (key ix 1) 48 ≡ key ix 2) × ((db (key ix 1)).executable ≡ false) × (svm.Account.fld 8 db (key ix 1) 88 ≡ 0)
+  × (0 < svm.Bytes.rd 8 ix.ixd 1) × (svm.Bytes.rd 8 ix.ixd 1 ≤ svm.Account.fld 8 db (key ix 1) 8) × (svm.Bytes.rd 8 ix.ixd 1 ≤ svm.Account.fld 8 db (key ix 0) 16)
+  × (ix.slot + svm.Account.fld 8 db (key ix 0) 152 < 18446744073709551616)
+
+-- a share of a u64 by at most the whole stays a u64
+pub md-lt : (a b s : ℕ) → a ≤ s → 0 < s → b < 18446744073709551616 → a * b / s < 18446744073709551616
+md-lt a b s l p u =
+  let x = native.Nat.mul-le-mul_right b l in let y = native.Nat.mul-lt-mul_of_pos_left u p in
+  let c : s * 18446744073709551616 ≡ 18446744073709551616 * s = native.Nat.mul_comm s 18446744073709551616 in
+  (native.Nat.div-lt_iff_lt-mul p).1 (omega (x, y, c))
+
