@@ -11,89 +11,128 @@ from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Bytes use rd
 from perc.CoreRefresh use legB, bsp
 
--- slot j counts for (M, s): active, keyed to M, on side s
-abbrev pub slotOn : List ℕ → ℕ → ℕ → ℕ → Bool
-slotOn bs M s j = not (eqb (rd 1 bs (legB j)) 0) && eqb (rd 32 bs (legB j + 16)) M && eqb (rd 1 bs (legB j + 1)) s
+-- the side selector: 1 long, 2 short, 9 any open side (≠ 0), 10 any side (flat legs too)
+abbrev pub sideSel : ℕ → ℕ → Bool
+sideSel s side = cond (eqb s 10) true (cond (eqb s 9) (not (eqb side 0)) (eqb side s))
 
--- its leg field at `lo` if it counts
-abbrev pub slotV : ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ
-slotV lo bs M s j = cond (slotOn bs M s j) (rd 8 bs (legB j + lo)) 0
+-- slot j counts for (M, s): active, keyed to M, on a selected side
+abbrev pub slotOn : List ℕ → ℕ → ℕ → ℕ → Bool
+slotOn bs M s j = not (eqb (rd 1 bs (legB j)) 0) && eqb (rd 32 bs (legB j + 16)) M && sideSel s (rd 1 bs (legB j + 1))
+
+-- its `w`-byte leg field at `lo` if it counts (raw basis: 48, 8; posPnl: 64, 8; the active flag, a count: 0, 1)
+abbrev pub slotV : ℕ → ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ
+slotV lo w bs M s j = cond (slotOn bs M s j) (rd w bs (legB j + lo)) 0
 
 -- the sum over slots 0 .. n−1
-unfoldable pub sumS : ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ
-sumS lo bs M s zero = 0
-sumS lo bs M s (suc n) = sumS lo bs M s n + slotV lo bs M s n
+unfoldable pub sumS : ℕ → ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ
+sumS lo w bs M s zero = 0
+sumS lo w bs M s (suc n) = sumS lo w bs M s n + slotV lo w bs M s n
 
-abbrev pub legV : ℕ → List ℕ → ℕ → ℕ → ℕ
-legV lo bs M s = sumS lo bs M s 8
+abbrev pub legV : ℕ → ℕ → List ℕ → ℕ → ℕ → ℕ
+legV lo w bs M s = sumS lo w bs M s 8
 
-pub sumS-eq : (lo : ℕ) (b b' : List ℕ) (M s n : ℕ) → ((i : ℕ) → i < n → slotV lo b' M s i ≡ slotV lo b M s i)
-  → sumS lo b' M s n ≡ sumS lo b M s n
+pub sumS-eq : (lo w : ℕ) (b b' : List ℕ) (M s n : ℕ) → ((i : ℕ) → i < n → slotV lo w b' M s i ≡ slotV lo w b M s i)
+  → sumS lo w b' M s n ≡ sumS lo w b M s n
 unfolding sumS
-sumS-eq lo b b' M s zero f = refl
-sumS-eq lo b b' M s (suc n) f = omega (sumS-eq lo b b' M s n (λ i h. f i omega), f n omega)
+sumS-eq lo w b b' M s zero f = refl
+sumS-eq lo w b b' M s (suc n) f = omega (sumS-eq lo w b b' M s n (λ i h. f i omega), f n omega)
 
 -- A WRITE CONFINED TO SLOT j (of the first n) changes the sum by that slot's change
-pub sumS-slot : (lo : ℕ) (b b' : List ℕ) (M s j n : ℕ) → j < n
-  → ((i : ℕ) → i < n → (i ≡ j → ⊥) → slotV lo b' M s i ≡ slotV lo b M s i)
-  → sumS lo b' M s n + slotV lo b M s j ≡ sumS lo b M s n + slotV lo b' M s j
+pub sumS-slot : (lo w : ℕ) (b b' : List ℕ) (M s j n : ℕ) → j < n
+  → ((i : ℕ) → i < n → (i ≡ j → ⊥) → slotV lo w b' M s i ≡ slotV lo w b M s i)
+  → sumS lo w b' M s n + slotV lo w b M s j ≡ sumS lo w b M s n + slotV lo w b' M s j
 unfolding sumS
-sumS-slot lo b b' M s j zero h f = absurd (omega h)
-sumS-slot lo b b' M s j (suc n) h f = bsp (eqb j n)
+sumS-slot lo w b b' M s j zero h f = absurd (omega h)
+sumS-slot lo w b b' M s j (suc n) h f = bsp (eqb j n)
   (λ z. let e : j ≡ n = (eqb-eq-true_iff _ _).0 z in
-    let q = sumS-eq lo b b' M s n (λ i hi. f i omega (λ x. let y : n < n = rw (x ∙ e) at hi in absurd (omega y))) in
+    let q = sumS-eq lo w b b' M s n (λ i hi. f i omega (λ x. let y : n < n = rw (x ∙ e) at hi in absurd (omega y))) in
     rw e (omega q))
   (λ z. let ne : (j ≡ n → ⊥) = (eqb-eq-false_iff _ _).0 z in
-    let ih = sumS-slot lo b b' M s j n (omega (h, ne)) (λ i hi ni. f i omega ni) in
+    let ih = sumS-slot lo w b b' M s j n (omega (h, ne)) (λ i hi ni. f i omega ni) in
     let fn = f n omega (λ x. ne (sym x)) in
     omega (ih, fn))
 
 -- a step that misses slot i's counted fields (active, side, key, the summed field) leaves its value
-pub slotV-miss : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F lo M s i : ℕ)
+pub slotV-miss : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F lo w M s i : ℕ)
   → svm.Contract.missesAll es F (legB i) 1 ≡ true → svm.Contract.missesAll es F (legB i + 1) 1 ≡ true
-  → svm.Contract.missesAll es F (legB i + 16) 32 ≡ true → svm.Contract.missesAll es F (legB i + lo) 8 ≡ true
-  → slotV lo (svm.Contract.apply es d F).bytes M s i ≡ slotV lo (d F).bytes M s i
-slotV-miss es d F lo M s i m0 m1 m16 mlo =
+  → svm.Contract.missesAll es F (legB i + 16) 32 ≡ true → svm.Contract.missesAll es F (legB i + lo) w ≡ true
+  → slotV lo w (svm.Contract.apply es d F).bytes M s i ≡ slotV lo w (d F).bytes M s i
+slotV-miss es d F lo w M s i m0 m1 m16 mlo =
   let f = λ (w o : ℕ) (h : svm.Contract.missesAll es F o w ≡ true). svm.Contract.fld-apply-miss es d F o w h in
   let e0 : rd 1 (svm.Contract.apply es d F).bytes (legB i) ≡ rd 1 (d F).bytes (legB i) = unfold svm.Account.fld in f 1 _ m0 in
   let e1 : rd 1 (svm.Contract.apply es d F).bytes (legB i + 1) ≡ rd 1 (d F).bytes (legB i + 1) = unfold svm.Account.fld in f 1 _ m1 in
   let e16 : rd 32 (svm.Contract.apply es d F).bytes (legB i + 16) ≡ rd 32 (d F).bytes (legB i + 16) = unfold svm.Account.fld in f 32 _ m16 in
-  let elo : rd 8 (svm.Contract.apply es d F).bytes (legB i + lo) ≡ rd 8 (d F).bytes (legB i + lo) = unfold svm.Account.fld in f 8 _ mlo in
+  let elo : rd w (svm.Contract.apply es d F).bytes (legB i + lo) ≡ rd w (d F).bytes (legB i + lo) = unfold svm.Account.fld in f w _ mlo in
   rw (e0, e1, e16, elo) refl
 
 -- a step whose writes to F stay inside slot j (they miss every other slot's counted fields): F's sum moves
 -- only by slot j's change
-abbrev pub OtherSlotsMissed : List svm.Contract.Eff → ℕ → ℕ → ℕ → Type 0
-OtherSlotsMissed es F lo j = (i : ℕ) → i < 8 → (i ≡ j → ⊥)
+abbrev pub OtherSlotsMissed : List svm.Contract.Eff → ℕ → ℕ → ℕ → ℕ → Type 0
+OtherSlotsMissed es F lo w j = (i : ℕ) → i < 8 → (i ≡ j → ⊥)
   → (svm.Contract.missesAll es F (legB i) 1 ≡ true) × (svm.Contract.missesAll es F (legB i + 1) 1 ≡ true)
-  × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + lo) 8 ≡ true)
+  × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + lo) w ≡ true)
 
-pub legV-step : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F lo M s j : ℕ) → j < 8 → OtherSlotsMissed es F lo j
-  → legV lo (svm.Contract.apply es d F).bytes M s + slotV lo (d F).bytes M s j ≡ legV lo (d F).bytes M s + slotV lo (svm.Contract.apply es d F).bytes M s j
-legV-step es d F lo M s j h o =
-  sumS-slot lo (d F).bytes (svm.Contract.apply es d F).bytes M s j 8 h
-    (λ i hi ni. let x = o i hi ni in slotV-miss es d F lo M s i x.0 x.1 x.2 x.3)
+pub legV-step : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F lo w M s j : ℕ) → j < 8 → OtherSlotsMissed es F lo w j
+  → legV lo w (svm.Contract.apply es d F).bytes M s + slotV lo w (d F).bytes M s j ≡ legV lo w (d F).bytes M s + slotV lo w (svm.Contract.apply es d F).bytes M s j
+legV-step es d F lo w M s j h o =
+  sumS-slot lo w (d F).bytes (svm.Contract.apply es d F).bytes M s j 8 h
+    (λ i hi ni. let x = o i hi ni in slotV-miss es d F lo w M s i x.0 x.1 x.2 x.3)
 
 -- a step that misses every slot's counted fields leaves F's sum
-pub legV-quiet : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F lo M s : ℕ)
+pub legV-quiet : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F lo w M s : ℕ)
   → ((i : ℕ) → i < 8 → (svm.Contract.missesAll es F (legB i) 1 ≡ true) × (svm.Contract.missesAll es F (legB i + 1) 1 ≡ true)
-      × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + lo) 8 ≡ true))
-  → legV lo (svm.Contract.apply es d F).bytes M s ≡ legV lo (d F).bytes M s
-legV-quiet es d F lo M s o = sumS-eq lo (d F).bytes (svm.Contract.apply es d F).bytes M s 8
-  (λ i hi. let x = o i hi in slotV-miss es d F lo M s i x.0 x.1 x.2 x.3)
+      × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + lo) w ≡ true))
+  → legV lo w (svm.Contract.apply es d F).bytes M s ≡ legV lo w (d F).bytes M s
+legV-quiet es d F lo w M s o = sumS-eq lo w (d F).bytes (svm.Contract.apply es d F).bytes M s 8
+  (λ i hi. let x = o i hi in slotV-miss es d F lo w M s i x.0 x.1 x.2 x.3)
 
 -- slot i and slot j ≠ i are 104 bytes apart
 pub apart : (i j : ℕ) → (i ≡ j → ⊥) → (i + 1 ≤ j) ⊎ (j + 1 ≤ i)
 apart i j n = bsp (ltb i j) (λ z. inl (omega ((native.Bool.ltb-eq-true_iff _ _).0 z))) (λ z. inr (omega ((native.Bool.ltb-eq-false_iff _ _).0 z, n)))
 
-pub debit-osm : (d : svm.Account.Db) (M F j rc lo : ℕ) → lo + 8 ≤ 104 → eqb M F ≡ false → OtherSlotsMissed (perc.CoreLiq.debitEffects d M F j rc) F lo j
+pub debit-osm : (d : svm.Account.Db) (M F j rc lo w : ℕ) → lo + w ≤ 104 → eqb M F ≡ false → OtherSlotsMissed (perc.CoreLiq.debitEffects d M F j rc) F lo w j
 unfolding perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses
-debit-osm d M F j rc lo ll mf i hi ni = go (apart i j ni)
+debit-osm d M F j rc lo w ll mf i hi ni = go (apart i j ni)
   where
     go : (i + 1 ≤ j) ⊎ (j + 1 ≤ i)
       → (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i) 1 ≡ true) × (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i + 1) 1 ≡ true)
-      × (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i + lo) 8 ≡ true)
+      × (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i + lo) w ≡ true)
     go (inl a) = bsp (eqb (svm.Account.fld 8 d F (legB j + 48) - rc) 0)
       (λ z. rw z (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (a, ll, mf))) (λ z. rw z (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (a, ll, mf)))
     go (inr a) = bsp (eqb (svm.Account.fld 8 d F (legB j + 48) - rc) 0)
       (λ z. rw z (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (a, ll, mf))) (λ z. rw z (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (a, ll, mf)))
+
+-- ---- THE INSTANCES: what is summed over the open legs (field, width, side selector) and the market total
+-- that bounds it: 0 raw basis long (+48, 8, long) ≤ rawBasisLong (224); 1 raw basis short ≤ rawBasisShort
+-- (232); 2 the open legs (active flag, 1, any open side) ≤ activeLegs (288); 3 posPnl (+64, 8, any side) ≤
+-- totalPosPnl (192)
+abbrev pub iLo : ℕ → ℕ
+iLo i = cond (eqb i 2) 0 (cond (eqb i 3) 64 48)
+abbrev pub iW : ℕ → ℕ
+iW i = cond (eqb i 2) 1 8
+abbrev pub iSide : ℕ → ℕ
+iSide i = cond (eqb i 0) 1 (cond (eqb i 1) 2 (cond (eqb i 2) 9 10))
+abbrev pub iTot : ℕ → ℕ
+iTot i = cond (eqb i 0) 224 (cond (eqb i 1) 232 (cond (eqb i 2) 288 192))
+
+-- F's sum on market M for instance i
+abbrev pub legI : ℕ → svm.Account.Db → ℕ → ℕ → ℕ
+legI i d F M = legV (iLo i) (iW i) (d F).bytes M (iSide i)
+
+-- ONE STEP'S DELTAS on portfolio F's sums (its own market M: up / down; every other market: unchanged) and
+-- on market M's total; the deltas of one op's steps net out (the op's segment lemma shows it)
+pub record LegD (i : ℕ) (db post : svm.Account.Db) (M F : ℕ) : Type 0 where
+  pub up : ℕ
+  pub dn : ℕ
+  pub own : legI i post F M + dn ≡ legI i db F M + up
+  pub oth : (M2 : ℕ) → (M2 ≡ M → ⊥) → legI i post F M2 ≡ legI i db F M2
+  pub mUp : ℕ
+  pub mDn : ℕ
+  pub mkt : svm.Account.fld 8 post M (iTot i) + mDn ≡ svm.Account.fld 8 db M (iTot i) + mUp
+
+-- THE INVARIANT for instance i: on every Core market, any set of distinct Core portfolios holds at most
+-- the market's total
+abbrev pub LegInv : ℕ → ℕ → svm.Account.Db → Type 0
+LegInv core i db = (M : ℕ) → (db M).owner ≡ core → native.List.length (db M).bytes ≡ 464
+  → (S : List ℕ) → svm.Trace.nodupL S ≡ true → ((F : ℕ) → svm.Account.mem F S ≡ true → ((db F).owner ≡ core) × (native.List.length (db F).bytes ≡ 976))
+  → svm.Trace.sumV (λ d F. legI i d F M) db S ≤ svm.Account.fld 8 db M (iTot i)
