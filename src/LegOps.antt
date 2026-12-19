@@ -223,26 +223,6 @@ free-quiet i ri d e F j M2 j8 lF h =
 pub ne-len : (d : Db) (a b n m : ℕ) → native.List.length (d a).bytes ≡ n → native.List.length (d b).bytes ≡ m → (n ≡ m → ⊥) → eqb a b ≡ false
 ne-len d a b n m la lb nn = (eqb-eq-false_iff _ _).1 (λ e. nn (sym la ∙ ap (λ x. native.List.length (d x).bytes) e ∙ lb))
 
--- a zeroed slot reads 0 in its in-use byte, side and raw basis
-pub zero-reads : (d : Db) (F j : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976
-  → (fld 1 (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F (legB j) ≡ 0) × (fld 1 (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F (legB j + 1) ≡ 0)
-    × (fld 8 (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F (legB j + 48) ≡ 0)
-zero-reads d F j j8 lF =
-  let lb = legB j in
-  let w0 = svm.Contract.wfield 8 F lb 0 in
-  let R = [ svm.Contract.wfield 8 F (lb + 8) 0, svm.Contract.wfield 8 F (lb + 16) 0, svm.Contract.wfield 8 F (lb + 24) 0, svm.Contract.wfield 8 F (lb + 32) 0
-    , svm.Contract.wfield 8 F (lb + 40) 0, svm.Contract.wfield 8 F (lb + 48) 0, svm.Contract.wfield 8 F (lb + 56) 0, svm.Contract.wfield 8 F (lb + 64) 0
-    , svm.Contract.wfield 8 F (lb + 72) 0, svm.Contract.wfield 8 F (lb + 80) 0, svm.Contract.wfield 8 F (lb + 88) 0, svm.Contract.wfield 8 F (lb + 96) 0 ] in
-  let e : apply (perc.CoreRefresh.zeroLeg F lb) d ≡ apply R (svm.Contract.apply1 w0 d) = unfold perc.CoreRefresh.zeroLeg in svm.Contract.apply-cons w0 R d in
-  let bnd : lb + 8 ≤ native.List.length (d F).bytes = rw lF (unfold legB in omega j8) in
-  let in0 : fld 1 (svm.Contract.apply1 w0 d) F lb ≡ 0 = unfold svm.Contract.apply1 in
-    (svm.Account.fld-put_raw 1 8 d F lb 0 F lb ∙ rw (svm.Account.eqb-refl F) (svm.Bytes.rd-wr0-in 1 8 (d F).bytes lb lb omega omega bnd)) in
-  let in1 : fld 1 (svm.Contract.apply1 w0 d) F (lb + 1) ≡ 0 = unfold svm.Contract.apply1 in
-    (svm.Account.fld-put_raw 1 8 d F lb 0 F (lb + 1) ∙ rw (svm.Account.eqb-refl F) (svm.Bytes.rd-wr0-in 1 8 (d F).bytes lb (lb + 1) omega omega bnd)) in
-  ( rw e (svm.Contract.fld-apply-miss R (svm.Contract.apply1 w0 d) F lb 1 (unfold missesAll misses in grind_qf) ∙ in0)
-  , rw e (svm.Contract.fld-apply-miss R (svm.Contract.apply1 w0 d) F (lb + 1) 1 (unfold missesAll misses in grind_qf) ∙ in1)
-  , unfold perc.CoreRefresh.zeroLeg in simp (svm.Contract.fx, lF) (grind j8) )
-
 
 -- every Core portfolio's flat slot (side 0) holds no raw basis, and every side byte is 0, 1 or 2: what a credit
 -- onto a flat slot and a liquidation's side relies on
@@ -309,7 +289,7 @@ pub zero-flat : (core : ℕ) (d : Db) (F j : ℕ) → j < 8 → native.List.leng
 zero-flat core d F j j8 lF = flat-slot core (perc.CoreRefresh.zeroLeg F (legB j)) d F j
   (λ k j2 l h2 y. bsp (eqb k F) (λ y1. conf-ms _ F j j8 (perc.LegSum.zero-conf F j) k j2 h2 y1 y)
     (λ y1. (unfold perc.CoreRefresh.zeroLeg missesAll misses in grind_qf y1, unfold perc.CoreRefresh.zeroLeg missesAll misses in grind_qf y1)))
-  (λ f o. let zr = zero-reads d F j j8 lF in (λ z. zr.2, rw zr.1 omega))
+  (λ f o. let zr = perc.LockSum.zero-reads d F j j8 lF in (λ z. zr.2, rw zr.1 omega))
 
 -- a debit keeps Flat: it flattens the leg exactly when it empties it
 pub debit-flat : (core : ℕ) (d : Db) (M F k rc : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976 → native.List.length (d M).bytes ≡ 464
