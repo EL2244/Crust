@@ -1,6 +1,7 @@
 -- THE OTHER-MARKET FRAME PER OP: an op on market M relates its pre- and post-state by OthM (DebtOther), so FDI on
 -- every market r ≠ M survives it (othm-fdi).
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use length
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, ltb-eq-true_iff
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
@@ -8,6 +9,7 @@ from std.Logic use ◌⊎◌, inl, inr
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from svm.Account use Db, Ix, key, fld, mem, allOk, ok, bind-ok
 from svm.Contract use Eff, apply, step-ok
+from svm.Bytes use rd
 from perc.CoreRefresh use legB, bsp
 from perc.CoreOwn use Kinds
 from perc.Showcase.PnlStep use flp
@@ -431,3 +433,64 @@ liq-other U ix db post r nt n22 W0 h nr smr I0 =
       → OthM d e (key ix 1)
     st3 true sf sd rc d e lD2 lM2 lF2 kb2 h3 = take-oth ix sf sd rc d e lD2 lM2 kb2 h3
     st3 false sf sd rc d e lD2 lM2 lF2 kb2 h3 = adl-oth ix sd rc d e (key ix 0) (key ix 2) lD2 lM2 lF2 h3
+
+-- ==== OP 16 (resolve): the Dex and the market only
+pub resolve-oth : (ix : Ix) (db post : Db) → perc.CoreLife.MPost ix db post → OthM db post (key ix 1)
+resolve-oth ix db post R =
+  let D = key ix 0 in let M = key ix 1 in
+  let K = R.keep in
+  let fD : (k : ℕ) → length (db k).bytes ≡ 976 → (k ≡ M → ⊥) → post k ≡ db k
+    = λ k l n. R.frame k (perc.LegOps.ne-len db k D 976 136 l R.lD (λ x. absurd cc)) ((eqb-eq-false_iff _ _).1 n) in
+  record { own = R.own ; len = R.len
+    ; mg = λ k. bsp (eqb k D) (λ e. rw ((eqb-eq-true_iff _ _).0 e) K.0)
+        (λ e. bsp (eqb k M) (λ e2. rw ((eqb-eq-true_iff _ _).0 e2) K.5)
+          (λ e2. svm.Account.fld-bytes 4 db post k 0 (ap (λ y. y.bytes) (R.frame k e e2))))
+    ; mf = λ k l n. R.frame k (perc.LegOps.ne-len db k D 464 136 l R.lD (λ x. absurd cc)) ((eqb-eq-false_iff _ _).1 n)
+    ; sl = λ F l j hj. perc.Showcase.DebtOther.sl-same db post F M (fD F l (λ x. let z : 976 ≡ 464 = sym l ∙ ap (λ y. native.List.length (db y).bytes) x ∙ R.lM in absurd cc)) j }
+
+pub resolve-other : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → rd 1 ix.ixd 0 ≡ 16 → perc.CoreLife.resolveMkt ix db ≡ ok post
+  → (r ≡ key ix 1 → ⊥) → perc.LegSum.SM ix.prog db r → perc.Showcase.DebtSum.FDI ix.prog U db r → perc.Showcase.DebtSum.FDI ix.prog U post r
+resolve-other U ix db post r op h n smr I0 =
+  perc.Showcase.DebtOther.othm-fdi ix.prog U db post _ r (resolve-oth ix db post (perc.CoreLife.resolve-post ix db post op h)) n smr I0
+
+-- ==== OP 17 (claim on a resolved market M): the Dex, M, and the claimer's capital and its slot on M (freed, or its pos zeroed)
+pub claim-oth : (ix : Ix) (db post : Db) → perc.CoreClaim.claimResolved ix db ≡ ok post → OthM db post (key ix 1)
+unfolding perc.CoreClaim.claimResolved
+claim-oth ix db post h =
+  let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in
+  let C = perc.CoreClaim.claim-post-all ix db post h in
+  let kd = perc.CoreOwn.kinds-dmp ix db C.dmp in
+  let j = perc.CoreRefresh.findLeg db F (fld 8 db M 8) in let lb = legB j in
+  let v = perc.CoreClaim.claimV db D M F j in
+  let es = perc.CoreClaim.claimEffects D M F j v in
+  let HD = std.List.◌++◌ (perc.CoreRefresh.dmpChecks perc.CoreClaim.resSt ix db)
+      ((ltb j 8, perc.CoreRefresh.legNotFound) ∷ (eqb (fld 32 db F (lb + 16)) M, perc.Errors.marketMismatch)
+       ∷ (eqb (fld 1 db F (lb + 1)) 0 && eqb (fld 8 db F (lb + 48)) 0, perc.CoreClaim.nonzeroOi) ∷ v.cs) in
+  let q = step-ok HD es db post h in
+  let a1 = rw (svm.Contract.allOk-append (perc.CoreRefresh.dmpChecks perc.CoreClaim.resSt ix db) _) at q.0 in
+  let hc : (ltb j 8 ≡ true) × (eqb (fld 32 db F (lb + 16)) M ≡ true) = unfold allOk in grind_qf a1 in
+  let j8 : j < 8 = (ltb-eq-true_iff _ _).0 hc.0 in
+  let dF : eqb D F ≡ false = kd.df in let mF : eqb M F ≡ false = kd.mf in
+  let o0 : Off (db F).bytes M j = off-key db F j M ((eqb-eq-true_iff _ _).0 hc.1) in
+  let o1 : Off (apply es db F).bytes M j = bsp v.free
+    (λ fr. let H = [ svm.Contract.wfield 8 D 96 v.C, svm.Contract.wfield 8 D 104 v.I, svm.Contract.wfield 8 D 112 v.R, svm.Contract.wfield 8 D 120 v.Rew, svm.Contract.wfield 8 D 128 v.B
+          , svm.Contract.wfield 8 M 176 v.rp, svm.Contract.wfield 8 M 184 v.ins, svm.Contract.wfield 8 M 192 v.tp, svm.Contract.wfield 8 M 360 v.fr, svm.Contract.wfield 8 M 304 v.rew
+          , svm.Contract.wfield 8 M 400 v.buf, svm.Contract.wfield 8 F 88 v.cap ] in
+      let Z = perc.CoreRefresh.zeroLeg F lb in
+      let e1 : es ≡ std.List.◌++◌ H Z = unfold perc.CoreClaim.claimEffects in rw fr refl in
+      let zr = perc.LockSum.zero-reads (apply H db) F j j8 (svm.Contract.apply-length H db F ∙ kd.lF) in
+      let z0 : rd 1 (apply es db F).bytes lb ≡ 0 = rw (e1, svm.Contract.apply-append H Z db) (unfold fld in zr.0) in
+      inl (rw z0 refl))
+    (λ fr. perc.Showcase.DebtOther.off-keep es db M F j
+      (unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses in rw fr (grind_qf (dF, mF)))
+      (unfold perc.CoreClaim.claimEffects svm.Contract.missesAll svm.Contract.misses in rw fr (grind_qf (dF, mF))) o0) in
+  let sF = perc.Showcase.DebtOther.sl-conf es db M F j (perc.LegOwn.claim-conf D M F j v dF mF) j8 o0 o1 in
+  rw (← q.1) (perc.Showcase.DebtOther.othm-st es db D M F F
+    (unfold perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg perc.LegOps.above4 in bsp v.free (λ fr. rw fr (grind_qf j8)) (λ fr. rw fr (grind_qf j8)))
+    kd.lD kd.lM kd.lF kd.lF
+    (λ k a b c x. svm.Contract.apply-frame es db k (unfold perc.CoreClaim.claimEffects perc.CoreRefresh.zeroLeg svm.Contract.foot svm.Contract.effKey mem in
+       bsp v.free (λ fr. rw fr (grind_qf (a, b, c))) (λ fr. rw fr (grind_qf (a, b, c))))) sF sF)
+
+pub claim-other : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → perc.CoreClaim.claimResolved ix db ≡ ok post
+  → (r ≡ key ix 1 → ⊥) → perc.LegSum.SM ix.prog db r → perc.Showcase.DebtSum.FDI ix.prog U db r → perc.Showcase.DebtSum.FDI ix.prog U post r
+claim-other U ix db post r h n smr I0 = perc.Showcase.DebtOther.othm-fdi ix.prog U db post _ r (claim-oth ix db post h) n smr I0
