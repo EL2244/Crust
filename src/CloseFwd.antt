@@ -1,0 +1,114 @@
+-- Forward lemmas for a voluntary close (op 11 mode 1 / op 23's reducing legs): which of `tradeClose`'s
+-- requires the reachable-state invariants discharge. Here: the bilateral reduce's arithmetic requires
+-- (`redOk` on each side, and `reduceCs` but its residual close-cap rows, carried as one hypothesis).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, ltb-eq-true_iff, ltb-eq-false_iff, leb-eq-true_iff, leb-eq-false_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.List use List, [], ◌∷◌
+from native.Nat use mul-le-mul_right, div-le_of_le-mul, div-lt_iff_lt-mul, mul-lt-mul_of_pos_left, mul_comm
+from perc.CoreRefresh use md, mdc, mn, bsp
+from perc.CoreTrade use capOf, redOf
+from svm.Account use Db, fld, allOk
+
+pub md-le : (a b d : ℕ) → a ≤ d → a * b / d ≤ b
+md-le a b d h = div-le_of_le-mul d (let x : a * b ≤ d * b = mul-le-mul_right b h in x)
+
+pub md-lt : (a b d : ℕ) → a < d → 0 < b → a * b / d < b
+md-lt a b d h bp = (div-lt_iff_lt-mul (omega h)).1 (let x : b * a < b * d = mul-lt-mul_of_pos_left h bp in rw (mul_comm b a) at x)
+
+pub mn-is : (a b : ℕ) → (mn a b ≡ a) ⊎ (mn a b ≡ b)
+unfolding mn
+mn-is a b = bsp (ltb a b) (λ z. inl (rw z refl)) (λ z. inr (rw z refl))
+
+pub mn-pos : (a b : ℕ) → 0 < a → 0 < b → 0 < mn a b
+mn-pos a b ha hb = go (mn-is a b)
+  where
+    go : (mn a b ≡ a) ⊎ (mn a b ≡ b) → 0 < mn a b
+    go (inl e) = rw e ha
+    go (inr e) = rw e hb
+
+pub mod-self : (n r : ℕ) → 0 < n → n * r % n ≡ 0
+mod-self n r h = let a = native.Nat.mod-add-div (n * r) n in let b : n * r / n ≡ r = native.Nat.mul-div_right r h in omega (a, rw b at a)
+
+-- the reduction of a positive qty within the close cap is positive and at most the leg
+pub red-pos : (oi r rl q : ℕ) → 0 < rl → 0 < q → (0 < redOf oi r rl q) × (redOf oi r rl q ≤ rl)
+unfolding redOf
+red-pos oi r rl q rp qp = bsp (eqb q (capOf oi r rl)) (λ z. rw z (omega rp, omega))
+  (λ z. rw z (bsp (eqb oi 0 || eqb r 0) (λ y. rw y (omega rp, omega))
+    (λ y. rw y (bsp (eqb oi r) (λ x. rw x (omega (perc.CoreRed.mn-le-l q rl, perc.CoreRed.mn-le-r q rl, mnp q rl qp rp), perc.CoreRed.mn-le-r q rl))
+      (λ x. rw x (let c = cond (eqb (mdc q r oi) 0) 1 (mdc q r oi) in
+        (mnp c rl (bsp (eqb (mdc q r oi) 0) (λ w. rw w omega) (λ w. rw w (omega ((eqb-eq-false_iff _ _).0 w)))) rp, perc.CoreRed.mn-le-r c rl)))))))
+  where
+    mnp : (a b : ℕ) → 0 < a → 0 < b → 0 < mn a b
+    mnp a b ha hb = mn-pos a b ha hb
+
+-- ONE SIDE'S `redOk`: every require passes for a positive qty within the cap, from OI ≤ raw and leg ≤ raw
+pub red-pass : (oi r rl q : ℕ) → oi ≤ r → 0 < rl → rl ≤ r → r < 2 ^ 64 → 0 < q → q ≤ capOf oi r rl
+  → allOk (perc.CoreTrade.redOk oi r rl q) ≡ true
+unfolding perc.CoreTrade.redOk allOk perc.CoreRefresh.mdOk perc.CoreRefresh.mdcOk perc.CoreRefresh.U64
+red-pass oi r rl q h1 rp h2 rb qp qc =
+  let qo : q ≤ oi = omega (qc, perc.CoreRed.cap-le-oi oi r rl) in
+  let rr = red-pos oi r rl q rp qp in
+  let c2 : (eqb oi r || (not (eqb r 0) && (eqb rl 0 || eqb oi 0 || ltb (rl * oi / r) (2 ^ 64)))) ≡ true
+    = bsp (eqb oi r) (λ z. rw z refl) (λ z. let m = md-le rl oi r h2 in
+        let r0 : eqb r 0 ≡ false = (eqb-eq-false_iff _ _).1 (λ e. absurd (omega (e, rp, h2))) in
+        let lt : ltb (rl * oi / r) (2 ^ 64) ≡ true = (ltb-eq-true_iff _ _).1 (omega (m, h1, rb)) in
+        grind_qf (z, r0, lt)) in
+  let c4 : (eqb q (capOf oi r rl) || eqb oi 0 || eqb r 0 || eqb oi r
+      || ((not (eqb oi 0) && (eqb q 0 || eqb r 0 || ltb (q * r / oi) (2 ^ 64))) && (eqb (q * r % oi) 0 || ltb (q * r / oi + 1) (2 ^ 64)))) ≡ true
+    = bsp (eqb oi 0 || eqb r 0) (λ z. grind_qf z) (λ z.
+        let o0 : eqb oi 0 ≡ false = grind_qf z in
+        let m = md-le q r oi qo in
+        let lt1 : ltb (q * r / oi) (2 ^ 64) ≡ true = (ltb-eq-true_iff _ _).1 (omega (m, rb)) in
+        bsp (eqb q oi)
+          (λ w. let qe : q ≡ oi = (eqb-eq-true_iff _ _).0 w in
+            let ex : q * r % oi ≡ 0 = rw qe (mod-self oi r (omega ((eqb-eq-false_iff _ _).0 o0))) in
+            grind_qf (o0, lt1, (eqb-eq-true_iff _ _).1 ex))
+          (λ w. let ql : q < oi = omega (qo, (eqb-eq-false_iff _ _).0 w) in
+            let r0 : 0 < r = omega (rp, h2) in
+            let m2 = md-lt q r oi ql r0 in
+            let lt2 : ltb (q * r / oi + 1) (2 ^ 64) ≡ true = (ltb-eq-true_iff _ _).1 (omega (m2, rb)) in
+            grind_qf (o0, lt1, lt2))) in
+  let r0 : 0 < r = omega (rp, h2) in
+  let rlr : redOf oi r rl q ≤ r = omega (rr.1, h2) in
+  grind_qf ((leb-eq-true_iff _ _).1 qo, (ltb-eq-true_iff _ _).1 rp, (ltb-eq-true_iff _ _).1 r0, c2, (leb-eq-true_iff _ _).1 qc, c4,
+    (ltb-eq-true_iff _ _).1 rr.0, (leb-eq-true_iff _ _).1 rr.1, (leb-eq-true_iff _ _).1 rlr)
+
+
+-- THE RESIDUAL CLOSE-CAP ROWS of `reduceCs` (rows 4-5; upstream ef1d4c6 runs them only when both remainders
+-- are positive): carried as one hypothesis
+abbrev pub ResCap : Db → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+ResCap db M A B kA kB qty redL redS =
+  let oiL = fld 8 db M 208 in let oiS = fld 8 db M 216 in let rML = fld 8 db M 224 in let rMS = fld 8 db M 232 in
+  let rLL = fld 8 db A (perc.CoreRefresh.legB kA + 48) in let rLS = fld 8 db B (perc.CoreRefresh.legB kB + 48) in
+  ((eqb (rLL - redL) 0 || (perc.CoreLiq.closeCapOk (rLL - redL) (oiL - qty) (rML - redL) && ltb 0 (perc.CoreLiq.closeCap (rLL - redL) (oiL - qty) (rML - redL)))) ≡ true)
+  × ((eqb (rLS - redS) 0 || (perc.CoreLiq.closeCapOk (rLS - redS) (oiS - qty) (rMS - redS) && ltb 0 (perc.CoreLiq.closeCap (rLS - redS) (oiS - qty) (rMS - redS)))) ≡ true)
+
+-- THE BILATERAL REDUCE's requires all pass: a positive qty within both legs' close caps, OI ≤ raw and each leg ≤
+-- its side's raw, and the residual rows
+pub reduce-pass : (db : Db) (M A B kA kB qty : ℕ) →
+  let oiL = fld 8 db M 208 in let oiS = fld 8 db M 216 in let rML = fld 8 db M 224 in let rMS = fld 8 db M 232 in
+  let rLL = fld 8 db A (perc.CoreRefresh.legB kA + 48) in let rLS = fld 8 db B (perc.CoreRefresh.legB kB + 48) in
+  let redL = redOf oiL rML rLL qty in let redS = redOf oiS rMS rLS qty in
+  oiL ≤ rML → oiS ≤ rMS → 0 < rLL → rLL ≤ rML → 0 < rLS → rLS ≤ rMS → 0 < qty → qty ≤ capOf oiL rML rLL → qty ≤ capOf oiS rMS rLS
+  → ResCap db M A B kA kB qty redL redS
+  → allOk (std.List.◌++◌ (perc.CoreTrade.redOk oiL rML rLL qty) (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs db M A B kA kB qty redL redS))) ≡ true
+reduce-pass db M A B kA kB qty h1 h2 pL lL pS lS qp cL cS rc =
+  let oiL = fld 8 db M 208 in let oiS = fld 8 db M 216 in let rML = fld 8 db M 224 in let rMS = fld 8 db M 232 in
+  let rLL = fld 8 db A (perc.CoreRefresh.legB kA + 48) in let rLS = fld 8 db B (perc.CoreRefresh.legB kB + 48) in
+  let redL = redOf oiL rML rLL qty in let redS = redOf oiS rMS rLS qty in
+  let bL : rML < 2 ^ 64 = svm.Account.fld-lt 8 db M 224 in let bS : rMS < 2 ^ 64 = svm.Account.fld-lt 8 db M 232 in
+  let RL = red-pass oiL rML rLL qty h1 pL lL bL qp cL in
+  let RS = red-pass oiS rMS rLS qty h2 pS lS bS qp cS in
+  let pl = red-pos oiL rML rLL qty pL qp in let ps = red-pos oiS rMS rLS qty pS qp in
+  let qoL : qty ≤ oiL = omega (cL, perc.CoreRed.cap-le-oi oiL rML rLL) in let qoS : qty ≤ oiS = omega (cS, perc.CoreRed.cap-le-oi oiS rMS rLS) in
+  let mL = perc.CoreRed.red-room oiL rML rLL qty h1 lL qp cL in let mS = perc.CoreRed.red-room oiS rMS rLS qty h2 lS qp cS in
+  let rlm : redL ≤ rML = omega (pl.1, lL) in let rsm : redS ≤ rMS = omega (ps.1, lS) in
+  let C : allOk (perc.CoreTrade.reduceCs db M A B kA kB qty redL redS) ≡ true
+    = unfold perc.CoreTrade.reduceCs allOk in grind_qf ((leb-eq-true_iff _ _).1 qoL, (leb-eq-true_iff _ _).1 qoS, (ltb-eq-true_iff _ _).1 pl.0, (ltb-eq-true_iff _ _).1 ps.0,
+        (leb-eq-true_iff _ _).1 rlm, (leb-eq-true_iff _ _).1 rsm, (leb-eq-true_iff _ _).1 pl.1, (leb-eq-true_iff _ _).1 ps.1,
+        (leb-eq-true_iff _ _).1 mL, (leb-eq-true_iff _ _).1 mS, rc.0, rc.1) in
+  rw (svm.Contract.allOk-append (perc.CoreTrade.redOk oiL rML rLL qty) (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs db M A B kA kB qty redL redS)),
+      svm.Contract.allOk-append (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs db M A B kA kB qty redL redS), RL, RS, C) refl
