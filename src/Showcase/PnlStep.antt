@@ -2,7 +2,7 @@
 -- realizedPool moves with the Dex's totalResidual, rewardAccrued with totalRewards; F's posPnl bound to M
 -- grows no faster than M's totalPosPnl, and F's legs bound to other markets do not grow; no step resolves a
 -- market; the resolved-market invariant and the pot mutex are kept.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌, ◌^◌, ◌%◌
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
@@ -986,3 +986,18 @@ pnl-monly es db D M F a b c = pnl-quiet es db D M F (unfold pq in grind_qf (a, b
 
 pub flp : {a b : ℕ} → eqb a b ≡ false → eqb b a ≡ false
 flp {a} {b} h = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 h (sym e))
+
+-- ---- a byte inside a zero write reads 0
+pub byte-wr0 : (n : ℕ) (d : List ℕ) (o i : ℕ) → o ≤ i → i < o + n → o + n ≤ native.List.length d → svm.Bytes.byte (svm.Bytes.wr n d o 0) i ≡ 0
+unfolding svm.Bytes.wr svm.Bytes.byte
+byte-wr0 zero d o i a b c = absurd (omega (a, b))
+byte-wr0 (suc n) d o i a b c = perc.CoreRefresh.bsp (eqb i o)
+  (λ e. let q : i ≡ o = (eqb-eq-true_iff _ _).0 e in
+    rw q (svm.Bytes.byte-wr_out n (native.List.set d o (0 % 256)) (suc o) (0 / 256) o (inl omega)
+      ∙ (unfold svm.Bytes.byte in rw (native.List.get_or-set_same d o (0 % 256) 0 omega) refl)))
+  (λ e. let ne : (i ≡ o → ⊥) = (eqb-eq-false_iff _ _).0 e in
+    byte-wr0 n (native.List.set d o (0 % 256)) (suc o) i (omega (a, ne)) (omega b) (rw (native.List.length-set d o (0 % 256)) (omega c)))
+
+pub rd1-wr0 : (n : ℕ) (d : List ℕ) (o i : ℕ) → o ≤ i → i < o + n → o + n ≤ native.List.length d → svm.Bytes.rd 1 (svm.Bytes.wr n d o 0) i ≡ 0
+unfolding svm.Bytes.rd
+rd1-wr0 n d o i a b c = rw (byte-wr0 n d o i a b c) refl
