@@ -1,0 +1,104 @@
+# HANDOFF: F1 EXIT (a), from antt-port to antt-show
+
+This is an experimental port and has not been audited. The state below is at the commit that adds this file. `--no-cache` admits every declaration with none rejected, and slop_check reports 0.
+
+## What is proved (STEP lemmas; none lifted to TRACE / the world yet)
+
+### src/CloseFwd.antt: one leg's refresh and the close's arithmetic requires
+
+- **`PB`** is the pointwise bounds record. It holds:
+  - posPnl ≤ the market's totalPosPnl;
+  - the slot's lock ≤ the header lock;
+  - capital + lock ≤ C;
+  - ins ≤ I, buf ≤ B, rp ≤ R;
+  - the five Dex totals sum to < 2^64;
+  - leg raw ≤ market raw for its side;
+  - OI·mark ≤ 1e23 for its side;
+  - maxFrontBps, MM bps and IM bps ≤ 10000;
+  - minMm ≤ 1e17.
+- **`pb-of`** builds `PB` at an op boundary from the invariants: INV-W `LS` / `BR`, INV-3, INV-1 (`dex-sum`), `LockInv`, `leg-trace`, `OiR` (`market-oi-trace`), and the config facts.
+- The per-stage requires lemmas:
+  - **`settle-core`** (the settle) and its op-boundary wrapper `settle-pass`;
+  - **`settle-after`** and **`realize-pass`** (the realize);
+  - **`sync-pass`** together with `effq-pass`, `effq-le`, `marg-pass` (each leg's MM/IM rows from the notional) and `tot-pass` (the header totals given `RoomS`);
+  - **`refresh-core`**, which proves the whole refresh from `PB` + no shortfall + `Room`;
+  - **`refresh-pass`**, the op-boundary wrapper for `refresh-core`;
+  - **`reduce-pass`**: the bilateral reduce, given the residual close-cap rows `ResCap` (the old #236 rule);
+  - **`debit-pass`** and **`sync-step-pass`**.
+- `marg-le`: each leg's new margin ≤ `BND` = 2^60.
+- `Room` / `RoomS`: the header has room for that margin.
+
+### src/CloseRun.antt: composing the close
+
+- `pb-sp`, `sar-mq`, `sf-eq` and `pair-cap-sp` carry B's bounds across A's refresh.
+- **`PB2`** (with `pb2-of`) is the pair facts: from LS / Inv3 over the list [A, B].
+- **`second-refresh`**: B's refresh after A's, from facts at the pre-state.
+- **`red-eq`**: the reduce's checks read only state that neither refresh touches.
+- **`debit-sync-pass`** and **`close-mid`** (steps 3-7).
+- **`CloseAt`** is the record of facts a close needs; all of them can be checked at the starting state.
+- **`close-run`**: `tradeClose` steps 1-7 pass and reduce to `closeRest`.
+- **`close-at-mark`**: a close at the mark succeeds outright.
+- Non-vacuity: `CloseRunFx` (all of `CloseAt` on the generated close fixture, plus `crx-mark`) and `RefreshPassFx`.
+
+### `market-oi-trace` (TRACE)
+
+`OiR` now also carries OI·mark ≤ 1e23 on each side:
+- op 4's oiLimitExceeded row bounds the new mark (`oracle-oir`);
+- the open bounds the new OI (`openv-oir`);
+- every other write lowers OI at a fixed mark (`oir-dn`).
+
+Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invariant. The margin-overflow candidate was retracted: op 4 refuses to reach that state.
+
+### src/MargSum.antt: step lemmas only, not threaded
+
+- **`SumAt`**: the header MM/IM totals are ≤ the sums of the in-use slots' margins (`ssumS` at offsets 72 / 80).
+- **`FlatAt` / `FlatEx`**: an in-use flat slot has margins 0. `FlatEx` exempts the slot that was just debited.
+- **`MargAt`** = `SumAt` × `FlatAt`.
+- Step lemmas: `sar-margat`, `debit-sync-margat`, `sync-margat`, `credit-margat`, `alloc-margat`, `free-margat`, and the miss / confined lemmas.
+
+## Temporary premises
+
+- **HDR-ROOM** (`Room`, TEMP in slop_check): each header margin total has 2^60 to spare. It can be checked at the pre-state.
+  - To discharge it: thread `MargAt` per op as an op-level invariant in `LegW`. The per-step route is impossible because a debit breaks `FlatAt` until its sync, and every op syncs right after each debit. Then Σ over 8 slots ≤ 8·2^60 < 2^64.
+  - The team-lead decided on the honest route: no pre-state shortcut.
+- **Config premises**, as listed in `PB`. Put them in ONE genesis clause `MarketCfg` (maxFrontBps ≤ 10000, MM/IM bps ≤ 10000, minMm ≤ 1e17, the OI cap), plus a frame lemma that no ported op writes those fields.
+  - Upstream init only requires minMm > 0.
+
+## Next (in order)
+
+1. MarginSum + FlatM: per op (close, open, hand, net/match, liq, refresh, claim, clear), then into `LegW`.
+2. The spread rows and IM row for exec ≠ mark, which is every AMM fill.
+   - Payee overflow follows from `pair-cap-sp`.
+   - For a full close, the payer's capital at d7 is ≥ cap + lock_j − capDeb at d0.
+   - Under the clamp, the slip needs mmBps ≤ imBps (a config fact).
+   - Core's `execPriceClamp` belongs inside AMM-QUOTE.
+3. Lift to op 23 (the matcher CPI), then the world / TRACE.
+   - Do NOT pass `CloseAt` as a premise. Itemize it, with TEMP premises at top level.
+   - Consider sequencing the exit as single-instruction transactions in one slot (op 10, op 10, op 23, op 7) so that every intermediate state is a `Reach` state.
+4. Port OracleAmmQuote, which discharges AMM-QUOTE.
+
+## Decisions (team-lead)
+
+- **Follow upstream 5803a0d.** ABI is unchanged.
+  - #236: reduceCs checks both residual close caps only when both legs keep raw.
+  - #237: a 0-cap survivor is auto-cleared with Op 13 ACTIVE accounting.
+  - New require: side raw ≥ leg raw (103).
+  - Then drop `ResCap` from `reduce-pass` and DERIVE hInv (oi − qty ≤ raw − red), which upstream only assumes. That is a SHOWDOWN win.
+- **Put op 13 in the world.** ADL-made 0-cap legs (#192) still need it.
+  - Hoist the dispatch handler equation into Global first. The split is currently triplicated: `LegTrace.CoreL`, `PnlTrace` `run-splitW` / `invoke-splitW`, and `Global`.
+- **Lift the "no third-party CPI into Core" restriction** in Global/world.
+
+## IM gate
+
+- Fixtures `CloseBelowIm` (refused, 107) and `CloseAllBelowIm` (passes) exist, single-leg.
+- The two-market cross fixture (both leg orders, plus the boundary pair) is NOT built. Nothing has been filed.
+- If a top-up works, F1 carries "needs outside funds" as a named premise.
+
+## #236 counts (one enumeration)
+
+| rule | full close refused | sequence stuck |
+|---|---|---|
+| old (pinned bec5e1c) | 5,991 | 3,347 |
+| new (ef1d4c6+) | 0 | 0 |
+
+An earlier figure of 233 came from a different filter.
