@@ -1,0 +1,41 @@
+-- THE CLEAR WIN: the insurance / buffer LP exit, request (op 4) -> wait -> withdraw (op 2) -> close (op 3), from ANY
+-- reachable state, each step a step of the world that the certified insurance bytes run to the world's result
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌
+from native.Bool use eqb, leb, ltb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.List use List, [], ◌∷◌
+from svm.Account use Db, Ix, key, fld, mem, allOk, ok, eqb-refl
+
+-- ==== (B) THE REQUEST (op 4) IS A STEP OF THE WORLD: it writes only the receipt, which ends holding the request
+pub request-live : (I : perc.Global.Ids) (P : perc.Global.Params) (s : svm.Trace.St) (ix : Ix)
+  → ix.prog ≡ I.ins → svm.Bytes.rd 1 ix.ixd 0 ≡ 4 → s.slot ≤ ix.slot → svm.Trace.signersOk (perc.Global.world I P) ix.signers ≡ true
+  → allOk (perc.Ins.Module.requestChecks (perc.Ins.Module.kindOf ix s.db) ix s.db) ≡ true → 0 < (s.db (key ix 1)).lamports
+  → (s' : svm.Trace.St) × svm.Trace.Step (perc.Global.world I P) s s' × (s'.slot ≡ ix.slot)
+    × (s'.db (key ix 1) ≡ svm.Contract.apply (perc.Ins.Module.requestEffects (perc.Ins.Module.kindOf ix s.db) ix s.db) s.db (key ix 1))
+unfolding svm.Contract.apply1 svm.Account.put svm.Account.setData
+request-live I P s ix pi op sl so h lp =
+  let db = s.db in let kd = perc.Ins.Module.kindOf ix db in
+  let es = perc.Ins.Module.requestEffects kd ix db in let post = svm.Contract.apply es db in
+  let run0 : perc.Ins.Module.requestWithdraw ix db ≡ ok post = unfold perc.Ins.Module.requestWithdraw in svm.Contract.step-pass _ es db h in
+  let wr : (svm.Account.isWritable ix 1 ≡ true) × (leb 9 (svm.Account.ixLen ix) ≡ true)
+    = unfold perc.Ins.Module.requestChecks perc.Ins.Module.poolChecks perc.Ins.Module.receiptChecks perc.Ins.Module.nonDup allOk in grind_qf h in
+  let l1 : leb 1 (svm.Account.ixLen ix) ≡ true = (native.Bool.leb-eq-true_iff _ _).1 (omega ((native.Bool.leb-eq-true_iff _ _).0 wr.1)) in
+  let ft : (k : ℕ) → eqb k (key ix 1) ≡ false → post k ≡ db k = λ k n. svm.Contract.apply-frame es db k
+      (unfold perc.Ins.Module.requestEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf n) in
+  let fr : svm.Trace.Frame ix db post = λ k m. ft k ((eqb-eq-false_iff _ _).1 (λ e.
+      let w2 : mem (key ix 1) ix.writable ≡ true = unfold svm.Account.isWritable in wr.0 in
+      let x : mem (key ix 1) ix.writable ≡ false = rw e at m in let y : true ≡ false = rw w2 at x in absurd cc)) in
+  let run : (perc.Global.world I P).run ix.prog ix db ≡ ok post
+    = let c1 : eqb ix.prog I.core ≡ false = rw pi ((eqb-eq-false_iff _ _).1 I.insNotCore) in
+      let c2 : eqb ix.prog I.ins ≡ true = rw pi (eqb-refl I.ins) in
+      unfold perc.Global.world perc.Ins.Module.dispatch in rw (c1, c2, l1, op) run0 in
+  let mr : mem ix.prog (perc.Global.world I P).regIds ≡ true = rw pi (unfold perc.Global.world mem in grind_qf (eqb-refl I.ins)) in
+  let st = svm.Trace.step {s = s} sl (svm.Trace.tours ix post refl mr so run fr svm.Trace.tnil) in
+  let ws = std.List.◌++◌ ix.writable [] in
+  let m1 : mem (key ix 1) ws ≡ true = rw (svm.Trace.mem-app (key ix 1) ix.writable []) (unfold svm.Account.isWritable mem in grind_qf wr.0) in
+  let lam1 : (post (key ix 1)).lamports ≡ (db (key ix 1)).lamports = unfold perc.Ins.Module.requestEffects svm.Contract.apply in
+      simp (svm.Contract.fx) refl in
+  let l1' : (post (key ix 1)).lamports ≡ 0 → ⊥ = λ z. omega (z, lam1, lp) in
+  ( record { db = svm.Account.commit ws db post ; slot = ix.slot } , st , refl
+  , svm.Account.commit-live ws db post (key ix 1) m1 l1' )
