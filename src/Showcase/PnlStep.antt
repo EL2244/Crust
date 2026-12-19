@@ -702,3 +702,75 @@ unfolding lsum
 lsum-fl d e F X h =
   let c : (j : ℕ) → j < 8 → cnt e F j X ≡ cnt d F j X = λ j j8. let q = h j j8 in unfold cnt legOn in rw (q.0, q.1, q.2) refl in
   rw (c 0 omega, c 1 omega, c 2 omega, c 3 omega, c 4 omega, c 5 omega, c 6 omega, c 7 omega) refl
+
+-- ---- A STEP WHOSE WRITES TO F LIE IN THE SETTLE WINDOWS OF SLOT j AND MISS ITS posPnl (the sync, the
+-- liquidation fee, the bankrupt probe) leaves every leg's count
+pub pnl-sarW : (es : List Eff) (db : Db) (D M F j : ℕ) → j < 8 → allIn es F (sarW j) ≡ true → missesAll es F (legB j + 64) 8 ≡ true
+  → pqM es D M ≡ true → (st (apply es db) M ≡ 2 → st db M ≡ 2) → PnlS db (apply es db) D M F
+pnl-sarW es db D M F j j8 I pm q s2 =
+  let FK = flagkey-sarW es F j I in
+  let qj : legQ es F j ≡ true = unfold legQ in grind_qf (FK.0, FK.1, pm, q) in
+  let L = λ (X : ℕ). lsum-one db (apply es db) F X j j8 (λ i i8 ne. cnt-miss es db F i X (legQ-sarW es F j i I (λ z. (eqb-eq-false_iff _ _).0 ne z))) in
+  pnl-mkt es db D M F q s2 (λ X. omega (L X, cnt-miss es db F j X qj))
+
+-- the liquidation fee's writes (free capital, the slot's lock, the header lock; the Dex's capital and vault balance),
+-- as `CoreStage.feeEs` writes them
+abbrev pub feeL : ℕ → ℕ → ℕ → Db → ℕ → ℕ → ℕ → List Eff
+feeL D F lb db ff fl fee =
+  [ svm.Contract.wfield 8 F 88 (fld 8 db F 88 - ff), svm.Contract.wfield 8 F (lb + 96) (fld 8 db F (lb + 96) - fl)
+  , svm.Contract.wfield 8 F 16 (fld 8 db F 16 - fl), svm.Contract.wfield 8 D 96 (fld 8 db D 96 - fee), svm.Contract.wfield 8 D 88 (fld 8 db D 88 - fee) ]
+
+pub fee-in : (D F j ff fl fee : ℕ) (db : Db) → j < 8 → eqb D F ≡ false
+  → (allIn (feeL D F (legB j) db ff fl fee) F (sarW j) ≡ true) × (missesAll (feeL D F (legB j) db ff fl fee) F (legB j + 64) 8 ≡ true)
+unfolding allIn effIn inW missesAll svm.Contract.misses legB
+fee-in D F zero ff fl fee db j8 a = (grind_qf (a, svm.Account.eqb-refl F), grind_qf (a, svm.Account.eqb-refl F))
+fee-in D F (suc zero) ff fl fee db j8 a = (grind_qf (a, svm.Account.eqb-refl F), grind_qf (a, svm.Account.eqb-refl F))
+fee-in D F (suc (suc zero)) ff fl fee db j8 a = (grind_qf (a, svm.Account.eqb-refl F), grind_qf (a, svm.Account.eqb-refl F))
+fee-in D F (suc (suc (suc zero))) ff fl fee db j8 a = (grind_qf (a, svm.Account.eqb-refl F), grind_qf (a, svm.Account.eqb-refl F))
+fee-in D F (suc (suc (suc (suc zero)))) ff fl fee db j8 a = (grind_qf (a, svm.Account.eqb-refl F), grind_qf (a, svm.Account.eqb-refl F))
+fee-in D F (suc (suc (suc (suc (suc zero))))) ff fl fee db j8 a = (grind_qf (a, svm.Account.eqb-refl F), grind_qf (a, svm.Account.eqb-refl F))
+fee-in D F (suc (suc (suc (suc (suc (suc zero)))))) ff fl fee db j8 a = (grind_qf (a, svm.Account.eqb-refl F), grind_qf (a, svm.Account.eqb-refl F))
+fee-in D F (suc (suc (suc (suc (suc (suc (suc zero))))))) ff fl fee db j8 a = (grind_qf (a, svm.Account.eqb-refl F), grind_qf (a, svm.Account.eqb-refl F))
+fee-in D F (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) ff fl fee db j8 a = absurd (omega j8)
+
+pub pnl-fee : (db : Db) (D M F j ff fl fee : ℕ) → j < 8 → eqb D M ≡ false → eqb D F ≡ false → eqb M F ≡ false
+  → PnlS db (apply (feeL D F (legB j) db ff fl fee) db) D M F
+pnl-fee db D M F j ff fl fee j8 dm df mf =
+  let es = feeL D F (legB j) db ff fl fee in
+  let md : eqb M D ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 dm (sym e)) in
+  let I = fee-in D F j ff fl fee db j8 df in
+  pnl-sarW es db D M F j j8 I.0 I.1 (unfold pqM missesAll svm.Contract.misses in grind_qf (md, mf, svm.Account.eqb-refl D))
+    (st-miss es db M (unfold missesAll svm.Contract.misses in grind_qf (md, mf)))
+
+-- the sync's writes
+pub sync-in : (db : Db) (M F j slot : ℕ) → j < 8
+  → (allIn (perc.CoreLiq.syncEffects db M F j slot) F (sarW j) ≡ true) × (missesAll (perc.CoreLiq.syncEffects db M F j slot) F (legB j + 64) 8 ≡ true)
+unfolding allIn effIn inW perc.CoreLiq.syncEffects missesAll svm.Contract.misses legB
+sync-in db M F zero slot j8 = (grind_qf (svm.Account.eqb-refl F), grind_qf (svm.Account.eqb-refl F))
+sync-in db M F (suc zero) slot j8 = (grind_qf (svm.Account.eqb-refl F), grind_qf (svm.Account.eqb-refl F))
+sync-in db M F (suc (suc zero)) slot j8 = (grind_qf (svm.Account.eqb-refl F), grind_qf (svm.Account.eqb-refl F))
+sync-in db M F (suc (suc (suc zero))) slot j8 = (grind_qf (svm.Account.eqb-refl F), grind_qf (svm.Account.eqb-refl F))
+sync-in db M F (suc (suc (suc (suc zero)))) slot j8 = (grind_qf (svm.Account.eqb-refl F), grind_qf (svm.Account.eqb-refl F))
+sync-in db M F (suc (suc (suc (suc (suc zero))))) slot j8 = (grind_qf (svm.Account.eqb-refl F), grind_qf (svm.Account.eqb-refl F))
+sync-in db M F (suc (suc (suc (suc (suc (suc zero)))))) slot j8 = (grind_qf (svm.Account.eqb-refl F), grind_qf (svm.Account.eqb-refl F))
+sync-in db M F (suc (suc (suc (suc (suc (suc (suc zero))))))) slot j8 = (grind_qf (svm.Account.eqb-refl F), grind_qf (svm.Account.eqb-refl F))
+sync-in db M F (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) slot j8 = absurd (omega j8)
+
+pub pnl-sync : (db : Db) (D M F j slot : ℕ) → j < 8 → eqb D F ≡ false → eqb M F ≡ false
+  → PnlS db (apply (perc.CoreLiq.syncEffects db M F j slot) db) D M F
+pnl-sync db D M F j slot j8 df mf =
+  let es = perc.CoreLiq.syncEffects db M F j slot in
+  let I = sync-in db M F j slot j8 in
+  pnl-sarW es db D M F j j8 I.0 I.1 (unfold pqM perc.CoreLiq.syncEffects missesAll svm.Contract.misses in grind_qf (df, mf))
+    (st-miss es db M (unfold perc.CoreLiq.syncEffects missesAll svm.Contract.misses in grind_qf mf))
+
+-- a spread: free capital of two portfolios
+pub pnl-xpay : (db : Db) (F G a b : ℕ) → eqb F G ≡ false
+  → PnlX db (apply [ svm.Contract.wfield 8 F 88 a, svm.Contract.wfield 8 G 88 b ] db) F G
+pnl-xpay db F G a b fg =
+  let gf : eqb G F ≡ false = (eqb-eq-false_iff _ _).1 (λ e. (eqb-eq-false_iff _ _).0 fg (sym e)) in
+  pnl-xp _ db F G (unfold legsQ legQ missesAll svm.Contract.misses legB in grind_qf (fg, gf, svm.Account.eqb-refl F, svm.Account.eqb-refl G))
+    (unfold legsQ legQ missesAll svm.Contract.misses legB in grind_qf (fg, gf, svm.Account.eqb-refl F, svm.Account.eqb-refl G))
+
+pub pnl-xid : (db : Db) (F G : ℕ) → PnlX db db F G
+pnl-xid db F G = record { lF = λ X. refl ; lG = λ X. refl }
