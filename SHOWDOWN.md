@@ -92,26 +92,12 @@ is the runtime / trace library it uses. These supersede the earlier showcase_tlo
 | `winner-claim-trace` (W2c) | 54 | 8,235 | 1,097 | 9,332 |
 | `winner-realize-exit-trace` (W3, pool) | 89 | 9,346 | 1,178 | 10,524 |
 | `winner-front-exit-trace` (W3, fronted) | 91 | 9,402 | 1,181 | 10,583 |
-| `counter-trace` (S06b) | 4 | 6,584 | 930 | 7,514 |
 | `counter-sum-trace` (S06c) | 4 | 6,693 | 874 | 7,567 |
 | `frontedDebtInv-unc-trace` (entry #3) | 7 | 15,439 | 970 | 16,409 |
 | `frontedDebtInv-fresh-trace` (entry #3) | 6 | 15,448 | 970 | 16,418 |
 | `resolve-fronted-trace` (entry #3) | 7 | 16,157 | 982 | 17,139 |
 | `marg-trace` (F1 infra: MarginSum, discharges HDR-ROOM) | 3 | 12,865 | 969 | 13,834 |
 
----|---:|---:|---:|---:|
-| `pnl-trace` (W1) | 3 | 1761 | 5850 | 4682 |
-| `resolved-cover-trace` (W2a) | 8 | 1780 | 5850 | 4682 |
-| `winner-exit-trace` (W2b) | 106 | 2105 | 7641 | 4935 |
-| `winner-claim-trace` (W2c) | 54 | 1936 | 6679 | 4837 |
-| `winner-realize-exit-trace` (W3, pool) | 89 | 2109 | 7646 | 4932 |
-| `winner-front-exit-trace` (W3, fronted) | 91 | 2165 | 7646 | 4935 |
-| `counter-trace` (S06b) | 4 | 1380 | 5492 | 4648 |
-| `counter-sum-trace` (S06c) | 4 | 1553 | 5433 | 4596 |
-| `frontedDebtInv-unc-trace` (entry #3) | 7 | 6121 | 9672 | 4763 |
-| `frontedDebtInv-fresh-trace` (entry #3) | 6 | 6130 | 9672 | 4763 |
-| `resolve-fronted-trace` (entry #3) | 7 | 6799 | 9781 | 4775 |
-| `marg-trace` (F1 infra: MarginSum, discharges HDR-ROOM) | 3 | 1236 | 12169 | 4923 |
 
 ---
 
@@ -333,7 +319,6 @@ On it, INV-1/2/3 and INV-W hold (`gW-inv1/2/3`, `gW-invW`), and every `WinExit` 
 * `nv-winner`: the claim and the withdrawal run **through the world** and pay exactly **120 = ⌊200·300/500⌋**. The
   haircut is real: 200 owed, 120 paid.
 * `nv-cover`: resolved-cover-trace applies.
-* `nv-trace-w`: INV-W still holds after the two transactions.
 
 ### Lines
 
@@ -401,7 +386,6 @@ for this entry and no LOC win is claimed for it.
     * Anyone refreshes the long leg (op 10, `cx-step`).
   * The market then has totalPosPnl 6,000,000 against realizedPool 10,000 + insurance 0 + insFronted 0
     (`cx-fails`).
-  * INV-W still holds after both (`cx-invW1`, by `pnl-trace` over `cx-reach`).
   * **Caveat (found 2026-12-19):** the genesis `dbCx` is not reachable. Its market is ACTIVE with OI long
     3,000,000 and OI short 0, and it holds no short leg. Every trade opens both sides, so an ACTIVE market always
     has equal OI on its two sides. `OiR` now carries that clause (status 0 → oiL = oiS) at TRACE scope, through
@@ -528,10 +512,10 @@ How each kind of step is classified:
 
 Premises: none beyond the step's run. `CB` is a field the producers fill from the effects they run.
 
-### S06b: `perc.Showcase.Counter.counter-trace` (TRACE)
+### S06b: the per-instruction charge equations (the stand-alone S06b theorem is deleted as superseded; these equations are the summands of S06c `counter-sum-trace`)
 
 ```
-counter-trace : (I P) (g d : St) (rc : Reach (world I P) g d) (r : ℕ)
+-- (as stated by the deleted S06b theorem) (I P) (g d : St) (rc : Reach (world I P) g d) (r : ℕ)
   → (g.db r).owner ≡ I.core → length (g.db r).bytes ≡ MKT_SIZE → 0 < (g.db r).lamports
   → CR (g.db r) (d.db r) ⊎ reachHas rc (CntFirst I.core (g.db r) r)
 CR a b = same owner program ∧ same size ∧ same cumBadDebtPaid (+456) ∧ lamports not lower
@@ -598,8 +582,7 @@ Companions, each a fold over the history:
 * `reachUnc`: the uncovered shortfall `sf − charge` of each instruction, summed. This is the trace-defined U for
   ops 12 and 13.
 
-`counter-trace`'s module-CPI escape branch is vacuous: module CPIs never issue an op 12 (`dep-op`, `wd-op`,
-`settle-op`). `counter-sum-trace` supersedes it.
+Module CPIs never issue an op 12 (`dep-op`, `wd-op`, `settle-op`).
 
 **Non-vacuity, through the world** (`ChargeFx`): LiqFx's Adl liquidation is one world step (`A-step`):
 * its frame is `liq-frame` plus `refl` on the two read-only accounts;
@@ -635,8 +618,8 @@ The S06 row verdicts are in `tools/showcase_rows.tsv`. Of the 60 rows, 27 are pl
 | Lean row(s) | verdict | by |
 |---|---|---|
 | `CounterLiquidation.compiled_liquidation_charge_effect`, `transaction_settlement_origin` | covered: the liquidation's exact charge on its own pre- and post-state, sf at the transaction pre-state; mode 1 ⇒ sf = 0 | `liq-charge`, `LPost.head` / `tail` / `m1sf` |
-| `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered, stronger in scope: every change of the counter along any world trace is an op 12 with its exact equations | `counter-trace` |
-| `compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame` (counter-only statements) | covered, stronger in scope | `counter-trace`, `res-cr`, `claim-456` |
+| `CompiledBufferStep.extract`, `CompiledBufferStep.event_spec`, `CompiledBufferTrace.provenance` | covered, stronger in scope: every change of the counter along any world trace is an op 12 with its exact equations | `counter-sum-trace` |
+| `compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame` (counter-only statements) | covered, stronger in scope | `counter-sum-trace`, `res-cr`, `claim-456` |
 | `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | covered (model): op 13's exact charge on its own pre- and post-state, and its summand in the trace sums | `clear-charge`, `core-sum`, `nv-clear-hist` |
 | `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
 
@@ -737,7 +720,7 @@ concluded `∃V ≥ U. FDI V`, which holds for any state; it was retracted (c6d2
 It is carried in U rather than proved zero. Proving it zero would need pos + capital + lock < 2^64 on a portfolio,
 and no carried invariant gives that.
 
-**TRACE theorem: `DebtTrace.frontedDebtInv-trace`.**
+**TRACE theorem: `DebtTrace.frontedDebtInv-trace`** (the step for `frontedDebtInv-unc-trace` below; not a separate row).
 
 * **Statement.** Start from any state g where the bundle `B I.core U g.db r` holds:
   * LegW;
@@ -766,7 +749,6 @@ and no carried invariant gives that.
   live-status require on a RESOLVED market or keeps its status byte; net mode either runs a segment that requires
   a live market or changes nothing.
 * **The resolve consequence.**
-  * `fronted-flat-trace` (STEP): at a reachable FLAT, not-RESOLVED market, tp + fronted ≤ rp + U'.
   * **`resolve-fronted-trace` (TRACE):** from a state with the bundle and INV-W, along any trace, every top-level
     resolve of r runs at a pre-state where r's insFronted ≤ the allowance there (U plus the history's increments
     before it). This holds mid-transaction too.
@@ -774,13 +756,8 @@ and no carried invariant gives that.
       `rp = 0 or fronted = 0` gives fronted ≤ U.
     * `TxRes` / `ReachRes` record this at each resolve instruction's own pre-state.
 * **Disclosed gaps:**
-  * **Non-vacuity.** Two witnesses, both in `DebtFx`:
+  * **Non-vacuity.** One witness, in `DebtFx`:
     * `nv-fdi-trace` runs the theorem through one op-4 transaction from a flat genesis `dbZ`.
-    * `nv-fdi-open` runs it through one real op-23 open from the matcher fixture's genesis `MatchFx.dbOpen1`.
-      * `ofx-b` proves `B` at allowance 0 there: flat market 11, and portfolios 16 / 18 with no legs.
-      * `mfx-frame` gives the op's frame.
-      * The end state holds a long / short pair, with raw basis > 0 on both sides (`ofx-legs-end`). The theorem
-        gives the bundle there, leg terms included.
     * No witness yet runs a trace where an increment δ is non-zero.
 * **In Lean's terms: `frontedDebtInv-unc-trace`.** The allowance grows by `reachUnc + reachSat` (`reach-split`).
   * `reachUnc` is CounterSum's history sum: op 12's `sf − min(sf, buffer)` at each instruction's own pre-state.
@@ -909,7 +886,7 @@ New for this entry: src/LpExitBytes.antt 614, src/ShareSum.antt 578, src/PoolWat
   - `perc.Bin.InsCall.withdraw-world-witness`: the funded withdrawal succeeds through the world and the bytes halt
     with 49,852 CU.
   - `perc.Bin.Ins.ins345-witness`: the close halts with 49,636 CU.
-  - `NonVacuity.nv-exit` / `nv-exit1`: the exit step pays the LP through the world.
+  - `NonVacuity.nv-exit`: the exit step pays the LP through the world.
 * **Ledger premise is satisfiable:** `LpExitFx.fx-ss`. `ShareSum` holds at the withdrawal witness's genesis (pool
   totalShares 2100, receipt 1000).
 * **The clear win, applied** (`LpExitFx.nv-instant-sat`): `lp-exit-instant` at the withdrawal witness's genesis.
