@@ -549,3 +549,98 @@ core-fd I P U ix db post r h pc W smr o I0 = sel (run-splitF (perc.Global.freshO
     sel (inr (inr (inr (inr (inr (inr (inr (inr x)))))))) =
       let e : opFD (perc.Global.matcherOf I P) ix db r ≡ 0 = unfold opFD in rw (x.0, x.1, x.2, x.3) refl in
       g-up ix.prog U _ post r (omega e) (case-cash U (perc.Global.freshOf P) ix db post r x.4 nt n22 smr I0)
+
+-- ==== A CASH WRITE GIVEN AS CoreCash (a top-level cash op, or a module's CPI restricted to its accounts)
+pub cw-facts : {core : ℕ} {db post : Db} {k0 k1 : ℕ} {mk : Bool} {cO tO : ℕ} → perc.Buckets.CashW core db post k0 k1 mk cO tO
+  → perc.Global.Bucket mk cO tO
+  → (length (db k0).bytes ≡ 136) × (96 ≤ tO) × (4 + 1 ≤ cO)
+    × ((((cO ≡ 184) ⊎ (cO ≡ 400)) × (length (db k1).bytes ≡ 464)) ⊎ ((cO ≡ 88) × (length (db k1).bytes ≡ 976)))
+cw-facts {core} {db} {post} {k0} {k1} c bk =
+  let lD : length (db k0).bytes ≡ 136 = (eqb-eq-true_iff _ _).0 (unfold perc.Global.isDex in grind_qf c.dk) in
+  sel bk c.mm.0 lD
+  where
+    sel : {mk : Bool} {cO tO : ℕ} → perc.Global.Bucket mk cO tO → perc.Global.stateOf core mk (db k1) ≡ true → length (db k0).bytes ≡ 136
+      → (length (db k0).bytes ≡ 136) × (96 ≤ tO) × (4 + 1 ≤ cO)
+        × ((((cO ≡ 184) ⊎ (cO ≡ 400)) × (length (db k1).bytes ≡ 464)) ⊎ ((cO ≡ 88) × (length (db k1).bytes ≡ 976)))
+    sel (inl x) st lD = (lD, rw x.2 omega, rw x.1 omega, inl (inl x.1, (sm-ol core db k1 (rw x.0 at st)).1))
+    sel (inr (inl x)) st lD = (lD, rw x.2 omega, rw x.1 omega, inl (inr x.1, (sm-ol core db k1 (rw x.0 at st)).1))
+    sel (inr (inr x)) st lD = (lD, rw x.2 omega, rw x.1 omega, inr (x.1, (sf-ol core db k1 (rw x.0 at st)).1))
+
+pub cw-g : (core U : ℕ) (db post : Db) (k0 k1 cO tO r : ℕ) → perc.Buckets.CoreWrite core db post k0 k1 cO tO
+  → length (db k0).bytes ≡ 136 → 96 ≤ tO → 4 + 1 ≤ cO
+  → (((cO ≡ 184) ⊎ (cO ≡ 400)) × (length (db k1).bytes ≡ 464)) ⊎ ((cO ≡ 88) × (length (db k1).bytes ≡ 976))
+  → SM core db r → G core U db r → G core U post r × SM core post r
+cw-g core U db post k0 k1 cO tO r W lD t96 c5 kc smr I =
+  let lr = sm-len core db r smr in
+  let orr = (sm-ol core db r smr).0 in
+  let n0 : r ≡ k0 → ⊥ = λ x. let y : 464 ≡ 136 = sym lr ∙ ap (λ k. length (db k).bytes) x ∙ lD in absurd cc in
+  let gate : St2 db r → St2 post r = λ s. bsp (eqb r k1)
+      (λ z. let e = (eqb-eq-true_iff _ _).0 z in std.Path.subst (λ x. St2 post x) (sym e) (W.at1 1 4 (inl c5) ∙ std.Path.subst (λ x. St2 db x) e s))
+      (λ z. st2-b db post r (W.rest r orr n0 ((eqb-eq-false_iff _ _).0 z)) s) in
+  let smp : SM core post r = unfold SM perc.Global.stateOf in bsp (eqb r k1)
+      (λ z. let e = (eqb-eq-true_iff _ _).0 z in
+        let m4 : rd 4 (post r).bytes 0 ≡ rd 4 (db r).bytes 0 = unfold fld in std.Path.subst (λ x. fld 4 post x 0 ≡ fld 4 db x 0) (sym e) (W.at1 4 0 (inl (omega c5))) in
+        rw (W.own r, W.len r orr, m4) (unfold SM perc.Global.stateOf in smr))
+      (λ z. let b = W.rest r orr n0 ((eqb-eq-false_iff _ _).0 z) in rw (W.own r, b) (unfold SM perc.Global.stateOf in smr)) in
+  (λ np. perc.Showcase.DebtRefresh.fdi-cw core U db post k0 k1 cO tO r W lD t96 kc smr (I (λ s. np (gate s))), smp)
+
+pub cash-g : (core U : ℕ) (db post : Db) (k0 k1 r : ℕ) → perc.Buckets.CoreCash core db post k0 k1
+  → SM core db r → G core U db r → G core U post r × SM core post r
+cash-g core U db post k0 k1 r (inl c) smr I = let f = cw-facts c (inl (refl, refl, refl)) in cw-g core U db post k0 k1 _ _ r c.cw f.0 f.1 f.2 f.3 smr I
+cash-g core U db post k0 k1 r (inr (inl c)) smr I = let f = cw-facts c (inr (inl (refl, refl, refl))) in cw-g core U db post k0 k1 _ _ r c.cw f.0 f.1 f.2 f.3 smr I
+cash-g core U db post k0 k1 r (inr (inr c)) smr I = let f = cw-facts c (inr (inr (refl, refl, refl))) in cw-g core U db post k0 k1 _ _ r c.cw f.0 f.1 f.2 f.3 smr I
+
+-- Core's accounts kept (a foreign program, a module's own step, a third-party callee)
+pub ck-g : (core U : ℕ) (d e : Db) (r : ℕ) → perc.Buckets.CoreKept core d e → SM core d r → G core U d r → G core U e r × SM core e r
+ck-g core U d e r c smr I =
+  let orr = (sm-ol core d r smr).0 in
+  let kp = c.0 r orr in
+  ( λ np. perc.Showcase.DebtLiq.fdi-ck core U d e r c orr (I (λ s. np (st2-b d e r kp.0 s)))
+  , unfold SM perc.Global.stateOf in rw (kp.0, kp.1) (unfold SM perc.Global.stateOf in smr) )
+
+-- ==== MODULE INSTRUCTIONS: their own steps keep Core's accounts; their CPIs into Core are cash ops
+abbrev pub Imod : ℕ → ℕ → ℕ → Db → Type 0
+Imod core U r d = G core U d r × SM core d r
+
+pub local-mod : (core p U r : ℕ) → (p ≡ core → ⊥) → perc.Global.LocalI (Imod core U r) p
+local-mod core p U r nc cs es d d' h w a =
+  let ot : (j : ℕ) → (d' j).owner ≡ (d j).owner = λ j. let s = svm.Contract.step-ok cs es d d' h in rw (← s.1) (svm.Contract.apply-owner es d j) in
+  ck-g core U d d' r ( λ k o. svm.Trace.step-others p cs es d d' h w k (λ x. nc (sym x ∙ o))
+                     , λ k n o. absurd (n (sym (ot k) ∙ o)) ) a.1 a.0
+
+pub notcash : (op n : ℕ) → perc.Showcase.CounterSum.CashOp op → op ≡ n → (n ≡ 7 → ⊥) → (n ≡ 8 → ⊥) → (n ≡ 9 → ⊥) → (n ≡ 24 → ⊥) → (n ≡ 25 → ⊥) → ⊥
+notcash op n c e a b x y z = perc.Showcase.CounterSum.cash-n op n c a b x y z e
+
+pub callee-mod : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) (U r : ℕ)
+  → perc.Showcase.CounterSum.CalleeN (Imod I.core U r) (perc.Global.coreCallee I P me outer) me
+unfolding svm.Cpi.restrict perc.Global.base key
+callee-mod I P me outer U r cix d d' cop h a = go (perc.Global.callee-elim I P me outer cix d d' h)
+  where
+    N : (n : ℕ) → Op cix ≡ n → (n ≡ 7 → ⊥) → (n ≡ 8 → ⊥) → (n ≡ 9 → ⊥) → (n ≡ 24 → ⊥) → (n ≡ 25 → ⊥) → Imod I.core U r d'
+    N n e a1 a2 a3 a4 a5 = absurd (notcash (Op cix) n cop e a1 a2 a3 a4 a5)
+    go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → Imod I.core U r d'
+    go (inl c) =
+      let q = svm.Cpi.invoke-ok _ me cix d d' c.inv in
+      sp q.0 q.1 q.3 c.pc (run-splitF (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d q.0 q.1)
+      where
+        sp : (p : Db) → perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d ≡ ok p → svm.Cpi.restrict cix.accs d p ≡ d'
+          → cix.prog ≡ I.core → CoreF (perc.Global.matcherOf I P) (perc.Global.freshOf P) cix d p → Imod I.core U r d'
+        sp p hp e pc (inl x) = N 23 x.0 (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+        sp p hp e pc (inr (inl x)) = N 10 x.0 (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+        sp p hp e pc (inr (inr (inl x))) = N 17 x.0 (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+        sp p hp e pc (inr (inr (inr (inl x)))) = N 16 x.0 (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+        sp p hp e pc (inr (inr (inr (inr (inl x))))) = N 14 x.0 (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+        sp p hp e pc (inr (inr (inr (inr (inr (inl x)))))) = N 4 x.0 (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+        sp p hp e pc (inr (inr (inr (inr (inr (inr (inl x))))))) = N 12 x.0 (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+        sp p hp e pc (inr (inr (inr (inr (inr (inr (inr (inl x)))))))) = N 11 x.0 (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc) (λ z. absurd cc)
+        sp p hp e pc (inr (inr (inr (inr (inr (inr (inr (inr x)))))))) =
+          let n7 = perc.Buckets.core-n7 (perc.Global.freshOf P) cix d p x.4 in
+          let cc1 = perc.Buckets.cash-restrict I.core d p _ _ cix.accs
+              (perc.Buckets.core-cash I.core (perc.Global.freshOf P) cix d p x.4 pc I.coreNotTok I.coreNotTok22)
+              (svm.Serial.mem-get cix.accs 0 (omega n7)) (svm.Serial.mem-get cix.accs 1 (omega n7)) in
+          let R = cash-g I.core U d (svm.Cpi.restrict cix.accs d p) _ _ r cc1 a.1 a.0 in
+          rw (← e) (R.0, R.1)
+    go (inr t) =
+      let c = perc.Buckets.ck-foreign I.core (perc.Global.base I P) d d' (perc.Global.core-mem I P)
+          (svm.Trace.foreign-callee-ok (perc.Global.base I P) me outer P.fc cix d d' t.inv).0 in
+      let R = ck-g I.core U d d' r c a.1 a.0 in (R.0, R.1)
