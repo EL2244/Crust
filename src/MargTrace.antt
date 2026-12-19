@@ -557,3 +557,61 @@ clear-mo core ix db post h sb I =
   -- 6. the free
   let lF5 : native.List.length (b5.0 F).bytes ≡ 976 = rw (← e5) (svm.Contract.apply-length es45 d3 F ∙ lF3) in
   free-moI core b5.0 post F j j8 lF5 b5.2 I5
+
+-- ==== A SYNC's BOUNDS AT AN OP BOUNDARY: the leg accounting (`LegW`: an open leg's raw ≤ its side's raw, a flat leg
+-- holds none), the market's OI ≤ raw / notional (`OiR`) and its config (`MarketCfg`)
+pub syncb-of : (core : ℕ) (db : Db) (M F j : ℕ) → perc.LegTrade.LegW core db → j < 8 → perc.LegSum.SM core db M → perc.LegSum.SF core db F
+  → eqb (fld 1 db F (legB j)) 0 ≡ false → fld 32 db F (legB j + 16) ≡ M → perc.CoreRefresh.OiR db M → perc.MarketOi.MarketCfg (db M)
+  → SyncB db M F j
+syncb-of core db M F j W j8 sm sf act key oir cfg =
+  let ol = perc.LegSum.sf-ol core db F sf in
+  let fs = W.0.0 F ol.0 ol.1 j j8 in
+  let LR = perc.LegUse.leg-le-raw core db M F j j8 (W.0.1 0 (inl refl)) (W.0.1 1 (inr (inl refl))) sm sf act key in
+  let side = fld 1 db F (legB j + 1) in
+  ( bsp (eqb side 1) (λ z. rw z (LR.0 ((eqb-eq-true_iff _ _).0 z)))
+      (λ z. rw z (bsp (eqb side 2) (λ y. LR.1 ((eqb-eq-true_iff _ _).0 y))
+        (λ y. let s0 : side ≡ 0 = omega (fs.1, (eqb-eq-false_iff _ _).0 z, (eqb-eq-false_iff _ _).0 y) in rw (fs.0 s0) omega)))
+  , bsp (eqb side 1) (λ z. rw z oir.2) (λ z. rw z oir.3)
+  , unfold fld in cfg.1, unfold fld in cfg.2, unfold fld in cfg.3 )
+
+-- SyncB reads the market's mark, OI, raw and config and the leg's side and raw
+pub syncb-tr : (d e : Db) (M F j : ℕ) → ((o : ℕ) → ((o ≡ 80) ⊎ ((o ≡ 128) ⊎ ((o ≡ 136) ⊎ ((o ≡ 296) ⊎ ((o ≡ 208) ⊎ ((o ≡ 216) ⊎ ((o ≡ 224) ⊎ (o ≡ 232))))))))
+      → fld 8 e M o ≡ fld 8 d M o)
+  → fld 1 e F (legB j + 1) ≡ fld 1 d F (legB j + 1) → fld 8 e F (legB j + 48) ≡ fld 8 d F (legB j + 48)
+  → SyncB d M F j → SyncB e M F j
+syncb-tr d e M F j m s r S =
+  let side = fld 1 d F (legB j + 1) in
+  ( rw (s, r) (bsp (eqb side 1) (λ z. rw (z, m 224 (inr (inr (inr (inr (inr (inr (inl refl)))))))) (rw z at S.0))
+      (λ z. rw (z, m 232 (inr (inr (inr (inr (inr (inr (inr refl)))))))) (rw z at S.0)))
+  , rw (s, m 80 (inl refl)) (bsp (eqb side 1) (λ z. rw (z, m 208 (inr (inr (inr (inr (inl refl)))))) (rw z at S.1))
+      (λ z. rw (z, m 216 (inr (inr (inr (inr (inr (inl refl))))))) (rw z at S.1)))
+  , rw (m 136 (inr (inr (inl refl)))) S.2, rw (m 128 (inr (inl refl))) S.3, rw (m 296 (inr (inr (inr (inl refl))))) S.4 )
+
+-- a step missing those fields keeps SyncB
+pub syncb-miss : (es : List svm.Contract.Eff) (d : Db) (M F j : ℕ)
+  → (svm.Contract.missesAll es M 80 8 && svm.Contract.missesAll es M 128 8 && svm.Contract.missesAll es M 136 8 && svm.Contract.missesAll es M 296 8
+     && svm.Contract.missesAll es M 208 8 && svm.Contract.missesAll es M 216 8 && svm.Contract.missesAll es M 224 8 && svm.Contract.missesAll es M 232 8
+     && svm.Contract.missesAll es F (legB j + 1) 1 && svm.Contract.missesAll es F (legB j + 48) 8) ≡ true
+  → SyncB d M F j → SyncB (svm.Contract.apply es d) M F j
+syncb-miss es d M F j h S =
+  let f = λ (k o w : ℕ) (mm : svm.Contract.missesAll es k o w ≡ true). svm.Contract.fld-apply-miss es d k o w mm in
+  let x : (svm.Contract.missesAll es M 80 8 ≡ true) × (svm.Contract.missesAll es M 128 8 ≡ true) × (svm.Contract.missesAll es M 136 8 ≡ true)
+      × (svm.Contract.missesAll es M 296 8 ≡ true) × (svm.Contract.missesAll es M 208 8 ≡ true) × (svm.Contract.missesAll es M 216 8 ≡ true)
+      × (svm.Contract.missesAll es M 224 8 ≡ true) × (svm.Contract.missesAll es M 232 8 ≡ true)
+      × (svm.Contract.missesAll es F (legB j + 1) 1 ≡ true) × (svm.Contract.missesAll es F (legB j + 48) 8 ≡ true) = grind_qf h in
+  syncb-tr d (svm.Contract.apply es d) M F j (λ o c. sel o c) (f F (legB j + 1) 1 x.8) (f F (legB j + 48) 8 x.9) S
+  where
+    sel : (o : ℕ) → ((o ≡ 80) ⊎ ((o ≡ 128) ⊎ ((o ≡ 136) ⊎ ((o ≡ 296) ⊎ ((o ≡ 208) ⊎ ((o ≡ 216) ⊎ ((o ≡ 224) ⊎ (o ≡ 232))))))))
+      → fld 8 (svm.Contract.apply es d) M o ≡ fld 8 d M o
+    sel o c = svm.Contract.fld-apply-miss es d M o 8 (mo8 o c)
+      where
+        mo8 : (o : ℕ) → ((o ≡ 80) ⊎ ((o ≡ 128) ⊎ ((o ≡ 136) ⊎ ((o ≡ 296) ⊎ ((o ≡ 208) ⊎ ((o ≡ 216) ⊎ ((o ≡ 224) ⊎ (o ≡ 232))))))))
+          → svm.Contract.missesAll es M o 8 ≡ true
+        mo8 o (inl e) = rw e (grind_qf h)
+        mo8 o (inr (inl e)) = rw e (grind_qf h)
+        mo8 o (inr (inr (inl e))) = rw e (grind_qf h)
+        mo8 o (inr (inr (inr (inl e)))) = rw e (grind_qf h)
+        mo8 o (inr (inr (inr (inr (inl e))))) = rw e (grind_qf h)
+        mo8 o (inr (inr (inr (inr (inr (inl e)))))) = rw e (grind_qf h)
+        mo8 o (inr (inr (inr (inr (inr (inr (inl e))))))) = rw e (grind_qf h)
+        mo8 o (inr (inr (inr (inr (inr (inr (inr e))))))) = rw e (grind_qf h)
