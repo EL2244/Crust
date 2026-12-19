@@ -757,7 +757,8 @@ and no carried invariant gives that.
     * `TxRes` / `ReachRes` record this at each resolve instruction's own pre-state.
 * **Disclosed gaps:**
   * **Non-vacuity.** One witness, in `DebtFx`:
-    * `nv-fdi-trace` runs the theorem through one op-4 transaction from a flat genesis `dbZ`.
+    * `nv-fdi-unc` runs `frontedDebtInv-unc-trace` through one op-4 transaction from a flat genesis `dbZ`.
+    * `nv-resolve-fronted` applies `resolve-fronted-trace` there (INV-W at `dbZ`: `zfx-invW`); the trace runs no resolve, so it shows the premises hold, not a resolve.
     * No witness yet runs a trace where an increment δ is non-zero.
 * **In Lean's terms: `frontedDebtInv-unc-trace`.** The allowance grows by `reachUnc + reachSat` (`reach-split`).
   * `reachUnc` is CounterSum's history sum: op 12's `sf − min(sf, buffer)` at each instruction's own pre-state.

@@ -6,6 +6,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, true, false, cond
 from std.List use List, [], ◌∷◌
+from std.Bool use ◌||◌
 from std.Path use refl, sym, ◌≡◌, ◌∙◌
 from std.Logic use ◌⊎◌, inl, inr
 from svm.Account use Db, Ix, fld, mem, ok
@@ -107,9 +108,44 @@ zfx-ostep = unfold svm.Trace.regPda in svm.Trace.step omega (svm.Trace.tours ixO
 pub zfx-reach : svm.Trace.Reach (world I4 P4) stZ stZ1
 zfx-reach = svm.Trace.next svm.Trace.here zfx-ostep
 
--- ==== the TRACE theorem along the trace
-pub nv-fdi-trace : perc.Showcase.DebtTrace.B 102 (0 + perc.Showcase.DebtTrace.reachFD zfx-reach 102 (perc.Global.matcherOf I4 P4) 11) stZ1.db 11
-nv-fdi-trace = perc.Showcase.DebtTrace.frontedDebtInv-trace I4 P4 stZ stZ1 zfx-reach 11 0 zfx-b
+-- ==== the TRACE theorems along the trace
+pub nv-fdi-unc : perc.Showcase.DebtTrace.B 102 (0 + perc.Showcase.CounterSum.reachUnc zfx-reach 102 11 + perc.Showcase.DebtTrace.reachSat zfx-reach 102 (perc.Global.matcherOf I4 P4) 11) stZ1.db 11
+nv-fdi-unc = perc.Showcase.DebtTrace.frontedDebtInv-unc-trace I4 P4 stZ stZ1 zfx-reach 11 0 zfx-b
+
+-- INV-W at the genesis: no portfolio, one market (its realizedPool / residual and the pot mutex as dbCx's)
+pub zfx-same : (k : ℕ) → eqb k 11 ≡ false → eqb k 12 ≡ false → dbZ k ≡ dbCx k
+zfx-same k a b = rw (a, b) refl
+
+pub zfx-dex : (k : ℕ) → perc.Global.isDex 102 (dbZ k) ≡ true → k ≡ 10
+unfolding KC perc.Global.isDex
+zfx-dex k d = perc.Solvency.bsplit (eqb k 11) (λ e1. absurd (let x = rw e1 at d in cc))
+  (λ e1. perc.Solvency.bsplit (eqb k 12) (λ e2. absurd (let x = rw (e1, e2) at d in cc))
+    (λ e2. perc.Showcase.CounterFx.cx-dex k (std.Path.subst (λ a. perc.Global.isDex 102 a ≡ true) (zfx-same k e1 e2) d)))
+
+pub zfx-vals : (perc.Showcase.PnlStep.RI dbZ 11) × (perc.Showcase.PnlStep.Mx dbZ 11)
+  × (perc.Buckets.vOf (perc.Buckets.rd8 176) dbZ 11 ≤ fld 8 dbZ 10 112) × (perc.Buckets.vOf (perc.Buckets.rd8 304) dbZ 11 ≤ fld 8 dbZ 10 120)
+unfolding KC perc.Buckets.vOf perc.Buckets.rd8 fld svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr
+zfx-vals = (λ e. absurd (let x : 0 ≡ 2 = e in cc), refl, omega, omega)
+
+pub sumv-none : (v : Db → ℕ → ℕ) (db : Db) (S : List ℕ) → ((s : ℕ) → mem s S ≡ true → ⊥) → svm.Trace.sumV v db S ≡ 0
+unfolding svm.Trace.sumV mem
+sumv-none v db [] h = refl
+sumv-none v db (s ∷ S) h = absurd (h s (unfold mem in eqb-self s))
+  where
+    eqb-self : (n : ℕ) → (eqb n n || mem n S) ≡ true
+    eqb-self n = rw ((eqb-eq-true_iff n n).1 refl) refl
+
+pub zfx-invW : perc.Showcase.PnlInv.InvW 102 dbZ
+zfx-invW =
+  ( λ M mk S n ps. rw (sumv-none (λ d s. perc.Showcase.PnlStep.lsum d s M) dbZ S (λ s m. zfx-nopfl s (ps s m))) omega
+  , λ M mk. rw (zfx-st true M mk).1 zfx-vals.0
+  , λ M mk. rw (zfx-st true M mk).1 zfx-vals.1
+  , λ d dd S n mems. rw (zfx-dex d dd) (omega (svm.Trace.sumv-single (perc.Buckets.vOf (perc.Buckets.rd8 176)) dbZ 11 S (λ s m. (zfx-st true s (mems s m).0).1) n, zfx-vals.2))
+  , λ d dd S n mems. rw (zfx-dex d dd) (omega (svm.Trace.sumv-single (perc.Buckets.vOf (perc.Buckets.rd8 304)) dbZ 11 S (λ s m. (zfx-st true s (mems s m).0).1) n, zfx-vals.3))
+  , λ M mk. rw (zfx-st true M mk).1 omega )
+
+pub nv-resolve-fronted : perc.Showcase.DebtTrace.ReachRes zfx-reach 102 (perc.Global.matcherOf I4 P4) 11 0
+nv-resolve-fronted = perc.Showcase.DebtTrace.resolve-fronted-trace I4 P4 stZ stZ1 zfx-reach 11 0 zfx-b zfx-invW
 
 -- the fresh-market form (U = 0 at genesis), on the same trace
 pub nv-fdi-fresh : perc.Showcase.DebtTrace.B 102 (perc.Showcase.CounterSum.reachUnc zfx-reach 102 11 + perc.Showcase.DebtTrace.reachSat zfx-reach 102 (perc.Global.matcherOf I4 P4) 11) stZ1.db 11
