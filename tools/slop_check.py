@@ -69,6 +69,10 @@ bad, rows = 0, []
 for line in (ROOT / "tools" / "promises.txt").read_text().splitlines():
     if not line.strip() or line.startswith("#"): continue
     scope, qual = line.split()
+    if scope == "LINK":
+        lm, ln = qual.rsplit(".", 1)
+        signature(source(lm), ln)   # exits if the link theorem is gone
+        print(f"LINK (bytes run this model, svm.sBPF.InsCert) {qual}"); continue
     if scope != "TRACE":
         print(f"STEP (not a promise) {qual}"); continue
     mod, name = qual.rsplit(".", 1)
