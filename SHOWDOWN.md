@@ -55,8 +55,8 @@ counterpart by construction, and is never counted as covered, even where a model
 |---|---:|---:|---:|---:|---:|---:|
 | S06 | 25 | 0 | 0 | 8 | 27 | 60 |
 | S07 | 0 | 5 | 0 | 13 | 0 | 18 |
-| S08 | 0 | 11 | 1 | 23 | 0 | 35 |
-| **all** | **25** | **16** | **1** | **44** | **27** | **113** |
+| S08 | 4 | 11 | 1 | 19 | 0 | 35 |
+| **all** | **29** | **16** | **1** | **40** | **27** | **113** |
 
 Every "covered" is at model level. The Lean rows were compiled-level (see "Level" above).
 
@@ -369,7 +369,7 @@ Of the 113 WEAKER rows of S06/S07/S08:
 | `TypedResolveWinnerMath.single_winner_haircut_le` | partial: ⌊c·n/d⌋ ≤ c for n ≤ d (`claim-cs`, via `muldiv-le`); the haircut form `c − ⌊c·n/d⌋ ≤ d − n` is not restated | `claim-cs` |
 | `TypedResolveWinnerMath.multi_winner_haircut_sum_bound` | partial: the payout side (Σ⌊cᵢn/d⌋ ≤ ⌊(Σcᵢ)n/d⌋ ≤ n); the haircut-sum form is not restated | `fl-add`, `payouts-le` |
 | `TypedResolveWinnerClaim.claimResolvedTrace_summary` | partial: each claim's payout and capital effect, and coverage across any order; the multi-claim telescoping identity Σ posPnl + tp_N = tp_0 is not stated | `resolved-cover-trace`, `pnl-claim` |
-| `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | partial: `resolvedNum ≤ totalPosPnl` (RI at every resolved state). The U bound is not covered. | `pnl-trace` (RI) |
+| `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | covered: the same arithmetic, from the debt inequality with no legs and PotMutex (entry #3) | `DebtStep.haircut-bound` |
 | `TypedResolveDebtTrace.genesis_agaveTrace_establishes_marketDebtHistory`, `genesis_debtChainTrace_establishes_marketDebtHistory` | partial: of MarketDebtHistory = FrontedDebtInv ∧ PotMutex ∧ raw-basis sums, the PotMutex conjunct at TRACE scope. FrontedDebtInv (U) and the raw-basis sums are not covered (antt-port's LegSum targets raw basis). | `pnl-trace` (MX) |
 | `TypedPnlSolvent.typed_bounty_not_claimable_maxFront5000`, `typed_chain_…` | partial: the `insFronted > 0 → realizedPool = 0` conjunct (MX). The NAV bound and the unrealized terms are not covered. | `pnl-trace` (MX) |
 | `TypedMarketSumsTrace.programAgaveTrace_preserves_fullInv` | partial: the posPnl ↔ totalPosPnl market sum and the residual / rewards Dex buckets, over every trace. Lean's full invariant has more clauses (raw basis / OI sums …). | `pnl-trace` (LS, BR, BW) |
@@ -401,11 +401,11 @@ Not covered by this entry:
     * the exhausted-buffer counterexample.
   * Entry #2 covers them.
 
-**Count (entry #1, S07/S08; exact, from `tools/showcase_rows.tsv`):**
-* 0 covered.
+**Count (entries #1 and #3, S07/S08; exact, from `tools/showcase_rows.tsv`):**
+* 4 covered (entry #3).
 * 16 partial.
 * 1 analog.
-* 36 not covered.
+* 32 not covered.
 
 `winner_exists` is partial: Lean's `Payout` includes the fronted and deferred cases, and W3 covers the
 realizedPool case only. Entry #2 covers the S06 rows.
@@ -592,3 +592,48 @@ The S06 row verdicts are in `tools/showcase_rows.tsv`. Of the 60 rows, 27 are pl
 * 0 partial.
 * 8 not covered.
 * 27 plumbing.
+
+
+---
+
+## Entry #3: the fronted-debt rows at STEP scope (S08)
+
+`src/Showcase/DebtStep.antt`. Lean states these rows as **step** lemmas: the fronted-debt inequality
+(`FrontedDebtInv`, or `MarketDebtHistory`, which contains it) is the step's premise, and the step keeps it or draws
+a consequence. The AnTT versions use the same premises, at model level.
+
+Notation:
+* D = 1e10.
+* A leg's signed debt raw·(entry − k) is written dPos − dNeg.
+* The other legs' debt is Opos − Oneg, an arbitrary parameter.
+
+```
+refresh-debt : allOk (settleVG ab …).cs → allOk (realizeV …).cs → NoSatLoss
+  → (tp + fronted)·D + Oneg + dNeg ≤ (rp + U)·D + Opos + dPos                 -- before the settle of leg j
+  → (tp' + fronted')·D + Oneg ≤ (rp' + U + (sf − charge))·D + Opos            -- after settle + realize
+resolve-haircut : resolveMkt ix db ≡ ok post → tp + fronted ≤ rp + U → PotMutex
+  → tp − num(post) + fronted ≤ U ∧ num(post) ≤ tp ∧ (U = 0 → num = tp ∧ fronted = 0) ∧ fronted ≤ U
+```
+
+How `refresh-debt` is proved:
+* On a loss, the settle books ceil(raw·(entry − k)/D) into realizedPool, the fronted repay, the burned posPnl and
+  the uncovered shortfall. That covers the leg's debt (`ceil-ge`).
+* On a gain, it adds at most floor(raw·(k − entry)/D) to totalPosPnl (`floor-le`).
+* The realize keeps rp − tp − fronted (`realize-debt`), on both its pool path and its fronting path.
+
+Together with `Debt.oracle-kmass` (an oracle update never raises the k mass), these are the per-step facts of
+Lean's `FrontedDebtInv` induction for refresh, oracle and resolve.
+
+**Still missing for the TRACE theorem (`frontedDebtInv_trace` and the genesis/trace rows):**
+* the exact signed sum over all of a market's legs, which needs exact (=) per-side raw sums;
+* the per-step lemmas for trade, liquidation and op 23.
+
+U is already the history function `CounterSum.reachUnc`, and the fuzzer finds no violation.
+
+| Lean row | verdict | by |
+|---|---|---|
+| `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | covered | `haircut-bound` |
+| `TypedResolveWinnerHaircut.resolveMarket_winner_haircut_le_uncovered_debt`, `…dispatch_resolveMarket_winner_haircut_le_uncovered_debt` | covered (STEP, model level; the pre-state debt inequality and PotMutex as premises, as Lean takes `MarketDebtHistory`) | `resolve-haircut` |
+| `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` | covered (STEP, as above): fronted ≤ U | `resolve-haircut` |
+| `TypedResolveFrontedDebt.compiled_settleAndRefreshLeg_preserves_debt` | partial: requires no loss-quotient saturation, where Lean instead adds the saturation excess to U | `refresh-debt` |
+| `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | not covered (TRACE needs the exact leg sums) | |
