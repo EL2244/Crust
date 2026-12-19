@@ -56,6 +56,12 @@ def binders(part):
     bs = re.findall(r"\(([^():]+?) : ((?:[^()]|\([^()]*\))+)\)", part)
     rest = re.sub(r"\(([^():]+?) : ((?:[^()]|\([^()]*\))+)\)", "", part).strip()
     return bs, rest
+# TEMPORARY premises (team-lead 2026-12-19): AMM-QUOTE = the LP's pinned OracleAmm quotes our reduce-only
+# request (to be discharged by porting OracleAmmMatcher). Only the theorems listed may use it; each use is
+# printed as TEMP so it cannot spread silently.
+TEMP = {"AMM-QUOTE": [r"(perc\.\w+\.)?AmmQuote .*"]}
+TEMP_USERS = {"AMM-QUOTE": set()}
+
 
 def full(rx, s): return any(re.fullmatch(r, s) for r in rx)
 
@@ -76,6 +82,8 @@ for line in (ROOT / "tools" / "promises.txt").read_text().splitlines():
         if rest:
             kind = ("Inv at genesis" if full(ALLOWED_INV, rest) else "trace" if full(ALLOWED_TRACE, rest)
                     else "pre-state fact" if full(ALLOWED_PRE, rest) else None)
+            for tag, rx in TEMP.items():
+                if kind is None and full(rx, rest) and name in TEMP_USERS[tag]: kind = f"TEMP {tag}"
             rows.append((qual, rest, kind or "NOT ALLOWED"))
             bad += kind is None
 for q, p, k in rows:
