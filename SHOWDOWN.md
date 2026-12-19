@@ -889,8 +889,13 @@ New for this entry: src/LpExitBytes.antt 614, src/ShareSum.antt 578, src/PoolWat
     with 49,852 CU.
   - `perc.Bin.Ins.ins345-witness`: the close halts with 49,636 CU.
   - `NonVacuity.nv-exit` / `nv-exit1`: the exit step pays the LP through the world.
-* **Not yet:** a single fixture running the whole chain (request → wait → withdraw → close) through the world, and a
-  fixture for `ShareSum` at a genesis.
+* **Ledger premise is satisfiable:** `LpExitFx.fx-ss`. `ShareSum` holds at the withdrawal witness's genesis (pool
+  totalShares 2100, receipt 1000).
+* **Not yet:** a single fixture running the whole chain (request → wait → withdraw → close) through the world.
+* **slop_check:** `lp-exit-bytes` is listed TRACE in tools/promises.txt. slop_check classifies its top-level
+  premises: genesis invariants, Reach, the request's pre-state facts, and runtime trust (`InsRt`, `CallLaw`, `X1` is
+  the request's input). It does not inspect the later transactions' premises inside the conclusion (`WdTx`, `WdCore`,
+  `ClTx`, `InsRt`, `WdRt`, the no-owner-action trace fact, the owner's lamport room). Those are listed above.
 * **Premises, beyond the genesis invariants:**
   - The client facts of each transaction: accounts, privileges, data and send slot (`WdTx`, `ClTx`); the request's
     own requires at its pre-state; `WdCore`, the Core and token account facts at the withdrawal's own pre-state; the
