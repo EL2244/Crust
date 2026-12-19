@@ -1,0 +1,90 @@
+-- NON-VACUITY of share-traceD: at the withdrawal fixture's genesis (pool + receipt of the module, Core's Dex / market,
+-- the mint, the vault, the LP's token account) a DEPOSIT then a WITHDRAWAL through worldD (the declared module, Core
+-- reached by its CPIs) both succeed, the receipt's shares move, and the ledger holds at the end
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌
+from std.Path use refl, ◌≡◌
+from std.Bool use true
+from std.List use List, [], ◌++◌
+from std.Logic use ◌⊎◌, inl, inr
+from native.Bool use eqb, eqb-eq-true_iff
+from svm.Account use Db, mem
+from perc.NonVacuity use I1, P1, ixDeposit, fromOk
+
+pub unfolding KD = (perc.NonVacuity.K3, perc.Prog.InsWorld.worldD, perc.Prog.InsWorld.calleeD, perc.Prog.InsWorld.matcherD, perc.Prog.DeclDiff.RUN, svm.sBPF.Decl.DECL)
+
+abbrev pub WD : svm.Trace.World
+WD = perc.Prog.InsWorld.worldD I1 P1
+
+abbrev pub G0 : svm.Trace.St
+G0 = record { db = perc.Abi.dbWithdrawCore ; slot = ixDeposit.slot }
+
+abbrev pub p1 : Db
+p1 = fromOk (WD.run 100 ixDeposit perc.Abi.dbWithdrawCore)
+
+abbrev pub G1 : svm.Trace.St
+G1 = record { db = svm.Account.commit (ixDeposit.writable ++ []) perc.Abi.dbWithdrawCore p1 ; slot = ixDeposit.slot }
+
+pub run1 : WD.run 100 ixDeposit perc.Abi.dbWithdrawCore ≡ svm.Account.ok p1
+unfolding KD
+run1 = refl
+
+pub frame1 : svm.Trace.Frame ixDeposit perc.Abi.dbWithdrawCore p1
+unfolding KD
+frame1 k m = grind_qf m steps 12800000
+
+abbrev pub p2 : Db
+p2 = fromOk (WD.run 100 perc.Abi.ixWithdraw G1.db)
+
+abbrev pub G2 : svm.Trace.St
+G2 = record { db = svm.Account.commit (perc.Abi.ixWithdraw.writable ++ []) G1.db p2 ; slot = ixDeposit.slot }
+
+pub run2 : WD.run 100 perc.Abi.ixWithdraw G1.db ≡ svm.Account.ok p2
+unfolding KD svm.Account.commit svm.Account.reap
+run2 = refl
+
+pub frame2 : svm.Trace.Frame perc.Abi.ixWithdraw G1.db p2
+unfolding KD svm.Account.commit svm.Account.reap
+frame2 k m = grind_qf m steps 12800000
+
+-- the deposit, then the withdrawal, through worldD
+pub reachD : svm.Trace.Reach WD G0 G2
+unfolding perc.Prog.InsWorld.worldD svm.Account.mem svm.Trace.signersOk svm.Trace.regPda
+reachD = svm.Trace.next (svm.Trace.next svm.Trace.here (svm.Trace.step omega (svm.Trace.tours ixDeposit p1 refl refl refl run1 frame1 svm.Trace.tnil)))
+  (svm.Trace.step omega (svm.Trace.tours perc.Abi.ixWithdraw p2 refl refl refl run2 frame2 svm.Trace.tnil))
+
+abbrev pub POOLK : ℕ
+POOLK = 46308117147849155319388016926022440967534434148014751788959810133800608144317
+
+-- only the pool and the receipt are the module's
+pub own0 : (k : ℕ) → (perc.Abi.dbWithdrawCore k).owner ≡ 100 → (k ≡ POOLK) ⊎ (k ≡ 1)
+own0 k o =
+  perc.Solvency.bsplit (eqb k POOLK) (λ e. inl ((eqb-eq-true_iff _ _).0 e)) (λ e. perc.Solvency.bsplit (eqb k 1) (λ e1. inr ((eqb-eq-true_iff _ _).0 e1))
+  (λ e1. perc.Solvency.bsplit (eqb k 2) (λ e2. absurd (let x = rw (e, e1, e2) at o in cc)) (λ e2. perc.Solvency.bsplit (eqb k 4) (λ e3. absurd (let x = rw (e, e1, e2, e3) at o in cc))
+  (λ e3. perc.Solvency.bsplit (eqb k 5) (λ e4. absurd (let x = rw (e, e1, e2, e3, e4) at o in cc)) (λ e4. perc.Solvency.bsplit (eqb k 3) (λ e5. absurd (let x = rw (e, e1, e2, e3, e4, e5) at o in cc))
+  (λ e5. perc.Solvency.bsplit (eqb k 7) (λ e6. absurd (let x = rw (e, e1, e2, e3, e4, e5, e6) at o in cc)) (λ e6. perc.Solvency.bsplit (eqb k 6) (λ e7. absurd (let x = rw (e, e1, e2, e3, e4, e5, e6, e7) at o in cc))
+  (λ e7. absurd (let x = rw (e, e1, e2, e3, e4, e5, e6, e7) at o in cc)))))))))
+
+-- the ledger at genesis: the one receipt's 3000 shares within the pool's total
+pub ss0 : perc.ShareSum.ShareSum I1 perc.Abi.dbWithdrawCore
+unfolding perc.ShareSum.isPool perc.ShareSum.recOf perc.Receipts.liveRec svm.Bytes.rd svm.Bytes.byte
+ss0 p pe = go (own0 p (perc.ShareSum.pool-own I1 (perc.Abi.dbWithdrawCore p) pe))
+  where
+    go : (p ≡ POOLK) ⊎ (p ≡ 1) → (p < 2 ^ 256) × ((S : List ℕ) → svm.Trace.nodupL S ≡ true → ((r : ℕ) → mem r S ≡ true → perc.ShareSum.recOf I1 p (perc.Abi.dbWithdrawCore r) ≡ true)
+      → svm.Trace.sumV perc.ShareSum.shV perc.Abi.dbWithdrawCore S ≤ svm.Account.fld 8 perc.Abi.dbWithdrawCore p perc.Ins.Layout.P_totalShares)
+    go (inr e) = absurd (let x : perc.ShareSum.isPool I1 (perc.Abi.dbWithdrawCore 1) ≡ true = rw e at pe in grind_qf x)
+    go (inl e) = rw e (omega , λ S nd mm.
+      let one : (r : ℕ) → mem r S ≡ true → r ≡ 1 = λ r m. sel (own0 r (perc.ShareSum.rec-own I1 POOLK (perc.Abi.dbWithdrawCore r) (mm r m))) (mm r m) in
+      let a = svm.Trace.sumv-single perc.ShareSum.shV perc.Abi.dbWithdrawCore 1 S one nd in
+      let v : perc.ShareSum.shV perc.Abi.dbWithdrawCore 1 ≤ svm.Account.fld 8 perc.Abi.dbWithdrawCore POOLK perc.Ins.Layout.P_totalShares = unfold svm.Account.fld in omega in
+      omega (a, v))
+      where
+        sel : {r : ℕ} → (r ≡ POOLK) ⊎ (r ≡ 1) → perc.ShareSum.recOf I1 POOLK (perc.Abi.dbWithdrawCore r) ≡ true → r ≡ 1
+        sel (inr e2) rr = e2
+        sel {r} (inl e2) rr = absurd (let x : perc.ShareSum.recOf I1 POOLK (perc.Abi.dbWithdrawCore POOLK) ≡ true = rw e2 at rr in grind_qf x)
+
+-- ==== THE WITNESS: the trace's premises hold (the ledger at genesis, a reachable state through a deposit then a
+-- withdrawal), the receipt's shares move (3000, then 3025, then 1791), and share-traceD gives the ledger at the end
+pub nv-share-traceD : svm.Trace.Reach WD G0 G2 × perc.ShareSum.ShareSum I1 G0.db × perc.ShareSum.ShareSum I1 G2.db
+  × (svm.Account.fld 8 G0.db 1 8 ≡ 3000) × (svm.Account.fld 8 G1.db 1 8 ≡ 3025) × (svm.Account.fld 8 G2.db 1 8 ≡ 1791)
+unfolding KD svm.Account.commit svm.Account.reap
+nv-share-traceD = (reachD, ss0, perc.ShareSumD.share-traceD I1 P1 G0 G2 ss0 reachD, refl, refl, refl)
