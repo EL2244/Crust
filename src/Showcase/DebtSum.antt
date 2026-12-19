@@ -681,3 +681,36 @@ fdis-sar core U ab db D M F j slot σ π I sF j8 on s2 dm df mf lD lM h1 h2 ns b
     (λ k n sk. rw (ne k n (perc.LegSum.sf-ol core db k sk).1) refl)
     (sar-ei ab db D M F j slot j8 on df mf lF)
     RM.5 RM.6 RM.3 RM.4 (unfold perc.CoreRefresh.refreshVG in RM.0) (unfold perc.CoreRefresh.refreshVG in RM.1) (unfold perc.CoreRefresh.refreshVG in RM.2)
+
+-- ==== A STAGE THAT MOVES NONE OF FDI's TERMS (spread, fees, syncs, ...): slack kept
+pub fdis-frame : (core U : ℕ) (db post : Db) (M σ π : ℕ) → perc.LegSum.Back core db post → perc.LegRev.Fwd core db post
+  → ((k : ℕ) → SF core db k → eI post k M ≡ eI db k M)
+  → ((k : ℕ) → SF core db k → legI 0 post k M ≡ legI 0 db k M) → ((k : ℕ) → SF core db k → legI 1 post k M ≡ legI 1 db k M)
+  → lhsOf post M ≡ lhsOf db M → fld 8 post M 176 ≡ fld 8 db M 176
+  → FDIs core U db M σ π → FDIs core U post M σ π
+fdis-frame core U db post M σ π bk fw ei l0 l1 eL eR I S nd ol c0 c1 =
+  let old : perc.LegRev.OLs core db S = λ k m. bk k false (ol k m) in
+  let fS = svm.Trace.sumv-frame (λ d F. eI d F M) db post S (λ k mk. ei k (old k mk)) in
+  let h = I S nd old (λ G sg p. c0 G (fw G sg) (rw (l0 G sg) p)) (λ G sg p. c1 G (fw G sg) (rw (l1 G sg) p)) in
+  let eL2 : lhsOf post M ≡ lhsOf db M = eL in
+  rw (fS, eR) (omega (h, eL2))
+
+-- at the effect level: the writes miss market M's FDI fields and every slot field FDI reads, of every account
+pub fdis-quiet : (core U : ℕ) (es : List svm.Contract.Eff) (db : Db) (M σ π : ℕ) → perc.LegOps.above4 es ≡ true
+  → ((o : ℕ) → (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 224) ⊎ ((o ≡ 232) ⊎ ((o ≡ 256) ⊎ (o ≡ 264)))))) → svm.Contract.missesAll es M o 8 ≡ true)
+  → ((k : ℕ) → SF core db k → (i : ℕ) → i < 8 → (svm.Contract.missesAll es k (legB i) 1 ≡ true) × (svm.Contract.missesAll es k (legB i + 1) 1 ≡ true)
+      × (svm.Contract.missesAll es k (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es k (legB i + 48) 8 ≡ true) × (svm.Contract.missesAll es k (legB i + 56) 8 ≡ true))
+  → FDIs core U db M σ π → FDIs core U (svm.Contract.apply es db) M σ π
+fdis-quiet core U es db M σ π a4 mm sm I =
+  let own = λ (k : ℕ). svm.Contract.apply-owner es db k in let len = λ (k : ℕ). svm.Contract.apply-length es db k in
+  let mg = perc.LegOps.mg-of es db a4 in
+  let fm = λ (o : ℕ) (h : (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 224) ⊎ ((o ≡ 232) ⊎ ((o ≡ 256) ⊎ (o ≡ 264))))))). svm.Contract.fld-apply-miss es db M o 8 (mm o h) in
+  let q4 : (k : ℕ) → SF core db k → (i : ℕ) → i < 8 → (svm.Contract.missesAll es k (legB i) 1 ≡ true) × (svm.Contract.missesAll es k (legB i + 1) 1 ≡ true)
+      × (svm.Contract.missesAll es k (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es k (legB i + 48) 8 ≡ true)
+    = λ k s i hi. let q = sm k s i hi in (q.0, q.1, q.2, q.3) in
+  fdis-frame core U db (svm.Contract.apply es db) M σ π (perc.LegOps.back-of core db _ own len mg) (perc.LegRev.fwd-of core db _ own len mg)
+    (λ k s. ei-quiet es db k M (sm k s))
+    (λ k s. perc.LegSum.legV-quiet es db k 48 8 M 1 (q4 k s)) (λ k s. perc.LegSum.legV-quiet es db k 48 8 M 2 (q4 k s))
+    (unfold lhsOf in rw (fm 192 (inr (inl refl)), fm 360 (inr (inr (inl refl))), fm 256 (inr (inr (inr (inr (inr (inl refl)))))),
+        fm 264 (inr (inr (inr (inr (inr (inr refl)))))), fm 224 (inr (inr (inr (inl refl)))), fm 232 (inr (inr (inr (inr (inl refl)))))) refl)
+    (fm 176 (inl refl)) I
