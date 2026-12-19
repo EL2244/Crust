@@ -83,7 +83,7 @@ threading an existing pattern runs ~0.5-1x.
 
 ## RESULTS: the declared insurance module, full promise set, bytes chain (12-19)
 
-Checked by `antt check --no-cache src` (exit 0, 4388 declarations), slop_check 0; every promise has a non-vacuity witness.
+Checked by `antt check --no-cache src` (exit 0, 4384 declarations after the prune), slop_check 0; every promise has a non-vacuity witness.
 
 **Promises (P2) and witnesses (P4)**
 | # | promise | level | statement | witness |
@@ -105,7 +105,6 @@ Scope of "no trust": relative to the Core and token-program MODELS in the world.
 - CoreOk fixes the token program to SPL Token (key 8), so wd-live-world does not cover Token-2022, although WdOk admits it.
 - Core's books covering the market's cash bucket (bucket <= Dex total, <= vault balance, <= vault tokens) and the destination's room are PREMISES, not derived from Core invariants on reachable states, as the old chain's exit-bounds did.
 - The pool-PDA signer rule (sigOk) is a world-parameter fact.
-- `wd-live` (CorePays as premise) is kept.
 
 **Premises of liveness**: pre-state facts only: the op byte, ReqOk / WdOk (the module's accounts and fields) and CoreOk (Core's Dex and market for the kind, links, authority = pool, token accounts live and matching, books covering the bucket, room, pool PDA signer rule, prog = ins, key 9 = Core).
 
@@ -128,4 +127,5 @@ Scope of "no trust": relative to the Core and token-program MODELS in the world.
 
 **O3 (kernel)**: kernels/judge 20.6K Rust (trusted) + kernels/proved 20.8K (second check); elaborator / tactics / refiner untrusted for soundness (grind / omega emit terms the kernel re-checks); native nat arithmetic trusted.
 
-**Superseded (kept; prune on a ruling)**: `wd-live`, `CorePays` / `wdCpiRun` / `wdCpiIx` / `burnSt` (as a trust statement), `entry-on-bytes` / `entry-on-bytes2`, `nv-wd-live`, `nv-claim-no-exit`, `req-live` / `wd-live0` (handler level, used by the world forms), `okPS` (unused).
+**Pruned (team-lead ruling, 12-19)**: `wd-live`, the `CorePays` trust statement (core-paysD now states the CPI success directly over `wdCpiRun` / `wdCpiIx` / `burnSt`, kept), `entry-on-bytes` / `entry-on-bytes2` (folded into `entry-on-bytes3` + `world-envOf`), `nv-wd-live` / `nv-claim-no-exit` (now WdOk-only fixtures `wdok-fx` / `wdok-fxz`), `okPS`. Kept: `req-live` / `wd-live0` (handler level, used by the world forms).
+- 20:55Z PRUNE (team-lead approved): removed wd-live, CorePays (trust statement), entry-on-bytes / entry-on-bytes2 (folded into entry-on-bytes3 via world-envOf), nv-wd-live / nv-claim-no-exit (now WdOk-only wdok-fx / wdok-fxz), okPS; kept wdCpiRun / wdCpiIx / burnSt (core-paysD's statement). 4384 declarations; surface unchanged (P1 216 + P2 34 + P3 110 + P4 20 = 380). HOLDING. Open for later: bucket bounds from Core invariants on reachable states, Token-2022, a joint withdraw O2 witness, init.

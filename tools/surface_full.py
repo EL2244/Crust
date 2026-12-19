@@ -10,7 +10,7 @@ PR = ['perc.ShareSumD:share-traceD', 'perc.InsPromisesD:owner-onlyD', 'perc.InsP
 NV = ['perc.ShareSumDFx:nv-share-traceD', 'perc.ShareSumDFx:nv-owner-onlyD', 'perc.ShareSumDFx:nv-delay-wd', 'perc.ShareSumDFx:nv-wd-claim', 'perc.ShareSumDFx:nv-dep-cons',
       'perc.ShareSumDFx:nv-close-rent', 'perc.ShareSumDFx:nv-req-cancel',
       'perc.CorePaysD:nv-req-world', 'perc.CorePaysD:nv-wd-world', 'perc.CorePaysD:nv-claim-no-exit-world']
-TRUST = []   # step 3: CorePays discharged (perc.CorePaysD.core-paysD); wd-live0 has pre-state premises only
+TRUST = []   # none: Core's run of the payout CPI is derived (perc.CorePaysD.core-paysD); liveness has pre-state premises only
 PREM = ['perc.CorePaysD:CoreOk', 'perc.InsPromisesD:WdOk', 'perc.InsPromisesD:ReqOk']
 def cat(x, roots):
     m = decl[x]['mod']

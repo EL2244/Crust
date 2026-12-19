@@ -105,22 +105,14 @@ pub entry-dead : svm.sBPF.Frame.deadK 3 perc.Prog.InsWorld.entryD ≡ true
 unfolding svm.sBPF.Frame.deadK svm.sBPF.Frame.mentV svm.sBPF.Decl.DECL svm.sBPF.MulDivF.mulDivF svm.sBPF.MulDiv.mulDivP svm.sBPF.Examples.seqs svm.sBPF.Frame.mentD svm.sBPF.Frame.mentS
 entry-dead = refl
 
--- ==== O2, THE CHAIN WHOLE FOR THE DECLARED WORLD: with the shipped ELF loaded, the runtime's CPI stages passing (OkAt),
--- the static budget, and the runtime's callee the world's (calleeD), whenever the declared world's run of the module
--- succeeds with `post`, the bytes HALT with r0 = 0 on the image of `post`
-pub entry-on-bytes : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
-  (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx) (post : Db)
-  → svm.sBPF.Elf.decText (svm.sBPF.Elf.textOf (svm.sBPF.Elf.elf (svm.sBPF.Compile.compile perc.Prog.InsWorld.entryD))) ≡ std.Option.some c.code
-  → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
-  → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
-  → svm.sBPF.CorrectS.OkAt X S call tx stack perc.Prog.InsWorld.entryD X.db0 (λ m. 0)
-  → svm.sBPF.CorrectI.costP perc.Prog.InsWorld.entryD + svm.sBPF.CorrectS.stepsS X perc.Prog.InsWorld.entryD ≤ cu → svm.sBPF.MeterSim.CallLaw call
+-- the declared world's run of the module is the entry's run under the runtime's env (its callee calleeD; the clock's
+-- timestamp is dead, so the world's ts 0 and the runtime's agree)
+pub world-envOf : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (post : Db)
   → X.callee ≡ perc.Prog.InsWorld.calleeD I P I.ins X.ix.signers → X.ix.prog ≡ I.ins
   → (perc.Prog.InsWorld.worldD I P).run X.ix.prog X.ix X.db0 ≡ ok post
-  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X.ix post)
-    × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) call tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
+  → svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X) perc.Prog.InsWorld.entryD X.db0 ≡ ok post
 unfolding perc.Prog.InsWorld.worldD
-entry-on-bytes I P S clk c call tx stack cu X post ld ee ek wx lam nx hs ht oa kb cl cal ip run =
+world-envOf I P X post cal ip run =
   let e0 = perc.Prog.InsWorld.envD I P X.ix in
   let w : (perc.Prog.InsWorld.worldD I P).run I.ins X.ix X.db0 ≡ svm.sBPF.Prog.runP e0 perc.Prog.InsWorld.entryD X.db0 =
     svm.sBPF.MulDiv.cond-f (native.Bool.eqb I.ins I.core) _ _ ((native.Bool.eqb-eq-false_iff I.ins I.core).1 I.insNotCore)
@@ -130,7 +122,7 @@ entry-on-bytes I P S clk c call tx stack cu X post ld ee ek wx lam nx hs ht oa k
     = std.Path.sym (svm.sBPF.Frame.runP-ts e0 X.ts 3 perc.Prog.InsWorld.entryD X.db0 entry-dead) ∙ r0 in
   let r2 : svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X) perc.Prog.InsWorld.entryD X.db0 ≡ ok post
     = std.Path.subst (λ f. svm.sBPF.Prog.runP (record { ix = X.ix ; ts = X.ts ; callee = f }) perc.Prog.InsWorld.entryD X.db0 ≡ ok post) (std.Path.sym cal) r1 in
-  entry-bytes S clk c call tx stack cu X post ld ee ek wx lam nx hs ht oa kb cl r2
+  r2
 
 -- ==== OkAt DISCHARGED ON THE CPI PATHS (step 2): a declared handler `h1 ; cpi ; h2` whose h1 and h2 make no CPI needs
 -- the CPI's runtime stages only at the states h1 reaches
@@ -350,24 +342,6 @@ entry-okAt X S tx stack da dw =
      std.Path.subst (λ (t : svm.sBPF.Prog.PS). OkAtT X S tx stack (svm.sBPF.Prog.ite (perc.Prog.InsWorld.opIs 1) (svm.sBPF.Decl.elab perc.Prog.InsDecl.depositD) perc.Prog.InsWorld.tl2) t.0 t.1)
        (std.Path.sym rq) t1)
 
--- ==== O2 WITH NO CPI PREMISE BEYOND insFull's: the chain end with OkAt discharged; the runtime's CPI stages enter as
--- insFull's named ones (DepAcc on a deposit, WdCall / WdAcc on a withdrawal), the callee the runtime's (liftC)
-pub entry-on-bytes2 : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
-  (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx) (post : Db)
-  → svm.sBPF.Elf.decText (svm.sBPF.Elf.textOf (svm.sBPF.Elf.elf (svm.sBPF.Compile.compile perc.Prog.InsWorld.entryD))) ≡ std.Option.some c.code
-  → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
-  → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
-  → (svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1 → perc.Prog.InsS.DepAcc X S tx stack)
-  → (svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2 → perc.Prog.InsCpi.WdCall X S (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack × perc.Prog.WdStrict.WdAcc X S tx stack)
-  → 10240 + svm.sBPF.CorrectS.stepsS X perc.Prog.InsWorld.entryD ≤ cu
-  → X.callee ≡ perc.Prog.InsWorld.calleeD I P I.ins X.ix.signers → X.ix.prog ≡ I.ins
-  → (perc.Prog.InsWorld.worldD I P).run X.ix.prog X.ix X.db0 ≡ ok post
-  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X.ix post)
-    × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
-entry-on-bytes2 I P S clk c tx stack cu X post ld ee ek wx lam nx hs ht da dw kb cal ip run =
-  entry-on-bytes I P S clk c (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X post ld ee ek wx lam nx hs ht (entry-okAt X S tx stack da dw)
-    (rw entry-cost kb) (svm.sBPF.MeterSim.liftC-law X.cuse X.callee) cal ip run
-
 -- ==== THE CPI'S CALLEE STAGE DISCHARGED FROM THE MODEL (as insFull's pool-call does for its world): the declared world's
 -- callee (calleeD) runs Core's model, whose shape (balances, footprint) gives CallAt; only the runtime's own stages remain
 pub callee-shapeD : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) (cix : Ix) (d post : Db)
@@ -447,8 +421,9 @@ pub entry-on-bytes3 : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Ru
   → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X.ix post)
     × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
 entry-on-bytes3 I P S clk c tx stack cu X post ld ee ek wx lam nx hs ht cal ip k9 gd gw kb run =
-  entry-on-bytes2 I P S clk c tx stack cu X post ld ee ek wx lam nx hs ht (λ o. dep-accD I P S tx stack X cal ip k9 (gd o))
-    (λ o. let w = gw o in wd-rtD I P S tx stack X cal ip k9 w.0 w.1) kb cal ip run
+  entry-bytes S clk c (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X post ld ee ek wx lam nx hs ht
+    (entry-okAt X S tx stack (λ o. dep-accD I P S tx stack X cal ip k9 (gd o)) (λ o. let w = gw o in wd-rtD I P S tx stack X cal ip k9 w.0 w.1))
+    (rw entry-cost kb) (svm.sBPF.MeterSim.liftC-law X.cuse X.callee) (world-envOf I P X post cal ip run)
 
 -- ---- WITNESS (O2, world terms, a CPI op): the funded Deposit fixture (perc.Bin.InsCall: 10 accounts, ts 7) in the
 -- DECLARED world, callee calleeD: the world's run SUCCEEDS, every premise of entry-on-bytes3 holds (the runtime stages
