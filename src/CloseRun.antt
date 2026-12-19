@@ -1,0 +1,128 @@
+-- Inside a close: carrying one leg's pointwise bounds (`PB`) across the steps that run before its refresh. The
+-- first portfolio's refresh (an `SP` step on D, M, A) leaves the second portfolio B alone, moves the Dex totals
+-- and the market's buckets together with A's, and leaves the market's OI / raw / mark / configuration; with the
+-- pair facts `PB2` (A's and B's posPnl within the market total, A's and B's capital within the Dex's), B's bounds
+-- still hold after it.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌^◌
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from svm.Account use Db, fld, allOk
+from perc.CoreRefresh use legB, bsp
+from perc.CloseFwd use PB
+
+-- the market fields a leg's refresh reads besides its buckets: OI, raw basis, mark, the bps configuration
+abbrev pub MQ : Db → Db → ℕ → Type 0
+MQ d e M = (fld 8 e M 208 ≡ fld 8 d M 208) × (fld 8 e M 216 ≡ fld 8 d M 216) × (fld 8 e M 224 ≡ fld 8 d M 224)
+  × (fld 8 e M 232 ≡ fld 8 d M 232) × (fld 8 e M 80 ≡ fld 8 d M 80) × (fld 2 e M 6 ≡ fld 2 d M 6)
+  × (fld 8 e M 136 ≡ fld 8 d M 136) × (fld 8 e M 128 ≡ fld 8 d M 128) × (fld 8 e M 296 ≡ fld 8 d M 296)
+  × (fld 8 e M 256 ≡ fld 8 d M 256) × (fld 8 e M 264 ≡ fld 8 d M 264)
+
+-- the pair facts for portfolios A and B on market M of Dex D
+pub record PB2 (db : Db) (D M A B kB : ℕ) : Type 0 where
+  pub pos : perc.Showcase.PnlStep.lsum db A M + fld 8 db B (legB kB + 64) ≤ fld 8 db M 192
+  pub cap : perc.CoreOwn.cv db A + perc.CoreOwn.cv db B ≤ fld 8 db D 96
+
+-- A's step keeps B's pointwise bounds
+pub pb-sp : (prog : ℕ) (d e : Db) (D M A B kB : ℕ) → perc.CoreOwn.SP prog d e D M A
+  → eqb B D ≡ false → eqb B M ≡ false → eqb B A ≡ false → M < perc.Showcase.PnlStep.K256 → MQ d e M
+  → PB d D M B kB → PB2 d D M A B kB → PB e D M B kB
+pb-sp prog d e D M A B kB R bd bm ba kb q P P2 =
+  let fB : e B ≡ d B = R.frame B bd bm ba in
+  let fb : (w o : ℕ) → fld w e B o ≡ fld w d B o = λ w o. unfold fld in rw fB refl in
+  let own = R.pn.own kb in
+  let ins0 = R.insI in let buf0 = R.bufB in let rr = R.pn.resR in
+  let cF = R.capF in let cD = R.capD in
+  record
+  { pos = rw (fb 8 (legB kB + 64)) (omega (own, P2.pos))
+  ; lock = rw (fb 8 (legB kB + 96), fb 8 16) P.lock
+  ; cap = let x : perc.CoreOwn.cv e B ≡ perc.CoreOwn.cv d B = unfold perc.CoreOwn.cv in rw (fb 8 88, fb 8 16) refl in
+      let y : fld 8 e B 88 + fld 8 e B 16 ≡ perc.CoreOwn.cv e B = unfold perc.CoreOwn.cv in refl in
+      omega (x, y, cF, cD, P2.cap)
+  ; ins = omega (ins0, P.ins) ; buf = omega (buf0, P.buf) ; rp = omega (rr, P.rp) ; sum = omega (R.sum5, P.sum)
+  ; raw = rw (fb 8 (legB kB + 48), fb 1 (legB kB + 1)) (bsp (eqb (fld 1 d B (legB kB + 1)) 1)
+      (λ z. rw (z, q.2) (rw z at P.raw)) (λ z. rw (z, q.3) (rw z at P.raw)))
+  ; nt = rw (fb 1 (legB kB + 1), q.4) (bsp (eqb (fld 1 d B (legB kB + 1)) 1)
+      (λ z. rw (z, q.0) (rw z at P.nt)) (λ z. rw (z, q.1) (rw z at P.nt)))
+  ; mfb = rw q.5 P.mfb ; mmb = rw q.6 P.mmb ; imb = rw q.7 P.imb }
+
+-- A's refresh leaves those market fields
+pub sar-mq : (D M A j slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) → eqb D M ≡ false → eqb M A ≡ false → j < 8
+  → MQ d (svm.Contract.apply (perc.CoreLiq.sarEffects D M A j slot v) d) M
+sar-mq D M A j slot v d dm ma j8 =
+  let md : eqb M D ≡ false = perc.Showcase.PnlStep.flp dm in
+  ( f 208 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 216 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 224 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 232 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 80 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 6 2 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 136 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 128 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 296 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 256 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md))
+  , f 264 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (dm, ma, md)) )
+  where
+    f : (o w : ℕ) → svm.Contract.missesAll (perc.CoreLiq.sarEffects D M A j slot v) M o w ≡ true
+      → fld w (svm.Contract.apply (perc.CoreLiq.sarEffects D M A j slot v) d) M o ≡ fld w d M o
+    f o w h = svm.Contract.fld-apply-miss (perc.CoreLiq.sarEffects D M A j slot v) d M o w h
+
+
+-- B's shortfall once settled reads only B's account and its side's K index
+pub sf-eq : (ab : Bool) (d e : Db) (D M B j : ℕ) → e B ≡ d B → fld 8 e M 256 ≡ fld 8 d M 256 → fld 8 e M 264 ≡ fld 8 d M 264
+  → (perc.CoreRefresh.settleVG ab e D M B j).sf ≡ (perc.CoreRefresh.settleVG ab d D M B j).sf
+unfolding perc.CoreRefresh.settleVG
+sf-eq ab d e D M B j fB k1 k2 =
+  let fb : (w o : ℕ) → fld w e B o ≡ fld w d B o = λ w o. unfold fld in rw fB refl in
+  rw (fb 1 (legB j + 1), fb 8 (legB j + 48), fb 8 (legB j + 56), fb 8 (legB j + 64), fb 8 88, fb 8 (legB j + 96))
+    (bsp (eqb (fld 1 d B (legB j + 1)) 1) (λ z. rw (z, k1) refl) (λ z. rw (z, k2) refl))
+
+-- B's header margin totals at its sync read only B's account and the market fields in `MQ`
+pub tot-eq : (d e : Db) (M B j : ℕ) → e B ≡ d B → MQ d e M
+  → perc.CloseFwd.syncTotCs e M B j ≡ perc.CloseFwd.syncTotCs d M B j
+unfolding perc.CloseFwd.syncTotCs
+tot-eq d e M B j fB q =
+  let fb : (w o : ℕ) → fld w e B o ≡ fld w d B o = λ w o. unfold fld in rw fB refl in
+  rw (fb 1 (legB j + 1), fb 8 (legB j + 48), fb 8 (legB j + 72), fb 8 (legB j + 80), fb 8 96, fb 8 104, q.4, q.6, q.7, q.8)
+    (bsp (eqb (fld 1 d B (legB j + 1)) 1) (λ z. rw (z, q.0, q.2) refl) (λ z. rw (z, q.1, q.3) refl))
+
+-- AT AN OP BOUNDARY the pair facts of two distinct Core portfolios of the Dex come from INV-W `LS` and INV-3
+pub pb2-of : (core : ℕ) (db : Db) (D M A B kB : ℕ) → kB < 8
+  → perc.Showcase.PnlInv.LS core db → perc.Buckets.Inv3 core db → perc.Global.isDex core (db D) ≡ true
+  → perc.Global.Member core true db D M → perc.Global.Member core false db D A → perc.Global.Member core false db D B
+  → eqb A B ≡ false → eqb (fld 1 db B (legB kB)) 0 ≡ false → fld 32 db B (legB kB + 16) ≡ M → PB2 db D M A B kB
+pb2-of core db D M A B kB k8 ls i3 dd mM mA mB ab act key =
+  let on : perc.Showcase.PnlStep.legOn db B kB M ≡ true = unfold perc.Showcase.PnlStep.legOn in grind_qf (act, (eqb-eq-true_iff _ _).1 key) in
+  let cnt0 : perc.Showcase.PnlStep.cnt db B kB M ≡ fld 8 db B (legB kB + 64) = unfold perc.Showcase.PnlStep.cnt in rw on refl in
+  let nd : svm.Trace.nodupL (A ∷ B ∷ []) ≡ true = unfold svm.Trace.nodupL svm.Account.mem in grind_qf ab in
+  let x = ls M mM.0 (A ∷ B ∷ []) nd (λ k mm. bsp (eqb k A) (λ e. rw ((eqb-eq-true_iff _ _).0 e) mA.0)
+      (λ e. let kb : eqb k B ≡ true = unfold svm.Account.mem in grind_qf (mm, e) in rw ((eqb-eq-true_iff _ _).0 kb) mB.0)) in
+  let y = i3.2 D dd (A ∷ B ∷ []) nd (λ k mm. bsp (eqb k A) (λ e. rw ((eqb-eq-true_iff _ _).0 e) mA)
+      (λ e. let kb : eqb k B ≡ true = unfold svm.Account.mem in grind_qf (mm, e) in rw ((eqb-eq-true_iff _ _).0 kb) mB)) in
+  record
+  { pos = let s : perc.Showcase.PnlStep.lsum db A M + perc.Showcase.PnlStep.lsum db B M ≤ fld 8 db M 192 = unfold svm.Trace.sumV in omega x in
+      omega (s, perc.CloseFwd.cnt-le db B kB M k8, cnt0)
+  ; cap = unfold perc.CoreOwn.cv svm.Trace.sumV perc.Buckets.vOf perc.Buckets.capVal fld in omega y }
+
+-- THE SECOND REFRESH OF A CLOSE (B's leg kB, after A's leg kA refreshed on the same market) passes from B's
+-- pointwise bounds and the pair facts at the state before A's refresh, B not bankrupt once settled there, and B's
+-- header margin totals there: all observable at that state
+pub second-refresh : (prog : ℕ) (d0 : Db) (D M A kA B kB slot : ℕ) → perc.CoreOwn.Kinds prog d0 D M A → kA < 8
+  → allOk (perc.CoreRefresh.refreshVG false d0 D M A kA slot).cs ≡ true
+  → (M < perc.Showcase.PnlStep.K256 → perc.Showcase.PnlStep.legOn d0 A kA M ≡ true) → (perc.Showcase.PnlStep.st d0 M ≡ 2 → ⊥)
+  → eqb B D ≡ false → eqb B M ≡ false → eqb B A ≡ false → M < perc.Showcase.PnlStep.K256
+  → PB d0 D M B kB → PB2 d0 D M A B kB
+  → (perc.CoreRefresh.settleVG false d0 D M B kB).sf ≡ 0 → allOk (perc.CloseFwd.syncTotCs d0 M B kB) ≡ true
+  → allOk (perc.CoreRefresh.refreshVG false (svm.Contract.apply (perc.CoreLiq.sarEffects D M A kA slot (perc.CoreRefresh.refreshVG false d0 D M A kA slot)) d0) D M B kB slot).cs ≡ true
+second-refresh prog d0 D M A kA B kB slot kd ka8 hA on nr bd bm ba kb P P2 nb0 mc0 =
+  let uA = perc.CoreRefresh.refreshVG false d0 D M A kA slot in
+  let d1 = svm.Contract.apply (perc.CoreLiq.sarEffects D M A kA slot uA) d0 in
+  let R = (perc.CoreStage.sp-sar prog d0 D M A kA slot false kd ka8 hA on nr).sp in
+  let q = sar-mq D M A kA slot uA d0 kd.dm kd.mf ka8 in
+  let P1 = pb-sp prog d0 d1 D M A B kB R bd bm ba kb q P P2 in
+  let fB : d1 B ≡ d0 B = R.frame B bd bm ba in
+  let nb1 : (perc.CoreRefresh.settleVG false d1 D M B kB).sf ≡ 0 = sf-eq false d0 d1 D M B kB fB q.9 q.10 ∙ nb0 in
+  let mc1 : allOk (perc.CloseFwd.syncTotCs d1 M B kB) ≡ true = rw (tot-eq d0 d1 M B kB fB q) mc0 in
+  perc.CloseFwd.refresh-core false d1 D M B kB slot P1 (inr nb1) mc1
