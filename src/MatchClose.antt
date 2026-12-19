@@ -1,0 +1,25 @@
+-- F1 EXIT (a), THE OP-23 LIFT: a one-leg op 23 whose leg is a close (mode 1) runs Core's header checks, the matcher
+-- CPI, the returned header and leg checks, then `tradeClose` on the leg's TradeArgs. So from the matcher's reply (the
+-- LP's quote: AMM-QUOTE) and the close facts at the post-CPI state, the whole instruction succeeds.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, true, false, cond
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.List use List, []
+from svm.Account use Db, Ix, allOk, ok
+from perc.CoreMatch use legTA, legL, legS, kM, modeL
+
+pub match-close : (core : ℕ) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (db d1 : Db) (kA kB : ℕ)
+  → allOk (perc.CoreMatch.matchHead ix db) ≡ true
+  → svm.Cpi.invoke mc ix.prog (perc.CoreMatch.matchCix ix db) db ≡ ok d1
+  → allOk (perc.CoreMatch.hdrCs ix db d1) ≡ true
+  → kM ix ≡ 1 → modeL ix 0 ≡ 1 → allOk (perc.CoreMatch.legCs ix d1 0) ≡ true
+  → (C : perc.CloseRun.CloseAt core (legTA ix d1 0) d1 (legL ix 0) (legS ix 0) kA kB)
+  → perc.CloseRun.SpreadAt (legTA ix d1 0) d1 (perc.CloseRun.closeD7 (legTA ix d1 0) (legL ix 0) (legS ix 0) kA kB d1) (legL ix 0) (legS ix 0)
+  → (post : Db) × (perc.CoreMatch.tradeWithMatcher mc ix db ≡ ok post)
+unfolding perc.CoreMatch.tradeWithMatcher perc.CoreMatch.legsRun perc.CoreMatch.legRun
+match-close core mc ix db d1 kA kB hh hc hd k1 m1 hl C S =
+  let R = perc.CloseRun.close-off-mark core (legTA ix d1 0) d1 (legL ix 0) (legS ix 0) kA kB C S in
+  let s0 : svm.Contract.step (perc.CoreMatch.matchHead ix db) [] db ≡ ok db = svm.Contract.step-pass _ [] db hh ∙ ap ok (svm.Contract.apply-nil db) in
+  let s2 : svm.Contract.step (perc.CoreMatch.hdrCs ix db d1) [] d1 ≡ ok d1 = svm.Contract.step-pass _ [] d1 hd ∙ ap ok (svm.Contract.apply-nil d1) in
+  let s3 : svm.Contract.step (perc.CoreMatch.legCs ix d1 0) [] d1 ≡ ok d1 = svm.Contract.step-pass _ [] d1 hl ∙ ap ok (svm.Contract.apply-nil d1) in
+  ( R.0 , rw (s0, hc, s2, k1, s3, m1, R.1) refl )

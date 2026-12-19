@@ -76,7 +76,7 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
    - For a full close, the payer's capital at d7 is ≥ cap + lock_j − capDeb at d0.
    - Under the clamp, the slip needs mmBps ≤ imBps (a config fact).
    - Core's `execPriceClamp` belongs inside AMM-QUOTE.
-3. Lift to op 23 (the matcher CPI), then the world / TRACE.
+3. ~~Lift to op 23~~ DONE (`MatchClose.match-close`, non-vacuity `MatchCloseFx.mcx-close`); open: CloseAt transport from the pre-CPI state. Then the world / TRACE.
    - Do NOT pass `CloseAt` as a premise. Itemize it, with TEMP premises at top level.
    - Consider sequencing the exit as single-instruction transactions in one slot (op 10, op 10, op 23, op 7) so that every intermediate state is a `Reach` state.
 4. Port OracleAmmQuote, which discharges AMM-QUOTE.

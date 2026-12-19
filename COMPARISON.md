@@ -460,8 +460,13 @@ premises: at the starting state the quote band (AMM-QUOTE: |exec − mark| withi
 wide) and mmBps ≤ imBps under the clamp (config); at the settled state `closeD7` (Core's own steps 1-7 from d0, an
 explicit function of d0) the payer funds the spread and the payee has room (SPREAD), and the payer's IM row (IM-GATE).
 The clamp's overflow row and the spread's mulDiv row are derived (`spread-ok`: mark < 2^64, slip ≤ 10000, qty·|exec −
-mark| ≤ OI·mark ≤ 1e23). Non-vacuity: `crxo-close` (the fixture's full close filled 1% above the mark). Not yet lifted
-to op 23 / the world.
+mark| ≤ OI·mark ≤ 1e23). Non-vacuity: `crxo-close` (the fixture's full close filled 1% above the mark). **Op 23**
+(`MatchClose.match-close`): a one-leg op 23 whose leg is a close runs the header checks, the matcher CPI, the returned
+header and leg checks, then `tradeClose` on the leg's TradeArgs; from those checks (the LP's reply: AMM-QUOTE) and
+`CloseAt` / `SpreadAt` at the post-CPI state, the instruction succeeds. Non-vacuity: `MatchCloseFx.mcx-close` (the
+generated `CloseWide` op 23: the fixture matcher quotes mark + 3.0, wide; spread 9.0 paid by the LP; only the context
+moved in the CPI, `mcx-frame`). Open: state `CloseAt` at the pre-CPI state (the CPI keeps Core's accounts, so a
+transport lemma suffices), and the world / TRACE lift.
 
 | require | discharged by | status |
 |---|---|---|
