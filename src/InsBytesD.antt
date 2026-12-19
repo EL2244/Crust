@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from std.Bool use true
 from std.List use List, [], ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.Path use refl, ◌≡◌, ◌∙◌
 from svm.Account use Db, Ix, Res, ok
 
 pub entry-okS : svm.sBPF.CorrectS.okS true perc.Prog.InsWorld.entryD ≡ true
@@ -37,3 +37,63 @@ entry-bytes S clk c call tx stack cu X g ld ee ek wx lam nx hs ht oa kb cl run =
   let z = svm.sBPF.CorrectS.outS-ok X perc.Prog.InsWorld.entryD r.2 g r.3 run in
   (r.0, r.2, z.0, z.1, z.2, r.4)
 
+
+-- ---- the declared entry's static budget: syscall charges 10240, instructions 17678
+pub entry-cost : svm.sBPF.CorrectI.costP perc.Prog.InsWorld.entryD ≡ 10240
+unfolding svm.sBPF.CorrectI.costP svm.sBPF.Decl.DECL svm.sBPF.MulDivF.mulDivF svm.sBPF.MulDiv.mulDivP svm.sBPF.Examples.seqs
+entry-cost = refl
+pub entry-insn : svm.sBPF.CorrectP.insnP perc.Prog.InsWorld.entryD ≡ 17678
+unfolding svm.sBPF.CorrectP.insnP svm.sBPF.Compile.cp svm.sBPF.Compile.cv svm.sBPF.Compile.kaddr svm.sBPF.Compile.opc svm.sBPF.Compile.lgArg svm.sBPF.Compile.cpInvoke svm.sBPF.Compile.cpMetas svm.sBPF.Compile.cpData svm.sBPF.Compile.cpSeeds svm.sBPF.Compile.dataLen svm.sBPF.Decl.DECL svm.sBPF.MulDivF.mulDivF svm.sBPF.MulDiv.mulDivP svm.sBPF.Examples.seqs
+entry-insn = refl
+
+-- ---- WITNESS (O2): the CloseReceipt fixture (perc.Prog.InsStrict.wX3: op 3, 2 accounts, ts 7) on the metered machine
+-- with the declared entry's bytes and 10240 + 17746 CU: the bytes HALT with r0 = 0 on the image of the entry's result
+skipAt : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
+  (v : svm.sBPF.Prog.Val) (a b : svm.sBPF.Prog.Prog) (db : Db) (L : svm.sBPF.Prog.Loc)
+  → svm.sBPF.Prog.ev (svm.sBPF.Sim.envOf X) db L v ≡ ok 0 → svm.sBPF.CorrectS.OkAt X S call tx stack b db L
+  → svm.sBPF.CorrectS.OkAt X S call tx stack (svm.sBPF.Prog.ite v a b) db L
+unfolding svm.sBPF.CorrectS.OkAt
+skipAt X S call tx stack v a b db L z ob = λ x e. let q : x ≡ 0 = svm.sBPF.Decl.okI _ _ (std.Path.sym e ∙ z) in
+  std.Path.subst (λ (y : ℕ). std.Bool.cond (native.Bool.eqb y 0) (svm.sBPF.CorrectS.OkAt X S call tx stack b db L) (svm.sBPF.CorrectS.OkAt X S call tx stack a db L)) (std.Path.sym q) ob
+
+takeAt : (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
+  (v : svm.sBPF.Prog.Val) (a b : svm.sBPF.Prog.Prog) (db : Db) (L : svm.sBPF.Prog.Loc)
+  → svm.sBPF.Prog.ev (svm.sBPF.Sim.envOf X) db L v ≡ ok 1 → svm.sBPF.CorrectS.OkAt X S call tx stack a db L
+  → svm.sBPF.CorrectS.OkAt X S call tx stack (svm.sBPF.Prog.ite v a b) db L
+unfolding svm.sBPF.CorrectS.OkAt
+takeAt X S call tx stack v a b db L z oa = λ x e. let q : x ≡ 1 = svm.sBPF.Decl.okI _ _ (std.Path.sym e ∙ z) in
+  std.Path.subst (λ (y : ℕ). std.Bool.cond (native.Bool.eqb y 0) (svm.sBPF.CorrectS.OkAt X S call tx stack b db L) (svm.sBPF.CorrectS.OkAt X S call tx stack a db L)) (std.Path.sym q) oa
+
+abbrev pub X3 : svm.sBPF.Sim.Ctx
+X3 = perc.Prog.InsStrict.wX3
+
+pub okAt3 : (S : svm.Runtime.Pda.Sha) (call : List ℕ → ℕ → Ix → Db → Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ) (db : Db) (L : svm.sBPF.Prog.Loc)
+  → svm.sBPF.CorrectS.OkAt X3 S call tx stack perc.Prog.InsWorld.entryD db L
+unfolding svm.sBPF.CorrectS.OkAt svm.sBPF.Prog.ev svm.sBPF.Prog.b2n svm.sBPF.Prog.binop svm.Bytes.rd svm.Bytes.byte svm.Account.ixLen svm.sBPF.CorrectI.noInv svm.sBPF.Examples.req svm.sBPF.Decl.DECL svm.sBPF.Prog.fits
+okAt3 S call tx stack db L =
+  (perc.Prog.InsStrict.noInv-at X3 S call tx stack (svm.sBPF.Examples.req (perc.Prog.Ins.vle (svm.sBPF.Prog.lit 1) svm.sBPF.Prog.ixlen) perc.Prog.Ins.E_IXDATA) refl db L,
+   λ r e.
+     skipAt X3 S call tx stack (perc.Prog.InsWorld.opIs 1) (svm.sBPF.Decl.elab perc.Prog.InsDecl.depositD) perc.Prog.InsWorld.tl2 r.0 r.1 refl
+     (skipAt X3 S call tx stack (perc.Prog.InsWorld.opIs 2) (svm.sBPF.Decl.elab perc.Prog.InsDecl2.withdrawD) perc.Prog.InsWorld.tl3 r.0 r.1 refl
+     (takeAt X3 S call tx stack (perc.Prog.InsWorld.opIs 3) (svm.sBPF.Decl.elab perc.Prog.InsDecl2.closeD) perc.Prog.InsWorld.tl4 r.0 r.1 refl
+       (perc.Prog.InsStrict.noInv-at X3 S call tx stack (svm.sBPF.Decl.elab perc.Prog.InsDecl2.closeD) refl r.0 r.1))))
+
+abbrev pub gE : Db
+gE = perc.NonVacuity.fromOk (svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X3) perc.Prog.InsWorld.entryD perc.Prog.InsStrict.wDb)
+
+pub e3-run : svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X3) perc.Prog.InsWorld.entryD perc.Prog.InsStrict.wDb ≡ ok gE
+unfolding perc.Prog.DeclDiff.RUN svm.sBPF.Decl.DECL perc.NonVacuity.fromOk
+e3-run = refl
+
+pub nv-entry-bytes : (S : svm.Runtime.Pda.Sha) (tx stack : List ℕ)
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × (t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X3.ix gE)
+    × ((m : ℕ) → svm.Runtime.Machine.runCodeM S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) (record { code = svm.sBPF.Compile.compile perc.Prog.InsWorld.entryD; ro = []; entry = 0 }) (N + m)
+         (svm.Runtime.CpiStep.liftC X3.cuse X3.callee) tx stack 27986 X3.ix X3.db0 ≡ svm.Runtime.Machine.endM X3.ix X3.db0 t)
+unfolding svm.Account.nAccs
+nv-entry-bytes S tx stack =
+  let call = svm.Runtime.CpiStep.liftC X3.cuse X3.callee in
+  entry-bytes S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) (record { code = svm.sBPF.Compile.compile perc.Prog.InsWorld.entryD; ro = []; entry = 0 }) call tx stack 27986 X3 gE
+    (svm.sBPF.ElfRt.elf-ok _ perc.Prog.InsWorld.entry-enc).0 refl refl perc.Prog.InsStrict.wf3
+    (λ k. perc.Prog.InsStrict.cnd (λ a. a.lamports < svm.sBPF.Isa.U64) k omega omega omega)
+    (λ k e. perc.Prog.InsStrict.cnd (λ a. a.executable ≡ std.Bool.false) k refl refl refl) omega omega
+    (okAt3 S call tx stack X3.db0 (λ m. 0)) (rw (entry-cost, entry-insn) omega) (svm.sBPF.MeterSim.liftC-law X3.cuse X3.callee) e3-run
