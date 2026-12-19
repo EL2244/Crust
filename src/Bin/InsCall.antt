@@ -1,7 +1,7 @@
 -- THE INSURANCE MODULE'S DEPOSIT CPI, callee side: Core op 8 / 24 (DepositInsurance / DepositBuffer:
 -- the depositor-signed TransferChecked, then three field adds) changes only data bytes at equal
 -- lengths (svm.Shape.BL), and only accounts it was passed writable that the InsuranceModule does
--- not own (svm.Shape.FPW). So svm-antt's CPI premises for Deposit (svm.sBPF.InsCpi.DepCall) hold
+-- not own (svm.Shape.FPW). So svm-antt's CPI premises for Deposit (perc.Prog.InsCpi.DepCall) hold
 -- whenever the CPI goes to Core: the certified-bytes theorem for Deposit is not conditional on them.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌, ◌/◌
 from native.List use length
@@ -36,7 +36,7 @@ tok-ne me k t n1 n2 e = svm.sBPF.Tail.by-cases (eqb k svm.Spl.TOKEN_PROGRAM)
 pub mem2 : (k a b : ℕ) → mem k (a ∷ b ∷ []) ≡ true → (k ≡ a) ⊎ (k ≡ b)
 unfolding mem
 mem2 k a b h = svm.sBPF.Tail.by-cases (eqb k a) (λ q. inl ((eqb-eq-true_iff _ _).0 q))
-  (λ q. inr ((eqb-eq-true_iff _ _).0 (svm.sBPF.InsCpi.or-f _ (std.Path.subst (λ c. (c || (eqb k b || false)) ≡ true) q h))))
+  (λ q. inr ((eqb-eq-true_iff _ _).0 (perc.Prog.InsCpi.or-f _ (std.Path.subst (λ c. (c || (eqb k b || false)) ≡ true) q h))))
 
 pub or-elim : {A B C : Type 0} → A ⊎ B → (A → C) → (B → C) → C
 or-elim (inl a) f g = f a
@@ -226,19 +226,19 @@ pool-call I P X S call tx stack ms a b ec k9 ip nc n1 n2 db L tg sm =
   let sh : (p : Db) → X.callee cix db ≡ ok p → BL db p × FPW cix I.ins db p = λ p hp.
     callee-shape I P I.ins X.ix.signers cix db p (std.Path.subst (λ f. f cix db ≡ ok p) ec hp) k9 tg2 nc n1 n2 in
   ((λ post hp. svm.Shape.boundary-fpw cix X.ix.prog db post (std.Path.subst (λ m. FPW cix m db post) (sym ip) (sh post hp).1)),
-   (λ d hd. svm.sBPF.InsCpi.keeps-of-bl X X.callee X.ix.prog cix db d mts hd (λ p hp. (sh p hp).0) refl sm))
+   (λ d hd. perc.Prog.InsCpi.keeps-of-bl X X.callee X.ix.prog cix db d mts hd (λ p hp. (sh p hp).0) refl sm))
 
 pub dep-call : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha)
   (call : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → key X.ix 9 ≡ I.core → X.ix.prog ≡ I.ins
-  → svm.sBPF.InsCpi.DepCall X S call tx stack
+  → perc.Prog.InsCpi.DepCall X S call tx stack
 dep-call I P X S call tx stack ec k9 ip db L t =
   pool-call I P X S call tx stack _ 17 4 ec k9 ip I.insNotCore I.insNotTok I.insNotTok22 db L (inl t)
 
 pub wd-call : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha)
   (call : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → key X.ix 9 ≡ I.core → X.ix.prog ≡ I.ins
-  → svm.sBPF.InsCpi.WdCall X S call tx stack
+  → perc.Prog.InsCpi.WdCall X S call tx stack
 wd-call I P X S call tx stack ec k9 ip db L t =
   pool-call I P X S call tx stack _ 19 13 ec k9 ip I.insNotCore I.insNotTok I.insNotTok22 db L (inr t)
 
@@ -249,19 +249,19 @@ wd-call I P X S call tx stack ec k9 ip db L t =
 -- account 9 is Core.
 pub pool-runCode : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
   (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
-  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → c.code ≡ svm.sBPF.Compile.compile perc.Prog.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
   → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
   → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
   → (svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1) ⊎ (svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2)
-  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectI.RtOutI X svm.sBPF.InsFull.insFull t
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectI.RtOutI X perc.Prog.InsFull.insFull t
     × ((m : ℕ) → svm.Runtime.Machine.runCode S clk c (N + m) (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
 pool-runCode I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op =
   let R = svm.Runtime.CpiStep.liftC X.cuse X.callee in
-  svm.sBPF.CorrectI.insFull-runCode S clk c R tx stack cu X ec ee ek wx lam nx hs ht (svm.sBPF.InsCpi.callRef-lift X.cuse X.callee)
+  perc.Prog.InsStrict.insFull-runCode S clk c R tx stack cu X ec ee ek wx lam nx hs ht (perc.Prog.InsCpi.callRef-lift X.cuse X.callee)
     (or-elim op
-      (λ o. svm.sBPF.InsCpi.insFull-callOk-dep X S R tx stack o (dep-call I P X S R tx stack cal k9 ip) X.db0 (λ m. 0))
-      (λ o. svm.sBPF.InsCpi.insFull-callOk-wd X S R tx stack o (wd-call I P X S R tx stack cal k9 ip) X.db0 (λ m. 0)))
+      (λ o. perc.Prog.InsCpi.insFull-callOk-dep X S R tx stack o (dep-call I P X S R tx stack cal k9 ip) X.db0 (λ m. 0))
+      (λ o. perc.Prog.InsCpi.insFull-callOk-wd X S R tx stack o (wd-call I P X S R tx stack cal k9 ip) X.db0 (λ m. 0)))
 
 pub dec-lt : (a b : ℕ) → ltb a b ≡ true → a < b
 dec-lt a b h = (native.Bool.ltb-eq-true_iff a b).0 h
@@ -282,11 +282,11 @@ abbrev pub RCP : ℕ
 RCP = 19
 
 abbrev pub poolA : svm.Account.Account
-poolA = perc.NonVacuity.acc 1 2 (svm.Bytes.wr 32 (svm.Bytes.wr 32 (svm.Bytes.wr 32 (svm.Bytes.wr 32 (svm.Bytes.wr 4 (native.List.replicate 168 0) 0 svm.sBPF.Ins.MAGIC_INS_POOL)
+poolA = perc.NonVacuity.acc 1 2 (svm.Bytes.wr 32 (svm.Bytes.wr 32 (svm.Bytes.wr 32 (svm.Bytes.wr 32 (svm.Bytes.wr 4 (native.List.replicate 168 0) 0 perc.Prog.Ins.MAGIC_INS_POOL)
   24 perc.NonVacuity.CORE) 56 perc.NonVacuity.DEX) 88 perc.NonVacuity.MKT) 120 perc.NonVacuity.MINT)
 
 abbrev pub rcpA : svm.Account.Account
-rcpA = perc.NonVacuity.acc 1 2 (svm.Bytes.wr 32 (svm.Bytes.wr 32 (svm.Bytes.wr 4 (native.List.replicate 136 0) 0 svm.sBPF.Ins.MAGIC_INS_RECPT) 16 POOL) 48 perc.NonVacuity.USER)
+rcpA = perc.NonVacuity.acc 1 2 (svm.Bytes.wr 32 (svm.Bytes.wr 32 (svm.Bytes.wr 4 (native.List.replicate 136 0) 0 perc.Prog.Ins.MAGIC_INS_RECPT) 16 POOL) 48 perc.NonVacuity.USER)
 
 unfoldable pub look : List (ℕ × svm.Account.Account) → Db
 look [] k = svm.Account.empty
@@ -320,13 +320,13 @@ ixD = record { prog = 2
 abbrev pub XD : svm.sBPF.Sim.Ctx
 XD = record { ix = ixD; db0 = gD; ts = 7; callee = perc.Global.coreCallee perc.NonVacuity.I0 perc.NonVacuity.P0 2 ixD.signers; cuse = λ cix d. 2000 }
 
-unfolding KD = (look, svm.sBPF.InsFull.withdrawP, svm.sBPF.Isa.wmul, perc.Global.base, perc.CoreOps.coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.coreDebit, perc.CoreOps.cwChecks, perc.CoreOps.cwTransfer, perc.CoreOps.cwEffects, svm.sBPF.Isa.wadd, svm.sBPF.Isa.wsub, svm.Account.setData, svm.Account.fld, svm.Account.put, svm.Account.mem, svm.Account.key, svm.Account.isSigner, svm.Account.isWritable, svm.Account.isDup, svm.Account.guard, svm.Bytes.byte, svm.Bytes.rd, svm.Bytes.wr, svm.Bytes.le, svm.Cpi.beqL, svm.Cpi.okChange, svm.Cpi.okAll, svm.Cpi.restrict, svm.Cpi.invoke, svm.Spl.tcChecks, svm.Spl.tcEffects, svm.Spl.transferChecked, svm.Spl.tokenProgram, svm.Contract.apply1, svm.Contract.apply, svm.Contract.step, svm.Trace.allK, svm.Trace.sigOk, svm.sBPF.Prog.setL, svm.sBPF.Prog.b2n, svm.sBPF.Prog.binop, svm.sBPF.Prog.accChk, svm.sBPF.Prog.fits, svm.sBPF.Prog.kref, svm.sBPF.Prog.ev, svm.sBPF.Prog.canChange, svm.sBPF.Prog.wdata, svm.sBPF.Prog.withDb, svm.sBPF.Prog.metaKeys, svm.sBPF.Prog.evData, svm.sBPF.Prog.seedChk, svm.sBPF.Prog.pick, svm.sBPF.Prog.cpiIx, svm.sBPF.Prog.exec, svm.sBPF.Prog.runP, svm.sBPF.InsFull.depositP, svm.sBPF.InsFull.insFull, svm.sBPF.Examples.seqs, svm.sBPF.Opt.MulDivF.mulDivF, perc.Global.coreCash, perc.Global.coreRunC, perc.Global.coreRun, perc.Global.coreCallee, perc.CoreOps.crHead, perc.CoreOps.crVault, perc.CoreOps.crDex, perc.CoreOps.ciChecks, perc.CoreOps.crTransfer, perc.CoreOps.crAdds, perc.CoreOps.crEffects, perc.CoreOps.coreCredit, perc.CoreOps.depositPool, perc.CoreAll.ownRun, perc.Ins.Module.len, perc.Ins.Module.tokProgOk, perc.Ins.Module.nonDup, perc.NonVacuity.fromOk, native.List.replicate)
+unfolding KD = (look, perc.Prog.InsFull.withdrawP, svm.sBPF.Isa.wmul, perc.Global.base, perc.CoreOps.coreProgram, perc.CoreOps.coreWithdraw, perc.CoreOps.coreDebit, perc.CoreOps.cwChecks, perc.CoreOps.cwTransfer, perc.CoreOps.cwEffects, svm.sBPF.Isa.wadd, svm.sBPF.Isa.wsub, svm.Account.setData, svm.Account.fld, svm.Account.put, svm.Account.mem, svm.Account.key, svm.Account.isSigner, svm.Account.isWritable, svm.Account.isDup, svm.Account.guard, svm.Bytes.byte, svm.Bytes.rd, svm.Bytes.wr, svm.Bytes.le, svm.Cpi.beqL, svm.Cpi.okChange, svm.Cpi.okAll, svm.Cpi.restrict, svm.Cpi.invoke, svm.Spl.tcChecks, svm.Spl.tcEffects, svm.Spl.transferChecked, svm.Spl.tokenProgram, svm.Contract.apply1, svm.Contract.apply, svm.Contract.step, svm.Trace.allK, svm.Trace.sigOk, svm.sBPF.Prog.setL, svm.sBPF.Prog.b2n, svm.sBPF.Prog.binop, svm.sBPF.Prog.accChk, svm.sBPF.Prog.fits, svm.sBPF.Prog.kref, svm.sBPF.Prog.ev, svm.sBPF.Prog.canChange, svm.sBPF.Prog.wdata, svm.sBPF.Prog.withDb, svm.sBPF.Prog.metaKeys, svm.sBPF.Prog.evData, svm.sBPF.Prog.seedChk, svm.sBPF.Prog.pick, svm.sBPF.Prog.cpiIx, svm.sBPF.Prog.exec, svm.sBPF.Prog.runP, perc.Prog.InsFull.depositP, perc.Prog.InsFull.insFull, svm.sBPF.Examples.seqs, svm.sBPF.Opt.MulDivF.mulDivF, perc.Global.coreCash, perc.Global.coreRunC, perc.Global.coreRun, perc.Global.coreCallee, perc.CoreOps.crHead, perc.CoreOps.crVault, perc.CoreOps.crDex, perc.CoreOps.ciChecks, perc.CoreOps.crTransfer, perc.CoreOps.crAdds, perc.CoreOps.crEffects, perc.CoreOps.coreCredit, perc.CoreOps.depositPool, perc.CoreAll.ownRun, perc.Ins.Module.len, perc.Ins.Module.tokProgOk, perc.Ins.Module.nonDup, perc.NonVacuity.fromOk, native.List.replicate)
 
 abbrev pub gDp : Db
-gDp = perc.NonVacuity.fromOk (svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf XD) svm.sBPF.InsFull.insFull gD)
+gDp = perc.NonVacuity.fromOk (svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf XD) perc.Prog.InsFull.insFull gD)
 
 -- the Prog handlers succeed on it, the CPI having moved the 2000 tokens into the vault
-pub dep-reach : svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf XD) svm.sBPF.InsFull.insFull gD ≡ ok gDp
+pub dep-reach : svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf XD) perc.Prog.InsFull.insFull gD ≡ ok gDp
 unfolding KD
 dep-reach = refl
 
@@ -354,7 +354,7 @@ wfD = (dec-lt _ _ refl, dec-lt _ _ refl, λ i h. kD i h, omega,
   look-all (λ a. a.owner < 2 ^ 256) accsD (unfold AllA svm.Account.empty in (omega, (omega, (dec-lt _ _ refl, (omega, (omega, (dec-lt _ _ refl, (dec-lt _ _ refl, omega)))))))), omega)
 
 abbrev pub cD : svm.Runtime.Machine.Code
-cD = record { code = svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull; ro = []; entry = 0 }
+cD = record { code = svm.sBPF.Compile.compile perc.Prog.InsFull.insFull; ro = []; entry = 0 }
 
 abbrev pub Reach : svm.Runtime.Pda.Sha → List ℕ → List ℕ → ℕ → svm.sBPF.Sim.Ctx → Db → Type 0
 Reach S tx stack cu X g = (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH)
@@ -369,17 +369,17 @@ pub reach : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.
   → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
   → (svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1) ⊎ (svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2)
-  → svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X) svm.sBPF.InsFull.insFull X.db0 ≡ ok g → Reach S tx stack cu X g
+  → svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X) perc.Prog.InsFull.insFull X.db0 ≡ ok g → Reach S tx stack cu X g
 reach I P S tx stack cu X g wx lam nx hs ht cal ip k9 op hr =
   go (pool-runCode I P S (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ []) cD tx stack cu X refl refl refl wx lam nx hs ht cal ip k9 op)
   where
-    out : (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) → svm.sBPF.CorrectI.RtOutI X svm.sBPF.InsFull.insFull t
+    out : (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) → svm.sBPF.CorrectI.RtOutI X perc.Prog.InsFull.insFull t
       → ((t.stat ≡ svm.sBPF.Isa.halted) × (t.regs 0 ≡ 0) × (t.mem.input ≡ svm.Serial.image X.ix g)) ⊎ (t.stat ≡ svm.sBPF.Isa.faulted)
     out t (inl h) = or-elim h.1
       (λ s. inl (h.0, s.2, s.3 ∙ ap (svm.Serial.image X.ix) (svm.sBPF.CpiDec.ok-inj _ _ (sym s.1 ∙ hr))))
       (λ e. absurd (svm.sBPF.CpiDec.err-ok _ g (sym e ∙ hr)))
     out t (inr f) = inr f
-    go : ((N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectI.RtOutI X svm.sBPF.InsFull.insFull t
+    go : ((N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectI.RtOutI X perc.Prog.InsFull.insFull t
           × ((m : ℕ) → svm.Runtime.Machine.runCode S (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ []) cD (N + m) (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t))
       → Reach S tx stack cu X g
     go (N, t, o, h) = (N, t, out t o, h)
@@ -416,9 +416,9 @@ abbrev pub XW : svm.sBPF.Sim.Ctx
 XW = record { ix = ixW; db0 = look accsW; ts = 7; callee = perc.Global.coreCallee perc.NonVacuity.I0 PW 2 ixW.signers; cuse = λ cix d. 2000 }
 
 abbrev pub gWp : Db
-gWp = perc.NonVacuity.fromOk (svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf XW) svm.sBPF.InsFull.insFull (look accsW))
+gWp = perc.NonVacuity.fromOk (svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf XW) perc.Prog.InsFull.insFull (look accsW))
 
-pub wd-reach : svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf XW) svm.sBPF.InsFull.insFull (look accsW) ≡ ok gWp
+pub wd-reach : svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf XW) perc.Prog.InsFull.insFull (look accsW) ≡ ok gWp
 unfolding KD
 wd-reach = refl
 
@@ -442,21 +442,21 @@ withdraw-reach S tx stack cu = reach perc.NonVacuity.I0 PW S tx stack cu XW gWp 
 -- the host stages below give DepAcc
 pub dep-acc : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (tx stack : List ℕ) (X : svm.sBPF.Sim.Ctx)
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
-  → svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) ≡ ok 0
-  → svm.Runtime.Invoke.privAll X.ix [] (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) ≡ ok 0
+  → svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)) ≡ ok 0
+  → svm.Runtime.Invoke.privAll X.ix [] (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)) (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)) ≡ ok 0
   → svm.Account.mem (key X.ix 9) X.ix.accs ≡ true
   → svm.Runtime.Invoke.push stack (key X.ix 9) true ≡ ok 0
-  → (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))) (λ k. length (X.db0 k).bytes) (λ k. false)
-       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)))) ≡ ok y)
+  → (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2))) (λ k. length (X.db0 k).bytes) (λ k. false)
+       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)))) ≡ ok y)
   → (B : ℕ) → svm.sBPF.CorrectS.CUB X B
-  → svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * length (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) / 250)
-      + (80 * length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))) / 250
-         + svm.Runtime.CpiStep.accCost X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))))) + B ≤ svm.sBPF.CorrectI.CPI_COST
-  → svm.sBPF.InsS.DepAcc X S tx stack
+  → svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * length (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)) / 250)
+      + (80 * length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2))) / 250
+         + svm.Runtime.CpiStep.accCost X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2))))) + B ≤ svm.sBPF.CorrectI.CPI_COST
+  → perc.Prog.InsS.DepAcc X S tx stack
 unfolding svm.sBPF.Compile.dataLen
 dep-acc I P S tx stack X cal ip k9 kn pv pk ps tr B ub cb db L t =
   (pool-call I P X S (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack _ 17 4 cal k9 ip I.insNotCore I.insNotTok I.insNotTok22 db L (inl t),
-   svm.sBPF.CorrectS.acc-db0 X S tx stack 9 (svm.sBPF.InsFull.coreMetas 2) _ kn pv pk ps tr B ub cb db L)
+   svm.sBPF.CorrectS.acc-db0 X S tx stack 9 (perc.Prog.InsFull.coreMetas 2) _ kn pv pk ps tr B ub cb db L)
 
 -- ==== NO ABORT: A DEPOSIT INSTRUCTION, on the metered machine (1 CU per instruction) with KIns X = 49,582 + 27 per account compute units, where the
 -- transaction holds the CPI's accounts, the instruction grants its privileges, Core is not on the
@@ -464,46 +464,46 @@ dep-acc I P S tx stack X cal ip k9 kn pv pk ps tr B ub cb db L t =
 -- shipped bytes HALT with the handlers' result or error, aborting only where the handlers err
 pub deposit-runCode-S : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
   (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
-  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → c.code ≡ svm.sBPF.Compile.compile perc.Prog.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
   → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
   → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
-  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1 → svm.sBPF.Meter.KIns X ≤ cu
-  → svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) ≡ ok 0
-  → svm.Runtime.Invoke.privAll X.ix [] (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) ≡ ok 0
+  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1 → perc.Prog.InsMeter.KIns X ≤ cu
+  → svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)) ≡ ok 0
+  → svm.Runtime.Invoke.privAll X.ix [] (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)) (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)) ≡ ok 0
   → svm.Account.mem (key X.ix 9) X.ix.accs ≡ true
   → svm.Runtime.Invoke.push stack (key X.ix 9) true ≡ ok 0
-  → (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))) (λ k. length (X.db0 k).bytes) (λ k. false)
-       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)))) ≡ ok y)
+  → (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2))) (λ k. length (X.db0 k).bytes) (λ k. false)
+       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)))) ≡ ok y)
   → (B : ℕ) → svm.sBPF.CorrectS.CUB X B
-  → svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * length (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2)) / 250)
-      + (80 * length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))) / 250
-         + svm.Runtime.CpiStep.accCost X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 2))))) + B ≤ svm.sBPF.CorrectI.CPI_COST
-  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectS.RtOutS X svm.sBPF.InsFull.insFull t
+  → svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * length (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2)) / 250)
+      + (80 * length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2))) / 250
+         + svm.Runtime.CpiStep.accCost X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 2))))) + B ≤ svm.sBPF.CorrectI.CPI_COST
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectS.RtOutS X perc.Prog.InsFull.insFull t
     × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
 unfolding svm.sBPF.Compile.dataLen
 deposit-runCode-S I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op kb kn pv pk ps tr B ub cb =
-  svm.sBPF.Meter.insFull-M S clk c (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X ec ee ek wx lam nx hs ht
-    (svm.sBPF.InsS.insFull-okAt-dep X S tx stack op (dep-acc I P S tx stack X cal ip k9 kn pv pk ps tr B ub cb) X.db0 (λ m. 0)) kb (svm.sBPF.MeterSim.liftC-law X.cuse X.callee)
+  perc.Prog.InsMeter.insFull-M S clk c (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X ec ee ek wx lam nx hs ht
+    (perc.Prog.InsS.insFull-okAt-dep X S tx stack op (dep-acc I P S tx stack X cal ip k9 kn pv pk ps tr B ub cb) X.db0 (λ m. 0)) kb (svm.sBPF.MeterSim.liftC-law X.cuse X.callee)
 
 -- ==== THE SHIPPED BYTES ON A DEPOSIT IN THE WORLD'S TERMS: under deposit-runCode-S's premises the bytes
 -- halt with what the world runs for the module (its Deposit, the CPI to the world's Core) or its error;
 -- an abort only where the world errs
 pub deposit-bytes-world : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
   (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
-  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → c.code ≡ svm.sBPF.Compile.compile perc.Prog.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
   → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
   → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
-  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1 → svm.sBPF.Meter.KIns X ≤ cu
-  → svm.sBPF.InsS.DepAcc X S tx stack
+  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1 → perc.Prog.InsMeter.KIns X ≤ cu
+  → perc.Prog.InsS.DepAcc X S tx stack
   → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × perc.Bin.Ins.OutW I P X t
     × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
 deposit-bytes-world I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op kb da =
-  let eq : svm.sBPF.InsSpec.deposit X.callee X.ix X.db0 ≡ (perc.Global.world I P).run I.ins X.ix X.db0 =
-    ap (λ f. svm.sBPF.InsSpec.deposit f X.ix X.db0) cal ∙ sym (perc.Bin.Ins.world-ins1 I P X.ix X.db0 op) in
-  let r = svm.sBPF.Meter.deposit-bytesM S clk c tx stack cu X ec ee ek wx lam nx hs ht op kb da in
-  (r.0, r.1, std.Path.subst (λ y. svm.sBPF.InsS.OutG X y r.1) eq r.2, r.3)
+  let eq : perc.Prog.InsSpec.deposit X.callee X.ix X.db0 ≡ (perc.Global.world I P).run I.ins X.ix X.db0 =
+    ap (λ f. perc.Prog.InsSpec.deposit f X.ix X.db0) cal ∙ sym (perc.Bin.Ins.world-ins1 I P X.ix X.db0 op) in
+  let r = perc.Prog.InsMeter.deposit-bytesM S clk c tx stack cu X ec ee ek wx lam nx hs ht op kb da in
+  (r.0, r.1, std.Path.subst (λ y. perc.Prog.InsS.OutG X y r.1) eq r.2, r.3)
 
 -- ==== NON-VACUITY, NO ABORT: the funded Deposit, in a transaction holding its accounts, at the top
 -- level (empty stack), with KIns = 49,852 CU (10 accounts): the certified bytes HALT with r0 = 0 and exactly gDp imaged
@@ -518,7 +518,7 @@ deposit-reachS S =
     (look-all (λ a. a.lamports < svm.sBPF.Isa.U64) accsD (unfold AllA in (omega, (omega, (omega, (omega, (omega, (omega, (omega, omega)))))))))
     (λ k e. look-all (λ a. a.executable ≡ false) accsD (unfold AllA in (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))) k) omega omega refl refl refl refl omega
     refl refl refl refl (0, refl) 2000 (λ cix d. omega) omega in
-  let z = svm.sBPF.CorrectS.outS-ok XD svm.sBPF.InsFull.insFull r.1 gDp r.2 dep-reach in
+  let z = svm.sBPF.CorrectS.outS-ok XD perc.Prog.InsFull.insFull r.1 gDp r.2 dep-reach in
   (r.0, r.1, z.0, z.1, z.2, r.3)
 
 -- ==== NON-VACUITY, WORLD TERMS: on the funded Deposit the world's run SUCCEEDS with gDp, and the
@@ -534,7 +534,7 @@ deposit-world-witness S =
   let I = perc.NonVacuity.I0 in let P = perc.NonVacuity.P0 in
   let lam : (k : ℕ) → (gD k).lamports < svm.sBPF.Isa.U64 = look-all (λ a. a.lamports < svm.sBPF.Isa.U64) accsD (unfold AllA in (omega, (omega, (omega, (omega, (omega, (omega, (omega, omega)))))))) in
   let nx : svm.sBPF.RtLift.NX gD ixD.prog = λ k e. look-all (λ a. a.executable ≡ false) accsD (unfold AllA in (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))) k in
-  (perc.Bin.Ins.world-ins1 I P ixD gD refl ∙ sym (svm.sBPF.InsBridgeD.insFull-deposit (svm.sBPF.Sim.envOf XD) gD nx wfD.2 omega refl) ∙ dep-reach,
+  (perc.Bin.Ins.world-ins1 I P ixD gD refl ∙ sym (perc.Prog.InsBridgeD.insFull-deposit (svm.sBPF.Sim.envOf XD) gD nx wfD.2 omega refl) ∙ dep-reach,
    deposit-bytes-world I P S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD ixD.accs [] 49852 XD refl refl refl wfD lam nx omega omega refl refl refl refl omega
      (dep-acc I P S ixD.accs [] XD refl refl refl refl refl refl refl (0, refl) 2000 (λ cix d. omega) omega))
 
@@ -546,48 +546,48 @@ deposit-world-witness S =
 -- error, aborting only where the world errs
 pub withdraw-bytes-world : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
   (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
-  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → c.code ≡ svm.sBPF.Compile.compile perc.Prog.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
   → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
   → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
-  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2 → svm.sBPF.Meter.KIns X ≤ cu
-  → svm.Runtime.Pda.create S (svm.sBPF.WdStrict.wdSeedM X.ix X.db0 (svm.sBPF.WdStrict.tagK (svm.sBPF.InsSpec.kindOf X.ix X.db0)) (native.Bool.ltb 0 (svm.Account.fld 8 X.db0 (key X.ix 0) 152))) X.ix.prog
+  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2 → perc.Prog.InsMeter.KIns X ≤ cu
+  → svm.Runtime.Pda.create S (perc.Prog.WdStrict.wdSeedM X.ix X.db0 (perc.Prog.WdStrict.tagK (perc.Prog.InsSpec.kindOf X.ix X.db0)) (native.Bool.ltb 0 (svm.Account.fld 8 X.db0 (key X.ix 0) 152))) X.ix.prog
       ≡ std.Option.some (key X.ix 0)
-  → svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)) ≡ ok 0
-  → svm.Runtime.Invoke.privAll X.ix (key X.ix 0 ∷ []) (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)) (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)) ≡ ok 0
+  → svm.Runtime.Invoke.known tx (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)) ≡ ok 0
+  → svm.Runtime.Invoke.privAll X.ix (key X.ix 0 ∷ []) (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)) (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)) ≡ ok 0
   → svm.Account.mem (key X.ix 9) X.ix.accs ≡ true
   → svm.Runtime.Invoke.push stack (key X.ix 9) true ≡ ok 0
-  → (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0))) (λ k. length (X.db0 k).bytes) (λ k. false)
-       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)))) ≡ ok y)
+  → (y : ℕ) × (svm.Runtime.CpiStep.translate X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0))) (λ k. length (X.db0 k).bytes) (λ k. false)
+       (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)))) ≡ ok y)
   → (B : ℕ) → svm.sBPF.CorrectS.CUB X B
-  → svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * length (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0)) / 250)
-      + (80 * length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0))) / 250
-         + svm.Runtime.CpiStep.accCost X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (svm.sBPF.InsFull.coreMetas 0))))) + B ≤ svm.sBPF.CorrectI.CPI_COST
+  → svm.Runtime.Budget.INVOKE_UNITS + (9 / 250 + 34 * length (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0)) / 250)
+      + (80 * length (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0))) / 250
+         + svm.Runtime.CpiStep.accCost X.db0 (λ k. length (X.db0 k).bytes) (svm.Runtime.CpiStep.uniq [] (svm.Runtime.Invoke.keysOf (svm.sBPF.CpiDec.expMetas X.ix (perc.Prog.InsFull.coreMetas 0))))) + B ≤ svm.sBPF.CorrectI.CPI_COST
   → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × perc.Bin.Ins.OutW I P X t
     × ((m : ℕ) → svm.Runtime.Machine.runCodeM S clk c (N + m) (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
 withdraw-bytes-world I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op kb pda kn pv pk ps tr B ub cb =
   let wc = wd-call I P X S (svm.Runtime.CpiStep.liftC X.cuse X.callee) tx stack cal k9 ip in
-  let wa = svm.sBPF.WdStrict.wd-acc X S tx stack pda kn pv pk ps tr B ub cb in
-  let r = svm.sBPF.Meter.withdraw-bytesM S clk c tx stack cu X ec ee ek wx lam nx hs ht op kb wc wa in
-  let eq : svm.sBPF.InsSpec.withdraw X.callee X.ix X.db0 ≡ (perc.Global.world I P).run I.ins X.ix X.db0 =
-    ap (λ f. svm.sBPF.InsSpec.withdraw f X.ix X.db0) cal ∙ sym (perc.Bin.Ins.world-ins2 I P X.ix X.db0 op) in
-  (r.0, r.1, std.Path.subst (λ y. svm.sBPF.InsS.OutG X y r.1) eq r.2, r.3)
+  let wa = perc.Prog.WdStrict.wd-acc X S tx stack pda kn pv pk ps tr B ub cb in
+  let r = perc.Prog.InsMeter.withdraw-bytesM S clk c tx stack cu X ec ee ek wx lam nx hs ht op kb wc wa in
+  let eq : perc.Prog.InsSpec.withdraw X.callee X.ix X.db0 ≡ (perc.Global.world I P).run I.ins X.ix X.db0 =
+    ap (λ f. perc.Prog.InsSpec.withdraw f X.ix X.db0) cal ∙ sym (perc.Bin.Ins.world-ins2 I P X.ix X.db0 op) in
+  (r.0, r.1, std.Path.subst (λ y. perc.Prog.InsS.OutG X y r.1) eq r.2, r.3)
 
 -- non-vacuity, for EVERY hash S under which the fixture's pool is the PDA of its seeds: on the funded
 -- Withdraw (1000 of 2100 shares, the pool a PDA of the module) the world's run SUCCEEDS with gWp, and the
 -- bytes HALT without abort; wdSha is such an S, so the premise is satisfiable
 pub withdraw-world-witness : (S : svm.Runtime.Pda.Sha)
-  → svm.Runtime.Pda.create S (svm.sBPF.WdStrict.wdSeedM ixW (look accsW) svm.sBPF.InsFull.TAG_INS false) 2 ≡ std.Option.some POOL
+  → svm.Runtime.Pda.create S (perc.Prog.WdStrict.wdSeedM ixW (look accsW) perc.Prog.InsFull.TAG_INS false) 2 ≡ std.Option.some POOL
   → ((perc.Global.world perc.NonVacuity.I0 PW).run perc.NonVacuity.I0.ins ixW (look accsW) ≡ ok gWp)
     × ((N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × perc.Bin.Ins.OutW perc.NonVacuity.I0 PW XW t
        × ((m : ℕ) → svm.Runtime.Machine.runCodeM S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD (N + m) (svm.Runtime.CpiStep.liftC XW.cuse XW.callee) ixW.accs [] 49852 ixW (look accsW) ≡ svm.Runtime.Machine.endM ixW (look accsW) t))
 unfolding key svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr native.List.replicate svm.Runtime.Invoke.known svm.Runtime.Invoke.privAll svm.Runtime.Invoke.privOne svm.sBPF.CpiDec.expMetas
   svm.Account.mem svm.Runtime.Invoke.push svm.Runtime.Invoke.top svm.Runtime.Invoke.wKeys svm.Runtime.Invoke.sKeys svm.Runtime.Invoke.keysOf svm.Runtime.CpiStep.translate svm.Runtime.CpiStep.uniq
-  svm.Runtime.CpiStep.accCost look svm.Account.nAccs svm.sBPF.InsSpec.kindOf svm.sBPF.InsSpec.len svm.Runtime.Pda.create svm.Account.fld
+  svm.Runtime.CpiStep.accCost look svm.Account.nAccs perc.Prog.InsSpec.kindOf perc.Prog.InsSpec.len svm.Runtime.Pda.create svm.Account.fld
 withdraw-world-witness S pda =
   let lam : (k : ℕ) → (look accsW k).lamports < svm.sBPF.Isa.U64 = look-all (λ a. a.lamports < svm.sBPF.Isa.U64) accsW (unfold AllA in (omega, (omega, (omega, (omega, (omega, (omega, (omega, omega)))))))) in
   let nx : svm.sBPF.RtLift.NX (look accsW) ixW.prog = λ k e. look-all (λ a. a.executable ≡ false) accsW (unfold AllA in (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))) k in
-  (perc.Bin.Ins.world-ins2 perc.NonVacuity.I0 PW ixW (look accsW) refl ∙ sym (svm.sBPF.InsBridgeW.insFull-withdraw (svm.sBPF.Sim.envOf XW) (look accsW) nx wfW.2 omega refl) ∙ wd-reach,
+  (perc.Bin.Ins.world-ins2 perc.NonVacuity.I0 PW ixW (look accsW) refl ∙ sym (perc.Prog.InsBridgeW.insFull-withdraw (svm.sBPF.Sim.envOf XW) (look accsW) nx wfW.2 omega refl) ∙ wd-reach,
    withdraw-bytes-world perc.NonVacuity.I0 PW S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD ixW.accs [] 49852 XW refl refl refl wfW lam nx omega omega refl refl refl refl omega
      pda refl refl refl refl (0, refl) 2000 (λ cix d. omega) omega)
 
@@ -595,6 +595,6 @@ withdraw-world-witness S pda =
 abbrev pub wdSha : svm.Runtime.Pda.Sha
 wdSha = record { h = λ a. POOL; onCurve = λ k. false; lt = λ a. dec-lt POOL (2 ^ 256) refl }
 
-pub withdraw-pda-sat : svm.Runtime.Pda.create wdSha (svm.sBPF.WdStrict.wdSeedM ixW (look accsW) svm.sBPF.InsFull.TAG_INS false) 2 ≡ std.Option.some POOL
+pub withdraw-pda-sat : svm.Runtime.Pda.create wdSha (perc.Prog.WdStrict.wdSeedM ixW (look accsW) perc.Prog.InsFull.TAG_INS false) 2 ≡ std.Option.some POOL
 unfolding svm.Runtime.Pda.create svm.Runtime.Pda.seedsOk svm.Runtime.Pda.pda svm.Bytes.le svm.Bytes.wr native.List.replicate look key
 withdraw-pda-sat = refl
