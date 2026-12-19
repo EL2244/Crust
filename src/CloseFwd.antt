@@ -242,9 +242,9 @@ realize-pass db M v pt rr ii cc sum frb mfb =
   unfold perc.CoreRefresh.realizeV allOk perc.CoreRefresh.mdOk perc.CoreRefresh.md perc.CoreRefresh.U64 perc.CoreRefresh.BPS_DEN in
     grind (pt, rr, ii, cc, sum, mfb, navb, mdl, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
 
--- THE SYNC's MARGIN ROWS (no invariant bounds mark × OI, nor the header margin totals yet): carried as they are
-unfoldable pub syncMargCs : Db → ℕ → ℕ → ℕ → List (Bool × ℕ)
-syncMargCs db M F j = let lb = legB j in
+-- THE SYNC's HEADER MARGIN TOTALS (no invariant bounds them yet): carried as they are
+unfoldable pub syncTotCs : Db → ℕ → ℕ → ℕ → List (Bool × ℕ)
+syncTotCs db M F j = let lb = legB j in
   let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
   let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
   let oi = fld 8 db M (cond isLong 208 216) in let raw = fld 8 db M (cond isLong 224 232) in
@@ -254,19 +254,74 @@ syncMargCs db M F j = let lb = legB j in
   let nMm = cond (act && ltb nMm0 minMm) minMm nMm0 in let nIm = cond (act && ltb nIm0 minMm) minMm nIm0 in
   let oldMm = fld 8 db F (lb + 72) in let oldIm = fld 8 db F (lb + 80) in let tMm0 = fld 8 db F 96 in let tIm0 = fld 8 db F 104 in
   let tMm1 = cond (leb oldMm tMm0) (tMm0 - oldMm) 0 + nMm in let tIm1 = cond (leb oldIm tIm0) (tIm0 - oldIm) 0 + nIm in
-  [ (perc.CoreRefresh.margOk eff oi raw mark mmB minMm, perc.Errors.arithmeticOverflow), (perc.CoreRefresh.margOk eff oi raw mark imB minMm, perc.Errors.arithmeticOverflow)
-  , (ltb tMm1 perc.CoreRefresh.U64, perc.Errors.arithmeticOverflow), (ltb tIm1 perc.CoreRefresh.U64, perc.Errors.arithmeticOverflow) ]
+  [ (ltb tMm1 perc.CoreRefresh.U64, perc.Errors.arithmeticOverflow), (ltb tIm1 perc.CoreRefresh.U64, perc.Errors.arithmeticOverflow) ]
+
+-- ---- THE SYNC's MARGIN ROWS (per leg) from the market notional (`market-oi-trace`) and margin bps ≤ 10000
+-- the ceiling mulDiv of a product bounded by NT, by 1e6, is at most 1e17
+pub mdc-le17 : (a b : ℕ) → a * b ≤ perc.CoreRefresh.NT → perc.CoreRefresh.mdc a b 1000000 ≤ 100000000000000000
+unfolding perc.CoreRefresh.mdc
+mdc-le17 a b h = bsp (eqb (a * b % 1000000) 0) (λ z. rw z (omega h))
+  (λ z. let nz : a * b % 1000000 ≡ 0 → ⊥ = (eqb-eq-false_iff _ _).0 z in rw z (omega (h, nz)))
+
+-- the ceiling mulDiv of x ≤ 1e17 by bps ≤ 10000, over 10000, is at most 1e17
+pub mdc-bps : (x bps : ℕ) → x ≤ 100000000000000000 → bps ≤ 10000 → perc.CoreRefresh.mdc x bps 10000 ≤ 100000000000000000
+unfolding perc.CoreRefresh.mdc
+mdc-bps x bps hx hb =
+  let p : x * bps ≤ 100000000000000000 * 10000 = native.Nat.mul-le-mul hx hb in
+  bsp (eqb (x * bps % 10000) 0) (λ z. rw z (omega p))
+    (λ z. let nz : x * bps % 10000 ≡ 0 → ⊥ = (eqb-eq-false_iff _ _).0 z in rw z (omega (p, nz)))
+
+pub marg-pass : (eff oi raw mark bps floor : ℕ) → eff ≤ oi → oi < 2 ^ 64 → oi * mark ≤ perc.CoreRefresh.NT → bps ≤ 10000
+  → perc.CoreRefresh.margOk eff oi raw mark bps floor ≡ true
+unfolding perc.CoreRefresh.margOk perc.CoreRefresh.mreqOk perc.CoreRefresh.mreq perc.CoreRefresh.mdcOk perc.CoreRefresh.mdOk perc.CoreRefresh.adlDust perc.CoreRefresh.U64 perc.CoreRefresh.POS_SCALE perc.CoreRefresh.BPS_DEN
+marg-pass eff oi raw mark bps floor le ob nt bb =
+  let em : eff * mark ≤ perc.CoreRefresh.NT = perc.CoreRefresh.nt-le eff oi mark le nt in
+  let m1 = mdc-le17 eff mark em in
+  let x = perc.CoreRefresh.mdc eff mark 1000000 in
+  let m2 = mdc-bps x bps m1 bb in
+  let fl1 : eff * mark / 1000000 ≤ 100000000000000000 = omega em in
+  let fl2 : x * bps / 10000 ≤ 100000000000000000 = let p : x * bps ≤ 100000000000000000 * 10000 = native.Nat.mul-le-mul m1 bb in omega p in
+  grind (m1, m2, fl1, fl2, le, ob)
+
+-- a leg's effective quantity is at most its side's OI when its raw basis is at most the side's raw
+pub effq-le : (rawB oi raw : ℕ) → rawB ≤ raw → perc.CoreRefresh.effQ rawB oi raw ≤ oi
+unfolding perc.CoreRefresh.effQ perc.CoreRefresh.mdc
+effq-le rawB oi raw h = bsp (eqb raw 0) (λ z. rw z omega) (λ z.
+  let r0 : 0 < raw = omega ((eqb-eq-false_iff _ _).0 z) in
+  rw z (bsp (leb raw oi) (λ y. rw y (omega (h, (leb-eq-true_iff _ _).0 y))) (λ y. rw y (
+    bsp (eqb rawB raw)
+      (λ w. let e : rawB ≡ raw = (eqb-eq-true_iff _ _).0 w in
+        let ex : rawB * oi % raw ≡ 0 = rw e (mod-self raw oi r0) in
+        let ex' : eqb (rawB * oi % raw) 0 ≡ true = (eqb-eq-true_iff _ _).1 ex in
+        rw ex' (md-le rawB oi raw h))
+      (λ w. let rl : rawB < raw = omega (h, (eqb-eq-false_iff _ _).0 w) in
+        bsp (eqb oi 0)
+          (λ v. let oe : oi ≡ 0 = (eqb-eq-true_iff _ _).0 v in
+            let m = md-le rawB oi raw h in
+            bsp (eqb (rawB * oi % raw) 0) (λ u. rw u m) (λ u. absurd (let z0 : rawB * oi % raw ≡ 0 = rw oe (let m0 : rawB * 0 ≡ 0 = omega in rw m0 (native.Nat.zero-mod raw)) in (eqb-eq-false_iff _ _).0 u z0)))
+          (λ v. let m2 = md-lt rawB oi raw rl (omega ((eqb-eq-false_iff _ _).0 v)) in
+            bsp (eqb (rawB * oi % raw) 0) (λ u. rw u (omega m2)) (λ u. rw u (omega m2))))))))
 
 -- THE SYNC's REQUIRES: the lock rows from lock ≤ header lock and capital + header lock < 2^64, the effective-quantity
--- row from leg raw ≤ market raw (`effq-pass`), the margin rows carried
-pub sync-pass : (db : Db) (M F j lock1 tl1 cap2 : ℕ) → allOk (syncMargCs db M F j) ≡ true
+-- row from leg raw ≤ market raw (`effq-pass`), the per-leg margin rows from the side's notional (`market-oi-trace`)
+-- and the market's margin bps ≤ 10000 (config), the header totals carried
+pub sync-pass : (db : Db) (M F j lock1 tl1 cap2 : ℕ) → allOk (syncTotCs db M F j) ≡ true
   → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
+  → fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216) * fld 8 db M 80 ≤ perc.CoreRefresh.NT
+  → fld 8 db M 136 ≤ 10000 → fld 8 db M 128 ≤ 10000
   → lock1 ≤ tl1 → cap2 + tl1 < 2 ^ 64
   → allOk (perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).cs ≡ true
-sync-pass db M F j lock1 tl1 cap2 mc le lt cb =
-  let e = effq-pass (fld 8 db F (legB j + 48)) (fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216)) (fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)) le
-    (svm.Account.fld-lt 8 db M _) in
-  unfold perc.CoreRefresh.syncN syncMargCs allOk perc.CoreRefresh.U64 in grind (mc, e, lt, cb, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
+sync-pass db M F j lock1 tl1 cap2 mc le nt mmb imb lt cb =
+  let lb = legB j in let side = fld 1 db F (lb + 1) in let rawB = fld 8 db F (lb + 48) in
+  let act = not (eqb side 0) && ltb 0 rawB in let isLong = eqb side 1 in
+  let oi = fld 8 db M (cond isLong 208 216) in let raw = fld 8 db M (cond isLong 224 232) in
+  let eff = cond act (perc.CoreRefresh.effQ rawB oi raw) 0 in
+  let ob = svm.Account.fld-lt 8 db M (cond isLong 208 216) in
+  let e = effq-pass rawB oi raw le ob in
+  let el : eff ≤ oi = bsp act (λ z. rw z (effq-le rawB oi raw le)) (λ z. rw z omega) in
+  let m0 = marg-pass eff oi raw (fld 8 db M 80) (fld 8 db M 136) (fld 8 db M 296) el ob nt mmb in
+  let m1 = marg-pass eff oi raw (fld 8 db M 80) (fld 8 db M 128) (fld 8 db M 296) el ob nt imb in
+  unfold perc.CoreRefresh.syncN syncTotCs allOk perc.CoreRefresh.U64 in grind (mc, e, m0, m1, lt, cb, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
 
 -- the settle never raises the funding reserve
 pub settle-fr : (ab : Bool) (db : Db) (D M F j : ℕ) → (perc.CoreRefresh.settleVG ab db D M F j).fr < 2 ^ 64
@@ -280,19 +335,19 @@ pub settle-lock-le : (ab : Bool) (db : Db) (D M F j : ℕ) → allOk (perc.CoreR
 unfolding perc.CoreRefresh.settleVG allOk
 settle-lock-le ab db D M F j ck le = grind (ck, le, perc.CoreRed.mn-le-l, perc.CoreRed.mn-le-r)
 
--- THE WHOLE REFRESH OF ONE LEG passes, from the settle's premises (`settle-pass`), the market's maxFrontBps ≤ 10000,
--- and the sync's margin rows
+-- THE WHOLE REFRESH OF ONE LEG passes, from the settle's premises (`settle-pass`), the market's OI / notional
+-- (`market-oi-trace`), its maxFrontBps / MM / IM bps ≤ 10000 (config), and the sync's header totals
 pub refresh-pass : (ab : Bool) (core : ℕ) (db : Db) (D M F j slot : ℕ) → j < 8
   → perc.Showcase.PnlInv.LS core db → perc.Buckets.Inv3 core db → perc.Showcase.PnlInv.BR core db
   → perc.Global.AllP (perc.Global.DexCons core) db
   → perc.Global.isDex core (db D) ≡ true → perc.Global.Member core true db D M → perc.Global.Member core false db D F
   → eqb (fld 1 db F (legB j)) 0 ≡ false → fld 32 db F (legB j + 16) ≡ M → perc.LockSum.LockAt db F
   → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
-  → fld 2 db M 6 ≤ 10000
+  → perc.CoreRefresh.OiR db M → fld 2 db M 6 ≤ 10000 → fld 8 db M 136 ≤ 10000 → fld 8 db M 128 ≤ 10000
   → (ab ≡ true) ⊎ ((perc.CoreRefresh.settleVG ab db D M F j).sf ≡ 0)
-  → allOk (syncMargCs db M F j) ≡ true
+  → allOk (syncTotCs db M F j) ≡ true
   → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
-refresh-pass ab core db D M F j slot j8 ls i3 br c1 dd mM mF act key L rle mfb nb mc =
+refresh-pass ab core db D M F j slot j8 ls i3 br c1 dd mM mF act key L rle oir mfb mmb imb nb mc =
   let v = perc.CoreRefresh.settleVG ab db D M F j in
   let z = perc.CoreRefresh.realizeV db M v in
   let sum = dex-sum core db D c1 dd in
@@ -310,6 +365,8 @@ refresh-pass ab core db D M F j slot j8 ls i3 br c1 dd mM mF act key L rle mfb n
   let lockle = lock-le db F j j8 act L in
   let ll = settle-lock-le ab db D M F j s1 lockle in
   let cb : z.cap + v.tl < 2 ^ 64 = omega (S.0, S.1, S.2, Z.0, Z.1, Z.2, capB, sum) in
-  let s3 = sync-pass db M F j v.lock v.tl z.cap mc rle ll cb in
+  let nt : fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216) * fld 8 db M 80 ≤ perc.CoreRefresh.NT
+    = bsp (eqb (fld 1 db F (legB j + 1)) 1) (λ z. rw z oir.2) (λ z. rw z oir.3) in
+  let s3 = sync-pass db M F j v.lock v.tl z.cap mc rle nt mmb imb ll cb in
   unfold perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in
     rw (svm.Contract.allOk-append v.cs (std.List.◌++◌ z.cs _), svm.Contract.allOk-append z.cs _, s1, s2, s3) refl
