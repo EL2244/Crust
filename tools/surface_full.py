@@ -1,0 +1,28 @@
+# AUDIT SURFACE of the declared insurance module's promise set (share-sum, owner-only, conservation, no double claim, rent,
+# delay) and their witnesses, exact name resolution. python3 tools/surface_full.py
+import sys, runpy
+sys.argv = ['x', '../svm-antt', '.']
+g = runpy.run_path('tools/spec_closure.py', run_name='lib')
+decl, closure = g['decl'], g['closure']
+PR = ['perc.ShareSumD:share-traceD', 'perc.InsPromisesD:owner-onlyD', 'perc.InsPromisesD:dep-cons', 'perc.InsPromisesD:wd-claim', 'perc.InsPromisesD:req-cons',
+      'perc.InsPromisesD:cancel-cons', 'perc.InsPromisesD:close-rent', 'perc.InsPromisesD:delay-wd']
+NV = ['perc.ShareSumDFx:nv-share-traceD', 'perc.ShareSumDFx:nv-owner-onlyD', 'perc.ShareSumDFx:nv-delay-wd', 'perc.ShareSumDFx:nv-wd-claim', 'perc.ShareSumDFx:nv-dep-cons',
+      'perc.ShareSumDFx:nv-close-rent', 'perc.ShareSumDFx:nv-req-cancel']
+def cat(x, roots):
+    m = decl[x]['mod']
+    if x in roots: return 'P2' if x in PR else 'P4'
+    if m.startswith('svm.'): return 'O1'
+    if m in ('perc.Prog.InsDecl', 'perc.Prog.InsDecl2'): return 'P1-decl'
+    if m in ('perc.Prog.Ins', 'perc.Prog.InsFull'): return 'P1-helpers'
+    if m in ('perc.Prog.InsWorld', 'perc.ShareSum', 'perc.Receipts', 'perc.Ins.Layout', 'perc.ShareSumD', 'perc.InsPromisesD'): return 'P3-ins'
+    if m == 'perc.ShareSumDFx': return 'P4-fixture'
+    return 'OTHER'
+for label, roots in (('promises only', PR), ('promises + witnesses', PR + NV)):
+    c = closure(roots); t = {}
+    for x in c:
+        k = cat(x, roots); t[k] = t.get(k, 0) + decl[x]['lines']
+    print(label, dict(sorted(t.items())))
+for r in PR + NV:
+    print(' ', r.split(':')[1], 'statement', decl[r]['lines'])
+c = closure(PR)
+print('P3-ins defs:', ', '.join(f"{x.split(':')[1]}={decl[x]['lines']}" for x in sorted(c, key=lambda x: -decl[x]['lines']) if cat(x, PR) == 'P3-ins'))
