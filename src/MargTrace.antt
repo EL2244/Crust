@@ -964,3 +964,71 @@ alloc-syncb core db M S mid W sm sf ms oir cfg ac me = bsp (ltb (perc.CoreRefres
     let fM : svm.Contract.apply es db M ≡ db M = svm.Contract.apply-frame es db M (unfold perc.Showcase.PnlStep.allocL svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf ms) in
     let g : (w o : ℕ) → fld w (svm.Contract.apply es db) M o ≡ fld w db M o = λ w o. unfold fld in rw fM refl in
     rw e (rw (z1, z48) (omega, rw (g 8 216, g 8 80) oir.3, rw (g 8 136) (unfold fld in cfg.1), rw (g 8 128) (unfold fld in cfg.2), rw (g 8 296) (unfold fld in cfg.3))))
+
+-- SyncB from its facts: the leg on side s (or flat with no raw), its raw within that side's raw, both sides'
+-- notional, the config
+pub syncb-mk : (e : Db) (M F j s : ℕ) → (s ≡ 0) ⊎ ((s ≡ 1) ⊎ (s ≡ 2)) → fld 1 e F (legB j + 1) ≡ s
+  → fld 8 e F (legB j + 48) ≤ fld 8 e M (cond (eqb s 1) 224 232)
+  → fld 8 e M 208 * fld 8 e M 80 ≤ perc.CoreRefresh.NT → fld 8 e M 216 * fld 8 e M 80 ≤ perc.CoreRefresh.NT
+  → fld 8 e M 136 ≤ 10000 → fld 8 e M 128 ≤ 10000 → fld 8 e M 296 ≤ 100000000000000000
+  → SyncB e M F j
+syncb-mk e M F j s ss sd le nL nS c1 c2 c3 = rw sd (le, go ss, c1, c2, c3)
+  where
+    go : (s ≡ 0) ⊎ ((s ≡ 1) ⊎ (s ≡ 2)) → fld 8 e M (cond (eqb s 1) 208 216) * fld 8 e M 80 ≤ perc.CoreRefresh.NT
+    go (inl x) = rw x nS
+    go (inr (inl x)) = rw x nL
+    go (inr (inr x)) = rw x nS
+
+-- ==== THE MARKET FIELDS A SYNC's BOUNDS READ, carried across steps
+abbrev pub MF : Db → Db → ℕ → Type 0
+MF d e M = (o : ℕ) → O8 o → fld 8 e M o ≡ fld 8 d M o
+
+pub mf-refl : (d : Db) (M : ℕ) → MF d d M
+mf-refl d M o c = refl
+
+pub mf-trans : (d e f : Db) (M : ℕ) → MF d e M → MF e f M → MF d f M
+mf-trans d e f M x y o c = y o c ∙ x o c
+
+pub mf-eq : (d e : Db) (M : ℕ) → e M ≡ d M → MF d e M
+mf-eq d e M p o c = unfold fld in rw p refl
+
+pub mf-dbeq : (d e : Db) (M : ℕ) → d ≡ e → MF d e M
+mf-dbeq d e M p = rw (← p) (mf-refl d M)
+
+pub mf-apply : (es : List svm.Contract.Eff) (d : Db) (M : ℕ) → ((o : ℕ) → O8 o → svm.Contract.missesAll es M o 8 ≡ true) → MF d (svm.Contract.apply es d) M
+mf-apply es d M h o c = svm.Contract.fld-apply-miss es d M o 8 (h o c)
+
+-- SyncB along an MF and the leg's side / raw
+pub syncb-mf : (d e : Db) (M F j : ℕ) → MF d e M → fld 1 e F (legB j + 1) ≡ fld 1 d F (legB j + 1) → fld 8 e F (legB j + 48) ≡ fld 8 d F (legB j + 48)
+  → SyncB d M F j → SyncB e M F j
+syncb-mf d e M F j m s r S = syncb-tr d e M F j m s r S
+
+-- the O8 offsets miss every write at 288 / 304 / 352 (activeLegs, rewards, premium)
+pub o8-far : (o : ℕ) → O8 o → ((o + 8 ≤ 288) ⊎ (296 ≤ o)) × ((o + 8 ≤ 304) ⊎ (312 ≤ o)) × ((o + 8 ≤ 352) ⊎ (360 ≤ o))
+o8-far o (inl e) = rw e (inl omega, inl omega, inl omega)
+o8-far o (inr (inl e)) = rw e (inl omega, inl omega, inl omega)
+o8-far o (inr (inr (inl e))) = rw e (inl omega, inl omega, inl omega)
+o8-far o (inr (inr (inr (inl e)))) = rw e (inr omega, inl omega, inl omega)
+o8-far o (inr (inr (inr (inr (inl e))))) = rw e (inl omega, inl omega, inl omega)
+o8-far o (inr (inr (inr (inr (inr (inl e)))))) = rw e (inl omega, inl omega, inl omega)
+o8-far o (inr (inr (inr (inr (inr (inr (inl e))))))) = rw e (inl omega, inl omega, inl omega)
+o8-far o (inr (inr (inr (inr (inr (inr (inr e))))))) = rw e (inl omega, inl omega, inl omega)
+
+-- what a credit writes on its leg: the side when it was flat, the raw basis plus rc
+pub credit-reads : (d : Db) (M F j s rc : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → fld 8 d F (legB j + 48) + rc < 2 ^ 64 → s < 256
+  → (fld 8 (svm.Contract.apply (perc.CoreLiq.creditEffects d M F j s rc) d) F (legB j + 48) ≡ fld 8 d F (legB j + 48) + rc)
+    × (fld 1 (svm.Contract.apply (perc.CoreLiq.creditEffects d M F j s rc) d) F (legB j + 1) ≡ cond (eqb (fld 1 d F (legB j + 1)) 0) s (fld 1 d F (legB j + 1)))
+credit-reads d M F j s rc j8 lF mf b s8 =
+  let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+  let c = eqb (fld 1 d F (legB j + 1)) 0 in
+  ( unfold perc.CoreLiq.creditEffects in bsp c (λ z. rw z (simp (svm.Contract.fx, lF, mf, fm) (grind (b, j8, mf, svm.Account.fld-lt 8 d M (perc.CoreLiq.kO s), svm.Account.fld-lt 8 d M 288))))
+      (λ z. rw z (simp (svm.Contract.fx, lF, mf, fm) (grind (b, j8, mf))))
+  , unfold perc.CoreLiq.creditEffects in bsp c
+      (λ z. rw z (simp (svm.Contract.fx, lF, mf, fm) (grind (j8, s8, svm.Account.fld-lt 8 d M (perc.CoreLiq.kO s), svm.Account.fld-lt 8 d M 288, b))))
+      (λ z. rw z (svm.Contract.fld-apply-miss _ d F (legB j + 1) 1 (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf))) )
+
+pub credit-mq : (d : Db) (M F j s rc o : ℕ) → eqb M F ≡ false → O8 o → svm.Contract.missesAll (perc.CoreLiq.creditEffects d M F j s rc) M o 8 ≡ true
+unfolding perc.CoreLiq.creditEffects svm.Contract.missesAll svm.Contract.misses
+credit-mq d M F j s rc o mf c = let f = o8-far o c in
+  bsp (eqb (fld 1 d F (legB j + 1)) 0) (λ z. rw z (grind (mf, f.0))) (λ z. rw z (grind_qf mf))
