@@ -329,3 +329,56 @@ close-live I P s ix pi op sl so h lp =
   ( record { db = svm.Account.commit ws db post ; slot = ix.slot } , st , refl
   , ap (λ a. a.lamports) (svm.Account.commit-live ws db post (key ix 1) m1 l1') ∙ CL.0
   , (post, run) )
+
+-- ---- traces compose
+pub reach-app : {w : svm.Trace.World} {g d : svm.Trace.St} (e : svm.Trace.St) → svm.Trace.Reach w g d → svm.Trace.Reach w d e → svm.Trace.Reach w g e
+reach-app e r1 svm.Trace.here = r1
+reach-app e r1 (svm.Trace.next rc st) = svm.Trace.next (reach-app _ r1 rc) st
+
+-- an account the run left alone, funded, reads the same after the write-back
+pub commit-same : (w : List ℕ) (pre post : Db) (k : ℕ) → post k ≡ pre k → 0 < (pre k).lamports → svm.Account.commit w pre post k ≡ pre k
+unfolding svm.Account.commit svm.Account.reap
+commit-same w pre post k e lp = bsp (mem k w)
+  (λ m. rw (m, e) (let z : eqb (pre k).lamports 0 ≡ false = (eqb-eq-false_iff _ _).1 (λ x. omega (x, lp)) in rw z refl)) (λ m. rw m refl)
+
+-- ==== WHAT THE WITHDRAWAL LEAVES IN THE RECEIPT: burn fewer shares, the same magic, owner binding, owner and size, no
+-- fewer lamports (its Core CPI keeps the module's accounts)
+pub wd-rec : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → ix.prog ≡ I.ins → svm.Bytes.rd 1 ix.ixd 0 ≡ 2
+  → allOk (perc.Ins.Module.withdrawChecks (perc.Ins.Module.kindOf ix db) ix db) ≡ true → (perc.Global.world I P).run ix.prog ix db ≡ ok post
+  → (fld 8 post (key ix 1) perc.Ins.Layout.R_shares ≡ fld 8 db (key ix 1) perc.Ins.Layout.R_shares - svm.Bytes.rd 8 ix.ixd 1)
+    × (fld 4 post (key ix 1) 0 ≡ fld 4 db (key ix 1) 0) × (fld 32 post (key ix 1) perc.Ins.Layout.R_owner ≡ fld 32 db (key ix 1) perc.Ins.Layout.R_owner)
+    × ((post (key ix 1)).owner ≡ (db (key ix 1)).owner) × (native.List.length (post (key ix 1)).bytes ≡ native.List.length (db (key ix 1)).bytes)
+    × ((db (key ix 1)).lamports ≤ (post (key ix 1)).lamports)
+unfolding perc.Ins.Module.withdraw perc.Ins.Module.withdrawEffects
+wd-rec I P ix db post pi op h run =
+  let r = key ix 1 in let p0 = key ix 0 in let k = perc.Ins.Module.kindOf ix db in
+  let w0 : perc.Ins.Module.withdraw (perc.Global.coreCallee I P I.ins ix.signers) ix db ≡ ok post
+    = ap (λ f. f (perc.Global.coreCallee I P I.ins ix.signers) ix db) perc.Bin.Ins.withdraw-same
+      ∙ sym (perc.Bin.Ins.world-ins2 I P ix db op) ∙ std.Path.subst (λ q. (perc.Global.world I P).run q ix db ≡ ok post) pi run in
+  let b = svm.Account.bind-ok _ _ post w0 in
+  let q = svm.Contract.step-ok _ _ db b.0 b.1 in
+  let X : (svm.Account.isDup ix 1 ≡ false) × (leb 10 (svm.Account.nAccs ix) ≡ true) × (eqb (perc.Ins.Module.len db r) perc.Ins.Layout.REC_SIZE ≡ true)
+      × (leb perc.Ins.Layout.POOL_SIZE (perc.Ins.Module.len db p0) ≡ true) × (eqb (db r).owner ix.prog ≡ true)
+    = unfold perc.Ins.Module.withdrawChecks perc.Ins.Module.poolChecks perc.Ins.Module.receiptChecks perc.Ins.Module.nonDup allOk in grind_qf h in
+  let n10 : eqb r p0 ≡ false = (eqb-eq-false_iff _ _).1 (λ x. svm.Account.nonDup-ne ix 1 0 X.0 omega (omega ((native.Bool.leb-eq-true_iff _ _).0 X.1)) x) in
+  let lr : native.List.length (db r).bytes ≡ perc.Ins.Layout.REC_SIZE = (eqb-eq-true_iff _ _).0 (unfold perc.Ins.Module.len in X.2) in
+  let lp : perc.Ins.Layout.POOL_SIZE ≤ native.List.length (db p0).bytes = (native.Bool.leb-eq-true_iff _ _).0 (unfold perc.Ins.Module.len in X.3) in
+  let R = perc.ShareSum.wd-reads ix db n10 lr lp in
+  let L = perc.Ins.Module.wLocal ix db in let Q = perc.Ins.Module.wQueue ix db in
+  let ap0 : svm.Contract.apply (std.List.◌++◌ L Q) db ≡ svm.Contract.apply Q (svm.Contract.apply L db) = svm.Contract.apply-append L Q db in
+  let fE : (o w : ℕ) → svm.Contract.missesAll L r o w ≡ true → o + w ≤ 88 → fld w (svm.Contract.apply (std.List.◌++◌ L Q) db) r o ≡ fld w db r o = λ o w mL h88.
+      rw ap0 (svm.Contract.fld-apply-miss Q (svm.Contract.apply L db) r o w (perc.ShareSum.wq-miss ix db r o w h88) ∙ svm.Contract.fld-apply-miss L db r o w mL) in
+  let mg : fld 4 b.0 r 0 ≡ fld 4 db r 0 = rw (← q.1) (fE 0 4 (unfold perc.Ins.Module.wLocal svm.Contract.missesAll svm.Contract.misses in grind_qf n10) omega) in
+  let ow : fld 32 b.0 r perc.Ins.Layout.R_owner ≡ fld 32 db r perc.Ins.Layout.R_owner = rw (← q.1) (fE 48 32 (unfold perc.Ins.Module.wLocal svm.Contract.missesAll svm.Contract.misses in grind_qf n10) omega) in
+  let sh : fld 8 b.0 r perc.Ins.Layout.R_shares ≡ fld 8 db r perc.Ins.Layout.R_shares - svm.Bytes.rd 8 ix.ixd 1 = rw (← q.1) R.0 in
+  let ob : (b.0 r).owner ≡ (db r).owner = rw (← q.1) (svm.Contract.apply-owner _ db r) in
+  let lb : native.List.length (b.0 r).bytes ≡ native.List.length (db r).bytes = rw (← q.1) (svm.Contract.apply-length _ db r) in
+  let lab : (b.0 r).lamports ≡ (db r).lamports = rw (← q.1) (svm.Serial.apply-lamports _ db r (perc.Receipts.nolam-withdraw ix db)) in
+  let oi : (b.0 r).owner ≡ I.ins = ob ∙ (eqb-eq-true_iff _ _).0 X.4 ∙ pi in
+  let kp : svm.Trace.Kept (b.0 r) (post r) = bsp (ltb 0 (perc.Ins.Module.payout k ix db))
+    (λ z. let h2 = rw z at b.2 in let b2 = svm.Account.bind-ok _ _ post h2 in let e = perc.Global.step-nil _ b.0 b2.0 b2.1 in
+      std.Path.subst (λ x. svm.Trace.Kept (x r) (post r)) e ((perc.ShareSum.callee-ck I P I.ins ix.signers _ b2.0 post (rw pi at b2.2)).0 r
+        (std.Path.subst (λ x. (x r).owner ≡ I.ins) (sym e) oi)))
+    (λ z. let h2 = rw z at b.2 in let e : b.0 ≡ post = perc.CoreLiqPost.ok-inj b.0 post h2 in rw e (refl, refl, omega)) in
+  let g : (w o : ℕ) → fld w post r o ≡ fld w b.0 r o = λ w o. svm.Account.fld-bytes w b.0 post r o kp.0 in
+  ( g 8 _ ∙ sh , g 4 0 ∙ mg , g 32 _ ∙ ow , kp.1 ∙ ob , ap native.List.length kp.0 ∙ lb , omega (kp.2, lab) )
