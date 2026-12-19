@@ -61,7 +61,8 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
 - **HDR-ROOM** (`Room`, TEMP in slop_check): each header margin total has 2^60 to spare. It can be checked at the pre-state.
   - To discharge it: thread `MargAt` per op as an op-level invariant in `LegW`. The per-step route is impossible because a debit breaks `FlatAt` until its sync, and every op syncs right after each debit. Then Σ over 8 slots ≤ 8·2^60 < 2^64.
   - The team-lead decided on the honest route: no pre-state shortcut.
-- **Config premises**, as listed in `PB`. Put them in ONE genesis clause `MarketCfg` (maxFrontBps ≤ 10000, MM/IM bps ≤ 10000, minMm ≤ 1e17, the OI cap), plus a frame lemma that no ported op writes those fields.
+- **Config premises** (done: `MarketOi.MarketCfg` genesis clause, kept by `market-cfg-trace`: `MktO` now carries
+  `CfgEq`, `SP.keep` the four fields), as listed in `PB`. Put them in ONE genesis clause `MarketCfg` (maxFrontBps ≤ 10000, MM/IM bps ≤ 10000, minMm ≤ 1e17, the OI cap), plus a frame lemma that no ported op writes those fields.
   - Upstream init only requires minMm > 0.
 
 ## Next (in order)
