@@ -4,7 +4,7 @@
 -- pair facts `PB2` (A's and B's posPnl within the market total, A's and B's capital within the Dex's), B's bounds
 -- still hold after it.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌^◌
-from native.Bool use eqb, leb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.Bool use eqb, leb, eqb-eq-true_iff
 from std.Bool use Bool, true, false, cond
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
 from std.List use List, [], ◌∷◌
@@ -300,23 +300,7 @@ close-mid d2 M A B kA kB qty slot f ka kb lA lB lM ma mb ab fA fB sA sB oir mmb 
   , k80 )
 
 
--- ---- HEADER ROOM ACROSS A REFRESH OF SLOT j: the header totals become (old totals − slot j's old margin) + its new
--- margin and slot j holds the new margin, so the totals without slot j are unchanged
-pub refresh-tot : (ab : Bool) (db : Db) (D M F j slot : ℕ) → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true →
-  let v = perc.CoreRefresh.refreshVG ab db D M F j slot in
-    (v.tMm ≡ cond (leb (fld 8 db F (legB j + 72)) (fld 8 db F 96)) (fld 8 db F 96 - fld 8 db F (legB j + 72)) 0 + v.cMm)
-  × (v.tIm ≡ cond (leb (fld 8 db F (legB j + 80)) (fld 8 db F 104)) (fld 8 db F 104 - fld 8 db F (legB j + 80)) 0 + v.cIm)
-  × (v.tMm < 2 ^ 64) × (v.tIm < 2 ^ 64)
-unfolding perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV
-refresh-tot ab db D M F j slot h =
-  let sv = perc.CoreRefresh.settleVG ab db D M F j in let z = perc.CoreRefresh.realizeV db M sv in
-  let y = perc.CoreRefresh.syncN db M F j sv.lock sv.tl z.cap in
-  let a1 = rw (svm.Contract.allOk-append sv.cs (std.List.◌++◌ z.cs y.cs)) at h in
-  let a1b : allOk (std.List.◌++◌ z.cs y.cs) ≡ true = grind_qf a1 in
-  let a2 = rw (svm.Contract.allOk-append z.cs y.cs) at a1b in
-  let ay : allOk y.cs ≡ true = grind_qf a2 in
-  unfold perc.CoreRefresh.syncN allOk perc.CoreRefresh.U64 in grind ay
-
+-- ---- HEADER ROOM ACROSS A REFRESH OF SLOT j (`MargSum.refresh-tot`): the totals without slot j are unchanged
 pub sar-rooms : (ab : Bool) (db : Db) (D M F j slot : ℕ) → j < 8 → native.List.length (db F).bytes ≡ 976
   → eqb D F ≡ false → eqb M F ≡ false → allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
   → perc.CloseFwd.RoomS db F j
@@ -325,7 +309,7 @@ sar-rooms ab db D M F j slot j8 lF df mf h rs =
   let v = perc.CoreRefresh.refreshVG ab db D M F j slot in
   let e = svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot v) db in
   let fd : eqb F D ≡ false = perc.Showcase.PnlStep.flp df in let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
-  let R = refresh-tot ab db D M F j slot h in
+  let R = perc.MargSum.refresh-tot ab db D M F j slot h in
   let b1 : v.cMm < 2 ^ 64 = omega (R.0, R.2) in let b2 : v.cIm < 2 ^ 64 = omega (R.1, R.3) in
   let T : (fld 8 e F 96 ≡ v.tMm) × (fld 8 e F 104 ≡ v.tIm) × (fld 8 e F (legB j + 72) ≡ v.cMm) × (fld 8 e F (legB j + 80) ≡ v.cIm)
     = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, lF, df, mf, fd, fm) (grind (R.2, R.3, b1, b2, j8)) in
