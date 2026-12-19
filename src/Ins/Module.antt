@@ -331,7 +331,8 @@ requestChecks k ix db =
   , (eqb (fld 8 db r R_pending) 0, withdrawAlreadyPending) ]
   (std.List.◌++◌ (mktLoads db (key ix 3) (fld 32 db p P_percolatorProg))
   [ (mulDivOk req (reqNav k ix db) S, arithmeticOverflow)
-  , (ltb (ix.slot + delay) U64, arithmeticOverflow) ])))))
+  , (ltb (ix.slot + delay) U64, arithmeticOverflow)
+  , (not (db r).executable, svm.sBPF.Prog.E_IMMUTABLE) ])))))
 
 unfoldable pub requestEffects : ℕ → Ix → Db → List Eff
 requestEffects k ix db = let p = key ix 0 in let r = key ix 1 in let req = rd 8 ix.ixd 1 in
@@ -340,13 +341,20 @@ requestEffects k ix db = let p = key ix 0 in let r = key ix 1 in let req = rd 8 
   , wfield 8 r R_unlock (ix.slot + fld 8 db p P_withdrawDelaySlots)
   , wfield 8 r R_exitCap (req * reqNav k ix db / fld 8 db p P_totalShares) ]
 
+-- a handler's Prog program run as a function of the instruction (the clock timestamp and callee play no part)
+abbrev pub envOf : Ix → svm.sBPF.Prog.Env
+envOf ix = record { ix = ix ; ts = 0 ; callee = λ i d. err 0 }
+
+-- what Op 4 requires and writes (proved of its Prog program: perc.Prog.InsBridge.req-spec)
+unfoldable pub requestStep : Ix → Db → Res Db
+requestStep ix db = let k = kindOf ix db in step (requestChecks k ix db) (requestEffects k ix db) db
+
+-- Op 4 RequestWithdraw: THE PROG PROGRAM IS THE MODEL
 unfoldable pub requestWithdraw : Ix → Db → Res Db
-requestWithdraw ix db = let k = kindOf ix db in step (requestChecks k ix db) (requestEffects k ix db) db
+requestWithdraw ix db = svm.sBPF.Prog.runP (envOf ix) perc.Prog.Ins.requestP db
 
 -- ---- Op 5 CancelWithdraw. Accounts: 0 receipt (W), 1 owner (S). Data [5]. THE PROG PROGRAM IS THE MODEL: its tests
 -- and writes are extracted from `perc.Prog.Ins.cancelP` (`svm.sBPF.ProgSpec`), not written by hand.
-abbrev pub envOf : Ix → svm.sBPF.Prog.Env
-envOf ix = record { ix = ix ; ts = 0 ; callee = λ i d. err 0 }
 unfoldable pub cancelChecks : Ix → Db → List (Bool × ℕ)
 cancelChecks ix db = (svm.sBPF.ProgSpec.ex (envOf ix) perc.Prog.Ins.cancelP (db, λ j. 0)).0
 unfoldable pub cancelEffects : Ix → Db → List Eff
@@ -365,7 +373,7 @@ dispatch init core ix db = cond (leb 1 (ixLen ix)) (byOp (rd 1 ix.ixd 0)) (err i
 
 -- reading an extraction (svm.sBPF.ProgSpec)
 pub unfolding SPEC = (svm.sBPF.ProgSpec.ex, svm.sBPF.ProgSpec.exE, svm.sBPF.ProgSpec.evL, svm.sBPF.ProgSpec.kL, svm.sBPF.ProgSpec.wdataL,
-  svm.sBPF.ProgSpec.failOf, svm.sBPF.ProgSpec.accT, svm.sBPF.Examples.seqs, svm.sBPF.Prog.binop, svm.sBPF.Prog.b2n, svm.sBPF.Prog.fits,
+  svm.sBPF.ProgSpec.failOf, svm.sBPF.ProgSpec.accT, svm.sBPF.ProgSpec.iteL, svm.sBPF.Examples.seqs, svm.sBPF.Prog.binop, svm.sBPF.Prog.b2n, svm.sBPF.Prog.fits,
   svm.sBPF.Prog.setL, svm.sBPF.Prog.canChange, svm.Contract.apply)
 
 pub dup0 : (ix : Ix) → isDup ix 0 ≡ false

@@ -301,34 +301,9 @@ closeReceipt ix db = step (closeChecks ix db) (closeEffs db (key ix 0) (key ix 1
 unfoldable pub reqNav : ℕ → Ix → Db → ℕ
 reqNav k ix db = cond (liveMkt db (key ix 3) (fld 32 db (key ix 0) P_percolatorProg) (key ix 0)) (dNav k db (key ix 3)) 0
 
-unfoldable pub requestChecks : ℕ → Ix → Db → List (Bool × ℕ)
-requestChecks k ix db =
-  let p = key ix 0 in let r = key ix 1 in let req = rd 8 ix.ixd 1 in
-  let S = fld 8 db p P_totalShares in let delay = fld 8 db p P_withdrawDelaySlots in
-  std.List.◌++◌ ((leb 4 (nAccs ix), notEnoughAccountKeys) ∷ nonDup ix 0 4) (std.List.◌++◌
-  [ (leb 9 (ixLen ix), invalidInstructionData)
-  , (isWritable ix 1, invalidAccountData)
-  , (isSigner ix 2, missingRequiredSignature) ]
-  (std.List.◌++◌ (poolChecks ix db p) (std.List.◌++◌ (receiptChecks ix db r p (key ix 2)) (std.List.◌++◌
-  [ (ltb 0 req, invalidParams)
-  , (ltb 0 delay, invalidParams)
-  , (eqb (key ix 3) (fld 32 db p P_market), mktMismatch)
-  , (ltb 0 S, nonzeroState)
-  , (leb req (fld 8 db r R_shares), insufficientFunds)
-  , (eqb (fld 8 db r R_pending) 0, withdrawAlreadyPending) ]
-  (std.List.◌++◌ (mktLoads db (key ix 3) (fld 32 db p P_percolatorProg))
-  [ (mulDivOk req (reqNav k ix db) S, arithmeticOverflow)
-  , (ltb (ix.slot + delay) U64, arithmeticOverflow) ])))))
-
-unfoldable pub requestEffects : ℕ → Ix → Db → List Eff
-requestEffects k ix db = let p = key ix 0 in let r = key ix 1 in let req = rd 8 ix.ixd 1 in
-  [ wfield 8 r R_pending req
-  , wfield 8 r R_requestSlot ix.slot
-  , wfield 8 r R_unlock (ix.slot + fld 8 db p P_withdrawDelaySlots)
-  , wfield 8 r R_exitCap (req * reqNav k ix db / fld 8 db p P_totalShares) ]
-
-unfoldable pub requestWithdraw : Ix → Db → Res Db
-requestWithdraw ix db = let k = kindOf ix db in step (requestChecks k ix db) (requestEffects k ix db) db
+-- Op 4: no hand copy; the model's request is its Prog program (perc.Ins.Module.requestWithdraw)
+abbrev pub requestWithdraw : Ix → Db → Res Db
+requestWithdraw = perc.Ins.Module.requestWithdraw
 
 -- Op 5: no hand copy; the model's cancel is its Prog program's extraction (svm.sBPF.ProgSpec)
 abbrev pub cancel : Ix → Db → Res Db
