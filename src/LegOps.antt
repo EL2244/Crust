@@ -312,3 +312,67 @@ free-same core i ri d e F j j8 lF h =
             (λ y. rw (fr k ((eqb-eq-false_iff _ _).0 y)) refl)
         ; mk = λ M2 o l. unfold fld in rw (fr M2 (λ x. let z2 : 464 ≡ 976 = sym l ∙ ap (λ y. native.List.length (d y).bytes) x ∙ lF in absurd cc)) refl })
     (λ z. same-eq core i d e (perc.CoreLiqPost.ok-inj d e (rw z at h1)))
+
+-- ---- AN OP'S STEPS ON MARKET M AND PORTFOLIOS A, B: each moves A's / B's sums on M and M's total, with
+-- the imbalance booked as `up` (legs up or total down) and `dn` (legs down or total up); the rest is framed.
+-- The op nets out when up ≤ dn.
+pub record Mv (core i : ℕ) (d e : Db) (M A B : ℕ) : Type 0 where
+  pub own : (k : ℕ) → (e k).owner ≡ (d k).owner
+  pub len : (k : ℕ) → native.List.length (e k).bytes ≡ native.List.length (d k).bytes
+  pub frP : (k M2 : ℕ) → (k ≡ A → ⊥) → (k ≡ B → ⊥) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → legI i e k M2 ≡ legI i d k M2
+  pub frM : (M2 : ℕ) → (M2 ≡ M → ⊥) → (d M2).owner ≡ core → native.List.length (d M2).bytes ≡ 464 → fld 8 e M2 (iTot i) ≡ fld 8 d M2 (iTot i)
+  pub othA : (M2 : ℕ) → (M2 ≡ M → ⊥) → legI i e A M2 ≡ legI i d A M2
+  pub othB : (M2 : ℕ) → (M2 ≡ M → ⊥) → legI i e B M2 ≡ legI i d B M2
+  pub up : ℕ
+  pub dn : ℕ
+  pub bal : legI i e A M + legI i e B M + fld 8 d M (iTot i) + dn ≡ legI i d A M + legI i d B M + fld 8 e M (iTot i) + up
+
+pub mv-same : (core i : ℕ) (d e : Db) (M A B : ℕ) → native.List.length (d A).bytes ≡ 976 → native.List.length (d B).bytes ≡ 976
+  → (d A).owner ≡ core → (d B).owner ≡ core → (d M).owner ≡ core → native.List.length (d M).bytes ≡ 464 → Same core i d e → Mv core i d e M A B
+mv-same core i d e M A B lA lB oA oB oM lM s = record { own = s.own ; len = s.len ; frP = λ k M2 na nb o l. s.pf k M2 o l ; frM = λ M2 n o l. s.mk M2 o l
+  ; othA = λ M2 n. s.pf A M2 oA lA ; othB = λ M2 n. s.pf B M2 oB lB ; up = 0 ; dn = 0
+  ; bal = omega (s.pf A M oA lA, s.pf B M oB lB, s.mk M oM lM) }
+
+pub mv-trans : (core i : ℕ) (d e f : Db) (M A B : ℕ) → (x : Mv core i d e M A B) → (y : Mv core i e f M A B)
+  → (z : Mv core i d f M A B) × (z.up ≡ x.up + y.up) × (z.dn ≡ x.dn + y.dn)
+mv-trans core i d e f M A B x y =
+  ( record { own = λ k. y.own k ∙ x.own k ; len = λ k. y.len k ∙ x.len k
+      ; frP = λ k M2 na nb o l. y.frP k M2 na nb (x.own k ∙ o) (x.len k ∙ l) ∙ x.frP k M2 na nb o l
+      ; frM = λ M2 n o l. y.frM M2 n (x.own M2 ∙ o) (x.len M2 ∙ l) ∙ x.frM M2 n o l
+      ; othA = λ M2 n. y.othA M2 n ∙ x.othA M2 n ; othB = λ M2 n. y.othB M2 n ∙ x.othB M2 n
+      ; up = x.up + y.up ; dn = x.dn + y.dn ; bal = omega (x.bal, y.bal) }
+  , refl, refl )
+
+pub mv-op2 : (core i : ℕ) (d e : Db) (M A B : ℕ) (m : Mv core i d e M A B) → m.up ≤ m.dn → (A ≡ B → ⊥)
+  → ((d A).owner ≡ core) × (native.List.length (d A).bytes ≡ 976) → ((d B).owner ≡ core) × (native.List.length (d B).bytes ≡ 976)
+  → perc.LegSum.Op2 core i d e M A B
+mv-op2 core i d e M A B m le ab kA kB = record { ab = ab ; kA = kA ; kB = kB ; own = m.own ; len = m.len ; frP = m.frP ; frM = m.frM
+  ; othA = m.othA ; othB = m.othB ; net = omega (m.bal, le) }
+
+-- A STEP WRITING ONLY F's SLOT j (keyed to M) AND MARKET M, with known deltas of F's sum on M and of M's total
+pub slot-mv : (core i : ℕ) (es : List Eff) (d : Db) (M F G j : ℕ) → j < 8 → iLo i + iW i ≤ 104
+  → native.List.length (d F).bytes ≡ 976 → native.List.length (d G).bytes ≡ 976 → native.List.length (d M).bytes ≡ 464 → (G ≡ F → ⊥)
+  → ((k : ℕ) → (k ≡ F → ⊥) → (k ≡ M → ⊥) → mem k (svm.Contract.foot es) ≡ false)
+  → perc.LegSum.confined es F j ≡ true
+  → missesAll es F (legB j) 1 ≡ true → missesAll es F (legB j + 16) 32 ≡ true
+  → ((eqb (rd 1 (d F).bytes (legB j)) 0 ≡ true) ⊎ (rd 32 (d F).bytes (legB j + 16) ≡ M))
+  → (upL dnL upT dnT : ℕ) → legI i (apply es d) F M + dnL ≡ legI i d F M + upL
+  → fld 8 (apply es d) M (iTot i) + dnT ≡ fld 8 d M (iTot i) + upT
+  → (m : Mv core i d (apply es d) M F G) × (m.up ≡ upL + dnT) × (m.dn ≡ dnL + upT)
+slot-mv core i es d M F G j j8 lw lF lG lM gf ft cf m0 m16 kd upL dnL upT dnT dl dt =
+  let e = apply es d in
+  let L = perc.LegSum.legd-slot i es d F M j j8 (perc.LegSum.confined-osm es F (iLo i) (iW i) j cf j8 lw) (perc.LegSum.keyed-keep es d F M j m0 m16 kd) in
+  let fr : (k : ℕ) → (k ≡ F → ⊥) → (k ≡ M → ⊥) → e k ≡ d k = λ k a b. svm.Contract.apply-frame es d k (ft k a b) in
+  let nM : (k : ℕ) → native.List.length (d k).bytes ≡ 976 → (k ≡ M → ⊥) = λ k l x. let z : 976 ≡ 464 = sym l ∙ ap (λ y. native.List.length (d y).bytes) x ∙ lM in absurd cc in
+  let nF : (k : ℕ) → native.List.length (d k).bytes ≡ 464 → (k ≡ F → ⊥) = λ k l x. let z : 464 ≡ 976 = sym l ∙ ap (λ y. native.List.length (d y).bytes) x ∙ lF in absurd cc in
+  let gE : legI i e G M ≡ legI i d G M = rw (fr G gf (nM G lG)) refl in
+  ( record { own = λ k. svm.Contract.apply-owner es d k ; len = λ k. svm.Contract.apply-length es d k
+      ; frP = λ k M2 na nb o l. rw (fr k na (nM k l)) refl
+      ; frM = λ M2 n o l. unfold fld in rw (fr M2 (nF M2 l) n) refl
+      ; othA = L.oth ; othB = λ M2 n. rw (fr G gf (nM G lG)) refl
+      ; up = upL + dnT ; dn = dnL + upT ; bal = omega (dl, dt, gE) }
+  , refl, refl )
+
+pub mv-swap : (core i : ℕ) (d e : Db) (M A B : ℕ) (m : Mv core i d e M A B) → (n : Mv core i d e M B A) × (n.up ≡ m.up) × (n.dn ≡ m.dn)
+mv-swap core i d e M A B m = ( record { own = m.own ; len = m.len ; frP = λ k M2 na nb. m.frP k M2 nb na ; frM = m.frM
+  ; othA = m.othB ; othB = m.othA ; up = m.up ; dn = m.dn ; bal = omega m.bal }, refl, refl )
