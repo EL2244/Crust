@@ -443,6 +443,19 @@ discharge them:
 | spread: clamp (no limit) and the payer's capital (`spreadChecks`) | we give a limit, so no clamp; we pay from capital | | | |
 | the payer's IM (`imCs`) when exec ≠ mark: all its legs fresh this slot, IM covered | ✓ with op 10 first in the same tx (margin premise for the other leg) | | | |
 
+**Proved (src/CoreRed.antt):** `red-room` — reducing any `qty ≤ cap` of a leg keeps OI ≤ raw on its side
+(`oi − qty ≤ raw − red`, via `floor-room` / `ceil-room`), so that require of `bilateralReduceCore` never
+blocks a close once OI ≤ raw holds.
+
+**FINDING (liveness, reported 12-19): a close can be refused by the counterparty's dust.**
+`bilateralReduceCore` (Kernels.lean:925-927, `requirePosRemEff = true` from mode 1 at :1048) requires each
+side's nonzero remainder to have `legCloseCap > 0`. After an ADL (oi < raw) the counterparty's reduction is
+a ceiling and its close cap a floor, so its remainder can have raw > 0 and cap 0: long side oi 4 raw 4, the
+taker long raw 1 (full close qty 1); short side oi 4 raw 6, the LP short raw 3 → the LP keeps raw 1 on oi 3
+raw 4, cap ⌊3/4⌋ = 0 → 103. Reproduced by the sequential port (tools/gen_trade.py `core`); about 3,500
+small-value cases. Op 23 offers only modes 0/1/4, so the taker cannot hand off instead. F1 EXIT (a) must
+carry "the AMM's remainder keeps a positive close cap" until this is fixed upstream.
+
 The market-aggregate column needs new TRACE invariants (per market and side: the open legs' raw basis sums
 to the market's, OI ≤ raw, activeLegs = the number of open legs), or premises listed as not derived.
 
