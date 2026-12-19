@@ -49,10 +49,11 @@ not-mkt-dex core a d l = let x : eqb (length a.bytes) 136 ≡ true = unfold perc
 
 -- a resolve (op 16) or a claim (op 17)
 abbrev pub ResOp : Ix → Type 0
-ResOp ix = (rd 1 ix.ixd 0 ≡ 17) ⊎ ((rd 1 ix.ixd 0 ≡ 16) ⊎ ((rd 1 ix.ixd 0 ≡ 12) × (perc.CoreLiq.modeOf ix ≡ 0)))
+ResOp ix = (rd 1 ix.ixd 0 ≡ 17) ⊎ ((rd 1 ix.ixd 0 ≡ 16) ⊎ (((rd 1 ix.ixd 0 ≡ 12) × (perc.CoreLiq.modeOf ix ≡ 0)) ⊎ (rd 1 ix.ixd 0 ≡ 13)))
 
 -- how a Core op may lower a market `r`: an op 9 / 25 on it signed by that bucket's auth, or a resolve of it
--- (op 16) or a claim on it once resolved (op 17): their sweep writes off `insFronted` and moves balances
+-- (op 16) or a claim on it once resolved (op 17): their sweep writes off `insFronted` and moves balances; a bankrupt
+-- settle (op 12 mode 0, op 13 ClearDeadLeg) draws the buffer
 -- whose bucket has no auth
 abbrev pub MktEsc : Ix → Db → ℕ → Type 0
 MktEsc ix db r = ((r ≡ key ix 1) × ((aO : ℕ) × AuthOp ix aO × (mem (fld 32 db r aO) ix.signers ≡ true)))
@@ -187,7 +188,12 @@ own-mkt core ix db post r (inr (inr (inl w))) pc nt n22 ow l = bsplit (eqb r (ke
     inl (rw rk (w.own M, w.len M, f 4 0 (unfold perc.CoreLife.hdrFree in refl), f 32 M_insuranceAuth (unfold perc.CoreLife.hdrFree in refl), f 32 M_bufferAuth (unfold perc.CoreLife.hdrFree in refl),
       omega (f 8 M_insurance (unfold perc.CoreLife.hdrFree in refl), f 8 360 (unfold perc.CoreLife.hdrFree in refl)), omega (f 8 M_buffer (unfold perc.CoreLife.hdrFree in refl)), omega (w.lam M))))
   (λ e0. inl (rw (w.frame r e0) (mkt-pre.rf (db r))))
-own-mkt core ix db post r (inr (inr (inr (inr T)))) pc nt n22 ow l = tg (chain-mkt ix.prog (key ix 0) r T.ch l)
+own-mkt core ix db post r (inr (inr (inr (inr (inr C))))) pc nt n22 ow l = tc (chain-mkt ix.prog (key ix 0) r C.ch l)
+  where
+    tc : MktR (db r) (post r) ⊎ perc.CoreClearPost.ClrE ix r → MktR (db r) (post r) ⊎ MktEsc ix db r
+    tc (inl c) = inl c
+    tc (inr z) = inr (inr (z, inr (inr (inr C.op))))
+own-mkt core ix db post r (inr (inr (inr (inr (inl T))))) pc nt n22 ow l = tg (chain-mkt ix.prog (key ix 0) r T.ch l)
   where
     tg : MktR (db r) (post r) ⊎ perc.CoreTradePost.TE r → MktR (db r) (post r) ⊎ MktEsc ix db r
     tg (inl c) = inl c
@@ -205,7 +211,7 @@ own-mkt core ix db post r (inr (inr (inr (inl L)))) pc nt n22 ow l = go (chain-m
     go : MktR (db r) (L.mid r) ⊎ perc.CoreLiqPost.LiqE ix r
       → (((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post)))
       → MktR (db r) (post r) ⊎ MktEsc ix db r
-    go (inr z) t = inr (inr (z.0, inr (inr (L.op, z.1))))
+    go (inr z) t = inr (inr (z.0, inr (inr (inl (L.op, z.1)))))
     go (inl c) t = inl (mkt-pre.tr (db r) (L.mid r) (post r) c (tk t (c.0 ∙ ow)))
 
 -- WHAT ONE CORE OP (own-data ops included) DOES TO A MARKET `r`

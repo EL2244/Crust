@@ -160,8 +160,12 @@ cb-kept d m D M F (inr (inr w)) b = w.1
 abbrev pub chgOf : Ix → Db → ℕ → ℕ
 chgOf ix db r = perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db (key ix 0) r (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db r 400)
 
+-- the ops that run a bankrupt settle on market `key ix 1`: 12 Liquidate and 13 ClearDeadLeg
+abbrev pub BkOp : ℕ → Bool
+BkOp n = eqb n 12 || eqb n 13
+
 abbrev pub LiqCharge : Ix → Db → Db → ℕ → Type 0
-LiqCharge ix db post r = (rd 1 ix.ixd 0 ≡ 12) × (key ix 1 ≡ r)
+LiqCharge ix db post r = (BkOp (rd 1 ix.ixd 0) ≡ true) × (key ix 1 ≡ r)
   × (fld 8 post r 456 ≡ (fld 8 db r 456 + chgOf ix db r) % perc.CoreRefresh.U64) × (fld 8 post r 400 + chgOf ix db r ≡ fld 8 db r 400)
   × ((post r).owner ≡ (db r).owner) × (length (post r).bytes ≡ length (db r).bytes) × ((db r).lamports ≤ (post r).lamports)
 
@@ -194,14 +198,33 @@ liq-charge core ix db post r L pc nt n22 o l rk =
     = std.Path.subst (λ x. fld 8 L.s1 x 456 ≡ (fld 8 db x 456 + perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db (key ix 0) x (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db x 400)) % perc.CoreRefresh.U64) rk hd.1 in
   let h0 : fld 8 L.s1 r 400 + perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db (key ix 0) r (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db r 400) ≡ fld 8 db r 400
     = std.Path.subst (λ x. fld 8 L.s1 x 400 + perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db (key ix 0) x (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db x 400) ≡ fld 8 db x 400) rk hd.0 in
-  (L.op, rk, c0 ∙ c1 ∙ h1, omega (h0, b400, tb), f.1 ∙ t.0 ∙ H.own r, ap length f.0 ∙ t.1 ∙ H.len r, omega (f.2, t.3, H.lam r))
+  (rw L.op refl, rk, c0 ∙ c1 ∙ h1, omega (h0, b400, tb), f.1 ∙ t.0 ∙ H.own r, ap length f.0 ∙ t.1 ∙ H.len r, omega (f.2, t.3, H.lam r))
+  where
+    noE : (a b : Account) → CR a b ⊎ (ChgSeen r × perc.CoreLiqPost.NoE r) → CR a b
+    noE a b (inl c) = c
+    noE a b (inr z) = absurd z.1
+
+-- A DEAD-LEG CLEAR OF r: the same exact charge (its settle is the chain's first step; no fee transfer)
+pub clear-charge : (ix : Ix) (db post : Db) (r : ℕ) (C : perc.CoreClearPost.CPost13 ix db post) → length (db r).bytes ≡ MKT_SIZE
+  → key ix 1 ≡ r → LiqCharge ix db post r
+clear-charge ix db post r C l rk =
+  let H = C.hsp in let hd = C.head in
+  let l1 : length (C.s1 r).bytes ≡ MKT_SIZE = H.len r ∙ l in
+  let t = noE (C.s1 r) (post r) (chain-cr ix.prog (key ix 0) r C.tail l1) in
+  let tb : fld 8 post r 400 ≡ fld 8 C.s1 r 400 = chain-buf ix.prog (key ix 0) r C.tail l1 in
+  let c1 : fld 8 post r 456 ≡ fld 8 C.s1 r 456 = unfold fld in t.2 in
+  let h1 : fld 8 C.s1 r 456 ≡ (fld 8 db r 456 + chgOf ix db r) % perc.CoreRefresh.U64
+    = std.Path.subst (λ x. fld 8 C.s1 x 456 ≡ (fld 8 db x 456 + perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db (key ix 0) x (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db x 400)) % perc.CoreRefresh.U64) rk hd.1 in
+  let h0 : fld 8 C.s1 r 400 + chgOf ix db r ≡ fld 8 db r 400
+    = std.Path.subst (λ x. fld 8 C.s1 x 400 + perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db (key ix 0) x (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db x 400) ≡ fld 8 db x 400) rk hd.0 in
+  (rw C.op refl, rk, c1 ∙ h1, omega (h0, tb), t.0 ∙ H.own r, t.1 ∙ H.len r, omega (t.3, H.lam r))
   where
     noE : (a b : Account) → CR a b ⊎ (ChgSeen r × perc.CoreLiqPost.NoE r) → CR a b
     noE a b (inl c) = c
     noE a b (inr z) = absurd z.1
 
 -- ==== WHAT ONE CORE INSTRUCTION DOES TO MARKET r's COUNTER: it keeps it, unless it is a mode-0 liquidation
--- of r (`LiqE`) whose bankrupt settle charged r
+-- of r (`LiqE`) or a dead-leg clear of r (`ClrE`) whose bankrupt settle charged r
 pub claim-run : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (db post : Db) → rd 1 ix.ixd 0 ≡ 17
   → perc.Global.coreRun fresh mc ix db ≡ ok post → perc.CoreClaim.claimResolved ix db ≡ ok post
 unfolding perc.Global.coreRun perc.CoreAll.ownRun
@@ -239,11 +262,18 @@ core-cr core fresh mc ix db post r h pc nt n22 o l = sp (perc.Showcase.PnlTrace.
         nl : CR (db r) (L.mid r) ⊎ (ChgSeen r × perc.CoreLiqPost.LiqE ix r) → eqb r (key ix 1) ≡ false → CR (db r) (post r)
         nl (inl c) e1 = cr-pre.tr (db r) (L.mid r) (post r) c (kept-cr (L.mid r) (post r) (fee-kept core ix db post r L pc nt n22 (c.0 ∙ o)))
         nl (inr z) e1 = absurd (let y : eqb r (key ix 1) ≡ true = rw z.1.0 (eqb-refl (key ix 1)) in let w : true ≡ false = rw y at e1 in cc)
-    sp (inr (inr (inr (inr (inr (inl T)))))) = inl (noTE (db r) (post r) (chain-cr ix.prog (key ix 0) r T.ch l))
+    sp (inr (inr (inr (inr (inr (inl (inl T))))))) = inl (noTE (db r) (post r) (chain-cr ix.prog (key ix 0) r T.ch l))
+    sp (inr (inr (inr (inr (inr (inl (inr C))))))) = bsplit (eqb r (key ix 1))
+      (λ e1. inr (clear-charge ix db post r C l (sym ((eqb-eq-true_iff _ _).0 e1))))
+      (λ e1. inl (nc (chain-cr ix.prog (key ix 0) r C.ch l) e1))
+      where
+        nc : CR (db r) (post r) ⊎ (ChgSeen r × perc.CoreClearPost.ClrE ix r) → eqb r (key ix 1) ≡ false → CR (db r) (post r)
+        nc (inl c) e1 = c
+        nc (inr z) e1 = absurd (let y : eqb r (key ix 1) ≡ true = rw z.1 (eqb-refl (key ix 1)) in let w : true ≡ false = rw y at e1 in cc)
     sp (inr (inr (inr (inr (inr (inr c)))))) =
       inl (cash-cr core db post _ _ r (perc.Buckets.core-cash core fresh ix db post c pc nt n22) (perc.Capital.core-lam core fresh ix db post c) o l)
 
--- the escape through a module's CPI: that CPI was a Core op 12 of r, with its charge on its own states
+-- the escape through a module's CPI: that CPI was a Core op 12 or 13 of r, with its charge on its own states
 abbrev pub ChgEsc : ℕ → ℕ → Type 0
 ChgEsc core r = (cix : Ix) × (d : Db) × (d' : Db) × (cix.prog ≡ core) × LiqCharge cix d d' r
 
@@ -278,7 +308,7 @@ local-cr I p r a1 o1 nc cs es d d' hs w j = go j
     go (inr x) = inr x
     go (inl cr) = inl (cr-pre.tr a1 (d r) (d' r) cr (kept-cr (d r) (d' r) (svm.Trace.step-others p cs es d d' hs w r (λ x. nc (sym x ∙ cr.0 ∙ o1)))))
 
--- the escape: the instruction is a Core op 12 of r whose exact charge (on its own pre- and post-state) is
+-- the escape: the instruction is a Core op 12 or 13 of r whose exact charge (on its own pre- and post-state) is
 -- given, or a module's CPI was one (the counter held until then)
 abbrev pub CntFirst : ℕ → Account → ℕ → Ix → Db → Db → Type 0
 CntFirst core a0 r ix d p = (((ix.prog ≡ core) × LiqCharge ix d p r) ⊎ ChgEsc core r) × CR a0 (d r)

@@ -84,7 +84,7 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
   - #237: a 0-cap survivor is auto-cleared with Op 13 ACTIVE accounting.
   - New require: side raw ≥ leg raw (103).
   - Then drop `ResCap` from `reduce-pass` and DERIVE hInv (oi − qty ≤ raw − red), which upstream only assumes. That is a SHOWDOWN win.
-- **Put op 13 in the world.** ADL-made 0-cap legs (#192) still need it.
+- **Op 13 is in the world** (done: `CPost13`, every TRACE theorem carries it; ADL-made 0-cap legs, #192, can leave by it).
   - Hoist the dispatch handler equation into Global first. The split is currently triplicated: `LegTrace.CoreL`, `PnlTrace` `run-splitW` / `invoke-splitW`, and `Global`.
 - **Lift the "no third-party CPI into Core" restriction** in Global/world.
 

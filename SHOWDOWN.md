@@ -29,12 +29,22 @@ Fairness rules for every entry:
     * **Coverage impact: none yet.** INV-W reads neither k nor the mark, so op 4 needed only a frame argument
       (`w-oracle`) and moved no row of the coverage count below. It is the prerequisite for the debt rows, whose
       invariant reads k (see `src/Showcase/Debt.antt`, `oracle-kmass`).
-  * Every other Core opcode is rejected: InitDex / CreateMarket / InitPortfolio, op 13 and op 19.
-    * **Op 13 (ClearDeadLeg) is a scope exclusion of every TRACE theorem here.** Its handler is ported
-      (`perc.CoreClear.clearDeadLeg`, fixtures in `ClearFx`), and `clear-fdi` proves its FDI step.
-    * But `perc.Global.coreRun` does not dispatch it, so no `Reach` trace contains it.
-    * Op 13's settle may be bankrupt (ab = true), like op 12's. A world that dispatches it would therefore add an
-      op-13 term to `ixSf` / `ixChg` / `ixUnc` (S06, W1's uncovered U) and to FDI's δ (`clD`).
+  * Op 13 ClearDeadLeg runs its ported handler (`perc.CoreClear.clearDeadLeg`, fixtures in `ClearFx`), top level
+    and through a module CPI. Its success is `CPost13` (src/CoreClearPost.antt): the leg's settle (bankruptcy
+    allowed) as the chain's first step with its exact buffer charge, then the single-side close of the whole leg
+    and the debit / sync / free. Every TRACE theorem carries it:
+    * S06: `ixSf` / `ixChg` / `ixUnc` count it like op 12 (`BkOp` = op 12 or 13, `clear-charge`);
+    * FDI: δ = `clD` (`case-clear`: `clear-fdi` on its market, `clear-oth` elsewhere), with `clU-unc` splitting
+      it into S06's uncovered summand plus saturation;
+    * leg accounting `clear-w`, market OI `chain-mko`, capital (its portfolio may lose capital, the same
+      permissionless escape as op 10: `Op10On` covers op 10 or 13), market cash (`ResOp` gains op 13: its
+      bankrupt settle draws the buffer), insurance, INV-1/2/3, receipts, W1.
+    * **History note:** before commit OP13COMMIT the world did not dispatch op 13, and every TRACE result here
+      held only for traces without it.
+    * Non-vacuity: `ChargeFx.C-step`, the ClearFx bankrupt clear as one world step; `nv-clear-hist`: its
+      shortfall 50000 against a buffer of 1000000 is an op-13 summand of `reachChg` (50000), `clD` = 0;
+      `nv-clear-sum`: counter-sum-trace gives cumBadDebtPaid 0 → 50000.
+  * Every other Core opcode is rejected: InitDex / CreateMarket / InitPortfolio and op 19.
   * The InsuranceModule and PercolatorVault run their ported handlers.
   * Every other program, including third-party CPI callees, is arbitrary within the Agave and SPL rules
     (svm-antt `ForeignOk` / `SplSpec` / `Frame`).
@@ -355,8 +365,8 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
   posPnl sum. Real keys are 32 bytes.
 * "PnL solvency" in the sense of Lean's `FrontedDebtInv`, (rp + U)·D + unrealized ≥ (tp + fronted)·D, is **not
   proved**.
-  * U is now defined from the executed history: `CounterSum.reachUnc`, the uncovered op-12 shortfall per
-    instruction, summed. Op 13 is outside the world's dispatch (see the scope list above).
+  * U is now defined from the executed history: `CounterSum.reachUnc`, the uncovered op-12 / op-13 shortfall per
+    instruction, summed.
   * The oracle step is proved: `Debt.oracle-kmass`.
   * What is missing is the exact signed sum over every open leg of a market, which needs exact (=) raw sums per
     side and a raw·entry summand.
@@ -510,7 +520,7 @@ CR a b = same owner program ∧ same size ∧ same cumBadDebtPaid (+456) ∧ lam
 CntFirst core a r ix db post = ( (ix.prog ≡ core × LiqCharge ix db post r)              -- the instruction itself
                                ⊎ (∃ cix d d'. cix.prog ≡ core × LiqCharge cix d d' r) )  -- or a module's CPI
                              × CR a (db r)                                              -- the counter held until then
-LiqCharge ix db post r = op(ix) = 12 (Liquidate) ∧ key ix 1 = r
+LiqCharge ix db post r = op(ix) ∈ {12 Liquidate, 13 ClearDeadLeg} ∧ key ix 1 = r
   ∧ cumBadDebtPaid(post, r) = (cumBadDebtPaid(db, r) + chg) mod 2^64
   ∧ buffer(post, r) + chg = buffer(db, r)            ∧ owner and size of r kept
 chg = min(sf, buffer(db, r)), sf = sfOf db (key ix 0) r (key ix 2) (jOf ix db): the liquidated leg's genuine
@@ -518,7 +528,7 @@ chg = min(sf, buffer(db, r)), sf = sfOf db (key ix 0) r (key ix 2) (jOf ix db): 
 ```
 
 From any state, along any trace, a Core market's bad-debt counter never changes, except at a **Core op 12
-Liquidate of that market**. That instruction's own pre-state and post-state satisfy the exact charge equations:
+Liquidate or op 13 ClearDeadLeg of that market**. That instruction's own pre-state and post-state satisfy the exact charge equations:
 * the counter rose by `min(sf, buffer)`;
 * the buffer fell by the same amount;
 * sf is the shortfall of the liquidated leg at the pre-state.
@@ -526,8 +536,8 @@ Liquidate of that market**. That instruction's own pre-state and post-state sati
 Up to that instruction the counter held.
 
 How the equations are tied to the instruction (not to some internal states):
-* `LPost` now records the victim's settle as the chain's first step, from the instruction's pre-state, with
-  `head` giving its exact charge.
+* `LPost` (and `CPost13` for op 13) records the settle as the chain's first step, from the instruction's
+  pre-state, with `head` giving its exact charge.
 * Every later step of the chain has an empty escape (`tail : … NoE …`). So it keeps the buffer, `chain-bufE`,
   and the counter, `cb-kept`.
 * The fee transfer keeps the market's bytes.
@@ -556,13 +566,13 @@ counter-sum-trace : (I P) (g d : St) (rc : Reach (world I P) g d) (r : ℕ)
   → (g.db r).owner ≡ I.core → length (g.db r).bytes ≡ MKT_SIZE → 0 < (g.db r).lamports
   → MI I.core (d.db r) × cumBadDebtPaid(d, r) ≡ (cumBadDebtPaid(g, r) + reachChg rc I.core r) mod 2^64
 reachChg rc core r = Σ over the trace's top-level instructions ix (pre-state db) of
-                     ixChg core ix db r = [ix is a Core op 12 of r] · min(sf, buffer(db, r))
+                     ixChg core ix db r = [ix is a Core op 12 or 13 of r] · min(sf, buffer(db, r))
 ```
 
 `reachChg` is a **function of the executed history**: each summand is computed from the instruction and its own
 pre-state. It is neither a premise nor a field on chain.
 
-Module CPIs are proved never to issue an op 12:
+Module CPIs are proved never to issue an op 12 or 13 (`cash-bk`):
 * `dep-op`, `wd-op` and `settle-op` bound the opcodes the InsuranceModule and PercolatorVault send;
 * `ins-keepsN` and `vault-keepsN` use those bounds.
 
@@ -572,7 +582,7 @@ So the top-level sum is complete. Every other instruction keeps the counter (`co
 Companions, each a fold over the history:
 * `reachSf`: the history's genuine shortfalls.
 * `reachUnc`: the uncovered shortfall `sf − charge` of each instruction, summed. This is the trace-defined U for
-  op 12. Op 13 is outside the world's dispatch (see the scope list above).
+  ops 12 and 13.
 * `reach-chg-le`: Σ charges ≤ Σ shortfalls.
 * `reach-conservation`: Σ charged + Σ uncovered = Σ genuine shortfall, by induction over the history.
 * `reach-suff`: if every op-12 event had sf ≤ buffer at its pre-state (`reachSuff`), then Σ charged = Σ genuine.
@@ -620,7 +630,7 @@ The S06 row verdicts are in `tools/showcase_rows.tsv`. Of the 60 rows, 27 are pl
 | `counterTrace_modular`, `CompiledBufferTrace.counterTrace`, `counter_certificate_trace_conservation`, `buffer_shortfall_trace_conservation` | covered, stronger in scope: counter(d) = (counter(g) + Σ charges) mod 2^64 over any world trace (so < 2^64 ⇒ no wrap); Σ charged + Σ uncovered = Σ genuine; all shortfalls within the buffer ⇒ Σ charged = Σ genuine. The sums are per-instruction folds over the history. | `counter-sum-trace`, `reach-conservation`, `reach-suff` |
 | `event_trace_conservation`, `event_trace_sufficient_buffer` | covered over the history's events | `reach-conservation`, `reach-suff` |
 | `chargeEffect_zero`, `exhausted_buffer_counterexample` | covered | `sv-none` / `cb-kept`, `nv-exhausted` |
-| `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | not covered: op 13 is not ported yet | |
+| `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | covered (model): op 13's exact charge on its own pre- and post-state, and its summand in the trace sums | `clear-charge`, `core-sum`, `nv-clear-hist` |
 | `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
 
 **Count for S06 (exact):**
@@ -776,7 +786,8 @@ and no carried invariant gives that.
     the u64 value it is charged. `sat-zero` proves it is 0 whenever that loss is below u64::MAX (`mdcsat-id`).
   * With `reachSat ≡ 0`, the statement is Lean's FrontedDebtInv with U = U0 + Σ uncovered.
   * To build this split, `rfD` was redefined as saturation alone, since a refresh never settles bankrupt.
-  * **Op 13 is out of scope** of the world's dispatch (see the scope list).
+  * Op 13 is in the world (since OP13COMMIT): its summand of `ixUnc` is its settle's `sf − min(sf, buffer)`
+    and of `reachSat` its `satOf` (`clU-unc`).
 
 
 | Lean row | verdict | by |
@@ -784,5 +795,5 @@ and no carried invariant gives that.
 | `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | covered (STEP): the same pure statement, with FrontedDebtInv with no legs and PotMutex as premises, as in Lean | `haircut-bound` |
 | `TypedResolveWinnerHaircut.resolveMarket_winner_haircut_le_uncovered_debt`, `…dispatch_resolveMarket_winner_haircut_le_uncovered_debt`, `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` | partial. `resolve-haircut` takes the legs-free debt inequality and PotMutex as premises. Lean derives both from `MarketDebtHistory` and the resolve's requires, so the AnTT premise is stronger. | `resolve-haircut` |
 | `TypedResolveFrontedDebt.compiled_settleAndRefreshLeg_preserves_debt` | plumbing (a `Ptr`-level kernel lemma). Model analog: `refresh-debt`, which requires no loss-quotient saturation where Lean adds the excess to U. | `refresh-debt` |
-| `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | covered (TRACE), model-level. Same inequality over the legs, with U = U0 + Σ uncovered + Σ loss-saturation excess, as Lean adds that excess to U. Differences: carried while the market is not RESOLVED; op 13 is outside the world's dispatch; the non-vacuity witness is flat. | `frontedDebtInv-unc-trace` |
+| `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | covered (TRACE), model-level. Same inequality over the legs, with U = U0 + Σ uncovered + Σ loss-saturation excess, as Lean adds that excess to U. Differences: carried while the market is not RESOLVED; the non-vacuity witness is flat. (Before OP13COMMIT op 13 was outside the world's dispatch.) | `frontedDebtInv-unc-trace` |
 | `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` (derived from the history, not a premise) | covered (TRACE): every top-level resolve runs with fronted ≤ the allowance at its own pre-state. Premises at genesis: the bundle and INV-W. | `resolve-fronted-trace` |
