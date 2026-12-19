@@ -534,3 +534,36 @@ deposit-world-witness S =
   (perc.Bin.Ins.world-ins1 I P ixD gD refl ∙ sym (svm.sBPF.InsBridgeD.insFull-deposit (svm.sBPF.Sim.envOf XD) gD nx wfD.2 omega refl) ∙ dep-reach,
    deposit-bytes-world I P S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD ixD.accs [] 30100 XD refl refl refl wfD lam nx omega omega refl refl refl refl omega
      (dep-acc I P S ixD.accs [] XD refl refl refl refl refl refl refl (0, refl) omega))
+
+-- ==== THE SHIPPED BYTES ON A WITHDRAW IN THE WORLD'S TERMS (op byte 2): when the bytes halt, they halt
+-- with what the world runs for the module (its Withdraw: the burn, the queue, the pool-signed payout CPI
+-- to the world's Core) or its error. Not yet strict: an abort is not excluded here (the PDA-signed CPI's
+-- host acceptance is the open Withdraw-strict item).
+pub withdraw-bytes-world : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
+  (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
+  → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
+  → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
+  → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
+  → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
+  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2
+  → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.InsS.OutGI X ((perc.Global.world I P).run I.ins X.ix X.db0) t
+    × ((m : ℕ) → svm.Runtime.Machine.runCode S clk c (N + m) (svm.Runtime.CpiStep.liftC X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
+withdraw-bytes-world I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op =
+  let eq : svm.sBPF.Prog.runP (svm.sBPF.Sim.envOf X) svm.sBPF.InsFull.insFull X.db0 ≡ (perc.Global.world I P).run I.ins X.ix X.db0 =
+    svm.sBPF.InsBridgeW.insFull-withdraw (svm.sBPF.Sim.envOf X) X.db0 nx wx.2 (perc.Bin.Ins.ixLen-op2 X.ix op) op
+    ∙ ap (λ f. svm.sBPF.InsSpec.withdraw f X.ix X.db0) cal ∙ sym (perc.Bin.Ins.world-ins2 I P X.ix X.db0 op) in
+  let r = pool-runCode I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 (inr op) in
+  (r.0, r.1, svm.sBPF.InsS.out-toI X svm.sBPF.InsFull.insFull _ r.1 eq r.2, r.3)
+
+-- non-vacuity: on the funded Withdraw (1000 of 2100 shares, the pool a PDA of the module) the world's run
+-- SUCCEEDS with gWp, and the bytes meet every premise
+pub withdraw-world-witness : (S : svm.Runtime.Pda.Sha) (tx stack : List ℕ) (cu : ℕ)
+  → ((perc.Global.world perc.NonVacuity.I0 PW).run perc.NonVacuity.I0.ins ixW (look accsW) ≡ ok gWp)
+    × ((N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.InsS.OutGI XW ((perc.Global.world perc.NonVacuity.I0 PW).run perc.NonVacuity.I0.ins ixW (look accsW)) t
+       × ((m : ℕ) → svm.Runtime.Machine.runCode S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD (N + m) (svm.Runtime.CpiStep.liftC XW.callee) tx stack cu ixW (look accsW) ≡ svm.Runtime.Machine.endM ixW (look accsW) t))
+unfolding key svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr native.List.replicate
+withdraw-world-witness S tx stack cu =
+  let lam : (k : ℕ) → (look accsW k).lamports < svm.sBPF.Isa.U64 = look-all (λ a. a.lamports < svm.sBPF.Isa.U64) accsW (unfold AllA in (omega, (omega, (omega, (omega, (omega, (omega, (omega, omega)))))))) in
+  let nx : svm.sBPF.RtLift.NX (look accsW) ixW.prog = λ k e. look-all (λ a. a.executable ≡ false) accsW (unfold AllA in (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))) k in
+  (perc.Bin.Ins.world-ins2 perc.NonVacuity.I0 PW ixW (look accsW) refl ∙ sym (svm.sBPF.InsBridgeW.insFull-withdraw (svm.sBPF.Sim.envOf XW) (look accsW) nx wfW.2 omega refl) ∙ wd-reach,
+   withdraw-bytes-world perc.NonVacuity.I0 PW S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) cD tx stack cu XW refl refl refl wfW lam nx omega omega refl refl refl refl)
