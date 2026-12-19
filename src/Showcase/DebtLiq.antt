@@ -513,16 +513,23 @@ take-tk ix sf side rc d e h =
 
 -- op 12's increment of the uncovered allowance, from the pre-state: the victim's settle (bankrupt in mode 0) and,
 -- in mode 1, the liquidator's existing leg's saturation at its settle
-unfoldable pub liqD : Ix → Db → ℕ
-liqD ix db = let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = perc.CoreLiq.jOf ix db in
+-- its uncovered shortfall (sf − min(sf, buffer): CounterSum's ixUnc) and its saturation
+unfoldable pub liqU : Ix → Db → ℕ
+liqU ix db = let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = perc.CoreLiq.jOf ix db in
   let ab = eqb (perc.CoreLiq.modeOf ix) 0 in
-  (perc.CoreRefresh.settleVG ab db D M F j).sf - (perc.CoreRefresh.settleVG ab db D M F j).bc + satOf db M F j
-  + cond (eqb (perc.CoreLiq.modeOf ix) 1) (perc.Showcase.DebtSum.satP db M (key ix 7) (fld 8 db M 8)) 0
+  (perc.CoreRefresh.settleVG ab db D M F j).sf - (perc.CoreRefresh.settleVG ab db D M F j).bc
+
+unfoldable pub liqS : Ix → Db → ℕ
+liqS ix db = let M = key ix 1 in let F = key ix 2 in let j = perc.CoreLiq.jOf ix db in
+  satOf db M F j + cond (eqb (perc.CoreLiq.modeOf ix) 1) (perc.Showcase.DebtSum.satP db M (key ix 7) (fld 8 db M 8)) 0
+
+unfoldable pub liqD : Ix → Db → ℕ
+liqD ix db = liqU ix db + liqS ix db
 
 pub liq-fdi : (U : ℕ) (ix : Ix) (db post : Db) → (ix.prog ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (ix.prog ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
   → perc.LegTrade.LegW ix.prog db
   → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → FDI ix.prog U db (key ix 1) → FDI ix.prog (U + liqD ix db) post (key ix 1)
-unfolding perc.CoreLiq.liquidate liqD
+unfolding perc.CoreLiq.liquidate liqD liqU liqS
 liq-fdi U ix db post nt n22 W0 h I0 = let L0 = W0.0 in
   let P = ix.prog in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = perc.CoreLiq.jOf ix db in let lb = legB j in
   let side = fld 1 db F (lb + 1) in let v = perc.CoreLiq.vOf ix db in
@@ -625,11 +632,11 @@ liq-fdi U ix db post nt n22 W0 h I0 = let L0 = W0.0 in
       let sp : perc.Showcase.DebtSum.satP d2 M L (fld 8 d2 M 8) ≡ perc.Showcase.DebtSum.satP db M L (fld 8 db M 8)
         = rw m8 (perc.Showcase.DebtSum.satp-eq db d2 M L (fld 8 db M 8) e2L (mk 256 (inl refl)) (mk 264 (inr (inl refl)))) in
       let cz : cond (eqb (perc.CoreLiq.modeOf ix) 1) (perc.Showcase.DebtSum.satP db M L (fld 8 db M 8)) 0 ≡ perc.Showcase.DebtSum.satP db M L (fld 8 db M 8) = rw z refl in
-      let le : U1 + perc.Showcase.DebtSum.satP db M L (fld 8 db M 8) ≤ V = unfold liqD in omega cz in
+      let le : U1 + perc.Showcase.DebtSum.satP db M L (fld 8 db M 8) ≤ V = unfold liqD liqU liqS in omega cz in
       perc.Showcase.DebtSum.fdi-up P _ V d6 M le (rw sp at G))
     (λ z. let h3 = rw z at b3.1 in
       let G = adl-fdi U1 ix side rc j d2 b3.0 b4.0 b5.0 d6 lk j8 ss le2 act2 key2 sd2 h3 b4.1 b5.1 b6.1 entF sm2 sfF2 fl2 FD2 in
-      let le : U1 ≤ V = unfold liqD in omega in
+      let le : U1 ≤ V = unfold liqD liqU liqS in omega in
       perc.Showcase.DebtSum.fdi-up P U1 V d6 M le G) in
   -- 7. the fee transfer (Core's accounts kept)
   bsp (ltb 0 f.fee)

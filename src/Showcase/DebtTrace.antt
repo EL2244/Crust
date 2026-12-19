@@ -815,3 +815,69 @@ pub fronted-flat-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : s
 fronted-flat-trace I P g d rc r U a ns z0 z1 =
   let b = frontedDebtInv-trace I P g d rc r U a in
   perc.Showcase.DebtSum.fdi-flat I.core _ d.db r b.0.0 b.0.1 (b.1 ns) z0 z1
+
+-- ==== U IS LEAN'S UNCOVERED SUM PLUS SATURATION: ixFD = ixUnc (CounterSum, op 12's sf − min(sf, buffer)) + ixSat
+unfoldable pub opSat : (Ix → Db → Res Db) → Ix → Db → ℕ → ℕ
+opSat mc ix db r =
+  cond (eqb (Op ix) 23) (perc.Showcase.DebtMatch.matchD mc ix db r)
+  (cond (eqb (Op ix) 10) (cond (eqb (key ix 1) r) (perc.Showcase.DebtRefresh.rfD ix db) 0)
+  (cond (eqb (Op ix) 12) (cond (eqb (key ix 1) r) (perc.Showcase.DebtLiq.liqS ix db) 0)
+  (cond (eqb (Op ix) 11) (cond (eqb (perc.CoreTrade.taOf ix).M r) (perc.Showcase.DebtTrade.tradeD ix db) 0) 0)))
+
+unfoldable pub ixSat : ℕ → (Ix → Db → Res Db) → Ix → Db → ℕ → ℕ
+ixSat core mc ix db r = cond (eqb ix.prog core) (opSat mc ix db r) 0
+
+-- op 12's uncovered part is CounterSum's sf − charge (the settle's shortfall field does not read allowBankrupt)
+pub liqU-unc : (ix : Ix) (db : Db) → perc.Showcase.DebtLiq.liqU ix db
+  ≡ perc.Showcase.Charge.sfOf db (key ix 0) (key ix 1) (key ix 2) (perc.CoreLiq.jOf ix db)
+    - perc.CoreRefresh.mn (perc.Showcase.Charge.sfOf db (key ix 0) (key ix 1) (key ix 2) (perc.CoreLiq.jOf ix db)) (fld 8 db (key ix 1) 400)
+unfolding perc.Showcase.DebtLiq.liqU perc.CoreRefresh.settleVG
+liqU-unc ix db = grind
+
+pub ix-split : (core : ℕ) (mc : Ix → Db → Res Db) (ix : Ix) (db : Db) (r : ℕ)
+  → ixFD core mc ix db r ≡ perc.Showcase.CounterSum.ixUnc core ix db r + ixSat core mc ix db r
+unfolding ixFD opFD ixSat opSat perc.Showcase.CounterSum.ixUnc perc.Showcase.CounterSum.ixSf perc.Showcase.CounterSum.ixChg perc.Showcase.DebtLiq.liqD
+ix-split core mc ix db r = bsp (eqb ix.prog core)
+  (λ pc. bsp (eqb (Op ix) 12)
+    (λ o12. bsp (eqb (key ix 1) r)
+      (λ kr. let e = (eqb-eq-true_iff _ _).0 kr in
+        let o : Op ix ≡ 12 = (eqb-eq-true_iff _ _).0 o12 in
+        let u = liqU-unc ix db in
+        rw (pc, o, kr) (rw (← e) (omega u)))
+      (λ kr. rw (pc, o12, kr) (bsp (eqb (Op ix) 23) (λ t. rw t omega) (λ t. rw t (bsp (eqb (Op ix) 10) (λ t2. rw t2 omega) (λ t2. rw t2 omega))))))
+    (λ o12. rw (pc, o12) omega))
+  (λ pc. rw pc omega)
+
+-- the history's saturation, and the split of the history's increments
+unfoldable pub txSat : {w : svm.Trace.World} {slot : ℕ} {db post : Db} {ws : List ℕ} → svm.Trace.Tx w slot db post ws → ℕ → (Ix → Db → Res Db) → ℕ → ℕ
+txSat (svm.Trace.tnil) core mc r = 0
+txSat (svm.Trace.tours {db = d0} ix p e m s h fr t) core mc r = ixSat core mc ix d0 r + txSat t core mc r
+txSat (svm.Trace.tforeign {db = d0} ix p e m s f sp fr t) core mc r = txSat t core mc r
+
+unfoldable pub reachSat : {w : svm.Trace.World} {g d : svm.Trace.St} → svm.Trace.Reach w g d → ℕ → (Ix → Db → Res Db) → ℕ → ℕ
+reachSat (svm.Trace.here) core mc r = 0
+reachSat (svm.Trace.next rc (svm.Trace.step le t)) core mc r = reachSat rc core mc r + txSat t core mc r
+
+pub tx-split : {w : svm.Trace.World} {slot : ℕ} {db post : Db} {ws : List ℕ} (t : svm.Trace.Tx w slot db post ws) (core : ℕ) (mc : Ix → Db → Res Db) (r : ℕ)
+  → txFD t core mc r ≡ perc.Showcase.CounterSum.txUnc t core r + txSat t core mc r
+unfolding txFD txSat perc.Showcase.CounterSum.txUnc
+tx-split (svm.Trace.tnil) core mc r = refl
+tx-split (svm.Trace.tours {db = d0} ix p e m s h fr t) core mc r = omega (ix-split core mc ix d0 r, tx-split t core mc r)
+tx-split (svm.Trace.tforeign {db = d0} ix p e m s f sp fr t) core mc r = tx-split t core mc r
+
+pub reach-split : {w : svm.Trace.World} {g d : svm.Trace.St} (rc : svm.Trace.Reach w g d) (core : ℕ) (mc : Ix → Db → Res Db) (r : ℕ)
+  → reachFD rc core mc r ≡ perc.Showcase.CounterSum.reachUnc rc core r + reachSat rc core mc r
+unfolding reachFD stepFD reachSat perc.Showcase.CounterSum.reachUnc
+reach-split (svm.Trace.here) core mc r = refl
+reach-split (svm.Trace.next rc (svm.Trace.step le t)) core mc r = omega (reach-split rc core mc r, tx-split t core mc r)
+
+-- ==== TRACE THEOREM in Lean's terms: the allowance grows by the history's uncovered op-12 shortfalls (CounterSum's
+-- reachUnc, the same summands S06 counts) plus the history's u64 loss saturation (reachSat; 0 unless a settle's loss
+-- passed u64::MAX)
+pub frontedDebtInv-unc-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) (rc : svm.Trace.Reach (perc.Global.world I P) g d) (r U : ℕ)
+  → B I.core U g.db r
+  → B I.core (U + perc.Showcase.CounterSum.reachUnc rc I.core r + reachSat rc I.core (perc.Global.matcherOf I P) r) d.db r
+frontedDebtInv-unc-trace I P g d rc r U a =
+  let x = frontedDebtInv-trace I P g d rc r U a in
+  let e = reach-split rc I.core (perc.Global.matcherOf I P) r in
+  b-up I.core _ _ d.db r (omega e) x

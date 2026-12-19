@@ -40,10 +40,10 @@ refresh-mark-fdi U ix db post h I0 pe =
   let F1 = fdis-same P U db post M 0 0 S0 S1 ei smM (fM 192) (fM 360) (fM 256) (fM 264) (fM 176) (fdis-start P U db M I0) in
   fdis-end P U post M 0 0 omega F1
 
--- op 10's increment of the uncovered allowance: the settle's shortfall and saturation, from the pre-state
+-- op 10's increment of the uncovered allowance: the settle's saturation, from the pre-state (a refresh never
+-- settles bankrupt: its shortfall is 0, x-sat-r)
 unfoldable pub rfD : Ix → Db → ℕ
-rfD ix db = let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = perc.CoreRefresh.findLeg db F (fld 8 db M 8) in
-  (perc.CoreRefresh.settleVG false db D M F j).sf - (perc.CoreRefresh.settleVG false db D M F j).bc + satOf db M F j
+rfD ix db = let M = key ix 1 in let F = key ix 2 in satOf db M F (perc.CoreRefresh.findLeg db F (fld 8 db M 8))
 
 pub refresh-fdi : (U : ℕ) (ix : Ix) (db post : Db) → perc.LegTrade.LegW ix.prog db → perc.CoreRefresh.refreshLeg ix db ≡ ok post
   → FDI ix.prog U db (key ix 1) → FDI ix.prog (U + rfD ix db) post (key ix 1)
@@ -112,7 +112,7 @@ refresh-fdi U ix db post W h I0 =
               ei (rw (← q.1) RM.3) (rw (← q.1) RM.4) (rw (← q.1) RM.1) (rw (← q.1) RM.2)
               (rw (← q.1) (unfold perc.CoreRefresh.refreshVG in RM.0)) (rw (← q.1) (unfold perc.CoreRefresh.refreshVG in LE.0)) (rw (← q.1) (unfold perc.CoreRefresh.refreshVG in LE.1)) in
           let xV = (perc.CoreRefresh.settleVG false db D M F j).sf - (perc.CoreRefresh.settleVG false db D M F j).bc + satOf db M F j in
-          fdis-end P (U + xV) post M 0 0 omega F1)
+          perc.Showcase.DebtSum.fdi-up P (U + xV) _ post M (omega (perc.Showcase.DebtSum.x-sat-r db D M F j ix.slot ckv)) (fdis-end P (U + xV) post M 0 0 omega F1))
         (λ y. let on : perc.LegSum.slotOn (db F).bytes M 9 j ≡ true
                 = let ac2 : not (eqb (rd 1 (db F).bytes (legB j)) 0) ≡ true = unfold fld in grind_qf actF in
                   let ky2 : eqb (rd 32 (db F).bytes (legB j + 16)) M ≡ true = (eqb-eq-true_iff _ _).1 (unfold fld in key) in
@@ -120,7 +120,8 @@ refresh-fdi U ix db post W h I0 =
                   unfold perc.LegSum.slotOn perc.LegSum.sideSel in rw (ac2, ky2, sd2) refl in
           let F1 = fdis-rf3 P U false db D M F j ix.slot 0 0 F0 sfF j8 on s2 kd.dm kd.df kd.mf kd.lD kd.lM ckv in
           let xV = (perc.CoreRefresh.settleVG false db D M F j).sf - (perc.CoreRefresh.settleVG false db D M F j).bc + satOf db M F j in
-          fdis-end P (U + xV) post M 0 0 omega (perc.Showcase.DebtOpen.fdis-eq P (U + xV) _ post M 0 0 q.1 F1)))
+          perc.Showcase.DebtSum.fdi-up P (U + xV) _ post M (omega (perc.Showcase.DebtSum.x-sat-r db D M F j ix.slot ckv))
+            (fdis-end P (U + xV) post M 0 0 omega (perc.Showcase.DebtOpen.fdis-eq P (U + xV) _ post M 0 0 q.1 F1))))
 
 -- ==== OP 14 (wind-down): one status byte; no FDI term moves (every market, every portfolio)
 pub wind-fdi : (U : ℕ) (ix : Ix) (db post : Db) (r : ℕ) → svm.Bytes.rd 1 ix.ixd 0 ≡ 14 → perc.CoreLife.windDown ix db ≡ ok post

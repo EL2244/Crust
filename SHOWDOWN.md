@@ -762,8 +762,12 @@ and no carried invariant gives that.
     * So the premises are jointly satisfiable, but the leg terms are all zero there.
     * A fixture with a long / short pair of open legs (the W1 genesis `dbCx` fails the balance clause) is still
       to come.
-  * **U is not yet Lean's sum.** U contains loss saturation (`satOf`) beyond Lean's uncovered sum. Matching
-    `reachFD = reachUnc + reachSat` exactly is still open.
+* **In Lean's terms: `frontedDebtInv-unc-trace`.** The allowance grows by `reachUnc + reachSat` (`reach-split`).
+  * `reachUnc` is CounterSum's history sum: op 12's `sf − min(sf, buffer)` at each instruction's own pre-state.
+    These are the same summands S06 counts (`liqU-unc`).
+  * `reachSat` is the history's u64 loss saturation. It is 0 unless some settle's loss passed u64::MAX.
+  * With `reachSat ≡ 0`, the statement is Lean's FrontedDebtInv with U = U0 + Σ uncovered.
+  * To build this split, `rfD` was redefined as saturation alone, since a refresh never settles bankrupt.
   * **Op 13 is out of scope** of the world's dispatch (see the scope list).
 
 
