@@ -359,6 +359,8 @@ for (name, mode, qty, kL, lock, oiL, rL, oiS, rS, buf) in cases:
         for k in sorted(acc1):
             if acc1[k][1] != acc0[k][1]:
                 out.append(f"pub fx-liq-{name.lower()}-{k} : perc.RefreshFx.after (liq ix{name} db{name}) {k} ≡ {lit(acc1[k][1])}\nunfolding K\nfx-liq-{name.lower()}-{k} = refl\n")
+        # the same op through Core's dispatcher (what the world runs): the victim's portfolio
+        out.append(f"pub fx-liq-{name.lower()}-world : perc.RefreshFx.after (perc.Global.coreRun (λ i d. []) ix{name} db{name}) {F} ≡ {lit(acc1[F][1])}\nunfolding K perc.Global.coreRun perc.CoreAll.ownRun\nfx-liq-{name.lower()}-world = refl\n")
         print(name, "fee", fee)
     except Fail as e:
         assert isinstance(e.code, int), e.code

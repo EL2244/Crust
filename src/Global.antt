@@ -345,23 +345,27 @@ coreRunC fresh ix db = cond (eqb (rd 1 ix.ixd 0) 7) (withdrawCollateral tokenPro
 
 -- the ported Core program: the own-data ops (10 RefreshLeg, 17 ClaimResolved), and the cash ops
 unfoldable pub coreRun : (Ix → Db → List (Bool × ℕ)) → Ix → Db → svm.Account.Res Db
-coreRun fresh ix db = perc.CoreOwn.ownRun ix db (coreRunC fresh ix db)
+coreRun fresh ix db = perc.CoreAll.ownRun ix db (coreRunC fresh ix db)
 
 -- A CORE RUN IS AN OWN-DATA OP (what it did: `Own`) OR ONE OF THE CASH OPS
 pub run-split : (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRun fresh ix db ≡ ok post
-  → perc.CoreOwn.Own ix db post ⊎ (coreRunC fresh ix db ≡ ok post)
-unfolding coreRun perc.CoreOwn.ownRun
-run-split fresh ix db post h = go (eqb (rd 1 ix.ixd 0) 10) refl (eqb (rd 1 ix.ixd 0) 17) refl (eqb (rd 1 ix.ixd 0) 16) refl (eqb (rd 1 ix.ixd 0) 14) refl h
+  → perc.CoreAll.Own ix db post ⊎ (coreRunC fresh ix db ≡ ok post)
+unfolding coreRun perc.CoreAll.ownRun
+run-split fresh ix db post h = go (eqb (rd 1 ix.ixd 0) 10) refl (eqb (rd 1 ix.ixd 0) 17) refl (eqb (rd 1 ix.ixd 0) 16) refl (eqb (rd 1 ix.ixd 0) 14) refl
+    (eqb (rd 1 ix.ixd 0) 12) refl h
   where
     go : (b : Bool) → eqb (rd 1 ix.ixd 0) 10 ≡ b → (c : Bool) → eqb (rd 1 ix.ixd 0) 17 ≡ c → (e : Bool) → eqb (rd 1 ix.ixd 0) 16 ≡ e → (f : Bool) → eqb (rd 1 ix.ixd 0) 14 ≡ f
+      → (g : Bool) → eqb (rd 1 ix.ixd 0) 12 ≡ g
       → cond b (perc.CoreRefresh.refreshLeg ix db) (cond c (perc.CoreClaim.claimResolved ix db)
-          (cond e (perc.CoreLife.resolveMkt ix db) (cond f (perc.CoreLife.windDown ix db) (coreRunC fresh ix db)))) ≡ ok post
-      → perc.CoreOwn.Own ix db post ⊎ (coreRunC fresh ix db ≡ ok post)
-    go true e1 c e2 e e3 f e4 h2 = inl (inl (perc.CoreOwn.opost-refresh ix db post ((eqb-eq-true_iff _ _).0 e1) h2))
-    go false e1 true e2 e e3 f e4 h2 = inl (inl (perc.CoreOwn.opost-claim ix db post ((eqb-eq-true_iff _ _).0 e2) h2))
-    go false e1 false e2 true e3 f e4 h2 = inl (inr (inl (perc.CoreLife.resolve-post ix db post ((eqb-eq-true_iff _ _).0 e3) h2)))
-    go false e1 false e2 false e3 true e4 h2 = inl (inr (inr (perc.CoreLife.wind-post ix db post ((eqb-eq-true_iff _ _).0 e4) h2)))
-    go false e1 false e2 false e3 false e4 h2 = inr h2
+          (cond e (perc.CoreLife.resolveMkt ix db) (cond f (perc.CoreLife.windDown ix db)
+          (cond g (perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db) (coreRunC fresh ix db))))) ≡ ok post
+      → perc.CoreAll.Own ix db post ⊎ (coreRunC fresh ix db ≡ ok post)
+    go true e1 c e2 e e3 f e4 g e5 h2 = inl (inl (perc.CoreOwn.opost-refresh ix db post ((eqb-eq-true_iff _ _).0 e1) h2))
+    go false e1 true e2 e e3 f e4 g e5 h2 = inl (inl (perc.CoreOwn.opost-claim ix db post ((eqb-eq-true_iff _ _).0 e2) h2))
+    go false e1 false e2 true e3 f e4 g e5 h2 = inl (inr (inl (perc.CoreLife.resolve-post ix db post ((eqb-eq-true_iff _ _).0 e3) h2)))
+    go false e1 false e2 false e3 true e4 g e5 h2 = inl (inr (inr (inl (perc.CoreLife.wind-post ix db post ((eqb-eq-true_iff _ _).0 e4) h2))))
+    go false e1 false e2 false e3 false e4 true e5 h2 = inl (inr (inr (inr (perc.CoreLiqPost.liq-post ix db post ((eqb-eq-true_iff _ _).0 e5) h2))))
+    go false e1 false e2 false e3 false e4 false e5 h2 = inr h2
 
 pub cw-tp : (ix : Ix) (db : Db) (cO aO tO : ℕ) → allOk (cwChecks ix db cO aO tO) ≡ true → tokProgOk (key ix 6) ≡ true
 unfolding cwChecks nonDup allOk
@@ -478,33 +482,40 @@ core-elim core fresh ix db post h =
 
 -- a Core run under a CPI is a refresh (whose result stands as is) or a cash op
 pub invoke-run-split : (fresh : Ix → Db → List (Bool × ℕ)) (me : ℕ) (cix : Ix) (d d' : Db) → svm.Cpi.invoke (coreRun fresh) me cix d ≡ ok d'
-  → perc.CoreOwn.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
-unfolding coreRun perc.CoreOwn.ownRun
+  → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
+unfolding coreRun perc.CoreAll.ownRun
 invoke-run-split fresh me cix d d' h =
   g10 (eqb (rd 1 cix.ixd 0) 10) refl (rw (svm.Trace.invoke-cond (λ c. eqb (rd 1 c.ixd 0) 10) perc.CoreRefresh.refreshLeg _ me cix d) at h)
   where
+    g12 : (b : Bool) → eqb (rd 1 cix.ixd 0) 12 ≡ b
+      → cond b (svm.Cpi.invoke (perc.CoreLiq.liquidate svm.Spl.tokenProgram) me cix d) (svm.Cpi.invoke (coreRunC fresh) me cix d) ≡ ok d'
+      → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
+    g12 true e h2 = inl (inr (inr (inr (perc.CoreLiqPost.liq-post cix d d' ((eqb-eq-true_iff _ _).0 e) (perc.CoreLiqPost.liq-invoke me cix d d' ((eqb-eq-true_iff _ _).0 e) h2)))))
+    g12 false e h2 = inr h2
     g14 : (b : Bool) → eqb (rd 1 cix.ixd 0) 14 ≡ b
-      → cond b (svm.Cpi.invoke perc.CoreLife.windDown me cix d) (svm.Cpi.invoke (coreRunC fresh) me cix d) ≡ ok d'
-      → perc.CoreOwn.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
-    g14 true e h2 = inl (inr (inr (perc.CoreLife.wind-post cix d d' ((eqb-eq-true_iff _ _).0 e) (perc.CoreLife.wind-invoke me cix d d' ((eqb-eq-true_iff _ _).0 e) h2))))
-    g14 false e h2 = inr h2
+      → cond b (svm.Cpi.invoke perc.CoreLife.windDown me cix d)
+          (svm.Cpi.invoke (λ c x. cond (eqb (rd 1 c.ixd 0) 12) (perc.CoreLiq.liquidate svm.Spl.tokenProgram c x) (coreRunC fresh c x)) me cix d) ≡ ok d'
+      → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
+    g14 true e h2 = inl (inr (inr (inl (perc.CoreLife.wind-post cix d d' ((eqb-eq-true_iff _ _).0 e) (perc.CoreLife.wind-invoke me cix d d' ((eqb-eq-true_iff _ _).0 e) h2)))))
+    g14 false e h2 = g12 (eqb (rd 1 cix.ixd 0) 12) refl (rw (svm.Trace.invoke-cond (λ c. eqb (rd 1 c.ixd 0) 12) (perc.CoreLiq.liquidate svm.Spl.tokenProgram) (coreRunC fresh) me cix d) at h2)
     g16 : (b : Bool) → eqb (rd 1 cix.ixd 0) 16 ≡ b
       → cond b (svm.Cpi.invoke perc.CoreLife.resolveMkt me cix d)
-          (svm.Cpi.invoke (λ c x. cond (eqb (rd 1 c.ixd 0) 14) (perc.CoreLife.windDown c x) (coreRunC fresh c x)) me cix d) ≡ ok d'
-      → perc.CoreOwn.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
+          (svm.Cpi.invoke (λ c x. cond (eqb (rd 1 c.ixd 0) 14) (perc.CoreLife.windDown c x) (cond (eqb (rd 1 c.ixd 0) 12) (perc.CoreLiq.liquidate svm.Spl.tokenProgram c x) (coreRunC fresh c x))) me cix d) ≡ ok d'
+      → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
     g16 true e h2 = inl (inr (inl (perc.CoreLife.resolve-post cix d d' ((eqb-eq-true_iff _ _).0 e) (perc.CoreLife.resolve-invoke me cix d d' ((eqb-eq-true_iff _ _).0 e) h2))))
-    g16 false e h2 = g14 (eqb (rd 1 cix.ixd 0) 14) refl (rw (svm.Trace.invoke-cond (λ c. eqb (rd 1 c.ixd 0) 14) perc.CoreLife.windDown (coreRunC fresh) me cix d) at h2)
+    g16 false e h2 = g14 (eqb (rd 1 cix.ixd 0) 14) refl (rw (svm.Trace.invoke-cond (λ c. eqb (rd 1 c.ixd 0) 14) perc.CoreLife.windDown _ me cix d) at h2)
     g17 : (b : Bool) → eqb (rd 1 cix.ixd 0) 17 ≡ b
       → cond b (svm.Cpi.invoke perc.CoreClaim.claimResolved me cix d)
-          (svm.Cpi.invoke (λ c x. cond (eqb (rd 1 c.ixd 0) 16) (perc.CoreLife.resolveMkt c x) (cond (eqb (rd 1 c.ixd 0) 14) (perc.CoreLife.windDown c x) (coreRunC fresh c x))) me cix d) ≡ ok d'
-      → perc.CoreOwn.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
+          (svm.Cpi.invoke (λ c x. cond (eqb (rd 1 c.ixd 0) 16) (perc.CoreLife.resolveMkt c x) (cond (eqb (rd 1 c.ixd 0) 14) (perc.CoreLife.windDown c x)
+            (cond (eqb (rd 1 c.ixd 0) 12) (perc.CoreLiq.liquidate svm.Spl.tokenProgram c x) (coreRunC fresh c x)))) me cix d) ≡ ok d'
+      → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
     g17 true e h2 = inl (inl (perc.CoreOwn.opost-claim cix d d' ((eqb-eq-true_iff _ _).0 e) (perc.CoreClaim.claim-invoke me cix d d' h2)))
     g17 false e h2 = g16 (eqb (rd 1 cix.ixd 0) 16) refl (rw (svm.Trace.invoke-cond (λ c. eqb (rd 1 c.ixd 0) 16) perc.CoreLife.resolveMkt _ me cix d) at h2)
     g10 : (b : Bool) → eqb (rd 1 cix.ixd 0) 10 ≡ b
       → cond b (svm.Cpi.invoke perc.CoreRefresh.refreshLeg me cix d)
           (svm.Cpi.invoke (λ c x. cond (eqb (rd 1 c.ixd 0) 17) (perc.CoreClaim.claimResolved c x) (cond (eqb (rd 1 c.ixd 0) 16) (perc.CoreLife.resolveMkt c x)
-            (cond (eqb (rd 1 c.ixd 0) 14) (perc.CoreLife.windDown c x) (coreRunC fresh c x)))) me cix d) ≡ ok d'
-      → perc.CoreOwn.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
+            (cond (eqb (rd 1 c.ixd 0) 14) (perc.CoreLife.windDown c x) (cond (eqb (rd 1 c.ixd 0) 12) (perc.CoreLiq.liquidate svm.Spl.tokenProgram c x) (coreRunC fresh c x))))) me cix d) ≡ ok d'
+      → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (coreRunC fresh) me cix d ≡ ok d')
     g10 true e h2 = inl (inl (perc.CoreOwn.opost-refresh cix d d' ((eqb-eq-true_iff _ _).0 e) (perc.CoreRefresh.refresh-invoke me cix d d' h2)))
     g10 false e h2 = g17 (eqb (rd 1 cix.ixd 0) 17) refl (rw (svm.Trace.invoke-cond (λ c. eqb (rd 1 c.ixd 0) 17) perc.CoreClaim.claimResolved _ me cix d) at h2)
 
@@ -563,10 +574,39 @@ own-keepsS core ix db post R a k = perc.CoreRefresh.bsp (eqb k (key ix 0))
   (λ e. λ d. absurd (let l : length (post k).bytes ≡ 464 = R.len k ∙ rw ((eqb-eq-true_iff _ _).0 e) R.lM in grind_qf (d, l)))
   (λ e. rw (R.frame k e) (a k))
 
-pub own-keeps : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreOwn.Own ix db post → AllP (DexCons core) db → AllP (DexCons core) post
-own-keeps core ix db post (inl o) a = own-keepsO core ix db post o a
-own-keeps core ix db post (inr (inl m)) a = own-keepsM core ix db post m a
-own-keeps core ix db post (inr (inr w)) a = own-keepsS core ix db post w a
+-- A CHAIN OF OWN-DATA STEPS KEEPS INV-1
+pub chain-keeps : (core prog D M : ℕ) {E : Type 0} {CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D M E CE FS d e
+  → AllP (DexCons core) d → AllP (DexCons core) e
+chain-keeps core prog D M (perc.CoreStage.stop d) a = a
+chain-keeps core prog D M (perc.CoreStage.link d m e F R mk ce fs r) a = chain-keeps core prog D M r (own-keepsSP core prog d m D M F R a)
+
+-- the token program's transfer (a CPI by Core) keeps it too: it changes no Core account
+pub tok-keepsP : (core : ℕ) (P : svm.Account.Account → Type 0) → svm.Trace.Guarded core P → (me : ℕ) (T : Ix) (d post : Db)
+  → tokProgOk T.prog ≡ true → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → svm.Cpi.invoke tokenProgram me T d ≡ ok post → ((k : ℕ) → P (d k)) → (k : ℕ) → P (post k)
+tok-keepsP core P g me T d post t nt n22 h a =
+  let tp : T.prog ≡ core → ⊥ = λ e. let t6 : tokProgOk core ≡ true = rw e at t in
+    unfold tokProgOk in grind_qf (t6, (eqb-eq-false_iff _ _).1 nt, (eqb-eq-false_iff _ _).1 n22) in
+  svm.Trace.invoke-keeps P tokenProgram me T d post h a (λ p hp k. svm.Trace.tokenProgram-keeps core P g T d p tp hp a k)
+
+-- A LIQUIDATION KEEPS INV-1
+pub liq-keeps : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreLiqPost.LPost ix db post → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → AllP (DexCons core) db → AllP (DexCons core) post
+liq-keeps core ix db post L nt n22 a = go L.tr
+  where
+    am : AllP (DexCons core) L.mid
+    am = chain-keeps core ix.prog (key ix 0) (key ix 1) L.ch a
+    go : ((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post))
+      → AllP (DexCons core) post
+    go (inl x) = rw x.1 am
+    go (inr x) = tok-keepsP core (DexCons core) (dexCons-guarded core) ix.prog _ L.mid post (unfold perc.CoreLiq.feeTransfer in L.hd.tp) nt n22 x.1 am
+
+pub own-keeps : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreAll.Own ix db post → (core ≡ TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → AllP (DexCons core) db → AllP (DexCons core) post
+own-keeps core ix db post (inl o) nt n22 a = own-keepsO core ix db post o a
+own-keeps core ix db post (inr (inl m)) nt n22 a = own-keepsM core ix db post m a
+own-keeps core ix db post (inr (inr (inl w))) nt n22 a = own-keepsS core ix db post w a
+own-keeps core ix db post (inr (inr (inr l))) nt n22 a = liq-keeps core ix db post l nt n22 a
 
 -- CORE KEEPS INV-1 (every ported op)
 pub core-keeps : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → coreRunC fresh ix db ≡ ok post → ix.prog ≡ core
@@ -873,8 +913,8 @@ pub core-keepsP : (I : Ids) (fresh : Ix → Db → List (Bool × ℕ)) (cix : Ix
   → AllP (DexCons I.core) d → AllP (DexCons I.core) p
 core-keepsP I fresh cix d p h pc a = go (run-split fresh cix d p h)
   where
-    go : perc.CoreOwn.Own cix d p ⊎ (coreRunC fresh cix d ≡ ok p) → AllP (DexCons I.core) p
-    go (inl r) = own-keeps I.core cix d p r a
+    go : perc.CoreAll.Own cix d p ⊎ (coreRunC fresh cix d ≡ ok p) → AllP (DexCons I.core) p
+    go (inl r) = own-keeps I.core cix d p r I.coreNotTok I.coreNotTok22 a
     go (inr c) = core-keeps I.core fresh cix d p c pc I.coreNotTok I.coreNotTok22 a
 
 pub core-mem : (I : Ids) (P : Params) → mem I.core (base I P).regIds ≡ true

@@ -656,10 +656,41 @@ own-inv3S core ix db post R i =
       (λ e0. absurd (let x : length (db k).bytes ≡ 136 = (eqb-eq-true_iff _ _).0 (grind_qf d) in let y : 464 ≡ 136 = sym R.lM ∙ ap (λ j. length (db j).bytes) (sym ((eqb-eq-true_iff _ _).0 e0)) ∙ x in cc))
       (λ e0. unfold fld in rw (R.frame k e0) refl)
 
-pub own-inv3 : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreOwn.Own ix db post → ix.prog ≡ core → Inv3 core db → Inv3 core post
-own-inv3 core ix db post (inl o) pc i = own-inv3O core ix db post o pc i
-own-inv3 core ix db post (inr (inl m)) pc i = own-inv3M core ix db post m pc i
-own-inv3 core ix db post (inr (inr w)) pc i = own-inv3S core ix db post w i
+-- A CHAIN OF OWN-DATA STEPS KEEPS INV-3
+pub chain-inv3 : (core prog D M : ℕ) {E : Type 0} {CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D M E CE FS d e
+  → prog ≡ core → Inv3 core d → Inv3 core e
+chain-inv3 core prog D M (perc.CoreStage.stop d) pc i = i
+chain-inv3 core prog D M (perc.CoreStage.link d m e F R mk ce fs r) pc i = chain-inv3 core prog D M r pc (own-inv3SP core prog d m D M F R pc i)
+
+-- the token program's transfer (a CPI by Core) keeps every Core account
+pub tok-ck : (core me : ℕ) (T : Ix) (d post : Db) → svm.Cpi.invoke svm.Spl.tokenProgram me T d ≡ ok post → me ≡ core → (T.prog ≡ core → ⊥)
+  → svm.Bytes.rd 1 T.ixd 0 ≡ 12 → CoreKept core d post
+tok-ck core me T d post h mc tp op =
+  let shp = svm.Trace.invoke-tc-shape me T d post h op in
+  ( λ k o. let x = svm.Cpi.invoke-caller-owned svm.Spl.tokenProgram me T d post k h (o ∙ sym mc) (λ e. tp (e ∙ mc)) in (x.0, x.1, x.2)
+  , λ k n o. absurd (n (sym (shp k).0 ∙ o)) )
+
+-- A LIQUIDATION KEEPS INV-3
+pub liq-inv3 : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreLiqPost.LPost ix db post → ix.prog ≡ core
+  → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → Inv3 core db → Inv3 core post
+liq-inv3 core ix db post L pc nt n22 i = go L.tr
+  where
+    im : Inv3 core L.mid
+    im = chain-inv3 core ix.prog (key ix 0) (key ix 1) L.ch pc i
+    go : ((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post))
+      → Inv3 core post
+    go (inl x) = rw x.1 im
+    go (inr x) = inv3-ck core L.mid post (tok-ck core ix.prog _ L.mid post x.1 pc
+      (λ e. let t6 : perc.Ins.Module.tokProgOk core ≡ true = rw (← e) (unfold perc.CoreLiq.feeTransfer in L.hd.tp) in
+        unfold perc.Ins.Module.tokProgOk in grind_qf (t6, (eqb-eq-false_iff _ _).1 nt, (eqb-eq-false_iff _ _).1 n22))
+      (perc.CoreLiqPost.feeT-op ix db L.fee)) im
+
+pub own-inv3 : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreAll.Own ix db post → ix.prog ≡ core
+  → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → Inv3 core db → Inv3 core post
+own-inv3 core ix db post (inl o) pc nt n22 i = own-inv3O core ix db post o pc i
+own-inv3 core ix db post (inr (inl m)) pc nt n22 i = own-inv3M core ix db post m pc i
+own-inv3 core ix db post (inr (inr (inl w))) pc nt n22 i = own-inv3S core ix db post w i
+own-inv3 core ix db post (inr (inr (inr l))) pc nt n22 i = liq-inv3 core ix db post l pc nt n22 i
 
 -- a module CPI (to Core or any third party) keeps INV-3
 pub callee-inv3 : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) → perc.Global.CalleeI (Inv3 I.core) (perc.Global.coreCallee I P me outer) me
@@ -669,8 +700,8 @@ callee-inv3 I P me outer cix d d' h a = go (perc.Global.callee-elim I P me outer
     go : perc.Global.CoreCall I P me outer cix d d' ⊎ perc.Global.ThirdCall I P me outer cix d d' → Inv3 I.core d'
     go (inl c) = sp c (perc.Global.invoke-run-split (perc.Global.freshOf P) me cix d d' c.inv)
       where
-        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreOwn.Own cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv3 I.core d'
-        sp c (inl rf) = own-inv3 I.core cix d d' rf c.pc a
+        sp : perc.Global.CoreCall I P me outer cix d d' → perc.CoreAll.Own cix d d' ⊎ (svm.Cpi.invoke (perc.Global.coreRunC (perc.Global.freshOf P)) me cix d ≡ ok d') → Inv3 I.core d'
+        sp c (inl rf) = own-inv3 I.core cix d d' rf c.pc I.coreNotTok I.coreNotTok22 a
         sp c (inr ic) =
           let q = svm.Cpi.invoke-ok _ me cix d d' ic in
           let n7 = core-n7 (perc.Global.freshOf P) cix d q.0 q.1 in
@@ -717,8 +748,8 @@ world-inv3 I P = record
           (perc.Global.vaultRun P.env (perc.Global.coreCallee I P I.vault ix.signers) ix db)) ≡ ok post → Inv3 I.core db → Inv3 I.core post
     go ix db post m true u e e2 h a = sp (perc.Global.run-split (perc.Global.freshOf P) ix db post h)
       where
-        sp : perc.CoreOwn.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv3 I.core post
-        sp (inl r) = own-inv3 I.core ix db post r ((eqb-eq-true_iff _ _).0 e) a
+        sp : perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post) → Inv3 I.core post
+        sp (inl r) = own-inv3 I.core ix db post r ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
         sp (inr c) = core-inv3 I.core (perc.Global.freshOf P) ix db post c ((eqb-eq-true_iff _ _).0 e) I.coreNotTok I.coreNotTok22 a
     go ix db post m false true e e2 h a =
       let pi : ix.prog ≡ I.ins = (eqb-eq-true_iff _ _).0 e2 in

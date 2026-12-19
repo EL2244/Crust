@@ -75,7 +75,7 @@ mw = mk_mkt(0, 100, 50, 0, 0, 0, 0, 0, 0, 7, 0, 9)
 out.append(f"abbrev pub dbW : Db\ndbW k = cond (eqb k {M}) ({acc(mw)}) empty\n")
 mw2 = bytearray(mw); u8(mw2, 4, 1)
 out.append(f"pub fx-wind-mkt : perc.RefreshFx.after (perc.CoreLife.windDown ixW dbW) {M} ≡ {lit(mw2)}\nunfolding K\nfx-wind-mkt = refl\n")
-out.append(f"pub fx-wind-world : perc.RefreshFx.after (perc.Global.coreRun (λ i d. []) ixW dbW) {M} ≡ {lit(mw2)}\nunfolding K perc.Global.coreRun perc.CoreOwn.ownRun\nfx-wind-world = refl\n")
+out.append(f"pub fx-wind-world : perc.RefreshFx.after (perc.Global.coreRun (λ i d. []) ixW dbW) {M} ≡ {lit(mw2)}\nunfolding K perc.Global.coreRun perc.CoreAll.ownRun\nfx-wind-world = refl\n")
 cases = {
   "Res": (mk_dex5(1_000_000, 500_000, 30_000, 0, 50_000), mk_mkt(1, 100, 50, 30_000, 500_000, 40_000, 1_000, 0, 50_000, 7, 0, 9)),
   "Sweep": (mk_dex5(1_000_000, 500_000, 30_000, 0, 50_000), mk_mkt(1, 100, 50, 30_000, 500_000, 0, 1_000, 0, 50_000, 0, 5, 0)),
@@ -86,6 +86,6 @@ for name, (d0, m0) in cases.items():
     for nm, k, b in (("dex", D, d), ("mkt", M, m)):
         out.append(f"pub fx-res-{name.lower()}-{nm} : perc.RefreshFx.after (perc.CoreLife.resolveMkt ixV db{name}) {k} ≡ {lit(b)}\nunfolding K\nfx-res-{name.lower()}-{nm} = refl\n")
     # the same op through Core's dispatcher (what the world runs)
-    out.append(f"pub fx-res-{name.lower()}-world : perc.RefreshFx.after (perc.Global.coreRun (λ i d. []) ixV db{name}) {M} ≡ {lit(m)}\nunfolding K perc.Global.coreRun perc.CoreOwn.ownRun\nfx-res-{name.lower()}-world = refl\n")
+    out.append(f"pub fx-res-{name.lower()}-world : perc.RefreshFx.after (perc.Global.coreRun (λ i d. []) ixV db{name}) {M} ≡ {lit(m)}\nunfolding K perc.Global.coreRun perc.CoreAll.ownRun\nfx-res-{name.lower()}-world = refl\n")
 open(os.path.join(HERE, "..", "src", "LifeFx.antt"), "w").write("\n".join(out))
 print("ok")

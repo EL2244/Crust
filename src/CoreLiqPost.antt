@@ -232,11 +232,13 @@ liq-tail ix db rc j db3 db4 db5 db6 kd j8 m2 h4 h5 h6 =
 
 -- ---- THE WHOLE OP
 pub record LPost (ix : Ix) (db post : Db) : Type 0 where
+  pub op : svm.Bytes.rd 1 ix.ixd 0 ≡ 12
   pub hd : HeadF ix db
   pub mid : Db
   pub ch : LC ix db db mid
   pub fee : ℕ
   pub feeEq : dvs ch ≡ fee
+  pub feeLt : fee < 2 ^ 64
   pub tr : ((fee ≡ 0) × (post ≡ mid)) ⊎ ((0 < fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db fee) mid ≡ ok post))
 
 pub fee-split : (ix : Ix) (sf j : ℕ) (db1 : Db) → let f = perc.CoreLiq.feeV ix sf j db1 in
@@ -256,9 +258,9 @@ fee-facts ix sf j db1 h =
       × ((perc.CoreLiq.feeV ix sf j db1).fee ≤ fld 8 db1 (key ix 0) 96) × ((perc.CoreLiq.feeV ix sf j db1).fee ≤ fld 8 db1 (key ix 0) 88)
     tail3 b = unfold perc.CoreLiq.feeV allOk in grind b
 
-pub liq-post : (ix : Ix) (db post : Db) → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → LPost ix db post
+pub liq-post : (ix : Ix) (db post : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 12 → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → LPost ix db post
 unfolding perc.CoreLiq.liquidate perc.CoreStage.sp-move perc.CoreLiq.feeEffects perc.CoreStage.feeEs
-liq-post ix db post h =
+liq-post ix db post op h =
   let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = jOf ix db in let lb = perc.CoreRefresh.legB j in
   let side = fld 1 db F (lb + 1) in let v = perc.CoreLiq.vOf ix db in let ab = eqb (modeOf ix) 0 in
   -- 1. the victim's settle
@@ -296,8 +298,9 @@ liq-post ix db post h =
   let c12 : LC ix db db b2.0 = link db b1.0 b2.0 F R1 mk1 (λ z. inl refl) m2 (link b1.0 b2.0 b2.0 F R2 (inl mk2) (λ z. inl refl) m2 (stop b2.0)) in
   let c34 = chain-app C3.0 C4.0 in
   let call = chain-app c12 c34.0 in
-  record { hd = H ; mid = b6.0 ; ch = call.0 ; fee = f.fee
+  record { op = op ; hd = H ; mid = b6.0 ; ch = call.0 ; fee = f.fee
     ; feeEq = unfold dvs in omega (call.1, c34.1, C3.1, C4.1, S1.dv0, S2.1)
+    ; feeLt = omega (FT.1, svm.Account.fld-lt 8 b1.0 D 96)
     ; tr = fin b6.0 f.fee (ltb 0 f.fee) refl b6.2 }
   where
     smk : {d e e' : Db} → (MkK d e (key ix 1) ⊎ ((eqb (modeOf ix) 0 ≡ true) × (fld 8 e (key ix 1) 184 + fld 8 e (key ix 1) 360 ≡ fld 8 d (key ix 1) 184 + fld 8 d (key ix 1) 360)
@@ -315,3 +318,43 @@ liq-post ix db post h =
       → ((fee ≡ 0) × (post ≡ d6)) ⊎ ((0 < fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db fee) d6 ≡ ok post))
     fin d6 fee true e h7 = inr ((ltb-eq-true_iff _ _).0 e, h7)
     fin d6 fee false e h7 = inl (omega ((native.Bool.ltb-eq-false_iff _ _).0 e), sym (ok-inj d6 post h7))
+
+-- the fee transfer's opcode and amount
+pub feeT-op : (ix : Ix) (db : Db) (fee : ℕ) → svm.Bytes.rd 1 (perc.CoreLiq.feeTransfer ix db fee).ixd 0 ≡ 12
+unfolding perc.CoreLiq.feeTransfer native.List.replicate
+feeT-op ix db fee = svm.Bytes.rd-wr_same 1 _ 0 12 (rw (svm.Bytes.length-wr 8 _ 1 _, svm.Bytes.length-wr 1 (native.List.replicate 10 0) 9 _) omega) omega
+
+pub feeT-amount : (ix : Ix) (db : Db) (fee : ℕ) → fee < 2 ^ 64 → svm.Bytes.rd 8 (perc.CoreLiq.feeTransfer ix db fee).ixd 1 ≡ fee
+unfolding perc.CoreLiq.feeTransfer native.List.replicate
+feeT-amount ix db fee b = rw (svm.Bytes.rd-wr 8 1 _ 0 12 1) (svm.Bytes.rd-wr_same 8 _ 1 fee (rw (svm.Bytes.length-wr 1 (native.List.replicate 10 0) 9 _) omega) b)
+
+-- ---- AS A CPI CALLEE ITS RESULT STANDS AS IS: it writes only accounts it was passed
+pub ne-mem : (ks : List ℕ) (k a : ℕ) → mem k ks ≡ false → mem a ks ≡ true → eqb k a ≡ false
+ne-mem ks k a m n = bsp (eqb k a) (λ e. let x : mem a ks ≡ false = rw ((eqb-eq-true_iff _ _).0 e) at m in let y : true ≡ false = rw n at x in absurd cc) (λ e. e)
+
+pub liq-frame : (ix : Ix) (db post : Db) → LPost ix db post → (k : ℕ) → mem k ix.accs ≡ false → post k ≡ db k
+liq-frame ix db post L k m =
+  let n7 = L.hd.n7 in
+  let cf : L.mid k ≡ db k = perc.CoreStage.chain-frame L.ch k (ne-mem _ k _ m (mem-key ix 0 (omega n7))) (ne-mem _ k _ m (mem-key ix 1 (omega n7)))
+      (λ F fs. ne-mem _ k F m fs) in
+  tr L.tr ∙ cf
+  where
+    tr : ((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post)) → post k ≡ L.mid k
+    tr (inl x) = ap (λ d. d k) x.1
+    tr (inr x) =
+      let q = svm.Cpi.invoke-ok _ ix.prog _ L.mid post x.1 in
+      let n7 = L.hd.n7 in
+      let mt : mem k (perc.CoreLiq.feeTransfer ix db L.fee).accs ≡ false
+        = unfold perc.CoreLiq.feeTransfer mem in grind_qf (ne-mem _ k _ m (mem-key ix 5 (omega n7)), ne-mem _ k _ m (mem-key ix 4 (omega n7)), ne-mem _ k _ m (mem-key ix 3 (omega n7))) in
+      sym (ap (λ d. d k) q.3) ∙ (unfold svm.Cpi.restrict in rw mt refl)
+
+pub liq-invoke : (me : ℕ) (cix : Ix) (d d' : Db) → svm.Bytes.rd 1 cix.ixd 0 ≡ 12 → svm.Cpi.invoke (perc.CoreLiq.liquidate svm.Spl.tokenProgram) me cix d ≡ ok d'
+  → perc.CoreLiq.liquidate svm.Spl.tokenProgram cix d ≡ ok d'
+liq-invoke me cix d d' op h =
+  let q = svm.Cpi.invoke-ok _ me cix d d' h in
+  let L = liq-post cix d q.0 op q.1 in
+  let e : q.0 ≡ d' = std.Path.fun_ext (λ k. bsp (mem k cix.accs)
+      (λ m. sym (svm.Cpi.restrict-in cix.accs d q.0 k m) ∙ ap (λ x. x k) q.3)
+      (λ m. let ro : svm.Cpi.restrict cix.accs d q.0 k ≡ d k = unfold svm.Cpi.restrict in rw m refl in
+        liq-frame cix d q.0 L k m ∙ sym ro ∙ ap (λ x. x k) q.3)) in
+  rw (← e) q.1
