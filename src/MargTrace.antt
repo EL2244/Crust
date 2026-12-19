@@ -1098,3 +1098,93 @@ fee-frame d e D M F fee k h a b c = bsp (eqb fee 0)
   (λ z. let es = perc.CoreTrade.feeEffects d D M F fee in
     let q = svm.Contract.step-ok (perc.CoreTrade.feeChecks d D M F fee) es d e (unfold perc.CoreTrade.feeStep in rw z at h) in
     rw (← q.1) (svm.Contract.apply-frame es d k (unfold perc.CoreTrade.feeEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (a, b, c))))
+
+abbrev pub tgtM : ℕ → ℕ
+tgtM m = cond (eqb m 2) 1 2
+abbrev pub rawM : ℕ → ℕ
+rawM m = cond (eqb m 2) 224 232
+
+-- ==== MODES 2 / 3 (hand-off): the buyer's alloc, both settle-and-refreshes, the seller's debit and sync (the market's
+-- raw untouched), the spread and the buyer's fee (capital only), the premium, the buyer's credit and sync (bounded by
+-- `alloc-pair`: the two legs together within the side's raw), the seller's free
+pub hand-mo : (a : perc.CoreTrade.TA) (mode L S : ℕ) (db post : Db) → (mode ≡ 2) ⊎ (mode ≡ 3)
+  → perc.CoreOwn.Kinds a.prog db a.D a.M L → perc.CoreOwn.Kinds a.prog db a.D a.M S → eqb L S ≡ false
+  → perc.LegTrade.LegW a.prog db → perc.CoreRefresh.OiR db a.M → perc.MarketOi.MarketCfg (db a.M)
+  → perc.CoreTrade.tradeHand a mode L S db ≡ ok post → MO a.prog db → MO a.prog post
+unfolding perc.CoreTrade.tradeHand
+hand-mo a mode L S db post md kL0 kS0 ls W oir cfg h I =
+  let P = a.prog in let D = a.D in let M = a.M in let mid = fld 8 db M 8 in
+  let tgt = cond (eqb mode 2) 1 2 in let rO2 = cond (eqb mode 2) 224 232 in
+  let kS = perc.CoreRefresh.findLeg db L mid in let kB = perc.CoreLiq.slotOf db S mid in
+  let sl : eqb S L ≡ false = perc.Showcase.PnlStep.flp ls in
+  let lm : eqb L M ≡ false = perc.Showcase.PnlStep.flp kL0.mf in let sm' : eqb S M ≡ false = perc.Showcase.PnlStep.flp kS0.mf in
+  let ld : eqb L D ≡ false = perc.Showcase.PnlStep.flp kL0.df in let sd' : eqb S D ≡ false = perc.Showcase.PnlStep.flp kS0.df in
+  let tg : (tgt ≡ 1) ⊎ (tgt ≡ 2) = go-t md in
+  let r2 : rO2 ≡ cond (eqb tgt 1) 224 232 = go-r md in
+  -- 1. the buyer's alloc
+  let b1 = bind-ok _ _ post h in
+  let es1 = perc.CoreLiq.allocEffects db S M mid in
+  let q1 = svm.Contract.step-ok (std.List.◌++◌ (perc.CoreTrade.handPre a mode L db) (perc.CoreLiq.allocChecks db S M mid)) es1 db b1.0 b1.1 in
+  let a1 = rw (svm.Contract.allOk-append (perc.CoreTrade.handPre a mode L db) _) at q1.0 in
+  let pre : allOk (perc.CoreTrade.handPre a mode L db) ≡ true = grind_qf a1 in
+  let ac1 : allOk (perc.CoreLiq.allocChecks db S M mid) ≡ true = grind_qf a1 in
+  let PH : (ltb kS 8 ≡ true) × (eqb (fld 32 db L (legB kS + 16)) M ≡ true) × (eqb (fld 1 db L (legB kS + 1)) tgt ≡ true)
+    = unfold perc.CoreTrade.handPre allOk in grind_qf pre in
+  let kS8 : kS < 8 = (native.Bool.ltb-eq-true_iff _ _).0 PH.0 in
+  let kB8 : kB < 8 = perc.CoreTradePost.alloc-k8 db S M mid ac1 in
+  let keyL : fld 32 db L (legB kS + 16) ≡ M = (eqb-eq-true_iff _ _).0 PH.1 in
+  let sL0 : fld 1 db L (legB kS + 1) ≡ tgt = (eqb-eq-true_iff _ _).0 PH.2 in
+  let actL : eqb (fld 1 db L (legB kS)) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db L mid kS8) in
+  let smM = perc.LegOps.kinds-sm P db D M L kL0 in let sfL = perc.LegOps.kinds-sf P db D M L kL0 in let sfS = perc.LegOps.kinds-sf P db D M S kS0 in
+  let SL0 = syncb-of P db M L kS W kS8 smM sfL actL keyL oir cfg in
+  let leL0 : fld 8 db L (legB kS + 48) ≤ fld 8 db M rO2 = rw r2 (rw sL0 at SL0.0) in
+  let d1 = b1.0 in
+  let fr1 : (k : ℕ) → eqb k S ≡ false → d1 k ≡ db k = λ k n. rw (← q1.1) (perc.Showcase.PnlStep.alloc-frame db S M mid k n) in
+  let I1 : MO P d1 = rw (← q1.1) (mo-one P db (svm.Contract.apply es1 db) S (λ k. svm.Contract.apply-owner es1 db k) (λ k. svm.Contract.apply-length es1 db k)
+      (λ k o l n. perc.Showcase.PnlStep.alloc-frame db S M mid k ((eqb-eq-false_iff _ _).1 n)) (λ mS. alloc-mo db S M mid kS0.lF ac1 mS) I) in
+  let fL1 : d1 L ≡ db L = fr1 L ls in let fM1 : d1 M ≡ db M = fr1 M (perc.Showcase.PnlStep.flp sm') in
+  let gL1 : (w o : ℕ) → fld w d1 L o ≡ fld w db L o = λ w o. unfold fld in rw fL1 refl in
+  let mf1 : MF db d1 M = mf-eq db d1 M fM1 in
+  let SB1 : SyncB d1 M S kB = rw (← q1.1) (alloc-syncb P db M S mid W smM sfS kS0.mf oir cfg ac1 refl) in
+  let onS = perc.LegOpen.on-act d1 S kB M (std.Path.subst (λ x. perc.Showcase.PnlStep.legOn x S kB M ≡ true) q1.1
+      (perc.Showcase.PnlStep.alloc-on db S M mid kS0.lF ac1 (perc.LegTrade.kb-of P db D M L kL0 W.1))) in
+  let l1 : (k : ℕ) → native.List.length (d1 k).bytes ≡ native.List.length (db k).bytes = λ k. rw (← q1.1) (svm.Contract.apply-length es1 db k) in
+  -- 2. the seller's settle-and-refresh
+  let uL = perc.CoreRefresh.refreshVG false d1 D M L kS a.slot in
+  let b2 = bind-ok (svm.Contract.step ((eqb (fld 1 d1 S (legB kB + 1)) 0 || eqb (fld 1 d1 S (legB kB + 1)) tgt, perc.CoreLiq.invalidSide) ∷ uL.cs)
+      (perc.CoreLiq.sarEffects D M L kS a.slot uL) d1) _ post b1.2 in
+  let q2 = svm.Contract.step-ok _ _ d1 b2.0 b2.1 in
+  let sdS1 : (eqb (fld 1 d1 S (legB kB + 1)) 0 || eqb (fld 1 d1 S (legB kB + 1)) tgt) ≡ true = unfold allOk in grind_qf q2.0 in
+  let hL : allOk uL.cs ≡ true = unfold allOk in grind_qf q2.0 in
+  let es2 = perc.CoreLiq.sarEffects D M L kS a.slot uL in
+  let d2 = b2.0 in
+  let SL1 : SyncB d1 M L kS = syncb-mf db d1 M L kS mf1 (gL1 1 _) (gL1 8 _) SL0 in
+  let I2 : MO P d2 = rw (← q2.1) (mo-step P es2 d1 D M L (l1 D ∙ kL0.lD) (l1 M ∙ kL0.lM)
+      (λ k x y z. unfold perc.CoreLiq.sarEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (x, y, z))
+      (sar-mo false D M L kS a.slot d1 kS8 (l1 L ∙ kL0.lF) kL0.df kL0.mf (rw (gL1 1 _) actL) hL SL1) I1) in
+  let m2 : (k o w : ℕ) → svm.Contract.missesAll es2 k o w ≡ true → fld w d2 k o ≡ fld w d1 k o = λ k o w x. rw (← q2.1) (svm.Contract.fld-apply-miss es2 d1 k o w x) in
+  let mf2 : MF d1 d2 M = λ o c. m2 M o 8 (sar-mq D M L kS a.slot uL o kL0.dm kL0.mf c) in
+  let mS2 : (o w : ℕ) → fld w d2 S o ≡ fld w d1 S o = λ o w. m2 S o w (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (sl, sd', sm')) in
+  let l2 : (k : ℕ) → native.List.length (d2 k).bytes ≡ native.List.length (db k).bytes = λ k. rw (← q2.1) (svm.Contract.apply-length es2 d1 k) ∙ l1 k in
+  -- 3. the buyer's settle-and-refresh
+  let uS = perc.CoreRefresh.refreshVG false d2 D M S kB a.slot in
+  let b3 = bind-ok (svm.Contract.step uS.cs (perc.CoreLiq.sarEffects D M S kB a.slot uS) d2) _ post b2.2 in
+  let q3 = svm.Contract.step-ok _ _ d2 b3.0 b3.1 in
+  let es3 = perc.CoreLiq.sarEffects D M S kB a.slot uS in
+  let d3 = b3.0 in
+  let SB2 : SyncB d2 M S kB = syncb-mf d1 d2 M S kB mf2 (mS2 _ 1) (mS2 _ 8) SB1 in
+  let I3 : MO P d3 = rw (← q3.1) (mo-step P es3 d2 D M S (l2 D ∙ kL0.lD) (l2 M ∙ kL0.lM)
+      (λ k x y z. unfold perc.CoreLiq.sarEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (x, y, z))
+      (sar-mo false D M S kB a.slot d2 kB8 (l2 S ∙ kS0.lF) kS0.df kS0.mf (rw (mS2 _ 1) onS.0) q3.0 SB2) I2) in
+  let m3 : (k o w : ℕ) → svm.Contract.missesAll es3 k o w ≡ true → fld w d3 k o ≡ fld w d2 k o = λ k o w x. rw (← q3.1) (svm.Contract.fld-apply-miss es3 d2 k o w x) in
+  let mf3 : MF d2 d3 M = λ o c. m3 M o 8 (sar-mq D M S kB a.slot uS o kS0.dm kS0.mf c) in
+  let mL3 : (o w : ℕ) → fld w d3 L o ≡ fld w d2 L o = λ o w. m3 L o w (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (ls, ld, lm)) in
+  let l3 : (k : ℕ) → native.List.length (d3 k).bytes ≡ native.List.length (db k).bytes = λ k. rw (← q3.1) (svm.Contract.apply-length es3 d2 k) ∙ l2 k in
+  ?
+  where
+    go-t : (mode ≡ 2) ⊎ (mode ≡ 3) → (tgtM mode ≡ 1) ⊎ (tgtM mode ≡ 2)
+    go-t (inl e) = inl (rw e refl)
+    go-t (inr e) = inr (rw e refl)
+    go-r : (mode ≡ 2) ⊎ (mode ≡ 3) → rawM mode ≡ cond (eqb (tgtM mode) 1) 224 232
+    go-r (inl e) = rw e refl
+    go-r (inr e) = rw e refl
