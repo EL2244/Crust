@@ -316,3 +316,38 @@ adl-fdi U ix side rc j d2 d3 d4 d5 d6 kd j8 ss le act ky sd h3 h4 h5 h6 entF smM
       let m1 = native.Nat.mul-add (fld 8 d2 (key ix 1) 264) (fld 8 d3 (key ix 1) 232) rc in
       let m2 = native.Nat.mul_comm rc (fld 8 d2 (key ix 1) 264) in
       rw (← a, ← b, en2) (omega (m1, m2))
+
+-- ---- the liquidation fee stage writes the victim's capital / slot lock / header lock and the Dex: no FDI term
+pub liqfee-ei : (core : ℕ) (ix : Ix) (j : ℕ) (d : Db) (f : perc.CoreLiq.FeeV) (M2 : ℕ) → j < 8
+  → let es = perc.CoreLiq.feeEffects ix j d f in
+    ((k : ℕ) → perc.Showcase.DebtSum.eI (apply es d) k M2 ≡ perc.Showcase.DebtSum.eI d k M2)
+    × ((o : ℕ) → eqb (key ix 1) (key ix 0) ≡ false → eqb (key ix 1) (key ix 2) ≡ false → fld 8 (apply es d) (key ix 1) o ≡ fld 8 d (key ix 1) o)
+liqfee-ei core ix j d f M2 j8 =
+  let es = perc.CoreLiq.feeEffects ix j d f in
+  let sl : (k i : ℕ) → i < 8 → (missesAll es k (legB i) 1 ≡ true) × (missesAll es k (legB i + 1) 1 ≡ true)
+      × (missesAll es k (legB i + 16) 32 ≡ true) × (missesAll es k (legB i + 48) 8 ≡ true) × (missesAll es k (legB i + 56) 8 ≡ true)
+    = λ k i hi. bsp (eqb i j)
+        (λ z. let e = (eqb-eq-true_iff _ _).0 z in rw e (unfold perc.CoreLiq.feeEffects missesAll misses legB in (grind_qf j8, grind_qf j8, grind_qf j8, grind_qf j8, grind_qf j8)))
+        (λ z. let ne = (eqb-eq-false_iff _ _).0 z in let ap2 = perc.LegSum.apart i j ne in
+          (unfold perc.CoreLiq.feeEffects missesAll misses legB in grind (ap2, hi, j8), unfold perc.CoreLiq.feeEffects missesAll misses legB in grind (ap2, hi, j8),
+           unfold perc.CoreLiq.feeEffects missesAll misses legB in grind (ap2, hi, j8), unfold perc.CoreLiq.feeEffects missesAll misses legB in grind (ap2, hi, j8),
+           unfold perc.CoreLiq.feeEffects missesAll misses legB in grind (ap2, hi, j8))) in
+  ( λ k. perc.Showcase.DebtSum.ei-quiet es d k M2 (sl k)
+  , λ o md mf. svm.Contract.fld-apply-miss es d (key ix 1) o 8 (unfold perc.CoreLiq.feeEffects missesAll misses in grind_qf (md, mf)) )
+
+-- ---- FOREIGN CODE (a token CPI, another program): Core's accounts kept, FDI kept on every Core market
+pub fdi-ck : (core U : ℕ) (d e : Db) (M : ℕ) → perc.Buckets.CoreKept core d e → SM core e M → FDI core U d M → FDI core U e M
+fdi-ck core U d e M c sm I =
+  let bk = perc.LegCk.ck-back core d e c in
+  let fw = perc.LegCk.ck-fwd core d e c in
+  let smd : SM core d M = bk M true sm in
+  let oM : (d M).owner ≡ core = (perc.LegSum.sm-ol core d M smd).0 in
+  let kM = c.0 M oM in
+  let fM : (o : ℕ) → fld 8 e M o ≡ fld 8 d M o = λ o. svm.Account.fld-bytes 8 d e M o kM.0 in
+  let F0 = fdis-start core U d M I in
+  let F1 = perc.Showcase.DebtSum.fdis-frame core U d e M 0 0 bk fw
+      (λ k sk. let kk = c.0 k (perc.LegSum.sf-ol core d k sk).0 in rw kk.0 refl)
+      (λ k sk. let kk = c.0 k (perc.LegSum.sf-ol core d k sk).0 in rw kk.0 refl)
+      (λ k sk. let kk = c.0 k (perc.LegSum.sf-ol core d k sk).0 in rw kk.0 refl)
+      (unfold perc.Showcase.DebtSum.lhsOf in rw (fM 192, fM 360, fM 256, fM 264, fM 224, fM 232) refl) (fM 176) F0 in
+  fdis-end core U e M 0 0 omega F1
