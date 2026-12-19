@@ -117,7 +117,7 @@ winner-claim-trace : (I) (P) (g s : St) → AllP (DexCons I.core) g.db → Inv3 
 From every reachable state, one claim transaction (op 17) succeeds through the world and credits exactly
 ⌊posPnl·num/den⌋. `WinClaim` holds the claim fields of `WinExit` only. Only the **claimed leg** must be flat (side 0, raw
 basis 0). The portfolio may hold open legs on other markets, so a cross portfolio is included. The claim's
-requires come from the invariants, as in W2b. Non-vacuity: `nv-claim` (capital 1000 → 1120 on the WinnerFx
+requires come from the invariants, as in W2b. Non-vacuity: `nv-claim` in `WinnerClaimFx` (capital 1000 → 1120 on the WinnerFx
 genesis).
 
 ### W2b: `perc.Showcase.Winner.winner-exit-trace` (TRACE liveness): a resolved winner is paid, exactly
@@ -192,7 +192,8 @@ closure, so the "rest" column is an upper bound. It includes every handler model
 | `PnlTrace` (W1) | 1874 (PnlStep 1016, PnlInv 414, PnlTrace 337, PnlOps 107) | 9765 (28 modules) | 2778 (8 modules) | 28.9 s |
 | `Winner` (W2a, W2b) | 2276 (+ Winner 402) | 10463 (31 modules) | 2778 | 35.0 s |
 | `WinnerFx` (non-vacuity) | 2425 (+ WinnerFx 149) | 14139 (43 modules) | 2778 | 37.9 s |
-| `WinnerClaim` (W2c + `nv-claim`) | 2538 (+ WinnerClaim 113, imports WinnerFx) | 14139 (43) | 2778 | 23.0 s |
+| `WinnerClaim` (W2c) | 2380 (+ WinnerClaim 104) | 10463 (31) | 2778 | 37 s |
+| `WinnerClaimFx` (`nv-claim`) | 2544 (+ WinnerClaimFx 15, WinnerFx 149) | 14139 (43) | 2778 | |
 | `CounterFx` (W1 counterexample) | 1971 (+ CounterFx 88, CounterGen 9) | 14139 (43) | 2778 | 43.3 s |
 | whole repo | | | | 33.0 s wall (`ANTT_CACHE_DIR=$(mktemp -d) antt check src`) |
 
@@ -273,7 +274,22 @@ Not covered by this entry:
 * S08: the live-refresh / realize rows (`TypedLiveRefresh.*`, `TypedLiveWinnerSeq.*`): W3 is pending.
 * S08: the fronted op-23 chains (`TypedWinnerFronted*`).
 * S07: every `TypedCoreExactRules.*` row and `liquidation_dust_snap`.
-* S06: all 60 rows (counter frames, provenance per transaction, the waterfall bound).
+* S06: all 60 rows. A rough split (by pattern on the statements, not audited one by one):
+  * About 28 are handler-internal lemmas over `Ptr` / stack / `SvmState`. These have no model-level counterpart by
+    construction: `adl_step`, `prop_step`, `*_counter` over `Frame d m p`, `FinancialEffect.*`, `mode0_effect`,
+    `mode1_effect`, `compiled_*_buffer_charge_exact`, `nonbankrupt_settle_never_charges_buffer`, and others.
+  * About 32 are user promises:
+    * the per-transaction and per-trace provenance of every buffer charge;
+    * `cumBadDebtPaid` = Σ charges (mod 2^64);
+    * charge + uncovered = genuine shortfall;
+    * non-bankrupt ops never charge;
+    * the per-op counter frames;
+    * the exhausted-buffer counterexample.
+  * Of these, the provenance half has a model-level counterpart, antt-port's `market-cash-trace`: a market's buffer
+    is lowered first only by its auth's op 25, a resolve / claim sweep, or a mode-0 liquidation. That is not this
+    entry. The amount half ("by `min(sf, buffer)` ≤ sf, matched by `cumBadDebtPaid`") is **not proved**. It needs the
+    charge carried through the chain record `SP`, which does not carry it, and that change was proposed to
+    antt-port.
 
 **Count:**
 * 0 rows fully covered.
