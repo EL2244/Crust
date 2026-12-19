@@ -15,9 +15,18 @@ Fairness rules for every entry:
   ELF). So against a Compiled row, an AnTT theorem has a **weaker trust chain**, whatever its statement says. Lean's
   surviving theorems still link to certified ELFs. The AnTT application proofs do not.
 * **World.** "Any reachable state" means reachable in the svm-antt world. In that world:
-  * Core runs only its ported ops: 6, 7, 8, 9, 10, 11, 12, 14, 16, 17, 23, 24, 25.
-  * Every other Core opcode is rejected. That includes **op 4 UpdateOracle**, so the k indices never move and prices
-    are frozen in every trace these theorems cover. It also includes InitDex / CreateMarket / InitPortfolio, op 13
+  * Core runs only its ported ops: **4**, 6, 7, 8, 9, 10, 11, 12, 14, 16, 17, 23, 24, 25.
+  * **Prices move.** Op 4 UpdateOracle has been ported since 9a7ffa4 (`src/CoreOracle.antt`, a port of
+    handleUpdateOracle / applySidePay / oraclePremium at f216be7, checked against 7 fixtures from the Python port in
+    `tools/gen_oracle.py`):
+    * Any trace may interleave oracle updates. Each one takes **any** price the market's recorded oracle authority
+      signs, within the handler's clamp (maxMoveBps, one update per slot, the funding budget), and moves the k
+      indices.
+    * Every theorem in this entry holds for **all** such price paths. So for these safety statements no
+      "honest Pyth" assumption is needed: the price value is universally quantified, not trusted.
+    * Within the world, the oracle authority is whichever key the market records. The adapter program and its
+      Pyth read are not ported.
+  * Every other Core opcode is rejected: InitDex / CreateMarket / InitPortfolio, op 13 (being ported by antt-port)
     and op 19.
   * The InsuranceModule and PercolatorVault run their ported handlers.
   * Every other program, including third-party CPI callees, is arbitrary within the Agave and SPL rules
@@ -224,20 +233,22 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
 * **KB (keys < 2^256)** is a genesis clause that only the model needs. svm-antt account keys are unbounded ℕ.
   Without the bound, an alloc writes a market key mod 2^256, and a settle on that slot would move another market's
   posPnl sum. Real keys are 32 bytes.
-* **Prices are frozen** (op 4 is not ported). "PnL solvency" in the sense of Lean's `FrontedDebtInv`, (rp + U)·D +
-  unrealized ≥ (tp + fronted)·D, needs unrealized-PnL terms and a history ghost U. U is not on chain, so it is
-  **not ported**.
+* "PnL solvency" in the sense of Lean's `FrontedDebtInv`, (rp + U)·D + unrealized ≥ (tp + fronted)·D, needs
+  unrealized-PnL terms and a debt ghost U. The next step is to define U from the executed trace, which makes it
+  neither a premise nor an on-chain field. That is not done yet.
 * **The literal W1 is false.** The claim is "at every reachable state, totalPosPnl ≤ realizedPool + insurance +
   insFronted". `src/Showcase/CounterFx.antt` refutes it. Everything is computed by `refl` through the world:
   * The genesis `dbCx` satisfies INV-W (`cx-invW`):
     * a Dex with capital 1,000,000 and residual 10,000;
     * an ACTIVE market: realizedPool 10,000, insurance 0, insFronted 0, totalPosPnl 0, maxFrontBps 0;
-    * a long leg whose entry 1e9 is below kLong 1.2e9.
-  * One permissionless op 10 RefreshLeg (`cx-step`) settles the pending gain. The market then has totalPosPnl
-    60,000 against realizedPool 10,000 + insurance 0 + insFronted 0 (`cx-fails`).
-  * INV-W still holds after the step (`cx-invW1`, by `pnl-trace`).
-  * Because op 4 is not ported, the pending gain (entry ≠ k) is put in the genesis. It stands in for an oracle
-    move.
+    * a long leg (raw 3e6) whose entry is kLong, so no gain is pending.
+  * Then two real transactions run:
+    * The market's oracle authority posts a mark 4% higher (op 4, `cx-ostep`). It pays the longs through the k
+      indices: kLong +2e10, kShort −2e10 (`cx-k`).
+    * Anyone refreshes the long leg (op 10, `cx-step`).
+  * The market then has totalPosPnl 6,000,000 against realizedPool 10,000 + insurance 0 + insFronted 0
+    (`cx-fails`).
+  * INV-W still holds after both (`cx-invW1`, by `pnl-trace` over `cx-reach`).
   * This is by design: the winner waits for the losers' settles to fill realizedPool. Lean's `FrontedDebtInv`
     makes the claim true by adding the unrealized loser debt U, and U is not on chain.
 * `insFronted ≤ uncovered winner debt` is **not covered**: it needs U. The pot mutex (MX) is proved; that is the
