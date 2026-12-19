@@ -126,3 +126,31 @@ second-refresh prog d0 D M A kA B kB slot kd ka8 hA on nr bd bm ba kb P P2 nb0 m
   let nb1 : (perc.CoreRefresh.settleVG false d1 D M B kB).sf ≡ 0 = sf-eq false d0 d1 D M B kB fB q.9 q.10 ∙ nb0 in
   let mc1 : allOk (perc.CloseFwd.syncTotCs d1 M B kB) ≡ true = rw (tot-eq d0 d1 M B kB fB q) mc0 in
   perc.CloseFwd.refresh-core false d1 D M B kB slot P1 (inr nb1) mc1
+
+-- a refresh writes no slot's active flag, side or raw basis
+pub sar-leg : (D M F k slot : ℕ) (v : perc.CoreRefresh.RV) (d : Db) (j : ℕ) → eqb D F ≡ false → eqb M F ≡ false
+  → (fld 8 (svm.Contract.apply (perc.CoreLiq.sarEffects D M F k slot v) d) F (legB j + 48) ≡ fld 8 d F (legB j + 48))
+  × (fld 1 (svm.Contract.apply (perc.CoreLiq.sarEffects D M F k slot v) d) F (legB j + 1) ≡ fld 1 d F (legB j + 1))
+  × (fld 1 (svm.Contract.apply (perc.CoreLiq.sarEffects D M F k slot v) d) F (legB j) ≡ fld 1 d F (legB j))
+sar-leg D M F k slot v d j df mf =
+  ( svm.Contract.fld-apply-miss (perc.CoreLiq.sarEffects D M F k slot v) d F (legB j + 48) 8
+      (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (df, mf) steps 12800000)
+  , svm.Contract.fld-apply-miss (perc.CoreLiq.sarEffects D M F k slot v) d F (legB j + 1) 1
+      (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (df, mf) steps 12800000)
+  , svm.Contract.fld-apply-miss (perc.CoreLiq.sarEffects D M F k slot v) d F (legB j) 1
+      (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses legB in grind_qf (df, mf) steps 12800000) )
+
+-- the bilateral reduce's checks read only the market's OI / raw and the two legs' raw bases
+abbrev pub redList : Db → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List (Bool × ℕ)
+redList db M A B kA kB qty =
+  let oiL = fld 8 db M 208 in let oiS = fld 8 db M 216 in let rML = fld 8 db M 224 in let rMS = fld 8 db M 232 in
+  let rLL = fld 8 db A (legB kA + 48) in let rLS = fld 8 db B (legB kB + 48) in
+  let redL = perc.CoreTrade.redOf oiL rML rLL qty in let redS = perc.CoreTrade.redOf oiS rMS rLS qty in
+  std.List.◌++◌ (perc.CoreTrade.redOk oiL rML rLL qty) (std.List.◌++◌ (perc.CoreTrade.redOk oiS rMS rLS qty) (perc.CoreTrade.reduceCs db M A B kA kB qty redL redS))
+
+pub red-eq : (d e : Db) (M A B kA kB qty : ℕ) → fld 8 e M 208 ≡ fld 8 d M 208 → fld 8 e M 216 ≡ fld 8 d M 216
+  → fld 8 e M 224 ≡ fld 8 d M 224 → fld 8 e M 232 ≡ fld 8 d M 232
+  → fld 8 e A (legB kA + 48) ≡ fld 8 d A (legB kA + 48) → fld 8 e B (legB kB + 48) ≡ fld 8 d B (legB kB + 48)
+  → redList e M A B kA kB qty ≡ redList d M A B kA kB qty
+unfolding perc.CoreTrade.reduceCs
+red-eq d e M A B kA kB qty e1 e2 e3 e4 e5 e6 = rw (e1, e2, e3, e4, e5, e6) refl
