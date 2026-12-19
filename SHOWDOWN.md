@@ -84,6 +84,8 @@ names collide this is an over-approximation.
 | `counter-sum-trace` (S06c) | 4 | 1456 | 5059 | 1895 |
 | `refresh-debt` (entry #3) | 13 | 97 | 2312 | 1190 |
 | `resolve-haircut` (entry #3) | 9 | 77 | 2422 | 1372 |
+| `frontedDebtInv-unc-trace` (entry #3) | 7 | 5849 | 9301 | 4740 |
+| `resolve-fronted-trace` (entry #3) | 7 | 6533 | 9410 | 4752 |
 
 ---
 
@@ -781,4 +783,5 @@ and no carried invariant gives that.
 | `TypedResolveWinnerHaircut.resolve_winner_haircut_bound` | covered (STEP): the same pure statement, with FrontedDebtInv with no legs and PotMutex as premises, as in Lean | `haircut-bound` |
 | `TypedResolveWinnerHaircut.resolveMarket_winner_haircut_le_uncovered_debt`, `…dispatch_resolveMarket_winner_haircut_le_uncovered_debt`, `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` | partial. `resolve-haircut` takes the legs-free debt inequality and PotMutex as premises. Lean derives both from `MarketDebtHistory` and the resolve's requires, so the AnTT premise is stronger. | `resolve-haircut` |
 | `TypedResolveFrontedDebt.compiled_settleAndRefreshLeg_preserves_debt` | plumbing (a `Ptr`-level kernel lemma). Model analog: `refresh-debt`, which requires no loss-quotient saturation where Lean adds the excess to U. | `refresh-debt` |
-| `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | not covered (TRACE needs the exact leg sums) | |
+| `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | covered (TRACE), model-level. Same inequality over the legs, with U = U0 + Σ uncovered + Σ loss-saturation excess, as Lean adds that excess to U. Differences: carried while the market is not RESOLVED; op 13 is outside the world's dispatch; the non-vacuity witness is flat. | `frontedDebtInv-unc-trace` |
+| `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` (derived from the history, not a premise) | covered (TRACE): every top-level resolve runs with fronted ≤ the allowance at its own pre-state. Premises at genesis: the bundle and INV-W. | `resolve-fronted-trace` |
