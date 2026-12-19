@@ -72,30 +72,32 @@ All verdicts are at model level. The Lean rows were compiled-level (see "Level" 
 
 | story | covered, TRACE | covered, STEP | partial | analog | not covered | plumbing | total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| S06 | 14 | 11 | 0 | 0 | 8 | 27 | 60 |
+| S06 | 14 | 13 | 0 | 0 | 6 | 27 | 60 |
 | S07 | 0 | 0 | 4 | 0 | 4 | 10 | 18 |
 | S08 | 0 | 1 | 12 | 1 | 18 | 3 | 35 |
-| **all** | **14** | **12** | **16** | **1** | **30** | **40** | **113** |
+| **all** | **14** | **14** | **16** | **1** | **28** | **40** | **113** |
 
 ### Lines per theorem (closure)
 
 From `tools/showcase_tloc.py`: the declaration-level transitive closure of each theorem, matched by name. Where bare
-names collide this is an over-approximation.
+names collide this is an over-approximation. Refreshed after op 13 entered the world (db6fe7d). The svm-antt column also
+grew; since the tool matches bare names, part of that is svm-antt's own growth (the sBPF compiler) colliding by name.
 
 | theorem | own lines | closure: Showcase | closure: rest of percolator-antt | closure: svm-antt |
 |---|---:|---:|---:|---:|
-| `pnl-trace` (W1) | 3 | 1695 | 5447 | 1836 |
-| `resolved-cover-trace` (W2a) | 8 | 1714 | 5447 | 1836 |
-| `winner-exit-trace` (W2b) | 106 | 2039 | 7204 | 2077 |
-| `winner-claim-trace` (W2c) | 54 | 1870 | 6272 | 1991 |
-| `winner-realize-exit-trace` (W3, pool) | 89 | 2030 | 7206 | 2074 |
-| `winner-front-exit-trace` (W3, fronted) | 91 | 2086 | 7206 | 2077 |
-| `counter-trace` (S06b) | 4 | 1297 | 5118 | 1950 |
-| `counter-sum-trace` (S06c) | 4 | 1456 | 5059 | 1895 |
-| `refresh-debt` (entry #3) | 13 | 97 | 2312 | 1190 |
-| `resolve-haircut` (entry #3) | 9 | 77 | 2422 | 1372 |
-| `frontedDebtInv-unc-trace` (entry #3) | 7 | 5849 | 9301 | 4740 |
-| `resolve-fronted-trace` (entry #3) | 7 | 6533 | 9410 | 4752 |
+| `pnl-trace` (W1) | 3 | 1761 | 5850 | 4682 |
+| `resolved-cover-trace` (W2a) | 8 | 1780 | 5850 | 4682 |
+| `winner-exit-trace` (W2b) | 106 | 2105 | 7641 | 4935 |
+| `winner-claim-trace` (W2c) | 54 | 1936 | 6679 | 4837 |
+| `winner-realize-exit-trace` (W3, pool) | 89 | 2109 | 7646 | 4932 |
+| `winner-front-exit-trace` (W3, fronted) | 91 | 2165 | 7646 | 4935 |
+| `counter-trace` (S06b) | 4 | 1380 | 5492 | 4648 |
+| `counter-sum-trace` (S06c) | 4 | 1553 | 5433 | 4596 |
+| `refresh-debt` (entry #3) | 13 | 122 | 2417 | 3971 |
+| `resolve-haircut` (entry #3) | 9 | 104 | 2536 | 4158 |
+| `frontedDebtInv-unc-trace` (entry #3) | 7 | 6121 | 9672 | 4763 |
+| `frontedDebtInv-fresh-trace` (entry #3) | 6 | 6130 | 9672 | 4763 |
+| `resolve-fronted-trace` (entry #3) | 7 | 6799 | 9781 | 4775 |
 
 ---
 
@@ -585,7 +587,7 @@ Companions, each a fold over the history:
   ops 12 and 13.
 * `reach-chg-le`: Σ charges ≤ Σ shortfalls.
 * `reach-conservation`: Σ charged + Σ uncovered = Σ genuine shortfall, by induction over the history.
-* `reach-suff`: if every op-12 event had sf ≤ buffer at its pre-state (`reachSuff`), then Σ charged = Σ genuine.
+* `reach-suff`: if every op-12 / op-13 event had sf ≤ buffer at its pre-state (`reachSuff`), then Σ charged = Σ genuine.
 
 `counter-trace`'s module-CPI escape branch is vacuous: module CPIs never issue an op 12 (`dep-op`, `wd-op`,
 `settle-op`). `counter-sum-trace` supersedes it.

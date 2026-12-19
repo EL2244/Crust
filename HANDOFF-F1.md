@@ -80,7 +80,8 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
 ## Decisions (team-lead)
 
 - **Follow upstream 5803a0d.** ABI is unchanged. **Done:** `redClr` / `capCs` in `tradeClose`, fixtures
-  `CloseAutoClear` / `CloseDustRefused`, `reduce-pass` derives the final OI ≤ raw row (`clr-facts`), `rc-fullA` /
+  `CloseAutoClear` / `CloseDustRefused`, hInv (pre-sweep) derived by `red-room`, the post-sweep row by `clr-facts`
+  (upstream proves that one too: `sweep_preserves_oi_le_raw`), `rc-fullA` /
   `rc-fullB` discharge `ResCap` for full closes.
   - #236: reduceCs checks both residual close caps only when both legs keep raw.
   - #237: a 0-cap survivor is auto-cleared with Op 13 ACTIVE accounting.
