@@ -1,13 +1,16 @@
 # AUDIT SURFACE of the declared insurance module's promise set (share-sum, owner-only, conservation, no double claim, rent,
-# delay) and their witnesses, exact name resolution. python3 tools/surface_full.py
+# delay, liveness) and their witnesses; named trust assumptions listed apart, exact name resolution. python3 tools/surface_full.py
 import sys, runpy
 sys.argv = ['x', '../svm-antt', '.']
 g = runpy.run_path('tools/spec_closure.py', run_name='lib')
 decl, closure = g['decl'], g['closure']
 PR = ['perc.ShareSumD:share-traceD', 'perc.InsPromisesD:owner-onlyD', 'perc.InsPromisesD:dep-cons', 'perc.InsPromisesD:wd-claim', 'perc.InsPromisesD:req-cons',
-      'perc.InsPromisesD:cancel-cons', 'perc.InsPromisesD:close-rent', 'perc.InsPromisesD:delay-wd']
+      'perc.InsPromisesD:cancel-cons', 'perc.InsPromisesD:close-rent', 'perc.InsPromisesD:delay-wd',
+      'perc.InsPromisesD:req-live', 'perc.InsPromisesD:wd-live']
 NV = ['perc.ShareSumDFx:nv-share-traceD', 'perc.ShareSumDFx:nv-owner-onlyD', 'perc.ShareSumDFx:nv-delay-wd', 'perc.ShareSumDFx:nv-wd-claim', 'perc.ShareSumDFx:nv-dep-cons',
-      'perc.ShareSumDFx:nv-close-rent', 'perc.ShareSumDFx:nv-req-cancel']
+      'perc.ShareSumDFx:nv-close-rent', 'perc.ShareSumDFx:nv-req-cancel',
+      'perc.ShareSumDFx:nv-req-live', 'perc.ShareSumDFx:nv-wd-live']
+TRUST = ['perc.InsPromisesD:CorePays']
 def cat(x, roots):
     m = decl[x]['mod']
     if x in roots: return 'P2' if x in PR else 'P4'
@@ -26,3 +29,5 @@ for r in PR + NV:
     print(' ', r.split(':')[1], 'statement', decl[r]['lines'])
 c = closure(PR)
 print('P3-ins defs:', ', '.join(f"{x.split(':')[1]}={decl[x]['lines']}" for x in sorted(c, key=lambda x: -decl[x]['lines']) if cat(x, PR) == 'P3-ins'))
+for t in TRUST:
+    print('NAMED TRUST', t.split(':')[1], 'lines', decl[t]['lines'], 'cat', cat(t, PR))
