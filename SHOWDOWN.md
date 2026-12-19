@@ -26,6 +26,9 @@ Fairness rules for every entry:
       "honest Pyth" assumption is needed: the price value is universally quantified, not trusted.
     * Within the world, the oracle authority is whichever key the market records. The adapter program and its
       Pyth read are not ported.
+    * **Coverage impact: none yet.** INV-W reads neither k nor the mark, so op 4 needed only a frame argument
+      (`w-oracle`) and moved no row of the coverage count below. It is the prerequisite for the debt rows, whose
+      invariant reads k (see `src/Showcase/Debt.antt`, `oracle-kmass`).
   * Every other Core opcode is rejected: InitDex / CreateMarket / InitPortfolio, op 13 (being ported by antt-port)
     and op 19.
   * The InsuranceModule and PercolatorVault run their ported handlers.
@@ -198,13 +201,13 @@ closure, so the "rest" column is an upper bound. It includes every handler model
 
 | entry module | Showcase proof files | rest of percolator-antt (models, posts, INV-1/2/3, exits) | svm-antt share | cold check (64 cores) |
 |---|---:|---:|---:|---:|
-| `PnlTrace` (W1) | 1874 (PnlStep 1016, PnlInv 414, PnlTrace 337, PnlOps 107) | 9765 (28 modules) | 2778 (8 modules) | 28.9 s |
-| `Winner` (W2a, W2b) | 2276 (+ Winner 402) | 10463 (31 modules) | 2778 | 35.0 s |
-| `WinnerFx` (non-vacuity) | 2425 (+ WinnerFx 149) | 14139 (43 modules) | 2778 | 37.9 s |
-| `WinnerClaim` (W2c) | 2380 (+ WinnerClaim 104) | 10463 (31) | 2778 | 37 s |
-| `WinnerClaimFx` (`nv-claim`) | 2544 (+ WinnerClaimFx 15, WinnerFx 149) | 14139 (43) | 2778 | |
-| `CounterFx` (W1 counterexample) | 1971 (+ CounterFx 88, CounterGen 9) | 14139 (43) | 2778 | 43.3 s |
-| whole repo | | | | 33.0 s wall (`ANTT_CACHE_DIR=$(mktemp -d) antt check src`) |
+| `PnlTrace` (W1) | 1923 (PnlStep 1016, PnlInv 449, PnlTrace 351, PnlOps 107) | 9945 (29 modules) | 2797 (8 modules) | 23 s |
+| `Winner` (W2a, W2b) | 2325 (+ Winner 402) | 10647 (32 modules) | 2797 | 25 s |
+| `WinnerFx` (non-vacuity) | 2474 (+ WinnerFx 149) | 14323 (44 modules) | 2797 | |
+| `WinnerClaim` (W2c) | 2429 (+ WinnerClaim 104) | 10647 (32) | 2797 | 27 s |
+| `WinnerClaimFx` (`nv-claim`) | 2593 (+ WinnerClaimFx 15, WinnerFx 149) | 14323 (44) | 2797 | |
+| `CounterFx` (W1 counterexample) | 2057 (+ CounterFx 125, CounterGen 9) | 14323 (44) | 2797 | 23 s |
+| whole repo | | | | about 30 s wall (`antt check --no-cache src`, 71 modules) |
 
 The Lean side was measured at percolator-lean `1fe22d9`, the last commit before the S08 files were collapsed or
 removed. Files whose rows this entry is compared with:

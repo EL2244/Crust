@@ -13,6 +13,7 @@ def u64(b, o, v): struct.pack_into("<Q", b, o, v)
 def g64(b, o): return struct.unpack_from("<Q", b, o)[0]
 def key(b, o, k): b[o:o+32] = int(k).to_bytes(32, "little")
 M, AUTH, CORE = 11, 13, 102
+INVALID_STATUS = None  # set below
 POS, KS, BPS, S8H = 10**6, 10**4, 10**4, 72000
 MAX_PRICE, MAX_NOT, P0 = 10**12, 10**17, 2**62
 class Fail(Exception): pass
@@ -34,9 +35,10 @@ def premium(empty, cfg, dt, stored):
     if dt >= slots or stored == 0: return P0
     if stored >= P0: return (P0 + ((stored - P0) * (slots - dt) % M64) // slots) % M64
     return (P0 - ((P0 - stored) * (slots - dt) % M64) // slots) % M64
-def oracle(m, slot, np, fs, fe):
-    """sequential port of handleUpdateOracle (after the account checks)"""
-    req(m[4] == 0, 0x0)
+def oracle(m, slot, np, fs, fe, signer=AUTH):
+    """sequential port of handleUpdateOracle (after the account-shape checks)"""
+    req(m[4] == 0, INVALID_STATUS)
+    req(int.from_bytes(m[48:80], "little") == signer, 102)
     last = g64(m, 88)
     req(slot > last, 126)
     req(0 < np <= MAX_PRICE, 103)
@@ -85,6 +87,7 @@ def oracle(m, slot, np, fs, fe):
     u64(m, 352, premium(empty, cfg, (slot - last) % M64, g64(m, 352)))
     u64(m, 80, np); u64(m, 88, slot)
 AO = 0x1800000000  # arithmeticOverflow
+INVALID_STATUS = int(open(os.path.join(HERE, "..", "src", "Errors.antt")).read().split("invalidStatus = ")[1].split()[0], 0)
 def mk_mkt(st, mark, last, maxMove, oiL, oiS, rL, rS, kL, kS, cfg, prem):
     b = bytearray(464); u32(b, 0, 0x50544B4D); u8(b, 4, st); u64(b, 8, 77); key(b, 16, 10); key(b, 48, AUTH)
     u64(b, 80, mark); u64(b, 88, last); u64(b, 160, maxMove); u64(b, 208, oiL); u64(b, 216, oiS); u64(b, 224, rL); u64(b, 232, rS)
@@ -106,6 +109,14 @@ cases = {
   "Empty": (mk_mkt(0, 50_000_000, 400, 1000, 0, 0, 0, 0, K0, K0, 0, P0), 401, 90_000_000, 0, 0),
   # same slot: refused
   "Same": (mk_mkt(0, 50_000_000, 400, 1000, 3_000_000, 3_000_000, 3_000_000, 3_000_000, K0, K0, 0, P0), 400, 50_100_000, 0, 0),
+  # back-to-back slot halves maxMoveBps: a 6% move one slot after the last update is clamped (it would pass at 10%)
+  "Halve": (mk_mkt(0, 50_000_000, 400, 1000, 3_000_000, 3_000_000, 3_000_000, 3_000_000, K0, K0, 0, P0), 401, 53_000_000, 0, 0),
+  # down 1% with funding fs 1 (shorts pay) smaller than the move: shorts win diff - fe
+  "DownFs1": (mk_mkt(0, 50_000_000, 400, 1000, 3_000_000, 3_000_000, 3_000_000, 3_000_000, K0, K0, cfgF, P0), 410, 49_500_000, 1, 30),
+  # price unchanged, funding only (fs 1): the longs receive fe
+  "FundOnly": (mk_mkt(0, 50_000_000, 400, 1000, 3_000_000, 3_000_000, 3_000_000, 3_000_000, K0, K0, cfgF, P0), 410, 50_000_000, 1, 20),
+  # a market in wind-down takes no oracle update
+  "NotActive": (mk_mkt(1, 50_000_000, 400, 1000, 3_000_000, 3_000_000, 3_000_000, 3_000_000, K0, K0, 0, P0), 500, 50_100_000, 0, 0),
   # beyond maxMoveBps (10%): clamped
   "Clamp": (mk_mkt(0, 50_000_000, 400, 1000, 3_000_000, 3_000_000, 3_000_000, 3_000_000, K0, K0, 0, P0), 500, 56_000_000, 0, 0),
 }
@@ -133,13 +144,15 @@ pub unfolding K = (after, code, perc.CoreOracle.updateOracle, perc.CoreOracle.or
   svm.Account.fld, svm.Account.put, svm.Account.setData, svm.Account.upd, svm.Bytes.rd, svm.Bytes.wr, svm.Bytes.byte,
   svm.Account.allOk, svm.Account.guard, svm.Contract.step, svm.Contract.apply, svm.Contract.apply1, perc.Ins.Module.len)
 """]
-for name, (m0, slot, np, fs, fe) in cases.items():
-    ix = f"record {{ prog = {CORE}; accs = [ {M}, {AUTH} ]; signers = [ {AUTH} ]; writable = [ {M} ]; ixd = {lit(ixd(np, fs, fe))}; slot = {slot}; slot_ok = omega }}"
+cases["WrongAuth"] = (mk_mkt(0, 50_000_000, 400, 1000, 3_000_000, 3_000_000, 3_000_000, 3_000_000, K0, K0, 0, P0), 500, 50_100_000, 0, 0, 14)
+for name, cs in cases.items():
+    m0, slot, np, fs, fe = cs[:5]; signer = cs[5] if len(cs) > 5 else AUTH
+    ix = f"record {{ prog = {CORE}; accs = [ {M}, {signer} ]; signers = [ {signer} ]; writable = [ {M} ]; ixd = {lit(ixd(np, fs, fe))}; slot = {slot}; slot_ok = omega }}"
     out.append(f"abbrev pub ix{name} : Ix\nix{name} = {ix}\n")
     out.append(f"abbrev pub db{name} : Db\ndb{name} k = cond (eqb k {M}) (record {{ lamports = 1; owner = {CORE}; executable = false; bytes = {lit(m0)} }}) empty\n")
     m = bytearray(m0)
     try:
-        oracle(m, slot, np, fs, fe)
+        oracle(m, slot, np, fs, fe, signer)
         out.append(f"pub fx-oracle-{name.lower()} : after (perc.CoreOracle.updateOracle ix{name} db{name}) {M} ≡ {lit(m)}\nunfolding K\nfx-oracle-{name.lower()} = refl\n")
         print(name, "ok", "kL", g64(m, 256) - K0, "kS", g64(m, 264) - K0, "prem", g64(m, 352) - P0)
     except Fail as f:
