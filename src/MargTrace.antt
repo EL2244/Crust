@@ -1,0 +1,195 @@
+-- A PORTFOLIO's MARGIN BOOKKEEPING AS AN INVARIANT (MarginSum, discharging HDR-ROOM): its header MM / IM totals are
+-- within the sums of its in-use slots' margins (`SumAt`), an in-use flat slot carries margin 0 (`FlatAt`), and every
+-- slot's margins are at most BND = 2^60 (`SlotB`: what a sync writes once OI·mark ≤ 1e23, leg raw ≤ side raw and the
+-- market config hold). Then each header total is at most 8·2^60, so it has 2^60 of room (`Room`).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌^◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.List use List, [], ◌∷◌
+from svm.Bytes use rd
+from svm.Account use Db, fld, allOk
+from perc.CoreRefresh use legB, bsp
+from perc.CloseFwd use BND, Room
+from perc.LockSum use sslot, ssumS
+from perc.MargSum use SumAt, FlatAt, MargAt, msum
+
+-- every slot's margins are bounded
+abbrev pub SlotB : Db → ℕ → Type 0
+SlotB d k = (j : ℕ) → j < 8 → (fld 8 d k (legB j + 72) ≤ BND) × (fld 8 d k (legB j + 80) ≤ BND)
+
+abbrev pub MargOk : Db → ℕ → Type 0
+MargOk d k = MargAt d k × SlotB d k
+
+-- a slot sum of slots each at most B is at most n·B
+pub ssum-bnd : (o : ℕ) (bs : List ℕ) (B n : ℕ) → ((j : ℕ) → j < n → rd 8 bs (legB j + o) ≤ B) → ssumS o bs n ≤ n * B
+unfolding ssumS sslot
+ssum-bnd o bs B zero h = omega
+ssum-bnd o bs B (suc n) h =
+  let r = ssum-bnd o bs B n (λ j hj. h j (omega hj)) in
+  let s : sslot o bs n ≤ B = unfold sslot in bsp (eqb (rd 1 bs (legB n)) 0) (λ z. rw z omega) (λ z. rw z (h n omega)) in
+  let e : suc n * B ≡ n * B + B = native.Nat.suc-mul n B in
+  omega (r, s, e)
+
+-- ==== THE ROOM: header ≤ Σ in-use margins ≤ 8·2^60, so a header total plus 2^60 fits u64
+pub marg-room : (d : Db) (k : ℕ) → MargOk d k → Room d k
+marg-room d k m =
+  let b72 = ssum-bnd 72 (d k).bytes BND 8 (λ j hj. unfold fld in (m.1 j hj).0) in
+  let b80 = ssum-bnd 80 (d k).bytes BND 8 (λ j hj. unfold fld in (m.1 j hj).1) in
+  let s0 : fld 8 d k 96 ≤ msum 72 (d k).bytes = m.0.0.0 in
+  let s1 : fld 8 d k 104 ≤ msum 80 (d k).bytes = m.0.0.1 in
+  let e72 : msum 72 (d k).bytes ≡ ssumS 72 (d k).bytes 8 = refl in
+  let e80 : msum 80 (d k).bytes ≡ ssumS 80 (d k).bytes 8 = refl in
+  unfold BND in (omega (s0, b72, e72), omega (s1, b80, e80))
+
+-- ==== WHAT A SYNC WRITES INTO ITS SLOT IS ≤ BND: the leg's raw within its side's raw (so eff ≤ OI), OI·mark ≤ 1e23,
+-- and the market's bps / minMm config
+pub syncN-bnd : (db : Db) (M F j lock1 tl1 cap2 : ℕ)
+  → fld 8 db F (legB j + 48) ≤ fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 224 232)
+  → fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 208 216) * fld 8 db M 80 ≤ perc.CoreRefresh.NT
+  → fld 8 db M 136 ≤ 10000 → fld 8 db M 128 ≤ 10000 → fld 8 db M 296 ≤ 100000000000000000
+  → ((perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).cMm ≤ BND) × ((perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).cIm ≤ BND)
+unfolding perc.CoreRefresh.syncN
+syncN-bnd db M F j lock1 tl1 cap2 le nt mmb imb mnb =
+  let side = fld 1 db F (legB j + 1) in let rawB = fld 8 db F (legB j + 48) in
+  let act = not (eqb side 0) && ltb 0 rawB in
+  let oi = fld 8 db M (cond (eqb side 1) 208 216) in let raw = fld 8 db M (cond (eqb side 1) 224 232) in
+  let mark = fld 8 db M 80 in let minMm = fld 8 db M 296 in
+  let eff = cond act (perc.CoreRefresh.effQ rawB oi raw) 0 in
+  let el : eff ≤ oi = bsp act (λ z. rw z (perc.CloseFwd.effq-le rawB oi raw le)) (λ z. rw z omega) in
+  let ob : oi < 2 ^ 64 = svm.Account.fld-lt 8 db M (cond (eqb side 1) 208 216) in
+  let a = perc.CloseFwd.marg-le eff oi raw mark (fld 8 db M 136) minMm el ob nt mmb mnb in
+  let b = perc.CloseFwd.marg-le eff oi raw mark (fld 8 db M 128) minMm el ob nt imb mnb in
+  let nm = perc.CoreRefresh.marg eff oi raw mark (fld 8 db M 136) minMm in
+  let ni = perc.CoreRefresh.marg eff oi raw mark (fld 8 db M 128) minMm in
+  ( bsp (act && ltb nm minMm) (λ z. rw z (unfold BND in omega mnb)) (λ z. rw z a)
+  , bsp (act && ltb ni minMm) (λ z. rw z (unfold BND in omega mnb)) (λ z. rw z b) )
+
+-- ==== SlotB ACROSS STEPS
+-- a step confined to F's slot j keeps every other slot; slot j's new margins bounded keeps SlotB
+pub slotb-conf : (es : List svm.Contract.Eff) (d : Db) (F j : ℕ) → j < 8 → perc.LegSum.confined es F j ≡ true
+  → fld 8 (svm.Contract.apply es d) F (legB j + 72) ≤ BND → fld 8 (svm.Contract.apply es d) F (legB j + 80) ≤ BND
+  → SlotB d F → SlotB (svm.Contract.apply es d) F
+slotb-conf es d F j j8 cf b1 b2 S i hi = bsp (eqb i j)
+  (λ z. let e : i ≡ j = (eqb-eq-true_iff _ _).0 z in rw e (b1, b2))
+  (λ z. let n : i ≡ j → ⊥ = (eqb-eq-false_iff _ _).0 z in
+    ( rw (svm.Contract.fld-apply-miss es d F (legB i + 72) 8 (perc.LegSum.confined-miss es F j i 72 8 cf hi j8 n omega)) (S i hi).0
+    , rw (svm.Contract.fld-apply-miss es d F (legB i + 80) 8 (perc.LegSum.confined-miss es F j i 80 8 cf hi j8 n omega)) (S i hi).1 ))
+
+-- a step missing F's margins keeps SlotB
+pub slotb-miss : (es : List svm.Contract.Eff) (d : Db) (F : ℕ)
+  → ((i : ℕ) → i < 8 → (svm.Contract.missesAll es F (legB i + 72) 8 ≡ true) × (svm.Contract.missesAll es F (legB i + 80) 8 ≡ true))
+  → SlotB d F → SlotB (svm.Contract.apply es d) F
+slotb-miss es d F m S i hi =
+  ( rw (svm.Contract.fld-apply-miss es d F (legB i + 72) 8 (m i hi).0) (S i hi).0
+  , rw (svm.Contract.fld-apply-miss es d F (legB i + 80) 8 (m i hi).1) (S i hi).1 )
+
+pub slotb-eq : (d e : Db) (k : ℕ) → e k ≡ d k → SlotB d k → SlotB e k
+slotb-eq d e k p S = unfold fld in rw p (unfold fld in S)
+
+pub mo-eq : (d e : Db) (k : ℕ) → e k ≡ d k → MargOk d k → MargOk e k
+mo-eq d e k p m = (perc.MargSum.margat-eq d e k p m.0, slotb-eq d e k p m.1)
+
+-- what a sync of slot j needs to bound what it writes, at the state it reads
+abbrev pub SyncB : Db → ℕ → ℕ → ℕ → Type 0
+SyncB d M F j = (fld 8 d F (legB j + 48) ≤ fld 8 d M (cond (eqb (fld 1 d F (legB j + 1)) 1) 224 232))
+  × (fld 8 d M (cond (eqb (fld 1 d F (legB j + 1)) 1) 208 216) * fld 8 d M 80 ≤ perc.CoreRefresh.NT)
+  × (fld 8 d M 136 ≤ 10000) × (fld 8 d M 128 ≤ 10000) × (fld 8 d M 296 ≤ 100000000000000000)
+
+-- THE SETTLE-AND-REFRESH of slot j (an in-use slot): its sync's margins are computed on the pre-state
+pub sar-mo : (ab : Bool) (D M F j slot : ℕ) (d : Db) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb D F ≡ false → eqb M F ≡ false
+  → eqb (fld 1 d F (legB j)) 0 ≡ false → allOk (perc.CoreRefresh.refreshVG ab d D M F j slot).cs ≡ true → SyncB d M F j
+  → MargOk d F → MargOk (svm.Contract.apply (perc.CoreLiq.sarEffects D M F j slot (perc.CoreRefresh.refreshVG ab d D M F j slot)) d) F
+sar-mo ab D M F j slot d j8 lF df mf act h sb m =
+  let v = perc.CoreRefresh.refreshVG ab d D M F j slot in
+  let es = perc.CoreLiq.sarEffects D M F j slot v in
+  let fd : eqb F D ≡ false = perc.Showcase.PnlStep.flp df in let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+  let st = perc.CoreRefresh.settleVG ab d D M F j in let z = perc.CoreRefresh.realizeV d M st in
+  let B = syncN-bnd d M F j st.lock st.tl z.cap sb.0 sb.1 sb.2 sb.3 sb.4 in
+  let cm : v.cMm ≡ (perc.CoreRefresh.syncN d M F j st.lock st.tl z.cap).cMm = unfold perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in refl in
+  let ci : v.cIm ≡ (perc.CoreRefresh.syncN d M F j st.lock st.tl z.cap).cIm = unfold perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV in refl in
+  let b1 : v.cMm < 2 ^ 64 = omega (cm, B.0) in let b2 : v.cIm < 2 ^ 64 = omega (ci, B.1) in
+  let T : (fld 8 (svm.Contract.apply es d) F (legB j + 72) ≡ v.cMm) × (fld 8 (svm.Contract.apply es d) F (legB j + 80) ≡ v.cIm)
+    = unfold perc.CoreLiq.sarEffects in simp (svm.Contract.fx, lF, df, mf, fd, fm) (grind (b1, b2, j8)) in
+  ( perc.MargSum.sar-margat ab D M F j slot d j8 lF df mf act h m.0
+  , slotb-conf es d F j j8 (perc.LegSum.sar-conf D M F j slot v df mf) (omega (T.0, cm, B.0)) (omega (T.1, ci, B.1)) m.1 )
+
+-- a standalone sync of an in-use slot, its bounds read at the state it runs on
+pub sync-mo : (d : Db) (M F j slot : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → eqb (fld 1 d F (legB j)) 0 ≡ false → allOk (perc.CoreLiq.syncChecks d M F j) ≡ true → SyncB d M F j
+  → MargOk d F → MargOk (svm.Contract.apply (perc.CoreLiq.syncEffects d M F j slot) d) F
+sync-mo d M F j slot j8 lF mf act ck sb m =
+  let lb = legB j in
+  let y = perc.CoreRefresh.syncN d M F j (fld 8 d F (lb + 96)) (fld 8 d F 16) (fld 8 d F 88) in
+  let es = perc.CoreLiq.syncEffects d M F j slot in
+  let B = syncN-bnd d M F j (fld 8 d F (lb + 96)) (fld 8 d F 16) (fld 8 d F 88) sb.0 sb.1 sb.2 sb.3 sb.4 in
+  let b1 : y.cMm < 2 ^ 64 = omega B.0 in let b2 : y.cIm < 2 ^ 64 = omega B.1 in
+  let T : (fld 8 (svm.Contract.apply es d) F (lb + 72) ≡ y.cMm) × (fld 8 (svm.Contract.apply es d) F (lb + 80) ≡ y.cIm)
+    = unfold perc.CoreLiq.syncEffects in simp (svm.Contract.fx, lF) (grind (b1, b2, j8)) in
+  ( perc.MargSum.sync-margat d M F j slot j8 lF mf act ck m.0
+  , slotb-conf es d F j j8 (perc.LegSum.sync-conf d M F j slot) (omega (T.0, B.0)) (omega (T.1, B.1)) m.1 )
+
+-- a debit of slot j and its sync (the bounds read at the debited state)
+pub debit-sync-mo : (d : Db) (M F j rc slot : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → eqb (fld 1 d F (legB j)) 0 ≡ false
+  → allOk (perc.CoreLiq.syncChecks (svm.Contract.apply (perc.CoreLiq.debitEffects d M F j rc) d) M F j) ≡ true
+  → SyncB (svm.Contract.apply (perc.CoreLiq.debitEffects d M F j rc) d) M F j
+  → MargOk d F
+  → MargOk (svm.Contract.apply (perc.CoreLiq.syncEffects (svm.Contract.apply (perc.CoreLiq.debitEffects d M F j rc) d) M F j slot) (svm.Contract.apply (perc.CoreLiq.debitEffects d M F j rc) d)) F
+debit-sync-mo d M F j rc slot j8 lF mf act ck sb m =
+  let es = perc.CoreLiq.debitEffects d M F j rc in
+  let d4 = svm.Contract.apply es d in
+  let lb = legB j in
+  let rR = fld 8 d F (lb + 48) - rc in
+  let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+  let S4 : SlotB d4 F = slotb-miss es d F (λ i hi.
+      ( unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses legB in bsp (eqb rR 0) (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi)))
+      , unfold perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses legB in bsp (eqb rR 0) (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi))) )) m.1 in
+  let l4 : native.List.length (d4 F).bytes ≡ 976 = svm.Contract.apply-length es d F ∙ lF in
+  let y = perc.CoreRefresh.syncN d4 M F j (fld 8 d4 F (lb + 96)) (fld 8 d4 F 16) (fld 8 d4 F 88) in
+  let es2 = perc.CoreLiq.syncEffects d4 M F j slot in
+  let B = syncN-bnd d4 M F j (fld 8 d4 F (lb + 96)) (fld 8 d4 F 16) (fld 8 d4 F 88) sb.0 sb.1 sb.2 sb.3 sb.4 in
+  let b1 : y.cMm < 2 ^ 64 = omega B.0 in let b2 : y.cIm < 2 ^ 64 = omega B.1 in
+  let T : (fld 8 (svm.Contract.apply es2 d4) F (lb + 72) ≡ y.cMm) × (fld 8 (svm.Contract.apply es2 d4) F (lb + 80) ≡ y.cIm)
+    = unfold perc.CoreLiq.syncEffects in simp (svm.Contract.fx, l4) (grind (b1, b2, j8)) in
+  ( perc.MargSum.debit-sync-margat d M F j rc slot j8 lF mf act ck m.0
+  , slotb-conf es2 d4 F j j8 (perc.LegSum.sync-conf d4 M F j slot) (omega (T.0, B.0)) (omega (T.1, B.1)) S4 )
+
+-- a credit writes no margin
+pub credit-mo : (d : Db) (M F j s rc : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → eqb M F ≡ false
+  → std.Logic.◌⊎◌ (s ≡ 1) (s ≡ 2) → (eqb (fld 1 d F (legB j + 1)) 0 || eqb (fld 1 d F (legB j + 1)) s) ≡ true
+  → MargOk d F → MargOk (svm.Contract.apply (perc.CoreLiq.creditEffects d M F j s rc) d) F
+credit-mo d M F j s rc j8 lF mf ss sd m =
+  let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp mf in
+  let c = eqb (fld 1 d F (legB j + 1)) 0 in
+  ( perc.MargSum.credit-margat d M F j s rc j8 lF mf ss sd m.0
+  , slotb-miss _ d F (λ i hi.
+      ( unfold perc.CoreLiq.creditEffects svm.Contract.missesAll svm.Contract.misses legB in bsp c (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi)))
+      , unfold perc.CoreLiq.creditEffects svm.Contract.missesAll svm.Contract.misses legB in bsp c (λ z. rw z (grind_qf (fm, hi))) (λ z. rw z (grind_qf (fm, hi))) )) m.1 )
+
+-- an alloc opens a slot at margins 0
+pub alloc-mo : (d : Db) (L M mid : ℕ) → native.List.length (d L).bytes ≡ 976 → allOk (perc.CoreLiq.allocChecks d L M mid) ≡ true
+  → MargOk d L → MargOk (svm.Contract.apply (perc.CoreLiq.allocEffects d L M mid) d) L
+unfolding perc.CoreLiq.allocEffects
+alloc-mo d L M mid lL ac m = bsp (ltb (perc.CoreRefresh.findLeg d L mid) 8)
+  (λ e. rw e (mo-eq d (svm.Contract.apply [] d) L (ap (λ x. x L) (svm.Contract.apply-nil d)) m))
+  (λ e. let j = perc.CoreLiq.findEmpty d L in
+    let j8 : j < 8 = (native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
+    let es = perc.Showcase.PnlStep.allocL L M mid j in
+    let z72 : fld 8 (svm.Contract.apply es d) L (legB j + 72) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lL) (grind j8) in
+    let z80 : fld 8 (svm.Contract.apply es d) L (legB j + 80) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lL) (grind j8) in
+    let ma : MargAt (svm.Contract.apply es d) L = rw e at (perc.MargSum.alloc-margat d L M mid lL ac m.0) in
+    rw e (ma, slotb-conf es d L j j8 (perc.LegOps.allocL-conf L M mid j) (omega z72) (omega z80) m.1))
+
+-- a free zeroes an empty slot (or does nothing)
+pub free-mo : (d e : Db) (F j : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976 → perc.CoreLiq.freeStep F j d ≡ svm.Account.ok e
+  → MargOk d F → MargOk e F
+free-mo d e F j j8 lF h m = bsp (not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 1 d F (legB j + 1)) 0 && eqb (fld 8 d F (legB j + 48)) 0
+        && eqb (fld 8 d F (legB j + 64)) 0 && eqb (fld 8 d F (legB j + 96)) 0)
+  (λ z. let es = perc.CoreRefresh.zeroLeg F (legB j) in
+    let q = svm.Contract.step-ok [] es d e (unfold perc.CoreLiq.freeStep in rw z at h) in
+    let z72 : fld 8 (svm.Contract.apply es d) F (legB j + 72) ≡ 0 = unfold perc.CoreRefresh.zeroLeg in simp (svm.Contract.fx, lF) (grind j8) in
+    let z80 : fld 8 (svm.Contract.apply es d) F (legB j + 80) ≡ 0 = unfold perc.CoreRefresh.zeroLeg in simp (svm.Contract.fx, lF) (grind j8) in
+    (perc.MargSum.free-margat d e F j j8 lF h m.0, rw (← q.1) (slotb-conf es d F j j8 (perc.LegSum.zero-conf F j) (omega z72) (omega z80) m.1)))
+  (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (unfold perc.CoreLiq.freeStep in rw z at h) in rw (← p) m)
