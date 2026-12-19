@@ -415,6 +415,37 @@ No other op can be the escape:
 | `rc : Reach …` | trace |
 | `(g.db r).owner ≡ I.core`, `length … ≡ MKT_SIZE`, `0 < lamports` | pre-state facts (same as `market-cash-trace`) |
 
+### S06c: `perc.Showcase.CounterSum.counter-sum-trace` (TRACE): counter conservation over the history
+
+```
+counter-sum-trace : (I P) (g d : St) (rc : Reach (world I P) g d) (r : ℕ)
+  → (g.db r).owner ≡ I.core → length (g.db r).bytes ≡ MKT_SIZE → 0 < (g.db r).lamports
+  → MI I.core (d.db r) × cumBadDebtPaid(d, r) ≡ (cumBadDebtPaid(g, r) + reachChg rc I.core r) mod 2^64
+reachChg rc core r = Σ over the trace's top-level instructions ix (pre-state db) of
+                     ixChg core ix db r = [ix is a Core op 12 of r] · min(sf, buffer(db, r))
+```
+
+`reachChg` is a **function of the executed history**: each summand is computed from the instruction and its own
+pre-state. It is neither a premise nor a field on chain.
+
+Module CPIs are proved never to issue an op 12:
+* `dep-op`, `wd-op` and `settle-op` bound the opcodes the InsuranceModule and PercolatorVault send;
+* `ins-keepsN` and `vault-keepsN` use those bounds.
+
+So the top-level sum is complete. Every other instruction keeps the counter (`core-sum`, `run-sum`, `tx-sum`).
+`MI` (still a funded Core account of a market's size) is carried along, so the market is never reaped.
+
+Companions:
+* `reachSf`: the history's genuine shortfalls.
+* `reachUnc = reachSf − reachChg`: the history's uncovered debt, the trace-defined U for op 12. Op 13 is pending.
+* `reach-chg-le`: Σ charges ≤ Σ shortfalls.
+* `reach-conservation`: Σ charged + Σ uncovered = Σ genuine shortfall.
+
+**Non-vacuity, through the world** (`ChargeFx`): LiqFx's Adl liquidation is one world step (`A-step`):
+* its frame is `liq-frame` plus `refl` on the two read-only accounts;
+* `nv-hist`: `reachChg A-reach 102 11 = 50000`, by its definition;
+* `nv-sum`: counter-sum-trace gives counter(end) = (0 + 50000) mod 2^64, and the committed counter is 50000.
+
 ### Non-vacuity
 
 * `ChargeFx.nv-sf`: on LiqFx's "Adl" mode-0 liquidation, the settled leg's genuine shortfall is 50000. That fixture
@@ -448,13 +479,14 @@ S06 has 60 rows:
 | `compiled_depositBuffer_counter_frame`, `compiled_withdrawBuffer_counter_frame`, `compiled_resolveMarket_counter_frame`, `dust_counter_frame`, `resolved_routing_counter_frame` (counter-only statements) | covered at model level, stronger in scope: only op 12 changes a counter, over any trace | `counter-trace` |
 | `compiled_refreshLeg_counter_frame`, `refreshLeg_counter_fields`, `CounterTrade.compiled_trade_counter_frame`, `CounterTrade.matcher_counter_frame`, `compiled_matcher_first_counter_frame` (buffer and counter) | covered at model level (op-level frames for every market) | `refresh-frame`, `trade-frame`, `match-frame` |
 | `compiled_takeover_counter_frame`, `nonbankrupt_ops_never_charge_buffer` | partial. A mode-1 liquidation (the takeover) is an op 12, so it is an admitted escape. Its charge is 0 only because its sf is 0, and no theorem states that sf = 0. Refresh, trade and op 23 are covered by the frames. | `counter-trace`, frames |
-| `buffer_shortfall_trace_conservation`, `counterTrace_modular`, `counter_certificate_trace_conservation`, `CompiledBufferTrace.counterTrace`, `event_trace_conservation`, `event_trace_sufficient_buffer` | not covered. Each needs the trace sum Σ chg (= counter − initial, mod 2^64) and Σ uncovered as functions of the history. `chgOf` already defines the summand from the instruction and its pre-state. | |
+| `counterTrace_modular`, `CompiledBufferTrace.counterTrace`, `counter_certificate_trace_conservation`, `buffer_shortfall_trace_conservation`, `event_trace_conservation` | covered at model level, stronger in scope. counter(d) = (counter(g) + Σ charges) mod 2^64 over any world trace, plus Σ charged + Σ uncovered = Σ genuine. All the sums are functions of the history. The Lean rows take an event list from a `CompiledBufferTrace`. The "< 2^64 ⇒ no wrap" corollary is immediate from `mod-eq_of_lt`. | `counter-sum-trace`, `reach-conservation` |
+| `event_trace_sufficient_buffer` | partial: per event, min(sf, buffer) = sf when sf ≤ buffer, but "all events sufficient ⇒ Σ charged = Σ genuine" is not restated over the history | |
 | `exhausted_buffer_counterexample` | not covered | |
 | `compiled_clearDeadLeg_charge_effect`, `clearDeadLeg_charge_effect` | not covered: op 13 is not ported yet. It will be a second escape of `counter-trace`. | |
 | `CounterTrade.trade_md`, `owned_valid`, `owned_quad`, `op23_setup'`, `waterfall_shortfall_toNat`, `compiled_order_witness` | not covered | |
 
 **Count for S06:**
-* 19 covered at model level.
-* 2 partial.
-* 11 promise rows not covered.
+* 24 covered at model level.
+* 3 partial.
+* 5 promise rows not covered.
 * About 28 plumbing rows with no model counterpart.
