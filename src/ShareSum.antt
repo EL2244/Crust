@@ -485,3 +485,44 @@ ss-deposit I k0 ix d pi h A p pe =
         let tE : fld 8 e p P_totalShares ≡ fld 8 d p P_totalShares = unfold fld in rw (fr p npr y) refl in
         let a = (A p pE).1 S nd (λ k mk. (memE k mk (nrS k mk)).0) in
         omega (sf, tE, a)) )
+
+-- ==== EVERY SUCCESSFUL INSURANCE MODULE INSTRUCTION KEEPS THE LEDGER (its Core CPIs keep the module's accounts)
+pub ins-ss : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db) → ix.prog ≡ I.ins
+  → perc.Ins.Module.dispatch perc.Global.noInit (perc.Global.coreCallee I P I.ins ix.signers) ix db ≡ ok post → ShareSum I db → ShareSum I post
+unfolding perc.Ins.Module.dispatch perc.Ins.Module.withdraw perc.Ins.Module.deposit perc.Ins.Module.closeReceipt perc.Ins.Module.requestWithdraw perc.Ins.Module.cancel
+ins-ss I P ix db post pi h A =
+  go (leb 1 (svm.Account.ixLen ix)) (eqb (svm.Bytes.rd 1 ix.ixd 0) 0) (eqb (svm.Bytes.rd 1 ix.ixd 0) 1) (eqb (svm.Bytes.rd 1 ix.ixd 0) 2)
+    (eqb (svm.Bytes.rd 1 ix.ixd 0) 3) (eqb (svm.Bytes.rd 1 ix.ixd 0) 4) (eqb (svm.Bytes.rd 1 ix.ixd 0) 5) h
+  where
+    cal : (cix : Ix) (d d' : Db) → svm.Cpi.invoke (perc.Global.coreCallee I P I.ins ix.signers) ix.prog cix d ≡ ok d' → ShareSum I d → ShareSum I d'
+    cal cix d d' hc a = ss-ck I d d' (callee-ck I P I.ins ix.signers cix d d' (rw pi at hc)) a
+    go : (l0 o0 o1 o2 o3 o4 o5 : Bool) → cond l0 (cond o0 (perc.Global.noInit ix db) (cond o1 (perc.Ins.Module.deposit (perc.Global.coreCallee I P I.ins ix.signers) ix db)
+        (cond o2 (perc.Ins.Module.withdraw (perc.Global.coreCallee I P I.ins ix.signers) ix db) (cond o3 (perc.Ins.Module.closeReceipt ix db)
+        (cond o4 (perc.Ins.Module.requestWithdraw ix db) (cond o5 (perc.Ins.Module.cancel ix db) (svm.Account.err perc.Errors.invalidInstruction)))))))
+        (svm.Account.err perc.Errors.invalidInstructionData) ≡ ok post → ShareSum I post
+    go false o0 o1 o2 o3 o4 o5 hg = absurd cc
+    go true true o1 o2 o3 o4 o5 hg = absurd cc
+    go true false true o2 o3 o4 o5 hg =
+      let k = perc.Ins.Module.kindOf ix db in
+      let b = svm.Account.bind-ok _ _ post hg in
+      let q = svm.Contract.step-ok _ _ db b.0 b.1 in
+      cal _ b.0 post b.2 (std.Path.subst (λ x. ShareSum I x) q.1 (ss-deposit I k ix db pi q.0 A))
+    go true false false true o3 o4 o5 hg =
+      let k = perc.Ins.Module.kindOf ix db in
+      let b = svm.Account.bind-ok _ _ post hg in
+      let q = svm.Contract.step-ok _ _ db b.0 b.1 in
+      wt (ltb 0 (perc.Ins.Module.payout k ix db)) b.0 (std.Path.subst (λ x. ShareSum I x) q.1 (ss-withdraw I k ix db pi q.0 A)) b.2
+      where
+        wt : (t : Bool) (d1 : Db) → ShareSum I d1 → cond t (svm.Account.bind (svm.Contract.step (perc.Ins.Module.payChecks ix) [] d1)
+            (λ d2. svm.Cpi.invoke (perc.Global.coreCallee I P I.ins ix.signers) ix.prog (perc.Ins.Module.withdrawCpi (perc.Ins.Module.kindOf ix db) ix (perc.Ins.Module.payout (perc.Ins.Module.kindOf ix db) ix db)) d2)) (ok d1) ≡ ok post
+          → ShareSum I post
+        wt true d1 a1 h2 = let b2 = svm.Account.bind-ok _ _ post h2 in let e = perc.Global.step-nil _ d1 b2.0 b2.1 in cal _ b2.0 post b2.2 (std.Path.subst (λ x. ShareSum I x) (sym e) a1)
+        wt false d1 a1 h2 = let e : d1 ≡ post = perc.CoreLiqPost.ok-inj d1 post h2 in std.Path.subst (λ x. ShareSum I x) e a1
+    go true false false false true o4 o5 hg =
+      let q = svm.Contract.step-ok _ _ db post hg in
+      let lr : native.List.length (db (key ix 0)).bytes ≡ perc.Ins.Layout.REC_SIZE
+        = (eqb-eq-true_iff _ _).0 (unfold perc.Ins.Module.closeChecks perc.Ins.Module.nonDup perc.Ins.Module.len allOk in grind_qf q.0) in
+      std.Path.subst (λ x. ShareSum I x) q.1 (ss-close I ix db lr A)
+    go true false false false false true o5 hg = let q = svm.Contract.step-ok _ _ db post hg in std.Path.subst (λ x. ShareSum I x) q.1 (ss-request I (perc.Ins.Module.kindOf ix db) ix db A)
+    go true false false false false false true hg = let q = svm.Contract.step-ok _ _ db post hg in std.Path.subst (λ x. ShareSum I x) q.1 (ss-cancel I ix db A)
+    go true false false false false false false hg = absurd cc
