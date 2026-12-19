@@ -277,6 +277,8 @@ def mk_mkt(st, kL, oiL, rawL, oiS, rawS, buf, active):
     u64(b, 80, 50_000_000); u64(b, 88, 400); u64(b, 112, 1_000); u64(b, 128, 1_000); u64(b, 136, 500); u64(b, 144, 50)
     u64(b, 176, 200_000); u64(b, 184, 500_000); u64(b, 208, oiL); u64(b, 216, oiS); u64(b, 224, rawL); u64(b, 232, rawS)
     u64(b, 256, kL); u64(b, 264, 1_000_000_000); u64(b, 288, active); u64(b, 296, 100); u64(b, 400, buf); return b
+def mk_mkt_short(kS, oiL, rawL, oiS, rawS, buf, active):
+    b = mk_mkt(0, 1_000_000_000, oiL, rawL, oiS, rawS, buf, active); u64(b, 264, kS); return b
 def mk_pfl(owner, cap, tl, tmm, tim, legs):
     b = bytearray(976); u32(b, 0, 0x4F4C4650); u64(b, 16, tl); key(b, 24, D); key(b, 56, owner); u64(b, 88, cap); u64(b, 96, tmm); u64(b, 104, tim)
     for i, (side, rawB, entry, pos, cmm, cim, lock, rslot) in enumerate(legs):
@@ -343,10 +345,17 @@ cases = [
   ("Wd", 0, None, 500_000_000, 100_000, 6_000_000, 6_000_000, 6_000_000, 6_000_000, 30_000),
   ("Healthy", 1, None, 1_000_000_000, 7_500_000, 6_000_000, 6_000_000, 6_000_000, 6_000_000, 1_000_000),
 ]
+# SHORT victims (k_short rises against them): a takeover and a bankrupt close
+cases += [("ShortTake", 1, None, 990_000_000, 7_500_000, 6_000_000, 6_000_000, 6_000_000, 6_000_000, 1_000_000),
+          ("ShortAdl", 0, None, 500_000_000, 100_000, 6_000_000, 6_000_000, 6_000_000, 6_000_000, 1_000_000),
+          # below the ADL floor: the victim's long side is the whole long OI against a much larger short raw basis
+          ("Floor", 0, None, 500_000_000, 100_000, 3_000_000, 3_000_000, 3_000_000, 3_000_000_000_000, 1_000_000)]
 for (name, mode, qty, kL, lock, oiL, rL, oiS, rS, buf) in cases:
-    v = vict(lock); lpf = bytearray(liqp)
+    short = name.startswith("Short")
+    v = vict(lock) if not short else mk_pfl(20, 0, lock, 7_500_000, 15_000_000, [(2, 3_000_000, 1_000_000_000, 0, 7_500_000, 15_000_000, lock, 400)])
+    lpf = bytearray(liqp)
     dex = mk_dex(100_000_000 + lock, 500_000, 200_000, buf)
-    mkt = mk_mkt(0, kL, oiL, rL, oiS, rS, buf, 2)
+    mkt = mk_mkt(0, kL, oiL, rL, oiS, rS, buf, 2) if not short else mk_mkt_short(kL, oiL, rL, oiS, rS, buf, 2)
     acc0 = base(v, lpf, mkt, dex)
     keys = [D, M, F, T, MINT, V, TOKEN] + ([L, LO] if mode == 1 else [])
     wr = [D, M, F, T, V] + ([L] if mode == 1 else [])
