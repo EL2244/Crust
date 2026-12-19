@@ -1,9 +1,9 @@
 -- NON-VACUITY of share-traceD: at the withdrawal fixture's genesis (pool + receipt of the module, Core's Dex / market,
 -- the mint, the vault, the LP's token account) a DEPOSIT then a WITHDRAWAL through worldD (the declared module, Core
 -- reached by its CPIs) both succeed, the receipt's shares move, and the ledger holds at the end
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌, ◌-◌, ◌+◌, zero, suc
 from std.Path use refl, ◌≡◌, ◌∙◌
-from std.Bool use true
+from std.Bool use true, Bool, false
 from std.List use List, [], ◌++◌
 from std.Logic use ◌⊎◌, inl, inr
 from native.Bool use eqb, eqb-eq-true_iff
@@ -136,3 +136,20 @@ nv-req-cancel = ((perc.InsPromisesD.req-cons I1 P1 perc.Abi.ixRequest perc.Abi.d
 pub nv-req-live : perc.InsPromisesD.ReqOk perc.Abi.ixRequest perc.Abi.dbRequest
 unfolding KD svm.Account.isWritable svm.Account.isSigner svm.Account.nAccs svm.Account.ixLen svm.Account.fld
 nv-req-live = (omega, omega, refl, refl, refl, refl, refl, refl, refl, refl, refl, omega, refl, refl, omega, refl, refl, refl, refl, refl, refl, refl, omega, omega, omega, omega)
+
+pub anyB-no : (n : ℕ) (f : ℕ → Bool) → svm.sBPF.ProgSpec.anyB n f ≡ false → (k : ℕ) → k < n → f k ≡ false
+unfolding svm.sBPF.ProgSpec.anyB
+anyB-no zero f h k l = grind l
+anyB-no (suc n) f h zero l = grind h
+anyB-no (suc n) f h (suc k) l = anyB-no n (λ j. f (suc j)) (grind h) k omega
+
+unfoldable pub okPS : svm.Account.Res svm.sBPF.Prog.PS → svm.sBPF.Prog.PS
+okPS (svm.Account.ok t) = t
+okPS (svm.Account.err c) = (perc.NonVacuity.g0, λ j. 0)
+
+-- withdrawal liveness, witnessed: the withdraw fixture meets WdOk, and the named trust assumption CorePays holds on it
+pub nv-wd-live : perc.InsPromisesD.WdOk perc.Abi.ixWithdraw G1.db × perc.InsPromisesD.CorePays I1 P1 perc.Abi.ixWithdraw G1.db
+unfolding KD svm.Account.commit svm.Account.reap svm.Account.isWritable svm.Account.isSigner svm.Account.nAccs svm.Account.ixLen svm.Account.fld svm.sBPF.ProgSpec.anyB svm.Account.isDup okPS svm.sBPF.ProgSpecN.exN svm.sBPF.ProcC.markOf svm.sBPF.ProgSpec.failOf svm.sBPF.ProgSpecN.bval svm.sBPF.ProgSpec.evL svm.sBPF.ProgSpecN.isB svm.sBPF.ProgSpec.kL svm.sBPF.ProgSpecN.noWrite svm.sBPF.ProgSpec.wdataL
+nv-wd-live = ((omega, refl, anyB-no 10 (svm.Account.isDup perc.Abi.ixWithdraw) refl, refl, refl, refl, refl, refl, refl, refl, inl refl,
+  refl, omega, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, omega, omega, omega, omega, λ h. (omega, omega)),
+  (okPS (svm.sBPF.Prog.exec (eD perc.Abi.ixWithdraw) (svm.sBPF.Decl.elab perc.Prog.InsDecl2.wTail) (svm.sBPF.Decl.semB svm.sBPF.ProgSpecN.F0 (eD perc.Abi.ixWithdraw) perc.Prog.InsDecl2.wPre (G1.db, λ j. 0)).1), refl))
