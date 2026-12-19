@@ -1,8 +1,8 @@
 -- NON-VACUITY of share-traceD: at the withdrawal fixture's genesis (pool + receipt of the module, Core's Dex / market,
 -- the mint, the vault, the LP's token account) a DEPOSIT then a WITHDRAWAL through worldD (the declared module, Core
 -- reached by its CPIs) both succeed, the receipt's shares move, and the ledger holds at the end
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌
-from std.Path use refl, ◌≡◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌, ◌-◌, ◌+◌
+from std.Path use refl, ◌≡◌, ◌∙◌
 from std.Bool use true
 from std.List use List, [], ◌++◌
 from std.Logic use ◌⊎◌, inl, inr
@@ -94,3 +94,40 @@ pub nv-owner-onlyD : perc.InsPromisesD.OwnerOnly I1 ixDeposit perc.Abi.dbWithdra
   × (svm.Account.fld 8 p1 1 8 ≡ 3025) × (mem (svm.Bytes.rd 32 (perc.Abi.dbWithdrawCore 1).bytes 48) ixDeposit.signers ≡ true)
 unfolding KD perc.Receipts.liveRec
 nv-owner-onlyD = (perc.InsPromisesD.owner-onlyD I1 P1 ixDeposit perc.Abi.dbWithdrawCore p1 refl run1, refl, refl, refl)
+
+abbrev pub eD : svm.Account.Ix → svm.sBPF.Prog.Env
+eD ix = perc.Prog.InsWorld.envD I1 P1 ix
+
+
+
+-- ---- the per-handler promises, witnessed on the ABI fixtures (each handler run succeeds; burns / mints / lamports nonzero)
+abbrev pub hrun : svm.Account.Ix → svm.sBPF.Decl.B → Db → Db
+hrun ix h db = fromOk (svm.sBPF.Prog.runP (eD ix) (svm.sBPF.Decl.elab h) db)
+
+pub nv-delay-wd : (svm.Account.fld 8 G1.db (svm.Account.key perc.Abi.ixWithdraw 1) 96 ≤ perc.Abi.ixWithdraw.slot)
+  × (svm.Bytes.rd 8 perc.Abi.ixWithdraw.ixd 1 ≤ svm.Account.fld 8 G1.db (svm.Account.key perc.Abi.ixWithdraw 1) 88) × (svm.Account.fld 8 G1.db POOLK 152 ≡ 10)
+unfolding KD svm.Account.commit svm.Account.reap svm.sBPF.Prog.runP
+nv-delay-wd = let x = perc.InsPromisesD.delay-wd I1 P1 perc.Abi.ixWithdraw G1.db (hrun perc.Abi.ixWithdraw perc.Prog.InsDecl2.withdrawD G1.db) refl refl in (x.0, x.1, refl)
+
+pub nv-wd-claim : (svm.Bytes.rd 8 perc.Abi.ixWithdraw.ixd 1 ≡ 1234)
+  × (svm.Account.fld 8 (hrun perc.Abi.ixWithdraw perc.Prog.InsDecl2.withdrawD G1.db) (svm.Account.key perc.Abi.ixWithdraw 1) 8 ≡ svm.Account.fld 8 G1.db (svm.Account.key perc.Abi.ixWithdraw 1) 8 - 1234)
+unfolding KD svm.Account.commit svm.Account.reap svm.sBPF.Prog.runP
+nv-wd-claim = (refl, (perc.InsPromisesD.wd-claim I1 P1 perc.Abi.ixWithdraw G1.db _ refl refl).1)
+
+pub nv-dep-cons : (m : ℕ) × (svm.Account.fld 8 (hrun ixDeposit perc.Prog.InsDecl.depositD perc.Abi.dbWithdrawCore) (svm.Account.key ixDeposit 1) 8 ≡ 3000 + m)
+  × (svm.Account.fld 8 (hrun ixDeposit perc.Prog.InsDecl.depositD perc.Abi.dbWithdrawCore) (svm.Account.key ixDeposit 1) 8 ≡ 3025)
+unfolding KD svm.Account.commit svm.Account.reap svm.sBPF.Prog.runP
+nv-dep-cons = let x = perc.InsPromisesD.dep-cons I1 P1 ixDeposit perc.Abi.dbWithdrawCore (hrun ixDeposit perc.Prog.InsDecl.depositD perc.Abi.dbWithdrawCore) refl refl in
+  let v : std.Bool.cond (native.Bool.eqb (svm.Account.fld 4 perc.Abi.dbWithdrawCore (svm.Account.key ixDeposit 1) 0) 0) 0 (svm.Account.fld 8 perc.Abi.dbWithdrawCore (svm.Account.key ixDeposit 1) 8) + x.0 ≡ 3000 + x.0 = refl in
+  (x.0, x.1 ∙ v, refl)
+
+pub nv-close-rent : ((hrun perc.Abi.ixClose perc.Prog.InsDecl2.closeD perc.Abi.dbClose (svm.Account.key perc.Abi.ixClose 1)).lamports
+    ≡ svm.sBPF.Isa.wadd (perc.Abi.dbClose (svm.Account.key perc.Abi.ixClose 1)).lamports (perc.Abi.dbClose (svm.Account.key perc.Abi.ixClose 0)).lamports)
+  × (0 < (perc.Abi.dbClose (svm.Account.key perc.Abi.ixClose 0)).lamports)
+unfolding KD svm.Account.commit svm.Account.reap svm.sBPF.Prog.runP
+nv-close-rent = ((perc.InsPromisesD.close-rent I1 P1 perc.Abi.ixClose perc.Abi.dbClose _ refl).1, omega)
+
+pub nv-req-cancel : (svm.Account.fld 8 (hrun perc.Abi.ixRequest perc.Prog.InsDecl2.requestD perc.Abi.dbRequest) (svm.Account.key perc.Abi.ixRequest 1) 8 ≡ svm.Account.fld 8 perc.Abi.dbRequest (svm.Account.key perc.Abi.ixRequest 1) 8)
+  × (svm.Account.fld 8 (hrun perc.Abi.ixCancel perc.Prog.InsDecl2.cancelD perc.Abi.dbCancel) (svm.Account.key perc.Abi.ixCancel 0) 8 ≡ svm.Account.fld 8 perc.Abi.dbCancel (svm.Account.key perc.Abi.ixCancel 0) 8)
+unfolding KD svm.Account.commit svm.Account.reap svm.sBPF.Prog.runP
+nv-req-cancel = ((perc.InsPromisesD.req-cons I1 P1 perc.Abi.ixRequest perc.Abi.dbRequest _ refl).1, (perc.InsPromisesD.cancel-cons I1 P1 perc.Abi.ixCancel perc.Abi.dbCancel _ refl).1)
