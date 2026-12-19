@@ -1,0 +1,46 @@
+-- NON-VACUITY of `share-trace` / the clear win's ledger premise: the withdrawal witness's genesis (Bin.InsCall: pool 18
+-- with totalShares 2100, receipt 19 with 1000 shares, Core's Dex / market, the mint, the vault, the LP's token
+-- account) satisfies `ShareSum`
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, true, false, cond
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from svm.Account use Db, fld, mem
+from perc.Bin.InsCall use accsW, look, POOL, RCP
+
+abbrev pub dW : Db
+dW = look accsW
+
+-- only the pool and the receipt are the module's
+pub fx-own : (k : ℕ) → (dW k).owner ≡ 2 → (k ≡ POOL) ⊎ (k ≡ RCP)
+unfolding look
+fx-own k o =
+  perc.Solvency.bsplit (eqb k POOL) (λ e. inl ((eqb-eq-true_iff _ _).0 e))
+  (λ e. perc.Solvency.bsplit (eqb k RCP) (λ e1. inr ((eqb-eq-true_iff _ _).0 e1))
+  (λ e1. perc.Solvency.bsplit (eqb k perc.NonVacuity.SRC) (λ e2. absurd (let x = rw (e, e1, e2) at o in cc))
+  (λ e2. perc.Solvency.bsplit (eqb k perc.NonVacuity.DEX) (λ e3. absurd (let x = rw (e, e1, e2, e3) at o in cc))
+  (λ e3. perc.Solvency.bsplit (eqb k perc.NonVacuity.MKT) (λ e4. absurd (let x = rw (e, e1, e2, e3, e4) at o in cc))
+  (λ e4. perc.Solvency.bsplit (eqb k perc.NonVacuity.MINT) (λ e5. absurd (let x = rw (e, e1, e2, e3, e4, e5) at o in cc))
+  (λ e5. perc.Solvency.bsplit (eqb k perc.NonVacuity.VAULT) (λ e6. absurd (let x = rw (e, e1, e2, e3, e4, e5, e6) at o in cc))
+  (λ e6. absurd (let x = rw (e, e1, e2, e3, e4, e5, e6) at o in cc))))))))
+
+pub fx-ss : perc.ShareSum.ShareSum perc.NonVacuity.I0 dW
+unfolding perc.ShareSum.isPool perc.ShareSum.recOf perc.Receipts.liveRec look svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr native.List.replicate
+fx-ss p pe = go (fx-own p (perc.ShareSum.pool-own perc.NonVacuity.I0 (dW p) pe))
+  where
+    go : (p ≡ POOL) ⊎ (p ≡ RCP) → (p < 2 ^ 256) × ((S : List ℕ) → svm.Trace.nodupL S ≡ true → ((r : ℕ) → mem r S ≡ true → perc.ShareSum.recOf perc.NonVacuity.I0 p (dW r) ≡ true)
+      → svm.Trace.sumV perc.ShareSum.shV dW S ≤ fld 8 dW p perc.Ins.Layout.P_totalShares)
+    go (inr e) = absurd (let x : perc.ShareSum.isPool perc.NonVacuity.I0 (dW RCP) ≡ true = rw e at pe in grind_qf x)
+    go (inl e) = rw e (omega , λ S nd mm.
+      let one : (r : ℕ) → mem r S ≡ true → r ≡ RCP = λ r m. let rr = mm r m in
+        sel (fx-own r (perc.ShareSum.rec-own perc.NonVacuity.I0 POOL (dW r) rr)) rr in
+      let a = svm.Trace.sumv-single perc.ShareSum.shV dW RCP S one nd in
+      let v : perc.ShareSum.shV dW RCP ≡ 1000 = unfold fld in refl in
+      let t : fld 8 dW POOL perc.Ins.Layout.P_totalShares ≡ 2100 = unfold fld in refl in
+      omega (a, v, t))
+      where
+        sel : {r : ℕ} → (r ≡ POOL) ⊎ (r ≡ RCP) → perc.ShareSum.recOf perc.NonVacuity.I0 POOL (dW r) ≡ true → r ≡ RCP
+        sel (inr e2) rr = e2
+        sel {r} (inl e2) rr = absurd (let x : perc.ShareSum.recOf perc.NonVacuity.I0 POOL (dW POOL) ≡ true = rw e2 at rr in grind_qf x)
