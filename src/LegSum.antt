@@ -60,3 +60,40 @@ slotV-miss es d F lo M s i m0 m1 m16 mlo =
   let e16 : rd 32 (svm.Contract.apply es d F).bytes (legB i + 16) ≡ rd 32 (d F).bytes (legB i + 16) = unfold svm.Account.fld in f 32 _ m16 in
   let elo : rd 8 (svm.Contract.apply es d F).bytes (legB i + lo) ≡ rd 8 (d F).bytes (legB i + lo) = unfold svm.Account.fld in f 8 _ mlo in
   rw (e0, e1, e16, elo) refl
+
+-- a step whose writes to F stay inside slot j (they miss every other slot's counted fields): F's sum moves
+-- only by slot j's change
+abbrev pub OtherSlotsMissed : List svm.Contract.Eff → ℕ → ℕ → ℕ → Type 0
+OtherSlotsMissed es F lo j = (i : ℕ) → i < 8 → (i ≡ j → ⊥)
+  → (svm.Contract.missesAll es F (legB i) 1 ≡ true) × (svm.Contract.missesAll es F (legB i + 1) 1 ≡ true)
+  × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + lo) 8 ≡ true)
+
+pub legV-step : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F lo M s j : ℕ) → j < 8 → OtherSlotsMissed es F lo j
+  → legV lo (svm.Contract.apply es d F).bytes M s + slotV lo (d F).bytes M s j ≡ legV lo (d F).bytes M s + slotV lo (svm.Contract.apply es d F).bytes M s j
+legV-step es d F lo M s j h o =
+  sumS-slot lo (d F).bytes (svm.Contract.apply es d F).bytes M s j 8 h
+    (λ i hi ni. let x = o i hi ni in slotV-miss es d F lo M s i x.0 x.1 x.2 x.3)
+
+-- a step that misses every slot's counted fields leaves F's sum
+pub legV-quiet : (es : List svm.Contract.Eff) (d : svm.Account.Db) (F lo M s : ℕ)
+  → ((i : ℕ) → i < 8 → (svm.Contract.missesAll es F (legB i) 1 ≡ true) × (svm.Contract.missesAll es F (legB i + 1) 1 ≡ true)
+      × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + lo) 8 ≡ true))
+  → legV lo (svm.Contract.apply es d F).bytes M s ≡ legV lo (d F).bytes M s
+legV-quiet es d F lo M s o = sumS-eq lo (d F).bytes (svm.Contract.apply es d F).bytes M s 8
+  (λ i hi. let x = o i hi in slotV-miss es d F lo M s i x.0 x.1 x.2 x.3)
+
+-- slot i and slot j ≠ i are 104 bytes apart
+pub apart : (i j : ℕ) → (i ≡ j → ⊥) → (i + 1 ≤ j) ⊎ (j + 1 ≤ i)
+apart i j n = bsp (ltb i j) (λ z. inl (omega ((native.Bool.ltb-eq-true_iff _ _).0 z))) (λ z. inr (omega ((native.Bool.ltb-eq-false_iff _ _).0 z, n)))
+
+pub debit-osm : (d : svm.Account.Db) (M F j rc lo : ℕ) → lo + 8 ≤ 104 → eqb M F ≡ false → OtherSlotsMissed (perc.CoreLiq.debitEffects d M F j rc) F lo j
+unfolding perc.CoreLiq.debitEffects svm.Contract.missesAll svm.Contract.misses
+debit-osm d M F j rc lo ll mf i hi ni = go (apart i j ni)
+  where
+    go : (i + 1 ≤ j) ⊎ (j + 1 ≤ i)
+      → (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i) 1 ≡ true) × (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i + 1) 1 ≡ true)
+      × (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll (perc.CoreLiq.debitEffects d M F j rc) F (legB i + lo) 8 ≡ true)
+    go (inl a) = bsp (eqb (svm.Account.fld 8 d F (legB j + 48) - rc) 0)
+      (λ z. rw z (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (a, ll, mf))) (λ z. rw z (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (a, ll, mf)))
+    go (inr a) = bsp (eqb (svm.Account.fld 8 d F (legB j + 48) - rc) 0)
+      (λ z. rw z (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (a, ll, mf))) (λ z. rw z (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (a, ll, mf)))
