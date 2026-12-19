@@ -1,0 +1,129 @@
+-- The leg accounting across a liquidation (op 12): the victim's leg gives up rawClose of raw basis; in a
+-- takeover the liquidator's leg on the same side takes it (the market's totals stay), in an ADL / wind-down
+-- close the market's raw basis on that side falls by it. Emptied / opened legs move the open-leg count and
+-- activeLegs together. The fee's token transfer leaves every Core account.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from svm.Bytes use rd
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Db, Ix, key, fld, mem, allOk, ok, bind-ok
+from svm.Contract use Eff, wfield, apply, step-ok, missesAll, misses
+from perc.CoreRefresh use legB, bsp
+from perc.LegSum use legI, iLo, iW, iSide, iTot, Op1, Op2
+from perc.LegOps use RawI, Flat, Same, above4
+from perc.LegOne use Mv1, mkt-mv1, mv1-cast
+
+-- ---- THE ADL STAGE'S MARKET WRITE: the victim's side's raw basis falls by rc; the other side's and activeLegs stay
+abbrev pub adlDn : ℕ → ℕ → ℕ → ℕ
+adlDn i side rc = cond (eqb i 2) 0 (cond (eqb (iSide i) side) rc 0)
+
+pub cw-tot : (db : Db) (M side rc : ℕ) → native.List.length (db M).bytes ≡ 464 → (side ≡ 1) ⊎ (side ≡ 2) → (b : Bool)
+  → allOk (perc.CoreLiq.closeWD db M side rc).0 ≡ true
+  → let es = cond b (wfield 1 M 4 1 ∷ (perc.CoreLiq.closeWD db M side rc).1) (perc.CoreLiq.closeWD db M side rc).1 in
+    (fld 8 (apply es db) M 224 + cond (eqb side 1) rc 0 ≡ fld 8 db M 224) × (fld 8 (apply es db) M 232 + cond (eqb side 2) rc 0 ≡ fld 8 db M 232)
+    × (fld 8 (apply es db) M 288 ≡ fld 8 db M 288)
+unfolding perc.CoreLiq.closeWD allOk
+cw-tot db M side rc lM ss b h =
+  let c0 : leb rc (fld 8 db M (perc.CoreLiq.rawO side)) ≡ true = grind_qf h in
+  go ss b c0
+  where
+    go : (side ≡ 1) ⊎ (side ≡ 2) → (b : Bool) → leb rc (fld 8 db M (perc.CoreLiq.rawO side)) ≡ true
+      → let es = cond b (wfield 1 M 4 1 ∷ (perc.CoreLiq.closeWD db M side rc).1) (perc.CoreLiq.closeWD db M side rc).1 in
+        (fld 8 (apply es db) M 224 + cond (eqb side 1) rc 0 ≡ fld 8 db M 224) × (fld 8 (apply es db) M 232 + cond (eqb side 2) rc 0 ≡ fld 8 db M 232)
+        × (fld 8 (apply es db) M 288 ≡ fld 8 db M 288)
+    go (inl e) true c0 = rw e (let r : rc ≤ fld 8 db M 224 = (leb-eq-true_iff _ _).0 (rw e at c0) in
+      let E : (fld 8 (apply (wfield 1 M 4 1 ∷ (perc.CoreLiq.closeWD db M 1 rc).1) db) M 224 ≡ fld 8 db M 224 - rc) × (fld 8 (apply (wfield 1 M 4 1 ∷ (perc.CoreLiq.closeWD db M 1 rc).1) db) M 232 ≡ fld 8 db M 232)
+          × (fld 8 (apply (wfield 1 M 4 1 ∷ (perc.CoreLiq.closeWD db M 1 rc).1) db) M 288 ≡ fld 8 db M 288)
+        = unfold perc.CoreLiq.closeWD in simp (svm.Contract.fx, lM) (grind (svm.Account.fld-lt 8 db M 224, svm.Account.fld-lt 8 db M 232, svm.Account.fld-lt 8 db M 288, r)) in
+      (omega (E.0, r), omega E.1, E.2))
+    go (inl e) false c0 = rw e (let r : rc ≤ fld 8 db M 224 = (leb-eq-true_iff _ _).0 (rw e at c0) in
+      let E : (fld 8 (apply (perc.CoreLiq.closeWD db M 1 rc).1 db) M 224 ≡ fld 8 db M 224 - rc) × (fld 8 (apply (perc.CoreLiq.closeWD db M 1 rc).1 db) M 232 ≡ fld 8 db M 232)
+          × (fld 8 (apply (perc.CoreLiq.closeWD db M 1 rc).1 db) M 288 ≡ fld 8 db M 288)
+        = unfold perc.CoreLiq.closeWD in simp (svm.Contract.fx, lM) (grind (svm.Account.fld-lt 8 db M 224, svm.Account.fld-lt 8 db M 232, svm.Account.fld-lt 8 db M 288, r)) in
+      (omega (E.0, r), omega E.1, E.2))
+    go (inr e) true c0 = rw e (let r : rc ≤ fld 8 db M 232 = (leb-eq-true_iff _ _).0 (rw e at c0) in
+      let E : (fld 8 (apply (wfield 1 M 4 1 ∷ (perc.CoreLiq.closeWD db M 2 rc).1) db) M 232 ≡ fld 8 db M 232 - rc) × (fld 8 (apply (wfield 1 M 4 1 ∷ (perc.CoreLiq.closeWD db M 2 rc).1) db) M 224 ≡ fld 8 db M 224)
+          × (fld 8 (apply (wfield 1 M 4 1 ∷ (perc.CoreLiq.closeWD db M 2 rc).1) db) M 288 ≡ fld 8 db M 288)
+        = unfold perc.CoreLiq.closeWD in simp (svm.Contract.fx, lM) (grind (svm.Account.fld-lt 8 db M 232, svm.Account.fld-lt 8 db M 224, svm.Account.fld-lt 8 db M 288, r)) in
+      (omega E.1, omega (E.0, r), E.2))
+    go (inr e) false c0 = rw e (let r : rc ≤ fld 8 db M 232 = (leb-eq-true_iff _ _).0 (rw e at c0) in
+      let E : (fld 8 (apply (perc.CoreLiq.closeWD db M 2 rc).1 db) M 232 ≡ fld 8 db M 232 - rc) × (fld 8 (apply (perc.CoreLiq.closeWD db M 2 rc).1 db) M 224 ≡ fld 8 db M 224)
+          × (fld 8 (apply (perc.CoreLiq.closeWD db M 2 rc).1 db) M 288 ≡ fld 8 db M 288)
+        = unfold perc.CoreLiq.closeWD in simp (svm.Contract.fx, lM) (grind (svm.Account.fld-lt 8 db M 232, svm.Account.fld-lt 8 db M 224, svm.Account.fld-lt 8 db M 288, r)) in
+      (omega E.1, omega (E.0, r), E.2))
+
+pub adl-tot : (ix : Ix) (side rc : ℕ) (db : Db) → native.List.length (db (key ix 1)).bytes ≡ 464 → (side ≡ 1) ⊎ (side ≡ 2)
+  → allOk (perc.CoreLiq.adlV ix side rc db).0 ≡ true
+  → let M = key ix 1 in let es = (perc.CoreLiq.adlV ix side rc db).1 in
+    (fld 8 (apply es db) M 224 + cond (eqb side 1) rc 0 ≡ fld 8 db M 224) × (fld 8 (apply es db) M 232 + cond (eqb side 2) rc 0 ≡ fld 8 db M 232)
+    × (fld 8 (apply es db) M 288 ≡ fld 8 db M 288)
+unfolding perc.CoreLiq.adlV
+adl-tot ix side rc db lM ss h =
+  let M = key ix 1 in
+  let isL = eqb side 1 in
+  let oiL = fld 8 db M 208 in let oiS = fld 8 db M 216 in let rL = fld 8 db M 224 in let rS = fld 8 db M 232 in
+  let minOi = perc.CoreRefresh.mn oiL oiS in
+  let eff = perc.CoreRefresh.mn (perc.CoreLiq.propOi rc (cond isL oiL oiS) (cond isL rL rS)) minOi in
+  let rL2 = rL - cond isL rc 0 in let rS2 = rS - cond (eqb side 2) rc 0 in
+  let remOi = minOi - eff in let same = cond isL rL2 rS2 in
+  let below = (eqb eff minOi && ltb 0 same) || (ltb eff minOi && ((ltb 0 rL2 && ltb (perc.CoreLiq.adlOf remOi rL2) perc.CoreLiq.ADL_MIN) || (ltb 0 rS2 && ltb (perc.CoreLiq.adlOf remOi rS2) perc.CoreLiq.ADL_MIN))) in
+  let hw : List Eff = [ wfield 8 M 208 (oiL - eff), wfield 8 M 216 (oiS - eff), wfield 8 M 224 rL2, wfield 8 M 232 rS2
+        , wfield 8 M 240 (perc.CoreLiq.adlOf (oiL - eff) rL2), wfield 8 M 248 (perc.CoreLiq.adlOf (oiS - eff) rS2) ] in
+  bsp (eqb (fld 1 db M 4) 1)
+    (λ z. rw z (cw-tot db M side rc lM ss false (rw z at h)))
+    (λ z. let h1 = rw z at h in rw z (bsp below
+      (λ w. rw w (cw-tot db M side rc lM ss true (let a = rw w at h1 in unfold allOk in grind_qf a)))
+      (λ w. rw w (let a = rw w at h1 in
+        let c : (leb (cond isL rc 0) rL ≡ true) × (leb (cond (eqb side 2) rc 0) rS ≡ true) = unfold allOk in grind_qf a in
+        let c1 = (leb-eq-true_iff _ _).0 c.0 in let c2 = (leb-eq-true_iff _ _).0 c.1 in
+        let E : (fld 8 (apply hw db) M 224 ≡ rL2) × (fld 8 (apply hw db) M 232 ≡ rS2) × (fld 8 (apply hw db) M 288 ≡ fld 8 db M 288)
+          = simp (svm.Contract.fx, lM) (grind (svm.Account.fld-lt 8 db M 224, svm.Account.fld-lt 8 db M 232, svm.Account.fld-lt 8 db M 288, c1, c2)) in
+        (omega (E.0, c1), omega (E.1, c2), E.2)))))
+
+-- the ADL stage's footprint: the market alone, and no write below offset 4
+pub adl-fp : (ix : Ix) (side rc : ℕ) (db : Db) →
+  ((k : ℕ) → (k ≡ key ix 1 → ⊥) → mem k (svm.Contract.foot (perc.CoreLiq.adlV ix side rc db).1) ≡ false)
+  × (above4 (perc.CoreLiq.adlV ix side rc db).1 ≡ true)
+unfolding perc.CoreLiq.adlV perc.CoreLiq.closeWD svm.Contract.foot svm.Contract.effKey mem above4
+adl-fp ix side rc db =
+  let M = key ix 1 in
+  let isL = eqb side 1 in
+  let oiL = fld 8 db M 208 in let oiS = fld 8 db M 216 in let rL = fld 8 db M 224 in let rS = fld 8 db M 232 in
+  let minOi = perc.CoreRefresh.mn oiL oiS in
+  let eff = perc.CoreRefresh.mn (perc.CoreLiq.propOi rc (cond isL oiL oiS) (cond isL rL rS)) minOi in
+  let rL2 = rL - cond isL rc 0 in let rS2 = rS - cond (eqb side 2) rc 0 in
+  let remOi = minOi - eff in let same = cond isL rL2 rS2 in
+  let below = (eqb eff minOi && ltb 0 same) || (ltb eff minOi && ((ltb 0 rL2 && ltb (perc.CoreLiq.adlOf remOi rL2) perc.CoreLiq.ADL_MIN) || (ltb 0 rS2 && ltb (perc.CoreLiq.adlOf remOi rS2) perc.CoreLiq.ADL_MIN))) in
+  ( λ k n. let nk = (eqb-eq-false_iff _ _).1 n in
+      bsp (eqb (fld 1 db M 4) 1) (λ z. rw z (grind_qf nk)) (λ z. rw z (bsp below (λ w. rw w (grind_qf nk)) (λ w. rw w (grind_qf nk))))
+  , bsp (eqb (fld 1 db M 4) 1) (λ z. rw z (bsp (eqb side 1) (λ y. rw y refl) (λ y. rw y refl)))
+      (λ z. rw z (bsp below (λ w. rw w (bsp (eqb side 1) (λ y. rw y refl) (λ y. rw y refl))) (λ w. rw w refl))) )
+
+pub adl-mv1 : (core i : ℕ) → RawI i → (ix : Ix) (side rc : ℕ) (d e : Db) → native.List.length (d (key ix 1)).bytes ≡ 464
+  → native.List.length (d (key ix 2)).bytes ≡ 976 → (side ≡ 1) ⊎ (side ≡ 2) → perc.CoreLiq.adlStage ix side rc d ≡ ok e
+  → (m : Mv1 core i d e (key ix 1) (key ix 2)) × (m.up ≡ adlDn i side rc) × (m.dn ≡ 0)
+unfolding perc.CoreLiq.adlStage
+adl-mv1 core i ri ix side rc d e lM lF ss h =
+  let M = key ix 1 in
+  let es = (perc.CoreLiq.adlV ix side rc d).1 in
+  let q = step-ok (perc.CoreLiq.adlV ix side rc d).0 es d e h in
+  let T = adl-tot ix side rc d lM ss q.0 in
+  let fp = adl-fp ix side rc d in
+  let r = mkt-mv1 core i es d M (key ix 2) lM lF fp.0 0 (adlDn i side rc) (dt ri ss T) fp.1 in
+  let c = mv1-cast core i d (apply es d) e M (key ix 2) r.0 q.1 in
+  (c.0, c.1 ∙ r.1, c.2 ∙ r.2)
+  where
+    dt : RawI i → (side ≡ 1) ⊎ (side ≡ 2)
+      → (fld 8 (apply (perc.CoreLiq.adlV ix side rc d).1 d) (key ix 1) 224 + cond (eqb side 1) rc 0 ≡ fld 8 d (key ix 1) 224)
+        × (fld 8 (apply (perc.CoreLiq.adlV ix side rc d).1 d) (key ix 1) 232 + cond (eqb side 2) rc 0 ≡ fld 8 d (key ix 1) 232)
+        × (fld 8 (apply (perc.CoreLiq.adlV ix side rc d).1 d) (key ix 1) 288 ≡ fld 8 d (key ix 1) 288)
+      → fld 8 (apply (perc.CoreLiq.adlV ix side rc d).1 d) (key ix 1) (iTot i) + adlDn i side rc ≡ fld 8 d (key ix 1) (iTot i) + 0
+    dt (inl e1) (inl e2) T = rw (e1, e2) (omega (rw e2 at T.0))
+    dt (inl e1) (inr e2) T = rw (e1, e2) (omega (rw e2 at T.0))
+    dt (inr (inl e1)) (inl e2) T = rw (e1, e2) (omega (rw e2 at T.1))
+    dt (inr (inl e1)) (inr e2) T = rw (e1, e2) (omega (rw e2 at T.1))
+    dt (inr (inr e1)) (inl e2) T = rw e1 (let x : fld 8 (apply (perc.CoreLiq.adlV ix side rc d).1 d) (key ix 1) (iTot 2) ≡ fld 8 d (key ix 1) (iTot 2) = T.2 in omega x)
+    dt (inr (inr e1)) (inr e2) T = rw e1 (let x : fld 8 (apply (perc.CoreLiq.adlV ix side rc d).1 d) (key ix 1) (iTot 2) ≡ fld 8 d (key ix 1) (iTot 2) = T.2 in omega x)
