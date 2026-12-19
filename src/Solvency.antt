@@ -526,26 +526,26 @@ spG core w prog db post D M F t0 R pc nt vk = let Mv = own-moveSP core w prog db
       (unfold isDex in grind_qf ((eqb-eq-true_iff _ _).1 (R.kd.oD ∙ pc), (eqb-eq-true_iff _ _).1 R.kd.lD, (eqb-eq-true_iff _ _).1 m), vk)
 
 -- A CHAIN OF THEM: the Dex's balance falls by `dvs`
-pub chainG : (core : ℕ) (w : World) (prog D M t0 : ℕ) {E : Type 0} {CE FS : ℕ → Type 0} {d e : Db} → (c : perc.CoreStage.Chain prog D M E CE FS d e)
+pub chainG : (core : ℕ) (w : World) (prog D t0 : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → (c : perc.CoreStage.Chain prog D E CE FS d e)
   → prog ≡ core → (core ≡ TOKEN_PROGRAM → ⊥) → vaultKey d D ≡ t0 → MovesG core w d e D t0 (perc.CoreStage.dvs c) 0
 unfolding perc.CoreStage.dvs
-chainG core w prog D M t0 (perc.CoreStage.stop d) pc nt vk = record { anchor = inl (refl, refl)
+chainG core w prog D t0 (perc.CoreStage.stop d) pc nt vk = record { anchor = inl (refl, refl)
   ; dex = λ k x. (x, refl, rw (cond00 (eqb k D)) omega, refl) ; tok = λ t v. (v, rw (cond00 (eqb t t0)) omega, refl) }
-chainG core w prog D M t0 (perc.CoreStage.link d m e F R mk ce fs r) pc nt vk =
+chainG core w prog D t0 (perc.CoreStage.link d m e M F R mk ce fm fs r) pc nt vk =
   let A = spG core w prog d m D M F t0 R pc nt vk in
   let vk2 : vaultKey m D ≡ t0 = (unfold vaultKey in R.keep.2) ∙ vk in
-  let B = chainG core w prog D M t0 r pc nt vk2 in
+  let B = chainG core w prog D t0 r pc nt vk2 in
   movesG-trans core w d m e D t0 R.dv 0 (perc.CoreStage.dvs r) 0 A B
 
 -- the chain's Dex stays a Dex with the same vault
-pub chain-dexD : (core prog D M : ℕ) {E : Type 0} {CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D M E CE FS d e
+pub chain-dexD : (core prog D : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
   → isDex core (d D) ≡ true → (isDex core (e D) ≡ true) × (vaultKey e D ≡ vaultKey d D)
 unfolding isDex fld
-chain-dexD core prog D M (perc.CoreStage.stop d) x = (x, refl)
-chain-dexD core prog D M (perc.CoreStage.link d m e F R mk ce fs r) x =
+chain-dexD core prog D (perc.CoreStage.stop d) x = (x, refl)
+chain-dexD core prog D (perc.CoreStage.link d m e M F R mk ce fm fs r) x =
   let m0 : svm.Bytes.rd 4 (m D).bytes 0 ≡ svm.Bytes.rd 4 (d D).bytes 0 = R.keep.0 in
   let y : isDex core (m D) ≡ true = rw (R.own D, R.len D, m0) x in
-  let z = chain-dexD core prog D M r y in
+  let z = chain-dexD core prog D r y in
   (z.0, z.1 ∙ (unfold vaultKey in R.keep.2))
 
 -- THE FEE'S TRANSFER (Core's vault-PDA-signed CPI): the vault's tokens fall by `fee`, no Core account moves
@@ -579,7 +579,7 @@ liq-inv2 core w ix db post L pc nt n22 i = go L.tr
     vk : vaultKey db (key ix 0) ≡ key ix 5
     vk = unfold vaultKey in L.hd.vk
     A : MovesG core w db L.mid (key ix 0) (key ix 5) (perc.CoreStage.dvs L.ch) 0
-    A = chainG core w ix.prog (key ix 0) (key ix 1) (key ix 5) L.ch pc nt vk
+    A = chainG core w ix.prog (key ix 0) (key ix 5) L.ch pc nt vk
     go : ((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post))
       → Inv2 core w post
     go (inl x) = rw x.1 (movesG-keeps core w db L.mid _ _ _ _ A omega i)
@@ -587,7 +587,7 @@ liq-inv2 core w ix db post L pc nt n22 i = go L.tr
       let i1 = movesG-keeps core w db L.mid _ _ _ _ A omega i in
       let dx : isDex core (db (key ix 0)) ≡ true = let m : svm.Bytes.rd 4 (db (key ix 0)).bytes 0 ≡ perc.Core.MAGIC_DEX = unfold fld in L.hd.kd.mD in
         unfold isDex in grind_qf ((eqb-eq-true_iff _ _).1 (L.hd.kd.oD ∙ pc), (eqb-eq-true_iff _ _).1 L.hd.kd.lD, (eqb-eq-true_iff _ _).1 m) in
-      let cd = chain-dexD core ix.prog (key ix 0) (key ix 1) L.ch dx in
+      let cd = chain-dexD core ix.prog (key ix 0) L.ch dx in
       let dD : isDex core (L.mid (key ix 0)) ≡ true = cd.0 in
       let vm : vaultKey L.mid (key ix 0) ≡ key ix 5 = cd.1 ∙ vk in
       let B = tokG core w ix.prog _ L.mid post (key ix 0) (key ix 5) L.fee x.1 pc (unfold perc.CoreLiq.feeTransfer in L.hd.tp) nt n22

@@ -148,17 +148,17 @@ own-mktO core ix db post r R l = go (own-mktSP ix.prog db post (key ix 0) (key i
 
 -- A RESOLVE MAY LOWER ONLY ITS OWN MARKET; A WIND-DOWN WRITES ONLY ITS MARKET'S STATUS BYTE
 -- A CHAIN OF OWN-DATA STEPS MOVES A MARKET ONLY ALONG `MktR`, except as one of its steps allows (`E`)
-pub chain-mkt : (prog D M r : ℕ) {E : Type 0} {CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D M E CE FS d e
-  → length (d r).bytes ≡ MKT_SIZE → MktR (d r) (e r) ⊎ ((r ≡ M) × E)
-chain-mkt prog D M r (perc.CoreStage.stop d) l = inl (mkt-pre.rf (d r))
-chain-mkt prog D M r {E = E} (perc.CoreStage.link d m e F R mk ce fs rest) l =
-  go (own-mktSP prog d m D M F r E R (kk mk.1) l) (chain-mkt prog D M r rest (R.len r ∙ l))
+pub chain-mkt : (prog D r : ℕ) {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
+  → length (d r).bytes ≡ MKT_SIZE → MktR (d r) (e r) ⊎ E r
+chain-mkt prog D r (perc.CoreStage.stop d) l = inl (mkt-pre.rf (d r))
+chain-mkt prog D r {E = E} (perc.CoreStage.link d m e M F R mk ce fm fs rest) l =
+  go (own-mktSP prog d m D M F r (E M) R (kk mk.1) l) (chain-mkt prog D r rest (R.len r ∙ l))
   where
-    kk : perc.CoreStage.MkB d m M ⊎ E → perc.CoreStage.MkK d m M ⊎ E
+    kk : perc.CoreStage.MkB d m M ⊎ E M → perc.CoreStage.MkK d m M ⊎ E M
     kk (inl b) = inl (mk.0, b)
     kk (inr x) = inr x
-    go : MktR (d r) (m r) ⊎ ((r ≡ M) × E) → MktR (m r) (e r) ⊎ ((r ≡ M) × E) → MktR (d r) (e r) ⊎ ((r ≡ M) × E)
-    go (inr x) y = inr x
+    go : MktR (d r) (m r) ⊎ ((r ≡ M) × E M) → MktR (m r) (e r) ⊎ E r → MktR (d r) (e r) ⊎ E r
+    go (inr x) y = inr (rw x.0 x.1)
     go (inl c) (inl c2) = inl (mkt-pre.tr (d r) (m r) (e r) c c2)
     go (inl c) (inr z) = inr z
 
@@ -176,7 +176,7 @@ own-mkt core ix db post r (inr (inr (inl w))) pc nt n22 ow l = bsplit (eqb r (ke
     inl (rw rk (w.own M, w.len M, f 4 0 (inl omega), f 32 M_insuranceAuth (inr omega), f 32 M_bufferAuth (inr omega),
       omega (f 8 M_insurance (inr omega), f 8 360 (inr omega)), omega (f 8 M_buffer (inr omega)), omega (w.lam M))))
   (λ e0. inl (rw (w.frame r e0) (mkt-pre.rf (db r))))
-own-mkt core ix db post r (inr (inr (inr L))) pc nt n22 ow l = go (chain-mkt ix.prog (key ix 0) (key ix 1) r L.ch l) L.tr
+own-mkt core ix db post r (inr (inr (inr L))) pc nt n22 ow l = go (chain-mkt ix.prog (key ix 0) r L.ch l) L.tr
   where
     tk : ((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post))
       → (L.mid r).owner ≡ core → MktR (L.mid r) (post r)
@@ -186,7 +186,7 @@ own-mkt core ix db post r (inr (inr (inr L))) pc nt n22 ow l = go (chain-mkt ix.
           let t6 : perc.Ins.Module.tokProgOk core ≡ true = rw (e ∙ pc) at t0 in
           unfold perc.Ins.Module.tokProgOk in grind_qf (t6, (eqb-eq-false_iff _ _).1 nt, (eqb-eq-false_iff _ _).1 n22) in
       kept-mkt (L.mid r) (post r) (svm.Cpi.invoke-caller-owned svm.Spl.tokenProgram ix.prog _ L.mid post r x.1 (o ∙ sym pc) tp)
-    go : MktR (db r) (L.mid r) ⊎ ((r ≡ key ix 1) × perc.CoreLiqPost.LiqE ix)
+    go : MktR (db r) (L.mid r) ⊎ perc.CoreLiqPost.LiqE ix r
       → (((L.fee ≡ 0) × (post ≡ L.mid)) ⊎ ((0 < L.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db L.fee) L.mid ≡ ok post)))
       → MktR (db r) (post r) ⊎ MktEsc ix db r
     go (inr z) t = inr (inr (z.0, inr (inr (L.op, z.1))))

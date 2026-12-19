@@ -69,33 +69,33 @@ quiet-mkt db D M F es q =
 
 -- ONE OWN-DATA STEP AFTER ANOTHER, each on the Dex D, the market M and some portfolio F, each saying whether
 -- it kept M's insurance + fronted and buffer (else `E`) and why it may lower its portfolio (`CE F`)
-pub data Chain (prog D M : ℕ) (E : Type 0) (CE : ℕ → Type 0) (FS : ℕ → Type 0) : Db → Db → Type 0 where
-  stop : (d : Db) → Chain prog D M E CE FS d d
-  link : (d m e : Db) (F : ℕ) (R : SP prog d m D M F) → MkI d m M × (MkB d m M ⊎ E) → (0 < R.dnC → CE F) → FS F → Chain prog D M E CE FS m e
-    → Chain prog D M E CE FS d e
+pub data Chain (prog D : ℕ) (E : ℕ → Type 0) (CE : ℕ → Type 0) (FS : ℕ → Type 0) : Db → Db → Type 0 where
+  stop : (d : Db) → Chain prog D E CE FS d d
+  link : (d m e : Db) (M F : ℕ) (R : SP prog d m D M F) → MkI d m M × (MkB d m M ⊎ E M) → (0 < R.dnC → CE F) → FS M → FS F
+    → Chain prog D E CE FS m e → Chain prog D E CE FS d e
 
 -- what the steps of a chain took out of the vault
-unfoldable pub dvs : {prog D M : ℕ} {E : Type 0} {CE FS : ℕ → Type 0} {d e : Db} → Chain prog D M E CE FS d e → ℕ
+unfoldable pub dvs : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d e : Db} → Chain prog D E CE FS d e → ℕ
 dvs (stop d) = 0
-dvs (link d m e F R k c f r) = R.dv + dvs r
+dvs (link d m e M F R k c fm f r) = R.dv + dvs r
 
-pub chain-app : {prog D M : ℕ} {E : Type 0} {CE FS : ℕ → Type 0} {d m e : Db} → (a : Chain prog D M E CE FS d m) → (b : Chain prog D M E CE FS m e)
-  → (c : Chain prog D M E CE FS d e) × (dvs c ≡ dvs a + dvs b)
+pub chain-app : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d m e : Db} → (a : Chain prog D E CE FS d m) → (b : Chain prog D E CE FS m e)
+  → (c : Chain prog D E CE FS d e) × (dvs c ≡ dvs a + dvs b)
 unfolding dvs
 chain-app (stop d) b = (b, omega)
-chain-app (link d m0 m F R k c f r) b = let x = chain-app r b in (link d m0 _ F R k c f x.0, omega x.1)
+chain-app (link d m0 m M F R k c fm f r) b = let x = chain-app r b in (link d m0 _ M F R k c fm f x.0, omega x.1)
 
 -- the chain writes only D, M and its portfolios
-pub chain-frame : {prog D M : ℕ} {E : Type 0} {CE FS : ℕ → Type 0} {d e : Db} → Chain prog D M E CE FS d e
-  → (k : ℕ) → eqb k D ≡ false → eqb k M ≡ false → ((F : ℕ) → FS F → eqb k F ≡ false) → e k ≡ d k
-chain-frame (stop d) k a b c = refl
-chain-frame (link d m e F R mk ce fs r) k a b c = chain-frame r k a b c ∙ R.frame k a b (c F fs)
+pub chain-frame : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d e : Db} → Chain prog D E CE FS d e
+  → (k : ℕ) → eqb k D ≡ false → ((X : ℕ) → FS X → eqb k X ≡ false) → e k ≡ d k
+chain-frame (stop d) k a c = refl
+chain-frame (link d m e M F R mk ce fm fs r) k a c = chain-frame r k a c ∙ R.frame k a (c M fm) (c F fs)
 
 -- and leaves every account its program does not own alone
-pub chain-frameO : {prog D M : ℕ} {E : Type 0} {CE FS : ℕ → Type 0} {d e : Db} → Chain prog D M E CE FS d e
+pub chain-frameO : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d e : Db} → Chain prog D E CE FS d e
   → (k : ℕ) → ((d k).owner ≡ prog → ⊥) → e k ≡ d k
 chain-frameO {prog} (stop d) k n = refl
-chain-frameO {prog} {D} {M} (link d m e F R mk ce fs r) k n =
+chain-frameO {prog} {D} (link d m e M F R mk ce fm fs r) k n =
   let ne : (a : ℕ) → (d a).owner ≡ prog → eqb k a ≡ false = λ a o. (eqb-eq-false_iff _ _).1 (λ x. n (ap (λ z. (d z).owner) x ∙ o)) in
   let f : m k ≡ d k = R.frame k (ne D R.kd.oD) (ne M R.kd.oM) (ne F R.kd.oF) in
   chain-frameO r k (λ o. n (sym (ap (λ a. a.owner) f) ∙ o)) ∙ f
