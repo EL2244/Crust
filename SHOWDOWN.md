@@ -689,7 +689,21 @@ Stage library for the op compositions (slack form `FDIs`, inside one op):
 
 The credit balances only because `Live` holds: it is the third `FlatS` clause in LegW (raw 0 → side 0).
 
+**Per-op steps proved (STEP; each only from the op's own requires plus LegW and FDI before the op):**
+* op 11, every mode: `trade-fdi`, built from `open-fdi`, `close-fdi`, `hand-fdi` and `net-fdi`.
+* op 12, both modes: `liq-fdi`, built from `take-fdi` and `adl-fdi`.
+* op 13: `clear-fdi`.
+* op 10: `refresh-fdi`.
+* op 4: `fdi-oracle`.
+* op 14: `wind-fdi`.
+* cash ops: `fdi-cw`.
+* foreign or third-party code: `fdi-ck`.
+* After resolve (status 2), FDI is not carried. Resolve's legs-free consequence is `fdi-flat`.
+
 **Still missing for the TRACE theorem (`frontedDebtInv_trace` and the genesis/trace rows):**
+* op 23 (the matcher's legs).
+* The frame for Core ops on another market: an SP field carrying Σ raw·entry on other markets, as W1 did with
+  `SP.pn`.
 * The OI clause `status ≡ 0 → oiL ≡ oiS` at TRACE scope. It is proposed as a fifth `OiR` component; antt-port is
   asked.
 * Steps for trade, liquidation (takeover / ADL / fee), op 23, clear and the remaining ops.
