@@ -215,3 +215,71 @@ fdi-oracle core U ix db post M op h oi I =
         (λ S o. omega (svm.Trace.sumv-frame (λ d F. eI d F M) db post S (λ F mm. let s = olb S o F mm in rw (pf F (perc.LegSum.sf-ol core db F s).1) refl)))
         (unfold lhsOf in rw (fl 192, fl 360, fl 256, fl 264, fl 224, fl 232) omega)
         (rw (fl 176) omega))
+
+-- a slot's term is at most its portfolio's sum
+pub es-ge : (bs : List ℕ) (M j n : ℕ) → j < n → eSlot bs M j ≤ eS bs M n
+unfolding eS
+es-ge bs M j zero h = absurd (omega h)
+es-ge bs M j (suc n) h = bsp (eqb j n) (λ z. rw ((eqb-eq-true_iff _ _).0 z) omega) (λ z. omega (es-ge bs M j n (omega (h, (eqb-eq-false_iff _ _).0 z))))
+
+pub sv-ge : (lo w : ℕ) (bs : List ℕ) (M s j n : ℕ) → j < n → perc.LegSum.slotV lo w bs M s j ≤ sumS lo w bs M s n
+unfolding sumS
+sv-ge lo w bs M s j zero h = absurd (omega h)
+sv-ge lo w bs M s j (suc n) h = bsp (eqb j n) (λ z. rw ((eqb-eq-true_iff _ _).0 z) omega) (λ z. omega (sv-ge lo w bs M s j n (omega (h, (eqb-eq-false_iff _ _).0 z))))
+
+-- an open leg with raw > 0 makes its portfolio hold raw on M (on its side): a covering list has it
+pub open-covered : (core : ℕ) (db : Db) (M F j : ℕ) (S : List ℕ) → j < 8 → slotOn (db F).bytes M 9 j ≡ true
+  → fld 1 db F (legB j + 1) ≤ 2 → 0 < fld 8 db F (legB j + 48) → SF core db F
+  → perc.LegRev.Cover core 0 db M S → perc.LegRev.Cover core 1 db M S → mem F S ≡ true
+open-covered core db M F j S j8 on s2 rp sF c0 c1 =
+  let fl : not (eqb (rd 1 (db F).bytes (legB j)) 0) ≡ true = unfold slotOn in grind_qf on in
+  let ky : eqb (rd 32 (db F).bytes (legB j + 16)) M ≡ true = unfold slotOn in grind_qf on in
+  let sd : not (eqb (rd 1 (db F).bytes (legB j + 1)) 0) ≡ true = unfold slotOn perc.LegSum.sideSel in grind_qf on in
+  let s2' : rd 1 (db F).bytes (legB j + 1) ≤ 2 = unfold fld in s2 in
+  let rp' : 0 < rd 8 (db F).bytes (legB j + 48) = unfold fld in rp in
+  bsp (eqb (rd 1 (db F).bytes (legB j + 1)) 1)
+    (λ z. let v : perc.LegSum.slotV 48 8 (db F).bytes M 1 j ≡ rd 8 (db F).bytes (legB j + 48) = unfold perc.LegSum.slotV slotOn perc.LegSum.sideSel perc.LegSum.valOf in rw (fl, ky, z) refl in
+      c0 F sF (omega (v, rp', sv-ge 48 8 (db F).bytes M 1 j 8 j8)))
+    (λ z. let e2 : eqb (rd 1 (db F).bytes (legB j + 1)) 2 ≡ true = (eqb-eq-true_iff _ _).1 (omega (s2', (eqb-eq-false_iff _ _).0 z, (eqb-eq-false_iff (rd 1 (db F).bytes (legB j + 1)) 0).0 (grind_qf sd))) in
+      let v : perc.LegSum.slotV 48 8 (db F).bytes M 2 j ≡ rd 8 (db F).bytes (legB j + 48) = unfold perc.LegSum.slotV slotOn perc.LegSum.sideSel perc.LegSum.valOf in rw (fl, ky, e2) refl in
+      c1 F sF (omega (v, rp', sv-ge 48 8 (db F).bytes M 2 j 8 j8)))
+
+-- ==== THE SETTLE OF ONE LEG (Lean's compiled_settleAndRefreshLeg_preserves_debt, over the covering lists):
+-- F's slot j (an open leg on M) moves its raw·entry to raw·k (its entry becomes k), every other portfolio's sum
+-- and the market's k / raw fields are kept, and tp / fronted / rp become the settle-and-realize values. With
+-- `refresh-debt` and the `bridge`, FDI holds after with U grown by the step's uncovered shortfall sf − charge.
+pub fdi-settle : (core U : ℕ) (ab : Bool) (db post : Db) (D M F j : ℕ)
+  → FDI core U db M → SF core db F → j < 8 → slotOn (db F).bytes M 9 j ≡ true → fld 1 db F (legB j + 1) ≤ 2
+  → svm.Account.allOk (perc.CoreRefresh.settleVG ab db D M F j).cs ≡ true
+  → svm.Account.allOk (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).cs ≡ true
+  → fld 8 db F (legB j + 48) * (fld 8 db F (legB j + 56) - perc.Showcase.DebtStep.kOf db M F j) ≤ perc.CoreRefresh.MAXU * DS
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.OLs core db S)
+  → ((S : List ℕ) (i : ℕ) → perc.LegRev.OLs core post S → perc.LegRev.Cover core i post M S → perc.LegRev.Cover core i db M S)
+  → ((k : ℕ) → (k ≡ F → ⊥) → SF core db k → eI post k M ≡ eI db k M)
+  → eI post F M + fld 8 db F (legB j + 48) * fld 8 db F (legB j + 56) ≡ eI db F M + fld 8 db F (legB j + 48) * perc.Showcase.DebtStep.kOf db M F j
+  → (fld 8 post M 256 ≡ fld 8 db M 256) → (fld 8 post M 264 ≡ fld 8 db M 264) → (fld 8 post M 224 ≡ fld 8 db M 224) → (fld 8 post M 232 ≡ fld 8 db M 232)
+  → (fld 8 post M 176 ≡ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).rp)
+  → (fld 8 post M 192 ≡ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).tp)
+  → (fld 8 post M 360 ≡ (perc.CoreRefresh.realizeV db M (perc.CoreRefresh.settleVG ab db D M F j)).fr)
+  → FDI core (U + ((perc.CoreRefresh.settleVG ab db D M F j).sf - (perc.CoreRefresh.settleVG ab db D M F j).bc)) post M
+fdi-settle core U ab db post D M F j I sF j8 on s2 h1 h2 ns olb cvb oth eF k1 k2 r1 r2 erp etp efr S nd o c0 c1 =
+  let od = olb S o in
+  let c0d = cvb S 0 o c0 in let c1d = cvb S 1 o c1 in
+  let raw = fld 8 db F (legB j + 48) in let en = fld 8 db F (legB j + 56) in let kk = perc.Showcase.DebtStep.kOf db M F j in
+  let Ev = λ (d : Db) (G : ℕ). eI d G M in
+  let K = fld 8 db M 256 * fld 8 db M 224 + fld 8 db M 264 * fld 8 db M 232 in
+  let base = I S nd od c0d c1d in
+  let br = bridge db M F j on in
+  let es : raw * en ≤ eI db F M = let e1 : eSlot (db F).bytes M j ≡ raw * en = unfold eSlot fld in rw on refl in omega (e1, es-ge (db F).bytes M j 8 j8) in
+  bsp (mem F S)
+    (λ m. let so = svm.Trace.sumv-one Ev db post F S nd m (λ k mk n. oth k n (od k mk)) in
+      let ge = perc.LegRev.sumv-ge Ev db F S m in
+      let rd = perc.Showcase.DebtStep.refresh-debt ab db D M F j U (sumV Ev db S - raw * en + raw * kk) K h1 h2 ns (omega (base, br, ge, es)) in
+      unfold FDI lhsOf in rw (k1, k2, r1, r2, erp, etp, efr) (omega (rd, so, eF, ge, es)))
+    (λ m. let r0 : raw ≡ 0 = bsp (ltb 0 raw) (λ p. let y = open-covered core db M F j S j8 on s2 ((ltb-eq-true_iff _ _).0 p) sF c0d c1d in let w : true ≡ false = rw y at m in absurd cc)
+          (λ p. omega ((ltb-eq-false_iff _ _).0 p)) in
+      let nF : (k : ℕ) → mem k S ≡ true → (k ≡ F → ⊥) = λ k mk x. let y : mem F S ≡ true = rw x at mk in let w : true ≡ false = rw y at m in absurd cc in
+      let fS : sumV Ev post S ≡ sumV Ev db S = svm.Trace.sumv-frame Ev db post S (λ k mk. oth k (nF k mk) (od k mk)) in
+      let z0 : raw * en ≡ 0 = rw r0 omega in let z1 : raw * kk ≡ 0 = rw r0 omega in
+      let rd = perc.Showcase.DebtStep.refresh-debt ab db D M F j U (sumV Ev db S) K h1 h2 ns (omega (base, br, z0, z1)) in
+      rw (k1, k2, r1, r2, erp, etp, efr, fS) (omega rd))
