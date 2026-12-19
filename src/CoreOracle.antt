@@ -10,7 +10,9 @@ from native.Bool use leb, ltb, eqb
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from svm.Bytes use rd
-from svm.Account use Db, Ix, key, isWritable, isSigner, nAccs, ixLen, fld, Res, allOk
+from svm.Account use Db, Ix, key, isWritable, isSigner, nAccs, ixLen, fld, Res, ok, allOk, mem
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from std.Logic use ◌⊎◌, inl, inr
 from svm.Contract use Eff, wfield, step
 from perc.Errors use arithmeticOverflow, invalidParams, invalidMagic, invalidAccountData, illegalOwner, invalidStatus, notEnoughAccountKeys,
   invalidInstructionData, missingRequiredSignature
@@ -113,3 +115,45 @@ oracleEffects ix db = let M = key ix 0 in let v = oracleV ix db in
 
 unfoldable pub updateOracle : Ix → Db → Res Db
 updateOracle ix db = step (std.List.◌++◌ (oracleChecks ix db) (oracleV ix db).cs) (oracleEffects ix db) db
+
+-- ==== what a successful op 4 did: only its market's oracle fields moved (`SPost`, shared with op 14)
+pub oracle-post : (ix : Ix) (db post : Db) → rd 1 ix.ixd 0 ≡ 4 → updateOracle ix db ≡ ok post → perc.CoreLife.SPost ix db post
+unfolding updateOracle
+oracle-post ix db post op h =
+  let q = svm.Contract.step-ok _ _ db post h in
+  let es = oracleEffects ix db in
+  let ca : (allOk (oracleChecks ix db) && allOk (oracleV ix db).cs) ≡ true = rw (svm.Contract.allOk-append (oracleChecks ix db) (oracleV ix db).cs) at q.0 in
+  let c : (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (perc.Ins.Module.len db (key ix 0)) perc.Core.MKT_SIZE ≡ true) × (eqb (fld 4 db (key ix 0) 0) perc.Core.MAGIC_MARKET ≡ true)
+    = unfold oracleChecks allOk in grind_qf ca in
+  let ms : (o w : ℕ) → (leb (o + w) 80 || (leb 96 o && leb (o + w) 256) || (leb 272 o && leb (o + w) 352) || leb 360 o) ≡ true
+      → fld w post (key ix 0) o ≡ fld w db (key ix 0) o
+    = λ o w d. rw (← q.1) (svm.Contract.fld-apply-miss es db (key ix 0) o w
+        (unfold oracleEffects svm.Contract.missesAll svm.Contract.misses in grind_qf d)) in
+  record { op = inr op ; st4 = λ e. ms 4 1 refl ; oM = (native.Bool.eqb-eq-true_iff _ _).0 c.0
+    ; lM = unfold perc.Ins.Module.len in (native.Bool.eqb-eq-true_iff _ _).0 c.1 ; mM = (native.Bool.eqb-eq-true_iff _ _).0 c.2
+    ; frame = λ k n. rw (← q.1) (svm.Contract.apply-frame es db k (unfold oracleEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf n))
+    ; own = λ k. rw (← q.1) (svm.Contract.apply-owner es db k) ; len = λ k. rw (← q.1) (svm.Contract.apply-length es db k)
+    ; lam = λ k. rw (← q.1) (svm.Serial.apply-lamports es db k (unfold oracleEffects svm.Serial.noLam in refl))
+    ; miss = λ w o d. ms o w (unfold perc.CoreLife.hdrFree in grind_qf d) }
+
+-- AS A CPI CALLEE, ITS RESULT STANDS AS IS (it writes only the market it was passed)
+pub oracle-n1 : (ix : Ix) (db post : Db) → updateOracle ix db ≡ ok post → 1 ≤ nAccs ix
+unfolding updateOracle
+oracle-n1 ix db post h =
+  let q = svm.Contract.step-ok _ _ db post h in
+  let ca : (allOk (oracleChecks ix db) && allOk (oracleV ix db).cs) ≡ true = rw (svm.Contract.allOk-append (oracleChecks ix db) (oracleV ix db).cs) at q.0 in
+  (native.Bool.leb-eq-true_iff _ _).0 (unfold oracleChecks allOk in grind_qf ca)
+
+pub oracle-invoke : (me : ℕ) (cix : Ix) (d d' : Db) → rd 1 cix.ixd 0 ≡ 4 → svm.Cpi.invoke updateOracle me cix d ≡ ok d' → updateOracle cix d ≡ ok d'
+oracle-invoke me cix d d' op h =
+  let q = svm.Cpi.invoke-ok _ me cix d d' h in
+  let S = oracle-post cix d q.0 op q.1 in
+  let m0 : mem (key cix 0) cix.accs ≡ true = unfold key in svm.Serial.mem-get cix.accs 0 (unfold nAccs in omega (oracle-n1 cix d q.0 q.1)) in
+  let e : q.0 ≡ d' = std.Path.fun_ext (λ k. perc.CoreRefresh.bsp (mem k cix.accs)
+      (λ m. sym (svm.Cpi.restrict-in cix.accs d q.0 k m) ∙ ap (λ x. x k) q.3)
+      (λ m. let ne : eqb k (key cix 0) ≡ false = perc.CoreRefresh.bsp (eqb k (key cix 0))
+              (λ x. absurd (let y : mem (key cix 0) cix.accs ≡ false = rw ((native.Bool.eqb-eq-true_iff _ _).0 x) at m in let z : true ≡ false = rw m0 at y in cc))
+              (λ x. x) in
+        let ro : svm.Cpi.restrict cix.accs d q.0 k ≡ d k = unfold svm.Cpi.restrict in rw m refl in
+        S.frame k ne ∙ sym ro ∙ ap (λ x. x k) q.3)) in
+  rw (← e) q.1

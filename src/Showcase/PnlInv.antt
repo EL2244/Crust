@@ -267,16 +267,16 @@ w-wind core ix db post h op i = w-same core db post S i
     s1 : st post M ≡ 1
     s1 = let q = svm.Contract.step-ok (perc.CoreLife.windChecks ix db) [ svm.Contract.wfield 1 M 4 1 ] db post (unfold perc.CoreLife.windDown in h) in
       rw (sym q.1) (simp (svm.Contract.fx, W.lM) refl)
-    f : (w o : ℕ) → (o + w ≤ 4) ⊎ (5 ≤ o) → fld w post M o ≡ fld w db M o
+    f : (w o : ℕ) → perc.CoreLife.hdrFree o w ≡ true → fld w post M o ≡ fld w db M o
     f w o h2 = W.miss w o h2
     m4 : rd 4 (post M).bytes 0 ≡ rd 4 (db M).bytes 0
-    m4 = unfold fld in f 4 0 (inl omega)
+    m4 = unfold fld in f 4 0 (unfold perc.CoreLife.hdrFree in refl)
     fz : Frozen core db post
     fz k = bsplit (eqb k M)
       (λ e. let q = (eqb-eq-true_iff _ _).0 e in
         rw q ( λ d. rw (← W.own M, ← W.len M, ← m4) d
              , λ mk st2. ( rw (← W.own M, ← W.len M, ← m4) st2
-                         , bsplit mk (λ t. rw t (unfold linkOf in f 32 16 (inr omega))) (λ t. rw t (unfold linkOf in f 32 24 (inr omega))) ) ))
+                         , bsplit mk (λ t. rw t (unfold linkOf in f 32 16 (unfold perc.CoreLife.hdrFree in refl))) (λ t. rw t (unfold linkOf in f 32 24 (unfold perc.CoreLife.hdrFree in refl))) ) ))
       (λ e. let fr0 = W.frame k e in (λ d. rw (← fr0) d, λ mk s2. (rw (← fr0) s2, fld-eq 32 db post k _ fr0)))
     lM : (k : ℕ) → eqb k M ≡ true → length (db k).bytes ≡ 464
     lM k e = rw ((eqb-eq-true_iff _ _).0 e) W.lM
@@ -284,8 +284,43 @@ w-wind core ix db post h op i = w-same core db post S i
     S = record { fz = fz
       ; mk = λ X x. bsplit (eqb X M)
           (λ e. let q = (eqb-eq-true_iff _ _).0 e in
-            rw q (f 8 192 (inr omega), f 8 176 (inr omega), f 8 272 (inr omega), f 8 280 (inr omega), f 8 360 (inr omega)
-                 , λ z. absurd (let y : 1 ≡ 2 = sym s1 ∙ z in cc), f 8 304 (inr omega)))
+            rw q (f 8 192 (unfold perc.CoreLife.hdrFree in refl), f 8 176 (unfold perc.CoreLife.hdrFree in refl), f 8 272 (unfold perc.CoreLife.hdrFree in refl), f 8 280 (unfold perc.CoreLife.hdrFree in refl), f 8 360 (unfold perc.CoreLife.hdrFree in refl)
+                 , λ z. absurd (let y : 1 ≡ 2 = sym s1 ∙ z in cc), f 8 304 (unfold perc.CoreLife.hdrFree in refl)))
+          (λ e. let fr0 = W.frame X e in (fld-eq 8 db post X 192 fr0, fld-eq 8 db post X 176 fr0, fld-eq 8 db post X 272 fr0, fld-eq 8 db post X 280 fr0
+            , fld-eq 8 db post X 360 fr0, λ z. sym (fld-eq 1 db post X 4 fr0) ∙ z, fld-eq 8 db post X 304 fr0))
+      ; pf = λ s x X. bsplit (eqb s M) (λ e. absurd (let l : length (db s).bytes ≡ 976 = (eqb-eq-true_iff _ _).0 (grind_qf x) in let z : 464 ≡ 976 = sym (lM s e) ∙ l in cc))
+          (λ e. lsum-eq db post s X (W.frame s e))
+      ; dx = λ d x. bsplit (eqb d M) (λ e. absurd (let l : length (db d).bytes ≡ 136 = (eqb-eq-true_iff _ _).0 (grind_qf x) in let z : 464 ≡ 136 = sym (lM d e) ∙ l in cc))
+          (λ e. (fld-eq 8 db post d 112 (W.frame d e), fld-eq 8 db post d 120 (W.frame d e))) }
+
+-- ---- OP 4 UPDATE-ORACLE: writes only its market's oracle fields (mark, last slot, k indices, premium)
+pub w-oracle : (core : ℕ) (ix : Ix) (db post : Db) → perc.CoreOracle.updateOracle ix db ≡ ok post → rd 1 ix.ixd 0 ≡ 4 → InvW core db → InvW core post
+unfolding isDex stateOf
+w-oracle core ix db post h op i = w-same core db post S i
+  where
+    M : ℕ
+    M = key ix 0
+    W : perc.CoreLife.SPost ix db post
+    W = perc.CoreOracle.oracle-post ix db post op h
+    f : (w o : ℕ) → perc.CoreLife.hdrFree o w ≡ true → fld w post M o ≡ fld w db M o
+    f w o h2 = W.miss w o h2
+    m4 : rd 4 (post M).bytes 0 ≡ rd 4 (db M).bytes 0
+    m4 = unfold fld in f 4 0 (unfold perc.CoreLife.hdrFree in refl)
+    fz : Frozen core db post
+    fz k = bsplit (eqb k M)
+      (λ e. let q = (eqb-eq-true_iff _ _).0 e in
+        rw q ( λ d. rw (← W.own M, ← W.len M, ← m4) d
+             , λ mk st2. ( rw (← W.own M, ← W.len M, ← m4) st2
+                         , bsplit mk (λ t. rw t (unfold linkOf in f 32 16 (unfold perc.CoreLife.hdrFree in refl))) (λ t. rw t (unfold linkOf in f 32 24 (unfold perc.CoreLife.hdrFree in refl))) ) ))
+      (λ e. let fr0 = W.frame k e in (λ d. rw (← fr0) d, λ mk s2. (rw (← fr0) s2, fld-eq 32 db post k _ fr0)))
+    lM : (k : ℕ) → eqb k M ≡ true → length (db k).bytes ≡ 464
+    lM k e = rw ((eqb-eq-true_iff _ _).0 e) W.lM
+    S : Same core db post
+    S = record { fz = fz
+      ; mk = λ X x. bsplit (eqb X M)
+          (λ e. let q = (eqb-eq-true_iff _ _).0 e in
+            rw q (f 8 192 (unfold perc.CoreLife.hdrFree in refl), f 8 176 (unfold perc.CoreLife.hdrFree in refl), f 8 272 (unfold perc.CoreLife.hdrFree in refl), f 8 280 (unfold perc.CoreLife.hdrFree in refl), f 8 360 (unfold perc.CoreLife.hdrFree in refl)
+                  , λ z. sym (W.st4 op) ∙ z, f 8 304 (unfold perc.CoreLife.hdrFree in refl)))
           (λ e. let fr0 = W.frame X e in (fld-eq 8 db post X 192 fr0, fld-eq 8 db post X 176 fr0, fld-eq 8 db post X 272 fr0, fld-eq 8 db post X 280 fr0
             , fld-eq 8 db post X 360 fr0, λ z. sym (fld-eq 1 db post X 4 fr0) ∙ z, fld-eq 8 db post X 304 fr0))
       ; pf = λ s x X. bsplit (eqb s M) (λ e. absurd (let l : length (db s).bytes ≡ 976 = (eqb-eq-true_iff _ _).0 (grind_qf x) in let z : 464 ≡ 976 = sym (lM s e) ∙ l in cc))

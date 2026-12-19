@@ -84,9 +84,16 @@ unfoldable pub resolveMkt : Ix → Db → Res Db
 resolveMkt ix db = let D = key ix 0 in let M = key ix 1 in let v = resolveSw db D M in
   step (std.List.◌++◌ (resolveChecks ix db) v.cs) (resolveEffects db D M v) db
 
--- ==== op 14: a successful wind-down writes only the market's status byte
+-- the market header fields op 4 UpdateOracle does NOT write (it writes markPrice 80, lastOracleSlot 88,
+-- kLong 256, kShort 264, premiumEwma 352), and those op 14 does not write (its status byte 4)
+unfoldable pub hdrFree : ℕ → ℕ → Bool
+hdrFree o w = (leb (o + w) 4 || leb 5 o) && (leb (o + w) 80 || (leb 96 o && leb (o + w) 256) || (leb 272 o && leb (o + w) 352) || leb 360 o)
+
+-- ==== op 14 / op 4: a successful wind-down writes only the market's status byte; a successful oracle update
+-- writes only the oracle fields above (and keeps the status byte)
 pub record SPost (ix : Ix) (db post : Db) : Type 0 where
-  pub op : rd 1 ix.ixd 0 ≡ 14
+  pub op : (rd 1 ix.ixd 0 ≡ 14) ⊎ (rd 1 ix.ixd 0 ≡ 4)
+  pub st4 : rd 1 ix.ixd 0 ≡ 4 → fld 1 post (key ix 0) 4 ≡ fld 1 db (key ix 0) 4
   pub oM : (db (key ix 0)).owner ≡ ix.prog
   pub lM : length (db (key ix 0)).bytes ≡ 464
   pub mM : fld 4 db (key ix 0) 0 ≡ perc.Core.MAGIC_MARKET
@@ -94,7 +101,7 @@ pub record SPost (ix : Ix) (db post : Db) : Type 0 where
   pub own : (k : ℕ) → (post k).owner ≡ (db k).owner
   pub len : (k : ℕ) → length (post k).bytes ≡ length (db k).bytes
   pub lam : (k : ℕ) → (post k).lamports ≡ (db k).lamports
-  pub miss : (w o : ℕ) → (o + w ≤ 4) ⊎ (5 ≤ o) → fld w post (key ix 0) o ≡ fld w db (key ix 0) o
+  pub miss : (w o : ℕ) → hdrFree o w ≡ true → fld w post (key ix 0) o ≡ fld w db (key ix 0) o
 
 pub wind-post : (ix : Ix) (db post : Db) → rd 1 ix.ixd 0 ≡ 14 → windDown ix db ≡ ok post → SPost ix db post
 unfolding windDown
@@ -103,7 +110,7 @@ wind-post ix db post op h =
   let es = [ wfield 1 (key ix 0) 4 1 ] in
   let c : (eqb (db (key ix 0)).owner ix.prog ≡ true) × (eqb (perc.Ins.Module.len db (key ix 0)) perc.Core.MKT_SIZE ≡ true) × (eqb (fld 4 db (key ix 0) 0) perc.Core.MAGIC_MARKET ≡ true)
     = unfold windChecks allOk in grind_qf q.0 in
-  record { op = op ; oM = (native.Bool.eqb-eq-true_iff _ _).0 c.0 ; lM = unfold perc.Ins.Module.len in (native.Bool.eqb-eq-true_iff _ _).0 c.1
+  record { op = inl op ; st4 = λ e. absurd (let z : 14 ≡ 4 = sym op ∙ e in cc) ; oM = (native.Bool.eqb-eq-true_iff _ _).0 c.0 ; lM = unfold perc.Ins.Module.len in (native.Bool.eqb-eq-true_iff _ _).0 c.1
     ; mM = (native.Bool.eqb-eq-true_iff _ _).0 c.2
     ; frame = λ k n. rw (← q.1) (svm.Contract.apply-frame es db k (unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf n))
     ; own = λ k. rw (← q.1) (svm.Contract.apply-owner es db k) ; len = λ k. rw (← q.1) (svm.Contract.apply-length es db k)
@@ -111,9 +118,8 @@ wind-post ix db post op h =
     ; miss = λ w o d. rw (← q.1) (svm.Contract.fld-apply-miss es db (key ix 0) o w
         (unfold svm.Contract.missesAll svm.Contract.misses in grind_qf (mo o w d))) }
   where
-    mo : (o w : ℕ) → (o + w ≤ 4) ⊎ (5 ≤ o) → (leb (o + w) 4 || leb (4 + 1) o) ≡ true
-    mo o w (inl x) = let y : leb (o + w) 4 ≡ true = (native.Bool.leb-eq-true_iff _ _).1 x in rw y refl
-    mo o w (inr x) = let y : leb (4 + 1) o ≡ true = (native.Bool.leb-eq-true_iff _ _).1 x in grind_qf y
+    mo : (o w : ℕ) → hdrFree o w ≡ true → (leb (o + w) 4 || leb (4 + 1) o) ≡ true
+    mo o w d = unfold hdrFree in grind_qf d
 
 -- the sweep's conservation and bounds (when its requires pass)
 pub sweep-sums : (insA rewA bufA sw : Bool) (rp1 R1 ins0 I0 rew0 Rew0 buf0 B0 : ℕ) → allOk (sweepV insA rewA bufA sw rp1 R1 ins0 I0 rew0 Rew0 buf0 B0).cs ≡ true →
