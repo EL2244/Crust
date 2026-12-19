@@ -66,3 +66,58 @@ ss-ck I d e c A p pe S nd mm =
   let t1 : fld 8 e p P_totalShares ≡ fld 8 d p P_totalShares = svm.Account.fld-bytes 8 d e p P_totalShares kp.0 in
   let a = A p (pool-back I (d p) (e p) kp pe) S nd (λ r m. rec-back I p (d r) (e r) (kr r m) (mm r m)) in
   omega (s1, t1, a)
+
+-- ==== CORE KEEPS THE MODULE'S ACCOUNTS (and only the matcher CPI can hand Core-unrelated accounts to the module, zeroed)
+pub chain-own : {prog D : ℕ} {E CE FS : ℕ → Type 0} {d e : Db} → perc.CoreStage.Chain prog D E CE FS d e
+  → (k : ℕ) → (e k).owner ≡ (d k).owner
+chain-own (perc.CoreStage.stop d) k = refl
+chain-own (perc.CoreStage.link d m e M F R mk ce fm fs r) k = chain-own r k ∙ R.own k
+chain-own (perc.CoreStage.xlink d m e F G X ce ff fg r) k = chain-own r k ∙ X.own k
+
+pub tok-owner : (me : ℕ) (T : Ix) (d d' : Db) (k : ℕ) → svm.Cpi.invoke svm.Spl.tokenProgram me T d ≡ ok d' → (d' k).owner ≡ (d k).owner
+unfolding svm.Cpi.restrict svm.Spl.tokenProgram svm.Spl.transferChecked
+tok-owner me T d d' k h =
+  let q = svm.Cpi.invoke-ok _ me T d d' h in
+  let po : (q.0 k).owner ≡ (d k).owner = go (eqb (svm.Bytes.rd 1 T.ixd 0) 12) q.1 in
+  sym (ap (λ x. (x k).owner) q.3) ∙ bsp (mem k T.accs) (λ z. rw z po) (λ z. rw z refl)
+  where
+    go : (b : Bool) → cond b (svm.Contract.step (svm.Spl.tcChecks T d) (svm.Spl.tcEffects T d) d) (svm.Account.err 0x300000000) ≡ ok (svm.Cpi.invoke-ok _ me T d d' h).0
+      → ((svm.Cpi.invoke-ok _ me T d d' h).0 k).owner ≡ (d k).owner
+    go true h2 = let s = svm.Contract.step-ok _ _ d _ h2 in rw (← s.1) (svm.Contract.apply-owner _ d k)
+    go false h2 = absurd cc
+
+-- every non-matcher Core instruction keeps every account's owner
+pub own-owner : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db)
+  → perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC fresh ix db ≡ ok post) → ix.prog ≡ core
+  → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → (k : ℕ) → (post k).owner ≡ (db k).owner
+own-owner core fresh ix db post (inl (inl o)) pc nt n22 k = o.sp.own k
+own-owner core fresh ix db post (inl (inr (inl m))) pc nt n22 k = m.own k
+own-owner core fresh ix db post (inl (inr (inr (inl w)))) pc nt n22 k = w.own k
+own-owner core fresh ix db post (inl (inr (inr (inr (inr (inl t)))))) pc nt n22 k = chain-own t.ch k
+own-owner core fresh ix db post (inl (inr (inr (inr (inr (inr c)))))) pc nt n22 k = chain-own c.ch k
+own-owner core fresh ix db post (inl (inr (inr (inr (inl l))))) pc nt n22 k = go l.tr ∙ chain-own l.ch k
+  where
+    go : ((l.fee ≡ 0) × (post ≡ l.mid)) ⊎ ((0 < l.fee) × (svm.Cpi.invoke svm.Spl.tokenProgram ix.prog (perc.CoreLiq.feeTransfer ix db l.fee) l.mid ≡ ok post))
+      → (post k).owner ≡ (l.mid k).owner
+    go (inl x) = ap (λ d. (d k).owner) x.1
+    go (inr x) = tok-owner ix.prog _ l.mid post k x.1
+own-owner core fresh ix db post (inr c) pc nt n22 k = (perc.MargTrace.cash-ol core db post _ _ (perc.Buckets.core-cash core fresh ix db post c pc nt n22) k).0
+
+pub core-ck : (I : perc.Global.Ids) (P : perc.Global.Params) (ix : Ix) (db post : Db)
+  → perc.Global.coreRun (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db ≡ ok post → ix.prog ≡ I.core
+  → perc.Buckets.CoreKept I.ins db post
+core-ck I P ix db post h pc =
+  ( λ k o. perc.Receipts.core-others (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db post h (λ x. I.coreNotTok (sym pc ∙ x)) (λ x. I.coreNotTok22 (sym pc ∙ x)) k
+      (λ x. I.insNotCore (sym o ∙ x ∙ pc)) (λ x. I.insNotTok (sym o ∙ x)) (λ x. I.insNotTok22 (sym o ∙ x))
+      (λ mid hm. (perc.Global.matcher-factsM I P ix.prog ix db mid hm pc).0.others k (rw o (perc.Global.ins-mem I P)))
+  , λ k n o2. sp k n o2 (perc.Global.run-split (perc.Global.freshOf P) (perc.Global.matcherOf I P) ix db post h) )
+  where
+    sp : (k : ℕ) → ((db k).owner ≡ I.ins → ⊥) → (post k).owner ≡ I.ins
+      → perc.CoreMatchPost.MPost (perc.Global.matcherOf I P) ix db post ⊎ (perc.CoreAll.Own ix db post ⊎ (perc.Global.coreRunC (perc.Global.freshOf P) ix db ≡ ok post))
+      → svm.Trace.zeros (post k).bytes ≡ true
+    sp k n o2 (inl m) =
+      let c1 = perc.Buckets.ck-foreign I.ins (perc.Global.base I P) db m.mid (perc.Global.ins-mem I P) (perc.Global.matcher-factsM I P ix.prog ix db m.mid m.cpi pc).0 in
+      let om : (m.mid k).owner ≡ I.ins = sym (chain-own m.ch.0 k) ∙ o2 in
+      let e : post k ≡ m.mid k = perc.CoreStage.chain-frameO m.ch.0 k (λ x. I.insNotCore (sym om ∙ x ∙ pc)) in
+      rw e (c1.1 k n om)
+    sp k n o2 (inr x) = absurd (n (sym (own-owner I.core (perc.Global.freshOf P) ix db post x pc I.coreNotTok I.coreNotTok22 k) ∙ o2))
