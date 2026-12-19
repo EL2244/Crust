@@ -27,7 +27,7 @@ from perc.LegSum use SF, SM
 pub hand-fdi : (U : ℕ) (a : perc.CoreTrade.TA) (mode L S : ℕ) (db post : Db)
   → Kinds a.prog db a.D a.M L → Kinds a.prog db a.D a.M S → eqb L S ≡ false → a.M < K256 → Flat a.prog db
   → perc.CoreTrade.tradeHand a mode L S db ≡ ok post → FDI a.prog U db a.M
-  → (V : ℕ) × (U ≤ V) × FDI a.prog V post a.M
+  → FDI a.prog (U + (perc.Showcase.DebtSum.satP db a.M L (fld 8 db a.M 8) + perc.Showcase.DebtSum.satP db a.M S (fld 8 db a.M 8))) post a.M
 unfolding perc.CoreTrade.tradeHand
 hand-fdi U a mode L S db post kL0 kS0 ls kb fl0 h I0 =
   let i : ℕ = 0 in let ri : RawI i = inl refl in
@@ -319,7 +319,19 @@ hand-fdi U a mode L S db post kL0 kS0 ls kb fl0 h I0 =
       let k21 : fld 8 d2 M kT ≡ fld 8 d1 M kT = rw (← q2.1) (perc.Showcase.DebtSum.sar-mk D M L kS a.slot uL d1 kT md kL0.mf kr) in
       f32 ∙ se ∙ ap (λ x. fld 8 d1 M (perc.CoreLiq.kO x)) sd1 ∙ sym k21 ∙ sym k92 in
   let eq : xf * fld 8 d3 L (legB kS + 56) ≡ xf * fld 8 d9 M (perc.CoreLiq.kO tgt) = rw entL refl in
-  (Vu, omega, fdis-end P Vu post M _ _ (omega eq) Fp)
+  -- the two settles' saturation, from the pre-state
+  let SP = perc.Showcase.DebtSum.satP in
+  let xl1 = perc.Showcase.DebtSum.x-sat-r d1 D M L kS a.slot hcL in
+  let sL1 : satOf d1 M L kS ≡ satOf db M L kS
+    = perc.Showcase.DebtSum.sat-fr db d1 M L kS (sym (ap (λ x. x L) q1.1) ∙ perc.Showcase.PnlStep.alloc-frame db S M mid L ls) (fM1 256) (fM1 264) in
+  let sL : SP db M L mid ≡ satOf db M L kS = perc.Showcase.DebtSum.satp-hit db M L mid kS8 in
+  let xs1 = perc.Showcase.DebtSum.x-sat-r d2 D M S kB a.slot q3.0 in
+  let sD : eqb S D ≡ false = flp kS0.df in let sM : eqb S M ≡ false = flp kS0.mf in
+  let mD : eqb M D ≡ false = flp kL0.dm in
+  let sS2 : satOf d2 M S kB ≡ satOf d1 M S kB = rw (← q2.1) (perc.Showcase.DebtSum.sar-sat D M L kS a.slot uL d1 S kB sD sM sl mD kL0.mf) in
+  let sS1 : satOf d1 M S kB ≤ SP db M S mid = rw q1.1 at (perc.Showcase.DebtSum.alloc-sat db S M mid M kS0.lF ac1 kS0.mf) in
+  let le : Vu ≤ U + (SP db M L mid + SP db M S mid) = omega (xl1, sL1, sL, xs1, sS2, sS1) in
+  perc.Showcase.DebtSum.fdi-up P Vu _ post M le (fdis-end P Vu post M _ _ (omega eq) Fp)
   where
     tgo : (b : Bool) → (cond {A = ℕ} b 1 2 ≡ 1) ⊎ (cond {A = ℕ} b 1 2 ≡ 2)
     tgo true = inl refl

@@ -689,25 +689,26 @@ Stage library for the op compositions (slack form `FDIs`, inside one op):
 
 The credit balances only because `Live` holds: it is the third `FlatS` clause in LegW (raw 0 → side 0).
 
-**Per-op steps, with a caveat (they are NOT promises yet).** The op-level lemmas below conclude `∃V ≥ U. FDI V post`.
-That holds for any state (pick V large), so as stated they say nothing. The stage lemmas they are built from do name
-the increment: the settle stages give `U + (sf − bc) + satOf`, and every other stage gives `U`. The op-level
-statements are being restated as `FDI U db → FDI (U + δ ix db) post`, with δ a function of the instruction and its
-pre-state. Until that lands, none of them is listed in tools/promises.txt.
-
-Only the frames are non-vacuous today: `wind-fdi`, `fdi-cw`, `fdi-ck`, `fdi-oracle` and `refresh-other` conclude
-`FDI U post` for the same U.
-
-Op-level lemmas, still in the vacuous form:
-* op 11, every mode: `trade-fdi`, built from `open-fdi`, `close-fdi`, `hand-fdi` and `net-fdi`.
-* op 12, both modes: `liq-fdi`, built from `take-fdi` and `adl-fdi`.
-* op 13: `clear-fdi`.
-* op 10: `refresh-fdi`.
-* op 4: `fdi-oracle`.
-* op 14: `wind-fdi`.
-* cash ops: `fdi-cw`.
-* foreign or third-party code: `fdi-ck`.
+**Per-op steps (STEP).** Each op has the shape `FDI U db → FDI (U + δ ix db) post`. The increment δ is a function
+of the instruction and its pre-state, so the induction can fold U as `Σ δ` over the history. An earlier form
+concluded `∃V ≥ U. FDI V`, which holds for any state; it was retracted (c6d2bcf) and replaced by these:
+* op 10: `refresh-fdi`, δ = `rfD`, the settle's shortfall and saturation on the pre-state.
+* op 12: `liq-fdi`, δ = `liqD`. That is the victim's settle on the pre-state (bankrupt in mode 0), plus in mode 1
+  the liquidator's existing leg's saturation `satP`. `satP` is framed back from the mid-op state to the pre-state.
+* op 13: `clear-fdi`, δ = `clD`.
+* op 11, modes 0-3: `open-fdi`, `close-fdi`, `hand-fdi`. Here δ = `segD`, which is `satP` of both parties' existing
+  legs on the pre-state. A no-bankruptcy settle's increment is its saturation alone (`x-sat`, since sf = 0). Each
+  settle's saturation is framed back to the pre-state (`sat-fr`, `sar-sat`, `alloc-sat`, `satp-eq`).
+* op 11, mode 4: `net-fdi`, δ = `netD`. Each segment contributes its `segD` at the state that segment starts
+  from. That state is computed by running the model forward from the pre-state (`resOr`), so it is uniquely
+  determined by (ix, db).
+* Frames that keep the same U: op 14 `wind-fdi`, cash ops `fdi-cw`, foreign code `fdi-ck`, op 4 `fdi-oracle`, and
+  op 10 on another market `refresh-other`.
 * After resolve (status 2), FDI is not carried. Resolve's legs-free consequence is `fdi-flat`.
+
+**What saturation means here.** `satOf` is the part of a leg's loss above u64::MAX that `mdcSat` drops silently.
+It is carried in U rather than proved zero. Proving it zero would need pos + capital + lock < 2^64 on a portfolio,
+and no carried invariant gives that.
 
 **Still missing for the TRACE theorem (`frontedDebtInv_trace` and the genesis/trace rows):**
 * op 23 (the matcher's legs).
