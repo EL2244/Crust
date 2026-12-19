@@ -2005,3 +2005,44 @@ rc-full0 ix sf j d h m =
   let a : (allOk f.cf && allOk f.ct) ≡ true = rw (svm.Contract.allOk-append f.cf f.ct) at h0 in
   let c : allOk f.cf ≡ true = grind_qf a in
   let s : ltb 0 sf ≡ true = unfold allOk in grind (c, m) in rw s refl
+
+-- ==== OP 12 (liquidate): the victim's settle-and-refresh (bounded at the pre-state), the fee (capital / lock only),
+-- the takeover (mode 1, `take-mo`) or the ADL stage (mode 0: the market only, and the close then takes the whole
+-- leg), the victim's debit and sync, its free, the fee's token transfer (Core's accounts kept)
+pub liq-mo : (ix : Ix) (db post : Db) → (ix.prog ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (ix.prog ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → perc.LegTrade.LegW ix.prog db → perc.CoreRefresh.OiR db (key ix 1) → perc.MarketOi.MarketCfg (db (key ix 1))
+  → perc.CoreLiq.liquidate svm.Spl.tokenProgram ix db ≡ ok post → MO ix.prog db → MO ix.prog post
+unfolding perc.CoreLiq.liquidate
+liq-mo ix db post nt n22 W0 oir cfg h I = let L0 = W0.0 in
+  let P = ix.prog in let D = key ix 0 in let M = key ix 1 in let F = key ix 2 in let j = perc.CoreLiq.jOf ix db in let lb = legB j in
+  let side = fld 1 db F (lb + 1) in let v = perc.CoreLiq.vOf ix db in
+  -- 1. the victim's settle-and-refresh
+  let es1 = perc.CoreLiq.sarEffects D M F j ix.slot v in
+  let b1 = bind-ok (svm.Contract.step (std.List.◌++◌ (perc.CoreLiq.liqHead ix db) v.cs) es1 db) _ post h in
+  let q1 = svm.Contract.step-ok _ _ db b1.0 b1.1 in
+  let a1 : (allOk (perc.CoreLiq.liqHead ix db) && allOk v.cs) ≡ true = rw (svm.Contract.allOk-append _ _) at q1.0 in
+  let H = perc.CoreLiqPost.head-facts ix db (grind_qf a1) in
+  let LF = perc.LegLiq.liq-facts ix db (grind_qf a1) in
+  let kd = H.kd in let j8 = H.j8 in
+  let ss : (side ≡ 1) ⊎ (side ≡ 2) = perc.LegLiq.side12 side ((L0.0 F kd.oF kd.lF j j8).1) LF.0 in
+  let act : eqb (fld 1 db F lb) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db F (fld 8 db M 8) j8) in
+  let smM = perc.LegOps.kinds-sm P db D M F kd in let sfF = perc.LegOps.kinds-sf P db D M F kd in
+  let SF0 = syncb-of P db M F j W0 j8 smM sfF act LF.1 oir cfg in
+  let hv : allOk v.cs ≡ true = grind_qf a1 in
+  let d1 = b1.0 in
+  let I1 : MO P d1 = rw (← q1.1) (mo-step P es1 db D M F kd.lD kd.lM
+      (λ k x y z. unfold perc.CoreLiq.sarEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (x, y, z))
+      (sar-mo (eqb (perc.CoreLiq.modeOf ix) 0) D M F j ix.slot db j8 kd.lF kd.df kd.mf act hv SF0) I) in
+  let fd : eqb F D ≡ false = perc.Showcase.PnlStep.flp kd.df in let fm : eqb F M ≡ false = perc.Showcase.PnlStep.flp kd.mf in
+  let md : eqb M D ≡ false = perc.Showcase.PnlStep.flp kd.dm in
+  let K1 = perc.LegClose.keep-sar D M F j ix.slot v db d1 F j fd fm q1.1 in
+  let lF1 : native.List.length (d1 F).bytes ≡ 976 = rw (← q1.1) (svm.Contract.apply-length es1 db F ∙ kd.lF) in
+  let kd1 : perc.CoreOwn.Kinds P d1 D M F = rw (← q1.1) (kinds-miss P es1 db D M F kd
+      (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (kd.dm, kd.df, kd.mf, md, fd, fm, j8))) in
+  let oir1 : perc.CoreRefresh.OiR d1 M = rw (← q1.1) (perc.CoreRefresh.oir-st es1 db M
+      (unfold perc.CoreRefresh.oiQuiet0 perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (kd.dm, kd.mf, md, fm, j8) steps 12800000)
+      (λ z. let st4 : fld 1 (svm.Contract.apply es1 db) M 4 ≡ v.st = unfold perc.CoreLiq.sarEffects in
+          simp (svm.Contract.fx, kd.dm, kd.df, kd.mf, md, fd, fm, kd.lD, kd.lM, kd.lF) (grind (j8, perc.CoreRefresh.st-lt (eqb (perc.CoreLiq.modeOf ix) 0) db D M F j ix.slot)) in
+        perc.CoreRefresh.st-zero (eqb (perc.CoreLiq.modeOf ix) 0) db D M F j ix.slot (sym st4 ∙ z)) oir) in
+  let mf1 : MF db d1 M = λ o c. rw (← q1.1) (svm.Contract.fld-apply-miss es1 db M o 8 (sar-mq D M F j ix.slot v o kd.dm kd.mf c)) in
+  ?
