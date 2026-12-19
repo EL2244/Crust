@@ -1,0 +1,102 @@
+-- A portfolio's locked margin: the header lock (offset 16) is the sum of its active slots' locks (+96). Every
+-- writer moves a slot's lock and the header lock together (the settle, the sync, the liquidation fee's lock
+-- part); an alloc opens a slot with lock 0; a free needs the lock 0. What the settle's `lockDeb ≤ tl` and the
+-- sync's `rel ≤ tl` rely on.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Bytes use rd
+from svm.Account use Db, fld
+from perc.CoreRefresh use legB, bsp
+
+-- slot j's lock if it is in use
+abbrev pub lslot : List ℕ → ℕ → ℕ
+lslot bs j = cond (eqb (rd 1 bs (legB j)) 0) 0 (rd 8 bs (legB j + 96))
+
+unfoldable pub lsumS : List ℕ → ℕ → ℕ
+lsumS bs zero = 0
+lsumS bs (suc n) = lsumS bs n + lslot bs n
+
+abbrev pub lsum : List ℕ → ℕ
+lsum bs = lsumS bs 8
+
+pub lsum-eq : (b b' : List ℕ) (n : ℕ) → ((i : ℕ) → i < n → lslot b' i ≡ lslot b i) → lsumS b' n ≡ lsumS b n
+unfolding lsumS
+lsum-eq b b' zero f = refl
+lsum-eq b b' (suc n) f = omega (lsum-eq b b' n (λ i h. f i omega), f n omega)
+
+pub lsum-slot : (b b' : List ℕ) (j n : ℕ) → j < n → ((i : ℕ) → i < n → (i ≡ j → ⊥) → lslot b' i ≡ lslot b i)
+  → lsumS b' n + lslot b j ≡ lsumS b n + lslot b' j
+unfolding lsumS
+lsum-slot b b' j zero h f = absurd (omega h)
+lsum-slot b b' j (suc n) h f = bsp (eqb j n)
+  (λ z. let e : j ≡ n = (eqb-eq-true_iff _ _).0 z in
+    let q = lsum-eq b b' n (λ i hi. f i omega (λ x. let y : n < n = rw (x ∙ e) at hi in absurd (omega y))) in
+    rw e (omega q))
+  (λ z. let ne : (j ≡ n → ⊥) = (eqb-eq-false_iff _ _).0 z in
+    let ih = lsum-slot b b' j n (omega (h, ne)) (λ i hi ni. f i omega ni) in
+    let fn = f n omega (λ x. ne (sym x)) in
+    omega (ih, fn))
+
+-- a slot is at most the sum
+pub lslot-le : (b : List ℕ) (j n : ℕ) → j < n → lslot b j ≤ lsumS b n
+unfolding lsumS
+lslot-le b j zero h = absurd (omega h)
+lslot-le b j (suc n) h = bsp (eqb j n) (λ z. rw ((eqb-eq-true_iff _ _).0 z) omega)
+  (λ z. omega (lslot-le b j n (omega (h, (eqb-eq-false_iff _ _).0 z))))
+
+-- account k's header lock is its slots' sum
+abbrev pub LockAt : Db → ℕ → Type 0
+LockAt d k = fld 8 d k 16 ≡ lsum (d k).bytes
+
+-- THE INVARIANT
+abbrev pub LockInv : ℕ → Db → Type 0
+LockInv core db = (F : ℕ) → perc.LegSum.SF core db F → LockAt db F
+
+-- the settle moves the leg's lock and the header lock by the same lockDeb
+pub settle-lock : (ab : Bool) (db : Db) (D M F j : ℕ) → svm.Account.allOk (perc.CoreRefresh.settleVG ab db D M F j).cs ≡ true
+  → (perc.CoreRefresh.settleVG ab db D M F j).tl + fld 8 db F (legB j + 96) ≡ fld 8 db F 16 + (perc.CoreRefresh.settleVG ab db D M F j).lock
+unfolding perc.CoreRefresh.settleVG svm.Account.allOk
+settle-lock ab db D M F j h = grind (h, perc.CoreRed.mn-le-r)
+
+pub settle-tl : (ab : Bool) (db : Db) (D M F j : ℕ) → (perc.CoreRefresh.settleVG ab db D M F j).tl ≤ fld 8 db F 16
+unfolding perc.CoreRefresh.settleVG
+settle-tl ab db D M F j = grind
+
+-- the sync moves the leg's lock and the header lock by the same amount
+pub sync-lock : (db : Db) (M F j lock1 tl1 cap2 : ℕ) → svm.Account.allOk (perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).cs ≡ true
+  → (perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).tl + lock1 ≡ tl1 + (perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).lock
+unfolding perc.CoreRefresh.syncN svm.Account.allOk
+sync-lock db M F j lock1 tl1 cap2 h = grind h
+
+pub sync-tl : (db : Db) (M F j lock1 tl1 cap2 : ℕ) → tl1 < 2 ^ 64 → svm.Account.allOk (perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).cs ≡ true
+  → (perc.CoreRefresh.syncN db M F j lock1 tl1 cap2).tl < 2 ^ 64
+unfolding perc.CoreRefresh.syncN svm.Account.allOk perc.CoreRefresh.U64
+sync-tl db M F j lock1 tl1 cap2 b h = grind (h, b)
+
+-- the settle-and-refresh's computed lock and header lock (`RV.lock`, `RV.tl`)
+pub refresh-lock : (ab : Bool) (db : Db) (D M F j slot : ℕ) → svm.Account.allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
+  → (perc.CoreRefresh.refreshVG ab db D M F j slot).tl + fld 8 db F (legB j + 96) ≡ fld 8 db F 16 + (perc.CoreRefresh.refreshVG ab db D M F j slot).lock
+unfolding perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV
+refresh-lock ab db D M F j slot h =
+  let sv = perc.CoreRefresh.settleVG ab db D M F j in let z = perc.CoreRefresh.realizeV db M sv in
+  let y = perc.CoreRefresh.syncN db M F j sv.lock sv.tl z.cap in
+  let a1 = rw (svm.Contract.allOk-append sv.cs (std.List.◌++◌ z.cs y.cs)) at h in
+  let a1b : svm.Account.allOk (std.List.◌++◌ z.cs y.cs) ≡ true = grind_qf a1 in
+  let a2 = rw (svm.Contract.allOk-append z.cs y.cs) at a1b in
+  let s1 = settle-lock ab db D M F j (grind_qf a1) in
+  let s2 = sync-lock db M F j sv.lock sv.tl z.cap (grind_qf a2) in
+  omega (s1, s2)
+
+pub refresh-tl : (ab : Bool) (db : Db) (D M F j slot : ℕ) → svm.Account.allOk (perc.CoreRefresh.refreshVG ab db D M F j slot).cs ≡ true
+  → (perc.CoreRefresh.refreshVG ab db D M F j slot).tl < 2 ^ 64
+unfolding perc.CoreRefresh.refreshVG perc.CoreRefresh.syncV
+refresh-tl ab db D M F j slot h =
+  let sv = perc.CoreRefresh.settleVG ab db D M F j in let z = perc.CoreRefresh.realizeV db M sv in
+  let y = perc.CoreRefresh.syncN db M F j sv.lock sv.tl z.cap in
+  let a1 = rw (svm.Contract.allOk-append sv.cs (std.List.◌++◌ z.cs y.cs)) at h in
+  let a1b : svm.Account.allOk (std.List.◌++◌ z.cs y.cs) ≡ true = grind_qf a1 in
+  let a2 = rw (svm.Contract.allOk-append z.cs y.cs) at a1b in
+  sync-tl db M F j sv.lock sv.tl z.cap (omega (settle-tl ab db D M F j, svm.Account.fld-lt 8 db F 16)) (grind_qf a2)
