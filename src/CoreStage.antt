@@ -3,7 +3,7 @@
 -- stage (`settleAndRefreshLeg`), and the liquidation fee stage.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
-from perc.CoreRefresh use U64
+from perc.CoreRefresh use U64, bsp
 from native.List use length
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
@@ -378,3 +378,34 @@ seg-tfee prog D M F fee d e kd h p ce fm ff =
   let S = sp-tfee prog d D M F fee kd h in
   ( (link d e e M F (sp-move prog d _ e D M F S.0 p) (mkk (rw (← p) S.3)) (λ z. ce) fm ff (stop e), omega S.1)
   , rw (← p) (kinds-next prog d _ D M F S.0) )
+
+pub seg-spread : (prog D M A B qty exec : ℕ) (clamp : Bool) {E CE FS : ℕ → Type 0} (d e : Db) → PK prog d D A → PK prog d D B → eqb A B ≡ false
+  → allOk (perc.CoreTrade.spreadChecks d M A B qty exec clamp) ≡ true → apply (perc.CoreTrade.spreadEffects d M A B qty exec) d ≡ e
+  → CE A → CE B → FS A → FS B → Seg prog D E CE FS d e
+unfolding perc.CoreTrade.spreadEffects dvs
+seg-spread prog D M A B qty exec clamp d e pa pb ab h p ca cb fa fb =
+  bsp (perc.CoreTrade.spreadOn d M qty exec)
+    (λ on. bsp (ltb (fld 8 d M 80) exec)
+      (λ up. let sp = perc.CoreTrade.spreadAmt d M qty exec in
+        let c : (sp ≤ fld 8 d A 88) × (fld 8 d B 88 + sp < U64) = cks on up h in
+        let X = xp-pay prog d D A B sp pa pb ab c.0 c.1 in
+        let q : apply [ wfield 8 A 88 (fld 8 d A 88 - sp), wfield 8 B 88 (fld 8 d B 88 + sp) ] d ≡ e = rw (on, up) at p in
+        (xlink d e e A B (xmove X.0 q) (λ z. ca) fa fb (stop e), refl))
+      (λ up. let sp = perc.CoreTrade.spreadAmt d M qty exec in
+        let c : (sp ≤ fld 8 d B 88) × (fld 8 d A 88 + sp < U64) = cks2 on up h in
+        let ba : eqb B A ≡ false = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 ab (sym x)) in
+        let X = xp-pay prog d D B A sp pb pa ba c.0 c.1 in
+        let q : apply [ wfield 8 B 88 (fld 8 d B 88 - sp), wfield 8 A 88 (fld 8 d A 88 + sp) ] d ≡ e = rw (on, up) at p in
+        (xlink d e e B A (xmove X.0 q) (λ z. cb) fb fa (stop e), refl)))
+    (λ on. seg-stop d e (sym (svm.Contract.apply-nil d) ∙ rw on at p))
+  where
+    xmove : {e1 e2 : Db} {F G : ℕ} → XP prog d e1 D F G → e1 ≡ e2 → XP prog d e2 D F G
+    xmove X q = rw (← q) X
+    cks : perc.CoreTrade.spreadOn d M qty exec ≡ true → ltb (fld 8 d M 80) exec ≡ true
+      → allOk (perc.CoreTrade.spreadChecks d M A B qty exec clamp) ≡ true
+      → (perc.CoreTrade.spreadAmt d M qty exec ≤ fld 8 d A 88) × (fld 8 d B 88 + perc.CoreTrade.spreadAmt d M qty exec < U64)
+    cks on up h2 = unfold perc.CoreTrade.spreadChecks perc.CoreTrade.spreadOn perc.CoreTrade.spreadAmt allOk in grind (on, up, h2)
+    cks2 : perc.CoreTrade.spreadOn d M qty exec ≡ true → ltb (fld 8 d M 80) exec ≡ false
+      → allOk (perc.CoreTrade.spreadChecks d M A B qty exec clamp) ≡ true
+      → (perc.CoreTrade.spreadAmt d M qty exec ≤ fld 8 d B 88) × (fld 8 d A 88 + perc.CoreTrade.spreadAmt d M qty exec < U64)
+    cks2 on up h2 = unfold perc.CoreTrade.spreadChecks perc.CoreTrade.spreadOn perc.CoreTrade.spreadAmt allOk in grind (on, up, h2)
