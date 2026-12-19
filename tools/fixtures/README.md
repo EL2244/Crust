@@ -1,6 +1,6 @@
 # ABI fixture provenance
 
-`src/Abi.antt` is a generated fixture file: 31 `refl` fixtures that run the AnTT
+`src/Abi.antt` is a generated fixture file: 44 named `fx-*` fixture declarations that run the AnTT
 models on instructions built by the percolator TypeScript client, against accounts
 laid out at the percolator-lean offsets, with expected post-state bytes computed by
 the generator.
