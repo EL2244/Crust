@@ -871,16 +871,35 @@ Here:
 * **The wait is ANY trace**, not a clock tick.
 * **The result is on the compiled bytes**, not on the Lean model's dispatch.
 
-**Criterion 4: LOC.** Same rule on both sides: the name-based declaration closure of the theorem inside the program
-repository. The runtime / SVM library is listed but not compared (svm-antt here, lean-svm there; lean-svm not measured).
-Tools: tools/showcase_tloc.py here, and tools/lean_loc.py widened from `Percolator/Verify` to all of `Percolator/`.
+**Criterion 4: LOC.** Same rule on both sides: the name-based declaration closure of the theorem, followed into
+the runtime / compiler library it builds on (a bare name links to every declaration of that name; trailing blank
+and comment lines trimmed). Tools: tools/showcase_tloc.py here; tools/lean_tloc.py for Lean, over percolator-lean
+`Percolator/` at e37bfd9 plus the lean-svm commit its lake-manifest pins (5430cfc, read-only checkout). Neither side
+counts its prover's own library (the AnTT kernel / std; Lean core, Mathlib, Iris).
 
-| side | theorem | own lines | closure in the program repo | runtime / compiler library |
-|---|---|---:|---:|---:|
-| AnTT | `lp-exit-bytes` (request → any trace → withdraw → close, on the bytes) | 58 | 15,365 (Showcase 1,097 + rest 14,268) | svm-antt 12,607 (incl. the compiler and its proof to the bytes) |
-| Lean | `withdraw_cpi_settled` | 196 | 20,898 | lean-svm (not measured) |
-| Lean | `delayed_settlement_of_ledger` | 87 | 20,898 | lean-svm (not measured) |
-| Lean | `cancel_request_withdraw_close_trace` | 142 | 21,424 | lean-svm (not measured) |
+| side | theorem | own | closure, program repo | closure, runtime / compiler library | total |
+|---|---|---:|---:|---:|---:|
+| AnTT | `lp-exit-bytes` (request → any trace → withdraw → close, on the bytes) | 56 | 15,363 | svm-antt 12,607 | **27,970** |
+| AnTT | `lp-exit-instant` (withdraw → close, on the bytes) | 44 | 14,861 | svm-antt 12,510 | **27,371** |
+| Lean | `withdraw_cpi_settled` | 196 | 33,083 | lean-svm 142,191 | **175,274** |
+| Lean | `instant_withdraw_cpi_settled` | 47 | 33,130 | lean-svm 142,191 | **175,321** |
+| Lean | `delayed_settlement_of_ledger` | 87 | 33,083 | lean-svm 142,191 | **175,274** |
+| Lean | `cancel_request_withdraw_close_trace` | 142 | 33,807 | lean-svm 142,298 | **176,105** |
+
+So ours is about 6.3× smaller under the same rule, while proving more (the derived premises above).
+* **Tighter rule, Lean only:** tools/lean_loc.py's stricter rule (a bare name links only if unique and ≥ 6 chars)
+  can only shrink a closure. Under it Lean's `withdraw_cpi_settled` is still 20,106 + lean-svm 95,613 = 115,719,
+  over 4× our loose-rule total. (That rule is not applied to AnTT: AnTT's qualified references would not resolve
+  under it, so it would under-count us.)
+* **What each library side holds:** svm-antt's 12,607 include the Prog → sBPF compiler and its correctness proofs
+  (Correct / CorrectP / CorrectS / CorrectI), the optimizer pieces used (Opt/MulDivF, Opt/Frame), the metered
+  machine (MeterSim), the CPI encoder / decoder and the trace framework. lean-svm's 142,191 are mostly
+  Compiler/ (Lower*, Proofs, OptimizeProofs, OptimizeEndToEnd, ProgramRefinement, ProgramEndToEnd), Runtime, and
+  Verify/SplTokenSpecs and CpiInvokeAuto.
+* **Fairness caveats:** lean-svm compiles a much larger source language (a Lean subset) than Prog, so part of its
+  size buys generality the insurance program does not use; the closures are name-based and over-approximate where
+  bare names collide, on both sides (more so in Lean, whose names collide more under the loose rule). The earlier
+  figure here (Lean 20,898, Percolator/ only, lean_loc rule, untrimmed) is superseded by this table.
 
 New for this entry: src/LpExitBytes.antt 614, src/ShareSum.antt 578, src/PoolWatch.antt 151 (1,343 lines).
 
