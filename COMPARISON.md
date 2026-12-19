@@ -6,6 +6,14 @@ guard: ported), and the Query/RecordAction refactor of op 14, Ins RequestWithdra
 requires in the same order, same writes: nothing to port). ABI fixtures: `tools/ts_ix.json` regenerated from
 percolator-cli `019a590`, unchanged; error codes 510-517 (Ins and Vault tables) match.
 
+**Runtime divergences (svm-antt docs/RUNTIME.md, antt-rt):** D1 (rent minimum, live Rent sysvar 2575/byte) and
+D10 (p-token error codes) applied in svm-antt 055cf48; D2/D3 (rent_epoch, SIMD-0449 input tail) pending with
+antt-sbf (they change `Serial.image`). D4: every `loads` guard here reads an account the reading program cannot
+change, so `AccountDataTooSmall` is the mainnet code at each. D5 (end-of-transaction rent check, not modeled by
+`Trace.Step`): the liveness theorems' transactions never lower a writable account's lamports except
+CloseReceipt (to 0) and never resize one, so mainnet's rent-state rule (SIMD-0392) admits them (argued, not
+proved); a liveness proof that creates or funds an account will use `Runtime.Tx.run`.
+
 # Lean ↔ AnTT comparison
 
 Lean sources: percolator-lean `origin/main` = `f216be7`, lean-svm `ce3aca1`. AnTT: this repo and
