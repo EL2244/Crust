@@ -1871,6 +1871,14 @@ match-mo mc ix db post ck W A h I =
     (λ j a c2. (kk _ j (H.kT j (omega c2)), kk _ j (H.kL j (omega c2)))) H.tl (perc.LegTrade.legw-eq ix.prog b1.0 b2.0 e2 W1)
     (rw (← e2) (allmkt-ck ix.prog db b1.0 c A)) b2.2 (rw (← e2) (ck-mo ix.prog db b1.0 c I))
 
+pub go8 : {t : ℕ} → (t ≡ 1) ⊎ (t ≡ 2) → t < 256
+go8 (inl e) = rw e omega
+go8 (inr e) = rw e omega
+
+pub go-side8 : {t : ℕ} {x y : Db} {M : ℕ} → (t ≡ 1) ⊎ (t ≡ 2) → MF x y M → fld 8 y M (cond (eqb t 1) 224 232) ≡ fld 8 x M (cond (eqb t 1) 224 232)
+go-side8 (inl e) m = rw e (m 224 (inr (inr (inr (inr (inr (inr (inl refl))))))))
+go-side8 (inr e) m = rw e (m 232 (inr (inr (inr (inr (inr (inr (inr refl))))))))
+
 -- ==== OP 12's TAKEOVER (mode 1): the liquidator's alloc, its settle-and-refresh, its credit of the victim's rc and its
 -- sync (the two legs together within the side's raw, the victim's not yet debited), its IM check (no writes); the
 -- victim's account and the market's sync fields are left as they were
@@ -1897,6 +1905,7 @@ take-mo ix sf side rc j d2 d3 ss j8 W oir cfg kd actF keyF sF rle h I =
   let lD : eqb L D ≡ false = perc.LegOps.ne-len d2 L D 976 136 lL kd.lD (λ x. absurd cc) in
   let lM : eqb L M ≡ false = perc.LegOps.ne-len d2 L M 976 464 lL kd.lM (λ x. absurd cc) in
   let ml : eqb M L ≡ false = perc.Showcase.PnlStep.flp lM in let dl : eqb D L ≡ false = perc.Showcase.PnlStep.flp lD in
+  let lm' : eqb L M ≡ false = lM in
   let smM = perc.LegOps.kinds-sm P d2 D M F kd in let sfF = perc.LegOps.kinds-sf P d2 D M F kd in
   let sfL : perc.LegSum.SF P d2 L = perc.LegLiq.sf-of P d2 L TK.0 lL TK.2 in
   let k8 : k < 8 = perc.CoreTradePost.alloc-k8 d2 L M mid ac1 in
@@ -1923,4 +1932,51 @@ take-mo ix sf side rc j d2 d3 ss j8 W oir cfg kd actF keyF sF rle h I =
   let m2 : (x o w : ℕ) → svm.Contract.missesAll es2 x o w ≡ true → fld w d5 x o ≡ fld w d4 x o = λ x o w y. rw (← q2.1) (svm.Contract.fld-apply-miss es2 d4 x o w y) in
   let mf2 : MF d4 d5 M = λ o c. m2 M o 8 (sar-mq D M L k ix.slot u o kd.dm ml c) in
   let l2 : (x : ℕ) → native.List.length (d5 x).bytes ≡ native.List.length (d2 x).bytes = λ x. rw (← q2.1) (svm.Contract.apply-length es2 d4 x) ∙ l1 x in
-  ?
+  -- the liquidator's credit and its sync
+  let lb = legB k in
+  let es3 = perc.CoreLiq.creditEffects d5 M L k side rc in
+  let b3 = bind-ok (svm.Contract.step (perc.CoreLiq.creditChecks d5 M L k rc) es3 d5) _ d3 b2.2 in
+  let q3 = svm.Contract.step-ok _ _ d5 b3.0 b3.1 in
+  let lL5 : native.List.length (d5 L).bytes ≡ 976 = l2 L ∙ lL in
+  let ov : fld 8 d5 L (lb + 48) + rc < 2 ^ 64 = (native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.creditChecks allOk perc.Ins.Module.U64 in grind_qf q3.0) in
+  let CR = credit-reads d5 M L k side rc k8 lL5 ml ov (go8 ss) in
+  let e3 = svm.Contract.apply es3 d5 in
+  let mf3 : MF d5 e3 M = mf-apply es3 d5 M (λ o c. credit-mq d5 M L k side rc o ml c) in
+  let mf03 : MF d2 e3 M = mf-trans d2 d5 e3 M (mf-trans d2 d4 d5 M (mf-eq d2 d4 M (fr1 M ml)) mf2) mf3 in
+  let sL5 : fld 1 d5 L (lb + 1) ≡ fld 1 (svm.Contract.apply es1 d2) L (lb + 1) = m2 L _ 1 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf k8) ∙ rw (← q1.1) refl in
+  let rL5 : fld 8 d5 L (lb + 48) ≡ fld 8 (svm.Contract.apply es1 d2) L (lb + 48) = m2 L _ 8 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf k8) ∙ rw (← q1.1) refl in
+  let SF2 = syncb-of P d2 M F j W j8 smM sfF actF keyF oir cfg in
+  let rF2 : fld 8 d2 F (legB j + 48) ≤ fld 8 d2 M (cond (eqb side 1) 224 232) = rw sF at SF2.0 in
+  let eL4 : fld 1 d4 L (lb + 1) ≡ fld 1 (svm.Contract.apply es1 d2) L (lb + 1) = rw (← q1.1) refl in
+  let AP = alloc-pair P d2 M F L j mid side ss j8 W smM sfF sfL fl actF keyF sF ac1 (rw (← eL4) sdL) in
+  let pr = pair-room (fld 8 (svm.Contract.apply es1 d2) L (lb + 48)) (fld 8 d2 F (legB j + 48)) (fld 8 d2 M (cond (eqb side 1) 224 232)) rc AP rle rF2 in
+  let gm : fld 8 e3 M (cond (eqb side 1) 224 232) ≡ fld 8 d2 M (cond (eqb side 1) 224 232) = go-side8 ss mf03 in
+  let s54 : fld 1 d5 L (lb + 1) ≡ fld 1 d4 L (lb + 1) = m2 L _ 1 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf k8) in
+  let sd5 : (eqb (fld 1 d5 L (lb + 1)) 0 || eqb (fld 1 d5 L (lb + 1)) side) ≡ true = rw s54 sdL in
+  let SL3 : SyncB e3 M L k = syncb-mk e3 M L k side (inr ss) (CR.1 ∙ side-to (fld 1 d5 L (lb + 1)) side sd5)
+      (let lhs : fld 8 e3 L (lb + 48) ≡ fld 8 (svm.Contract.apply es1 d2) L (lb + 48) + rc = CR.0 ∙ ap (λ x. x + rc) rL5 in omega (pr, gm, lhs))
+      (rw (mf03 208 (inr (inr (inr (inr (inl refl))))), mf03 80 (inl refl)) oir.2) (rw (mf03 216 (inr (inr (inr (inr (inr (inl refl)))))), mf03 80 (inl refl)) oir.3)
+      (rw (mf03 136 (inr (inr (inl refl)))) (unfold fld in cfg.1)) (rw (mf03 128 (inr (inl refl))) (unfold fld in cfg.2)) (rw (mf03 296 (inr (inr (inr (inl refl))))) (unfold fld in cfg.3)) in
+  let b4 = bind-ok (perc.CoreLiq.syncStep M L k ix.slot b3.0) _ d3 b3.2 in
+  let q4 = svm.Contract.step-ok (perc.CoreLiq.syncChecks b3.0 M L k) (perc.CoreLiq.syncEffects b3.0 M L k ix.slot) b3.0 b4.0 (unfold perc.CoreLiq.syncStep in b4.1) in
+  let es34 = std.List.◌++◌ es3 (perc.CoreLiq.syncEffects e3 M L k ix.slot) in
+  let actL3 : eqb (fld 1 e3 L lb) 0 ≡ false = rw (svm.Contract.fld-apply-miss es3 d5 L lb 1 (unfold perc.CoreLiq.creditEffects svm.Contract.missesAll svm.Contract.misses in
+      bsp (eqb (fld 1 d5 L (lb + 1)) 0) (λ z. rw z (grind_qf lm')) (λ z. rw z (grind_qf lm'))))
+      (rw (m2 L lb 1 (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf k8)) onL.0) in
+  let I4' : MO P (svm.Contract.apply es34 d5) = mo-step P es34 d5 D M L (l2 D ∙ kd.lD) (l2 M ∙ kd.lM)
+      (λ x a b c. unfold perc.CoreLiq.creditEffects perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in
+        bsp (eqb (fld 1 d5 L (lb + 1)) 0) (λ w. rw w (grind_qf (a, b, c))) (λ w. rw w (grind_qf (a, b, c))))
+      (λ mL. rw (svm.Contract.apply-append es3 (perc.CoreLiq.syncEffects e3 M L k ix.slot) d5)
+        (sync-mo e3 M L k ix.slot k8 (svm.Contract.apply-length es3 d5 L ∙ lL5) ml actL3 (rw q3.1 q4.0) SL3 (credit-mo d5 M L k side rc k8 lL5 ml ss sd5 mL))) I2 in
+  let e4 : svm.Contract.apply es34 d5 ≡ b4.0 = svm.Contract.apply-append es3 _ d5 ∙ rw q3.1 q4.1 in
+  let q5 = svm.Contract.step-ok _ [] b4.0 d3 b4.2 in
+  let e5 : b4.0 ≡ d3 = sym (svm.Contract.apply-nil b4.0) ∙ q5.1 in
+  let fF : d3 F ≡ d2 F =
+      let a4 : b4.0 F ≡ d5 F = rw (← e4) (svm.Contract.apply-frame es34 d5 F (unfold perc.CoreLiq.creditEffects perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in
+          bsp (eqb (fld 1 d5 L (lb + 1)) 0) (λ w. rw w (grind_qf (lf, kd.mf))) (λ w. rw w (grind_qf (lf, kd.mf))))) in
+      let a2 : d5 F ≡ d4 F = rw (← q2.1) (svm.Contract.apply-frame es2 d4 F (unfold perc.CoreLiq.sarEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf (kd.df, kd.mf, lf))) in
+      ap (λ x. x F) (sym e5) ∙ a4 ∙ a2 ∙ fr1 F fl in
+  let mf4 : MF e3 d3 M = λ o c. let x : fld 8 d3 M o ≡ fld 8 b3.0 M o = unfold fld in rw (← e5) (rw (← q4.1) (rw (svm.Contract.apply-frame _ b3.0 M
+      (unfold perc.CoreLiq.syncEffects svm.Contract.foot svm.Contract.effKey svm.Account.mem in grind_qf lm')) refl)) in rw (← q3.1) at x in
+  ( rw (← e5) (rw e4 at I4'), fF, mf-trans d2 e3 d3 M mf03 mf4
+  , λ x. rw (← e5) (rw (← e4) (svm.Contract.apply-length es34 d5 x)) ∙ l2 x )
