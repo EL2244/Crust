@@ -4,7 +4,7 @@
 --     (tp + fronted)·D + kL·rawL + kS·rawS ≤ (rp + U)·D + Σ_S eI          (S any covering list of Core portfolios)
 -- and every leg's debt / claim (DebtStep's dPos / dNeg) is recovered from it by `bridge`.
 from native.Nat use mul-add, mul-sub
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
 from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff, ltb-eq-true_iff, ltb-eq-false_iff
 from native.List use length
 from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
@@ -714,3 +714,63 @@ fdis-quiet core U es db M σ π a4 mm sm I =
     (unfold lhsOf in rw (fm 192 (inr (inl refl)), fm 360 (inr (inr (inl refl))), fm 256 (inr (inr (inr (inr (inr (inl refl)))))),
         fm 264 (inr (inr (inr (inr (inr (inr refl)))))), fm 224 (inr (inr (inr (inl refl)))), fm 232 (inr (inr (inr (inr (inl refl)))))) refl)
     (fm 176 (inl refl)) I
+
+
+-- ==== A CREDIT (open, hand-off, takeover): the leg gains rc at entry k_side (a new leg gets entry := k; an open
+-- leg was settled, so its entry is k already): F's raw·entry sum rises by rc·k_side
+pub cr-eslot : (db : Db) (M F k s rc : ℕ) → k < 8 → eqb M F ≡ false → length (db F).bytes ≡ 976 → (s ≡ 1) ⊎ (s ≡ 2)
+  → eqb (fld 1 db F (legB k)) 0 ≡ false → fld 32 db F (legB k + 16) ≡ M
+  → (eqb (fld 1 db F (legB k + 1)) 0 || eqb (fld 1 db F (legB k + 1)) s) ≡ true
+  → (fld 1 db F (legB k + 1) ≡ 0 → fld 8 db F (legB k + 48) ≡ 0)
+  → ((fld 1 db F (legB k + 1) ≡ 0 → ⊥) → fld 8 db F (legB k + 56) ≡ fld 8 db M (perc.CoreLiq.kO s))
+  → fld 8 db F (legB k + 48) + rc < perc.CoreRefresh.U64
+  → eSlot (svm.Contract.apply (perc.CoreLiq.creditEffects db M F k s rc) db F).bytes M k
+    ≡ eSlot (db F).bytes M k + rc * fld 8 db M (perc.CoreLiq.kO s)
+cr-eslot db M F k s rc k8 mf lF ss act key sd fl en ov =
+  let es = perc.CoreLiq.creditEffects db M F k s rc in let p = svm.Contract.apply es db in
+  let kS = fld 8 db M (perc.CoreLiq.kO s) in
+  let fp = perc.LegOps.credit-fp db M F k s rc mf key in
+  let f0 : fld 1 p F (legB k) ≡ fld 1 db F (legB k) = perc.LegOps.credit-flag db M F k s rc mf in
+  let f16 : fld 32 p F (legB k + 16) ≡ fld 32 db F (legB k + 16) = svm.Contract.fld-apply-miss es db F (legB k + 16) 32 fp.3 in
+  let f1 : fld 1 p F (legB k + 1) ≡ s = perc.LegOps.credit-side db M F k s rc k8 mf lF ss sd in
+  let ov2 : fld 8 db F (legB k + 48) + rc < 2 ^ 64 = ov in
+  let r48 : fld 8 p F (legB k + 48) ≡ fld 8 db F (legB k + 48) + rc
+    = unfold perc.CoreLiq.creditEffects in bsp (eqb (fld 1 db F (legB k + 1)) 0)
+        (λ y. rw y (simp (svm.Contract.fx, lF, mf) (grind (k8, mf, ov2)))) (λ y. rw y (simp (svm.Contract.fx, lF, mf) (grind (k8, mf, ov2)))) in
+  let sn : not (eqb s 0) ≡ true = sel ss in
+  let on' : slotOn (p F).bytes M 9 k ≡ true
+    = let a0 : rd 1 (p F).bytes (legB k) ≡ rd 1 (db F).bytes (legB k) = unfold fld in f0 in
+      let a16 : rd 32 (p F).bytes (legB k + 16) ≡ rd 32 (db F).bytes (legB k + 16) = unfold fld in f16 in
+      let a1 : rd 1 (p F).bytes (legB k + 1) ≡ s = unfold fld in f1 in
+      let ac : not (eqb (rd 1 (db F).bytes (legB k)) 0) ≡ true = unfold fld in grind_qf act in
+      let ky : eqb (rd 32 (db F).bytes (legB k + 16)) M ≡ true = (eqb-eq-true_iff _ _).1 (unfold fld in key) in
+      unfold slotOn perc.LegSum.sideSel in rw (a0, a16, a1, ac, ky, sn) refl in
+  let post-e : eSlot (p F).bytes M k ≡ rd 8 (p F).bytes (legB k + 48) * rd 8 (p F).bytes (legB k + 56) = unfold eSlot in rw on' refl in
+  bsp (eqb (fld 1 db F (legB k + 1)) 0)
+    (λ z. let e0 : fld 1 db F (legB k + 1) ≡ 0 = (eqb-eq-true_iff _ _).0 z in
+      let r0 = fl e0 in
+      let klt = svm.Account.fld-lt 8 db M (perc.CoreLiq.kO s) in
+      let r56 : fld 8 p F (legB k + 56) ≡ kS = unfold perc.CoreLiq.creditEffects in rw z (simp (svm.Contract.fx, lF, mf) (grind (k8, mf, klt))) in
+      let pre0 : eSlot (db F).bytes M k ≡ 0 = unfold eSlot slotOn perc.LegSum.sideSel in
+          let a1 : rd 1 (db F).bytes (legB k + 1) ≡ 0 = unfold fld in e0 in
+          rw a1 (bsp (not (eqb (rd 1 (db F).bytes (legB k)) 0) && eqb (rd 32 (db F).bytes (legB k + 16)) M) (λ t. rw t refl) (λ t. rw t refl)) in
+      let q48 : rd 8 (p F).bytes (legB k + 48) ≡ rc = unfold fld in omega (r48, r0) in
+      let q56 : rd 8 (p F).bytes (legB k + 56) ≡ kS = unfold fld in r56 in
+      rw (post-e, q48, q56, pre0) omega)
+    (λ z. let n0 : fld 1 db F (legB k + 1) ≡ 0 → ⊥ = (eqb-eq-false_iff _ _).0 z in
+      let r56 : fld 8 p F (legB k + 56) ≡ fld 8 db F (legB k + 56) = unfold perc.CoreLiq.creditEffects in rw z (simp (svm.Contract.fx, lF, mf) (grind (k8, mf, svm.Account.fld-lt 8 db F (legB k + 56)))) in
+      let on0 : slotOn (db F).bytes M 9 k ≡ true
+        = let ac : not (eqb (rd 1 (db F).bytes (legB k)) 0) ≡ true = unfold fld in grind_qf act in
+          let ky : eqb (rd 32 (db F).bytes (legB k + 16)) M ≡ true = (eqb-eq-true_iff _ _).1 (unfold fld in key) in
+          let sd0 : not (eqb (rd 1 (db F).bytes (legB k + 1)) 0) ≡ true = unfold fld in grind_qf z in
+          unfold slotOn perc.LegSum.sideSel in rw (ac, ky, sd0) refl in
+      let pre-e : eSlot (db F).bytes M k ≡ rd 8 (db F).bytes (legB k + 48) * rd 8 (db F).bytes (legB k + 56) = unfold eSlot in rw on0 refl in
+      let q48 : rd 8 (p F).bytes (legB k + 48) ≡ rd 8 (db F).bytes (legB k + 48) + rc = unfold fld in r48 in
+      let q56 : rd 8 (p F).bytes (legB k + 56) ≡ rd 8 (db F).bytes (legB k + 56) = unfold fld in r56 in
+      let ek : rd 8 (db F).bytes (legB k + 56) ≡ kS = unfold fld in en n0 in
+      let dist = native.Nat.add-mul (rd 8 (db F).bytes (legB k + 48)) rc kS in
+      rw (post-e, pre-e, q48, q56, ek) (omega dist))
+  where
+    sel : (s ≡ 1) ⊎ (s ≡ 2) → not (eqb s 0) ≡ true
+    sel (inl e) = rw e refl
+    sel (inr e) = rw e refl
