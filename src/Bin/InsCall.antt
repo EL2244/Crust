@@ -98,7 +98,58 @@ credit-shape ix cs cO tO d post me h cf np n1 n2 =
   (svm.Shape.bl-trans d d1 post bl1 bl2,
    svm.Shape.fpw-trans ix me d d1 post bl1 (svm.Shape.fpw-foot ix me _ d d1 fr1 ky1) (svm.Shape.fpw-foot ix me _ d1 post fr2 ky2))
 
--- ---- Core on tag 8 / 24 is its credit into the insurance / buffer bucket
+-- ==== CORE'S DEBIT (ops 7 / 9 / 25) likewise: the two field subtractions, then the vault-PDA-signed
+-- TransferChecked out of the vault (account 5) to the destination (account 3)
+pub cw-cf : (ix : Ix) (d : Db) (cO aO tO : ℕ) → allOk (perc.CoreOps.cwChecks ix d cO aO tO) ≡ true → CF ix d
+unfolding perc.CoreOps.cwChecks perc.Ins.Module.nonDup allOk
+cw-cf ix d cO aO tO h = grind_qf
+
+pub debit-shape : (ix : Ix) (cs : List (Bool × ℕ)) (cO tO : ℕ) (d post : Db) (me : ℕ)
+  → perc.CoreOps.coreDebit svm.Spl.tokenProgram cs cO tO ix d ≡ ok post → (allOk cs ≡ true → CF ix d)
+  → (me ≡ ix.prog → ⊥) → (me ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (me ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → BL d post × FPW ix me d post
+unfolding perc.CoreOps.coreDebit
+debit-shape ix cs cO tO d post me h cf np n1 n2 =
+  let b1 = svm.Account.bind-ok (svm.Contract.step cs (perc.CoreOps.cwEffects ix d cO tO) d) _ post h in
+  let d1 = b1.0 in
+  let st = svm.Contract.step-ok cs (perc.CoreOps.cwEffects ix d cO tO) d d1 b1.1 in
+  let F = cf st.0 in
+  let bl1 : BL d d1 = svm.Shape.step-bl _ _ d d1 (unfold svm.Shape.noLam perc.CoreOps.cwEffects in refl) b1.1 in
+  let T = perc.CoreOps.cwTransfer ix d in
+  let bl2 : BL d1 post = svm.Shape.invoke-bl svm.Spl.tokenProgram ix.prog T d1 post (λ p hp. svm.Shape.token-bl T d1 p hp) b1.2 in
+  let q = svm.Cpi.invoke-ok svm.Spl.tokenProgram ix.prog T d1 post b1.2 in
+  let tg : svm.Bytes.rd 1 T.ixd 0 ≡ 12 = unfold perc.CoreOps.cwTransfer in
+    svm.Bytes.rd-wr_same 1 _ 0 12 (simp (svm.Bytes.length-wr, native.List.length-replicate) omega) omega in
+  let tcp : svm.Spl.transferChecked T d1 ≡ ok q.0 = sym (svm.Spl.tokenProgram-tc T d1 tg) ∙ q.1 in
+  let ne53 : key ix 5 ≡ key ix 3 → ⊥ = λ e. (eqb-eq-false_iff _ _).0 F.8 (sym e) in
+  let mv = svm.Spl.tc-moves T d1 q.0 tcp (unfold perc.CoreOps.cwTransfer key in ne53) in
+  let tch = svm.Contract.step-ok (svm.Spl.tcChecks T d1) (svm.Spl.tcEffects T d1) d1 q.0 (unfold svm.Spl.transferChecked in tcp) in
+  let own : (eqb (d1 (key ix 5)).owner (key ix 6) ≡ true) × (eqb (d1 (key ix 3)).owner (key ix 6) ≡ true) =
+    unfold svm.Spl.tcChecks perc.CoreOps.cwTransfer key allOk in grind_qf tch.0 in
+  let tk : (k : ℕ) → eqb (d1 k).owner (key ix 6) ≡ true → (d1 k).owner ≡ me → ⊥ =
+    λ k e o. tok-ne me (key ix 6) F.7 n1 n2 (sym o ∙ (eqb-eq-true_iff _ _).0 e) in
+  let fr1 : (k : ℕ) → mem k (key ix 1 ∷ key ix 0 ∷ []) ≡ false → d1 k ≡ d k = λ k m.
+    let nn = mem2-f k (key ix 1) (key ix 0) m in
+    sym (ap (λ x. x k) st.1) ∙ svm.Contract.apply-frame _ d k
+      (unfold svm.Contract.foot svm.Contract.effKey perc.CoreOps.cwEffects mem in rw ((eqb-eq-false_iff _ _).1 nn.0, (eqb-eq-false_iff _ _).1 nn.1) refl) in
+  let ow : (j : ℕ) → eqb (d (key ix j)).owner ix.prog ≡ true → (d (key ix j)).owner ≡ me → ⊥ =
+    λ j e o. np (sym o ∙ (eqb-eq-true_iff _ _).0 e) in
+  let ky1 : (k : ℕ) → mem k (key ix 1 ∷ key ix 0 ∷ []) ≡ true → (mem k ix.accs ≡ true) × (mem k ix.writable ≡ true) × ((d k).owner ≡ me → ⊥) = λ k m.
+    or-elim (mem2 k (key ix 1) (key ix 0) m)
+      (λ e. rw e (key-in ix 1 (omega F.0), unfold svm.Account.isWritable in F.2, ow 1 F.6))
+      (λ e. rw e (key-in ix 0 (omega F.0), unfold svm.Account.isWritable in F.1, ow 0 F.5)) in
+  let fr2 : (k : ℕ) → mem k (key ix 5 ∷ key ix 3 ∷ []) ≡ false → post k ≡ d1 k = λ k m.
+    let nn = mem2-f k (key ix 5) (key ix 3) m in
+    sym (ap (λ x. x k) q.3) ∙ (unfold svm.Cpi.restrict in svm.sBPF.Tail.by-cases (mem k T.accs)
+      (λ mm. rw mm (mv.2 k (unfold perc.CoreOps.cwTransfer key in nn.0) (unfold perc.CoreOps.cwTransfer key in nn.1))) (λ mm. rw mm refl)) in
+  let ky2 : (k : ℕ) → mem k (key ix 5 ∷ key ix 3 ∷ []) ≡ true → (mem k ix.accs ≡ true) × (mem k ix.writable ≡ true) × ((d1 k).owner ≡ me → ⊥) = λ k m.
+    or-elim (mem2 k (key ix 5) (key ix 3) m)
+      (λ e. rw e (key-in ix 5 (omega F.0), unfold svm.Account.isWritable in F.4, tk (key ix 5) own.0))
+      (λ e. rw e (key-in ix 3 (omega F.0), unfold svm.Account.isWritable in F.3, tk (key ix 3) own.1)) in
+  (svm.Shape.bl-trans d d1 post bl1 bl2,
+   svm.Shape.fpw-trans ix me d d1 post bl1 (svm.Shape.fpw-foot ix me _ d d1 fr1 ky1) (svm.Shape.fpw-foot ix me _ d1 post fr2 ky2))
+
+-- ---- Core on tag 8 / 24 is its credit into the insurance / buffer bucket, on 9 / 25 its debit of it
 pub core-tag8 : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (d : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 8
   → perc.Global.coreRun fresh mc ix d ≡ perc.CoreOps.coreCredit svm.Spl.tokenProgram (perc.CoreOps.ciChecks ix d) perc.Core.M_insurance perc.Core.D_totalInsurance ix d
 unfolding perc.Global.coreRun perc.CoreAll.ownRun perc.Global.coreRunC perc.Global.coreCash perc.CoreOps.depositPool
@@ -109,72 +160,109 @@ pub core-tag24 : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → 
 unfolding perc.Global.coreRun perc.CoreAll.ownRun perc.Global.coreRunC perc.Global.coreCash perc.CoreOps.depositPool
 core-tag24 fresh mc ix d e = rw e refl
 
--- ==== A MODULE'S CPI TO CORE OP 8 / 24 (through the world's callee) changes only data bytes, of accounts
--- passed writable that the module does not own
+pub core-tag9 : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (d : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 9
+  → perc.Global.coreRun fresh mc ix d ≡ perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix d perc.Core.M_insurance perc.Core.M_insuranceAuth perc.Core.D_totalInsurance) perc.Core.M_insurance perc.Core.D_totalInsurance ix d
+unfolding perc.Global.coreRun perc.CoreAll.ownRun perc.Global.coreRunC perc.CoreOps.coreProgram perc.CoreOps.coreWithdraw
+core-tag9 fresh mc ix d e = rw e refl
+
+pub core-tag25 : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (d : Db) → svm.Bytes.rd 1 ix.ixd 0 ≡ 25
+  → perc.Global.coreRun fresh mc ix d ≡ perc.CoreOps.coreDebit svm.Spl.tokenProgram (perc.CoreOps.cwChecks ix d perc.Core.M_buffer perc.Core.M_bufferAuth perc.Core.D_totalBuffer) perc.Core.M_buffer perc.Core.D_totalBuffer ix d
+unfolding perc.Global.coreRun perc.CoreAll.ownRun perc.Global.coreRunC perc.CoreOps.coreProgram perc.CoreOps.coreWithdraw
+core-tag25 fresh mc ix d e = rw e refl
+
+-- the pool tags an InsuranceModule CPI to Core carries
+abbrev pub PoolTag : ℕ → Type 0
+PoolTag t = ((t ≡ 8) ⊎ (t ≡ 24)) ⊎ ((t ≡ 9) ⊎ (t ≡ 25))
+
+pub core-shape : (fresh : Ix → Db → List (Bool × ℕ)) (mc : Ix → Db → svm.Account.Res Db) (ix : Ix) (d post : Db) (me : ℕ)
+  → PoolTag (svm.Bytes.rd 1 ix.ixd 0) → perc.Global.coreRun fresh mc ix d ≡ ok post
+  → (me ≡ ix.prog → ⊥) → (me ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (me ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
+  → BL d post × FPW ix me d post
+core-shape fresh mc ix d post me tg h np n1 n2 = or-elim tg
+  (λ c. or-elim c
+    (λ t. credit-shape ix _ _ _ d post me (sym (core-tag8 fresh mc ix d t) ∙ h) (ci-cf ix d) np n1 n2)
+    (λ t. credit-shape ix _ _ _ d post me (sym (core-tag24 fresh mc ix d t) ∙ h) (ci-cf ix d) np n1 n2))
+  (λ c. or-elim c
+    (λ t. debit-shape ix _ _ _ d post me (sym (core-tag9 fresh mc ix d t) ∙ h) (cw-cf ix d _ _ _) np n1 n2)
+    (λ t. debit-shape ix _ _ _ d post me (sym (core-tag25 fresh mc ix d t) ∙ h) (cw-cf ix d _ _ _) np n1 n2))
+
+-- ==== A MODULE'S CPI TO A CORE POOL OP (through the world's callee) changes only data bytes, of
+-- accounts passed writable that the module does not own
 pub callee-shape : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) (cix : Ix) (d post : Db)
-  → perc.Global.coreCallee I P me outer cix d ≡ ok post → cix.prog ≡ I.core
-  → (svm.Bytes.rd 1 cix.ixd 0 ≡ 8) ⊎ (svm.Bytes.rd 1 cix.ixd 0 ≡ 24)
+  → perc.Global.coreCallee I P me outer cix d ≡ ok post → cix.prog ≡ I.core → PoolTag (svm.Bytes.rd 1 cix.ixd 0)
   → (me ≡ I.core → ⊥) → (me ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (me ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
   → BL d post × FPW cix me d post
 unfolding perc.Global.coreCallee
 callee-shape I P me outer cix d post h pc tg nc n1 n2 =
-  let np : me ≡ cix.prog → ⊥ = λ e. nc (e ∙ pc) in
   let ec : eqb cix.prog I.core ≡ true = (eqb-eq-true_iff _ _).1 pc in
   svm.sBPF.Tail.by-cases (svm.Trace.sigOk (perc.Global.base I P) me outer cix.signers)
-    (λ s. let h2 = svm.sBPF.CorrectI.cond-t _ _ _ _ ec (svm.sBPF.CorrectI.cond-t _ _ _ _ s h) in
-      or-elim tg
-        (λ t. credit-shape cix _ _ _ d post me (sym (core-tag8 (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d t) ∙ h2) (ci-cf cix d) np n1 n2)
-        (λ t. credit-shape cix _ _ _ d post me (sym (core-tag24 (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d t) ∙ h2) (ci-cf cix d) np n1 n2))
+    (λ s. core-shape (perc.Global.freshOf P) (perc.Global.matcherOf I P) cix d post me tg
+       (svm.sBPF.CorrectI.cond-t _ _ _ _ ec (svm.sBPF.CorrectI.cond-t _ _ _ _ s h)) (λ e. nc (e ∙ pc)) n1 n2)
     (λ s. absurd (svm.sBPF.CpiDec.err-ok _ post (svm.sBPF.CorrectI.cond-f _ _ _ _ s h)))
 
--- the CPI data's tag byte is local 17
-pub tag-dat : (X : svm.sBPF.Sim.Ctx) (db : Db) (L : svm.sBPF.Prog.Loc) → (L 17 ≡ 8) ⊎ (L 17 ≡ 24)
-  → let bs = svm.sBPF.CpiEnc.datB X db L (svm.sBPF.Prog.dv 1 (svm.sBPF.Prog.loc 17) ∷ svm.sBPF.Prog.dv 8 (svm.sBPF.Prog.loc 4) ∷ []) in
-    (svm.Bytes.rd 1 bs 0 ≡ 8) ⊎ (svm.Bytes.rd 1 bs 0 ≡ 24)
+-- the CPI data's tag byte is local a
+pub tag-dat : (X : svm.sBPF.Sim.Ctx) (db : Db) (L : svm.sBPF.Prog.Loc) (a b : ℕ) → L a < 256
+  → svm.Bytes.rd 1 (svm.sBPF.CpiEnc.datB X db L (svm.sBPF.Prog.dv 1 (svm.sBPF.Prog.loc a) ∷ svm.sBPF.Prog.dv 8 (svm.sBPF.Prog.loc b) ∷ [])) 0 ≡ L a
 unfolding svm.sBPF.CpiEnc.datB svm.sBPF.CpiEnc.svv
-tag-dat X db L h =
-  let rl : (v : ℕ) → v < 256 → svm.Bytes.rd 1 (std.List.◌++◌ (svm.Bytes.le 1 v) (std.List.◌++◌ (svm.Bytes.le 8 (L 4)) [])) 0 ≡ v = λ v lv.
-    svm.Bytes.rd-app-l 1 (svm.Bytes.le 1 v) _ 0 (rw (svm.Bytes.length-le 1 v) omega) ∙ svm.Bytes.rd-le 1 v (omega lv) in
-  or-elim h (λ e. inl (rw e (rl 8 omega))) (λ e. inr (rw e (rl 24 omega)))
+tag-dat X db L a b lv =
+  svm.Bytes.rd-app-l 1 (svm.Bytes.le 1 (L a)) _ 0 (rw (svm.Bytes.length-le 1 (L a)) omega) ∙ svm.Bytes.rd-le 1 (L a) (omega lv)
 
--- ==== DEPOSIT'S CPI PREMISES HOLD when the module's callee is the world's (Core, or a third party
--- standing only if the runtime's checks pass) and account 9 is Core: the certified Deposit bytes
--- (svm.sBPF.CorrectI.runCode-I via svm.sBPF.InsCpi.depositP-callOk) then need nothing of the callee
-pub dep-call : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha)
-  (call : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
+-- ==== A MODULE CPI [tag local a, amount local b] TO CORE ON A POOL TAG MEETS svm-antt's CPI PREMISES
+-- (CallAt) when the module's callee is the world's (Core, or a third party standing only if the
+-- runtime's checks pass) and the program account is Core
+pub pool-call : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha)
+  (call : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ) (ms : List (ℕ × ℕ × ℕ)) (a b : ℕ)
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → key X.ix 9 ≡ I.core → X.ix.prog ≡ I.ins
   → (I.ins ≡ I.core → ⊥) → (I.ins ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (I.ins ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
-  → svm.sBPF.InsCpi.DepCall X S call tx stack
-dep-call I P X S call tx stack ec k9 ip nc n1 n2 db L t17 sm =
-  let ms = svm.sBPF.InsFull.coreMetas 2 in
-  let ds = svm.sBPF.Prog.dv 1 (svm.sBPF.Prog.loc 17) ∷ svm.sBPF.Prog.dv 8 (svm.sBPF.Prog.loc 4) ∷ [] in
+  → (db : Db) (L : svm.sBPF.Prog.Loc) → PoolTag (L a)
+  → svm.sBPF.CorrectI.CallAt X S call tx stack 9 ms (svm.sBPF.Prog.dv 1 (svm.sBPF.Prog.loc a) ∷ svm.sBPF.Prog.dv 8 (svm.sBPF.Prog.loc b) ∷ []) db L
+pool-call I P X S call tx stack ms a b ec k9 ip nc n1 n2 db L tg sm =
+  let ds = svm.sBPF.Prog.dv 1 (svm.sBPF.Prog.loc a) ∷ svm.sBPF.Prog.dv 8 (svm.sBPF.Prog.loc b) ∷ [] in
   let mts = svm.sBPF.CpiDec.expMetas X.ix ms in
   let cix = svm.Runtime.CpiStep.cixOf X.ix (key X.ix 9) mts (svm.sBPF.CpiEnc.datB X db L ds) in
+  let lt : L a < 256 = or-elim tg (λ c. or-elim c (λ e. omega e) (λ e. omega e)) (λ c. or-elim c (λ e. omega e) (λ e. omega e)) in
+  let tg2 : PoolTag (svm.Bytes.rd 1 cix.ixd 0) = std.Path.subst PoolTag (sym (tag-dat X db L a b lt)) tg in
   let sh : (p : Db) → X.callee cix db ≡ ok p → BL db p × FPW cix I.ins db p = λ p hp.
-    callee-shape I P I.ins X.ix.signers cix db p (std.Path.subst (λ f. f cix db ≡ ok p) ec hp) k9 (tag-dat X db L t17) nc n1 n2 in
+    callee-shape I P I.ins X.ix.signers cix db p (std.Path.subst (λ f. f cix db ≡ ok p) ec hp) k9 tg2 nc n1 n2 in
   ((λ post hp. svm.Shape.boundary-fpw cix X.ix.prog db post (std.Path.subst (λ m. FPW cix m db post) (sym ip) (sh post hp).1)),
    (λ d hd. svm.sBPF.InsCpi.keeps-of-bl X X.callee X.ix.prog cix db d mts hd (λ p hp. (sh p hp).0) refl sm))
 
--- ==== THE SHIPPED INSURANCE MODULE ON A DEPOSIT INSTRUCTION, on antt-rt's machine (svm.Runtime.Machine
--- .runCode): for all fuel past some N the run ends with the Prog handlers' result (accounts imaged,
--- r0 = 0) or their error code, or aborts. Nothing is assumed of Core beyond its model: the CPI
--- premises are discharged (dep-call). Client-checkable: account 9 is Core.
-pub deposit-runCode : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
+pub dep-call : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha)
+  (call : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
+  → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → key X.ix 9 ≡ I.core → X.ix.prog ≡ I.ins
+  → svm.sBPF.InsCpi.DepCall X S call tx stack
+dep-call I P X S call tx stack ec k9 ip db L t =
+  pool-call I P X S call tx stack _ 17 4 ec k9 ip I.insNotCore I.insNotTok I.insNotTok22 db L (inl t)
+
+pub wd-call : (I : perc.Global.Ids) (P : perc.Global.Params) (X : svm.sBPF.Sim.Ctx) (S : svm.Runtime.Pda.Sha)
+  (call : List ℕ → ℕ → Ix → Db → svm.Account.Res (Db × ℕ × List ℕ × ℕ)) (tx stack : List ℕ)
+  → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → key X.ix 9 ≡ I.core → X.ix.prog ≡ I.ins
+  → svm.sBPF.InsCpi.WdCall X S call tx stack
+wd-call I P X S call tx stack ec k9 ip db L t =
+  pool-call I P X S call tx stack _ 19 13 ec k9 ip I.insNotCore I.insNotTok I.insNotTok22 db L (inr t)
+
+-- ==== THE SHIPPED INSURANCE MODULE ON A DEPOSIT (op byte 1) OR WITHDRAW (op byte 2) INSTRUCTION, on
+-- antt-rt's machine (svm.Runtime.Machine.runCode): for all fuel past some N the run ends with the Prog
+-- handlers' result (accounts imaged, r0 = 0) or their error code, or aborts. Nothing is assumed of
+-- Core beyond its model: the CPI premises are discharged (dep-call / wd-call). Client-checkable:
+-- account 9 is Core.
+pub pool-runCode : (I : perc.Global.Ids) (P : perc.Global.Params) (S : svm.Runtime.Pda.Sha) (clk : List ℕ) (c : svm.Runtime.Machine.Code)
   (tx stack : List ℕ) (cu : ℕ) (X : svm.sBPF.Sim.Ctx)
   → c.code ≡ svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull → c.entry ≡ 0 → clk ≡ (X.ix.slot ∷ 0 ∷ 0 ∷ 0 ∷ X.ts ∷ [])
   → svm.sBPF.Correct.WfX X → ((k : ℕ) → (X.db0 k).lamports < svm.sBPF.Isa.U64) → svm.sBPF.RtLift.NX X.db0 X.ix.prog
   → X.ix.slot < 2 ^ 64 → X.ts < 2 ^ 64
   → X.callee ≡ perc.Global.coreCallee I P I.ins X.ix.signers → X.ix.prog ≡ I.ins → key X.ix 9 ≡ I.core
-  → svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1
+  → (svm.Bytes.rd 1 X.ix.ixd 0 ≡ 1) ⊎ (svm.Bytes.rd 1 X.ix.ixd 0 ≡ 2)
   → (N : ℕ) × (t : svm.sBPF.Isa.StH svm.Runtime.sBPFHost.RtH) × svm.sBPF.CorrectI.RtOutI X svm.sBPF.InsFull.insFull t
     × ((m : ℕ) → svm.Runtime.Machine.runCode S clk c (N + m) (svm.Runtime.CpiStep.liftC X.callee) tx stack cu X.ix X.db0 ≡ svm.Runtime.Machine.endM X.ix X.db0 t)
-deposit-runCode I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op =
-  svm.sBPF.CorrectI.insFull-runCode S clk c (svm.Runtime.CpiStep.liftC X.callee) tx stack cu X ec ee ek wx lam nx hs ht
-    (svm.sBPF.InsCpi.callRef-lift X.callee)
-    (svm.sBPF.InsCpi.insFull-callOk-dep X S (svm.Runtime.CpiStep.liftC X.callee) tx stack op
-      (dep-call I P X S (svm.Runtime.CpiStep.liftC X.callee) tx stack cal k9 ip I.insNotCore I.insNotTok I.insNotTok22) X.db0 (λ m. 0))
+pool-runCode I P S clk c tx stack cu X ec ee ek wx lam nx hs ht cal ip k9 op =
+  let R = svm.Runtime.CpiStep.liftC X.callee in
+  svm.sBPF.CorrectI.insFull-runCode S clk c R tx stack cu X ec ee ek wx lam nx hs ht (svm.sBPF.InsCpi.callRef-lift X.callee)
+    (or-elim op
+      (λ o. svm.sBPF.InsCpi.insFull-callOk-dep X S R tx stack o (dep-call I P X S R tx stack cal k9 ip) X.db0 (λ m. 0))
+      (λ o. svm.sBPF.InsCpi.insFull-callOk-wd X S R tx stack o (wd-call I P X S R tx stack cal k9 ip) X.db0 (λ m. 0)))
 
--- ==== NON-VACUITY: a concrete Deposit instruction meeting every premise of deposit-runCode (program
+-- ==== NON-VACUITY: a concrete Deposit instruction meeting every premise of pool-runCode (program
 -- ids 1 / 2 / 3, ten instruction accounts with account 9 = Core, op byte 1)
 abbrev pub wI : perc.Global.Ids
 wI = record { core = 1; ins = 2; vault = 3
@@ -223,11 +311,12 @@ pub deposit-witness : (S : svm.Runtime.Pda.Sha) (tx stack : List ℕ) (cu : ℕ)
          (svm.Runtime.CpiStep.liftC wX.callee) tx stack cu wX.ix wX.db0 ≡ svm.Runtime.Machine.endM wX.ix wX.db0 t)
 unfolding key svm.Bytes.rd svm.Bytes.byte
 deposit-witness S tx stack cu =
-  deposit-runCode wI wP S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) (record { code = svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull; ro = []; entry = 0 }) tx stack cu wX
-    refl refl refl wWf (λ k. omega) (λ k e. refl) omega omega refl refl refl refl
+  pool-runCode wI wP S (5 ∷ 0 ∷ 0 ∷ 0 ∷ 7 ∷ []) (record { code = svm.sBPF.Compile.compile svm.sBPF.InsFull.insFull; ro = []; entry = 0 }) tx stack cu wX
+    refl refl refl wWf (λ k. omega) (λ k e. refl) omega omega refl refl refl (inl refl)
 
 -- ==== NON-VACUITY ON THE SUCCESS PATH: Core's op-8 credit of the NonVacuity fixture succeeds
 -- (perc.NonVacuity.nv-credit), and credit-shape's conclusion holds of it for a calling module id 2
 pub credit-witness : BL perc.NonVacuity.g0 perc.NonVacuity.g1 × FPW perc.NonVacuity.ix0 2 perc.NonVacuity.g0 perc.NonVacuity.g1
 credit-witness = credit-shape perc.NonVacuity.ix0 _ _ _ perc.NonVacuity.g0 perc.NonVacuity.g1 2 perc.NonVacuity.nv-credit
   (ci-cf perc.NonVacuity.ix0 perc.NonVacuity.g0) (λ e. absurd (omega e)) (λ e. absurd (omega e)) (λ e. absurd (omega e))
+
