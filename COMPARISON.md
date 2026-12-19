@@ -74,16 +74,16 @@ for a user promise. The `Scope` column in the tables below marks each row. All r
    (`ACCOUNT_DATA_TOO_SMALL`). The model then fails exactly where the program faults. Which loads need a
    guard is a modelling obligation, checked by hand against the Lean source. The TCB track will check it
    against the binary. Guards today:
-   * Ins Withdraw / RequestWithdraw: the market's magic and marketId. The live-market test binds every
-     `(← load)` before its `if`.
+   * Ins Withdraw / RequestWithdraw: the market's magic and marketId, read only once the market's owner
+     and size test passed (`mktLoads`).
    * Vault Op 9: the Dex's quoteMint and the vault portfolio's totalIm.
    * Every other ported handler requires the size of each account before it reads it.
 
-   **Finding (mirrors #234), proved:** `withdraw-closed-market-faults` / `request-closed-market-faults`.
-   * Against a market shorter than 16 bytes these Ins ops never succeed. A closed market is reaped to 0
-     bytes.
-   * The real Core op 19 closes a resolved, empty market permissionlessly (any signer). After that, the
-     pool's LPs cannot burn their shares or close their receipts.
+   **#234 (closed market faulted Ins Withdraw / RequestWithdraw): fixed upstream in percolator-lean
+   dae6a4c (`marketCash` tests the header before any load) and ported here.** `closed-market-no-load`:
+   against a market shorter than its size (closed, reaped) the test makes no load, the market reads as
+   dead, the withdrawal pays 0 and burns (`withdraw-dead-market`) so the receipt can close, and a request
+   snapshots a zero cap (`request-dead-market`). The earlier fault theorems (against f216be7) are retired.
    * Their NAV is 0 at that point, since the close requires insurance = fronted = buffer = 0. The loss is
      the receipt rent, not principal.
    * `ins-exit-trace` is unaffected: its exit (`LpExit.mkt`) is from a live market.

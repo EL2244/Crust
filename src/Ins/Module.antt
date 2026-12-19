@@ -83,9 +83,11 @@ depositOp k = cond (eqb k 0) OP_DEPOSIT_INSURANCE OP_DEPOSIT_BUFFER
 unfoldable pub withdrawOp : ℕ → ℕ
 withdrawOp k = cond (eqb k 0) OP_WITHDRAW_INSURANCE OP_WITHDRAW_BUFFER
 
--- the loads the live-market test makes whatever the market's size (magic, marketId)
-unfoldable pub mktLoads : Db → ℕ → List (Bool × ℕ)
-mktLoads db m = svm.Account.loads db [ (m, M_magic, 4), (m, M_marketId, 8) ]
+-- the loads the live-market test makes (magic, marketId): since percolator-lean dae6a4c (#234, `marketCash`)
+-- only after the owner and size test passed, so a closed (reaped) market is read as dead, never faults
+unfoldable pub mktLoads : Db → ℕ → ℕ → List (Bool × ℕ)
+mktLoads db m percProg = cond (eqb (db m).owner percProg && leb MKT_SIZE (len db m))
+  (svm.Account.loads db [ (m, M_magic, 4), (m, M_marketId, 8) ]) []
 
 -- a live Core market matching the pool's bound market instance (reincarnation guard)
 unfoldable pub liveMkt : Db → ℕ → ℕ → ℕ → Bool
@@ -235,9 +237,7 @@ withdrawChecks k ix db =
   , (eqb delay 0 || leb burn q.pending, withdrawExceedsRequest)
   , (eqb delay 0 || leb q.unlock ix.slot, withdrawTimerActive)
   , (eqb delay 0 || mulDivOk burn q.cap q.pending, arithmeticOverflow) ]
-  -- the live-market test loads the market's magic and marketId unconditionally (`(← …) && (← …)` binds
-  -- every load before the `if`): on a market shorter than 16 bytes (closed, reaped) they fault (SIMD-0460)
-  (std.List.◌++◌ (mktLoads db (key ix 4))
+  (std.List.◌++◌ (mktLoads db (key ix 4) (key ix 9))
   [ (mulDivOk burn (wCash k ix db) S, arithmeticOverflow)
   , (leb minPay (payout k ix db), minPayoutNotMet) ]))))))
 
@@ -319,7 +319,7 @@ requestChecks k ix db =
   , (ltb 0 S, nonzeroState)
   , (leb req (fld 8 db r R_shares), insufficientFunds)
   , (eqb (fld 8 db r R_pending) 0, withdrawAlreadyPending) ]
-  (std.List.◌++◌ (mktLoads db (key ix 3))
+  (std.List.◌++◌ (mktLoads db (key ix 3) (fld 32 db p P_percolatorProg))
   [ (not (live && eqb k 0) || ltb (dNav k db (key ix 3)) U64, arithmeticOverflow)
   , (mulDivOk req (reqNav k ix db) S, arithmeticOverflow)
   , (ltb (ix.slot + delay) U64, arithmeticOverflow) ])))))

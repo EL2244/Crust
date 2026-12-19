@@ -300,26 +300,13 @@ coreRef-pays = record { pays = λ cix d d' h o. go cix d d' (leb 72 (length (d (
       rw (← x) (simp (fld-put, eqb-refl) (grind_qf e))
     go cix d d' false e h = let h2 : err 1 ≡ ok d' = unfold coreRef in rw e at h in absurd cc
 
--- FINDING (mirrors percolator-lean #234, SIMD-0460): the live-market test loads the market's magic and
--- marketId before it looks at the size, so against a market shorter than 16 bytes (closed: 0 bytes) a
--- Withdraw and a RequestWithdraw FAULT. An LP of a pool whose market was closed can neither burn its shares
--- nor (with shares left) close its receipt.
-pub withdraw-closed-market-faults : (core : Ix → Db → Res Db) (ix : Ix) (db db' : Db) → len db (key ix 4) < 16 → withdraw core ix db ≡ ok db' → ⊥
-unfolding withdraw
-withdraw-closed-market-faults core ix db db' l h =
-  let x = bind-ok _ _ db' h in
-  let a : allOk (withdrawChecks (kindOf ix db) ix db) ≡ true = (step-ok _ _ db x.0 x.1).0 in
-  let c : leb (M_marketId + 8) (length (db (key ix 4)).bytes) ≡ true = unfold withdrawChecks poolChecks receiptChecks nonDup allOk perc.Ins.Module.mktLoads svm.Account.loads in grind_qf a in
-  let d : M_marketId + 8 ≤ length (db (key ix 4)).bytes = (native.Bool.leb-eq-true_iff _ _).0 c in
-  let l2 : length (db (key ix 4)).bytes < 16 = unfold len in l in absurd (omega (d, l2))
-
-pub request-closed-market-faults : (ix : Ix) (db db' : Db) → len db (key ix 3) < 16 → requestWithdraw ix db ≡ ok db' → ⊥
-unfolding requestWithdraw
-request-closed-market-faults ix db db' l h =
-  let a : allOk (requestChecks (kindOf ix db) ix db) ≡ true = (step-ok _ _ db db' h).0 in
-  let c : leb (M_marketId + 8) (length (db (key ix 3)).bytes) ≡ true = unfold requestChecks poolChecks receiptChecks nonDup allOk perc.Ins.Module.mktLoads svm.Account.loads in grind_qf a in
-  let d : M_marketId + 8 ≤ length (db (key ix 3)).bytes = (native.Bool.leb-eq-true_iff _ _).0 c in
-  let l2 : length (db (key ix 3)).bytes < 16 = unfold len in l in absurd (omega (d, l2))
+-- CLOSED MARKET (#234, fixed upstream in dae6a4c and ported): the live-market test reads the market only
+-- after its owner and size test, so against a closed (reaped) market there is no load to fault: the
+-- withdrawal pays 0 and burns (`withdraw-dead-market`), and the request snapshots a zero cap
+pub closed-market-no-load : (db : Db) (m p : ℕ) → len db m < perc.Core.MKT_SIZE → perc.Ins.Module.mktLoads db m p ≡ []
+unfolding perc.Ins.Module.mktLoads
+closed-market-no-load db m p l = let c : leb perc.Core.MKT_SIZE (len db m) ≡ false = (native.Bool.leb-eq-false_iff _ _).1 l in
+  rw c (perc.CoreRefresh.bsp (eqb (db m).owner p) (λ z. rw z refl) (λ z. rw z refl))
 
 -- against a foreign or re-created market a request snapshots a zero cap
 pub request-dead-market : (ix : Ix) (db : Db) → liveMkt db (key ix 3) (fld 32 db (key ix 0) P_percolatorProg) (key ix 0) ≡ false
