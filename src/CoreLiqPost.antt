@@ -113,7 +113,8 @@ liq-take ix db sf side rc db2 db3 kd fr h =
       (λ j a b c. fta j c)
       (unfold perc.CoreLiq.allocEffects svm.Serial.noLam in bsp (ltb (perc.CoreRefresh.findLeg db2 L mid) 8) (λ e. rw e refl) (λ e. rw e refl)) qa
       (perc.CoreStage.cv-miss ea db2 L (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf))
-                                       (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf))) in
+                                       (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf)))
+      (perc.CoreRefresh.oir-miss ea db2 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kL.dm, kL.df, kL.mf))) in
   let d3 = apply ea db2 in
   let e3 : d3 ≡ b3.0 = q3.1 in
   -- 2. the liquidator's settle (no bankruptcy)
@@ -134,7 +135,8 @@ liq-take ix db sf side rc db2 db3 kd fr h =
       (λ j a b c. unfold perc.CoreLiq.creditEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf (b, c))
       (unfold perc.CoreLiq.creditEffects svm.Serial.noLam in bsp (eqb (fld 1 b4.0 L (perc.CoreRefresh.legB k + 1)) 0) (λ e. rw e refl) (λ e. rw e refl)) qc
       (perc.CoreStage.cv-miss ec b4.0 L (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8))
-                                        (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8))) in
+                                        (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8)))
+      (perc.CoreRefresh.oir-miss ec b4.0 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kL4.mf, k8))) in
   -- 4. its sync, then the IM check (no writes)
   let b6 = bind-ok (perc.CoreLiq.syncStep M L k ix.slot b5.0) (λ d6. step (perc.CoreLiq.imChecks ix (M ∷ perc.CoreLiq.trail ix 9) d6 L) [] d6) db3 b5.2 in
   let kL5 : Kinds ix.prog b5.0 D M L = rw (← q5.1) (kinds-next ix.prog b4.0 _ D M L S3.0) in
@@ -174,7 +176,8 @@ liq-adl ix db side rc db2 db3 kd m1 m2 h =
       (λ j a b c. unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD svm.Contract.foot svm.Contract.effKey mem in grind_qf b)
       (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD svm.Serial.noLam in grind_qf)
       q (perc.CoreStage.cv-miss es db2 F (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD missesAll svm.Contract.misses in grind_qf kd.mf)
-                                         (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD missesAll svm.Contract.misses in grind_qf kd.mf)) in
+                                         (unfold perc.CoreLiq.adlV perc.CoreLiq.closeWD missesAll svm.Contract.misses in grind_qf kd.mf))
+      (λ o. perc.CoreRed.adl-oir ix side rc db2 kd.lM o (step-ok _ es db2 db3 h).0) in
   ( link db2 db3 db3 M F (sp-move ix.prog db2 _ db3 D M F S.0 r.1) (mkk (rw (← r.1) (quiet-mkt db2 D M F es q))) (λ z. absurd (omega (z, S.2))) m1 m2 (stop db3)
   , unfold dvs in omega S.1, rw (← r.1) (kinds-next ix.prog db2 _ D M F S.0) )
 
@@ -182,6 +185,10 @@ liq-adl ix db side rc db2 db3 kd m1 m2 h =
 pub zero-quiet : (D M F j : ℕ) → eqb D F ≡ false → eqb M F ≡ false → quiet (perc.CoreRefresh.zeroLeg F (perc.CoreRefresh.legB j)) D M F ≡ true
 unfolding quiet perc.CoreRefresh.zeroLeg perc.CoreRefresh.legB missesAll svm.Contract.misses
 zero-quiet D M F j df mf = grind_qf (df, mf) steps 12800000
+
+pub zero-oiq : (M F j : ℕ) → eqb M F ≡ false → perc.CoreRefresh.oiQuiet (perc.CoreRefresh.zeroLeg F (perc.CoreRefresh.legB j)) M ≡ true
+unfolding perc.CoreRefresh.oiQuiet perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses
+zero-oiq M F j mf = grind_qf mf steps 12800000
 
 -- ---- the victim leg's debit, re-sync and free-if-empty (three quiet steps on D, M, F)
 pub liq-tail : (ix : Ix) (db : Db) (rc j : ℕ) (db3 db4 db5 db6 : Db) → Kinds ix.prog db3 (key ix 0) (key ix 1) (key ix 2) → j < 8
@@ -201,7 +208,8 @@ liq-tail ix db rc j db3 db4 db5 db6 kd j8 m1 m2 h4 h5 h6 =
       (λ k a b c. unfold perc.CoreLiq.debitEffects svm.Contract.foot svm.Contract.effKey mem in grind_qf (b, c))
       (unfold perc.CoreLiq.debitEffects svm.Serial.noLam in grind_qf) q4
       (perc.CoreStage.cv-miss es4 db3 F (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8))
-                                         (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8))) in
+                                         (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8)))
+      (perc.CoreRefresh.oir-miss es4 db3 M (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kd.mf, j8))) in
   let k4 : Kinds ix.prog db4 D M F = rw (← r4.1) (kinds-next ix.prog db3 _ D M F S4.0) in
   -- the sync
   let r5 = step-ok (perc.CoreLiq.syncChecks db4 M F j) (perc.CoreLiq.syncEffects db4 M F j ix.slot) db4 db5 (unfold perc.CoreLiq.syncStep in h5) in
@@ -230,7 +238,8 @@ liq-tail ix db rc j db3 db4 db5 db6 kd j8 m1 m2 h4 h5 h6 =
             (λ k a b c. unfold perc.CoreRefresh.zeroLeg svm.Contract.foot svm.Contract.effKey mem in grind_qf c)
             (unfold perc.CoreRefresh.zeroLeg svm.Serial.noLam in refl) q
             (perc.CoreStage.cv-miss es db5 F (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf)
-                                              (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf)) in
+                                              (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf))
+            (perc.CoreRefresh.oir-miss es db5 M (zero-oiq M F j k5.mf)) in
         ( link db5 db6 db6 M F (sp-move ix.prog db5 _ db6 D M F S.0 r.1) (mkk (rw (← r.1) (quiet-mkt db5 D M F es q))) (λ z. absurd (omega (z, S.2))) m1 m2 (stop db6)
         , unfold dvs in omega S.1 ))
       (λ e. let p : db5 ≡ db6 = let x : ok db5 ≡ ok db6 = rw e at h in ok-inj db5 db6 x in

@@ -63,11 +63,12 @@ pub seg-mkt : (prog D M A B : ℕ) {E CE FS : ℕ → Type 0} (d e : Db) (es : L
   → Kinds prog d D M B → eqb B A ≡ false
   → ((k : ℕ) → eqb k M ≡ false → mem k (svm.Contract.foot es) ≡ false) → svm.Serial.noLam es ≡ true
   → quiet es D M A ≡ true → missesAll es A 88 8 ≡ true → missesAll es A 16 8 ≡ true
+  → (allOk cs ≡ true → perc.CoreRefresh.OiR d M → perc.CoreRefresh.OiR (apply es d) M)
   → step cs es d ≡ ok e → FS M → FS A
   → Seg prog D E CE FS d e × Kinds prog e D M A × Kinds prog e D M B
-seg-mkt prog D M A B {E = E} {CE = CE} {FS = FS} d e es cs ka kb ba ft nl q m1 m2 h fm fa =
+seg-mkt prog D M A B {E = E} {CE = CE} {FS = FS} d e es cs ka kb ba ft nl q m1 m2 oi h fm fa =
   let r = step-ok cs es d e h in
-  let S = seg-quiet prog D M A d e es ka (λ k a b c. ft k b) nl q m1 m2 r.1 fm fa in
+  let S = seg-quiet prog D M A d e es ka (λ k a b c. ft k b) nl q m1 m2 (oi r.0) r.1 fm fa in
   (S.0, S.1, S.2 B kb ba)
 
 -- free-if-empty of leg j of F (a quiet step, or nothing)
@@ -86,7 +87,8 @@ seg-free prog D M {E = E} {CE = CE} {FS = FS} d e F j kd h fm ff = bsp (not (eqb
       (unfold perc.CoreRefresh.zeroLeg svm.Serial.noLam in refl)
       (perc.CoreLiqPost.zero-quiet D M F j kd.df kd.mf)
       (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf)
-      (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf) r.1 fm ff in
+      (unfold perc.CoreRefresh.zeroLeg missesAll svm.Contract.misses in grind_qf)
+      (perc.CoreRefresh.oir-miss es d M (perc.CoreLiqPost.zero-oiq M F j kd.mf)) r.1 fm ff in
     (S.0, S.2, S.1))
   (λ c. let p : d ≡ e = ok-inj d e (rw c at h) in (seg-stop d e p, λ X k n. rw (← p) k, rw (← p) kd))
 
@@ -94,13 +96,16 @@ seg-free prog D M {E = E} {CE = CE} {FS = FS} d e F j kd h fm ff = bsp (not (eqb
 pub seg-pfl : (prog D M : ℕ) {E CE FS : ℕ → Type 0} (d e : Db) (X Y : ℕ) (es : List Eff) (cs : List (Bool × ℕ)) → Kinds prog d D M X
   → Kinds prog d D M Y → eqb Y X ≡ false
   → ((k : ℕ) → eqb k M ≡ false → eqb k X ≡ false → mem k (svm.Contract.foot es) ≡ false) → svm.Serial.noLam es ≡ true
-  → quiet es D M X ≡ true → missesAll es X 88 8 ≡ true → missesAll es X 16 8 ≡ true
+  → quiet es D M X ≡ true → missesAll es X 88 8 ≡ true → missesAll es X 16 8 ≡ true → perc.CoreRefresh.oiQuiet es M ≡ true
   → step cs es d ≡ ok e → FS M → FS X
   → Seg prog D E CE FS d e × Kinds prog e D M X × Kinds prog e D M Y
-seg-pfl prog D M {E = E} {CE = CE} {FS = FS} d e X Y es cs kx ky yx ft nl q m1 m2 h fm fx =
+seg-pfl prog D M {E = E} {CE = CE} {FS = FS} d e X Y es cs kx ky yx ft nl q m1 m2 oq h fm fx =
   let r = step-ok cs es d e h in
-  let S = seg-quiet prog D M X d e es kx (λ k a b c. ft k b c) nl q m1 m2 r.1 fm fx in
+  let S = seg-quiet prog D M X d e es kx (λ k a b c. ft k b c) nl q m1 m2 (perc.CoreRefresh.oir-miss es d M oq) r.1 fm fx in
   (S.0, S.1, S.2 Y ky yx)
+
+pub ok3 : {xs ys zs : List (Bool × ℕ)} → allOk (std.List.◌++◌ xs (std.List.◌++◌ ys zs)) ≡ true → allOk zs ≡ true
+ok3 {xs} {ys} {zs} h = let a = rw (svm.Contract.allOk-append xs _, svm.Contract.allOk-append ys zs) at h in grind_qf a
 
 -- ---- MODE 1 (close)
 pub close-seg : (a : perc.CoreTrade.TA) (A B : ℕ) {E CE FS : ℕ → Type 0} (db post : Db)
@@ -138,7 +143,8 @@ close-seg a A B {E = E} {CE = CE} {FS = FS} db post kA0 kB0 ab cA cB fM fA fB h 
       (unfold perc.CoreTrade.reduceMkt svm.Serial.noLam in refl)
       (unfold quiet perc.CoreTrade.reduceMkt missesAll svm.Contract.misses in grind_qf (kA2.dm, kA2.df, kA2.mf))
       (unfold perc.CoreTrade.reduceMkt missesAll svm.Contract.misses in grind_qf kA2.mf)
-      (unfold perc.CoreTrade.reduceMkt missesAll svm.Contract.misses in grind_qf kA2.mf) b3.1 fM fA in
+      (unfold perc.CoreTrade.reduceMkt missesAll svm.Contract.misses in grind_qf kA2.mf)
+      (λ c o. perc.CoreRed.reduce-oir d2 M A B kA kB a.qty redL redS kA2.lM (ok3 c)) b3.1 fM fA in
   -- 4. A's debit and sync
   let d3 = b3.0 in
   let e4 = perc.CoreLiq.debitEffects d3 M A kA redL in
@@ -148,7 +154,8 @@ close-seg a A B {E = E} {CE = CE} {FS = FS} db post kA0 kB0 ab cA cB fM fA fB h 
       (unfold perc.CoreLiq.debitEffects svm.Serial.noLam in grind_qf)
       (unfold quiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (S3.1.dm, S3.1.df, S3.1.mf))
       (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf S3.1.mf)
-      (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf S3.1.mf) b4.1 fM fA in
+      (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf S3.1.mf)
+      (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf S3.1.mf) b4.1 fM fA in
   let b5 = bind-ok (perc.CoreLiq.syncStep M A kA a.slot b4.0) _ post b4.2 in
   let q5 = step-ok (perc.CoreLiq.syncChecks b4.0 M A kA) (perc.CoreLiq.syncEffects b4.0 M A kA a.slot) b4.0 b5.0 (unfold perc.CoreLiq.syncStep in b5.1) in
   let S5 = seg-sync a.prog D M A kA a.slot {E = E} {CE = CE} {FS = FS} b4.0 b5.0 S4.1 k8.0 q5.0 q5.1 fM fA in
@@ -162,7 +169,8 @@ close-seg a A B {E = E} {CE = CE} {FS = FS} db post kA0 kB0 ab cA cB fM fA fB h 
       (unfold perc.CoreLiq.debitEffects svm.Serial.noLam in grind_qf)
       (unfold quiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kB5.dm, kB5.df, kB5.mf))
       (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf kB5.mf)
-      (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf kB5.mf) b6.1 fM fB in
+      (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf kB5.mf)
+      (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf kB5.mf) b6.1 fM fB in
   let b7 = bind-ok (perc.CoreLiq.syncStep M B kB a.slot b6.0) _ post b6.2 in
   let q7 = step-ok (perc.CoreLiq.syncChecks b6.0 M B kB) (perc.CoreLiq.syncEffects b6.0 M B kB a.slot) b6.0 b7.0 (unfold perc.CoreLiq.syncStep in b7.1) in
   let S7 = seg-sync a.prog D M B kB a.slot {E = E} {CE = CE} {FS = FS} b6.0 b7.0 S6.1 k8.1 q7.0 q7.1 fM fB in
@@ -212,7 +220,8 @@ alloc-seg prog D M {E = E} {CE = CE} {FS = FS} d e X Y mid cs kx ky yx h fm fx =
     (unfold perc.CoreLiq.allocEffects svm.Serial.noLam in bsp (ltb (perc.CoreRefresh.findLeg d X mid) 8) (λ z. rw z refl) (λ z. rw z refl))
     (unfold quiet perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
     (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
-    (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf)) h fm fx
+    (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
+    (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf)) h fm fx
 
 pub credit-seg : (prog D M : ℕ) {E CE FS : ℕ → Type 0} (d e : Db) (X Y k side add : ℕ) (cs : List (Bool × ℕ)) → Kinds prog d D M X
   → Kinds prog d D M Y → eqb Y X ≡ false
@@ -225,7 +234,8 @@ credit-seg prog D M {E = E} {CE = CE} {FS = FS} d e X Y k side add cs kx ky yx h
     (unfold perc.CoreLiq.creditEffects svm.Serial.noLam in bsp (eqb (fld 1 d X (perc.CoreRefresh.legB k + 1)) 0) (λ z. rw z refl) (λ z. rw z refl))
     (unfold quiet perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
     (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
-    (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf)) h fm fx
+    (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
+    (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf)) h fm fx
 
 pub fee-seg : (prog D M : ℕ) {E CE FS : ℕ → Type 0} (d e : Db) (X Y fee : ℕ) → Kinds prog d D M X
   → Kinds prog d D M Y → eqb Y X ≡ false → perc.CoreTrade.feeStep D M X fee d ≡ ok e
@@ -311,7 +321,9 @@ open-seg a A B {E = E} {CE = CE} {FS = FS} db post kA0 kB0 ab cA cB fM fA fB h =
   let S9 = seg-mkt a.prog D M A B {E = E} {CE = CE} {FS = FS} d8 b9.0 e9 [] S8.2 S8.1 ba
       (om d8 M a.qty a.exec o D A S8.2).0 (om d8 M a.qty a.exec o D A S8.2).1
       (om d8 M a.qty a.exec o D A S8.2).2 (om d8 M a.qty a.exec o D A S8.2).3
-      (om d8 M a.qty a.exec o D A S8.2).4 b9.1 fM fA in
+      (om d8 M a.qty a.exec o D A S8.2).4
+      (λ c oo. let V = perc.CoreRed.openv-oir d5 M A B kA kB a.qty (step-ok _ [] d5 b6.0 b6.1).0 in
+        perc.CoreRed.open-oir d8 M a.qty a.exec o S8.2.lM V.0 V.1 V.2 V.3 V.4 V.5) b9.1 fM fA in
   -- 10.-13. credit + sync of A, then of B
   let d9 = b9.0 in
   let b10 = bind-ok (step (perc.CoreLiq.creditChecks d9 M A kA o.addL) (perc.CoreLiq.creditEffects d9 M A kA 1 o.addL) d9) _ post b9.2 in
@@ -336,13 +348,14 @@ open-seg a A B {E = E} {CE = CE} {FS = FS} db post kA0 kB0 ab cA cB fM fA fB h =
 pub pm : (d : Db) (M qty exec oiSide fee : ℕ) (D F : ℕ) → {prog : ℕ} → Kinds prog d D M F →
   let es = cond (eqb fee 0) [] [ wfield 8 M 352 (cond (perc.CoreTrade.premOn d M exec oiSide) (perc.CoreTrade.premV d M qty exec oiSide) (fld 8 d M 352)) ] in
   ((k : ℕ) → eqb k M ≡ false → mem k (svm.Contract.foot es) ≡ false) × (svm.Serial.noLam es ≡ true) × (quiet es D M F ≡ true)
-  × (missesAll es F 88 8 ≡ true) × (missesAll es F 16 8 ≡ true)
+  × (missesAll es F 88 8 ≡ true) × (missesAll es F 16 8 ≡ true) × (perc.CoreRefresh.oiQuiet es M ≡ true)
 pm d M qty exec oiSide fee D F kd = bsp (eqb fee 0)
   (λ z. rw z ( λ k b. unfold svm.Contract.foot mem in refl , unfold svm.Serial.noLam in refl , unfold quiet missesAll in refl
-             , unfold missesAll in refl , unfold missesAll in refl ))
+             , unfold missesAll in refl , unfold missesAll in refl , unfold perc.CoreRefresh.oiQuiet missesAll in refl ))
   (λ z. rw z ( λ k b. unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf b , unfold svm.Serial.noLam in refl
              , unfold quiet missesAll svm.Contract.misses in grind_qf (kd.dm, kd.df, kd.mf)
-             , unfold missesAll svm.Contract.misses in grind_qf kd.mf , unfold missesAll svm.Contract.misses in grind_qf kd.mf ))
+             , unfold missesAll svm.Contract.misses in grind_qf kd.mf , unfold missesAll svm.Contract.misses in grind_qf kd.mf
+             , unfold perc.CoreRefresh.oiQuiet missesAll svm.Contract.misses in grind_qf ))
 
 -- ---- MODES 2 / 3 (hand-off from the seller L to the buyer S)
 pub hand-seg : (a : perc.CoreTrade.TA) (mode L S : ℕ) {E CE FS : ℕ → Type 0} (db post : Db)
@@ -387,7 +400,8 @@ hand-seg a mode L S {E = E} {CE = CE} {FS = FS} db post kL0 kS0 ls cL cS fM fL f
       (unfold perc.CoreLiq.debitEffects svm.Serial.noLam in grind_qf)
       (unfold quiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf (kL3.dm, kL3.df, kL3.mf))
       (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf kL3.mf)
-      (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf kL3.mf) b4.1 fM fL in
+      (unfold perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf kL3.mf)
+      (unfold perc.CoreRefresh.oiQuiet perc.CoreLiq.debitEffects missesAll svm.Contract.misses in grind_qf kL3.mf) b4.1 fM fL in
   let b5 = bind-ok (perc.CoreLiq.syncStep M L kS a.slot b4.0) _ post b4.2 in
   let q5 = step-ok (perc.CoreLiq.syncChecks b4.0 M L kS) (perc.CoreLiq.syncEffects b4.0 M L kS a.slot) b4.0 b5.0 (unfold perc.CoreLiq.syncStep in b5.1) in
   let S5 = seg-sync a.prog D M L kS a.slot {E = E} {CE = CE} {FS = FS} b4.0 b5.0 S4.1 kS8 q5.0 q5.1 fM fL in
@@ -409,7 +423,7 @@ hand-seg a mode L S {E = E} {CE = CE} {FS = FS} db post kL0 kS0 ls cL cS fM fL f
   let e9 = cond (eqb fee 0) [] [ wfield 8 M 352 (cond (perc.CoreTrade.premOn d8 M a.exec oiSide) (perc.CoreTrade.premV d8 M a.qty a.exec oiSide) (fld 8 d8 M 352)) ] in
   let b9 = bind-ok (step [] e9 d8) _ post b8.2 in
   let P9 = pm d8 M a.qty a.exec oiSide fee D S S8.1 in
-  let S9 = seg-mkt a.prog D M S L {E = E} {CE = CE} {FS = FS} d8 b9.0 e9 [] S8.1 S8.2 ls P9.0 P9.1 P9.2 P9.3 P9.4 b9.1 fM fS in
+  let S9 = seg-mkt a.prog D M S L {E = E} {CE = CE} {FS = FS} d8 b9.0 e9 [] S8.1 S8.2 ls P9.0 P9.1 P9.2 P9.3 P9.4 (λ c o. perc.CoreRefresh.oir-miss e9 d8 M P9.5 o) b9.1 fM fS in
   -- 10., 11. the buyer's credit and sync
   let d9 = b9.0 in
   let b10 = bind-ok (step (perc.CoreLiq.creditChecks d9 M S kB xf) (perc.CoreLiq.creditEffects d9 M S kB tgt xf) d9) _ post b9.2 in
