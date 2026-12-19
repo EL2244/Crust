@@ -1392,3 +1392,33 @@ hand-mo a mode L S db post md kL0 kS0 ls W oir cfg h I =
     go-mf : {x y : Db} → (mode ≡ 2) ⊎ (mode ≡ 3) → MF x y a.M → fld 8 y a.M (cond (eqb (tgtM mode) 1) 224 232) ≡ fld 8 x a.M (rawM mode)
     go-mf (inl e) m = rw e (m 224 (inr (inr (inr (inr (inr (inr (inl refl))))))))
     go-mf (inr e) m = rw e (m 232 (inr (inr (inr (inr (inr (inr (inr refl))))))))
+
+-- ==== AN OPEN's SLOT after its find-or-alloc (flat, or live on the side it opens): its raw within that side's raw
+pub alloc-one : (core : ℕ) (db : Db) (M S mid s : ℕ) → (s ≡ 1) ⊎ (s ≡ 2) → perc.LegTrade.LegW core db
+  → perc.LegSum.SM core db M → perc.LegSum.SF core db S → allOk (perc.CoreLiq.allocChecks db S M mid) ≡ true
+  → (eqb (fld 1 (svm.Contract.apply (perc.CoreLiq.allocEffects db S M mid) db) S (legB (perc.CoreLiq.slotOf db S mid) + 1)) 0
+      || eqb (fld 1 (svm.Contract.apply (perc.CoreLiq.allocEffects db S M mid) db) S (legB (perc.CoreLiq.slotOf db S mid) + 1)) s) ≡ true
+  → fld 8 (svm.Contract.apply (perc.CoreLiq.allocEffects db S M mid) db) S (legB (perc.CoreLiq.slotOf db S mid) + 48) ≤ fld 8 db M (cond (eqb s 1) 224 232)
+unfolding perc.CoreLiq.allocEffects
+alloc-one core db M S mid s ss W sm sS ac sd = bsp (ltb (perc.CoreRefresh.findLeg db S mid) 8)
+  (λ e. let kB = perc.CoreRefresh.findLeg db S mid in
+    let b8 : kB < 8 = (native.Bool.ltb-eq-true_iff _ _).0 e in
+    let key : fld 32 db S (legB kB + 16) ≡ M = (eqb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
+    let act : eqb (fld 1 db S (legB kB)) 0 ≡ false = grind_qf (perc.Showcase.PnlStep.findLeg-hit0 db S mid b8) in
+    let sd0 : (eqb (fld 1 db S (legB kB + 1)) 0 || eqb (fld 1 db S (legB kB + 1)) s) ≡ true = rw (e, svm.Contract.apply-nil db) at sd in
+    let ol = perc.LegSum.sf-ol core db S sS in
+    let LR = perc.LegUse.leg-le-raw core db M S kB b8 (W.0.1 0 (inl refl)) (W.0.1 1 (inr (inl refl))) sm sS act key in
+    rw (e, svm.Contract.apply-nil db) (bsp (eqb (fld 1 db S (legB kB + 1)) 0)
+      (λ z. rw ((W.0.0 S ol.0 ol.1 kB b8).0 ((eqb-eq-true_iff _ _).0 z)) omega)
+      (λ z. let zs : fld 1 db S (legB kB + 1) ≡ s = (eqb-eq-true_iff _ _).0 (grind_qf (sd0, z)) in go ss LR zs)))
+  (λ e. let j = perc.CoreLiq.findEmpty db S in
+    let j8 : j < 8 = (native.Bool.ltb-eq-true_iff _ _).0 (unfold perc.CoreLiq.allocChecks allOk in grind_qf (rw e at ac)) in
+    let lS = (perc.LegSum.sf-ol core db S sS).1 in
+    let z48 : fld 8 (svm.Contract.apply (perc.Showcase.PnlStep.allocL S M mid j) db) S (legB j + 48) ≡ 0 = unfold perc.Showcase.PnlStep.allocL in simp (svm.Contract.fx, lS) (grind j8) in
+    rw (e, z48) omega)
+  where
+    go : {kB : ℕ} → (s ≡ 1) ⊎ (s ≡ 2)
+      → (fld 1 db S (legB kB + 1) ≡ 1 → fld 8 db S (legB kB + 48) ≤ fld 8 db M 224) × (fld 1 db S (legB kB + 1) ≡ 2 → fld 8 db S (legB kB + 48) ≤ fld 8 db M 232)
+      → fld 1 db S (legB kB + 1) ≡ s → fld 8 db S (legB kB + 48) ≤ fld 8 db M (cond (eqb s 1) 224 232)
+    go (inl e) LR zs = rw e (LR.0 (zs ∙ e))
+    go (inr e) LR zs = rw e (LR.1 (zs ∙ e))
