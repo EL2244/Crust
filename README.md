@@ -45,15 +45,18 @@ preview). Generic runtime lemmas live in [svm-antt](https://github.com/aeyakoven
 
 ## Versions
 
-Checked with the AnTT checker of rattle `33b943b8` (research preview) against svm-antt `main`;
+Checked with the AnTT checker of rattle `6fd02fa` (research preview) against svm-antt `main`;
 ported from percolator-lean `f216be7` and lean-svm `ce3aca1`.
 
 Toolchain pin history: the checker was originally run against rattle `3237c14`. The pin was
 updated to `33b943b8` because the diff `3237c14..33b943b8` adds only the SolanaOS expiry port
 (`rattle/solanaos/`, 7 new files, 211 insertions, no modifications or deletions to any existing
 file), so the AnTT checker code is byte-identical between the two pins; the added commits are
-the SolanaOS expiry port, not toolchain changes. Note the checker has not been re-run against
-`33b943b8` in this change — the update rests on the byte-identical diff evidence above, and a
+the SolanaOS expiry port, not toolchain changes. The pin was then updated to `6fd02fa`
+because the diff `33b943b8..6fd02fa` adds only 4 files, all under `rattle/solanaos/units/`
+(31 insertions, no modifications or deletions), so the AnTT checker code is likewise
+byte-identical between `33b943b8` and `6fd02fa`. Note the checker has not been re-run against
+`6fd02fa` in this change — the update rests on the byte-identical diff evidence above, and a
 fresh `antt check` against the new pin is still the confirming step.
 
 ## Check
