@@ -819,3 +819,84 @@ and no carried invariant gives that.
 | `TypedResolveFrontedDebt.compiled_settleAndRefreshLeg_preserves_debt` | plumbing (a `Ptr`-level kernel lemma). Model analog: `refresh-debt`, which requires no loss-quotient saturation where Lean adds the excess to U. | `refresh-debt` |
 | `TypedResolveFrontedDebt.frontedDebtInv_trace` and the genesis/trace debt rows | covered (TRACE), model-level. Same inequality over the legs, with U = U0 + Σ uncovered + Σ loss-saturation excess, as Lean adds that excess to U. Differences: carried while the market is not RESOLVED; the non-vacuity witness is flat. (Before db6fe7d op 13 was outside the world's dispatch.) | `frontedDebtInv-unc-trace` |
 | `TypedResolveFrontedDebt.dispatch_resolveMarket_fronted_le_uncovered_debt` (derived from the history, not a premise) | covered (TRACE): every top-level resolve runs with fronted ≤ the allowance at its own pre-state. Premises at genesis: the bundle and INV-W. | `resolve-fronted-trace` |
+
+## Entry #4 (CLEAR WIN): the insurance / buffer LP exit, on the certified bytes, from every reachable state
+
+**Statement** (`perc.LpExitBytes.lp-exit-bytes`, src/LpExitBytes.antt). From ANY state s0 reachable along ANY trace of
+`perc.Global.world` from a genesis with INV-1 / INV-2 / INV-3 and the share ledger (`ShareSum`), an LP holding a
+receipt exits with signed transactions:
+
+1. **request** (op 4) at s0 is a step of the world;
+2. then **ANY trace** s1 →* s2 (other users' deposits, withdrawals, NAV moves, Core ops, vault ops, third-party CPIs,
+   any slots) in which the LP signs no other insurance instruction on that receipt;
+3. **withdraw** (op 2) at s2 is a step of the world. The LP's token account gains **exactly** `wPay` =
+   min(floor(burn · live cash / totalShares), the queued ticket cap);
+4. after a full withdrawal, **close** (op 3) is a step of the world. The receipt's rent comes back to the owner in full.
+
+Each of the three runs on the compiled insurance program under the metered budget and **halts with r0 = 0**, leaving
+the serialized image of the world's post-state (`Halts`). The delay-0 instant path is not stated yet (caveats).
+
+**Criterion 1: the program is in Prog.** `perc.Prog.InsFull.insFull` (src/Prog/InsFull.antt) is compiled by
+svm-antt's compiler `svm.sBPF.Compile.compile`.
+
+**Criterion 2: the chain to the ELF bytes.**
+* The bridges `perc.Prog.InsBridge` / `InsBridgeD` / `InsBridgeW` tie the module model the world runs
+  (`perc.Ins.Module`, `world-ins345` / `world-ins2`) to the Prog's semantics.
+* `svm.sBPF.Prologue.compile-ok` is the compiler, proved once for every well-formed Prog.
+* The metered `runCodeM` uses `perc.Prog.InsMeter.KIns`: the withdrawal ≤ 49,852 CU on the 10-account witness, the
+  close 49,636.
+* `perc.Bin.Ins.ins345-bytes-world` and `perc.Bin.InsCall.withdraw-bytes-world` conclude `OutW`: the bytes end
+  exactly as the world's run.
+* `out-ok` turns the world's success into: halted, r0 = 0, image of the post-state.
+* The shipped bytes are `insFullElf = elf (compile insFull)`. `emit src/Prog/InsFull.antt insFullElf` gives 184,992
+  B, sha256 `92e2b3f84aa5c09c21179f168c186fe6e0d2b66c02cdb0d81c36c78571c44a7d` (re-emitted 2026-12-19).
+
+**Criterion 3: beyond Lean.** Lean's closest theorems at 74c779d are in
+Percolator/Verify/PromiseInsBufWithdrawCpi.lean.
+* `withdraw_cpi_settled` (:1877) assumes `(en : (wLoc).Enabled … c.acctOrEmpty)`, i.e. the module's withdrawal
+  requires at the withdraw state, and `(funded : LedgerFunds c)`, `(ledger : CoreLedger (bundle10 S) stack linked pay)`.
+* `delayed_settlement_of_ledger` (:2303) and `cancel_request_withdraw_close_trace` (:3037) re-assume, after the wait,
+  `WithdrawBase next wm sg ix …`, `LedgerFunds next` and `CoreLedger (bundle10 S2) stack linked pay`.
+* Their wait is `advanceSlot` only: no other transaction runs between request and withdraw.
+
+Here:
+* **The module's requires are derived** (#228 gap 5), by `wd-ready` from:
+  - the request;
+  - the receipt kept since (`ins-receipt-trace`);
+  - the pool's immutables (`PoolWatch.pool-trace`, new);
+  - the share ledger (`ShareSum.share-trace`, new, TRACE). It gives `curSh ≤ totalShares` and `totalShares > 0` at
+    any reachable state.
+* **Core's ledger solvency is derived** (#228 gap 6) from INV-1 / 2 / 3 over the trace (`ins-exit-step`).
+* **The wait is ANY trace**, not a clock tick.
+* **The result is on the compiled bytes**, not on the Lean model's dispatch.
+
+**Criterion 4: LOC.** Same rule on both sides: the name-based declaration closure of the theorem inside the program
+repository. The runtime / SVM library is listed but not compared (svm-antt here, lean-svm there; lean-svm not measured).
+Tools: tools/showcase_tloc.py here, and tools/lean_loc.py widened from `Percolator/Verify` to all of `Percolator/`.
+
+| side | theorem | own lines | closure in the program repo | runtime / compiler library |
+|---|---|---:|---:|---:|
+| AnTT | `lp-exit-bytes` (request → any trace → withdraw → close, on the bytes) | 58 | 15,365 (Showcase 1,097 + rest 14,268) | svm-antt 12,607 (incl. the compiler and its proof to the bytes) |
+| Lean | `withdraw_cpi_settled` | 196 | 20,898 | lean-svm (not measured) |
+| Lean | `delayed_settlement_of_ledger` | 87 | 20,898 | lean-svm (not measured) |
+| Lean | `cancel_request_withdraw_close_trace` | 142 | 21,424 | lean-svm (not measured) |
+
+New for this entry: src/LpExitBytes.antt 614, src/ShareSum.antt 578, src/PoolWatch.antt 151 (1,343 lines).
+
+**Non-vacuity, and honest caveats.**
+* **Witnesses (STEP):**
+  - `perc.Bin.InsCall.withdraw-world-witness`: the funded withdrawal succeeds through the world and the bytes halt
+    with 49,852 CU.
+  - `perc.Bin.Ins.ins345-witness`: the close halts with 49,636 CU.
+  - `NonVacuity.nv-exit` / `nv-exit1`: the exit step pays the LP through the world.
+* **Not yet:** a single fixture running the whole chain (request → wait → withdraw → close) through the world, and a
+  fixture for `ShareSum` at a genesis.
+* **Premises, beyond the genesis invariants:**
+  - The client facts of each transaction: accounts, privileges, data and send slot (`WdTx`, `ClTx`); the request's
+    own requires at its pre-state; `WdCore`, the Core and token account facts at the withdrawal's own pre-state; the
+    owner's lamport room before the close.
+  - Named runtime trust: `InsRt` (code = `compile insFull`, input serialization, clock, the KIns budget, lamports < 2^64)
+    and `WdRt` (pool PDA under S, CPI metas and privileges, account translation, Core's CU ≤ B within the CPI budget).
+  - The ELF loader (`elf` → code) is runtime TCB.
+* **Not yet stated:** the delay-0 instant path (no request).
+* **LOC:** name-based closures over-approximate where bare names collide, on both sides.
