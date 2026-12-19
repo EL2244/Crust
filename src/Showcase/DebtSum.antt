@@ -1358,3 +1358,27 @@ sar-mk D M F j slot v d o md mf r = svm.Contract.fld-apply-miss _ d M o 8 (unfol
     sel (inr (inl e)) = rw e (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (md, mf))
     sel (inr (inr (inl e))) = rw e (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (md, mf))
     sel (inr (inr (inr e))) = rw e (unfold perc.CoreLiq.sarEffects svm.Contract.missesAll svm.Contract.misses in grind_qf (md, mf))
+
+-- ==== A FREE zeroes a flat empty slot: no raw·entry term moves
+pub free-ei : (d e : Db) (F j M2 : ℕ) → j < 8 → length (d F).bytes ≡ 976 → perc.CoreLiq.freeStep F j d ≡ svm.Account.ok e
+  → (k : ℕ) → eI e k M2 ≡ eI d k M2
+free-ei d e F j M2 j8 lF h k =
+  let fl = not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 1 d F (legB j + 1)) 0 && eqb (fld 8 d F (legB j + 48)) 0
+        && eqb (fld 8 d F (legB j + 64)) 0 && eqb (fld 8 d F (legB j + 96)) 0 in
+  let h1 : cond fl (svm.Contract.step [] (perc.CoreRefresh.zeroLeg F (legB j)) d) (svm.Account.ok d) ≡ svm.Account.ok e = unfold perc.CoreLiq.freeStep in h in
+  bsp fl
+    (λ z. let es = perc.CoreRefresh.zeroLeg F (legB j) in
+      let q = svm.Contract.step-ok [] es d e (rw z at h1) in
+      let s0 : fld 1 d F (legB j + 1) ≡ 0 = (eqb-eq-true_iff _ _).0 (grind_qf z) in
+      bsp (eqb k F)
+        (λ y. let ek = (eqb-eq-true_iff _ _).0 y in
+          let c = ei-conf es d F M2 j (perc.LegSum.zero-conf F j) j8 in
+          let zr = perc.LockSum.zero-reads d F j j8 lF in
+          let pre0 : eSlot (d F).bytes M2 j ≡ 0 = unfold eSlot slotOn perc.LegSum.sideSel in
+              let a1 : rd 1 (d F).bytes (legB j + 1) ≡ 0 = unfold fld in s0 in
+              rw a1 (bsp (not (eqb (rd 1 (d F).bytes (legB j)) 0) && eqb (rd 32 (d F).bytes (legB j + 16)) M2) (λ t. rw t refl) (λ t. rw t refl)) in
+          let post0 : eSlot (svm.Contract.apply es d F).bytes M2 j ≡ 0 = unfold eSlot slotOn in
+              let a0 : rd 1 (svm.Contract.apply es d F).bytes (legB j) ≡ 0 = unfold fld in zr.0 in rw a0 refl in
+          rw (ek, ← q.1) (omega (c, pre0, post0)))
+        (λ y. rw (← q.1) (rw (svm.Contract.apply-frame es d k (unfold perc.CoreRefresh.zeroLeg svm.Contract.foot svm.Contract.effKey mem in grind_qf y)) refl)))
+    (λ z. let p : d ≡ e = perc.CoreLiqPost.ok-inj d e (rw z at h1) in rw p refl)
