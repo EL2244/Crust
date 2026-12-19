@@ -194,3 +194,47 @@ close-post ix db post H h =
     k88 : (ltb (perc.CoreRefresh.findLeg db (key ix 2) (fld 8 db (key ix 1) 8)) 8 && ltb (perc.CoreRefresh.findLeg db (key ix 4) (fld 8 db (key ix 1) 8)) 8) ≡ true
       → (perc.CoreRefresh.findLeg db (key ix 2) (fld 8 db (key ix 1) 8) < 8) × (perc.CoreRefresh.findLeg db (key ix 4) (fld 8 db (key ix 1) 8) < 8)
     k88 x = ((ltb-eq-true_iff _ _).0 (grind_qf x), (ltb-eq-true_iff _ _).0 (grind_qf x))
+
+-- the slot `findOrAllocLegSlot` picks is a real slot once its requires pass
+pub alloc-k8 : (d : Db) (L M mid : ℕ) → allOk (perc.CoreLiq.allocChecks d L M mid) ≡ true → perc.CoreLiq.slotOf d L mid < 8
+alloc-k8 d L M mid ac = bsp (ltb (perc.CoreRefresh.findLeg d L mid) 8)
+  (λ e. let x : perc.CoreRefresh.findLeg d L mid < 8 = (ltb-eq-true_iff _ _).0 e in rw e x)
+  (λ e. let y : ltb (perc.CoreLiq.findEmpty d L) 8 ≡ true = unfold perc.CoreLiq.allocChecks allOk in grind_qf (ac, e) in
+    let x : perc.CoreLiq.findEmpty d L < 8 = (ltb-eq-true_iff _ _).0 y in rw e x)
+
+pub alloc-seg : (ix : Ix) (db d e : Db) (X Y mid : ℕ) (cs : List (Bool × ℕ)) → Kinds ix.prog d (key ix 0) (key ix 1) X
+  → Kinds ix.prog d (key ix 0) (key ix 1) Y → eqb Y X ≡ false
+  → step cs (perc.CoreLiq.allocEffects d X (key ix 1) mid) d ≡ ok e → mem (key ix 1) ix.accs ≡ true → mem X ix.accs ≡ true
+  → TS ix db d e × Kinds ix.prog e (key ix 0) (key ix 1) X × Kinds ix.prog e (key ix 0) (key ix 1) Y
+alloc-seg ix db d e X Y mid cs kx ky yx h fm fx =
+  seg-pfl ix db d e X Y (perc.CoreLiq.allocEffects d X (key ix 1) mid) cs kx ky yx
+    (λ k b c. unfold perc.CoreLiq.allocEffects in bsp (ltb (perc.CoreRefresh.findLeg d X mid) 8)
+      (λ z. rw z (unfold svm.Contract.foot mem in refl)) (λ z. rw z (unfold svm.Contract.foot svm.Contract.effKey mem in grind_qf c)))
+    (unfold perc.CoreLiq.allocEffects svm.Serial.noLam in bsp (ltb (perc.CoreRefresh.findLeg d X mid) 8) (λ z. rw z refl) (λ z. rw z refl))
+    (unfold quiet perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
+    (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
+    (unfold perc.CoreLiq.allocEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf)) h fm fx
+
+pub credit-seg : (ix : Ix) (db d e : Db) (X Y k side add : ℕ) (cs : List (Bool × ℕ)) → Kinds ix.prog d (key ix 0) (key ix 1) X
+  → Kinds ix.prog d (key ix 0) (key ix 1) Y → eqb Y X ≡ false
+  → step cs (perc.CoreLiq.creditEffects d (key ix 1) X k side add) d ≡ ok e → mem (key ix 1) ix.accs ≡ true → mem X ix.accs ≡ true
+  → TS ix db d e × Kinds ix.prog e (key ix 0) (key ix 1) X × Kinds ix.prog e (key ix 0) (key ix 1) Y
+credit-seg ix db d e X Y k side add cs kx ky yx h fm fx =
+  seg-pfl ix db d e X Y (perc.CoreLiq.creditEffects d (key ix 1) X k side add) cs kx ky yx
+    (λ j b c. unfold perc.CoreLiq.creditEffects svm.Contract.foot svm.Contract.effKey mem in
+      bsp (eqb (fld 1 d X (perc.CoreRefresh.legB k + 1)) 0) (λ z. rw z (grind_qf (b, c))) (λ z. rw z (grind_qf (b, c))))
+    (unfold perc.CoreLiq.creditEffects svm.Serial.noLam in bsp (eqb (fld 1 d X (perc.CoreRefresh.legB k + 1)) 0) (λ z. rw z refl) (λ z. rw z refl))
+    (unfold quiet perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
+    (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf))
+    (unfold perc.CoreLiq.creditEffects missesAll svm.Contract.misses in grind_qf (kx.dm, kx.df, kx.mf)) h fm fx
+
+pub fee-seg : (ix : Ix) (db d e : Db) (X Y fee : ℕ) → Kinds ix.prog d (key ix 0) (key ix 1) X
+  → Kinds ix.prog d (key ix 0) (key ix 1) Y → eqb Y X ≡ false → perc.CoreTrade.feeStep (key ix 0) (key ix 1) X fee d ≡ ok e
+  → TCE ix db X → mem (key ix 1) ix.accs ≡ true → mem X ix.accs ≡ true
+  → TS ix db d e × Kinds ix.prog e (key ix 0) (key ix 1) X × Kinds ix.prog e (key ix 0) (key ix 1) Y
+unfolding perc.CoreTrade.feeStep
+fee-seg ix db d e X Y fee kx ky yx h ce fm fx = bsp (eqb fee 0)
+  (λ z. let p : d ≡ e = ok-inj d e (rw z at h) in (seg-stop d e p, rw (← p) kx, rw (← p) ky))
+  (λ z. let q = step-ok _ _ d e (rw z at h) in
+    let S = seg-tfee ix.prog (key ix 0) (key ix 1) X fee {E = TE} {CE = TCE ix db} {FS = LFS ix} d e kx q.0 q.1 ce fm fx in
+    (S.0, S.1, S.2 Y ky yx))

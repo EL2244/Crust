@@ -168,18 +168,24 @@ pub record TA : Type 0 where
   pub mkts : List ℕ
   pub slot : ℕ
 
+unfoldable pub openPre : TA → Db → List (Bool × ℕ)
+openPre a d0 = let M = a.M in let last = fld 8 d0 M 88 in let age = cond (leb last a.slot) (a.slot - last) 0 in
+  [ (ltb 0 a.qty, invalidParams), (eqb (fld 1 d0 M 4) 0, invalidStatus), (leb age (fld 8 d0 M 112), oracleStale) ]
+
+unfoldable pub sidesOk : ℕ → ℕ → List (Bool × ℕ)
+sidesOk sA sB = [ (eqb sA 0 || eqb sA 1, invalidSide), (eqb sB 0 || eqb sB 2, invalidSide) ]
+
 unfoldable pub tradeOpen : TA → ℕ → ℕ → Db → Res Db
 tradeOpen a A B d0 =
   let D = a.D in let M = a.M in let mid = fld 8 d0 M 8 in
   let last = fld 8 d0 M 88 in let age = cond (leb last a.slot) (a.slot - last) 0 in
   let kA = slotOf d0 A mid in
-  bind (step (std.List.◌++◌ [ (ltb 0 a.qty, invalidParams), (eqb (fld 1 d0 M 4) 0, invalidStatus), (leb age (fld 8 d0 M 112), oracleStale) ]
-              (allocChecks d0 A M mid)) (allocEffects d0 A M mid) d0) (λ d1.
+  bind (step (std.List.◌++◌ (openPre a d0) (allocChecks d0 A M mid)) (allocEffects d0 A M mid) d0) (λ d1.
   let kB = slotOf d1 B mid in
   bind (step (allocChecks d1 B M mid) (allocEffects d1 B M mid) d1) (λ d2.
   let sA = fld 1 d2 A (legB kA + 1) in let sB = fld 1 d2 B (legB kB + 1) in
   let uA = refreshVG false d2 D M A kA a.slot in
-  bind (step (std.List.◌++◌ [ (eqb sA 0 || eqb sA 1, invalidSide), (eqb sB 0 || eqb sB 2, invalidSide) ] uA.cs) (sarEffects D M A kA a.slot uA) d2) (λ d3.
+  bind (step (std.List.◌++◌ (sidesOk sA sB) uA.cs) (sarEffects D M A kA a.slot uA) d2) (λ d3.
   let uB = refreshVG false d3 D M B kB a.slot in
   bind (step uB.cs (sarEffects D M B kB a.slot uB) d3) (λ d4.
   bind (spreadStep M A B a.qty a.exec true d4) (λ d5.
