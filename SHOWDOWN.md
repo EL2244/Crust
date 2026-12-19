@@ -664,9 +664,28 @@ Lean's `FrontedDebtInv` induction for refresh, oracle and resolve.
     `Same`/`Mv`/`Mv1` carries `lam`), and foreign code can only add lamports to a Core account (`Kept`).
   * The genesis fixture's portfolio has 1 lamport.
 
+**The carried form (`src/Showcase/DebtSum.antt`).** `FDI core U db M` is the following, for every covering list S:
+
+    (tp + fronted)·D + kL·rawL + kS·rawS ≤ (rp + U)·D + Σ_S raw·entry
+
+* Every term is ℕ, so there are no sign cases.
+* `kmass-sum` turns Σ_S raw·k_side into the market's k mass, using the exact sums.
+* `fdi-legs` recovers Lean's per-leg signed form.
+* `fdi-flat` covers a flat market (resolve requires one): tp + fronted ≤ rp + U.
+
+Steps proved so far:
+* `fdi-oracle`: op 4 keeps FDI on every market. On its own market this needs OI balanced and within raw, via
+  `oracle-kmass`.
+* `fdi-settle` / `fdi-rf`: the settle of an open leg (op 10, and every settle stage) keeps FDI, with U grown by
+  sf − charge. It combines `refresh-debt` with the `bridge` dPos + raw·k = dNeg + raw·entry.
+* `ei-conf`: a slot-confined step moves a portfolio's Σ raw·entry only by that slot's term.
+
 **Still missing for the TRACE theorem (`frontedDebtInv_trace` and the genesis/trace rows):**
-* the signed debt summand Σ raw·(entry − k) over a covering list, built on the exact sums;
-* the per-step debt lemmas for trade, liquidation and op 23.
+* The OI clause `status ≡ 0 → oiL ≡ oiS` at TRACE scope. It is proposed as a fifth `OiR` component; antt-port is
+  asked.
+* Steps for trade, liquidation (takeover / ADL / fee), op 23, clear and the remaining ops.
+* The induction with U as a history fold.
+* Loss saturation, absorbed into U as Lean does. Today it is a step premise.
 
 U is already the history function `CounterSum.reachUnc`, and the fuzzer finds no violation.
 
