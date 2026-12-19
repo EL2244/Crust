@@ -331,3 +331,56 @@ pub ei-quiet : (es : List svm.Contract.Eff) (d : Db) (F M : ℕ)
       × (svm.Contract.missesAll es F (legB i + 16) 32 ≡ true) × (svm.Contract.missesAll es F (legB i + 48) 8 ≡ true) × (svm.Contract.missesAll es F (legB i + 56) 8 ≡ true))
   → eI (svm.Contract.apply es d) F M ≡ eI d F M
 ei-quiet es d F M h = es-eq (d F).bytes (svm.Contract.apply es d F).bytes M 8 (λ i hi. let q = h i hi in eslot-miss es d F M i q.0 q.1 q.2 q.3 q.4)
+
+-- ==== THE REFRESH'S WRITES (op 10's, and every settle stage's): an open leg is never freed by its own settle
+-- (freeing needs side 0), its entry becomes k (or stays, when raw is 0), and nothing else of its slot moves
+pub rf-free : (ab : Bool) (db : Db) (D M F j slot : ℕ) → slotOn (db F).bytes M 9 j ≡ true
+  → (perc.CoreRefresh.refreshVG ab db D M F j slot).free ≡ false
+rf-free ab db D M F j slot on =
+  let sd : not (eqb (rd 1 (db F).bytes (legB j + 1)) 0) ≡ true = unfold slotOn perc.LegSum.sideSel in grind_qf on in
+  unfold perc.CoreRefresh.refreshVG fld in grind_qf sd
+
+pub pick-e : (s r k e : ℕ) → not (eqb s 0) ≡ true → r * cond (not (eqb s 0) && ltb 0 r) k e ≡ r * k
+pick-e s r k e h = bsp (ltb 0 r) (λ p. rw (h, p) refl) (λ p. let z : r ≡ 0 = omega ((ltb-eq-false_iff _ _).0 p) in rw z omega)
+
+pub rf-eslot : (ab : Bool) (db : Db) (D M F j slot : ℕ) → j < 8 → slotOn (db F).bytes M 9 j ≡ true
+  → eqb D F ≡ false → eqb M F ≡ false → length (db F).bytes ≡ 976
+  → let p = svm.Contract.apply (perc.CoreRefresh.refreshEffects D M F j slot (perc.CoreRefresh.refreshVG ab db D M F j slot)) db in
+    eSlot (p F).bytes M j ≡ fld 8 db F (legB j + 48) * perc.Showcase.DebtStep.kOf db M F j
+rf-eslot ab db D M F j slot j8 on df mf lF =
+  let v = perc.CoreRefresh.refreshVG ab db D M F j slot in
+  let es = perc.CoreRefresh.refreshEffects D M F j slot v in
+  let fr = rf-free ab db D M F j slot on in
+  let mi = λ (o w : ℕ) (h : svm.Contract.missesAll es F o w ≡ true). svm.Contract.fld-apply-miss es db F o w h in
+  let m0 : svm.Contract.missesAll es F (legB j) 1 ≡ true = unfold perc.CoreRefresh.refreshEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (df, mf)) in
+  let m1 : svm.Contract.missesAll es F (legB j + 1) 1 ≡ true = unfold perc.CoreRefresh.refreshEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (df, mf)) in
+  let m16 : svm.Contract.missesAll es F (legB j + 16) 32 ≡ true = unfold perc.CoreRefresh.refreshEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (df, mf)) in
+  let m48 : svm.Contract.missesAll es F (legB j + 48) 8 ≡ true = unfold perc.CoreRefresh.refreshEffects svm.Contract.missesAll svm.Contract.misses legB in rw fr (grind_qf (df, mf)) in
+  let e0 = mi (legB j) 1 m0 in let e1 = mi (legB j + 1) 1 m1 in let e16 = mi (legB j + 16) 32 m16 in let e48 = mi (legB j + 48) 8 m48 in
+  let vlt : v.entry < perc.CoreRefresh.U64
+    = let lt1 = svm.Account.fld-lt 8 db M 256 in let lt2 = svm.Account.fld-lt 8 db M 264 in let lt3 = svm.Account.fld-lt 8 db F (legB j + 56) in
+      unfold perc.CoreRefresh.refreshVG perc.CoreRefresh.settleVG in grind (lt1, lt2, lt3) in
+  let en : fld 8 (svm.Contract.apply es db) F (legB j + 56) ≡ v.entry
+    = unfold perc.CoreRefresh.refreshEffects legB in rw fr (simp (svm.Contract.fx, df, mf, lF) (grind (vlt, j8))) in
+  let a0 : rd 1 ((svm.Contract.apply es db) F).bytes (legB j) ≡ rd 1 (db F).bytes (legB j) = unfold fld in e0 in
+  let a1 : rd 1 ((svm.Contract.apply es db) F).bytes (legB j + 1) ≡ rd 1 (db F).bytes (legB j + 1) = unfold fld in e1 in
+  let a16 : rd 32 ((svm.Contract.apply es db) F).bytes (legB j + 16) ≡ rd 32 (db F).bytes (legB j + 16) = unfold fld in e16 in
+  let a48 : rd 8 ((svm.Contract.apply es db) F).bytes (legB j + 48) ≡ rd 8 (db F).bytes (legB j + 48) = unfold fld in e48 in
+  let a56 : rd 8 ((svm.Contract.apply es db) F).bytes (legB j + 56) ≡ v.entry = unfold fld in en in
+  let on2 : slotOn ((svm.Contract.apply es db) F).bytes M 9 j ≡ true = unfold slotOn in rw (a0, a1, a16) (unfold slotOn in on) in
+  let sd : not (eqb (fld 1 db F (legB j + 1)) 0) ≡ true = unfold slotOn perc.LegSum.sideSel fld in grind_qf on in
+  let ve : fld 8 db F (legB j + 48) * v.entry ≡ fld 8 db F (legB j + 48) * perc.Showcase.DebtStep.kOf db M F j
+    = unfold perc.CoreRefresh.refreshVG perc.CoreRefresh.settleVG perc.Showcase.DebtStep.kOf in
+      pick-e (fld 1 db F (legB j + 1)) (fld 8 db F (legB j + 48)) (fld 8 db M (cond (eqb (fld 1 db F (legB j + 1)) 1) 256 264)) (fld 8 db F (legB j + 56)) sd in
+  let ve2 : rd 8 (db F).bytes (legB j + 48) * v.entry ≡ rd 8 (db F).bytes (legB j + 48) * perc.Showcase.DebtStep.kOf db M F j = unfold fld in ve in
+  unfold eSlot in rw (on2, a48, a56) (unfold fld in ve2)
+
+pub rf-ei : (ab : Bool) (db : Db) (D M F j slot : ℕ) → j < 8 → slotOn (db F).bytes M 9 j ≡ true
+  → eqb D F ≡ false → eqb M F ≡ false → length (db F).bytes ≡ 976
+  → let p = svm.Contract.apply (perc.CoreRefresh.refreshEffects D M F j slot (perc.CoreRefresh.refreshVG ab db D M F j slot)) db in
+    eI p F M + fld 8 db F (legB j + 48) * fld 8 db F (legB j + 56) ≡ eI db F M + fld 8 db F (legB j + 48) * perc.Showcase.DebtStep.kOf db M F j
+rf-ei ab db D M F j slot j8 on df mf lF =
+  let es = perc.CoreRefresh.refreshEffects D M F j slot (perc.CoreRefresh.refreshVG ab db D M F j slot) in
+  let c = ei-conf es db F M j (perc.LegOwn.refresh-conf D M F j slot _ df mf) j8 in
+  let e1 : eSlot (db F).bytes M j ≡ fld 8 db F (legB j + 48) * fld 8 db F (legB j + 56) = unfold eSlot fld in rw on refl in
+  omega (c, e1, rf-eslot ab db D M F j slot j8 on df mf lF)
