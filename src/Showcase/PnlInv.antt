@@ -1,0 +1,166 @@
+-- INV-W, the PnL invariant of every market, and why every kind of step keeps it:
+--   (LS) market sums: for every market M and every duplicate-free set of portfolios, the posPnl of their legs
+--        bound to M sums to at most M's totalPosPnl;
+--   (RI) on a RESOLVED market, num ≤ den and floor(totalPosPnl * num / den) ≤ realizedPool;
+--   (MX) the pot mutex: realizedPool = 0 or insFronted = 0;
+--   (BR) every Dex's totalResidual bounds its markets' realizedPool, (BW) its totalRewards their rewardAccrued.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌*◌, ◌/◌
+from native.Bool use leb, ltb, eqb, eqb-eq-true_iff, eqb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from svm.Account use Account, Db, Ix, key, fld, mem, ok, eqb-refl
+from svm.Trace use sumV, nodupL
+from perc.Global use isDex, stateOf, linkOf, Member
+from perc.Buckets use InvB, Frozen, BStep, invB-keeps, invB-same, rd8, vOf, two-kinds
+from perc.Solvency use bsplit
+from perc.Showcase.PnlStep use lsum, cnt, legOn, st, rp, tp, num, den, fr, RI, Mx, PnlS, PnlX, lsum-eq, fld-eq
+
+-- ---- the invariant
+abbrev pub LS : ℕ → Db → Type 0
+LS core db = (M : ℕ) → stateOf core true (db M) ≡ true → (S : List ℕ) → nodupL S ≡ true
+  → ((s : ℕ) → mem s S ≡ true → stateOf core false (db s) ≡ true) → sumV (λ d s. lsum d s M) db S ≤ tp db M
+
+abbrev pub RIa : ℕ → Db → Type 0
+RIa core db = (M : ℕ) → stateOf core true (db M) ≡ true → RI db M
+
+abbrev pub MXa : ℕ → Db → Type 0
+MXa core db = (M : ℕ) → stateOf core true (db M) ≡ true → Mx db M
+
+abbrev pub BR : ℕ → Db → Type 0
+BR core db = InvB core true (rd8 176) 112 db
+
+abbrev pub BW : ℕ → Db → Type 0
+BW core db = InvB core true (rd8 304) 120 db
+
+abbrev pub InvW : ℕ → Db → Type 0
+InvW core db = LS core db × RIa core db × MXa core db × BR core db × BW core db
+
+-- ---- sums
+-- a sum whose terms do not grow, one of them (m) at most
+pub sumv-le1 : (v : Db → ℕ → ℕ) (db db' : Db) (m : ℕ) (S : List ℕ) → nodupL S ≡ true
+  → ((s : ℕ) → mem s S ≡ true → (s ≡ m → ⊥) → v db' s ≡ v db s) → v db' m ≤ v db m → sumV v db' S ≤ sumV v db S
+sumv-le1 v db db' m S nd h le = bsplit (mem m S)
+  (λ e. let x = svm.Trace.sumv-one v db db' m S nd e h in omega (x, le))
+  (λ e. rw (svm.Trace.sumv-frame v db db' S (λ s ms. h s ms (λ q. let y : mem m S ≡ true = rw q at ms in let z : true ≡ false = rw y at e in absurd cc))) omega)
+
+-- ---- THE SHAPE OF A CORE OWN-DATA STEP on (D, M, F): kinds and links kept, all else untouched
+pub record Shape (core : ℕ) (db post : Db) (D M F : ℕ) : Type 0 where
+  pub fz : Frozen core db post
+  pub frame : (k : ℕ) → eqb k D ≡ false → eqb k M ≡ false → eqb k F ≡ false → post k ≡ db k
+  pub sD : isDex core (db D) ≡ true
+  pub sM : stateOf core true (db M) ≡ true
+  pub sF : stateOf core false (db F) ≡ true
+  pub kM : fld 32 db M 16 ≡ D
+
+-- an account that is a market is not the Dex nor the portfolio of the step; a portfolio is not its Dex or market
+pub mkt-ne : (core : ℕ) (db post : Db) (D M F X : ℕ) → Shape core db post D M F → stateOf core true (db X) ≡ true
+  → (eqb X D ≡ false) × (eqb X F ≡ false)
+mkt-ne core db post D M F X S m =
+  ( (eqb-eq-false_iff _ _).1 (λ e. perc.Buckets.dex-not-state core true (db X) (rw e S.sD) m)
+  , (eqb-eq-false_iff _ _).1 (λ e. two-kinds core (db X) m (rw e S.sF)) )
+
+pub pfl-ne : (core : ℕ) (db post : Db) (D M F X : ℕ) → Shape core db post D M F → stateOf core false (db X) ≡ true
+  → (eqb X D ≡ false) × (eqb X M ≡ false)
+pfl-ne core db post D M F X S p =
+  ( (eqb-eq-false_iff _ _).1 (λ e. perc.Buckets.dex-not-state core false (db X) (rw e S.sD) p)
+  , (eqb-eq-false_iff _ _).1 (λ e. two-kinds core (db X) (rw e S.sM) p) )
+
+-- ==== AN OWN-DATA STEP KEEPS THE MARKET SUMS
+pub ls-step : (core : ℕ) (db post : Db) (D M F : ℕ) → Shape core db post D M F → PnlS db post D M F → LS core db → LS core post
+ls-step core db post D M F S pn i X xm L nd mems =
+  let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in
+  let mdb : (s : ℕ) → mem s L ≡ true → stateOf core false (db s) ≡ true = λ s m. ((S.fz s).1 false (mems s m)).0 in
+  let xn = mkt-ne core db post D M F X S xdb in
+  let v = λ (d : Db) (s : ℕ). lsum d s X in
+  -- every portfolio of the set but F is untouched
+  let same : (s : ℕ) → mem s L ≡ true → (s ≡ F → ⊥) → v post s ≡ v db s = λ s ms n.
+      let pn2 = pfl-ne core db post D M F s S (mdb s ms) in lsum-eq db post s X (S.frame s pn2.0 pn2.1 ((eqb-eq-false_iff _ _).1 n)) in
+  let base = i X xdb L nd mdb in
+  bsplit (eqb X M)
+    (λ e. let xM : X ≡ M = (eqb-eq-true_iff _ _).0 e in
+      let own : v post F + tp db X ≤ v db F + tp post X = rw xM pn.own in
+      bsplit (mem F L)
+        (λ f. let so = svm.Trace.sumv-one v db post F L nd f same in omega (so, own, base))
+        (λ f. let nF : (s : ℕ) → mem s L ≡ true → (s ≡ F → ⊥) = λ s ms q. let y : mem F L ≡ true = rw q at ms in let z : true ≡ false = rw y at f in absurd cc in
+          let fr0 = svm.Trace.sumv-frame v db post L (λ s ms. same s ms (nF s ms)) in
+          let big = i X xdb (std.List.◌++◌ L [ F ]) (svm.Trace.nodup-snoc F L nd f)
+              (λ s ms. let ms2 : (mem s L || mem s [ F ]) ≡ true = rw (svm.Trace.mem-app s L [ F ]) at ms in
+                bsplit (mem s L) (λ a. mdb s a) (λ a. let es : s ≡ F = (eqb-eq-true_iff _ _).0 (unfold mem in grind_qf (ms2, a)) in rw es S.sF)) in
+          let sn = svm.Trace.sumv-snoc v db F L in
+          omega (fr0, big, sn, own)))
+    (λ e. let tX : tp post X ≡ tp db X = fld-eq 8 db post X 192 (S.frame X xn.0 e xn.1) in
+      let le = sumv-le1 v db post F L nd same (pn.oth X e) in
+      omega (le, base, tX))
+
+-- a market read at a state where its account is the same
+pub ri-eq : (d e : Db) (X : ℕ) → e X ≡ d X → RI d X → RI e X
+ri-eq d e X p r = rw (fld-eq 1 d e X 4 p, fld-eq 8 d e X 176 p, fld-eq 8 d e X 192 p, fld-eq 8 d e X 272 p, fld-eq 8 d e X 280 p) r
+
+pub mx-eq : (d e : Db) (X : ℕ) → e X ≡ d X → Mx d X → Mx e X
+mx-eq d e X p m = rw (fld-eq 8 d e X 176 p, fld-eq 8 d e X 360 p) m
+
+-- the bucket step of an own-data step: market M's field `o` and Dex D's total `t` move together
+pub sh-bstep : (core : ℕ) (db post : Db) (D M F o t : ℕ) → Shape core db post D M F
+  → fld 8 post D t + fld 8 db M o ≡ fld 8 db D t + fld 8 post M o
+  → BStep core true (rd8 o) t db post M D (fld 8 db M o) (fld 8 post M o)
+sh-bstep core db post D M F o t S mv = record
+  { sameS = λ k sk n. let q = mkt-ne core db post D M F k S sk in
+      ap (λ a. svm.Bytes.rd 8 a.bytes o) (S.frame k q.0 ((eqb-eq-false_iff _ _).1 n) q.1)
+  ; sameD = λ k dk n. bsplit (eqb k M)
+      (λ e. absurd (perc.Buckets.dex-not-state core true (db k) dk (rw ((eqb-eq-true_iff _ _).0 e) S.sM)))
+      (λ e. bsplit (eqb k F)
+        (λ e2. absurd (perc.Buckets.dex-not-state core false (db k) dk (rw ((eqb-eq-true_iff _ _).0 e2) S.sF)))
+        (λ e2. fld-eq 8 db post k t (S.frame k ((eqb-eq-false_iff _ _).1 n) e e2)))
+  ; moveS = unfold fld rd8 in omega
+  ; moveD = mv
+  ; anchor = ((S.sM, unfold linkOf in S.kM), S.sD, unfold fld rd8 in omega) }
+
+-- ==== AN OWN-DATA STEP KEEPS INV-W
+pub w-step : (core : ℕ) (db post : Db) (D M F : ℕ) → Shape core db post D M F → PnlS db post D M F → InvW core db → InvW core post
+w-step core db post D M F S pn i =
+  ( ls-step core db post D M F S pn i.0
+  , λ X xm. let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in bsplit (eqb X M)
+      (λ e. let q = (eqb-eq-true_iff _ _).0 e in rw q (pn.ri (i.1 M (rw q at xdb))))
+      (λ e. let xn = mkt-ne core db post D M F X S xdb in ri-eq db post X (S.frame X xn.0 e xn.1) (i.1 X xdb))
+  , λ X xm. let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in bsplit (eqb X M)
+      (λ e. let q = (eqb-eq-true_iff _ _).0 e in rw q (pn.mx (i.2 M (rw q at xdb))))
+      (λ e. let xn = mkt-ne core db post D M F X S xdb in mx-eq db post X (S.frame X xn.0 e xn.1) (i.2 X xdb))
+  , invB-keeps core true (rd8 176) 112 db post M D _ _ S.fz (sh-bstep core db post D M F 176 112 S pn.resR) i.3
+  , invB-keeps core true (rd8 304) 120 db post M D _ _ S.fz (sh-bstep core db post D M F 304 120 S pn.rewW) i.4 )
+
+-- ==== A STEP THAT LEAVES EVERY PnL FIELD ALONE KEEPS INV-W (foreign code, the token program, the cash ops,
+-- a transfer between portfolios)
+pub record Same (core : ℕ) (db post : Db) : Type 0 where
+  pub fz : Frozen core db post
+  pub mk : (X : ℕ) → stateOf core true (db X) ≡ true → (tp post X ≡ tp db X) × (rp post X ≡ rp db X) × (num post X ≡ num db X)
+    × (den post X ≡ den db X) × (fr post X ≡ fr db X) × (st post X ≡ st db X) × (fld 8 post X 304 ≡ fld 8 db X 304)
+  pub pf : (s : ℕ) → stateOf core false (db s) ≡ true → (X : ℕ) → lsum post s X ≡ lsum db s X
+  pub dx : (d : ℕ) → isDex core (db d) ≡ true → (fld 8 post d 112 ≡ fld 8 db d 112) × (fld 8 post d 120 ≡ fld 8 db d 120)
+
+pub w-same : (core : ℕ) (db post : Db) → Same core db post → InvW core db → InvW core post
+w-same core db post S i =
+  ( λ X xm L nd mems.
+      let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in
+      let mdb : (s : ℕ) → mem s L ≡ true → stateOf core false (db s) ≡ true = λ s m. ((S.fz s).1 false (mems s m)).0 in
+      rw (svm.Trace.sumv-frame (λ d s. lsum d s X) db post L (λ s m. S.pf s (mdb s m) X), (S.mk X xdb).0) (i.0 X xdb L nd mdb)
+  , λ X xm. let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in let q = S.mk X xdb in
+      rw (q.5, q.1, q.0, q.2, q.3) (i.1 X xdb)
+  , λ X xm. let xdb : stateOf core true (db X) ≡ true = ((S.fz X).1 true xm).0 in let q = S.mk X xdb in
+      rw (q.1, q.4) (i.2 X xdb)
+  , invB-same core true (rd8 176) 112 db post S.fz (λ k sk. unfold rd8 fld in (S.mk k sk).1, λ k dk. (S.dx k dk).0) i.3
+  , invB-same core true (rd8 304) 120 db post S.fz (λ k sk. unfold rd8 fld in (S.mk k sk).6, λ k dk. (S.dx k dk).1) i.4 )
+
+-- every Core account keeps its bytes (foreign code, the token program, another program's own step)
+pub same-ck : (core : ℕ) (db post : Db) → perc.Buckets.CoreKept core db post → Same core db post
+unfolding stateOf isDex
+same-ck core db post c =
+  let by : (k : ℕ) → (eqb (db k).owner core ≡ true) → (post k).bytes ≡ (db k).bytes
+      = λ k o. (c.0 k ((eqb-eq-true_iff _ _).0 o)).0 in
+  let f = λ (w : ℕ) (k o : ℕ) (q : eqb (db k).owner core ≡ true). svm.Account.fld-bytes w db post k o (by k q) in
+  record { fz = perc.Buckets.ck-frozen core db post c
+    ; mk = λ X x. let o : eqb (db X).owner core ≡ true = grind_qf x in (f 8 X 192 o, f 8 X 176 o, f 8 X 272 o, f 8 X 280 o, f 8 X 360 o, f 1 X 4 o, f 8 X 304 o)
+    ; pf = λ s x X. let o : eqb (db s).owner core ≡ true = grind_qf x in perc.Showcase.PnlStep.lsum-bytes db post s X (by s o)
+    ; dx = λ d x. let o : eqb (db d).owner core ≡ true = grind_qf x in (f 8 d 112 o, f 8 d 120 o) }
