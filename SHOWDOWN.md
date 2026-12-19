@@ -249,8 +249,23 @@ Every Core require of the refresh is derived, none assumed (`realize-cs`):
 * Non-vacuity: `RealizeFx.nv-realize-exit` realizes 200, then withdraws 200 into the owner's token account,
   through the world.
 
-**Not covered by W3:** the fronting path, where tp > rp and the insurance fronts the gap. Lean's `Payout.fronted`
-covers it.
+**The fronting path** (`winner-front-exit-trace`):
+* Here realizedPool < totalPosPnl ≤ realizedPool + the insurance available to front, which is maxFrontBps of the
+  insurance NAV, less what is already fronted (`availOf`).
+* From every reachable state, the realize takes min(posPnl, rp) from realizedPool and fronts the rest from the
+  insurance. The owner's withdrawal then pays exactly posPnl.
+* Every require is derived (`front-cs`, from the three stage lemmas `flat-settle`, `front-real` and `flat-sync`).
+  * The fronted amount fits the market's insurance (≤ availOf ≤ insurance) and the Dex's (INV-3).
+  * insFronted + fronted fits in a u64 (it is at most the capped NAV).
+* `WinFront` adds two kinds of facts:
+  * market facts: tp > rp, the fronting cover, and maxFrontBps > 0;
+  * a market parameter: maxFrontBps ≤ 10000, a creation-time bound that is not an invariant here because
+    CreateMarket is not ported.
+* Non-vacuity: `FrontFx.nv-front-exit`. On an ACTIVE market with rp 100, tp 200, insurance 500 and maxFrontBps 5000,
+  the winner realizes 200 (100 from realizedPool, 100 fronted) and withdraws 200, through the world.
+
+**Not covered by W3:** the deferred case, where neither path applies and the refresh pays nothing. Lean's
+`Payout.deferred` covers it.
 * The open → close → realize chain. The losers' settles before the winner's realize are the `cover` premise here,
   where Lean's `FlatWinnerSeqPre` builds them as a sequence.
 
@@ -336,7 +351,7 @@ lean-svm is not counted, and neither is its share. Lean module build times are n
     makes the claim true by adding the unrealized loser debt U, and U is not on chain.
 * `insFronted ≤ uncovered winner debt` is **not covered**: it needs `FrontedDebtInv`. The pot mutex (MX) is proved;
   that is the half Lean took from `MktGlobalInv`.
-* W3 is proved for the realizedPool path: realize, then the exact withdrawal. The fronting path is not.
+* W3 is proved for both the realizedPool and the fronting paths: realize, then the exact withdrawal.
 * S06 is entry #2.
 * **World restriction:** a third-party program cannot CPI into Core in the svm-antt world (`ForeignOk` keeps every
   account of a registered program). Real liquidator bots may call the permissionless op 12 from their own
@@ -360,7 +375,7 @@ Of the 113 WEAKER rows of S06/S07/S08:
 | `TypedMarketSumsTrace.programAgaveTrace_preserves_fullInv` | partial: the posPnl ↔ totalPosPnl market sum and the residual / rewards Dex buckets, over every trace. Lean's full invariant has more clauses (raw basis / OI sums …). | `pnl-trace` (LS, BR, BW) |
 | `TypedWinnerPayoutChain.winner_open_close_realise_withdraw_exact_payout` | partial: realise → withdraw exact on an ACTIVE market (W3, from any reachable state), and the resolved claim → withdraw. The open/close chain and the op-23 OracleAmm path are not covered. | `winner-realize-exit-trace`, `winner-exit-trace` |
 | `TypedLiveWinnerSeq.permissionless_live_realize_flat_winner_exact_seq` | partial, stronger in scope for the winner's own step: a flat winner's realize from ANY reachable state pays exactly posPnl, given the cover fact. Lean builds the losers' refresh sequence that establishes the cover; here the cover is a market pre-state fact. | `winner-realize-trace` |
-| `TypedLiveRefresh.winner_exists` | partial: forward existence of the realize on the realizedPool path, through the world. Lean's `Payout` also has the fronted and deferred cases. | `winner-realize-trace` |
+| `TypedLiveRefresh.winner_exists` | partial: forward existence of the realize on the realizedPool and fronted paths, through the world. Lean's `Payout.deferred` case is not restated. | `winner-realize-trace`, `winner-front-exit-trace` |
 | `TypedLiveRefresh.dispatch_refreshLeg_active_exists` | partial: forward existence of a refresh from its requires (`refresh-live`). The requires are derived only for a closed winner leg, not for an open leg. | `refresh-live`, `winner-realize-trace` |
 | `TypedResolveWinnerWitness.concrete_nonzero_debt_haircut_witness` | analog only. The Lean statement: MarketDebtHistory at a concrete chain, then compiled resolve (num 15 / den 20) and claim give capital 115. AnTT has a concrete through-the-world claim and withdrawal with a haircut, 200 → 120, but no debt history (U), and the market starts RESOLVED instead of resolving. | `nv-winner`, `nv-claim` |
 

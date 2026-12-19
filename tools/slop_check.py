@@ -24,7 +24,7 @@ ALLOWED_INV = [r"(perc\.Global\.)?AllP \((perc\.Global\.)?DexCons I\.core\) g\.d
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g [ds]", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports",
-               r"LpExit I P s ix", r"CollExit I P s ix", r"WinExit I P s ixC ix", r"WinClaim I P s ixC", r"WinRealize I P s ix", r"RealizeWd I P s ix ixW",   # records of pre-state facts: text pinned, fields classified below
+               r"LpExit I P s ix", r"CollExit I P s ix", r"WinExit I P s ixC ix", r"WinClaim I P s ixC", r"WinRealize I P s ix", r"RealizeWd I P s ix ixW", r"WinFront I P s ix", r"FrontWd I P s ix ixW",   # records of pre-state facts: text pinned, fields classified below
                r"(perc\.Receipts\.)?liveRec I \(g\.db r\) ≡ true", r"(perc\.Receipts\.)?liveVRec I \(g\.db r\) ≡ true",
                r"0 < \(g\.db r\)\.lamports", r"\(g\.db r\)\.owner ≡ I\.core", r"length \(g\.db r\)\.bytes ≡ PFL_SIZE", r"length \(g\.db r\)\.bytes ≡ MKT_SIZE"]
 
@@ -169,8 +169,11 @@ RWD_FIELDS = {k: v for k, v in WIN_FIELDS.items() if k not in CLAIM_FIELDS}
 RWD_FIELDS.update({"wD": "withdraw instruction: the refresh's Dex", "wF": "withdraw instruction: the refresh's portfolio",
   "wAmt": "withdraw instruction: amount = the realized posPnl", "wSlot": "withdraw instruction after the refresh",
   "margin": "own portfolio initial margin within capital + locked margin"})
-FIELD_CLASSES = {"LpExit": LP_FIELDS, "CollExit": COLL_FIELDS, "WinExit": WIN_FIELDS, "WinClaim": CLAIM_FIELDS, "WinRealize": REAL_FIELDS, "RealizeWd": RWD_FIELDS}
-PREFACT_RECORDS = [("Exit", "LpExit"), ("CoreExit", "CollExit"), ("Showcase/Winner", "WinExit"), ("Showcase/WinnerClaim", "WinClaim"), ("Showcase/Realize", "WinRealize"), ("Showcase/Realize", "RealizeWd")]
+FRONT_FIELDS = {k: v for k, v in REAL_FIELDS.items() if k != "cover"}
+FRONT_FIELDS.update({"short": "market fact: realizedPool short of totalPosPnl", "cover": "market fact: realizedPool + the insurance available to front covers totalPosPnl",
+  "mfb0": "market parameter: fronting enabled (maxFrontBps > 0)", "mfb1": "market parameter: maxFrontBps <= 10000"})
+FIELD_CLASSES = {"LpExit": LP_FIELDS, "CollExit": COLL_FIELDS, "WinExit": WIN_FIELDS, "WinClaim": CLAIM_FIELDS, "WinRealize": REAL_FIELDS, "RealizeWd": RWD_FIELDS, "WinFront": FRONT_FIELDS, "FrontWd": RWD_FIELDS}
+PREFACT_RECORDS = [("Exit", "LpExit"), ("CoreExit", "CollExit"), ("Showcase/Winner", "WinExit"), ("Showcase/WinnerClaim", "WinClaim"), ("Showcase/Realize", "WinRealize"), ("Showcase/Realize", "RealizeWd"), ("Showcase/Realize", "WinFront"), ("Showcase/Realize", "FrontWd")]
 for mod, name in PREFACT_RECORDS:
     t = (ROOT / "src" / (mod + ".antt")).read_text()
     m = re.search(r"^pub record " + name + r"\b.*?(?=\n\S)", t, re.S | re.M)
