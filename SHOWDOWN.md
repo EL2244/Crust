@@ -722,17 +722,46 @@ concluded `∃V ≥ U. FDI V`, which holds for any state; it was retracted (c6d2
 It is carried in U rather than proved zero. Proving it zero would need pos + capital + lock < 2^64 on a portfolio,
 and no carried invariant gives that.
 
-**Still missing for the TRACE theorem (`frontedDebtInv_trace` and the genesis/trace rows):**
-* op 23 (the matcher's legs).
-* The frame for Core ops on another market: an SP field carrying Σ raw·entry on other markets, as W1 did with
-  `SP.pn`.
-* The OI clause `status ≡ 0 → oiL ≡ oiS` at TRACE scope. It is proposed as a fifth `OiR` component; antt-port is
-  asked.
-* Steps for trade, liquidation (takeover / ADL / fee), op 23, clear and the remaining ops.
-* The induction with U as a history fold.
-* Loss saturation, absorbed into U as Lean does. Today it is a step premise.
+**TRACE theorem: `DebtTrace.frontedDebtInv-trace`.**
 
-U is already the history function `CounterSum.reachUnc`, and the fuzzer finds no violation.
+* **Statement.** Start from any state g where the bundle `B I.core U g.db r` holds:
+  * LegW;
+  * r is a funded Core market;
+  * `OiR` (OI ≤ raw, and OI balanced while ACTIVE);
+  * the status-gated FDI with allowance U.
+
+  Then along any trace to d, the bundle holds at d with allowance `U + reachFD rc`.
+* **What `reachFD` is.** It sums, over the trace's top-level Core instructions, each instruction's increment
+  `ixFD`, read from that instruction and its own pre-state:
+  * op 10: `rfD`;
+  * op 11: `tradeD`;
+  * op 12: `liqD`;
+  * op 23: `matchD`;
+  * every other instruction: 0.
+* **What the induction is built from:**
+  * `run-splitF` splits Core's dispatch, keeping the opcode facts;
+  * one gated case lemma per op: `case-match`, `case-refresh`, `case-claim`, `case-resolve`, `case-wind`,
+    `case-oracle`, `case-liq`, `case-trade`, `case-cash`;
+  * module instructions (`ins-keepsN` / `vault-keepsN`, whose CPIs are Core cash ops), with `local-mod` and
+    `callee-mod`;
+  * foreign programs (`foreign-fd`);
+  * end-of-transaction reaping (`reap-fd`; LamInv keeps every portfolio, and r is funded);
+  * LegW from `world-l`, and r's market facts from `mko-watch`.
+* **The status gate.** FDI is carried while r is not RESOLVED (status 2). Every op but resolve either fails its
+  live-status require on a RESOLVED market or keeps its status byte; net mode either runs a segment that requires
+  a live market or changes nothing.
+* **The resolve consequence.** `fronted-flat-trace`: at a reachable FLAT, not-RESOLVED market, which is the state
+  resolve requires, tp + fronted ≤ rp + U'.
+* **Disclosed gaps:**
+  * **Mid-transaction resolves.** `fronted-flat-trace` reads a Reach endpoint, so it does not directly cover a
+    resolve that runs mid-transaction. `tx-fd` carries the bundle to every instruction's pre-state, but the
+    corollary is not stated there.
+  * **No non-vacuity witness yet.** No fixture yet satisfies `B`: the W1 genesis `dbCx` fails the balance clause.
+    A balanced genesis fixture (a short portfolio holding the matching leg) is the next step.
+  * **U is not yet Lean's sum.** U contains loss saturation (`satOf`) beyond Lean's uncovered sum. Matching
+    `reachFD = reachUnc + reachSat` exactly is still open.
+  * **Op 13 is out of scope** of the world's dispatch (see the scope list).
+
 
 | Lean row | verdict | by |
 |---|---|---|

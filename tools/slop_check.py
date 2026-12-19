@@ -20,7 +20,8 @@ SVM = ROOT.parent / "svm-antt"
 ALLOWED_DATA = [r"ℕ", r"Bool", r"Ix", r"Db", r"(svm\.Trace\.)?St", r"(perc\.Global\.)?Ids", r"(perc\.Global\.)?Params"]
 # binder groups that bind data the theorem quantifies over: `(g s : St)`, `(ix : Ix)`
 ALLOWED_INV = [r"(perc\.Global\.)?AllP \((perc\.Global\.)?DexCons I\.core\) g\.db", r"(perc\.Solvency\.)?Inv2 I\.core \((perc\.Global\.)?world I P\) g\.db",
-               r"(perc\.Buckets\.)?Inv3 I\.core g\.db", r"(perc\.LegTrade\.)?LegW I\.core g\.db", r"(perc\.Showcase\.PnlTrace\.)?InvW I\.core g\.db"]
+               r"(perc\.Buckets\.)?Inv3 I\.core g\.db", r"(perc\.LegTrade\.)?LegW I\.core g\.db", r"(perc\.Showcase\.PnlTrace\.)?InvW I\.core g\.db",
+               r"(perc\.Showcase\.DebtTrace\.)?B I\.core U g\.db r"]
 ALLOWED_TRACE = [r"(svm\.Trace\.)?Reach \((perc\.Global\.)?world I P\) g [ds]", r"(svm\.Trace\.)?Step \((perc\.Global\.)?world I P\) s s'"]
 # (a) pre-state facts a user or client can check on the state before the transaction
 ALLOWED_PRE = [r"liveRec I \(s\.db r\) ≡ true", r"liveVRec I \(s\.db r\) ≡ true", r"0 < \(s\.db r\)\.lamports",
