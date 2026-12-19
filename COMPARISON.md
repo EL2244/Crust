@@ -1,5 +1,11 @@
 Written in **AnTT** (the proof assistant from [anthropics/rattle](https://github.com/anthropics/rattle)); no Rattle-language code; sBPF compiler track: [svm-antt](https://github.com/aeyakovenko/svm-antt) `src/Sbf`.
 
+**Upstream tracked (2026-12-19):** percolator-lean origin/main `e0db2ac` (lean-svm `122d89f`). Ported from
+`f216be7`; the handler changes since then, all ABI-compatible, are checked: `dae6a4c` (#234 Ins market-header
+guard: ported), and the Query/RecordAction refactor of op 14, Ins RequestWithdraw and CancelWithdraw (same
+requires in the same order, same writes: nothing to port). ABI fixtures: `tools/ts_ix.json` regenerated from
+percolator-cli `019a590`, unchanged; error codes 510-517 (Ins and Vault tables) match.
+
 # Lean ↔ AnTT comparison
 
 Lean sources: percolator-lean `origin/main` = `f216be7`, lean-svm `ce3aca1`. AnTT: this repo and
