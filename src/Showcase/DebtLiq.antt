@@ -204,3 +204,115 @@ take-fdi U ix sf side rc j d2 d3 d4 d5 d6 kd j8 ss le act ky sd kb fl rcp h3 h4 
     sel8 : {t : ℕ} → (t ≡ 1) ⊎ (t ≡ 2) → perc.CoreLiq.kO t + 8 ≤ 288
     sel8 (inl e) = rw e omega
     sel8 (inr e) = rw e omega
+
+-- the ADL stage moves only the market: its raw on the side falls by rc; tp, fronted, the k's and rp kept
+pub adl-mk : (ix : Ix) (side rc : ℕ) (db : Db) (o : ℕ) → (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 256) ⊎ (o ≡ 264))))
+  → svm.Contract.missesAll (perc.CoreLiq.adlV ix side rc db).1 (key ix 1) o 8 ≡ true
+unfolding perc.CoreLiq.adlV perc.CoreLiq.closeWD perc.CoreLiq.oiO perc.CoreLiq.rawO perc.CoreLiq.adlO
+adl-mk ix side rc db o r = unfold svm.Contract.missesAll svm.Contract.misses in sel r
+  where
+    sel : (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 256) ⊎ (o ≡ 264)))) → svm.Contract.missesAll (perc.CoreLiq.adlV ix side rc db).1 (key ix 1) o 8 ≡ true
+    sel (inl e) = rw e (unfold svm.Contract.missesAll svm.Contract.misses in grind)
+    sel (inr (inl e)) = rw e (unfold svm.Contract.missesAll svm.Contract.misses in grind)
+    sel (inr (inr (inl e))) = rw e (unfold svm.Contract.missesAll svm.Contract.misses in grind)
+    sel (inr (inr (inr (inl e)))) = rw e (unfold svm.Contract.missesAll svm.Contract.misses in grind)
+    sel (inr (inr (inr (inr e)))) = rw e (unfold svm.Contract.missesAll svm.Contract.misses in grind)
+
+-- ---- THE ADL BRANCH (mode 0): the market's raw on the side falls by rc (ADL or wind-down close), the victim's leg
+-- by the same at its entry = k_side
+pub adl-fdi : (U : ℕ) (ix : Ix) (side rc j : ℕ) (d2 d3 d4 d5 d6 : Db)
+  → LK ix.prog d2 (key ix 0) (key ix 1) (key ix 2) → j < 8 → (side ≡ 1) ⊎ (side ≡ 2)
+  → rc ≤ fld 8 d2 (key ix 2) (legB j + 48) → eqb (fld 1 d2 (key ix 2) (legB j)) 0 ≡ false
+  → fld 32 d2 (key ix 2) (legB j + 16) ≡ key ix 1 → fld 1 d2 (key ix 2) (legB j + 1) ≡ side
+  → perc.CoreLiq.adlStage ix side rc d2 ≡ ok d3
+  → svm.Contract.step (perc.CoreLiq.debitChecks d3 (key ix 1) (key ix 2) j rc) (perc.CoreLiq.debitEffects d3 (key ix 1) (key ix 2) j rc) d3 ≡ ok d4
+  → perc.CoreLiq.syncStep (key ix 1) (key ix 2) j ix.slot d4 ≡ ok d5 → perc.CoreLiq.freeStep (key ix 2) j d5 ≡ ok d6
+  → fld 8 d2 (key ix 2) (legB j + 56) ≡ fld 8 d2 (key ix 1) (perc.CoreLiq.kO side)
+  → SM ix.prog d2 (key ix 1) → SF ix.prog d2 (key ix 2) → Flat ix.prog d2
+  → FDI ix.prog U d2 (key ix 1) → FdiGo ix.prog U d6 (key ix 1)
+unfolding perc.CoreLiq.adlStage
+adl-fdi U ix side rc j d2 d3 d4 d5 d6 kd j8 ss le act ky sd h3 h4 h5 h6 entF smM sfF fl I0 =
+  let P = ix.prog in let M = key ix 1 in let F = key ix 2 in
+  let es = (perc.CoreLiq.adlV ix side rc d2).1 in
+  let q3 = step-ok (perc.CoreLiq.adlV ix side rc d2).0 es d2 d3 h3 in
+  let T = perc.LegLiq.adl-tot ix side rc d2 kd.lM ss q3.0 in
+  let fp = perc.LegLiq.adl-fp ix side rc d2 in
+  let F0 = fdis-start P U d2 M I0 in
+  -- 1. the ADL stage (market only)
+  let own3 : (k : ℕ) → (d3 k).owner ≡ (d2 k).owner = λ k. rw (← q3.1) (svm.Contract.apply-owner es d2 k) in
+  let len3 : (k : ℕ) → native.List.length (d3 k).bytes ≡ native.List.length (d2 k).bytes = λ k. rw (← q3.1) (svm.Contract.apply-length es d2 k) in
+  let mg3 : (k : ℕ) → fld 4 d3 k 0 ≡ fld 4 d2 k 0 = λ k. rw (← q3.1) (perc.LegOps.mg-of es d2 fp.1 k) in
+  let nM : (k : ℕ) → SF P d2 k → (k ≡ M → ⊥) = λ k sk x. let l = (perc.LegSum.sf-ol P d2 k sk).1 in let z : 976 ≡ 464 = sym l ∙ ap (λ y. native.List.length (d2 y).bytes) x ∙ kd.lM in absurd cc in
+  let fr3 : (k : ℕ) → SF P d2 k → d3 k ≡ d2 k = λ k sk. rw (← q3.1) (svm.Contract.apply-frame es d2 k (fp.0 k (nM k sk))) in
+  let mm3 : (o : ℕ) → (o ≡ 176) ⊎ ((o ≡ 192) ⊎ ((o ≡ 360) ⊎ ((o ≡ 256) ⊎ (o ≡ 264)))) → fld 8 d3 M o ≡ fld 8 d2 M o
+    = λ o r. rw (← q3.1) (svm.Contract.fld-apply-miss es d2 M o 8 (adl-mk ix side rc d2 o r)) in
+  let F3 = fdis-mkt P U d2 d3 M 0 0 (perc.LegOps.back-of P d2 d3 own3 len3 mg3) (perc.LegRev.fwd-of P d2 d3 own3 len3 mg3)
+      (λ k sk. rw (fr3 k sk) refl) (λ k sk. rw (fr3 k sk) refl) (λ k sk. rw (fr3 k sk) refl)
+      (mm3 192 (inr (inl refl))) (mm3 360 (inr (inr (inl refl)))) (mm3 256 (inr (inr (inr (inl refl))))) (mm3 264 (inr (inr (inr (inr refl))))) (mm3 176 (inl refl)) F0 in
+  -- 2. the victim's debit
+  let mF : F ≡ M → ⊥ = λ x. (eqb-eq-false_iff _ _).0 kd.mf (sym x) in
+  let fF : d3 F ≡ d2 F = rw (← q3.1) (svm.Contract.apply-frame es d2 F (fp.0 F mF)) in
+  let fld3 : (w o : ℕ) → fld w d3 F o ≡ fld w d2 F o = λ w o. svm.Account.fld-bytes w d2 d3 F o (ap (λ a. a.bytes) fF) in
+  let sfF3 : SF P d3 F = perc.LegRev.fwd-of P d2 d3 own3 len3 mg3 F sfF in
+  let fl3 : Flat P d3 = perc.LegOps.flat-fr P d2 d3 own3 len3 (λ k l. rw (← q3.1) (svm.Contract.apply-frame es d2 k (fp.0 k (λ x. let z : 976 ≡ 464 = sym l ∙ ap (λ y. native.List.length (d2 y).bytes) x ∙ kd.lM in absurd cc)))) fl in
+  let sn : side ≡ 0 → ⊥ = λ z. sd0 ss z in
+  let on3 : perc.LegSum.slotOn (d3 F).bytes M 9 j ≡ true
+    = let act3 : eqb (fld 1 d3 F (legB j)) 0 ≡ false = rw (fld3 1 (legB j)) act in
+      let ac2 : not (eqb (rd 1 (d3 F).bytes (legB j)) 0) ≡ true = unfold fld in grind_qf act3 in
+      let ky2 : eqb (rd 32 (d3 F).bytes (legB j + 16)) M ≡ true = (eqb-eq-true_iff _ _).1 (unfold fld in fld3 32 (legB j + 16) ∙ ky) in
+      let sd2 : not (eqb (rd 1 (d3 F).bytes (legB j + 1)) 0) ≡ true
+        = let ef : eqb (fld 1 d3 F (legB j + 1)) 0 ≡ false = (eqb-eq-false_iff _ _).1 (λ z. sn (sym (fld3 1 (legB j + 1) ∙ sd) ∙ z)) in unfold fld in grind_qf ef in
+      unfold perc.LegSum.slotOn perc.LegSum.sideSel in rw (ac2, ky2, sd2) refl in
+  let q4 = step-ok _ _ d3 d4 h4 in
+  let lM3 : native.List.length (d3 M).bytes ≡ 464 = len3 M ∙ kd.lM in
+  let le3 : rc ≤ fld 8 d3 F (legB j + 48) = rw (fld3 8 (legB j + 48)) le in
+  let F4' = fdis-debit P U d3 M F j rc _ _ j8 kd.mf lM3 sfF3 on3 (fld3 32 (legB j + 16) ∙ ky) le3 fl3 F3 in
+  let F4 = fdis-eq P U _ d4 M _ _ q4.1 F4' in
+  -- 3. the victim's sync, 4. its free
+  let e4 = perc.CoreLiq.debitEffects d3 M F j rc in
+  let lF4 : native.List.length (d4 F).bytes ≡ 976 = rw (← q4.1) (svm.Contract.apply-length e4 d3 F) ∙ len3 F ∙ kd.lF in
+  let q5 = step-ok (perc.CoreLiq.syncChecks d4 M F j) (perc.CoreLiq.syncEffects d4 M F j ix.slot) d4 d5 (unfold perc.CoreLiq.syncStep in h5) in
+  let fl14 : fld 1 d4 F (legB j) ≡ fld 1 d2 F (legB j) = sym (ap (λ x. fld 1 x F (legB j)) q4.1) ∙ perc.LegOps.debit-flag d3 M F j rc kd.mf ∙ fld3 1 (legB j) in
+  let actF4 : eqb (fld 1 d4 F (legB j)) 0 ≡ false = rw fl14 act in
+  let s45a = perc.LegOps.same-trans P 0 d4 _ d5 (perc.LegOps.sync-same P 0 (inl refl) d4 M F j ix.slot lF4 (perc.LockSum.sync-lockat d4 M F j ix.slot j8 lF4 kd.mf actF4 q5.0)) (perc.LegOps.same-eq P 0 _ d5 q5.1) in
+  let s45b = perc.LegOps.same-trans P 1 d4 _ d5 (perc.LegOps.sync-same P 1 (inr (inl refl)) d4 M F j ix.slot lF4 (perc.LockSum.sync-lockat d4 M F j ix.slot j8 lF4 kd.mf actF4 q5.0)) (perc.LegOps.same-eq P 1 _ d5 q5.1) in
+  let SY5 = perc.Showcase.DebtSum.sync-ei d4 M F j ix.slot M j8 kd.mf in
+  let fm5 : (o : ℕ) → fld 8 d5 M o ≡ fld 8 d4 M o = λ o. rw (← q5.1) (SY5.1 o) in
+  let sm3 : SM P d3 M = fwd-sm P d2 d3 M (own3 M) (len3 M) (mg3 M) smM in
+  let sm4 : SM P d4 M = fwd-sm P d3 d4 M (rw (← q4.1) (svm.Contract.apply-owner e4 d3 M)) (rw (← q4.1) (svm.Contract.apply-length e4 d3 M))
+      (rw (← q4.1) (perc.LegOps.mg-of e4 d3 (perc.LegOps.debit-a4 d3 M F j rc) M)) sm3 in
+  let F5 = fdis-same P U d4 d5 M _ _ s45a s45b (λ k sk. rw (← q5.1) (SY5.0 k)) sm4 (fm5 192) (fm5 360) (fm5 256) (fm5 264) (fm5 176) F4 in
+  let s56a = perc.LegOps.free-same P 0 (inl refl) d5 d6 F j j8 (s45a.len F ∙ lF4) h6 in
+  let s56b = perc.LegOps.free-same P 1 (inr (inl refl)) d5 d6 F j j8 (s45a.len F ∙ lF4) h6 in
+  let fm6 : (o : ℕ) → fld 8 d6 M o ≡ fld 8 d5 M o = λ o. svm.Account.fld-bytes 8 d5 d6 M o (ap (λ y. y.bytes) (free-frame d5 d6 F j M h6 kd.mf)) in
+  let sm5 : SM P d5 M = fwd-sm P d4 d5 M (s45a.own M) (s45a.len M) (s45a.mg M) sm4 in
+  let F6 = fdis-same P U d5 d6 M _ _ s56a s56b (λ k sk. perc.Showcase.DebtSum.free-ei d5 d6 F j M j8 (s45a.len F ∙ lF4) h6 k) sm5 (fm6 192) (fm6 360) (fm6 256) (fm6 264) (fm6 176) F5 in
+  -- the net: the market's side raw fell by rc (k mass by rc·k_side), the victim's leg by rc at entry k_side
+  let kL = fld 8 d2 M 256 in let kS = fld 8 d2 M 264 in
+  let en3 : fld 8 d3 F (legB j + 56) ≡ fld 8 d2 M (perc.CoreLiq.kO side) = fld3 8 (legB j + 56) ∙ entF in
+  let T0 : fld 8 d3 M 224 + cond (eqb side 1) rc 0 ≡ fld 8 d2 M 224 = rw (← q3.1) T.0 in
+  let T1 : fld 8 d3 M 232 + cond (eqb side 2) rc 0 ≡ fld 8 d2 M 232 = rw (← q3.1) T.1 in
+  (U, omega, fdis-end P U d6 M _ _ (omega (net ss T0 T1 en3)) F6)
+  where
+    sd0 : {t : ℕ} → (t ≡ 1) ⊎ (t ≡ 2) → t ≡ 0 → ⊥
+    sd0 (inl e) z = let x : 1 ≡ 0 = sym e ∙ z in absurd cc
+    sd0 (inr e) z = let x : 2 ≡ 0 = sym e ∙ z in absurd cc
+    net : (side ≡ 1) ⊎ (side ≡ 2)
+      → fld 8 d3 (key ix 1) 224 + cond (eqb side 1) rc 0 ≡ fld 8 d2 (key ix 1) 224 → fld 8 d3 (key ix 1) 232 + cond (eqb side 2) rc 0 ≡ fld 8 d2 (key ix 1) 232
+      → fld 8 d3 (key ix 2) (legB j + 56) ≡ fld 8 d2 (key ix 1) (perc.CoreLiq.kO side)
+      → fld 8 d2 (key ix 1) 256 * fld 8 d3 (key ix 1) 224 + fld 8 d2 (key ix 1) 264 * fld 8 d3 (key ix 1) 232 + rc * fld 8 d3 (key ix 2) (legB j + 56)
+        ≤ fld 8 d2 (key ix 1) 256 * fld 8 d2 (key ix 1) 224 + fld 8 d2 (key ix 1) 264 * fld 8 d2 (key ix 1) 232
+    net (inl e) t224 t232 en =
+      let a : fld 8 d3 (key ix 1) 224 + rc ≡ fld 8 d2 (key ix 1) 224 = rw e at t224 in
+      let b : fld 8 d3 (key ix 1) 232 + 0 ≡ fld 8 d2 (key ix 1) 232 = rw e at t232 in
+      let en2 : fld 8 d3 (key ix 2) (legB j + 56) ≡ fld 8 d2 (key ix 1) 256 = rw e at en in
+      let m1 = native.Nat.mul-add (fld 8 d2 (key ix 1) 256) (fld 8 d3 (key ix 1) 224) rc in
+      let m2 = native.Nat.mul_comm rc (fld 8 d2 (key ix 1) 256) in
+      rw (← a, ← b, en2) (omega (m1, m2))
+    net (inr e) t224 t232 en =
+      let a : fld 8 d3 (key ix 1) 224 + 0 ≡ fld 8 d2 (key ix 1) 224 = rw e at t224 in
+      let b : fld 8 d3 (key ix 1) 232 + rc ≡ fld 8 d2 (key ix 1) 232 = rw e at t232 in
+      let en2 : fld 8 d3 (key ix 2) (legB j + 56) ≡ fld 8 d2 (key ix 1) 264 = rw e at en in
+      let m1 = native.Nat.mul-add (fld 8 d2 (key ix 1) 264) (fld 8 d3 (key ix 1) 232) rc in
+      let m2 = native.Nat.mul_comm rc (fld 8 d2 (key ix 1) 264) in
+      rw (← a, ← b, en2) (omega (m1, m2))
