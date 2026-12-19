@@ -176,3 +176,45 @@ credit-count d M F k s rc k8 mf lF lM ss act key ck =
     nz : (s ≡ 1) ⊎ (s ≡ 2) → eqb s 0 ≡ false
     nz (inl e) = rw e refl
     nz (inr e) = rw e refl
+
+pub zero-active : (d : Db) (F j : ℕ) → native.List.length (d F).bytes ≡ 976 → j < 8
+  → fld 1 (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F (legB j) ≡ 0
+unfolding perc.CoreRefresh.zeroLeg
+zero-active d F j lF j8 =
+  let e0 = svm.Contract.wfield 8 F (legB j) 0 in
+  let d1 = svm.Contract.apply1 e0 d in
+  let tl : fld 1 (apply (perc.CoreRefresh.zeroLeg F (legB j)) d) F (legB j) ≡ fld 1 d1 F (legB j)
+    = ap (λ x. fld 1 x F (legB j)) (svm.Contract.apply-cons e0 _ d) ∙ svm.Contract.fld-apply-miss _ d1 F (legB j) 1 (unfold missesAll misses in grind_qf) in
+  let lo : fld 1 d1 F (legB j) ≡ 0 = unfold fld svm.Contract.apply1 svm.Account.put svm.Account.setData svm.Account.upd in
+    rw (svm.Account.eqb-refl F) (svm.Bytes.rd1-wr-low 7 (d F).bytes (legB j) 0 (omega (lF, j8))) in
+  tl ∙ lo
+
+-- free-if-empty: it zeroes a slot only when it is flat (side 0), which no raw / open-leg sum counts, and
+-- leaves it uncounted (inactive)
+pub free-quiet : (i : ℕ) → RawI i → (d e : Db) (F j M2 : ℕ) → j < 8 → native.List.length (d F).bytes ≡ 976
+  → perc.CoreLiq.freeStep F j d ≡ svm.Account.ok e → legI i e F M2 ≡ legI i d F M2
+free-quiet i ri d e F j M2 j8 lF h =
+  let fl = not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 1 d F (legB j + 1)) 0 && eqb (fld 8 d F (legB j + 48)) 0
+        && eqb (fld 8 d F (legB j + 64)) 0 && eqb (fld 8 d F (legB j + 96)) 0 in
+  let h1 : cond fl (svm.Contract.step [] (perc.CoreRefresh.zeroLeg F (legB j)) d) (svm.Account.ok d) ≡ svm.Account.ok e = unfold perc.CoreLiq.freeStep in h in
+  bsp fl
+    (λ z. let h2 = rw z at h1 in
+      let q = svm.Contract.step-ok [] _ d e h2 in
+      let es = perc.CoreRefresh.zeroLeg F (legB j) in
+      let st = perc.LegSum.legV-step es d F (iLo i) (iW i) M2 (iSide i) j j8 (perc.LegSum.confined-osm es F (iLo i) (iW i) j (perc.LegSum.zero-conf F j) j8 (lw ri)) in
+      let s0 : eqb (fld 1 d F (legB j + 1)) 0 ≡ true = grind_qf z in
+      let pre : perc.LegSum.slotV (iLo i) (iW i) (d F).bytes M2 (iSide i) j ≡ 0 = rw (slotV-fld (iLo i) (iW i) d F M2 (iSide i) j, (eqb-eq-true_iff _ _).0 s0, sel (iSide i) ri refl)
+        (bsp (not (eqb (fld 1 d F (legB j)) 0) && eqb (fld 32 d F (legB j + 16)) M2) (λ y. rw y refl) (λ y. rw y refl)) in
+      let a0 : fld 1 (apply es d) F (legB j) ≡ 0 = zero-active d F j lF j8 in
+      let post : perc.LegSum.slotV (iLo i) (iW i) (apply es d F).bytes M2 (iSide i) j ≡ 0 = rw (slotV-fld (iLo i) (iW i) (apply es d) F M2 (iSide i) j, a0) refl in
+      rw (← q.1) (omega (st, pre, post)))
+    (λ z. let h2 = rw z at h1 in let p : d ≡ e = perc.CoreLiqPost.ok-inj d e h2 in rw p refl)
+  where
+    sel : (s : ℕ) → RawI i → s ≡ iSide i → perc.LegSum.sideSel s 0 ≡ false
+    sel s (inl e2) p = rw (p, e2) refl
+    sel s (inr (inl e2)) p = rw (p, e2) refl
+    sel s (inr (inr e2)) p = rw (p, e2) refl
+    lw : RawI i → iLo i + iW i ≤ 104
+    lw (inl e2) = rw e2 omega
+    lw (inr (inl e2)) = rw e2 omega
+    lw (inr (inr e2)) = rw e2 omega
