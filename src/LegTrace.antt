@@ -117,7 +117,7 @@ pub lw-cast : (p core : ℕ) (d e : Db) → p ≡ core → (LegW p d → LegW p 
 lw-cast p core d e pc f W = rw (← pc) (f (rw pc W))
 
 pub ck-w : (core : ℕ) (d e : Db) → perc.Buckets.CoreKept core d e → LegW core d → LegW core e
-ck-w core d e c W = perc.LegTrade.legw-back core d e (perc.LegCk.ck-back core d e c) (perc.LegCk.ck-all core d e c W.0) (perc.LegCk.ck-lk core d e c) W
+ck-w core d e c W = perc.LegTrade.legw-back core d e (perc.LegCk.ck-back core d e c) (perc.LegCk.ck-all core d e c W.0) (perc.LegCk.ck-lk core d e c) (perc.LegCk.ck-lam core d e c) W
 
 -- ==== EVERY SUCCESSFUL CORE INSTRUCTION KEEPS LegW (op 23 and the cash ops given their CPI / write facts)
 pub l-own : (core : ℕ) (ix : Ix) (db post : Db) → ix.prog ≡ core → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥)
@@ -147,7 +147,7 @@ l-match I P ix db post pc h W =
 -- the cash ops
 pub l-cash : (core : ℕ) (fresh : Ix → Db → List (Bool × ℕ)) (ix : Ix) (db post : Db) → perc.Global.coreRunC fresh ix db ≡ ok post → ix.prog ≡ core
   → (core ≡ svm.Spl.TOKEN_PROGRAM → ⊥) → (core ≡ svm.Spl.TOKEN_2022_PROGRAM → ⊥) → LegW core db → LegW core post
-l-cash core fresh ix db post h pc nt n22 W = perc.LegWorld.cash-w core db post _ _ (perc.Buckets.core-cash core fresh ix db post h pc nt n22) W
+l-cash core fresh ix db post h pc nt n22 W = perc.LegWorld.cash-w core db post _ _ (perc.Buckets.core-cash core fresh ix db post h pc nt n22) (perc.LegRev.lam-eq core db post (perc.Capital.core-lam core fresh ix db post h)) W
 
 -- ---- a module CPI (to Core or to any third party) keeps LegW
 pub callee-l : (I : perc.Global.Ids) (P : perc.Global.Params) (me : ℕ) (outer : List ℕ) → perc.Global.CalleeI (LegW I.core) (perc.Global.coreCallee I P me outer) me
@@ -164,7 +164,9 @@ callee-l I P me outer cix d d' h a = go (perc.Global.callee-elim I P me outer ci
           let n7 = perc.Buckets.core-n7 (perc.Global.freshOf P) cix d q.0 q.1 in
           rw (← q.3) (perc.LegWorld.cash-w I.core d _ _ _ (perc.Buckets.cash-restrict I.core d q.0 _ _ cix.accs
             (perc.Buckets.core-cash I.core (perc.Global.freshOf P) cix d q.0 q.1 c.pc I.coreNotTok I.coreNotTok22)
-            (svm.Serial.mem-get cix.accs 0 (omega n7)) (svm.Serial.mem-get cix.accs 1 (omega n7))) a)
+            (svm.Serial.mem-get cix.accs 0 (omega n7)) (svm.Serial.mem-get cix.accs 1 (omega n7)))
+            (λ k o. unfold svm.Cpi.restrict in bsplit (mem k cix.accs)
+              (λ m. rw m (omega (perc.Capital.core-lam I.core (perc.Global.freshOf P) cix d q.0 q.1 k))) (λ m. rw m omega)) a)
         sp c (inr (inl x)) = l-own I.core cix d d' c.pc I.coreNotTok I.coreNotTok22 (inl x) a
         sp c (inr (inr (inl x))) = l-own I.core cix d d' c.pc I.coreNotTok I.coreNotTok22 (inr (inl x)) a
         sp c (inr (inr (inr (inl x)))) = l-own I.core cix d d' c.pc I.coreNotTok I.coreNotTok22 (inr (inr (inl x))) a
@@ -199,9 +201,23 @@ reaps-l core ws db W =
     , λ i ri M sm S nd cp.
         let eM = eq M (ns true M sm) in
         let fS = svm.Trace.sumv-frame (λ d2 F. perc.LegSum.legI i d2 F M) db R S (λ F m. rw (eq F (ns false F (cp F m))) refl) in
-        rw (fS, svm.Account.fld-bytes 8 db R M (perc.LegSum.iTot i) (ap (λ x. x.bytes) eM)) (W.0.1 i ri M (bk M true sm) S nd (λ F m. bk F false (cp F m))) )
-    (λ k o l L. lk-r k (svm.Trace.reapWs-cases ws db k) L) W
+        rw (fS, svm.Account.fld-bytes 8 db R M (perc.LegSum.iTot i) (ap (λ x. x.bytes) eM)) (W.0.1 i ri M (bk M true sm) S nd (λ F m. bk F false (cp F m)))
+    , λ i re. perc.LegRev.frame-rev-sf core i db R bk
+        -- a Core portfolio is funded, so no reap removes it
+        (λ k st. rw (reap-keep k (W.3 k st)) st)
+        (λ k M2 st. rw (reap-keep k (W.3 k st)) refl)
+        (λ M2 sm. svm.Account.fld-bytes 8 db R M2 (perc.LegSum.iTot i) (ap (λ x. x.bytes) (eq M2 (ns true M2 sm))))
+        (W.0.2 i re) )
+    (λ k o l L. lk-r k (svm.Trace.reapWs-cases ws db k) L) (λ k o. reap-le k) W
   where
+    reap-le : (k : ℕ) → (db k).lamports ≤ (svm.Trace.reapWs ws db k).lamports
+    reap-le k = unfold svm.Trace.reapWs svm.Account.reap in bsplit (mem k ws)
+      (λ m. rw m (bsplit (eqb (db k).lamports 0) (λ z. rw z (omega ((eqb-eq-true_iff _ _).0 z))) (λ z. rw z omega)))
+      (λ m. rw m omega)
+    reap-keep : (k : ℕ) → 0 < (db k).lamports → svm.Trace.reapWs ws db k ≡ db k
+    reap-keep k p = unfold svm.Trace.reapWs svm.Account.reap in bsplit (mem k ws)
+      (λ m. rw (m, (eqb-eq-false_iff _ _).1 (λ z. omega (z, p))) refl)
+      (λ m. rw m refl)
     lk-r : (k : ℕ) → (svm.Trace.reapWs ws db k ≡ db k) ⊎ (svm.Trace.reapWs ws db k ≡ svm.Account.empty)
       → perc.LockSum.LockAt db k → perc.LockSum.LockAt (svm.Trace.reapWs ws db) k
     lk-r k (inl e) L = perc.LegOps.lockat-eq db (svm.Trace.reapWs ws db) k e L
@@ -259,3 +275,28 @@ world-l I P = record
 pub leg-trace : (I : perc.Global.Ids) (P : perc.Global.Params)
   → (g d : svm.Trace.St) → LegW I.core g.db → svm.Trace.Reach (perc.Global.world I P) g d → LegW I.core d.db
 leg-trace I P = svm.Trace.rel-trace (perc.Global.world I P) (LegW I.core) (world-l I P)
+
+-- ==== TRACE THEOREM (EXACT LEG SUMS): along ANY trace from a LegW state, at every Core market M, for EVERY
+-- duplicate-free list S of Core portfolios that covers M (every Core portfolio with a positive sum on M is in S),
+-- the raw basis S's long legs hold on M EQUALS M's raw long (224), and its short legs' EQUALS M's raw short (232).
+pub leg-exact : (core i : ℕ) (db : Db) → LegW core db → perc.LegSum.RawE i → (M : ℕ) → perc.LegSum.SM core db M
+  → (S : List ℕ) → svm.Trace.nodupL S ≡ true → perc.LegRev.OLs core db S → perc.LegRev.Cover core i db M S
+  → svm.Trace.sumV (λ d F. perc.LegSum.legI i d F M) db S ≡ fld 8 db M (perc.LegSum.iTot i)
+leg-exact core i db W re M sm S nd ol cv = omega (W.0.1 i (perc.LegRev.rawe-i i re) M sm S nd ol, W.0.2 i re M sm S nd ol cv)
+
+abbrev pub ExactSums : ℕ → Db → Type 0
+ExactSums core db = (i : ℕ) → perc.LegSum.RawE i → (M : ℕ) → perc.LegSum.SM core db M
+  → (S : List ℕ) → svm.Trace.nodupL S ≡ true → perc.LegRev.OLs core db S → perc.LegRev.Cover core i db M S
+  → svm.Trace.sumV (λ e F. perc.LegSum.legI i e F M) db S ≡ fld 8 db M (perc.LegSum.iTot i)
+
+pub leg-exact-trace : (I : perc.Global.Ids) (P : perc.Global.Params) (g d : svm.Trace.St) → LegW I.core g.db
+  → svm.Trace.Reach (perc.Global.world I P) g d → ExactSums I.core d.db
+leg-exact-trace I P g d W0 rc i re = leg-exact I.core i d.db (leg-trace I P g d W0 rc) re
+
+-- a market whose total is 0 has no Core portfolio holding anything on it (the empty list covers it)
+pub flat-zero : (core i : ℕ) (db : Db) → LegW core db → perc.LegOps.RawI i → (M : ℕ) → perc.LegSum.SM core db M
+  → fld 8 db M (perc.LegSum.iTot i) ≡ 0 → (F : ℕ) → perc.LegSum.SF core db F → perc.LegSum.legI i db F M ≡ 0
+flat-zero core i db W ri M sm z F sf =
+  let le = W.0.1 i ri M sm (F ∷ []) (unfold svm.Trace.nodupL mem in refl) (λ k m. let e : eqb k F ≡ true = unfold mem in grind_qf m in rw ((eqb-eq-true_iff k F).0 e) sf) in
+  let s1 : svm.Trace.sumV (λ d F2. perc.LegSum.legI i d F2 M) db (F ∷ []) ≡ perc.LegSum.legI i db F M = unfold svm.Trace.sumV in omega in
+  omega (le, s1, z)

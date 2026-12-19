@@ -646,9 +646,27 @@ How `refresh-debt` is proved:
 Together with `Debt.oracle-kmass` (an oracle update never raises the k mass), these are the per-step facts of
 Lean's `FrontedDebtInv` induction for refresh, oracle and resolve.
 
+**Exact per-side raw sums: done at TRACE scope** (`perc.LegTrace.leg-exact-trace`, src/LegRev.antt):
+* Along any trace from a `LegW` state, at every Core market M, take any duplicate-free list S of Core portfolios that
+  **covers** M (every Core portfolio with a positive sum on M is in S). Then Σ_S long-leg raw = M's raw long (224) and
+  Σ_S short-leg raw = M's raw short (232).
+* How it is proved:
+  * `leg-trace` already gave ≤.
+  * The ≥ direction (`LegRev`) is new. Every op's balance lemma is an equality for the raw instances (the `*-bal-r`
+    lemmas give `Op2.rev` / `Op1.rev`).
+  * A portfolio outside the cover holds 0, and the slack step adds it to the list (`step-rev`).
+  * Frames, foreign code and reaping keep it.
+* Corollary `flat-zero`: when a market's total is 0, no portfolio holds anything on it.
+* **New genesis clause, disclosed:** `LegW` now also carries `LamInv`, meaning every Core portfolio is funded
+  (lamports > 0).
+  * Without it a reap could delete a portfolio that holds legs, which breaks the ≥ direction.
+  * It is preserved because Core's own steps write no lamports (`above4` now excludes `wlam`, so every
+    `Same`/`Mv`/`Mv1` carries `lam`), and foreign code can only add lamports to a Core account (`Kept`).
+  * The genesis fixture's portfolio has 1 lamport.
+
 **Still missing for the TRACE theorem (`frontedDebtInv_trace` and the genesis/trace rows):**
-* the exact signed sum over all of a market's legs, which needs exact (=) per-side raw sums;
-* the per-step lemmas for trade, liquidation and op 23.
+* the signed debt summand Σ raw·(entry − k) over a covering list, built on the exact sums;
+* the per-step debt lemmas for trade, liquidation and op 23.
 
 U is already the history function `CounterSum.reachUnc`, and the fuzzer finds no violation.
 

@@ -112,14 +112,34 @@ pub lfx-lock : perc.LockSum.LockAt dbL 12
 unfolding fld svm.Bytes.rd svm.Bytes.byte perc.LockSum.lsumS
 lfx-lock = refl
 
+-- the market's raw short is 0; portfolio 12 is a Core portfolio
+pub lfx-short : fld 8 dbL 11 232 ≡ 0
+unfolding fld svm.Bytes.rd svm.Bytes.byte svm.Bytes.wr
+lfx-short = refl
+
+pub lfx-sf : perc.LegSum.SF 102 dbL 12
+unfolding perc.Global.stateOf svm.Bytes.rd svm.Bytes.byte
+lfx-sf = refl
+
 pub lfx-w : LegW 102 dbL
 lfx-w =
   ( ( λ k o l j hj. rw (lfx-pfl k o l) (lfx-slot j hj)
     , λ i ri M sm S nd cp. rw (lfx-st true M sm)
-        (omega (svm.Trace.sumv-single (λ d s. legI i d s 11) dbL 12 S (λ s m. lfx-st false s (cp s m)) nd, val i ri)) )
+        (omega (svm.Trace.sumv-single (λ d s. legI i d s 11) dbL 12 S (λ s m. lfx-st false s (cp s m)) nd, val i ri))
+    -- EXACT: every covering list holds portfolio 12, whose long leg is the market's whole raw long
+    , λ i re M sm S nd ol cv. let eM : M ≡ 11 = lfx-st true M sm in
+        rw eM (vr i re S (std.Path.subst (λ x. perc.LegRev.Cover 102 i dbL x S) eM cv)) )
   , λ k s. rw (lfx-st true k s) omega
-  , λ F s. rw (lfx-st false F s) lfx-lock )
+  , λ F s. rw (lfx-st false F s) lfx-lock
+  , λ F s. rw (lfx-st false F s) omega )
   where
+    vr0 : (S : List ℕ) → perc.LegRev.Cover 102 0 dbL 11 S → fld 8 dbL 11 224 ≤ svm.Trace.sumV (λ d F. legI 0 d F 11) dbL S
+    vr0 S cv = let m = cv 12 lfx-sf (rw lfx-vals.0 lfx-vals.1) in
+      omega (lfx-vals.0, perc.LegRev.sumv-ge (λ d F. legI 0 d F 11) dbL 12 S m)
+    vr : (i : ℕ) → perc.LegSum.RawE i → (S : List ℕ) → perc.LegRev.Cover 102 i dbL 11 S
+      → fld 8 dbL 11 (perc.LegSum.iTot i) ≤ svm.Trace.sumV (λ d F. legI i d F 11) dbL S
+    vr i (inl e) S cv = rw e (vr0 S (std.Path.subst (λ x. perc.LegRev.Cover 102 x dbL 11 S) e cv))
+    vr i (inr e) S cv = rw (e, lfx-short) omega
     val : (i : ℕ) → perc.LegOps.RawI i → legI i dbL 12 11 ≤ fld 8 dbL 11 (perc.LegSum.iTot i)
     val i (inl e) = rw e (omega lfx-vals.0)
     val i (inr (inl e)) = rw e lfx-vals.2

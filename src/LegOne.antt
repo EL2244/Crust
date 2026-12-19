@@ -25,11 +25,12 @@ pub record Mv1 (core i : ℕ) (d e : Db) (M F : ℕ) : Type 0 where
   pub fz : Flat core d → Flat core e
   pub mg : (k : ℕ) → fld 4 e k 0 ≡ fld 4 d k 0
   pub lk : (k : ℕ) → (d k).owner ≡ core → native.List.length (d k).bytes ≡ 976 → perc.LockSum.LockAt d k → perc.LockSum.LockAt e k
+  pub lam : (k : ℕ) → (e k).lamports ≡ (d k).lamports
 
 pub mv1-same : (core i : ℕ) (d e : Db) (M F : ℕ) → native.List.length (d F).bytes ≡ 976 → (d F).owner ≡ core → (d M).owner ≡ core
   → native.List.length (d M).bytes ≡ 464 → Same core i d e → (m : Mv1 core i d e M F) × (m.up ≡ 0) × (m.dn ≡ 0)
 mv1-same core i d e M F lF oF oM lM s = (record { own = s.own ; len = s.len ; frP = λ k M2 na o l. s.pf k M2 o l ; frM = λ M2 n o l. s.mk M2 o l
-  ; oth = λ M2 n. s.pf F M2 oF lF ; up = 0 ; dn = 0 ; bal = omega (s.pf F M oF lF, s.mk M oM lM) ; fz = s.fz ; mg = s.mg ; lk = s.lk }, refl, refl)
+  ; oth = λ M2 n. s.pf F M2 oF lF ; up = 0 ; dn = 0 ; bal = omega (s.pf F M oF lF, s.mk M oM lM) ; fz = s.fz ; mg = s.mg ; lk = s.lk ; lam = s.lam }, refl, refl)
 
 pub mv1-trans : (core i : ℕ) (d e f : Db) (M F : ℕ) → (x : Mv1 core i d e M F) → (y : Mv1 core i e f M F)
   → (z : Mv1 core i d f M F) × (z.up ≡ x.up + y.up) × (z.dn ≡ x.dn + y.dn)
@@ -39,14 +40,14 @@ mv1-trans core i d e f M F x y =
       ; frM = λ M2 n o l. y.frM M2 n (x.own M2 ∙ o) (x.len M2 ∙ l) ∙ x.frM M2 n o l
       ; oth = λ M2 n. y.oth M2 n ∙ x.oth M2 n
       ; up = x.up + y.up ; dn = x.dn + y.dn ; bal = omega (x.bal, y.bal) ; fz = λ z. y.fz (x.fz z) ; mg = λ k. y.mg k ∙ x.mg k
-      ; lk = λ k o l z. y.lk k (x.own k ∙ o) (x.len k ∙ l) (x.lk k o l z) }
+      ; lk = λ k o l z. y.lk k (x.own k ∙ o) (x.len k ∙ l) (x.lk k o l z) ; lam = λ k. y.lam k ∙ x.lam k }
   , refl, refl )
 
 pub mv1-cast : (core i : ℕ) (d e f : Db) (M F : ℕ) (m : Mv1 core i d e M F) → e ≡ f → (n : Mv1 core i d f M F) × (n.up ≡ m.up) × (n.dn ≡ m.dn)
 mv1-cast core i d e f M F m p = rw (← p) (m, refl, refl)
 
 pub mv1-op1 : (core i : ℕ) (d e : Db) (M F : ℕ) (m : Mv1 core i d e M F) → m.up ≤ m.dn → (perc.LegSum.RawE i → m.dn ≤ m.up) → Op1 core i d e M F
-mv1-op1 core i d e M F m le re = record { frP = m.frP ; frM = m.frM ; oth = m.oth ; net = omega (m.bal, le) ; own = m.own ; len = m.len ; rev = λ x. omega (m.bal, re x) }
+mv1-op1 core i d e M F m le re = record { frP = m.frP ; frM = m.frM ; oth = m.oth ; net = omega (m.bal, le) ; own = m.own ; len = m.len ; rev = λ x. omega (m.bal, re x) ; mg = m.mg ; lam = m.lam }
 
 pub mv1-back : (core i : ℕ) (d e : Db) (M F : ℕ) → Mv1 core i d e M F → perc.LegSum.Back core d e
 mv1-back core i d e M F m = back-of core d e m.own m.len m.mg
@@ -71,7 +72,7 @@ slot-mv1 core i es d M F j j8 lw lF lM ft cf m0 m16 kd upL dnL upT dnT dl dt fz 
   ( record { own = λ k. svm.Contract.apply-owner es d k ; len = λ k. svm.Contract.apply-length es d k
       ; frP = λ k M2 na o l. rw (fr k na (nM k l)) refl
       ; frM = λ M2 n o l. unfold fld in rw (fr M2 (nF M2 l) n) refl
-      ; oth = L.oth ; up = upL + dnT ; dn = dnL + upT ; bal = omega (dl, dt) ; fz = fz ; mg = mg-of es d a4 ; lk = lkp }
+      ; oth = L.oth ; up = upL + dnT ; dn = dnL + upT ; bal = omega (dl, dt) ; fz = fz ; mg = mg-of es d a4 ; lk = lkp ; lam = perc.LegOps.lam-of es d a4 }
   , refl, refl )
 
 -- a step writing only market M
@@ -89,7 +90,7 @@ mkt-mv1 core i es d M F lM lF ft upT dnT dt a4 =
       ; up = dnT ; dn = upT
       ; bal = let a : legI i (apply es d) F M ≡ legI i d F M = rw (fr F (nM F lF)) refl in omega (a, dt)
       ; fz = flat-fr core d (apply es d) (λ k. svm.Contract.apply-owner es d k) (λ k. svm.Contract.apply-length es d k) (λ k l. fr k (nM k l))
-      ; mg = mg-of es d a4 ; lk = λ k o l L. perc.LegOps.lockat-eq d (apply es d) k (fr k (nM k l)) L }
+      ; mg = mg-of es d a4 ; lk = λ k o l L. perc.LegOps.lockat-eq d (apply es d) k (fr k (nM k l)) L ; lam = perc.LegOps.lam-of es d a4 }
   , refl, refl )
 
 -- THE DEBIT on one portfolio
