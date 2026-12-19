@@ -142,3 +142,76 @@ bridge db M F j on = unfold perc.Showcase.DebtStep.dPos perc.Showcase.DebtStep.d
     (λ z. let s : not (eqb (fld 1 db F (legB j + 1)) 0) ≡ true = unfold fld slotOn perc.LegSum.sideSel in grind_qf on in
       let q : ltb 0 (fld 8 db F (legB j + 48)) ≡ false = unfold perc.Showcase.DebtStep.actOf in grind_qf (z, s) in
       omega ((ltb-eq-false_iff _ _).0 q))
+
+-- ==== A STEP THAT ONLY LOOSENS: fewer liabilities (tp + fronted, k mass), more assets (rp + U, Σ raw·entry),
+-- with every covering list of the post-state one of the pre-state
+abbrev pub lhsOf : Db → ℕ → ℕ
+lhsOf d M = (fld 8 d M 192 + fld 8 d M 360) * DS + (fld 8 d M 256 * fld 8 d M 224 + fld 8 d M 264 * fld 8 d M 232)
+
+pub fdi-loosen : (core U U' : ℕ) (db post : Db) (M : ℕ) → FDI core U db M
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.OLs core db S)
+  → ((S : List ℕ) (i : ℕ) → perc.LegRev.OLs core post S → perc.LegRev.Cover core i post M S → perc.LegRev.Cover core i db M S)
+  → ((S : List ℕ) → perc.LegRev.OLs core post S → sumV (λ d F. eI d F M) db S ≤ sumV (λ d F. eI d F M) post S)
+  → lhsOf post M ≤ lhsOf db M → fld 8 db M 176 + U ≤ fld 8 post M 176 + U'
+  → FDI core U' post M
+fdi-loosen core U U' db post M I ol cv es lh rh S nd o c0 c1 =
+  let h = I S nd (ol S o) (cv S 0 o c0) (cv S 1 o c1) in
+  let r2 = native.Nat.mul-le-mul_right DS rh in
+  let lh2 : lhsOf post M ≤ lhsOf db M = lh in
+  omega (h, r2, lh2, es S o)
+
+-- ==== OP 4 on market M: only the k's move (k mass never up: `Debt.oracle-kmass`, with OI balanced and within raw)
+pub oracle-klt : (ix : svm.Account.Ix) (db : Db) → svm.Account.allOk (perc.CoreOracle.oracleV ix db).cs ≡ true
+  → ((perc.CoreOracle.oracleV ix db).kL < perc.CoreRefresh.U64) × ((perc.CoreOracle.oracleV ix db).kS < perc.CoreRefresh.U64)
+unfolding perc.CoreOracle.oracleV svm.Account.allOk
+oracle-klt ix db h =
+  let a = svm.Account.fld-lt 8 db (svm.Account.key ix 0) 256 in let b = svm.Account.fld-lt 8 db (svm.Account.key ix 0) 264 in
+  grind (h, a, b)
+
+pub oracle-flds : (ix : svm.Account.Ix) (db : Db) → svm.Account.allOk (perc.CoreOracle.oracleV ix db).cs ≡ true
+  → length (db (svm.Account.key ix 0)).bytes ≡ 464
+  → let M = svm.Account.key ix 0 in let e = svm.Contract.apply (perc.CoreOracle.oracleEffects ix db) db in let v = perc.CoreOracle.oracleV ix db in
+    (fld 8 e M 256 ≡ v.kL) × (fld 8 e M 264 ≡ v.kS)
+oracle-flds ix db h lM =
+  let K = oracle-klt ix db h in
+  unfold perc.CoreOracle.oracleEffects in simp (svm.Contract.fx, lM) (grind (K.0, K.1))
+
+-- the step: FDI on every market survives op 4 (on its own market given OI balanced and within raw)
+pub fdi-oracle : (core U : ℕ) (ix : svm.Account.Ix) (db post : Db) (M : ℕ) → rd 1 ix.ixd 0 ≡ 4 → perc.CoreOracle.updateOracle ix db ≡ svm.Account.ok post
+  → (M ≡ svm.Account.key ix 0 → (fld 8 db M 208 ≡ fld 8 db M 216) × (fld 8 db M 208 ≤ fld 8 db M 224) × (fld 8 db M 216 ≤ fld 8 db M 232))
+  → FDI core U db M → FDI core U post M
+fdi-oracle core U ix db post M op h oi I =
+  let P = perc.CoreOracle.oracle-post ix db post op h in
+  let K = svm.Account.key ix 0 in
+  let nK : (k : ℕ) → length (db k).bytes ≡ 976 → eqb k K ≡ false = λ k l. perc.LegOps.ne-len db k K 976 464 l P.lM (λ x. absurd cc) in
+  -- every portfolio is untouched
+  let pf : (k : ℕ) → length (db k).bytes ≡ 976 → post k ≡ db k = λ k l. P.frame k (nK k l) in
+  let olb : (S : List ℕ) → perc.LegRev.OLs core post S → perc.LegRev.OLs core db S
+    = λ S o F m. let s = o F m in let l : length (post F).bytes ≡ 976 = (perc.LegSum.sf-ol core post F s).1 in rw (← pf F (sym (P.len F) ∙ l)) s in
+  bsp (eqb M K)
+    (λ z. let e : M ≡ K = (eqb-eq-true_iff _ _).0 z in
+      let q = svm.Contract.step-ok (std.List.◌++◌ (perc.CoreOracle.oracleChecks ix db) (perc.CoreOracle.oracleV ix db).cs) (perc.CoreOracle.oracleEffects ix db) db post (unfold perc.CoreOracle.updateOracle in h) in
+      let ca = rw (svm.Contract.allOk-append (perc.CoreOracle.oracleChecks ix db) (perc.CoreOracle.oracleV ix db).cs) at q.0 in
+      let hv : svm.Account.allOk (perc.CoreOracle.oracleV ix db).cs ≡ true = grind_qf ca in
+      let F2 = oracle-flds ix db hv P.lM in
+      let k1 : fld 8 post K 256 ≡ (perc.CoreOracle.oracleV ix db).kL = rw (← q.1) F2.0 in
+      let k2 : fld 8 post K 264 ≡ (perc.CoreOracle.oracleV ix db).kS = rw (← q.1) F2.1 in
+      let m176 : fld 8 post K 176 ≡ fld 8 db K 176 = P.miss 8 176 (unfold perc.CoreLife.hdrFree in refl) in
+      let m192 : fld 8 post K 192 ≡ fld 8 db K 192 = P.miss 8 192 (unfold perc.CoreLife.hdrFree in refl) in
+      let m360 : fld 8 post K 360 ≡ fld 8 db K 360 = P.miss 8 360 (unfold perc.CoreLife.hdrFree in refl) in
+      let m224 : fld 8 post K 224 ≡ fld 8 db K 224 = P.miss 8 224 (unfold perc.CoreLife.hdrFree in refl) in
+      let m232 : fld 8 post K 232 ≡ fld 8 db K 232 = P.miss 8 232 (unfold perc.CoreLife.hdrFree in refl) in
+      let O = oi e in
+      let km = perc.Showcase.Debt.oracle-kmass ix db hv (rw e at O.0) (rw e at O.1) (rw e at O.2) in
+      rw e (fdi-loosen core U U db post K (rw e at I) olb
+        (λ S i o c G sg p. let l : length (db G).bytes ≡ 976 = (perc.LegSum.sf-ol core db G sg).1 in c G (rw (pf G l) sg) (rw (pf G l) p))
+        (λ S o. omega (svm.Trace.sumv-frame (λ d F. eI d F K) db post S (λ F mm. let s = olb S o F mm in rw (pf F (perc.LegSum.sf-ol core db F s).1) refl)))
+        (unfold lhsOf in rw (k1, k2, m192, m360, m224, m232) (omega km))
+        (rw m176 omega)))
+    (λ z. let fM : post M ≡ db M = P.frame M z in
+      let fl : (o : ℕ) → fld 8 post M o ≡ fld 8 db M o = λ o. svm.Account.fld-bytes 8 db post M o (ap (λ a. a.bytes) fM) in
+      fdi-loosen core U U db post M I olb
+        (λ S i o c G sg p. let l : length (db G).bytes ≡ 976 = (perc.LegSum.sf-ol core db G sg).1 in c G (rw (pf G l) sg) (rw (pf G l) p))
+        (λ S o. omega (svm.Trace.sumv-frame (λ d F. eI d F M) db post S (λ F mm. let s = olb S o F mm in rw (pf F (perc.LegSum.sf-ol core db F s).1) refl)))
+        (unfold lhsOf in rw (fl 192, fl 360, fl 256, fl 264, fl 224, fl 232) omega)
+        (rw (fl 176) omega))
