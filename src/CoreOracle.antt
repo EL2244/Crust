@@ -1,0 +1,115 @@
+-- Core op 4 UpdateOracle (SimpleOps.lean `handleUpdateOracle`, `applySidePay`, `oraclePremium` at f216be7),
+-- as a final-values model. The market's oracle authority (account 1, recorded at +48) signs a new mark price,
+-- a funding sign and a funding amount. The price move is clamped to maxMoveBps of the old mark (halved for
+-- back-to-back slots), one update per slot, funding within its budget. The net move is paid between the two
+-- sides through the k indices (`applySidePay`: winner floor, loser ceil). It writes ONLY market fields:
+-- markPrice 80, lastOracleSlot 88, kLong 256, kShort 264, premiumEwma 352.
+-- The price value is any value the instruction carries; nothing here constrains it beyond the handler's checks.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌, ◌/◌, ◌%◌
+from native.Bool use leb, ltb, eqb
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from svm.Bytes use rd
+from svm.Account use Db, Ix, key, isWritable, isSigner, nAccs, ixLen, fld, Res, allOk
+from svm.Contract use Eff, wfield, step
+from perc.Errors use arithmeticOverflow, invalidParams, invalidMagic, invalidAccountData, illegalOwner, invalidStatus, notEnoughAccountKeys,
+  invalidInstructionData, missingRequiredSignature
+from perc.CoreRefresh use U64, POS_SCALE, K_SCALE, md, mdc, mdOk, mdcOk, mn
+
+abbrev pub unauthorized : ℕ
+unauthorized = 102
+abbrev pub oracleClamp : ℕ
+oracleClamp = 104
+abbrev pub oiLimitExceeded : ℕ
+oiLimitExceeded = 114
+abbrev pub oracleSameSlot : ℕ
+oracleSameSlot = 126
+abbrev pub MAX_PRICE : ℕ
+MAX_PRICE = 1000000000000
+abbrev pub MAX_MKT_NOTIONAL : ℕ
+MAX_MKT_NOTIONAL = 100000000000000000
+abbrev pub SLOTS_PER_8H : ℕ
+SLOTS_PER_8H = 72000
+abbrev pub PREM_ZERO : ℕ
+PREM_ZERO = 4611686018427387904
+
+-- `oraclePremium`: the historical linear decay of the premium EWMA (UInt64 wrapping arithmetic)
+unfoldable pub premium : Bool → ℕ → ℕ → ℕ → ℕ
+premium empty cfg dt stored =
+  let slots = cfg / 281474976710656 % 65536 in
+  cond empty PREM_ZERO (cond (eqb slots 0 || eqb dt 0) stored (cond (leb slots dt || eqb stored 0) PREM_ZERO
+    (cond (leb PREM_ZERO stored) ((PREM_ZERO + (stored - PREM_ZERO) * (slots - dt) % U64 / slots) % U64)
+      ((PREM_ZERO + U64 - (PREM_ZERO - stored) * (slots - dt) % U64 / slots) % U64))))
+
+pub record OV : Type 0 where
+  pub kL : ℕ
+  pub kS : ℕ
+  pub prem : ℕ
+  pub cs : List (Bool × ℕ)
+
+unfoldable pub oracleV : Ix → Db → OV
+oracleV ix db =
+  let M = key ix 0 in
+  let cur = ix.slot in let last = fld 8 db M 88 in
+  let np = rd 8 ix.ixd 1 in let fs = rd 1 ix.ixd 9 in let fe = rd 8 ix.ixd 10 in
+  let op = fld 8 db M 80 in
+  let diff = cond (leb op np) (np - op) (op - np) in
+  let oiL = fld 8 db M 208 in let oiS = fld 8 db M 216 in let rL = fld 8 db M 224 in let rS = fld 8 db M 232 in
+  let empty = eqb oiL 0 && eqb oiS 0 && eqb rL 0 && eqb rS 0 in
+  let ne = not empty in
+  let rawMax = fld 8 db M 160 in
+  let eff = cond (eqb cur (last + 1) && ltb 1 rawMax) (rawMax / 2) rawMax in
+  let maxA = md op eff 10000 in
+  let cfg = fld 8 db M 344 in
+  let mfE = cfg / 4294967296 % 65536 * 100 in
+  let rem = maxA - diff in
+  let dt = cur - last in
+  let dtCap = cond (ltb dt (SLOTS_PER_8H * 10)) dt (SLOTS_PER_8H * 10) in
+  let noFd = eqb dtCap 0 || eqb rem 0 in
+  let mfd = cond noFd 0 (md op (mfE * dtCap) (POS_SCALE * SLOTS_PER_8H)) in
+  let fundCap = mn mfd rem in
+  let maxOi = cond (ltb oiS oiL) oiL oiS in
+  -- the net move: (winLong, delta)
+  let up = ltb op np in let dn = ltb np op in
+  let wl = cond up (cond (eqb fe 0) true (cond (not (eqb fs 0)) true (leb fe diff)))
+    (cond dn (cond (eqb fe 0) false (cond (eqb fs 0) false (ltb diff fe))) (not (eqb fs 0))) in
+  let dl = cond up (cond (eqb fe 0) diff (cond (not (eqb fs 0)) ((diff + fe) % U64) (cond (leb fe diff) (diff - fe) (fe - diff))))
+    (cond dn (cond (eqb fe 0) diff (cond (eqb fs 0) ((diff + fe) % U64) (cond (leb fe diff) (diff - fe) (fe - diff)))) fe) in
+  let pay = ltb 0 dl in
+  let oiW = cond wl oiL oiS in let rW = cond wl rL rS in let oiLs = cond wl oiS oiL in let rLs = cond wl rS rL in
+  let kL0 = fld 8 db M 256 in let kS0 = fld 8 db M 264 in
+  let dK = dl * K_SCALE in
+  let gExact = eqb rW 0 || leb rW oiW in
+  let gain = cond gExact dK (md oiW dK rW) in
+  let lExact = eqb rLs 0 in
+  let loss = cond lExact dK (mdc oiLs dK rLs) in
+  let kW0 = cond wl kL0 kS0 in let kO0 = cond wl kS0 kL0 in
+  let np' = not pay in
+  record
+  { kL = cond pay (cond wl (kL0 + gain) (kL0 - loss)) kL0
+  ; kS = cond pay (cond wl (kS0 - loss) (kS0 + gain)) kS0
+  ; prem = premium empty cfg dt (fld 8 db M 352)
+  ; cs = [ (ltb last cur, oracleSameSlot), (ltb 0 np && leb np MAX_PRICE, invalidParams)
+    , (ne || (eqb fs 0 && eqb fe 0), oracleClamp)
+    , (empty || mdOk op eff 10000, arithmeticOverflow), (empty || leb diff maxA, oracleClamp)
+    , (empty || not (eqb cfg 0) || (eqb fs 0 && eqb fe 0), oracleClamp)
+    , (empty || eqb cfg 0 || noFd || mdOk op (mfE * dtCap) (POS_SCALE * SLOTS_PER_8H), arithmeticOverflow)
+    , (empty || eqb cfg 0 || (leb fs 1 && leb fe fundCap), oracleClamp)
+    , (eqb maxOi 0 || mdcOk maxOi np POS_SCALE, arithmeticOverflow), (eqb maxOi 0 || leb (mdc maxOi np POS_SCALE) MAX_MKT_NOTIONAL, oiLimitExceeded)
+    , (np' || ltb dK U64, arithmeticOverflow), (np' || gExact || mdOk oiW dK rW, arithmeticOverflow), (np' || ltb (kW0 + gain) U64, arithmeticOverflow)
+    , (np' || lExact || mdcOk oiLs dK rLs, arithmeticOverflow), (np' || leb loss kO0, arithmeticOverflow) ] }
+
+unfoldable pub oracleChecks : Ix → Db → List (Bool × ℕ)
+oracleChecks ix db = let M = key ix 0 in
+  [ (leb 2 (nAccs ix), notEnoughAccountKeys), (not (svm.Account.isDup ix 1), perc.Errors.aliasedAccounts)
+  , (isWritable ix 0, invalidAccountData), (eqb (db M).owner ix.prog, illegalOwner)
+  , (eqb (perc.Ins.Module.len db M) perc.Core.MKT_SIZE, invalidAccountData), (eqb (fld 4 db M 0) perc.Core.MAGIC_MARKET, invalidMagic)
+  , (isSigner ix 1, missingRequiredSignature), (leb 18 (ixLen ix), invalidInstructionData)
+  , (eqb (fld 1 db M 4) 0, invalidStatus), (eqb (fld 32 db M 48) (key ix 1), unauthorized) ]
+
+unfoldable pub oracleEffects : Ix → Db → List Eff
+oracleEffects ix db = let M = key ix 0 in let v = oracleV ix db in
+  [ wfield 8 M 256 v.kL, wfield 8 M 264 v.kS, wfield 8 M 352 v.prem, wfield 8 M 80 (rd 8 ix.ixd 1), wfield 8 M 88 ix.slot ]
+
+unfoldable pub updateOracle : Ix → Db → Res Db
+updateOracle ix db = step (std.List.◌++◌ (oracleChecks ix db) (oracleV ix db).cs) (oracleEffects ix db) db
