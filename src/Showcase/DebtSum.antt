@@ -1342,3 +1342,25 @@ sar-sat D M F j slot v d G jj gD gM gF mD mF = sat-fr d _ M G jj (sar-frame D M 
 pub satp-hit : (d : Db) (M L mid : ℕ) → perc.CoreRefresh.findLeg d L mid < 8 → satP d M L mid ≡ satOf d M L (perc.CoreRefresh.findLeg d L mid)
 unfolding satP
 satp-hit d M L mid h = rw ((ltb-eq-true_iff _ _).1 h) refl
+
+-- ==== NO SATURATION, NO EXCESS: a loss below u64::MAX is charged in full (mdcSat = mdc), so satOf is 0
+pub mdcsat-id : (a b d : ℕ) → 0 < d → perc.CoreRefresh.mdc a b d < perc.CoreRefresh.MAXU → perc.CoreRefresh.mdcSat a b d ≡ perc.CoreRefresh.mdc a b d
+unfolding perc.CoreRefresh.mdcSat
+mdcsat-id a b d hd lt =
+  let q = a * b / d in
+  let ge : q ≤ perc.CoreRefresh.mdc a b d = unfold perc.CoreRefresh.mdc in bsp (eqb (a * b % d) 0) (λ t. rw t omega) (λ t. rw t omega) in
+  let h1 : leb d (a * b / perc.CoreRefresh.U64) ≡ false = bsp (leb d (a * b / perc.CoreRefresh.U64)) (λ t.
+      let x : d ≤ a * b / perc.CoreRefresh.U64 = (native.Bool.leb-eq-true_iff _ _).0 t in
+      let y : d * perc.CoreRefresh.U64 ≤ a * b = (native.Nat.le-div_iff_mul-le {k = perc.CoreRefresh.U64} {x = d} {y = a * b} omega).0 x in
+      let y2 : perc.CoreRefresh.U64 * d ≤ a * b = rw (native.Nat.mul_comm perc.CoreRefresh.U64 d) y in
+      let z : perc.CoreRefresh.U64 ≤ q = (native.Nat.le-div_iff_mul-le {k = d} {x = perc.CoreRefresh.U64} {y = a * b} hd).1 y2 in
+      absurd (omega (z, ge, lt))) (λ t. t) in
+  let h2 : eqb q perc.CoreRefresh.MAXU ≡ false = (eqb-eq-false_iff _ _).1 (λ e. omega (e, ge, lt)) in
+  rw (h1, h2) refl
+
+pub sat-zero : (db : Db) (M F j : ℕ)
+  → perc.CoreRefresh.mdc (fld 8 db F (legB j + 48)) (fld 8 db F (legB j + 56) - perc.Showcase.DebtStep.kOf db M F j) DS < perc.CoreRefresh.MAXU
+  → satOf db M F j ≡ 0
+sat-zero db M F j lt = unfold satOf in
+  rw (mdcsat-id (fld 8 db F (legB j + 48)) (fld 8 db F (legB j + 56) - perc.Showcase.DebtStep.kOf db M F j) DS (unfold DS perc.CoreRefresh.POS_SCALE perc.CoreRefresh.K_SCALE in omega) lt)
+    (bsp (perc.Showcase.DebtStep.actOf db F j && ltb (perc.Showcase.DebtStep.kOf db M F j) (fld 8 db F (legB j + 56))) (λ t. rw t omega) (λ t. rw t refl))

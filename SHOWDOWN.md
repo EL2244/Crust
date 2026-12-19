@@ -773,8 +773,7 @@ and no carried invariant gives that.
   * `reachUnc` is CounterSum's history sum: op 12's `sf − min(sf, buffer)` at each instruction's own pre-state.
     These are the same summands S06 counts (`liqU-unc`).
   * `reachSat` is the history's u64 loss saturation. Each summand is `satOf`, the excess of a settle's loss over
-    the u64 value it is charged. That this excess is 0 when no loss exceeds u64::MAX follows from `mdcSat`'s
-    definition but is not stated as a lemma.
+    the u64 value it is charged. `sat-zero` proves it is 0 whenever that loss is below u64::MAX (`mdcsat-id`).
   * With `reachSat ≡ 0`, the statement is Lean's FrontedDebtInv with U = U0 + Σ uncovered.
   * To build this split, `rfD` was redefined as saturation alone, since a refresh never settles bankrupt.
   * **Op 13 is out of scope** of the world's dispatch (see the scope list).
