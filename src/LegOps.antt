@@ -7,7 +7,7 @@ from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌, not
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
-from svm.Account use Db, fld, mem
+from svm.Account use Db, fld, mem, allOk
 from svm.Contract use Eff, apply, missesAll, misses
 from perc.CoreRefresh use legB, bsp
 from perc.LegSum use legI, legV, iLo, iW, iSide, iTot, legV-quiet
@@ -376,3 +376,112 @@ slot-mv core i es d M F G j j8 lw lF lG lM gf ft cf m0 m16 kd upL dnL upT dnT dl
 pub mv-swap : (core i : ℕ) (d e : Db) (M A B : ℕ) (m : Mv core i d e M A B) → (n : Mv core i d e M B A) × (n.up ≡ m.up) × (n.dn ≡ m.dn)
 mv-swap core i d e M A B m = ( record { own = m.own ; len = m.len ; frP = λ k M2 na nb. m.frP k M2 nb na ; frM = m.frM
   ; othA = m.othB ; othB = m.othA ; up = m.up ; dn = m.dn ; bal = omega m.bal }, refl, refl )
+
+-- the debit leaves the other side's raw sum: its slot (on side s) never counts there
+pub debit-other : (d : Db) (M F k rc s s2 : ℕ) → k < 8 → eqb M F ≡ false → native.List.length (d F).bytes ≡ 976
+  → (s2 ≡ 1) ⊎ (s2 ≡ 2) → eqb s s2 ≡ false → fld 1 d F (legB k + 1) ≡ s
+  → legV 48 8 (apply (perc.CoreLiq.debitEffects d M F k rc) d F).bytes M s2 ≡ legV 48 8 (d F).bytes M s2
+debit-other d M F k rc s s2 k8 mf lF ss ne sd =
+  let es = perc.CoreLiq.debitEffects d M F k rc in
+  let st = perc.LegSum.legV-step es d F 48 8 M s2 k k8 (perc.LegSum.confined-osm es F 48 8 k (perc.LegSum.debit-conf d M F k rc mf) k8 omega) in
+  let n2 : eqb s2 0 ≡ false = go ss in
+  let ss2 : perc.LegSum.sideSel s2 s ≡ false = sel ss in
+  let pre : perc.LegSum.slotV 48 8 (d F).bytes M s2 k ≡ 0 = rw (slotV-fld 48 8 d F M s2 k, sd, ss2)
+    (bsp (not (eqb (fld 1 d F (legB k)) 0) && eqb (fld 32 d F (legB k + 16)) M) (λ y. rw y refl) (λ y. rw y refl)) in
+  let post : perc.LegSum.slotV 48 8 (apply es d F).bytes M s2 k ≡ 0 = rw (slotV-fld 48 8 (apply es d) F M s2 k)
+    (unfold perc.CoreLiq.debitEffects in bsp (eqb (fld 8 d F (legB k + 48) - rc) 0)
+      (λ z. rw z (simp (svm.Contract.fx, lF, mf) (grind (z, k8, mf, n2, ss))))
+      (λ z. rw z (simp (svm.Contract.fx, lF, mf) (grind (z, k8, mf, sd, ss2, ss))))) in
+  omega (st, pre, post)
+  where
+    go : (s2 ≡ 1) ⊎ (s2 ≡ 2) → eqb s2 0 ≡ false
+    go (inl e) = rw e refl
+    go (inr e) = rw e refl
+    sel : (s2 ≡ 1) ⊎ (s2 ≡ 2) → perc.LegSum.sideSel s2 s ≡ false
+    sel (inl e) = rw e (rw e at ne)
+    sel (inr e) = rw e (rw e at ne)
+
+pub nz : {s : ℕ} → (s ≡ 1) ⊎ (s ≡ 2) → eqb s 0 ≡ false
+nz (inl e) = rw e refl
+nz (inr e) = rw e refl
+
+pub onS : (d : Db) (M F k s : ℕ) → eqb (fld 1 d F (legB k)) 0 ≡ false → fld 32 d F (legB k + 16) ≡ M → fld 1 d F (legB k + 1) ≡ s
+  → (s ≡ 1) ⊎ (s ≡ 2) → perc.LegSum.slotOn (d F).bytes M s k ≡ true
+onS d M F k s act key sd ss = unfold fld in rw (key, sd) (rw (svm.Account.eqb-refl M) (grind_qf (act, sel ss)))
+  where
+    sel : (s ≡ 1) ⊎ (s ≡ 2) → perc.LegSum.sideSel s s ≡ true
+    sel (inl e) = rw e refl
+    sel (inr e) = rw e refl
+
+-- the debit's footprint facts
+pub debit-fp : (d : Db) (M F k rc : ℕ) → eqb M F ≡ false → fld 32 d F (legB k + 16) ≡ M →
+  let es = perc.CoreLiq.debitEffects d M F k rc in
+  ((k2 : ℕ) → (k2 ≡ F → ⊥) → (k2 ≡ M → ⊥) → mem k2 (svm.Contract.foot es) ≡ false) × (perc.LegSum.confined es F k ≡ true)
+  × (missesAll es F (legB k) 1 ≡ true) × (missesAll es F (legB k + 16) 32 ≡ true)
+  × ((eqb (rd 1 (d F).bytes (legB k)) 0 ≡ true) ⊎ (rd 32 (d F).bytes (legB k + 16) ≡ M))
+  × ((o : ℕ) → (o + 8 ≤ 288) ⊎ (296 ≤ o) → fld 8 (apply es d) M o ≡ fld 8 d M o)
+unfolding perc.CoreLiq.debitEffects
+debit-fp d M F k rc mf key =
+  ( λ k2 a b. unfold svm.Contract.foot svm.Contract.effKey mem in
+      bsp (eqb (fld 8 d F (legB k + 48) - rc) 0) (λ z. rw z (grind_qf ((eqb-eq-false_iff _ _).1 a, (eqb-eq-false_iff _ _).1 b))) (λ z. rw z (grind_qf ((eqb-eq-false_iff _ _).1 a)))
+  , perc.LegSum.debit-conf d M F k rc mf
+  , unfold missesAll misses in bsp (eqb (fld 8 d F (legB k + 48) - rc) 0) (λ z. rw z (grind_qf mf)) (λ z. rw z (grind_qf mf))
+  , unfold missesAll misses in bsp (eqb (fld 8 d F (legB k + 48) - rc) 0) (λ z. rw z (grind_qf mf)) (λ z. rw z (grind_qf mf))
+  , inr (unfold fld in key)
+  , λ o h. svm.Contract.fld-apply-miss _ d M o 8 (unfold missesAll misses in bsp (eqb (fld 8 d F (legB k + 48) - rc) 0) (λ z. rw z (grind_qf (mf, h))) (λ z. rw z (grind_qf (mf, h)))) )
+
+-- THE DEBIT AS AN Mv STEP: its leg's side loses rc of raw basis (no market total moves with it); when the leg
+-- empties the open-leg count and activeLegs fall by 1 together
+abbrev pub dbUp : ℕ → ℕ → ℕ
+dbUp i z = cond (eqb i 2) z 0
+abbrev pub dbDn : ℕ → ℕ → ℕ → ℕ → ℕ
+dbDn i s rc z = cond (eqb i 2) z (cond (eqb (iSide i) s) rc 0)
+
+pub debit-mv : (core i : ℕ) → RawI i → (d : Db) (M F G k rc s : ℕ) → k < 8 → eqb M F ≡ false
+  → native.List.length (d F).bytes ≡ 976 → native.List.length (d G).bytes ≡ 976 → native.List.length (d M).bytes ≡ 464 → (G ≡ F → ⊥)
+  → (s ≡ 1) ⊎ (s ≡ 2) → rc ≤ fld 8 d F (legB k + 48)
+  → eqb (fld 1 d F (legB k)) 0 ≡ false → fld 32 d F (legB k + 16) ≡ M → fld 1 d F (legB k + 1) ≡ s
+  → allOk (perc.CoreLiq.debitChecks d M F k rc) ≡ true
+  → (m : Mv core i d (apply (perc.CoreLiq.debitEffects d M F k rc) d) M F G) × (m.up ≡ dbUp i (cond (eqb (fld 8 d F (legB k + 48) - rc) 0) 1 0))
+    × (m.dn ≡ dbDn i s rc (cond (eqb (fld 8 d F (legB k + 48) - rc) 0) 1 0))
+debit-mv core i (inl e) d M F G k rc s k8 mf lF lG lM gf ss le act key sd ck =
+  let fp = debit-fp d M F k rc mf key in
+  let es = perc.CoreLiq.debitEffects d M F k rc in
+  let tt : fld 8 (apply es d) M (iTot i) + 0 ≡ fld 8 d M (iTot i) + 0 = rw e (omega (fp.5 224 (inl omega))) in
+  bsp (eqb s 1)
+    (λ y. let sy : s ≡ 1 = (eqb-eq-true_iff _ _).0 y in
+      let h0 = debit-raw d M F k rc k8 mf lF s ss le (onS d M F k s act key sd ss) in
+      let h1 = rw sy at h0 in
+      let dl : legI i (apply es d) F M + rc ≡ legI i d F M + 0 = rw e (omega h1) in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 rc 0 0 dl tt in
+      (r.0, rw e (omega r.1), rw (e, sy) (omega r.2)))
+    (λ y. let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + 0 = rw e (omega (debit-other d M F k rc s 1 k8 mf lF (inl refl) y sd)) in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt in
+      let y2 = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 y (sym x)) in
+      (r.0, rw e (omega r.1), rw (e, y2) (omega r.2)))
+debit-mv core i (inr (inl e)) d M F G k rc s k8 mf lF lG lM gf ss le act key sd ck =
+  let fp = debit-fp d M F k rc mf key in
+  let es = perc.CoreLiq.debitEffects d M F k rc in
+  let tt : fld 8 (apply es d) M (iTot i) + 0 ≡ fld 8 d M (iTot i) + 0 = rw e (omega (fp.5 232 (inl omega))) in
+  bsp (eqb s 2)
+    (λ y. let sy : s ≡ 2 = (eqb-eq-true_iff _ _).0 y in
+      let h0 = debit-raw d M F k rc k8 mf lF s ss le (onS d M F k s act key sd ss) in
+      let h1 = rw sy at h0 in
+      let dl : legI i (apply es d) F M + rc ≡ legI i d F M + 0 = rw e (omega h1) in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 rc 0 0 dl tt in
+      (r.0, rw e (omega r.1), rw (e, sy) (omega r.2)))
+    (λ y. let dl : legI i (apply es d) F M + 0 ≡ legI i d F M + 0 = rw e (omega (debit-other d M F k rc s 2 k8 mf lF (inr refl) y sd)) in
+      let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 0 0 0 dl tt in
+      let y2 = (eqb-eq-false_iff _ _).1 (λ x. (eqb-eq-false_iff _ _).0 y (sym x)) in
+      (r.0, rw e (omega r.1), rw (e, y2) (omega r.2)))
+debit-mv core i (inr (inr e)) d M F G k rc s k8 mf lF lG lM gf ss le act key sd ck =
+  let fp = debit-fp d M F k rc mf key in
+  let es = perc.CoreLiq.debitEffects d M F k rc in
+  let sn : eqb (fld 1 d F (legB k + 1)) 0 ≡ false = rw sd (nz ss) in
+  let c = debit-count d M F k rc k8 mf lF lM le act key sn (unfold perc.CoreLiq.debitChecks allOk in grind_qf ck) in
+  let z = cond (eqb (fld 8 d F (legB k + 48) - rc) 0) 1 0 in
+  let dl : legI i (apply es d) F M + z ≡ legI i d F M + 0 = rw e (omega c.0) in
+  let tt : fld 8 (apply es d) M (iTot i) + z ≡ fld 8 d M (iTot i) + 0 = rw e (omega c.1) in
+  let r = slot-mv core i es d M F G k k8 (rw e omega) lF lG lM gf fp.0 fp.1 fp.2 fp.3 fp.4 0 z 0 z dl tt in
+  (r.0, rw e (omega r.1), rw e (omega r.2))
+
