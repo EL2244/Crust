@@ -88,7 +88,9 @@ Fixture `MargOvFx` (`mov-out`) shows a refresh overflowing outside this invarian
   - New require: side raw ≥ leg raw (103).
   - Then drop `ResCap` from `reduce-pass` and DERIVE hInv (oi − qty ≤ raw − red), which upstream only assumes. That is a SHOWDOWN win.
 - **Op 13 is in the world** (done: `CPost13`, every TRACE theorem carries it; ADL-made 0-cap legs, #192, can leave by it).
-  - Hoist the dispatch handler equation into Global first. The split is currently triplicated: `LegTrace.CoreL`, `PnlTrace` `run-splitW` / `invoke-splitW`, and `Global`.
+  - Dispatch split hoisted (done): `Global.CoreEqG` / `run-eq` / `invoke-eq` is the one case analysis; `run-split`,
+    `invoke-run-split`, LegTrace's `run-splitL` / `invoke-splitL`, PnlTrace's `run-splitW` / `invoke-splitW` and
+    DebtTrace's `run-splitF` are maps of it (`eq-own`, `eqL`, `eqW`). A new op is one case there plus its maps.
 - **Lift the "no third-party CPI into Core" restriction** in Global/world.
 
 ## IM gate
