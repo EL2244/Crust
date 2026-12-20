@@ -1,4 +1,4 @@
-# Percolator in Crust
+# Percolator Vault Op 9 in Crust
 
 This branch ports the Percolator AnTT model into Crust in slices. The existing
 AnTT and ABI fixtures remain the reference and are not removed.
@@ -16,6 +16,17 @@ From a separate Crust checkout, pin the compiler to
 ```sh
 python3 crust/replay_op9.py --crust-home /path/to/pinned/Crust > receipt.json
 ```
+
+| Shared fixture output | Crust result |
+| --- | --- |
+| Shares burned | 2,500 |
+| Capped payout | 1,800 |
+| Vault and receipt post-state | Both byte-for-byte matches |
+| Core Op 7 | Expected payload matches; CPI not invoked |
+
+The [included receipt](op9-model-receipt.json) came from a local compiler
+source snapshot and is labeled unpinned. The GitHub workflow checks out the
+full pinned revision; its result is a separate reproducibility check.
 
 The receipt records interpreter vs generated Python agreement, 2,051 arithmetic
 cases, five out-of-scope refusals and a saturating-accrual case. On the shared

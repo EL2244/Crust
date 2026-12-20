@@ -1,9 +1,11 @@
-# percolator-antt
+# Percolator AnTT and Crust model port
+
+> **Crust preview:** Vault Op 9 nonzero-remainder accounting reproduces the shared vault and receipt post-state bytes. See the [reproduction guide](crust/README.md) and [recorded local replay](crust/op9-model-receipt.json). The Crust code is a separate offline model; the upstream reference below remains AnTT.
 
 An **experimental, unaudited** port of
 [percolator-lean](https://github.com/aeyakovenko/percolator-lean) to **AnTT**, the proof assistant
-from [anthropics/rattle](https://github.com/anthropics/rattle) (research preview). Everything here is
-AnTT: executable models and proofs. There is **no Rattle-language code** in this repo and Rattle's
+from [anthropics/rattle](https://github.com/anthropics/rattle) (research preview). The upstream reference in `src/` consists of
+AnTT executable models and proofs. There is **no Rattle-language code** in this repo and Rattle's
 compiler is not used (it is x86-only and has no sBPF backend). Generic runtime lemmas live in
 [svm-antt](https://github.com/aeyakovenko/svm-antt); the sBPF v3 compiler track (a verified compiler
 from svm-antt's first-order handler language to sBPF, `src/Sbf`) also lives there.
