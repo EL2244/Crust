@@ -142,6 +142,21 @@ any runtime. The mock withdraw is synthetic: it credits the destination
 token amount and debits portfolio capital, and it reproduces no Core
 accounting.
 
+## Verify all committed receipts
+
+Run one command from the repository root against the same clean compiler pin
+used by CI. Choose an output directory that does not already exist:
+
+```sh
+python3 crust/verify_op9_receipts.py --crust-home /path/to/pinned/Crust --out-dir /tmp/op9-verified
+```
+
+The verifier runs all three model lanes, compares every recorded field,
+and writes receipts only if all three match. A stale fixture or result
+fails CI instead of producing a new artifact unnoticed. The explicit
+`--allow-unpinned-local-tree` mode is a diagnostic, not pinned evidence,
+and ignores only the compiler-pin status difference.
+
 ## Port checklist
 
 | Area | Status and next acceptance gate |
