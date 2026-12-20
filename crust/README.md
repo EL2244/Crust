@@ -36,7 +36,7 @@ remains unchanged. No upstream executable was run for the new close vectors.
 
 Reference: [Vault settle effects](https://github.com/aeyakovenko/percolator-antt/blob/1c1f9414541822e4005f729cf5f044ca0394d94e/src/Vault/Module.antt#L179-L205)
 and the upstream [close effects model](https://github.com/aeyakovenko/svm-antt/blob/main/src/Contract.antt).
-Account validation, ordered errors, NAV resolution and CPI are out of scope.
+NAV resolution and CPI are out of scope here; the account checks before NAV are the next section.
 
 ## Implemented: ordered checks after NAV resolution
 
@@ -51,13 +51,40 @@ earlier guards pass for u64 inputs; the oracle retains them.
 This is model agreement, not a run of the upstream AnTT executable. Some
 combinations exercise the post-NAV helper in isolation and would never reach
 it through the full instruction. The original positive fixture must also
-pass this guard. The pre-NAV account checks and CPI tail are not covered.
+pass this guard. The CPI tail is not covered.
+
+## Implemented: account checks before NAV resolution
+
+`vault_op9_prenav.crust` returns the first failed guard of the 40 pre-NAV
+checks (`settleChecks1` in the pinned
+[AnTT source](https://github.com/aeyakovenko/percolator-antt/blob/1c1f9414541822e4005f729cf5f044ca0394d94e/src/Vault/Module.antt))
+and its numeric error. The adapter in `replay_op9_prenav.py` reduces raw
+account bytes to scalars (key identities become small ids; magics, lengths,
+owner and token fields are read at their layout offsets) and compares the
+interpreter and generated Python against a literal oracle over the raw bytes.
+Guard position maps to error: 1 invalid instruction data; 2 to 12 and 16
+aliased accounts (109); 13 to 15 and 18 invalid account data; 17 and 23 illegal
+owner; 19 and 25 bad magic (100); 20 to 22 program or dex binding (503, 127,
+120); 24 receipt size; 26 and 27 vault and owner binding (506, 111);
+28 to 31 destination token account (505, 505, 505, 111); 32 and 36 account
+data too small; 33 mint mismatch (112); 34, 35 and 37 deposit timing (501);
+38 zero burn (512); 39 unlock slot (514); 40 burn above pending (overflow).
+
+The replay checks 40 single-failure controls, all 1,600 ordered pairs, 6,000
+random multi-failure cases, 6,000 byte-level fuzz cases and 13 truncated or
+missing-input cases, and that the NAV helper is never called after a refusal.
+Guards 2 and 16 are unreachable under the key-equality duplicate rule used
+here; the oracle retains them. A guard-order swap makes the replay fail.
+
+This is model agreement, not a run of the upstream AnTT executable. The
+account owner, signer and PDA checks beyond these 40 guards, NAV, and the CPI
+tail are not covered.
 
 ## Port checklist
 
 | Area | Status and next acceptance gate |
 | --- | --- |
-| Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV failure order covered. Pre-NAV account checks, NAV and actual CPI are next. |
+| Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV and pre-NAV failure order covered as model agreement. NAV resolution and actual CPI are next. |
 | Vault Ops 5 and 6 | Port request/cancel state transitions and replay both positive and rejection fixtures. |
 | Insurance dispatcher | Port both pool kinds and verify byte layouts, request/cancel, deposit/withdraw and close, then cover initialization CPI separately. |
 | Core Ops 7, 9, 25 | Port account/state transitions and the token CPI interface; pin error codes and rejection atomicity. |
