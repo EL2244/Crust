@@ -67,7 +67,8 @@ aliased accounts (109); 13 to 15 and 18 invalid account data; 17 and 23 illegal
 owner; 19 and 25 bad magic (100); 20 to 22 program or dex binding (503, 127,
 120); 24 receipt size; 26 and 27 vault and owner binding (506, 111);
 28 to 31 destination token account (505, 505, 505, 111); 32 and 36 account
-data too small; 33 mint mismatch (112); 34, 35 and 37 deposit timing (501);
+data too small; 33 mint mismatch (112); 34 lockup sum overflow (overflow);
+35 and 37 deposit timing (501);
 38 zero burn (512); 39 unlock slot (514); 40 burn above pending (overflow).
 
 The replay checks 40 single-failure controls, all 1,600 ordered pairs, 6,000
@@ -75,6 +76,25 @@ random multi-failure cases, 6,000 byte-level fuzz cases and 13 truncated or
 missing-input cases, and that the NAV helper is never called after a refusal.
 Guards 2 and 16 are unreachable under the key-equality duplicate rule used
 here; the oracle retains them. A guard-order swap makes the replay fail.
+
+The replay also checks:
+
+- **Constants:** every offset, size, magic and error code it hardcodes
+  matches the single definition in `src/Vault/Layout.antt`,
+  `src/Errors.antt` or `src/Core.antt`. The receipt records each file:line.
+  The token program ids and token-account offsets come from svm-antt, which
+  is not vendored here.
+- **Reads past the end:** every model input is computed twice, once with
+  zero bytes past an account's end and once with all-ones bytes. Both must
+  give the same guard, so nothing behind a failed size guard can matter.
+- **Lockup boundary:** a lockup sum of exactly 2^64 - 1 passes the overflow
+  guard, and one more refuses.
+
+`python3 crust/mutants_op9_prenav.py --crust-home /path/to/pinned/Crust`
+edits temporary copies of the model and requires the replay to refuse
+all seven: two size bounds, the vault magic, the overflow boundary, two
+error codes and a swap of guards 38 and 39. The boundary case above was
+added because the first run of this script accepted the off-by-one mutant.
 
 This is model agreement, not a run of the upstream AnTT executable. The
 account owner, signer and PDA checks beyond these 40 guards, NAV, and the CPI
