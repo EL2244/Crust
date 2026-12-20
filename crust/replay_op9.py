@@ -111,6 +111,40 @@ def arithmetic_checks(f):
     return {"wide_payout_cases": len(rows), "refusal_cases": 5, "saturating_accrual_cases": 1}
 
 
+def close_checks(f):
+    """Synthetic accounting vectors derived from upstream closeEffs, not an ABI fixture."""
+    rng = random.Random(9009)
+    rows = [(1, 1001, 1, MAX - 1, 1), (2500, 50000, 2500, 10**9, 2143680),
+            (17, 1017, 17, MAX, 0)]
+    for _ in range(1024):
+        burn = rng.randrange(1, 2**32)
+        rows.append((burn, burn + rng.randrange(1000, 2**32), burn,
+                     rng.randrange(MAX - (1 << 32)), rng.getrandbits(32)))
+    for burn, total, pending, owner, receipt in rows:
+        check(f("close_allowed", 123, 123, 100, 23, burn, burn, total, pending, owner, receipt),
+              "valid close refused")
+        after_owner = f("close_owner_balance", owner, receipt)
+        after_receipt = f("close_receipt_balance")
+        check(after_owner == owner + receipt and after_receipt == 0 and
+              after_owner + after_receipt == owner + receipt, "wrong close lamport effects")
+        raw = f("close_receipt_magic").to_bytes(4, "little") + bytes(148)
+        check(raw == b"DAED" + bytes(148), "wrong 152-byte close tombstone")
+        check(f("after_burn", total, burn) == total - burn and
+              f("after_burn", pending, burn) == pending - burn, "wrong vault share effects")
+    refused = [(123, 123, 100, 23, 1, 1, 1001, 1, MAX, 1),
+               (122, 123, 100, 22, 1, 1, 1001, 1, 0, 0),
+               (123, 123, 100, 24, 1, 1, 1001, 1, 0, 0),
+               (123, 123, 100, 23, 0, 0, 1001, 1, 0, 0),
+               (123, 123, 100, 23, 1, 2, 1002, 1, 0, 0),
+               (123, 123, 100, 23, 1, 1, 1000, 1, 0, 0),
+               (123, 123, 100, 23, 1, 1, 1001, 0, 0, 0)]
+    for row in refused:
+        check(f("close_allowed", *row) is False, "invalid close admitted")
+    return {"synthetic_close_cases": len(rows), "refusal_cases": len(refused),
+            "receipt_bytes": 152, "tombstone_hex": "44414544",
+            "upstream_close_executable_replayed": False}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--crust-home", type=Path, required=True)
@@ -126,11 +160,11 @@ def main():
     raw = a.fixture.read_bytes()
     with TemporaryDirectory(prefix="percolator-crust-") as tmp:
         f, py = compiled(home, Path(tmp))
-        record = {"schema": "percolator/crust-op9-model/v1", "scope": "positive fixture plus scalar accounting cases",
+        record = {"schema": "percolator/crust-op9-model/v1", "scope": "positive fixture plus synthetic close and scalar accounting cases",
                   "crust_checkout_pin_verified": not a.allow_unpinned_local_tree,
                   "fixture_sha256": digest(raw), "source_sha256": digest(SOURCE.read_bytes()),
                   "generated_python_sha256": py, "case": fixture_check(f, json.loads(raw)),
-                  "checks": arithmetic_checks(f), "sbf_executed": False, "kernel_checked": False,
+                  "checks": arithmetic_checks(f), "close_checks": close_checks(f), "sbf_executed": False, "kernel_checked": False,
                   "deployed": False}
     print(json.dumps(record, indent=2))
 

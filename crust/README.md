@@ -1,4 +1,4 @@
-# Percolator Vault Op 9 in Crust
+# Percolator in Crust
 
 This branch ports the Percolator AnTT model into Crust in slices. The existing
 AnTT and ABI fixtures remain the reference and are not removed.
@@ -17,17 +17,6 @@ From a separate Crust checkout, pin the compiler to
 python3 crust/replay_op9.py --crust-home /path/to/pinned/Crust > receipt.json
 ```
 
-| Shared fixture output | Crust result |
-| --- | --- |
-| Shares burned | 2,500 |
-| Capped payout | 1,800 |
-| Vault and receipt post-state | Both byte-for-byte matches |
-| Core Op 7 | Expected payload matches; CPI not invoked |
-
-The [included receipt](op9-model-receipt.json) came from a local compiler
-source snapshot and is labeled unpinned. The GitHub workflow checks out the
-full pinned revision; its result is a separate reproducibility check.
-
 The receipt records interpreter vs generated Python agreement, 2,051 arithmetic
 cases, five out-of-scope refusals and a saturating-accrual case. On the shared
 fixture both post-state byte arrays match; 2,500 shares burn, payout is 1,800,
@@ -35,11 +24,25 @@ and the expected Core Op 7 instruction payload matches. The replay's compiler
 pin is enforced by default, and developer runs against source snapshots are
 explicitly marked unpinned.
 
+## Implemented: synthetic zero-remainder accounting
+
+On a full burn, the model credits the receipt lamports to the owner, zeros
+the receipt lamports, and encodes the 152-byte receipt with a four-byte
+little-endian tombstone (0x44454144) followed by zeroes. Combined balances
+are conserved, vault shares are reduced, and lamport overflow is refused.
+The replay checks 1,027 synthetic close accounting cases and seven refusals
+against separate integer/byte expectations. The original positive fixture
+remains unchanged. No upstream executable was run for the new close vectors.
+
+Reference: [Vault settle effects](https://github.com/aeyakovenko/percolator-antt/blob/1c1f9414541822e4005f729cf5f044ca0394d94e/src/Vault/Module.antt#L179-L205)
+and the upstream [close effects model](https://github.com/aeyakovenko/svm-antt/blob/main/src/Contract.antt).
+Account validation, ordered errors, NAV resolution and CPI are out of scope.
+
 ## Port checklist
 
 | Area | Status and next acceptance gate |
 | --- | --- |
-| Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Port the close path, guard/error ordering, validated account views, NAV and actual CPI next. |
+| Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Port guard/error ordering, validated account views, NAV and actual CPI next. |
 | Vault Ops 5 and 6 | Port request/cancel state transitions and replay both positive and rejection fixtures. |
 | Insurance dispatcher | Port both pool kinds and verify byte layouts, request/cancel, deposit/withdraw and close, then cover initialization CPI separately. |
 | Core Ops 7, 9, 25 | Port account/state transitions and the token CPI interface; pin error codes and rejection atomicity. |
