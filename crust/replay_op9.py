@@ -67,6 +67,10 @@ def fixture_check(f, fixture):
     check(f("remaining_allowed", slot, u64(receipt, 96), u64(receipt, 80),
             u64(vault, 136), pending, shares, total, total_pending),
           "accounting guard rejected the positive fixture")
+    check(f("settle_post_nav_check", pending, shares, total, nav, u64(receipt, 96), slot,
+            fixture["accounts_pre"][keys[2]]["lamports"],
+            fixture["accounts_pre"][keys[1]]["lamports"]) == 0,
+          "post-NAV guard rejected the shared fixture")
     cap_pay = f("settle_payout", pending, nav, total, cap)
     want = fixture["expected"]
     check(pending == want["burn"] and cap_pay == want["payout"]
@@ -145,6 +149,46 @@ def close_checks(f):
             "upstream_close_executable_replayed": False}
 
 
+def ordered_post_nav_checks(f):
+    """Compare with the literal seven guards in Percolator AnTT settleChecks2."""
+    import itertools
+
+    def model_oracle(burn, shares, total, nav, unlock, slot, owner, receipt, cap):
+        def mul_div_ok(a, b, d):
+            return d > 0 and a * b // d <= MAX
+
+        guards = ((burn <= shares <= total and max(0, total - burn) >= 1000, 108),
+                  (nav == 0 or mul_div_ok(burn, nav, total), 0x1800000000),
+                  (burn > 0, 512),
+                  (burn <= burn, 513),
+                  (unlock <= slot, 514),
+                  (mul_div_ok(burn, cap, burn), 0x1800000000),
+                  (max(0, shares - burn) != 0 or owner + receipt <= MAX, 0x1800000000))
+        return next(((i, err) for i, (ok, err) in enumerate(guards, 1) if not ok), (0, 0))
+
+    # Cross-product keeps competing errors together, not just one bad input at a time.
+    totals = (0, 999, 1000, 1001, 2000, MAX)
+    burns = (0, 1, 999, 1000, 1001, MAX)
+    shares = (0, 1, 999, 1000, 1001, 2000, MAX)
+    timing = ((0, 0), (1, 0), (MAX, MAX))
+    balances = ((0, 0), (MAX - 1, 1), (MAX, 1), (1, MAX))
+    rows = itertools.product(burns, shares, totals, (0, 1, MAX), timing, balances, (0, MAX))
+    counts = {}
+    for burn, sh, total, nav, (unlock, slot), (owner, receipt), cap in rows:
+        args = (burn, sh, total, nav, unlock, slot, owner, receipt)
+        expected = model_oracle(*args, cap)
+        guard = f("settle_post_nav_check", *args)
+        actual = guard, f("settle_post_nav_error", guard)
+        check(actual == expected, "wrong post-NAV failure order: " + repr((args, cap, actual, expected)))
+        counts[str(guard)] = counts.get(str(guard), 0) + 1
+    check(set(counts) == {"0", "1", "3", "5", "7"}, "missing a reachable post-NAV outcome")
+    return {"cases": sum(counts.values()), "by_first_failed_guard_zero_is_accept": counts,
+            "reference_commit": "1c1f9414541822e4005f729cf5f044ca0394d94e",
+            "reference_function": "settleChecks2",
+            "oracle": "literal seven-guard Python transcription using unbounded integers",
+            "upstream_executable_replayed": False, "pre_nav_guards_covered": False}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--crust-home", type=Path, required=True)
@@ -160,11 +204,12 @@ def main():
     raw = a.fixture.read_bytes()
     with TemporaryDirectory(prefix="percolator-crust-") as tmp:
         f, py = compiled(home, Path(tmp))
-        record = {"schema": "percolator/crust-op9-model/v1", "scope": "positive fixture plus synthetic close and scalar accounting cases",
+        record = {"schema": "percolator/crust-op9-model/v1", "scope": "shared positive fixture, synthetic close and post-NAV ordered scalar cases",
                   "crust_checkout_pin_verified": not a.allow_unpinned_local_tree,
                   "fixture_sha256": digest(raw), "source_sha256": digest(SOURCE.read_bytes()),
                   "generated_python_sha256": py, "case": fixture_check(f, json.loads(raw)),
-                  "checks": arithmetic_checks(f), "close_checks": close_checks(f), "sbf_executed": False, "kernel_checked": False,
+                  "checks": arithmetic_checks(f), "close_checks": close_checks(f),
+                  "post_nav_order": ordered_post_nav_checks(f), "sbf_executed": False, "kernel_checked": False,
                   "deployed": False}
     print(json.dumps(record, indent=2))
 

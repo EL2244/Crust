@@ -38,11 +38,26 @@ Reference: [Vault settle effects](https://github.com/aeyakovenko/percolator-antt
 and the upstream [close effects model](https://github.com/aeyakovenko/svm-antt/blob/main/src/Contract.antt).
 Account validation, ordered errors, NAV resolution and CPI are out of scope.
 
+## Implemented: ordered checks after NAV resolution
+
+The Crust model reports the first failed guard and its upstream numeric error
+after NAV is supplied. The replay compares interpreter and generated Python
+against a literal, big-integer transcription of all seven
+[AnTT post-NAV guards](https://github.com/aeyakovenko/percolator-antt/blob/1c1f9414541822e4005f729cf5f044ca0394d94e/src/Vault/Module.antt#L179-L189).
+The 18,144 scalar combinations include overlapping failures, with 1,440
+accepts and 16,704 rejects. Three guard positions cannot fail after the
+earlier guards pass for u64 inputs; the oracle retains them.
+
+This is model agreement, not a run of the upstream AnTT executable. Some
+combinations exercise the post-NAV helper in isolation and would never reach
+it through the full instruction. The original positive fixture must also
+pass this guard. The pre-NAV account checks and CPI tail are not covered.
+
 ## Port checklist
 
 | Area | Status and next acceptance gate |
 | --- | --- |
-| Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Port guard/error ordering, validated account views, NAV and actual CPI next. |
+| Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV failure order covered. Pre-NAV account checks, NAV and actual CPI are next. |
 | Vault Ops 5 and 6 | Port request/cancel state transitions and replay both positive and rejection fixtures. |
 | Insurance dispatcher | Port both pool kinds and verify byte layouts, request/cancel, deposit/withdraw and close, then cover initialization CPI separately. |
 | Core Ops 7, 9, 25 | Port account/state transitions and the token CPI interface; pin error codes and rejection atomicity. |
