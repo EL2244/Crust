@@ -100,6 +100,48 @@ This is model agreement, not a run of the upstream AnTT executable. The
 account owner, signer and PDA checks beyond these 40 guards, NAV, and the CPI
 tail are not covered.
 
+## Implemented: the paying tail with a mock Core Op 7
+
+`vault_op9_tail.crust` covers what happens after the post-NAV effects
+([`settlePay`, `settleTail`, `exitGate`](https://github.com/aeyakovenko/percolator-antt/blob/1c1f9414541822e4005f729cf5f044ca0394d94e/src/Vault/Module.antt#L207-L227)).
+`settle_cpi_plan` skips Core on a zero payout, and refuses more than eight
+trailing markets with invalidParams (103). `settle_tail_stage` orders four
+failures: a Core error (passed through with Core's own code), a broken CPI
+account rule (0x1f00000000), then the two exit-gate guards on the portfolio
+after the CPI (overflow, then the IM cap with code 510). The exit gate runs
+even when nothing is paid.
+
+`replay_op9_tail.py` builds the Core Op 7 instruction by account role,
+runs a local mock of Core, and applies Agave's account rules:
+
+- a read-only account must come back unchanged;
+- an account the vault owns keeps its data and owner and loses no lamports;
+- changes to accounts that were not passed are dropped.
+
+The oracle is a literal transcription of `settleCpi`, `settlePay`,
+`settleTail`, `exitGate` and svm-antt's `invoke`, `okAll`, `okChange` and
+`restrict` (read at svm-antt `0257302`). The replay checks:
+
+- the full account-meta order, signer, writable set and payload against
+  the fixture's recorded CPI, and against the oracle for 0 to 8 trailing
+  markets;
+- 19 named scenarios: success with `coreNop` (the fixture's post-state bytes
+  are unchanged) and with a mock withdraw; zero payout (Core is never
+  called); eight and nine trailing markets; Core failures; read-only,
+  unpassed and vault-owned account changes; and IM cap and overflow
+  boundaries;
+- 3,000 random mixes, compared with the oracle on outcome, error code and
+  every account;
+- on every error, the caller keeps its pre-instruction accounts;
+- with `--mutants`, seven edits to the model, all of which must be refused.
+
+The receipt is `op9-tail-model-receipt.json`.
+
+Not covered: the real Core program, the token program, NAV resolution, and
+any runtime. The mock withdraw is synthetic: it credits the destination
+token amount and debits portfolio capital, and it reproduces no Core
+accounting.
+
 ## Implemented: Vault Ops 5 and 6, request and cancel
 
 `vault_op56.crust` returns the first failed guard of `requestW` (20 checks
@@ -145,11 +187,26 @@ trail; the CPI tail itself is the subject of the Op 9 tail mock. This is
 model agreement over recorded literals, not a run of the upstream AnTT
 executable, a Core program or sBPF.
 
+## Verify all committed receipts
+
+Run one command from the repository root against the same clean compiler pin
+used by CI. Choose an output directory that does not already exist:
+
+```sh
+python3 crust/verify_op9_receipts.py --crust-home /path/to/pinned/Crust --out-dir /tmp/op9-verified
+```
+
+The verifier runs all four model lanes (the three Op 9 lanes and Ops 5/6),
+compares every recorded field, and writes receipts only if all of them match. A stale fixture or result
+fails CI instead of producing a new artifact unnoticed. The explicit
+`--allow-unpinned-local-tree` mode is a diagnostic, not pinned evidence,
+and ignores only the compiler-pin status difference.
+
 ## Port checklist
 
 | Area | Status and next acceptance gate |
 | --- | --- |
-| Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV and pre-NAV failure order covered as model agreement. NAV resolution and actual CPI are next. |
+| Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV and pre-NAV failure order, and the paying tail against a mock Core Op 7, covered as model agreement. Unsigned local runtime parity with the real Core program, then NAV resolution, are next. |
 | Vault Ops 5 and 6 | Request and cancel checks, effects and recorded fixtures covered as model agreement, with request/cancel/settle lifecycles. Account ownership, PDA derivation and NAV freshness are not modeled. |
 | Insurance dispatcher | Port both pool kinds and verify byte layouts, request/cancel, deposit/withdraw and close, then cover initialization CPI separately. |
 | Core Ops 7, 9, 25 | Port account/state transitions and the token CPI interface; pin error codes and rejection atomicity. |
