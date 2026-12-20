@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Compare the Crust accounting model with the existing positive ABI fixture."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import random
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+HERE = Path(__file__).resolve().parent
+MAX = (1 << 64) - 1
+SOURCE = HERE / "vault_op9.crust"
+PIN = "2345bcda58620082a3b9cd96cdd43a7cbfd4ac36"
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def compiled(home, out):
+    source = SOURCE.read_text(encoding="utf-8")
+    output = out / "vault_op9_compiled.py"
+    subprocess.run([sys.executable, "-m", "compiler", "compile", str(SOURCE),
+                    "--target", "python", "--out", str(output)], cwd=home, check=True, stdout=sys.stderr)
+    sys.path.insert(0, str(home))
+    from compiler import interp
+    model = interp.load_module(source)
+    generated = output.read_bytes()
+    namespace = {}
+    exec(compile(generated, str(output), "exec"), namespace)
+
+    def evaluate(name, *values):
+        a = interp.call(model, name, *values)
+        b = namespace[name](*values)
+        check(type(a) is type(b) and a == b, "backend divergence: " + name)
+        return a
+    return evaluate, digest(generated)
+
+
+def fixture_check(f, fixture):
+    check(fixture["format"] == "percolator-op9-fixture/1", "unexpected fixture format")
+    keys = [x["key"] for x in sorted(fixture["instruction"]["accounts"], key=lambda x: x["idx"])]
+    pre = {key: bytes.fromhex(value["bytes_hex"]) for key, value in fixture["accounts_pre"].items()}
+    check(all(digest(raw) == fixture["accounts_pre"][key]["sha256"] for key, raw in pre.items()),
+          "pre-state digest mismatch")
+    vault, receipt = bytearray(pre[keys[0]]), bytearray(pre[keys[1]])
+
+    def u64(data, offset):
+        return struct.unpack_from("<Q", data, offset)[0]
+
+    def put(data, offset, value):
+        struct.pack_into("<Q", data, offset, value)
+
+    pending, shares, total = u64(receipt, 88), u64(receipt, 72), u64(vault, 152)
+    total_pending = u64(vault, 296)
+    slot = fixture["scenario"]["slot"]
+    nav = fixture["scenario"]["env"]["settle_nav"]
+    cap = u64(receipt, 120)
+    check(f("remaining_allowed", slot, u64(receipt, 96), u64(receipt, 80),
+            u64(vault, 136), pending, shares, total, total_pending),
+          "accounting guard rejected the positive fixture")
+    cap_pay = f("settle_payout", pending, nav, total, cap)
+    want = fixture["expected"]
+    check(pending == want["burn"] and cap_pay == want["payout"]
+          and f("live_payout", pending, nav, total) == want["live_payout"], "payout mismatch")
+    put(vault, 296, f("after_burn", total_pending, pending))
+    put(vault, 152, f("after_burn", total, pending))
+    put(receipt, 136, f("accrue", shares, pending, u64(receipt, 144), slot, u64(receipt, 136)))
+    put(receipt, 144, slot)
+    remaining = f("after_burn", shares, pending)
+    put(receipt, 72, remaining)
+    put(receipt, 128, f("clamp_min_shares", u64(receipt, 128), remaining))
+    for offset in (88, 96, 112, 120):
+        put(receipt, offset, f("cleared_queue_field"))
+    results = {}
+    for label, key, raw in (("vault", keys[0], vault), ("receipt", keys[1], receipt)):
+        record = want["accounts_post"][key]
+        check(raw.hex() == record["bytes_hex"] and digest(raw) == record["sha256"],
+              label + " post-state mismatch")
+        results[label] = digest(raw)
+    cpi_data = bytes([7]) + cap_pay.to_bytes(8, "little")
+    check(list(cpi_data) == want["cpi"]["data"], "Core Op 7 payload differs")
+    return {"burn": pending, "payout": cap_pay, "post_state_sha256": results,
+            "expected_cpi_data_hex": cpi_data.hex(), "cpi_executed": False}
+
+
+def arithmetic_checks(f):
+    rng = random.Random(9)
+    rows = [(1, MAX, MAX, 0), (MAX, MAX, MAX, MAX), (2500, 40000, 50000, 1800)]
+    for _ in range(2048):
+        total = rng.randrange(1, MAX + 1)
+        rows.append((rng.randrange(1, total + 1), rng.getrandbits(64), total, rng.getrandbits(64)))
+    for pending, nav, total, cap in rows:
+        check(f("settle_payout", pending, nav, total, cap) == min(pending * nav // total, cap),
+              "wide payout differs from integer reference")
+    for values in ((0, 1, 0, 0, 1, 2, 1001, 1),
+                   (6, 5, 5, 2, 1, 2, 1002, 1),
+                   (7, 5, 5, 2, 1, 1, 1002, 1),
+                   (7, 5, 5, 2, 1, 2, 1000, 1),
+                   (7, 5, 5, 2, 1, 2, 1002, 0)):
+        check(f("remaining_allowed", *values) is False, "outside-scope case was admitted")
+    check(f("accrue", MAX, 1, 0, MAX, MAX) == MAX, "accrual should saturate")
+    return {"wide_payout_cases": len(rows), "refusal_cases": 5, "saturating_accrual_cases": 1}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--crust-home", type=Path, required=True)
+    p.add_argument("--fixture", type=Path, default=HERE.parent / "tools/fixtures/op9/settle-positive.json")
+    p.add_argument("--allow-unpinned-local-tree", action="store_true",
+                   help="developer-only; labels the receipt as unpinned")
+    a = p.parse_args()
+    home = a.crust_home.resolve()
+    if not a.allow_unpinned_local_tree:
+        rev = subprocess.check_output(["git", "-C", str(home), "rev-parse", "HEAD"], text=True).strip()
+        check(rev == PIN and not subprocess.check_output(["git", "-C", str(home), "status", "--porcelain"]),
+              "use the pinned, clean Crust checkout")
+    raw = a.fixture.read_bytes()
+    with TemporaryDirectory(prefix="percolator-crust-") as tmp:
+        f, py = compiled(home, Path(tmp))
+        record = {"schema": "percolator/crust-op9-model/v1", "scope": "positive fixture plus scalar accounting cases",
+                  "crust_checkout_pin_verified": not a.allow_unpinned_local_tree,
+                  "fixture_sha256": digest(raw), "source_sha256": digest(SOURCE.read_bytes()),
+                  "generated_python_sha256": py, "case": fixture_check(f, json.loads(raw)),
+                  "checks": arithmetic_checks(f), "sbf_executed": False, "kernel_checked": False,
+                  "deployed": False}
+    print(json.dumps(record, indent=2))
+
+
+if __name__ == "__main__":
+    main()

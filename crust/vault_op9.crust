@@ -1,0 +1,49 @@
+// Offline Vault Op 9 model: matured, nonzero-remainder accounting path.
+// Account ownership, PDA validation, NAV, and actual CPI are outside this model.
+
+fn sat_add(a: u64, b: u64) -> u64 {
+    if a <= U64_MAX - b { a + b } else { U64_MAX }
+}
+
+fn sat_mul(a: u64, b: u64) -> u64 {
+    if a == 0 { 0 } else {
+        if b <= U64_MAX / a { a * b } else { U64_MAX }
+    }
+}
+
+fn remaining_allowed(slot: u64, unlock: u64, last_deposit: u64,
+    lockup: u64, pending: u64, receipt_shares: u64, total: u64,
+    total_pending: u64) -> bool {
+    pending > 0 && pending < receipt_shares && receipt_shares <= total &&
+        pending <= total_pending && unlock <= slot && last_deposit <= slot &&
+        lockup <= slot - last_deposit && total - pending >= 1000
+}
+
+fn live_payout(pending: u64, nav: u64, total: u64) -> u64 {
+    muldiv(pending, nav, total)
+}
+
+// Full settlement burns all pending shares, so the proportional cap is the full cap.
+fn settle_payout(pending: u64, nav: u64, total: u64, exit_cap: u64) -> u64 {
+    let live = live_payout(pending, nav, total);
+    if live <= exit_cap { live } else { exit_cap }
+}
+
+fn accrue(shares: u64, pending: u64, last_slot: u64,
+          slot: u64, cumulative: u64) -> u64 {
+    let active = if pending <= shares { shares - pending } else { 0 };
+    let elapsed = if last_slot < slot { slot - last_slot } else { 0 };
+    sat_add(cumulative, sat_mul(active, elapsed))
+}
+
+fn after_burn(shares: u64, pending: u64) -> u64 {
+    shares - pending
+}
+
+fn clamp_min_shares(previous: u64, remaining: u64) -> u64 {
+    if previous <= remaining { previous } else { remaining }
+}
+
+fn cleared_queue_field() -> u64 {
+    0
+}
