@@ -38,6 +38,38 @@ E_MAGIC, E_ALIASED, E_OWNER, E_MINT, E_TOKPROG, E_DEX = 100, 109, 111, 112, 120,
 E_PROG, E_VAULT, E_FEETOK, E_LOCKUP, E_NOTREQ, E_TIMER = 503, 506, 505, 501, 512, 514
 GUARDS = 40
 
+# Each constant above, by its name in the AnTT sources of this repository
+# (identical to the reference commit). svm-antt offsets are not in this repository.
+TRACED = {"MAGIC_PVAULT": MAGIC_PVAULT, "MAGIC_PVREC": MAGIC_PVREC, "VAULT_SIZE": VAULT_SIZE,
+          "VREC_SIZE": VREC_SIZE, "V_percProg": V_PERC, "V_dex": V_DEX, "V_lockupSlots": V_LOCKUP,
+          "V_totalPendingShares": V_TOTAL_PENDING, "VR_vault": VR_VAULT, "VR_owner": VR_OWNER,
+          "VR_lastDepositSlot": VR_LAST_DEPOSIT, "VR_pending": VR_PENDING, "VR_unlock": VR_UNLOCK,
+          "D_quoteMint": D_QUOTE_MINT, "F_totalIm": F_TOTAL_IM,
+          "invalidInstructionData": E_INVALID_IX, "invalidAccountData": E_INVALID_ACCT,
+          "illegalOwner": E_ILLEGAL_OWNER, "arithmeticOverflow": E_OVERFLOW,
+          "invalidMagic": E_MAGIC, "aliasedAccounts": E_ALIASED, "ownerMismatch": E_OWNER,
+          "mintMismatch": E_MINT, "invalidTokenProg": E_TOKPROG, "dexMismatch": E_DEX,
+          "progMismatchV": E_PROG, "vaultMismatch": E_VAULT, "feeTokBad": E_FEETOK,
+          "lockupActive": E_LOCKUP, "withdrawNotRequestedV": E_NOTREQ,
+          "withdrawTimerActiveV": E_TIMER}
+TRACE_SOURCES = ("src/Vault/Layout.antt", "src/Errors.antt", "src/Core.antt")
+
+
+def trace_constants():
+    """Every traced constant equals its single `NAME = literal` definition; returns file:line."""
+    import re
+    where = {}
+    for rel in TRACE_SOURCES:
+        lines = (HERE.parent / rel).read_text(encoding="utf-8").splitlines()
+        for no, line in enumerate(lines, 1):
+            m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*) = (0x[0-9a-fA-F]+|[0-9]+)", line.strip())
+            if m and m.group(1) in TRACED:
+                check(m.group(1) not in where, "constant defined twice: " + m.group(1))
+                check(int(m.group(2), 0) == TRACED[m.group(1)], "constant differs from the AnTT source: " + m.group(1))
+                where[m.group(1)] = f"{rel}:{no}"
+    check(set(where) == set(TRACED), "untraced constants: " + repr(sorted(set(TRACED) - set(where))))
+    return dict(sorted(where.items()))
+
 
 def check(condition, message):
     if not condition:
@@ -134,9 +166,19 @@ def oracle(case):
     return next(((i, err) for i, (ok, err) in enumerate(guards, 1) if not ok), (0, 0))
 
 
-def model_scalars(case):
-    """Reduce the same accounts to the scalar inputs of `pre_nav_guard`."""
+def model_scalars(case, fill=None):
+    """Reduce the same accounts to the scalar inputs of `pre_nav_guard`.
+
+    With `fill`, a field that does not fit inside its account reads as all-ones
+    bytes instead of zero. Every such field sits behind a size guard that has
+    already failed, so the outcome must not change.
+    """
     ids = {}
+
+    def le(data, offset, size):
+        if fill and offset + size > len(data):
+            return (1 << (8 * size)) - 1
+        return globals()["le"](data, offset, size)
 
     def ident(value):
         return ids.setdefault(value, len(ids) + 1)
@@ -163,6 +205,8 @@ def model_scalars(case):
 
 def model_outcome(f, case):
     guard = f("pre_nav_guard", *model_scalars(case))
+    filled = f("pre_nav_guard", *model_scalars(case, fill=True))
+    check(filled == guard, f"a field read past an account changed the outcome: {guard} vs {filled}")
     return guard, f("pre_nav_error", guard)
 
 
@@ -290,6 +334,16 @@ def run_checks(f, fixture):
         got = compare(f, case, "fuzz")
         histogram[got[0]] = histogram.get(got[0], 0) + 1
         fuzz += 1
+    # Exact u64 boundary of the lockup sum: it fits, so the overflow guard passes
+    # and the lockup guard refuses; one more slot overflows.
+    boundary = 0
+    for extra, want in ((0, 35), (1, 34)):
+        case = copy.deepcopy(base)
+        last = le(account(case, case["keys"][1])["bytes"], VR_LAST_DEPOSIT, 8)
+        check(last > 0, "boundary case needs a nonzero deposit slot")
+        put(account(case, case["keys"][0])["bytes"], V_LOCKUP, 8, MAX - last + extra)
+        check(compare(f, case, f"lockup sum {extra} past u64 max")[0] == want, "lockup sum boundary")
+        boundary += 1
     # Truncated and missing inputs refuse before reading anything else.
     for count in range(0, 11):
         case = copy.deepcopy(base)
@@ -315,7 +369,7 @@ def run_checks(f, fixture):
             "errors_by_guard": {str(g): hex(e) if e > 1000 else e for g, e in outcomes.items()},
             "pair_cases": pairs, "multi_failure_cases": subsets,
             "byte_fuzz_cases": fuzz, "byte_fuzz_first_failed_guard": {str(k): v for k, v in sorted(histogram.items())},
-            "truncated_input_cases": 13, "nav_calls_on_refusal": 0,
+            "truncated_input_cases": 13, "lockup_boundary_cases": boundary, "nav_calls_on_refusal": 0,
             "refusals_checked_for_nav": refused}
 
 
@@ -342,6 +396,8 @@ def main():
                   "generated_python_sha256": py,
                   "oracle": "literal forty-guard Python transcription over raw account bytes, unbounded integers",
                   "checks": run_checks(f, json.loads(raw)),
+                  "constants_traced": trace_constants(),
+                  "reads_past_end_filled_with_ones_agree": True,
                   "unreachable_with_key_equality_duplicates": [2, 16],
                   "upstream_executable_replayed": False, "nav_modeled": False, "cpi_modeled": False,
                   "sbf_executed": False, "kernel_checked": False, "deployed": False}
