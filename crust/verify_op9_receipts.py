@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the three Op 9 model lanes and reject stale checked-in receipts."""
+"""Replay the Op 9 and Ops 5/6 model lanes and reject stale checked-in receipts."""
 import argparse
 import json
 import os
@@ -13,6 +13,7 @@ LANES = (
     ("replay_op9.py", "op9-model-receipt.json"),
     ("replay_op9_prenav.py", "op9-prenav-model-receipt.json"),
     ("replay_op9_tail.py", "op9-tail-model-receipt.json"),
+    ("replay_op56.py", "op56-model-receipt.json"),
 )
 
 
@@ -55,7 +56,7 @@ def main():
             (stage / filename).write_bytes(raw)
             print(f"{filename}: matched", flush=True)
         stage.rename(output)
-    print("All three receipts match" + (" (unpinned diagnostic)" if args.allow_unpinned_local_tree else ""))
+    print(f"All {len(LANES)} receipts match" + (" (unpinned diagnostic)" if args.allow_unpinned_local_tree else ""))
 
 
 if __name__ == "__main__":

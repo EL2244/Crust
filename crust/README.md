@@ -142,6 +142,51 @@ any runtime. The mock withdraw is synthetic: it credits the destination
 token amount and debits portfolio capital, and it reproduces no Core
 accounting.
 
+## Implemented: Vault Ops 5 and 6, request and cancel
+
+`vault_op56.crust` returns the first failed guard of `requestW` (20 checks
+before NAV, then 3 after) and `cancelW` (16 checks), the numeric error for
+each, and the receipt and vault fields each operation writes: total pending,
+pending, request slot, unlock slot (slot plus withdraw delay), exit cap
+(`req * nav / total`, rounded down, 0 when NAV is 0) and the accrued
+cumulative counter, which saturates at 2^64 - 1.
+
+`replay_op56.py` reads its inputs and expected bytes from the recorded
+literals in `src/Abi.antt` (`ixPvRequest`, `ixPvCancel`, `ixPvSettle`,
+`dbPv`, `dbPvIdle`). A literal oracle of `requestW`, `cancelW` and `settle`
+runs over account maps. The Crust interpreter and its generated Python must
+agree with it on every outcome, error code and account at every step.
+
+The replay checks:
+
+- **Recorded fixtures:** the request and cancel receipt and vault bytes
+  match `fx-pv-request-*` and `fx-pv-cancel-*`, and a second request on a
+  busy receipt fails with 515, as `fx-pv-request-busy` records.
+- **Lifecycles:** request, then mature, then settle (through the existing
+  pre-NAV and post-NAV Op 9 models); request, cancel, then request again;
+  request then settle to close; and cancel on an idle receipt, which the
+  pinned source allows.
+- **Failure order:** 529 ordered request cases and 225 ordered cancel
+  cases, each with one or two failing guards.
+- **Boundaries:** the 1000-share dead floor (one share below refuses), the
+  exit cap's rounding, and accrual saturation.
+- **Random sequences:** 300 random lifecycles, 1,160 steps.
+
+`python3 crust/replay_op56.py --crust-home /path/to/pinned/Crust --mutants`
+edits temporary copies of the model and requires the replay to refuse all
+eight: the dead-share floor, a dropped busy check, exit-cap rounding up, the
+post-NAV vault guard, the busy error code, swapped cancel guards, the
+pending bound and accrual saturation. The first run accepted three of them,
+so the boundary cases above were added. A mutant that zeroed the exit cap
+when NAV is 0 was replaced: `muldiv` already returns 0 there, so it is
+equivalent.
+
+Guard 21 (`mulDivOk`) cannot fail after the earlier guards and is kept for
+order only. Settle runs with the fixture's `coreNop` Core and an empty
+trail; the CPI tail itself is the subject of the Op 9 tail mock. This is
+model agreement over recorded literals, not a run of the upstream AnTT
+executable, a Core program or sBPF.
+
 ## Verify all committed receipts
 
 Run one command from the repository root against the same clean compiler pin
@@ -151,8 +196,8 @@ used by CI. Choose an output directory that does not already exist:
 python3 crust/verify_op9_receipts.py --crust-home /path/to/pinned/Crust --out-dir /tmp/op9-verified
 ```
 
-The verifier runs all three model lanes, compares every recorded field,
-and writes receipts only if all three match. A stale fixture or result
+The verifier runs all four model lanes (the three Op 9 lanes and Ops 5/6),
+compares every recorded field, and writes receipts only if all of them match. A stale fixture or result
 fails CI instead of producing a new artifact unnoticed. The explicit
 `--allow-unpinned-local-tree` mode is a diagnostic, not pinned evidence,
 and ignores only the compiler-pin status difference.
@@ -162,7 +207,7 @@ and ignores only the compiler-pin status difference.
 | Area | Status and next acceptance gate |
 | --- | --- |
 | Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV and pre-NAV failure order, and the paying tail against a mock Core Op 7, covered as model agreement. Unsigned local runtime parity with the real Core program, then NAV resolution, are next. |
-| Vault Ops 5 and 6 | Port request/cancel state transitions and replay both positive and rejection fixtures. |
+| Vault Ops 5 and 6 | Request and cancel checks, effects and recorded fixtures covered as model agreement, with request/cancel/settle lifecycles. Account ownership, PDA derivation and NAV freshness are not modeled. |
 | Insurance dispatcher | Port both pool kinds and verify byte layouts, request/cancel, deposit/withdraw and close, then cover initialization CPI separately. |
 | Core Ops 7, 9, 25 | Port account/state transitions and the token CPI interface; pin error codes and rejection atomicity. |
 | Other Core models | Inventory remaining AnTT declarations and match the executable model behavior lane by lane. |
