@@ -316,12 +316,71 @@ carries a nonzero minimum payout.
 Not covered:
 
 - Op 0 InitPool;
-- the `fx-linked-*` fixtures, which run `coreProgram` over the token program;
+- the `fx-linked-*` fixtures, which run `coreProgram` over the token program
+  (covered in the next section);
 - the real Core program, token program or PDA signer seeds;
 - executable flags.
 
 This is model agreement over recorded literals and mock Core programs, not a
 run of the upstream AnTT executable, Core or sBPF.
+
+## Implemented: linked Core Ops 9/25 and SPL TransferChecked
+
+`core_linked.crust` models the two callees beneath Insurance Withdraw in the
+`fx-linked-*` fixtures, which run `withdraw coreLinked ixWithdraw dbWithdrawCore`
+with `coreLinked = coreProgram tokenProgram`:
+
+- Core as a callee: the op 9 / op 25 route (any other op is
+  `invalidInstruction`), the 33 `cwChecks` guards in upstream order, the
+  three debits of market cash, Dex total and Dex vault balance, and the
+  vault-PDA-signed TransferChecked `[12, amount, decimals]` over accounts
+  5, 4, 3, 5;
+- the token program: tag 12 only, the 14 `tcChecks` guards, and `tcEffects`
+  (a self-transfer changes nothing).
+
+The reference is
+[`src/CoreOps.antt`](https://github.com/aeyakovenko/percolator-antt/blob/1c1f9414541822e4005f729cf5f044ca0394d94e/src/CoreOps.antt)
+(`coreProgram`, `coreWithdraw`, `coreDebit`, `cwChecks`, `cwEffects`,
+`cwTransfer`), with svm-antt `tokenProgram`, `transferChecked`, `tcChecks`,
+`tcEffects` and `invoke` read at `0257302`. The Insurance side is the
+`ins_depwd.crust` model above, so the chain is Crust at all three levels.
+
+`replay_core_linked.py` runs a literal oracle of those lists and of
+svm-antt `invoke`, nested two CPIs deep. Model and oracle must agree on every
+outcome, error code and account, on the Core instruction Insurance sends and
+on the TransferChecked instruction Core sends. The replay checks:
+
+- **Recorded fixtures:** `fx-linked-dest`, `-vault`, `-market` and `-dex`
+  (a 658 payout: destination 1,000 to 1,658, vault 1,000,000 to 999,342).
+- **Failure order:** every single mutation and ordered pair, for 2,070 Core
+  cases and 506 token cases, plus 32 end-to-end withdrawals. Every Core and
+  token error code is reached, including token failures surfacing through Core.
+- **CPI rules:** hostile token programs that drain the Dex, edit the read-only
+  mint, touch an unpassed market or fail, under Core alone and through the chain.
+- **Random sequences:** 200 runs (483 steps) of withdrawals through the whole
+  chain at random burns, slots, market cash, Dex totals and vault balances.
+
+`--mutants` requires the replay to refuse 15 edited models. They include the
+zero-authority guard, the mint-owner check, guard order, the buffer offsets, an
+op 7 route, the unauthorized code, the transfer signer and writable roles, token
+guard order, decimals, frozen accounts, self-transfers, the overflow boundary
+and an ignored nested CPI violation. On the first run five survived. Two were
+equivalent: the zero-authority guard, until a row signed with the zero key,
+and the destination-is-vault guard, which `nonDup` always catches first with
+the same code, so it was replaced by the mint-owner check. The token adapter
+skipped the model on self-transfers, and the overflow boundary and Core-level
+hostile tokens had no rows; all three were fixed.
+
+Not covered:
+
+- Core ops other than 9 and 25 as callees, including Op 7 and the
+  `fx-pv-linked-*` fixtures;
+- SPL instructions other than TransferChecked, and Token-2022 extensions;
+- PDA signer seeds and executable flags;
+- the deployed Core or token programs.
+
+This is model agreement over recorded literals, not a run of the upstream
+AnTT executable, Core, the token program or sBPF.
 
 ## Verify all committed receipts
 
@@ -332,7 +391,7 @@ used by CI. Choose an output directory that does not already exist:
 python3 crust/verify_op9_receipts.py --crust-home /path/to/pinned/Crust --out-dir /tmp/op9-verified
 ```
 
-The verifier runs all six model lanes (the three Op 9 lanes, Ops 5/6 and the two insurance lanes),
+The verifier runs all seven model lanes (the three Op 9 lanes, Ops 5/6, the two insurance lanes and the linked Core lane),
 compares every recorded field, and writes receipts only if all of them match. A stale fixture or result
 fails CI instead of producing a new artifact unnoticed. The explicit
 `--allow-unpinned-local-tree` mode is a diagnostic, not pinned evidence,
@@ -344,8 +403,8 @@ and ignores only the compiler-pin status difference.
 | --- | --- |
 | Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV and pre-NAV failure order, and the paying tail against a mock Core Op 7, covered as model agreement. Unsigned local runtime parity with the real Core program, then NAV resolution, are next. |
 | Vault Ops 5 and 6 | Request and cancel checks, effects and recorded fixtures covered as model agreement, with request/cancel/settle lifecycles. Account ownership, PDA derivation and NAV freshness are not modeled. |
-| Insurance dispatcher | Dispatch byte, close, request, cancel, deposit and withdraw covered as model agreement for both pool kinds, with recorded fixtures; deposit and withdraw run against mock Core programs under svm-antt `invoke`. Initialization CPI and the linked Core/token fixtures are next. |
-| Core Ops 7, 9, 25 | Port account/state transitions and the token CPI interface; pin error codes and rejection atomicity. |
+| Insurance dispatcher | Dispatch byte, close, request, cancel, deposit and withdraw covered as model agreement for both pool kinds, with recorded fixtures; deposit and withdraw run against mock Core programs under svm-antt `invoke`. Withdraw also runs through the Crust Core and token models over the `fx-linked-*` fixtures. Initialization CPI is next. |
+| Core Ops 7, 9, 25 | Ops 9 and 25 as callees, with SPL TransferChecked, covered as model agreement over the `fx-linked-*` fixtures: guard order, error codes, debits, the transfer instruction and nested CPI rules. Op 7 and the `fx-pv-linked-*` fixtures are next. |
 | Other Core models | Inventory remaining AnTT declarations and match the executable model behavior lane by lane. |
 | Native sBPF and proofs | Require Crust account-layout, bounds and CPI support, stock Agave replay, and scoped Lean correspondence against each exact ELF. |
 

@@ -16,6 +16,7 @@ LANES = (
     ("replay_op56.py", "op56-model-receipt.json"),
     ("replay_ins_receipt.py", "ins-receipt-model-receipt.json"),
     ("replay_ins_depwd.py", "ins-depwd-model-receipt.json"),
+    ("replay_core_linked.py", "core-linked-model-receipt.json"),
 )
 
 
