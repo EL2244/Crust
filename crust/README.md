@@ -187,6 +187,71 @@ trail; the CPI tail itself is the subject of the Op 9 tail mock. This is
 model agreement over recorded literals, not a run of the upstream AnTT
 executable, a Core program or sBPF.
 
+## Implemented: insurance receipt lifecycle (Ops 3, 4 and 5)
+
+`ins_receipt.crust` models the InsuranceModule's operations that make no CPI:
+
+- Op 3 CloseReceipt (11 guards);
+- Op 4 RequestWithdraw (23 guards);
+- Op 5 CancelWithdraw (8 guards);
+- the entrypoint's dispatch on the first data byte.
+
+The reference is the Prog program in
+[`src/Prog/Ins.antt`](https://github.com/aeyakovenko/percolator-antt/blob/1c1f9414541822e4005f729cf5f044ca0394d94e/src/Prog/Ins.antt)
+(`closeL`, `requestL`, `cancelL`, `insL`). `perc.Ins.Module` takes that
+program as the model for Ops 4 and 5.
+
+The model returns the first failed guard in upstream order and its error
+code. On success it returns what each operation writes:
+
+- **Close:** zeroes the receipt, stamps it closed and moves its rent to the
+  owner.
+- **Cancel:** clears the queue fields and restamps the start slot.
+- **Request:** sets pending, the request slot, the unlock slot, and the exit
+  cap `req * nav / total`, rounded down.
+
+The NAV at request is computed in the model from the market account. It is
+`I + F`, saturated, for an insurance pool, or `B` for any other kind byte. It
+is 0 unless the market is a live Core market of the pool's bound instance.
+The `mulDivF` overflow guard is checked exactly in u64, without a wider type.
+
+`replay_ins_receipt.py` reuses the Ops 5/6 fixture parsers and runs a literal
+oracle of the four Prog lists over account maps. The Crust interpreter and
+its generated Python must agree with the oracle on every outcome, error code,
+account byte and lamport balance. The replay checks:
+
+- **Recorded fixtures:** the close, cancel and request receipt bytes match
+  `fx-ins-close`, `fx-ins-cancel` and `fx-ins-request`. The owner's balance
+  after close matches `fx-ins-close-rent`. Closing a receipt that holds
+  shares fails with 509 (`fx-ins-close-nonempty`). A second request fails
+  with 514 (`fx-ins-request-busy`).
+- **Failure order:** each operation gets every single mutation and every
+  ordered pair: 240 close, 156 cancel and 1,482 request cases. Every error
+  code each operation can return is reached, as is the dispatch refusal of
+  Ops 0 to 2 and unknown bytes.
+- **NAV:** both pool kinds, unsaturated and saturated fronted funds, and a
+  market that is dead, too short, owned elsewhere, of another instance or
+  bound to another program.
+- **Random sequences:** 400 lifecycles (1,827 steps) of request, cancel and close at random
+  slots, amounts and NAVs.
+- **Boundaries:** 2,008 `mulDivF` fit cases against exact integer arithmetic.
+
+`--mutants` requires the replay to refuse ten edited models. They cover the
+close shares guard, a swapped close guard pair, the cancel owner check, the
+busy code, swapped request guards, NAV without fronted funds, NAV without the
+market-instance check, exit-cap rounding, the `mulDivF` boundary and a
+dispatcher that routes Deposit. The first run accepted the fronted-funds
+mutant, so an unsaturated fronted case was added.
+
+Not covered:
+
+- Op 0 InitPool, Op 1 Deposit and Op 2 Withdraw, which need CPI;
+- executable receipt accounts;
+- PDA derivation.
+
+This is model agreement over recorded literals, not a run of the upstream
+AnTT executable or sBPF.
+
 ## Verify all committed receipts
 
 Run one command from the repository root against the same clean compiler pin
@@ -196,7 +261,7 @@ used by CI. Choose an output directory that does not already exist:
 python3 crust/verify_op9_receipts.py --crust-home /path/to/pinned/Crust --out-dir /tmp/op9-verified
 ```
 
-The verifier runs all four model lanes (the three Op 9 lanes and Ops 5/6),
+The verifier runs all five model lanes (the three Op 9 lanes, Ops 5/6 and the insurance receipt lane),
 compares every recorded field, and writes receipts only if all of them match. A stale fixture or result
 fails CI instead of producing a new artifact unnoticed. The explicit
 `--allow-unpinned-local-tree` mode is a diagnostic, not pinned evidence,
@@ -208,7 +273,7 @@ and ignores only the compiler-pin status difference.
 | --- | --- |
 | Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV and pre-NAV failure order, and the paying tail against a mock Core Op 7, covered as model agreement. Unsigned local runtime parity with the real Core program, then NAV resolution, are next. |
 | Vault Ops 5 and 6 | Request and cancel checks, effects and recorded fixtures covered as model agreement, with request/cancel/settle lifecycles. Account ownership, PDA derivation and NAV freshness are not modeled. |
-| Insurance dispatcher | Port both pool kinds and verify byte layouts, request/cancel, deposit/withdraw and close, then cover initialization CPI separately. |
+| Insurance dispatcher | Dispatch byte, close, request and cancel covered as model agreement for both pool kinds, with recorded fixtures. Deposit and withdraw against a mock Core CPI are next, then initialization CPI separately. |
 | Core Ops 7, 9, 25 | Port account/state transitions and the token CPI interface; pin error codes and rejection atomicity. |
 | Other Core models | Inventory remaining AnTT declarations and match the executable model behavior lane by lane. |
 | Native sBPF and proofs | Require Crust account-layout, bounds and CPI support, stock Agave replay, and scoped Lean correspondence against each exact ELF. |
