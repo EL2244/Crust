@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the Vault Op 9, Vault Ops 5/6 and insurance receipt model lanes and reject stale checked-in receipts."""
+"""Replay the Vault Op 9, Vault Ops 5/6, insurance receipt and insurance deposit/withdraw model lanes and reject stale checked-in receipts."""
 import argparse
 import json
 import os
@@ -15,6 +15,7 @@ LANES = (
     ("replay_op9_tail.py", "op9-tail-model-receipt.json"),
     ("replay_op56.py", "op56-model-receipt.json"),
     ("replay_ins_receipt.py", "ins-receipt-model-receipt.json"),
+    ("replay_ins_depwd.py", "ins-depwd-model-receipt.json"),
 )
 
 

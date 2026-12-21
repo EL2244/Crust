@@ -245,12 +245,83 @@ mutant, so an unsaturated fronted case was added.
 
 Not covered:
 
-- Op 0 InitPool, Op 1 Deposit and Op 2 Withdraw, which need CPI;
+- Op 0 InitPool, Op 1 Deposit and Op 2 Withdraw, which need CPI (Ops 1 and 2
+  are covered in the next section);
 - executable receipt accounts;
 - PDA derivation.
 
 This is model agreement over recorded literals, not a run of the upstream
 AnTT executable or sBPF.
+
+## Implemented: insurance deposit and withdraw (Ops 1 and 2)
+
+`ins_depwd.crust` models the InsuranceModule's two paying operations up to and
+around their Core CPI:
+
+- Op 1 Deposit: 48 guards, the share mint and receipt writes, then the
+  Core Op 8 (insurance) or Op 24 (buffer) CPI signed by the owner;
+- Op 2 Withdraw: 39 guards, the share burn and exit-queue consumption, then,
+  only when the payout is nonzero, 5 paying-branch guards and the Core Op 9
+  or Op 25 CPI signed by the pool PDA.
+
+The reference is
+[`src/Ins/Module.antt`](https://github.com/aeyakovenko/percolator-antt/blob/1c1f9414541822e4005f729cf5f044ca0394d94e/src/Ins/Module.antt)
+(`depositChecks`, `depositEffects`, `depositCpi`, `deposit`,
+`withdrawChecks`, `wLocal`, `wQueue`, `payChecks`, `withdrawCpi`,
+`withdraw`), with svm-antt `invoke`, `okChange`, `restrict`, `capLimit`
+and `consume` read at `0257302`.
+
+The model returns the first failed guard in upstream order and its error
+code, the values each operation writes, and the CPI's opcode, amount and
+account roles. Pricing follows upstream: the first deposit locks 1,000 dead
+shares, and once `I + F` passes 2^64 a deposit is priced on half the amount
+over `ceil(tn / 2)`, without a wider type. The adapter runs the Core program
+and reports whether it kept Agave's account rules. The model then passes the
+callee's error through, or aborts with `CPI_VIOLATION`.
+
+`replay_ins_depwd.py` runs a literal oracle of the AnTT lists and of
+svm-antt `invoke` over account maps. The Crust interpreter and its generated
+Python must agree with the oracle on every outcome, error code and account,
+and on the Core instruction itself. The replay checks:
+
+- **Recorded fixtures:** `fx-ins-deposit-receipt`, `-pool` and `-fresh`,
+  `fx-ins-deposit-fresh-unsigned`, `fx-ins-withdraw-receipt`, `-pool`,
+  `-min`, `-paid` and `-paid-receipt`, and the CPI shapes in
+  `fx-cpi-deposit(-meta)` and `fx-cpi-withdraw(-meta)`. They run with the
+  fixture Core programs `coreNop`, `coreFail` and `coreRef`.
+- **Failure order:** every single mutation and every ordered pair, for 3,192
+  deposit and 2,550 withdraw cases. Every error code each operation can
+  return is reached. The cases include both pool kinds, a fresh receipt,
+  dead-share and pricing edges, the cooldown, queue and timer, token-2022,
+  and a failing Core.
+- **CPI rules:** synthetic Core programs that drain the pool PDA, credit a
+  read-only owner, or touch an account not passed to them. The first two
+  abort with `CPI_VIOLATION`; the third has its change discarded.
+- **Random sequences:** 300 runs (1,321 steps) of deposits and withdrawals
+  chained on one pool, at random amounts, slots, NAVs and Core programs.
+- **Boundaries:** 2,013 `mulDiv` fit and `tNav` half-up cases against exact
+  integer arithmetic.
+
+`--mutants` requires the replay to refuse 19 edited models. They include
+the fresh-receipt signer guard, guard order, dead-share and cooldown
+boundaries, unsaturated NAV, full-amount pricing above 2^64, the minimum-share
+rule, the optional trailing u64 at 17 bytes, the queue cap, the market-instance
+check, the token-program check, the PDA signer, the buffer opcode, a read-only
+vault and an ignored CPI violation. On the first run two mutants survived. One,
+a minimum-shares read from 9 bytes, is equivalent, because the length guard
+already refuses 10 to 16 bytes; it was replaced by an 18-byte variant. The
+other showed that the long-data withdraw row padded with zeros, so that row now
+carries a nonzero minimum payout.
+
+Not covered:
+
+- Op 0 InitPool;
+- the `fx-linked-*` fixtures, which run `coreProgram` over the token program;
+- the real Core program, token program or PDA signer seeds;
+- executable flags.
+
+This is model agreement over recorded literals and mock Core programs, not a
+run of the upstream AnTT executable, Core or sBPF.
 
 ## Verify all committed receipts
 
@@ -261,7 +332,7 @@ used by CI. Choose an output directory that does not already exist:
 python3 crust/verify_op9_receipts.py --crust-home /path/to/pinned/Crust --out-dir /tmp/op9-verified
 ```
 
-The verifier runs all five model lanes (the three Op 9 lanes, Ops 5/6 and the insurance receipt lane),
+The verifier runs all six model lanes (the three Op 9 lanes, Ops 5/6 and the two insurance lanes),
 compares every recorded field, and writes receipts only if all of them match. A stale fixture or result
 fails CI instead of producing a new artifact unnoticed. The explicit
 `--allow-unpinned-local-tree` mode is a diagnostic, not pinned evidence,
@@ -273,7 +344,7 @@ and ignores only the compiler-pin status difference.
 | --- | --- |
 | Vault Op 9 | Nonzero-remainder accounting and fixture byte comparison done. Close effects covered by synthetic vectors. Post-NAV and pre-NAV failure order, and the paying tail against a mock Core Op 7, covered as model agreement. Unsigned local runtime parity with the real Core program, then NAV resolution, are next. |
 | Vault Ops 5 and 6 | Request and cancel checks, effects and recorded fixtures covered as model agreement, with request/cancel/settle lifecycles. Account ownership, PDA derivation and NAV freshness are not modeled. |
-| Insurance dispatcher | Dispatch byte, close, request and cancel covered as model agreement for both pool kinds, with recorded fixtures. Deposit and withdraw against a mock Core CPI are next, then initialization CPI separately. |
+| Insurance dispatcher | Dispatch byte, close, request, cancel, deposit and withdraw covered as model agreement for both pool kinds, with recorded fixtures; deposit and withdraw run against mock Core programs under svm-antt `invoke`. Initialization CPI and the linked Core/token fixtures are next. |
 | Core Ops 7, 9, 25 | Port account/state transitions and the token CPI interface; pin error codes and rejection atomicity. |
 | Other Core models | Inventory remaining AnTT declarations and match the executable model behavior lane by lane. |
 | Native sBPF and proofs | Require Crust account-layout, bounds and CPI support, stock Agave replay, and scoped Lean correspondence against each exact ELF. |
