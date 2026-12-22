@@ -48,15 +48,17 @@ from svm-antt's first-order handler language to sBPF, `src/Sbf`) also lives ther
 ## CLAWD fork integration
 
 This branch incorporates the canonical [percolator-antt upstream](https://github.com/aeyakovenko/percolator-antt)
-at `315641e`, including the Core/insurance/vault models, declaration experiments and ABI extensions.
+at `1c1f941`, including the Core/insurance/vault models, declaration experiments and ABI extensions.
 It keeps the CLAWD shared Vault Op 9 fixture, the corrected bump 253, and the read-only fixture CI.
-The Python checks cover reproducibility and fixture agreement. They are not an AnTT kernel replay,
-a compiled-Lean parity result for this merge, or evidence about deployed programs.
+The Python checks cover reproducibility and fixture agreement. They are not an AnTT check,
+a compiled-Lean parity result, or evidence about deployed programs. The AnTT check is recorded under Versions.
 
 ## Versions
 
 Upstream documents AnTT checker `3237c14` and svm-antt `main`; this fork records
-`6fd02fa` in the pin history below. This integration has not been AnTT-checked.
+`6fd02fa` in the pin history below. On 2026-12-22 the `src` tree of `9e83273` (upstream `1c1f941`
+plus the bump 253 fixtures) passed `antt check --no-cache --memory-limit 3GiB src`: 163 modules,
+4,384 declarations admitted, 0 rejected, with the checker at rattle `3237c14` and svm-antt `0257302`.
 Originally ported from percolator-lean `f216be7` and lean-svm `ce3aca1`.
 
 Toolchain pin history: the checker was originally run against rattle `3237c14`. The pin was
@@ -66,9 +68,8 @@ file), so the AnTT checker code is byte-identical between the two pins; the adde
 the SolanaOS expiry port, not toolchain changes. The pin was then updated to `6fd02fa`
 because the diff `33b943b8..6fd02fa` adds only 4 files, all under `rattle/solanaos/units/`
 (31 insertions, no modifications or deletions), so the AnTT checker code is likewise
-byte-identical between `33b943b8` and `6fd02fa`. Note the checker has not been re-run against
-`6fd02fa` in this change — the update rests on the byte-identical diff evidence above, and a
-fresh `antt check` against the new pin is still the confirming step.
+byte-identical between `33b943b8` and `6fd02fa`. The 2026-12-22 check used
+`3237c14`; it has not been run with a checker built at `6fd02fa`.
 
 ## Check
 
