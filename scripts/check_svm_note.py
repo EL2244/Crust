@@ -7,8 +7,10 @@ Stdlib only. Run from the repository root:
     python3 scripts/check_svm_note.py --all
 
 It checks structure and evidence labels and scans Lean for escape hatches.
-It does not run Lean or Crust; check.sh and the CI workflow do that.
+It does not run Lean or Crust; check.sh and the CI workflow do that. A receipt is
+only a claim until `crust prove` has been rerun on the spec.
 """
+import hashlib
 import json
 import pathlib
 import re
@@ -18,11 +20,13 @@ LABELS = ("model proof", "signature conformance", "executable", "author-reported
 REQUIRED = ("README.md", "EVIDENCE.md", "check.sh")
 NAME = re.compile(r"^svm-\d{6}-[a-z0-9]+(-[a-z0-9]+)*$")
 FORBIDDEN = [
-    (re.compile(r"\bsorry\b"), "sorry"),
+    (re.compile(r"\bsorry(Ax)?\b"), "sorry"),
     (re.compile(r"\bnative_decide\b"), "native_decide"),
     (re.compile(r"^\s*axiom\s", re.M), "added axiom"),
     (re.compile(r"\badmit\b"), "admit"),
+    (re.compile(r"\bskipKernelTC\b"), "skipKernelTC"),
 ]
+STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 
 
 def strip_lean_comments(text):
@@ -57,6 +61,16 @@ def check(note):
         except ValueError as exc:
             errors.append(f"{receipt.name} is not JSON: {exc}")
             continue
+        source = spec.read_bytes()
+        for pattern, what in FORBIDDEN:
+            if pattern.search(re.sub(r"//[^\n]*", "", source.decode("utf-8"))):
+                errors.append(f"{spec.name} uses {what}")
+        if data.get("source_sha256") != hashlib.sha256(source).hexdigest():
+            errors.append(f"{receipt.name} was not made from this {spec.name}")
+        for ob in data.get("obligations") or [{}]:
+            axioms = ob.get("axioms")
+            if ob.get("status") != "proved" or axioms is None or set(axioms) - STANDARD_AXIOMS:
+                errors.append(f"{receipt.name}: {ob.get('name')} is {ob.get('status')} on axioms {axioms}")
         if data.get("verdict") not in ("VERIFIED", "verified", "proved"):
             errors.append(f"{receipt.name} verdict is {data.get('verdict')!r}, not verified")
     for lean in note.rglob("*.lean"):
