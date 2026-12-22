@@ -11,8 +11,8 @@ Every number below carries one of four evidence labels, defined in [EVIDENCE.md]
 The ML-DSA designs in 000001 assume the verifier is "unmodified FIPS 204 at ML-DSA-65" and that the transport can carry a few kilobytes per signer. On Solana both assumptions break at the account layer, before any threshold question comes up.
 
 1. **The address is the key.** An ordinary Solana address *is* an Ed25519 public key, so every wallet's public key is on chain from its first transaction. Bitcoin's P2PKH/P2WPKH hash shield has no counterpart, so there is no "unspent and therefore hidden" population to protect. Anza's address-versioning proposal would index new PQ accounts by key hash, but it is a proposal. *(Anza, "Securing Solana Against a Powerful Quantum Adversary", 2026-04-27, as summarized in [Dark-Protocol research/quantum](https://github.com/Solizardking/Dark-Protocol/blob/main/research/quantum/notes/2026-11-25-c01-solana-pq-signature-paths.md).)*
-2. **Fee payers cannot be vaulted.** A program can guard a vault with any policy, but programs cannot pay transaction fees. Every fee payer stays an Ed25519 key until the account model changes.
-3. **The packet is 1,232 bytes.** An ML-DSA-65 signature is 3,309 bytes and its public key 1,952 bytes. One signature is 2.7 times the legacy packet. 000001's cheapest row for 17-of-25, "17 individual signatures", is 56,253 bytes of ML-DSA-65 signatures; with FN-DSA-512 (666 bytes each) it is still 11,322 bytes, 9.2 times the packet. *(executable: [bunker-mode MEASUREMENTS](https://github.com/Solizardking/bunker-mode/blob/main/MEASUREMENTS.md).)*
+2. **Fee payers cannot be vaulted, until SIMD-0759 ships.** A program can guard a vault with any policy, but programs cannot pay transaction fees, so on mainnet today every fee payer is an Ed25519 key. [SIMD-0759](https://solana.com/upgrades/post-quantum-transaction-signing), merged on 2026-12-17, adds a v2 transaction in which an ML-DSA-44 key signs and pays fees, from an address derived from the key's hash. It runs on edgenet only, with no mainnet feature gate assigned yet. See [svm-000002, Chapter 3](../svm-000002-pq-solana/03-transaction-signatures.md).
+3. **Transactions are small.** v1 transactions of 4,096 bytes have been live on mainnet since epoch 1035 (2026-09-15); legacy transactions stay at 1,232. An ML-DSA-44 signer under SIMD-0759 takes 3,734 bytes, leaving 362 for everything else; 8 KB transactions (SIMD-0742) are proposed for January 2027. An ML-DSA-65 signature is 3,309 bytes and its public key 1,952. 000001's cheapest row for 17-of-25, "17 individual signatures", is 56,253 bytes of ML-DSA-65 signatures, 13.7 times a v1 transaction; with FN-DSA-512 (666 bytes each) it is still 11,322 bytes. *(executable: [bunker-mode MEASUREMENTS](https://github.com/Solizardking/bunker-mode/blob/main/MEASUREMENTS.md).)*
 4. **The compute cap is 1.4M CU per transaction.** An in-program FN-DSA-512 verifier costs 532,841 CU for a 152-byte message (634,990 CU max over 30,000 fuzz cases), so one transaction verifies at most two signatures. Seventeen would take about 9.06M CU, 6.5 times the cap. *(executable: [lean-svm PR #37](https://github.com/aeyakovenko/lean-svm/pull/37), closed unmerged.)*
 5. **SBF has no room for off-the-shelf verifiers.** Frames are capped at 4,096 bytes. Compiled for SBF, RustCrypto `ml-dsa` 0.1.2's verify needs an estimated 156,608-byte frame, `slh-dsa` 0.2.0 16,064 and `fn-dsa-vrfy` 0.4.0 6,464. Under a mainnet-like budget (1.4M CU, 256 KiB heap) all three failed in LiteSVM. *(executable: bunker-mode MEASUREMENTS.)*
 6. **There is no PQ precompile or syscall.** Signature precompiles are elliptic-curve only. SIMD-0579, a generic Keccak-p1600 syscall that would make hash-based and Falcon-style verification cheaper, reached "all approvals received" on 2026-11-25 but is not a signature verifier. *(Dark-Protocol research/quantum, cycle 1.)*
@@ -53,16 +53,17 @@ This is a model proof about the rule, not about any program that enforces it. It
 
 | 000001 setting, 17-of-25 | Bytes it needs | Fits a Solana transaction? |
 |-|-|-|
-| 17 individual ML-DSA-65 signatures | 56,253 | No. 46 legacy packets; staged upload over many transactions. |
+| 17 individual ML-DSA-65 signatures | 56,253 | No. 14 v1 transactions; staged upload over many transactions. |
 | 17 individual FN-DSA-512 signatures | 11,322 | No. Even verified one per CPI, two per transaction at most by CU. |
-| One shared ML-DSA-65 key (any shared-key design) | 3,309 signature + 1,952 key | No in one legacy packet; key can live in an account, signature staged. |
-| One FN-DSA-512 signature checked by CPI | 1,564 + context + message | CPI yes, 1,232-byte transaction no; v1 4,096-byte format would fit. |
+| One shared ML-DSA-65 key (any shared-key design) | 3,309 signature + 1,952 key | Signature fits a v1 transaction with little room left; key lives in an account. |
+| One FN-DSA-512 signature checked by CPI | 1,564 + context + message | Not in a 1,232-byte legacy transaction; fits a live 4,096-byte v1 transaction. |
 
 The practical consequence: on Solana today, the threshold designs in 000001 only become reachable if the aggregate is a *single* short signature checked by a CPI verifier, or if signatures are staged in accounts across transactions and checked off chain. That is why the shared-key rows of 000001 matter more for Solana than the "plain list" row that 000001 recommends elsewhere.
 
 ## Open problems
 
-- An account model that indexes PQ accounts by key hash (Anza's address versioning) and a way for fee payers to be PQ.
+- SIMD-0759 on mainnet, with wallet, SDK and indexer support for v2 transactions, and a rule for when Ed25519 alone stops authorizing.
+- Program upgrade, stake, vote and mint authorities, which remain Ed25519 keys.
 - A PQ verifier as a syscall or precompile, or SIMD-0579-class syscalls cheap enough that two signatures per transaction stops being the ceiling.
 - A proof that ties the Crust policy above to an executable program, closing the gap between the model proof and the executable rows.
 - Keys on independent devices for Bunker Mode, rather than one browser profile.

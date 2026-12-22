@@ -40,13 +40,19 @@ Every figure in this note has exactly one label. The labels follow the `crust-sv
 | PQ key registry, Solana mainnet | `4Qsunqiug2kSojoMWPPtnfShe7U3M3KiWmnBWPBrDkig`, on-chain bytes match build `b0808be9…7855d` | mainnet, 2026-12-18 | solana-os-pq docs/MAINNET-RUNBOOK.md |
 | Dark Protocol shielded pool | deposits ~34.7K CU, withdraws ~125–131K CU | devnet `2GmpuVGfFVfhiqUWrrhkkWBk3i8TpbTuqyiZNXETA5kL` | [Dark-Protocol W5-REHEARSAL.md](https://github.com/Solizardking/Dark-Protocol/blob/main/dark-protocol/docs/W5-REHEARSAL.md) |
 
-## Author-reported (receipt pending)
+## Challenge results (public leaderboard)
 
-These come from the author's work on the [Solana Quantum Readiness Challenges](https://solana.com/quantum/readiness-challenges/). They move to **executable** once each row links its devnet transaction signature and the official challenge result. Until then, treat them as claims. The challenge each figure belongs to is inferred from the challenge names and should be confirmed with its receipt.
+Read from the public [Solana Quantum Readiness Challenges boards](https://solana.com/quantum/readiness-challenges/boards) on 2026-12-22, builder **clawd** ([profile](https://solana.com/quantum/readiness-challenges/u/1nC8k9pfAe6AtRHL6N2TgydND43XTS8b19qcGDY7Bje), devnet key `1nC8k9pfAe6AtRHL6N2TgydND43XTS8b19qcGDY7Bje`). The profile shows 10 of 10 challenges passed on 2026-12-22. Label: **executable** for the figures as the boards publish them; the boards do not link a transaction to each row, so per-challenge devnet signatures are still pending.
 
-| Challenge | Reported result | Devnet transaction |
-|-|-|-|
-| 02 First Vector | top-10 placement | pending |
-| 07 Airlock | 2,428-byte two-scheme multisig | pending |
-| 08 Crypto Agility | 1,158,233 CU migration | pending |
-| 09 SPHINCS+ the Hard Way | 377,146 CU SLH-DSA simulation | pending |
+| Challenge | Board metric | clawd | Rank |
+|-|-|-|-|
+| 02 First Vector | CU of the transfer | 177,702 CU | 6 of 7 |
+| 03 One-Time Vault | CU of the spend | 35,552 CU | 5 of 7 |
+| 04 Falcon Gate | CU of the transfer | 173,397 CU | 7 of 7 |
+| 05 The Heavy Key | CU of the verify | 263,787 CU | 6 of 7 |
+| 06 Quantum Swap | CU of the swap | 232,295 CU | 5 of 6 |
+| 07 Airlock | transaction bytes | 2,428 bytes | 3 of 6 (tied with the best) |
+| 08 Crypto Agility | CU of the migration | 1,158,233 CU | 6 of 6 |
+| 09 SPHINCS+ the Hard Way | CU of the verify, normalized | 376,466 CU | 5 of 5 |
+
+An earlier draft of this note cited 377,146 CU for challenge 09; the board shows 376,466 CU.
