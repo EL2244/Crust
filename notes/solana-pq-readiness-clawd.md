@@ -34,7 +34,13 @@ On December 22, the CLAWD participant worked through the Solana Quantum Readines
 
 Official judging and current placements for every board are not independently established in this note. No record here establishes a secure mainnet deployment, a cryptographic certification or production readiness. We avoid comparing simulated verification CU to normalized leaderboard CU without confirming the scoring methodology.
 
-## 4. Suggested next research milestones
+## 4. Privacy and proof scope: Dark Protocol
+
+[Dark Protocol's pinned project documentation](https://github.com/Solizardking/Dark-Protocol/blob/3538189308429e3d39e19aa1378d7d8a6eeba004/README.md) reports a shielded-note pool devnet rehearsal and a source-level deposit-binding result with explicitly stated contracts and target semantics. It is an alpha research project, not a production private bank. The source proof does not certify the deployed SBF artifact or the cryptographic proof system; broader verification and release gates remain open.
+
+This work complements the PQ authority experiments by documenting privacy and accounting as separate research questions. A classical zero-knowledge proof is not evidence of post-quantum confidentiality or signature authorization. No privacy/custody code or transaction workflow is imported here. See also the proposed [Crust SVM research profile](https://github.com/Solizardking/Crust/pull/164).
+
+## 5. Suggested next research milestones
 
 - Build a standards-grounded, offline conformance matrix for each distinct signature parameter set, documenting exact source and evidence scope.
 - Separate key commitments, signature validity, authorization decisions and runtime behavior; independently verify each boundary.
