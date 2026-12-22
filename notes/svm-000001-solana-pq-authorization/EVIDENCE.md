@@ -22,7 +22,7 @@ Every figure in this note has exactly one label. The labels follow the `crust-sv
 
 | Claim | Source |
 |-|-|
-| Falcon-512 verifier: 50/50 vectors incl. 12 official round-3 KATs; FN-DSA-512: 52/52 vectors from `fn-dsa` 0.4.0; 30,000-case differential fuzz vs `fn-dsa-vrfy`, every verdict matching | [lean-svm PR #37](https://github.com/aeyakovenko/lean-svm/pull/37) (closed unmerged) |
+| Falcon-512 verifier: 50/50 vectors incl. 12 official round-3 KATs; FN-DSA-512: 52/52 vectors whose verdicts are `fn-dsa-vrfy` 0.4.0's own, which is agreement with that library and not with FIPS 206; 30,000-case differential fuzz vs `fn-dsa-vrfy`, every verdict matching | [lean-svm PR #37](https://github.com/aeyakovenko/lean-svm/pull/37) (closed unmerged) |
 | Clawd Connect Bunker Mode WASM matches vectors printed by the bunker-mode Rust code | [clawd-wallet `tests/bunker.test.ts`](https://github.com/Solizardking/clawd-wallet), WASM pinned in [`public/bunker/PROVENANCE.md`](https://github.com/Solizardking/clawd-wallet/blob/main/public/bunker/PROVENANCE.md): bunker-mode `06847c49848119539e646938b31ba8342eea4b81`, sha256 `ad845871d4ae6f8db05e4a2a1fe0607812fc804a50add65f4c8749280c530f48` |
 | Registry wire format: byte-exact vectors consumed unchanged by Rust, Python and Lean | [solana-os-pq `vectors/`](https://github.com/Solizardking/solana-os-pq) |
 
@@ -37,7 +37,9 @@ Every figure in this note has exactly one label. The labels follow the `crust-sv
 | Certified FN-DSA-512 verifier, 152-byte message, 21-byte context | 532,841 CU (634,990 max valid over fuzz) | LiteSVM | lean-svm PR #37 |
 | Certified Falcon-512 verifier, reference KAT | 502,337 CU (589,637 max) | LiteSVM | lean-svm PR #37 |
 | PQ key registry, Solana devnet | `42u3sULmoTU9FTL26CXeXnDGEHevNy6sqmVQCE4VDDFj`, Register → Replace → Remove passed | devnet, 2026-12-05 | [solana-os-pq docs/DEVNET-DEPLOY.md](https://github.com/Solizardking/solana-os-pq) |
-| PQ key registry, Solana mainnet | `4Qsunqiug2kSojoMWPPtnfShe7U3M3KiWmnBWPBrDkig`, on-chain bytes match build `b0808be9…7855d` | mainnet, 2026-12-18 | solana-os-pq docs/MAINNET-RUNBOOK.md |
+| PQ key registry, Solana mainnet | `4Qsunqiug2kSojoMWPPtnfShe7U3M3KiWmnBWPBrDkig`, on-chain bytes have SHA-256 `b0808be9a05a93c75ba270f90b47245cacabec06a1d10edfdf101de00fe7855d`; upgradeable by a Squads vault, `7Kzv9sd4nPDQuRYV9LohTCbrV2ecyJvsn51Cf13nbexg` | mainnet, read back 2026-12-22 | solana-os-pq docs/MAINNET-RUNBOOK.md |
+| FN-DSA-512 verifier ELF rebuilt from lean-svm `f55fdf8` | 10,872 bytes, sBPF v3, SHA-256 `8f1ed507b61d8862ef663387679813de9913bc1cf8d9dcf2a52db9e225ea6ad1`, equal to the published digest | local build, 2026-12-22; two unrelated lemmas and two proof modules were left out to fit memory | [bunker-mode BUNKER-V2.md](https://github.com/Solizardking/bunker-mode/blob/main/docs/BUNKER-V2.md) |
+| 4,096-byte v1 transactions; sBPF v3 required for new deploys | active on mainnet since slots 447,120,000 and 479,952,000 | mainnet feature accounts, read 2026-12-22 | `txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL`, `B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g` |
 | Dark Protocol shielded pool | deposits ~34.7K CU, withdraws ~125–131K CU | devnet `2GmpuVGfFVfhiqUWrrhkkWBk3i8TpbTuqyiZNXETA5kL` | [Dark-Protocol W5-REHEARSAL.md](https://github.com/Solizardking/Dark-Protocol/blob/main/dark-protocol/docs/W5-REHEARSAL.md) |
 
 ## Challenge results (public leaderboard)
