@@ -187,6 +187,60 @@ trail; the CPI tail itself is the subject of the Op 9 tail mock. This is
 model agreement over recorded literals, not a run of the upstream AnTT
 executable, a Core program or sBPF.
 
+## Implemented: the whole withdrawal, against the compiled programs
+
+`replay_lifecycle.py` runs request -> settle and request -> cancel through the
+Crust rules and through the real Percolator programs, and compares every step.
+The sections above compare Crust with a Python transcription. This one
+compares it with `percolator_vault.so` and `percolator.so`, compiled from
+[percolator-lean](https://github.com/Solizardking/percolator-lean/tree/94ea245b6ca28b074512984b4f02ab97d70f58c2)
+and executed in LiteSVM.
+
+```sh
+crust/build_percolator_elfs.sh /path/to/work        # about an hour, once
+pip install solders==0.29.0
+python3 crust/replay_lifecycle.py --crust-home /path/to/pinned/Crust --elf-dir /path/to/work/build
+```
+
+The build must reproduce the SHA-256 digests percolator-lean pins for both
+programs. No wallet or RPC is used. The receipt is
+`lifecycle-replay-receipt.json`; running the command again gives the same file.
+
+`vault_lifecycle.crust` holds the rules that were missing between request and
+settle: the NAV the program reads from its portfolio, and the balances left by
+the Core and SPL Token calls. The older files are used unchanged.
+
+- **On success**, the owner, lamports and every data byte of every account must
+  match, including the Dex, the portfolio and both token accounts.
+- **On failure**, the error code must match and no account may change. Each
+  operation is broken in every single way listed in `failures()` and in every
+  ordered pair: 86 single failures and 2,772 pairs.
+- **Lifecycles:** value rising, falling and reaching zero while a request is
+  queued, rounding, the dead-share floor, a full exit that closes the receipt,
+  and 400 random sequences.
+- **`--mutants`** edits 11 rules in temporary copies and requires the programs
+  to refute all of them.
+
+What ran for real and what was only written into place is listed under
+`execution` in the receipt. Nothing is mocked: a vault with no open position
+needs no market price, and the payout is a real Core and token call. Starting
+accounts, and changes in the vault's value between steps, are written directly.
+
+Two differences are recorded, both on a truncated Core-owned account. The
+AnTT port, and so guards 32 and 36 here, returns AccountDataTooSmall. The
+compiled program has no such check at that point and fails a later one:
+
+| Account | Compiled program | AnTT port and Crust |
+| --- | --- | --- |
+| Dex shorter than 40 bytes | 112 (mint mismatch) | AccountDataTooSmall |
+| Portfolio shorter than 112 bytes | InvalidAccountData | AccountDataTooSmall |
+
+Both refuse, so no withdrawal succeeds in one and fails in the other.
+
+Not covered: a vault with open positions (market prices, spot alignment and
+the initial-margin exit gate), Token-2022, and Ops 0 to 3. Crust supplies the
+rules here, not a compiled Percolator program, and nothing was deployed.
+
 ## Implemented: insurance receipt lifecycle (Ops 3, 4 and 5)
 
 `ins_receipt.crust` models the InsuranceModule's operations that make no CPI:
