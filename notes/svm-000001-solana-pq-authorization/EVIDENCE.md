@@ -42,7 +42,7 @@ Every figure in this note has exactly one label. The labels follow the `crust-sv
 
 ## Challenge results (public leaderboard)
 
-Read from the public [Solana Quantum Readiness Challenges boards](https://solana.com/quantum/readiness-challenges/boards) on 2026-12-22, builder **clawd** ([profile](https://solana.com/quantum/readiness-challenges/u/1nC8k9pfAe6AtRHL6N2TgydND43XTS8b19qcGDY7Bje), devnet key `1nC8k9pfAe6AtRHL6N2TgydND43XTS8b19qcGDY7Bje`). The profile shows 10 of 10 challenges passed on 2026-12-22. Label: **executable** for the figures as the boards publish them; the boards do not link a transaction to each row, so per-challenge devnet signatures are still pending.
+Read from the public [Solana Quantum Readiness Challenges boards](https://solana.com/quantum/readiness-challenges/boards) on 2026-12-22, builder **clawd** ([profile](https://solana.com/quantum/readiness-challenges/u/1nC8k9pfAe6AtRHL6N2TgydND43XTS8b19qcGDY7Bje), devnet key `1nC8k9pfAe6AtRHL6N2TgydND43XTS8b19qcGDY7Bje`). The profile shows 10 of 10 challenges passed on 2026-12-22. Label: **executable** for the figures as the boards publish them; the boards do not link a transaction to each row, so per-challenge signatures come from the author's own records, replayed below.
 
 | Challenge | Board metric | clawd | Rank |
 |-|-|-|-|
@@ -55,4 +55,4 @@ Read from the public [Solana Quantum Readiness Challenges boards](https://solana
 | 08 Crypto Agility | CU of the migration | 1,158,233 CU | 6 of 6 |
 | 09 SPHINCS+ the Hard Way | CU of the verify, normalized | 376,466 CU | 5 of 5 |
 
-An earlier draft of this note cited 377,146 CU for challenge 09; the board shows 376,466 CU.
+Devnet receipts for challenges 01 and 05–10 were replayed from public RPC on 2026-12-22, all successful; see [pqai RESULTS.md](https://github.com/Solizardking/pqai/pull/28). Challenge 09's transaction used 377,146 CU; the board scores a normalized verify, 376,466 CU.
