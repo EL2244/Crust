@@ -26,9 +26,29 @@ There is no operator, attester, admin, rotation or recovery path. To change keys
 
 The vault accepts one format, `fn-dsa-draft-0.4.0`, and that name is hashed into its address and signed in every message. It is not Falcon round-3, whose keys have the same length: the program refuses them when a vault is created, so nobody can fund a vault that could never be opened. It is not FIPS 206 either, which is not final. A final-standard version will be another program, with new keys and new addresses. Keys are never converted.
 
-## What is proved, tested, and run
+## What is established, and what still needs review
 
-[EVIDENCE.md](EVIDENCE.md) has every figure and its label. In short: six properties of the withdrawal rule are proved in Lean about a [model](spec/pq_key_vault.crust); the program passes 15 LiteSVM tests against the real verifier ELF, most of them attempts to steal; and the [`pqv`](client/src/main.rs) client is tested end to end. The proofs are about the model, not the compiled program.
+Nothing here has been checked by anyone outside the project. [EVIDENCE.md](EVIDENCE.md) has every figure and its label.
+
+| Established | How far it goes |
+|-|-|
+| The withdrawal rule has six properties. Among them: an Ed25519 key alone never spends, a signature spends once, and the rent floor is kept | Lean proofs about a [model](spec/pq_key_vault.crust). Integers are unbounded, and "the signature is valid" is an input |
+| The program refuses the attacks tried and allows honest withdrawals | 15 LiteSVM tests against the real verifier ELF. Tests, not proof |
+| [`pqv`](client/src/main.rs) makes transactions the program accepts | One end-to-end LiteSVM test |
+| The verifier is the one lean-svm publishes | Rebuilt on one machine, same SHA-256 |
+| A withdrawal fits one legacy transaction and the compute limit | Measured in LiteSVM, not on a cluster |
+| A Falcon round-3 key and signature are refused | One published test record |
+
+| Still needs review | Why it is open |
+|-|-|
+| That the compiled program follows the model | Nothing links them. A reviewer should start with the address hash, the signed message and the balance change in [`lib.rs`](program/src/lib.rs) |
+| That the verifier computes all of FN-DSA-512 | That proof is not complete in lean-svm |
+| FN-DSA-512 itself | FIPS 206 is not final and has no official vectors, so compliance is pending |
+| Key generation, signing and storage in `pqv` | It relies on `fn-dsa` 0.4.0 and the system's randomness. The key file is not encrypted, and side channels were not looked at |
+| Behaviour on a live cluster | Not deployed. The devnet rehearsal in [DEPLOY.md](DEPLOY.md) comes first |
+| The build of the vault program | Its hash comes from one machine. Someone else should rebuild both programs |
+
+Until the second table is empty, treat this as research.
 
 ## What is trusted
 
