@@ -23,7 +23,8 @@ The receipt verifier enumerates seven model lanes. The eighth, compiled-program 
 - Confirm all seven model receipts reproduce with a clean authorized Crust checkout. Review generated receipts against committed evidence.
 - Independently review the separate compiled-reference result. The committed receipt reports 5,037 local instruction executions, matching accepted state transitions and atomic refusal behavior; two documented refusal-code differences mean exact error-code parity is not established.
 - Record reference ELF hashes, runtime version and whether inputs are seeded, mocked or executed by compiled reference programs. Retain the existing no-wallet, no-RPC test boundary.
-- Confirm the compiled replay is included in an opt-in CI lane before relying on its repeatability; presently the receipt is committed but the full replay is not run in standard CI.
+- The compiled replay is not part of standard CI. `.github/workflows/crust-lifecycle-replay.yml` is an opt-in lane (label a fork pull request `lifecycle-replay`) that rebuilds the pinned programs and requires the committed receipt byte for byte. Look for a passing run of it before relying on repeatability.
+- Check the Crust license before running anything: Crust is proprietary, and running it needs written permission from its copyright holder.
 
 ## Scope and remaining work
 
