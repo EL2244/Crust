@@ -4,6 +4,18 @@ Single run, one container (Linux 6.18, Python 3.13, no network cache), 2026-12-2
 `d435a917441abc7323a6ace64787cc5f73b56006`. One sample per row, so treat the times as order-of-magnitude, not
 benchmarks. Wall-clock, `time.perf_counter`.
 
+## Percolator Evidence Check
+
+`python3 crust/evidence_check.py`, three runs each on the same 4-core container, all exit 0. Python, git and Lean 4.36.0
+were already installed, and the clone came from a local copy, so a first download from GitHub adds to this.
+
+| Run | Seconds |
+| --- | --- |
+| Fresh clone, fetch Crust and Anton, full report | 12.3, 12.4, 12.2 |
+| Again, offline | 8.1, 8.1, 7.9 |
+
+This is machine time. How long a developer needs has not been measured.
+
 ## Setup (clean machine, stdlib Python only)
 
 | Step | Wall time |
