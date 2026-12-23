@@ -1,5 +1,8 @@
 # Percolator in Crust
 
+**Start here:** `python3 crust/evidence_check.py` runs the whole cross-check locally and prints one report: what is
+proved, what was executed, and what neither settles. Rules are in [evidence/SPEC.md](evidence/SPEC.md).
+
 This branch ports the Percolator AnTT model into Crust in slices. The existing
 AnTT and ABI fixtures remain the reference and are not removed.
 
