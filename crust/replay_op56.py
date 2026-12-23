@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 ABI = HERE.parent / "src/Abi.antt"
 MAX = (1 << 64) - 1
 SOURCE = HERE / "vault_op56.crust"
-PIN = "2345bcda58620082a3b9cd96cdd43a7cbfd4ac36"
+PIN = "d435a917441abc7323a6ace64787cc5f73b56006"
 REFERENCE = "1c1f9414541822e4005f729cf5f044ca0394d94e"
 
 # Layout and errors, traced to the AnTT sources by trace_constants().
