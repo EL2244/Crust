@@ -13,8 +13,9 @@ were already installed, and the clone came from a local copy, so a first downloa
 | --- | --- |
 | Fresh clone, fetch Crust and Anton, full report | 12.3, 12.4, 12.2 |
 | Again, offline | 8.1, 8.1, 7.9 |
+| With `--antt`, re-checking all 163 AnTT modules | 66.6 (one run) |
 
-This is machine time. How long a developer needs has not been measured.
+Building the AnTT checker from source took 19 minutes, once. This is machine time. How long a developer needs has not been measured.
 
 ## Setup (clean machine, stdlib Python only)
 
@@ -49,6 +50,5 @@ Seven model lanes plus one compiled-program lane with 5,037 local instruction ex
 
 - **Reviewer time.** It needs a person with a stopwatch. Proposed protocol: a reviewer follows `REVIEWER-GUIDE.md` from a
   clean checkout and records time to first green replay and time to read `COMPAT-REPORT.md`.
-- **Comparison to running the AnTT model.** No AnTT toolchain was run in this container, so no AnTT-versus-Crust
-  speed or setup comparison is claimed.
+- **Crust against AnTT.** The two times are not comparable: AnTT checks proofs, and Crust replays recorded cases.
 - **Repeatability.** One sample; no variance.
