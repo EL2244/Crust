@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 MAX = (1 << 64) - 1
 SOURCE = HERE / "vault_op9.crust"
-PIN = "2345bcda58620082a3b9cd96cdd43a7cbfd4ac36"
+PIN = "d435a917441abc7323a6ace64787cc5f73b56006"
 
 
 def check(condition, message):

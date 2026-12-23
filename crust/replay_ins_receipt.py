@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 ABI = ROOT / "src/Abi.antt"
 SOURCE = HERE / "ins_receipt.crust"
-PIN = "2345bcda58620082a3b9cd96cdd43a7cbfd4ac36"
+PIN = "d435a917441abc7323a6ace64787cc5f73b56006"
 REFERENCE = "1c1f9414541822e4005f729cf5f044ca0394d94e"
 MAX = (1 << 64) - 1
 

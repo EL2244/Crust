@@ -11,11 +11,15 @@ adapter only decodes/encodes fixture bytes and compares both Crust execution
 paths against the recorded bytes. It does not send CPI or modify accounts.
 
 From a separate Crust checkout, pin the compiler to
-`2345bcda58620082a3b9cd96cdd43a7cbfd4ac36`. Then, from this branch:
+`d435a917441abc7323a6ace64787cc5f73b56006`. Then, from this branch:
 
 ```sh
 python3 crust/replay_op9.py --crust-home /path/to/pinned/Crust > receipt.json
 ```
+
+The compiler at that revision is under Apache License 2.0. The receipts were first
+recorded at `2345bcda58620082a3b9cd96cdd43a7cbfd4ac36`. Every model lane gives the same
+results at both revisions; only the recorded revision changed.
 
 The receipt records interpreter vs generated Python agreement, 2,051 arithmetic
 cases, five out-of-scope refusals and a saturating-accrual case. On the shared
