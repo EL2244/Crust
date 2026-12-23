@@ -11,3 +11,7 @@ The `notes/svm-*` series covers Solana and the SVM: [svm-000001: Post-quantum au
 ## Independent fork contributions
 
 - [Solana post-quantum readiness: from research to reproducible experiments](notes/solana-pq-readiness-clawd.md) — Solana CLAWD's Bunker Mode, Clawd Wallet provenance, and reported Quantum Readiness challenge results. Independent research contribution; not an upstream Anthropic publication or endorsement.
+
+## Research roadmap
+
+- [Candidate svm-000004: independent evidence and review](research/svm-000004-evidence-roadmap/README.md) — pinned claim index and research milestones; not a new verified SVM note or production release.
