@@ -197,16 +197,26 @@ def run(*command):
 
 def antt_check(exe, lib, svm):
     """(passed, last line) for this repository's own AnTT proofs."""
-    project = json.loads((ROOT / "antt-project.json").read_text())
-    lib = Path(lib).resolve()
-    project["mounts"] = {"std": str(lib), "native": str(lib / "native"), "svm": str(Path(svm).resolve())}
+    if not shutil.which(exe):
+        raise CannotRun(f"--antt: {exe} is not an executable")
+    for path, flag in ((lib, "--antt-lib"), (svm, "--svm-antt")):
+        if not (Path(path) / "antt-project.json").is_file():
+            raise CannotRun(f"{flag}: no antt-project.json in {path}")
+    # The layout README.md describes. Both project files find their libraries by relative path.
     with TemporaryDirectory(prefix="evidence-antt-") as tmp:
-        (Path(tmp) / "antt-project.json").write_text(json.dumps(project))
-        shutil.copytree(ROOT / "src", Path(tmp) / "src")
-        done = subprocess.run([str(Path(exe).resolve()), "check", "--no-cache", "--memory-limit", "3GiB", "src"],
-                              cwd=tmp, capture_output=True, text=True)
-    lines = (done.stdout + done.stderr).strip().splitlines()
-    return done.returncode == 0, lines[-1].strip() if lines else "no output"
+        tree, here = Path(tmp), Path(tmp) / "percolator-antt"
+        (tree / "rattle-src/rattle/antt").mkdir(parents=True)
+        (tree / "rattle-src/rattle/antt/lib").symlink_to(Path(lib).resolve())
+        shutil.copytree(svm, tree / "svm-antt", ignore=shutil.ignore_patterns(".git", ".antt-cache"))
+        shutil.copytree(ROOT / "src", here / "src")
+        shutil.copy(ROOT / "antt-project.json", here)
+        done = subprocess.run([str(Path(shutil.which(exe)).resolve()), "check", "--no-cache", "--memory-limit", "3GiB", "src"],
+                              cwd=here, capture_output=True, text=True)
+    lines = (done.stdout + done.stderr).strip().splitlines() or ["no output"]
+    # antt: 0 accepted, 1 refused, anything else is not a verdict.
+    if done.returncode not in (0, 1) or lines[-1].startswith("antt: "):
+        raise CannotRun(f"antt gave no verdict (exit {done.returncode}): {lines[-1][:300]}")
+    return done.returncode == 0, lines[-1].strip()
 
 
 def main():
@@ -215,8 +225,9 @@ def main():
     ap.add_argument("--anton-home", help="an existing Anton checkout at the pinned commit")
     ap.add_argument("--lean", help=f"a Lean {LEAN} executable")
     ap.add_argument("--antt", help="an antt executable: also re-check the AnTT proofs in src/")
-    ap.add_argument("--antt-lib", default=ROOT.parent / "rattle-src/rattle/antt/lib")
-    ap.add_argument("--svm-antt", default=ROOT.parent / "svm-antt")
+    ap.add_argument("--antt-lib", default=ROOT.parent / "rattle-src/rattle/antt/lib",
+                    help="AnTT's lib folder (default: %(default)s)")
+    ap.add_argument("--svm-antt", default=ROOT.parent / "svm-antt", help="an svm-antt checkout (default: %(default)s)")
     ap.add_argument("--out", type=Path, help="also write the report to this file")
     args = ap.parse_args()
     began, spent, state = time.perf_counter(), {}, []
