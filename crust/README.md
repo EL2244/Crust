@@ -5,6 +5,8 @@ proved, what was executed, and what neither settles. Rules are in [evidence/SPEC
 each with the exact Lean statement that its proof has to match. `python3 crust/test_evidence_check.py` breaks rules,
 proofs and the model on purpose and expects each one to be refused.
 
+**Benchmark:** [benchmarks/withdrawal](benchmarks/withdrawal/README.md) runs one withdrawal rule in Crust and in Lean on 4,000 cases.
+
 This branch ports the Percolator AnTT model into Crust in slices. The existing
 AnTT and ABI fixtures remain the reference and are not removed.
 
