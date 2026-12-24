@@ -328,12 +328,12 @@ As of the board sync on 2026-12-24, the pool has **34 slots worth 8.50 SOL**, at
 
 | Status | Slots | Amount |
 | --- | ---: | ---: |
-| Open for activation | 5 | 1.25 SOL |
-| Active (in progress or awaiting review) | 9 | 2.25 SOL |
+| Open for activation | 2 | 0.50 SOL |
+| Active (in progress or awaiting review) | 12 | 3.00 SOL |
 | Accepted, awaiting payout | 20 | 5.00 SOL |
 | Paid | 0 | 0.00 SOL |
 
-The five open slots are **Round 3**, `R3-01` to `R3-05`, from [issue #321](https://github.com/Solizardking/Crust/issues/321) ([PR #322](https://github.com/Solizardking/Crust/pull/322)). They fund offline research on small synthetic reference models and receipts related to public Percolator, Lean-SVM and SIMD 0772 discussions. The baselines live in sibling repositories: [percolator-crust `crust` at `661d3f2`](https://github.com/Solizardking/percolator-crust/commit/661d3f23311dca4cea9a55fc648db2b30b1997d4) ([PR #29](https://github.com/Solizardking/percolator-crust/pull/29)) for the Percolator and Lean-SVM slots, and [crypto-notes `main` at `0a48c5b`](https://github.com/Solizardking/crypto-notes/commit/0a48c5bb0e06e9c346c5635406d912532f75fbc8) ([PR #10](https://github.com/Solizardking/crypto-notes/pull/10)) for the SIMD 0772 note. The active slots include Round 2 Crust-SVM work ([crust-svm#3 to #7](https://github.com/Solizardking/crust-svm/issues/3)) and the Rootbit × Crust ABI 1.0 slots ([#305](https://github.com/Solizardking/Crust/issues/305)).
+**Round 3** opened five slots, `R3-01` to `R3-05`, from [issue #321](https://github.com/Solizardking/Crust/issues/321) ([PR #322](https://github.com/Solizardking/Crust/pull/322)). After the activations in [PR #324](https://github.com/Solizardking/Crust/pull/324), the two open slots are `R3-01` and `R3-03`; `R3-02`, `R3-04` and `R3-05` are now active. They fund offline research on small synthetic reference models and receipts related to public Percolator, Lean-SVM and SIMD 0772 discussions. The baselines live in sibling repositories: [percolator-crust `crust` at `661d3f2`](https://github.com/Solizardking/percolator-crust/commit/661d3f23311dca4cea9a55fc648db2b30b1997d4) ([PR #29](https://github.com/Solizardking/percolator-crust/pull/29)) for the Percolator and Lean-SVM slots, and [crypto-notes `main` at `0a48c5b`](https://github.com/Solizardking/crypto-notes/commit/0a48c5bb0e06e9c346c5635406d912532f75fbc8) ([PR #10](https://github.com/Solizardking/crypto-notes/pull/10)) for the SIMD 0772 note. The active slots include Round 2 Crust-SVM work ([crust-svm#3 to #7](https://github.com/Solizardking/crust-svm/issues/3)) and the Rootbit × Crust ABI 1.0 slots ([#305](https://github.com/Solizardking/Crust/issues/305)).
 
 To take part:
 
