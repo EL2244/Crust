@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 LEDGER = Path(__file__).resolve().parents[1] / "bounties" / "ledger.json"
+WAVE = Path(__file__).resolve().parents[1] / "svm-notes" / "research-wave.json"
 BOARD = "https://bounty.crust.trade"
 MCP = "https://crust.trade/mcp"
 
@@ -17,9 +18,14 @@ def catalog() -> dict:
         rows = ledger["slots"]
         if not isinstance(rows, list) or len(rows) > 1000:
             raise ValueError("Invalid ledger")
+        # A conditional activation is not an unclaimed slot, even if the ledger has not caught up.
+        wave = research_wave()
+        if wave["status"] != "snapshot":
+            return {"status": "unavailable", "board": BOARD, "note": "Check the board and live issues directly."}
+        reserved = {item["slot_id"] for item in wave["slots"]}
         slots = [
             {key: row[key] for key in ("slot_id", "title", "status", "reward_sol", "deadline", "issue_url")}
-            for row in rows if row["status"] == "open"
+            for row in rows if row["status"] == "open" and row["slot_id"] not in reserved
         ]
     except (OSError, ValueError, KeyError, TypeError):
         return {"status": "unavailable", "board": BOARD, "note": "Check the board directly."}
@@ -41,3 +47,28 @@ def onboarding() -> dict:
         "review_required": True,
         "note": "Never send seed phrases, private keys, wallet credentials or payout addresses to this MCP. No wallets are created or accessed here; no actions, signing, or payments are performed. Use the official private claim flow after maintainer acceptance."
     }
+
+
+def research_wave() -> dict:
+    """Return dated public assignment references, not proof or payment verdicts."""
+    try:
+        data = json.loads(WAVE.read_text(encoding="utf-8"))
+        if data["schema"] != "crust-svm-research-wave/v1":
+            raise ValueError("Unexpected research wave schema")
+        if not isinstance(data["slots"], list) or len(data["slots"]) != 5:
+            raise ValueError("Unexpected slots")
+        slots = []
+        fields = ("slot_id", "title", "issue", "issue_url", "contributor",
+                  "activation_url", "activation_status", "review_status",
+                  "reward_sol", "receipt_status")
+        for row in data["slots"]:
+            slots.append({key: row[key] for key in fields})
+        if len({row["slot_id"] for row in slots}) != 5:
+            raise ValueError("Duplicate slot")
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"status": "unavailable", "board": BOARD}
+    return { "status": "snapshot", "wave": data["wave"],
+             "deadline": data["deadline"], "slots": slots,
+             "research_index": data["source"], "board": BOARD,
+             "note": data["note"], "verified_proofs": False,
+             "live_status": False, "next_step": "Check the linked issue for updated status; independently review submitted evidence before acceptance." }
