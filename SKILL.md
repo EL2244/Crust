@@ -126,3 +126,7 @@ Full reference: https://github.com/Solizardking/Crust/blob/main/docs/language.md
 2. `crust solana` can create keys and deploy. Do not run it unless the user asks for that exact action and network. Never deploy to mainnet for them.
 3. The programs are experimental and unaudited. Do not put real funds behind them.
 4. There is no official Crust token unless one is announced on crust.trade and in the repository.
+
+## Farming education preview (source only until deployed)
+
+See [Crust Farm Agent](https://github.com/Solizardking/Crust/blob/main/docs/farm-agent.md). The preview tools browse provider documentation, return manual review checklists and existing research links, and model fictional integer balances. They do not inspect live accounts, rank investments, construct transactions or simulate real farm actions.

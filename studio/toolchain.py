@@ -233,6 +233,8 @@ TOOLS = [
           {"program": {"type": "string", "enum": list(DEVNET_PROGRAMS)}}, ("program",), open_world=True),
     _tool("crust_benchmarks", "Read the recorded compute-unit and size comparisons, including the ones Crust loses."),
 ]
+from studio import farm_preview
+TOOLS += farm_preview.tools()
 TOOL_NAMES = frozenset(t["name"] for t in TOOLS)
 METERED = frozenset({"crust_check", "crust_compile", "crust_devnet_compare"})
 
@@ -241,6 +243,8 @@ def call_tool(name: str, args: dict) -> dict:
     spec = next(t for t in TOOLS if t["name"] == name)["inputSchema"]
     if set(args) - set(spec["properties"]) or set(spec["required"]) - set(args):
         raise ValueError("Unexpected or missing arguments for " + name + ".")
+    if name.startswith("crust_farm_"):
+        return farm_preview.call(name, args)
     if name in ("crust_check", "crust_compile"):
         from studio import sandbox
         return sandbox.run("tool", name, args)
