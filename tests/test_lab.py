@@ -47,7 +47,10 @@ class Finding(unittest.TestCase):
                 except ValueError:                          # a fixture that is broken on purpose
                     continue
                 if isinstance(data, dict) and data.get("schema") in lab.RECEIPT_KINDS:
-                    self.assertIn(path, found)
+                    if path.startswith(lab.SEPARATE_PROJECTS):   # imported snapshots the lab leaves out
+                        self.assertNotIn(path, found, path)
+                    else:
+                        self.assertIn(path, found)
 
     def test_a_spec_without_a_receipt_is_proved_from_source(self):
         kinds = {a["id"]: a["kind"] for a in lab.artifacts()}
