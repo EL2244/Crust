@@ -49,8 +49,8 @@ Before merge, replace the clone checkout with the PR branch head (`git fetch <fo
 
 | Path | SHA-256 | Role |
 | --- | --- | --- |
-| `kernel_check.py` | `4006a6d8e8d1fe6f9c012e6874472adfc45243e10857f72577fedd82b7d9c185` | Checker and replay harness |
-| `results/receipt.json` | `cf11a010c7beda614b1e3b62150b7c94257f4e40566102e7e123563257ff1a44` | Deterministic LF receipt (`7,445` B) |
+| `kernel_check.py` | `93ce992a1879d896829b7b4f95ba6114e083f81381ff702806b694468fb52a18` | Checker and replay harness |
+| `results/receipt.json` | `c7423445176599b3f7d800be4dfa5046e41baab727bd266dd77eea324ed04761` | Deterministic LF receipt (`7,838` B) |
 
 Machine-readable metadata following `crust/svm-note-evidence/v1`: [`EVIDENCE.json`](EVIDENCE.json).
 
@@ -69,14 +69,16 @@ Machine-readable metadata following `crust/svm-note-evidence/v1`: [`EVIDENCE.jso
 | `B4_fp_vs_1div_equiv` | `|f_1div - f_fp| <= ((b - 1) * |y - x|) / (b * S) + max((S - 1)/S, (b - 1)/b)` | `unsat` (proved in `D`) |
 | `B5_u64_intermediates_fit` | `a*S`, `(S-w)*x + w*y`, `(b-a)*x + a*y <= 2^64 - 1` | `unsat` (proved in `D`) |
 
-### 2. Negative results and refuted naive bounds (`Z3 5.5.0` `sat` witnesses, replayed in `Fraction`)
+### 2. Negative results and refuted naive bounds (canonical `sat` witnesses, Z3-verified & replayed in `Fraction`)
 
-| ID | Refuted / negative claim | Concrete witness in `D` |
+To ensure cross-environment byte-identical receipts regardless of platform-specific Z3 model selection, each negative check runs **two** Z3 queries: (1) an unconstrained `sat` query proving existence over `D` without serializing the solver-chosen model, and (2) a pinned query verifying a fixed minimal canonical tuple satisfies the exact SMT predicate, followed by independent Python `fractions.Fraction` replay.
+
+| ID | Refuted / negative claim | Canonical witness in `D` |
 | --- | --- | --- |
-| `N1_naive_one_unit_bound_false` | `|f_Q - f_fp| <= 1` everywhere | `x=1000006, y=2, a=1, b=1000002` → `f_fp=1000006`, `f_Q=500003500004/500001`, err `= -500002/500001` (`|err| > 1`) |
-| `N2_one_sided_floor_false` | `f_fp <= f_Q` always (double floor) | `x=1, y=0, a=1, b=1000002` → `f_fp=1 > f_Q=1000001/1000002` |
+| `N1_naive_one_unit_bound_false` | `|f_Q - f_fp| <= 1` everywhere | `x=0, y=2000002, a=1, b=3` → `w=333333`, `f_fp=666666`, `f_Q=2000002/3`, err `= 4/3` (`|err| > 1`) |
+| `N2_one_sided_floor_false` | `f_fp <= f_Q` always (double floor) | `x=1500002, y=0, a=2, b=3` → `w=666666`, `f_fp=500001 > f_Q=1500002/3`, err `= -1/3` |
 | `N3_scale_collapse_b_gt_S` | Positive step `a > 0` makes zero progress when `b > S` | `x=0, y=1, a=1, b=1000001` → `w=0`, `f_fp=0 < f_Q=1/1000001` |
-| `N4_second_stage_tail_necessary` | Dropping `(S - 1)/S` from `B2_upper` when `y >= x` | `x=3, y=4, a=26, b=5000003` → err `= 26/5000003 > 2500001/2500001500000` |
+| `N4_second_stage_tail_necessary` | Dropping `(S - 1)/S` from `B2_upper` when `y >= x` | `x=0, y=1, a=1, b=2` → `w=500000`, `f_fp=0`, err `= 1/2 > 1/2000000` |
 
 ### 3. Exhaustive finite check (small grid only — NOT a proof over `D`)
 

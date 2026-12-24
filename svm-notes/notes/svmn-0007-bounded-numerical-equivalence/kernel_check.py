@@ -129,29 +129,44 @@ def run_z3_checks() -> dict:
             "verified": True,
         }
 
-    def check_counterexample(cid: str, statement: str, witness_pred):
+    def check_counterexample(
+        cid: str,
+        statement: str,
+        witness_pred,
+        canonical_input: tuple[int, int, int, int],
+    ):
+        # 1. Unconstrained Z3 existence proof over D (do not serialize arbitrary solver model).
         solver, v = make_env()
         solver.add(witness_pred(v))
         res = solver.check()
         if res != z3.sat:
             raise RuntimeError(f"Z3 counterexample check {cid} did not return sat: {res}")
-        m = solver.model()
-        xv = m.evaluate(v["x"]).as_long()
-        yv = m.evaluate(v["y"]).as_long()
-        av = m.evaluate(v["a"]).as_long()
-        bv = m.evaluate(v["b"]).as_long()
-        # Independently verify the concrete witness with exact Python Fraction arithmetic!
-        fq = f_rational(xv, yv, av, bv)
-        yfp, wv = f_fp(xv, yv, av, bv, SCALE_D)
-        y1 = f_1div(xv, yv, av, bv)
+
+        # 2. Pin a fixed minimal canonical tuple and verify it satisfies the exact SMT predicate.
+        cx, cy, ca, cb = canonical_input
+        pin_solver, pv = make_env()
+        pin_solver.add(pv["x"] == cx, pv["y"] == cy, pv["a"] == ca, pv["b"] == cb)
+        pin_solver.add(witness_pred(pv))
+        pin_res = pin_solver.check()
+        if pin_res != z3.sat:
+            raise RuntimeError(
+                f"Z3 canonical witness {canonical_input} for {cid} did not return sat: {pin_res}"
+            )
+
+        # 3. Independently replay the canonical witness with exact Python Fraction arithmetic.
+        fq = f_rational(cx, cy, ca, cb)
+        yfp, wv = f_fp(cx, cy, ca, cb, SCALE_D)
+        y1 = f_1div(cx, cy, ca, cb)
         err_fp = fq - yfp
         return {
             "id": cid,
             "kind": "negative_counterexample_witness",
             "statement": statement,
             "checker_result": "sat",
+            "canonical_witness_verified": True,
+            "witness_selection": "canonical_pinned_and_z3_verified",
             "witness": {
-                "x": xv, "y": yv, "a": av, "b": bv, "S": SCALE_D,
+                "x": cx, "y": cy, "a": ca, "b": cb, "S": SCALE_D,
                 "w": wv, "f_Q": frac_str(fq), "f_fp": yfp, "f_1div": y1,
                 "f_Q_minus_f_fp": frac_str(err_fp),
             },
@@ -241,21 +256,25 @@ def run_z3_checks() -> dict:
             "N1_naive_one_unit_bound_false",
             "False claim: |f_Q - f_fp| <= 1 for all (x, y, a, b) in D",
             lambda v: v["abs_diff_fp"] > v["b"] * SCALE_D,
+            (0, 2000002, 1, 3),
         ),
         check_counterexample(
             "N2_one_sided_floor_false",
             "False claim: f_fp <= f_Q always holds because both stages use floor division",
             lambda v: v["diff_fp"] < 0,
+            (1500002, 0, 2, 3),
         ),
         check_counterexample(
             "N3_scale_collapse_b_gt_S",
             "Resolution collapse when b > S and a > 0: w == 0 drops all progress toward y",
             lambda v: z3.And(v["a"] > 0, v["y"] > v["x"], v["w"] == 0, v["num_q"] > v["x"] * v["b"]),
+            (0, 1, 1, 1000001),
         ),
         check_counterexample(
             "N4_second_stage_tail_necessary",
             "False claim: for y >= x, f_Q - f_fp <= ((b - 1) / b) * (y - x) / S (dropping (S-1)/S)",
             lambda v: z3.And(v["y"] >= v["x"], v["diff_fp"] > (v["b"] - 1) * (v["y"] - v["x"])),
+            (0, 1, 1, 2),
         ),
     ]
 
