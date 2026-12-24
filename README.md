@@ -9,6 +9,7 @@
   · <a href="#benchmarks">Benchmarks</a>
   · <a href="https://bounty.crust.trade/contribute"><strong>Contribute</strong></a>
   · <a href="https://crust.trade">Website</a>
+  · <a href="https://x.ai/bot/ndRfSS3Jj4l3F8qHm-5KO"><strong>Get Crust Bot on Grok</strong></a>
   · <a href="https://discord.gg/GHHR4vXNk">Discord</a>
   · <a href="https://x.com/crustlanguage">X</a>
 </p>
