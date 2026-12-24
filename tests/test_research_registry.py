@@ -5,7 +5,7 @@ from studio import toolchain
 class ResearchRegistryTest(unittest.TestCase):
     def test_catalog(self):
         data = toolchain.call_tool("crust_research_list", {})
-        self.assertEqual([r["id"] for r in data["notes"]], ["SVMN-0001", "SVMN-0002"])
+        self.assertEqual([r["id"] for r in data["notes"]], ["SVMN-0001", "SVMN-0002", "SVMN-0333"])
         self.assertEqual(data["notes"][0]["verification_status"], "reference_only")
 
     def test_search(self):
@@ -28,3 +28,9 @@ class ResearchRegistryTest(unittest.TestCase):
     def test_bounty_aliases(self):
         self.assertEqual(toolchain.call_tool("crust_bounty_list", {}), toolchain.call_tool("crust_bounties", {}))
         self.assertEqual(toolchain.call_tool("crust_bounty_status", {}), toolchain.call_tool("crust_svm_research_wave", {}))
+
+    def test_reviewed_note(self):
+        row = toolchain.call_tool("crust_research_evidence", {"note_id": "SVMN-0333"})
+        self.assertEqual(row["independent_review"]["status"], "reproduced")
+        self.assertEqual(len(row["artifact_sha256"]), 7)
+        self.assertFalse(row["proof_replayed"])
