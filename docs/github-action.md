@@ -39,6 +39,9 @@ Those labels are not an on-chain verification claim.
     abi: abi.json
 ```
 
+`receipt` records what any Solana repository built, whether or not it uses
+Crust. See [build-receipt.md](build-receipt.md).
+
 Use an ordinary pull_request job with minimal permissions and no secrets.
 
 ## Marketplace release
