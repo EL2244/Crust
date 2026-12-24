@@ -138,6 +138,10 @@ The `crust_install_guide` tool returns the reviewed installer source URL, fixed 
 
 ## Join the Crust community
 
+- `crust_svm_research_wave`: five conditional SVM Notes assignments, public issue links and unreviewed snapshot status. Confirm current status from the linked issue; it is not a proof or payment verdict.
+- `crust_bounties`: open slots in the bundled ledger, excluding the conditional research-wave assignments. Verify current availability with a maintainer.
+- `crust_contributor_guide`: public contribution and optional human-controlled wallet guidance.
+
 - Bounty board: https://bounty.crust.trade — read the current available slots and each issue's terms. Request maintainer activation before submitting. A merged contribution is not payment; verify accepted status and payout receipt separately.
 - SVM Notes: https://github.com/Solizardking/Crust/tree/main/svm-notes — submit independent research and scope-labeled evidence.
 - Learn: https://github.com/Solizardking/Crust/blob/main/docs/beginners-guide.md and https://studio.crust.trade/#beginner.
