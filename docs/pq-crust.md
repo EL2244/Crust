@@ -118,11 +118,21 @@ release, crash and restore events it proves that:
 Two negative controls show that trusting a restored counter, or releasing
 before persisting, does reuse an index.
 
-The restore result assumes the signer can tell that a restore happened. A
-silent rollback of its storage is outside the model, and only hardware or an
-equivalent mechanism can rule it out. The model covers one signer, not two
-clones that both believe they are the original. It is not evidence about
-SHRINCS or BIP-363 security.
+The restore result assumes the signer can tell that a restore happened.
+That assumption is now named in the model: `RestoreDetected` is a property
+of the step function, and `never_reuse_checked` restates the no-reuse
+result with it as a hypothesis. The cases the assumption excludes are
+modelled as negative results. A silent rollback — `stepSilent`, whose
+restore does not disable the signer — releases an index twice, as does a
+pair of clones of one signer (`ClonePair`): both clones inherit the same
+counter and release the same index on a machine-checked trace. The second
+assumption is named too: a clone trace that delivers every event to one
+clone (`SingleLive`) is safe again (`clones_single_live_no_reuse`). A
+stateful design therefore has to enforce restore detection and a single
+live instance — or an equivalent mechanism — for the one-time-index
+guarantee; the model itself provides neither. None of this is evidence
+about SHRINCS or BIP-363 security, or about any hardware's rollback
+resistance.
 
 ```sh
 lean ShrincsState.lean
