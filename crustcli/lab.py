@@ -37,7 +37,8 @@ STATUSES = ("verified", "failed", "not_run")
 # not build. It is checked by crust-svm/scripts/check.sh instead (see docs/crust-svm.md).
 # crypto-notes/ and percolator-crust/ are imported snapshots with their own checkers
 # (see SYNC_PROVENANCE.md); crypto-notes/ also carries deliberate sorry controls.
-SEPARATE_PROJECTS = ("crust-svm/", "crypto-notes/", "percolator-crust/")
+# The Clarity counter is a Lake package with its own Lean version, built on lean-clarity (see its README).
+SEPARATE_PROJECTS = ("crust-svm/", "crypto-notes/", "percolator-crust/", "svm-notes/research/clarity-capped-counter/")
 LEAN_SECONDS = 900
 MAX_STATEMENT = 1500
 # A checker that accepts any of these is broken, and none of its verdicts count.
