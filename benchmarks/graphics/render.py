@@ -346,7 +346,7 @@ h1 span.oxide{background:linear-gradient(90deg,#ea580c,#fbbf77);-webkit-backgrou
 .ladder{margin-top:30px;gap:14px}.ladder .lane>small{display:block;color:#c4a1ff;font-size:19px;margin:8px 0 8px}.ladder .lane+.lane{border-top:1px solid #1f1f23;padding-top:14px}
 .ladder .r{grid-template-columns:300px 1fr;min-height:50px}.ladder .bar{height:22px}.ladder .bars p{height:34px}.ladder .bars em,.ladder .bars span{font-size:22px}.ladder .bars em{color:var(--text)}
 #curve-race h1{font-size:96px;margin-top:56px}#curve-race footer{font-size:17px}#curve-race text{font:600 22px Inter,system-ui,sans-serif;fill:#d4d4d8;paint-order:stroke;stroke:#000;stroke-width:8px;stroke-linejoin:round}
-#curve-race .n{font:700 26px var(--mono);fill:#fafafa}#curve-race .lead .n{font-size:46px;fill:#fde047}#curve-race text.who{font-size:28px;fill:#fafafa}"""
+#curve-race .n{font:700 26px var(--mono);fill:#fafafa}#curve-race .lead .n{font-size:46px;fill:var(--g)}#curve-race text.who{font-size:28px;fill:#fafafa}"""
 
 
 def snapshot(folder):
@@ -456,19 +456,19 @@ def ladder(rows, top):
                    f'<{"em" if n == "Crust" else "span"}>{cu(v)}</{"em" if n == "Crust" else "span"}></p></div></div>' for n, v in rows)
 
 
-def rust_launchpad(r):
-    c = r["compute_units"]
-    names = (("Crust", "crust"), ("Rust, tuned division", "rust_tuned"), ("Rust, idiomatic", "rust"), ("Lean, live on mainnet", "mainnet"))
+def rust_launchpad(r, entry):
+    c = {**r["compute_units"], "entry": entry["compute_units"]["rust"]}
+    names = (("Crust", "crust"), ("Rust, by @0sumTX", "entry"), ("Rust, tuned division", "rust_tuned"), ("Rust, idiomatic", "rust"), ("Lean, live on mainnet", "mainnet"))
     pick = lambda v: v["median"] if isinstance(v, dict) else v
     top = max(pick(v) for ops in c.values() for v in ops.values()) * 1.12
     out = "".join(f'<div class="lane"><small>{label}</small>{ladder([(n, pick(c[k][op])) for n, k in names], top)}</div>'
                   for label, op in (("Buy", "buy"), ("Sell", "sell"), ("Claim fees", "claim_fees")))
-    buy, best = pick(c["crust"]["buy"]), pick(c["rust_tuned"]["buy"])
-    return card("rust-launchpad", "Bonding curve, compute units per call", f'A {buy} CU buy. <span>{pct(buy, best)} below tuned Rust.</span>',
+    buy, best = pick(c["crust"]["buy"]), pick(c["entry"]["buy"])
+    return card("rust-launchpad", "Bonding curve, compute units per call", f'A {buy} CU buy. <span>{pct(buy, best)} below the best Rust entry.</span>',
                 f'<div class="chart ladder">{out}</div>',
                 f'Shorter is better. {r["parity"]["cases"]:,} random trades, {r["parity"]["disagreements"]} different answers. Medians over accepted '
-                'trades, local LiteSVM. We wrote the Rust versions, and a specialist could tune them further. The mainnet program does more '
-                'per call, so part of its gap is design. Receipt: examples/launchpad/results/replay.json', cls="tall")
+                'trades, local LiteSVM. @0sumTX wrote the fastest Rust entry so far; we wrote the other two. The mainnet program does more '
+                'per call, so part of its gap is design. Receipts: examples/launchpad/results/replay.json and entries/0sumTX/my-result.json', cls="tall")
 
 
 def rust_examples(r):
@@ -530,7 +530,7 @@ def rust_art():
 def curve_race(r, entry):
     """Five programs climb one bonding curve. A trail's length is how many buys the same compute pays for."""
     from math import hypot
-    lanes = (("@0sumTX", "entry", ("#b45309", "#fde047")), ("Crust", "crust", ("#9945FF", "#14F195")), ("Rust, tuned", "rust_tuned", ("#9a3412", "#fb923c")),
+    lanes = (("Crust", "crust", ("#9945FF", "#14F195")), ("@0sumTX", "entry", ("#b45309", "#fde047")), ("Rust, tuned", "rust_tuned", ("#9a3412", "#fb923c")),
              ("Rust, idiomatic", "rust", ("#7c2d12", "#f97316")), ("Lean, on mainnet", "mainnet", ("#3f3f46", "#d4d4d8")))
     cost = {k: (entry if k == "entry" else r)["compute_units"]["rust" if k == "entry" else k]["buy"]["median"] for _, k, _ in lanes}
     best = min(cost.values())
@@ -557,7 +557,7 @@ def curve_race(r, entry):
                      f'<stop offset="0" stop-color="{dark}" stop-opacity=".45"/><stop offset="1" stop-color="{light}"/></linearGradient>')
         for wide, faint in ((110, .06), (76, .08), (50, .12)) if lead else ():
             out.append(f'<path d="{trail(2, wide)}" fill="url(#trail-{key})" opacity="{faint}"/>')
-        out.append(f'<path d="{trail(3, 24 if lead else 17 if key == "crust" else 11)}" fill="url(#trail-{key})"/>')
+        out.append(f'<path d="{trail(3, 24 if lead else 15 if key == "entry" else 11)}" fill="url(#trail-{key})"/>')
         x, y = pts[stop]
         out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{120 if lead else 34}" fill="url(#{"win" if lead else "glow"})"/>'
                    f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{17 if lead else 8}" fill="#fff"/>')
@@ -566,11 +566,11 @@ def curve_race(r, entry):
                       f'<text x="{x + 32:.0f}" y="{y + 46:.0f}" class="who">{name}</text>' if lead else
                       f'<text x="{x + 28:.0f}" y="{y + 7:.0f}"><tspan class="n">{buys}</tspan><tspan dx="14" class="who">{name}</tspan></text>')
     art = ('<svg class="scene" viewBox="0 0 1600 900" aria-hidden="true"><defs>'
-           '<radialGradient id="win"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".25" stop-color="#fde047" stop-opacity=".5"/><stop offset="1" stop-color="#fde047" stop-opacity="0"/></radialGradient>'
+           '<radialGradient id="win"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".25" stop-color="#14F195" stop-opacity=".5"/><stop offset="1" stop-color="#14F195" stop-opacity="0"/></radialGradient>'
            '<radialGradient id="glow"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>'
            f'{"".join(fades)}</defs>{"".join(out)}{"".join(labels)}</svg>')
-    return card("curve-race", "Buys per million compute units", 'Someone beat<br><span>our curve.</span>', art,
-                f'One bonding curve, five programs; @0sumTX wrote theirs in Rust. Trail length is buys per compute unit, from the median buy: {", ".join(cu(cost[k]) for _, k, _ in lanes)}. Local LiteSVM, {r["parity"]["cases"]:,} trades. '
+    return card("curve-race", "Buys per million compute units", 'Round two.<br><span>Beat this curve.</span>', art,
+                f'One bonding curve, five programs. @0sumTX won round 1 in Rust. Trail length is buys per compute unit, from the median buy: {", ".join(cu(cost[k]) for _, k, _ in lanes)}. Local LiteSVM, {r["parity"]["cases"]:,} trades. '
                 'We rebuilt that entry and replayed it. We wrote the other two Rust versions. The mainnet program does more per call. Receipts: examples/launchpad/results/replay.json and entries/0sumTX/my-result.json', cls="art")
 
 
@@ -595,7 +595,7 @@ def build():
         trading(receipt("swap-route"), receipt("rise-margin")),
         same_answers(receipt("meteora-dlmm-vectors"), receipt("rise-margin"), q), trading_art(),
         loop_card(recent), programs_card(recent), sub_100(receipt("latest-million", "benchmarks/loop")), runs_art(recent),
-        rust_launchpad(receipt("replay", "examples/launchpad/results")),
+        rust_launchpad(receipt("replay", "examples/launchpad/results"), receipt("my-result", "examples/launchpad/entries/0sumTX")),
         rust_examples(receipt("results", "benchmarks/program-examples")), rust_art(),
         curve_race(receipt("replay", "examples/launchpad/results"), receipt("my-result", "examples/launchpad/entries/0sumTX")),
         share()]
