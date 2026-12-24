@@ -12,8 +12,8 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 | --- | ---: | ---: |
 | **Total pool** | 42 | **10.50 SOL** |
 | Available to earn (open, unclaimed) | 3 | 0.75 SOL |
-| Claimed / active (in progress or awaiting review) | 15 | 3.75 SOL |
-| Accepted, awaiting payout | 24 | 6.00 SOL |
+| Claimed / active (in progress or awaiting review) | 14 | 3.50 SOL |
+| Accepted, awaiting payout | 25 | 6.25 SOL |
 | Paid out | 0 | 0.00 SOL |
 
 Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 10.50 SOL is still committed and unpaid.
@@ -46,6 +46,7 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 10.5
 | `crust-305-2` | [#305](https://github.com/Solizardking/Crust/issues/305) | Rootbit × Crust: ABI 1.0 rejection parity and negative controls | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `R3-02` | [#321](https://github.com/Solizardking/Crust/issues/321) | Round 3: withdrawal and reward accounting reference example | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `R3-04` | [#321](https://github.com/Solizardking/Crust/issues/321) | Round 3: handler migration performance | [@rjrajput-web3](https://github.com/rjrajput-web3) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
+| `SVMN-B02` | [#333](https://github.com/Solizardking/Crust/issues/333) | SVM Notes: Exact fee rounding | [@chen1220502052](https://github.com/chen1220502052) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `crust-svm-1` | [crust-svm#3](https://github.com/Solizardking/crust-svm/issues/3) | Round 2: cross-platform reproduction & leanchecker audit | [@1032311094](https://github.com/1032311094) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `crust-svm-4` | [crust-svm#6](https://github.com/Solizardking/crust-svm/issues/6) | Round 2: adversarial fuzzing, ELF/spec mutation suite & CU/size benchmark | [@zxc583700871](https://github.com/zxc583700871) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `crust-svm-5` | [crust-svm#7](https://github.com/Solizardking/crust-svm/issues/7) | Round 2: close one core PR #2 limit (optimizer speedup, u128, or duplicate accounts) | [@armigv](https://github.com/armigv) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
@@ -57,7 +58,6 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 10.5
 | `R3-03` | [#321](https://github.com/Solizardking/Crust/issues/321) | Round 3: compiler artifact reproducibility | [@s10822981-pixel](https://github.com/s10822981-pixel) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `R3-05` | [#321](https://github.com/Solizardking/Crust/issues/321) | Round 3: SIMD 0772 post-quantum finality evidence | [@chenyiheng162-byte](https://github.com/chenyiheng162-byte) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `SVMN-B01` | [#332](https://github.com/Solizardking/Crust/issues/332) | SVM Notes: Deterministic receipt provenance | [@zhang228837505-dev](https://github.com/zhang228837505-dev) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>report posted · awaiting review</sub> | — |
-| `SVMN-B02` | [#333](https://github.com/Solizardking/Crust/issues/333) | SVM Notes: Exact fee rounding | [@chen1220502052](https://github.com/chen1220502052) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>report posted · awaiting review</sub> | — |
 | `SVMN-B03` | [#334](https://github.com/Solizardking/Crust/issues/334) | SVM Notes: Portable checked arithmetic | [@creasylol](https://github.com/creasylol) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `SVMN-B04` | [#335](https://github.com/Solizardking/Crust/issues/335) | SVM Notes: Proof and fixture evidence taxonomy | [@xiaogui917](https://github.com/xiaogui917) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `SVMN-B05` | [#336](https://github.com/Solizardking/Crust/issues/336) | SVM Notes: Bounded numerical equivalence | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>report posted · awaiting review</sub> | — |
@@ -133,7 +133,7 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `R3-04` (#321): Accepted: Solizardking/percolator-crust PR #32 at 56fe55e. Rerun at Crust c8009ac: ELF hashes, proof counts, compute units and all 74 replayed cases match the receipt. PR not merged yet. Submit address at bounty.crust.trade/claim.
 - `R3-05` (#321): Round 3 slot R3-05. Activated for chenyiheng162-byte 11:12 AM ET Dec 24; submit PR against Solizardking/crypto-notes `main` branch (baseline 0a48c5b). PR pending. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline synthetic research only. Deadline 2027-01-06.
 - `SVMN-B01` (#332): Maintainer activation posted; contributor confirmed no other active slot, PR #356 awaits independent review. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
-- `SVMN-B02` (#333): Maintainer activation posted; contributor confirmed no other active slot, PR #355 awaits independent review. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
+- `SVMN-B02` (#333): Maintainer acceptance: https://github.com/Solizardking/Crust/issues/333#issuecomment-8043397678. PR #355 independently reproduced on pinned Z3 4.13.4.0; all five artifact hashes and both receipts match. Scoped mathematical model only; payout pending. No stars/social posts required.
 - `SVMN-B03` (#334): Maintainer activation posted; conditional on contributor confirming no other active slot; work must wait. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
 - `SVMN-B04` (#335): Maintainer activation posted; conditional on contributor confirming no other active slot; work must wait. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
 - `SVMN-B05` (#336): Maintainer activation posted; contributor confirmed no other active slot, PR #354 awaits independent review. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
