@@ -37,7 +37,7 @@ class Finding(unittest.TestCase):
         tracked = subprocess.run(["git", "ls-files", "*.lean", "*.json"], cwd=ROOT, capture_output=True, text=True).stdout.split("\n")
         for path in filter(None, tracked):
             if path.endswith(".lean"):
-                separate = path.startswith(lab.SEPARATE_PROJECTS)   # the imported Crust-SVM Lake project
+                separate = path.startswith(lab.SEPARATE_PROJECTS)   # the imported snapshots (crust-svm, crypto-notes, percolator-crust)
                 self.assertTrue(path in found or path in CATALOG["not_proofs"] or separate, path)
                 if separate:
                     self.assertNotIn(path, found, path)

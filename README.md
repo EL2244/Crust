@@ -297,6 +297,10 @@ The [benchmark loop](BENCHMARK.md) replays fresh transactions every six hours an
 | [`benchmarks/`](benchmarks/), [`conformance/`](conformance/) | Benchmark harnesses, fixtures and reproducibility checks |
 | [`docs/`](docs/INDEX.md), [`examples/`](examples/) | Developer guides and example programs |
 | [`crust-svm/`](crust-svm/) | Imported snapshot of [Solizardking/crust-svm](https://github.com/Solizardking/crust-svm) at `227bdf9`: the separate Lean-based Crust-SVM compiler. See [docs/crust-svm.md](docs/crust-svm.md) |
+| [`crypto-notes/`](crypto-notes/) | Imported snapshot of [Solizardking/crypto-notes](https://github.com/Solizardking/crypto-notes) at `0a48c5b`: cryptography research notes, the SVM post-quantum notes, and the [SIMD 0772 post-quantum finality evidence draft](crypto-notes/research/simd-0772-pq-finality-evidence/README.md) (Round 3 slot R3-05). Research drafts, not audits |
+| [`percolator-crust/`](percolator-crust/) | Imported snapshot of [Solizardking/percolator-crust](https://github.com/Solizardking/percolator-crust/tree/crust) (`crust` branch) at `661d3f2`: the Percolator model port and the [Round 3 Crust × Percolator work](percolator-crust/docs/round-3/README.md) (R3-01 model, R3-02 to R3-04 briefs). Experimental and unaudited |
+
+Pinned sources and import details: [SYNC_PROVENANCE.md](SYNC_PROVENANCE.md).
 
 Coming from another chain? Start with [this guide](docs/COMING-FROM.md). Everything else is in the [documentation index](docs/INDEX.md).
 
