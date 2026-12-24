@@ -101,6 +101,33 @@ Inventory categories are defensive planning roles, not proof of a capability
 on a network. A valid detached signature cannot migrate an account, change
 protocol finality, revoke a key, or establish historical confidentiality.
 
+## Stateful signer model (research only)
+
+`ShrincsState.lean` belongs to CLAWD SHRINCS Research. It models only the
+signer state of a stateful hash-based path, with no hash, key, signature or
+wire format, and nothing in Crust calls it. Under any interleaving of reserve,
+release, crash and restore events it proves that:
+
+- released one-time indices strictly increase, so none is reused, and all stay
+  inside the budget;
+- the durable counter has moved past an index before that index is released;
+- an exhausted counter refuses;
+- after any restore, whatever counter it brings back, the stateful path
+  releases nothing.
+
+Two negative controls show that trusting a restored counter, or releasing
+before persisting, does reuse an index.
+
+The restore result assumes the signer can tell that a restore happened. A
+silent rollback of its storage is outside the model, and only hardware or an
+equivalent mechanism can rule it out. The model covers one signer, not two
+clones that both believe they are the original. It is not evidence about
+SHRINCS or BIP-363 security.
+
+```sh
+lean ShrincsState.lean
+```
+
 ## Local reproduction
 
 Use Python 3.10+ and the existing optional pinned provider, in a venv:
