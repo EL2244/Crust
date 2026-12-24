@@ -47,7 +47,7 @@ class CannotRun(Exception):
 
 
 def git(*args, cwd):
-    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+    done = subprocess.run(["git", "-c", "core.autocrlf=false", *args], cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
     if done.returncode:
         raise CannotRun(f"git {args[0]} failed: {done.stderr.strip()[-200:]}")
@@ -305,4 +305,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if not sys.flags.utf8_mode:
+        # Windows reads text as cp1252 by default. Start again in UTF-8, for the tools this calls too.
+        sys.exit(subprocess.run([sys.executable, "-X", "utf8", *sys.argv], env=dict(os.environ, PYTHONUTF8="1")).returncode)
     sys.exit(main())

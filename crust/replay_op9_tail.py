@@ -72,7 +72,7 @@ def compiled(home, out, source=None):
     sys.path.insert(0, str(home))
     from compiler import interp
     model = interp.load_module(text)
-    generated = output.read_bytes()
+    generated = output.read_bytes().replace(b"\r\n", b"\n")  # Windows writes CRLF
     namespace = {}
     exec(compile(generated, str(output), "exec"), namespace)
 
