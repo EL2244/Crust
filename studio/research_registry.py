@@ -28,7 +28,7 @@ def records():
                 raise ValueError("Invalid source pin")
             if not re.fullmatch(note_id.lower() + r"-[a-z0-9-]+", row["directory"]):
                 raise ValueError("Invalid note directory")
-            if row["verification_status"] not in ("reference_only", "committed_receipt_not_replayed"):
+            if row["verification_status"] not in ("reference_only", "committed_receipt_not_replayed", "independent_replay_recorded"):
                 raise ValueError("Invalid verification state")
         return rows
     except (OSError, KeyError, TypeError, ValueError):
@@ -42,7 +42,7 @@ def link(row):
 def summary(row):
     return {"id": row["id"], "title": row["title"], "paper_url": link(row) + "README.md",
             "verification_status": row["verification_status"],
-            "independent_review": {"status": "pending"}, "limitations": row["limitations"]}
+            "independent_review": row["independent_review"], "limitations": row["limitations"]}
 
 
 def call(name, args):
