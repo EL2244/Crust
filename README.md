@@ -319,7 +319,7 @@ Keep these three apart:
 
 In [`results/proof.json`](examples/launchpad/results/proof.json), Z3 shows that 103 of 103 written rules hold on the compiled bytes. That proof is about the program under Crust's model. It says nothing about the website, and it does not cover rules nobody wrote, the post-quantum verifier, SPL Token or the runtime. `lock_fee_wallet` stores only the SHA-256 of an ML-DSA-44 key. That commitment limits who can move the fee wallet later. It is not post-quantum-secure custody, and trades, claims and fees still rely on Ed25519.
 
-The [Beat this curve challenge](examples/launchpad/CHALLENGE.md) compares compute units on the same 20,000 trades. @0sumTX's Rust entry won round 1 on buy, sell and fee claim. Crust leads round 2, which is open.
+The [Beat this curve challenge](examples/launchpad/CHALLENGE.md) compares compute units on the same 20,000 trades. @0sumTX's Rust entry won round 1 on buy, sell and fee claim. @0sumTX also leads round 2 on all three, with proved hand-written sBPF. Round 2 is open.
 
 ## Bounties
 
