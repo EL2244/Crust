@@ -12,7 +12,42 @@ The Clarity contract holds fictional counters, not tokens. Its cap starts at 100
 - Eight sequential synthetic calls, all matched, two scoped Crust program rules proved, 840-byte sBPF ELF. Two runs produced identical normalized receipts.
 - [receipt.json](receipt.json), SHA-256 `7002ed92955259bd43e720ba856c4764f33f57af952f49291a533d29c6cf0ed2`.
 
-## Reproduce locally
+## Every amount, and many more calls
+
+The eight calls above are a sample. Two further checks go beyond them:
+
+- **A Lean proof about the Clarity contract**, [CappedCounter.lean](CappedCounter.lean), built on lean-clarity's model.
+  `save_exact`: for every `uint` amount and every caller, `save` returns `(ok true)` and stores the sum, or returns
+  `(err u1)` and changes nothing. `never_over_cap`: after any number of calls to `save`, the saved amount is within the cap
+  and has not gone down. `step_is_crust_rule`: for a cap of at most 64 bits, the rule in the Clarity proof is the
+  `require` line of `piggy_bank.crust`. The last one is arithmetic about the line as we read it; Lean does not read Crust source.
+- **2,000 recorded calls** to 100 fresh counters on the official VM (epoch 4.1), mostly near the edges. lean-clarity's
+  own replay tool agrees with the VM on all of them. Of these, 1,606 fit Crust's 64-bit amounts, and Crust's compiled
+  program gave the same outcome and the same counter each time. The other 394 are above 64 bits: Clarity refuses them,
+  and they cannot be sent to Crust. See [trace-receipt.json](trace-receipt.json).
+
+Crust separately proves that its 840 bytes do what `piggy_bank.crust` says, and that `saved <= cap` always holds.
+
+Each check was tried on a planted fault. The Lean proof fails to build for four altered contracts (cap ignored, wrong sum, no
+64-bit check, different starting cap). The comparisons reject a trace with one altered value, and a Crust program with `<` in place of `<=`.
+
+To repeat them, with Lean 4.37.1 and this folder as the working directory: `lake build --wfail`. Then copy
+`record-counter.mjs` and `capped-counter.clar` into lean-clarity's `harness/`, and from that checkout run, for seeds 1 to 4:
+
+```sh
+node harness/record-counter.mjs harness/capped-counter.clar 1 25 20 /tmp/t1.json
+lake build replay && .lake/build/bin/replay /tmp/t1.json
+```
+
+From the Crust checkout, with the four traces in order, the output should equal `trace-receipt.json`:
+
+```sh
+PYTHONPATH=. python3 svm-notes/research/clarity-capped-counter/compare_traces.py /tmp/t1.json /tmp/t2.json /tmp/t3.json /tmp/t4.json
+```
+
+The recordings run contracts on a local simulator only. We ran them directly, not in the Docker container that lean-clarity's scripts use.
+
+## Reproduce the eight calls
 
 Clone the pinned Crust and lean-clarity revisions into separate writable folders. Install Crust's pinned native Python dependencies using its lockfile, and install the pinned Clarinet packages with `npm ci --ignore-scripts --prefix harness` from the lean-clarity checkout.
 
@@ -20,7 +55,11 @@ Copy `clarity-counter.mjs` into the lean-clarity `harness/` directory (it import
 
 ## Limits
 
-The common domain excludes Clarity's wider u128 inputs. This comparison is bounded to one eight-call trace and preconditions of valid local VM state. It uses Crust's local test helper and trusts the specified VM and prover models. It does not prove source translation, Clarity interpreter correspondence, cross-chain equivalence or any live contract security. lean-clarity's Lean 4.37.1 checks were not run, and no upstream code has changed. No production deployment.
+- The compiled comparison covers 64-bit amounts and a sample of calls. It is not a proof that the two programs are equivalent.
+- The Lean proof is about lean-clarity's model of Clarity, and Crust's proof is about Crust's model of sBPF. No theorem joins the two.
+- Nothing here translates Clarity to Crust or Crust to Clarity. Crust compiles to Solana bytecode only: it does not produce Bitcoin or Stacks programs.
+- `cap` never changes in the Clarity contract. The Lean proof covers calls to `save`, its only public function.
+- No live contract, no security claim, no deployment. No upstream code has changed.
 
 ## Proposed upstream discussion
 
