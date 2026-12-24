@@ -40,6 +40,22 @@ is refused, and no receipt is written.
 
 `check-c --spec` prints which profile applies.
 
+## Native Crust ports
+
+Both fixtures are also written as native Crust specs and proved with
+the toolchain prover: [`capped_debit`](../fixtures/crust-c/native/capped_debit.crust)
+carries the same three claims as the C receipt, and
+[`swap_quote`](../fixtures/crust-c/native/swap_quote.crust) is the
+widened (fixed) quote, pinned to the same spec on the same domain.
+Their receipts sit beside the C receipts in
+[`fixtures/crust-c/receipts/v1`](../fixtures/crust-c/receipts) and
+re-check with `crust verify`. The broken variants are kept as
+negative controls the prover refuses to verify. See the
+[ports README](../fixtures/crust-c/native/README.md) for the
+obligations, the differential run, and the claim ceiling: the ports
+are model-level Crust programs, and their proofs are not evidence
+about the C code.
+
 ## Checking a receipt
 
 ```bash
