@@ -31,7 +31,7 @@ Crust separately proves that its 840 bytes do what `piggy_bank.crust` says, and 
 Each check was tried on a planted fault. The Lean proof fails to build for four altered contracts (cap ignored, wrong sum, no
 64-bit check, different starting cap). The comparisons reject a trace with one altered value, and a Crust program with `<` in place of `<=`.
 
-To repeat them, with Lean 4.37.1 and this folder as the working directory: `lake build --wfail`. Then copy
+To repeat them, with Lean 4.37.1 and this folder as the working directory: `lake build --wfail`. CI now runs exactly that on every pull request and push to main that touches this folder (`.github/workflows/clarity-capped-counter.yml`), so the proof cannot silently rot. Then copy
 `record-counter.mjs` and `capped-counter.clar` into lean-clarity's `harness/`, and from that checkout run, for seeds 1 to 4:
 
 ```sh
