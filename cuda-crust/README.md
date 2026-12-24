@@ -15,4 +15,4 @@ Each track uses the SVM Notes evidence schema where applicable. Record source an
 
 Pin: [upstream.json](upstream.json). The two upstream model families remain distinct: cuda-oxide SIMT and cutile-rs Tile.
 
-The four proposed bounty tracks total 1 SOL in owner-approved commitments; issue publication and activation are separate. No escrow, activation or payment is implied by this README.
+The four published bounty tracks total 1 SOL in owner-approved commitments: [CUDA-01](https://github.com/Solizardking/Crust/issues/363), [CUDA-02](https://github.com/Solizardking/Crust/issues/364), [CUDA-03](https://github.com/Solizardking/Crust/issues/365), [CUDA-04](https://github.com/Solizardking/Crust/issues/366). Request maintainer activation before starting. No escrow, activation or payment is implied by this README.
