@@ -8,7 +8,7 @@ Our goal: turn small, precise claims into reproducible evidence that another dev
 
 - [Contributing](CONTRIBUTING.md): the note and evidence format.
 - [SVMN-0001: Evidence before assurance](notes/svmn-0001-evidence-before-assurance/README.md): our first index of existing proof artifacts.
-- [Proposed bounties](BOUNTIES.md): five research briefs awaiting funding approval.
+- [Bounties](BOUNTIES.md): five owner-approved research slots open for activation.
 - [Note template](templates/note/README.md) and [evidence template](templates/note/EVIDENCE.json).
 
 Keep experiments synthetic and local. No live programs, private keys, signing, broadcasting or real funds. Submit source, provenance and reproducible receipts; describe limitations honestly, including disagreements and unproved statements.
