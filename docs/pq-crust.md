@@ -134,6 +134,23 @@ guarantee; the model itself provides neither. None of this is evidence
 about SHRINCS or BIP-363 security, or about any hardware's rollback
 resistance.
 
+The model also contains that equivalent mechanism: a trusted monotonic
+counter that lives outside the backed-up state and that a restore cannot
+set (`stepAttOn`). A restore is honoured only when the counter value it
+presents has caught up with the trusted counter, and a signer whose
+local counter lags the trusted one cannot reserve until it catches up.
+Under that check the silent rollback is rejected
+(`silent_rollback_rejected`), an attested restore can keep signing
+without reuse (`attested_restore_continues`, `attested_never_reuse`),
+and two clones sharing one trusted counter cannot release the same
+index on any trace (`attested_clones_no_reuse`) — no restore-detection
+or single-live assumption. The same construction with the counter
+present but never consulted reuses an index in both settings
+(`unattested_rollback_reuses`, `unattested_clones_reuse`). Whether any
+real counter has the modelled property — never decreasing, never set by
+a restore — is a hardware assumption the model states but does not
+discharge.
+
 ```sh
 lean ShrincsState.lean
 ```
