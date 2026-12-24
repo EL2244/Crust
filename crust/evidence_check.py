@@ -3,7 +3,8 @@
 
     python3 crust/evidence_check.py
 
-1. Proofs: Anton's offline checker puts every rule in crust/evidence/SPEC.md to the Lean kernel.
+1. Proofs: Anton's offline checker puts every rule in crust/evidence/SPEC.md to the Lean kernel,
+   which has to accept the theorem as a proof of the exact Lean statement written there.
    With --antt it also re-checks this repository's own AnTT proofs.
 2. Local execution: Crust replays its models against the recorded fixtures, and the proved Lean
    model is run against the Crust model on the same inputs.
@@ -22,6 +23,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -89,19 +91,47 @@ def find_lean(given):
     raise CannotRun(f"Lean {LEAN} not found. Install it with: elan toolchain install leanprover/lean4:v{LEAN}")
 
 
-def proofs(anton, lean):
+def statements(spec):
+    """{rule: the Lean statement written under it in SPEC.md}"""
+    parts = re.split(r"^- \*\*R-\d+ `(\w+)`\*\*", spec, flags=re.M)
+    found = {}
+    for name, body in zip(parts[1::2], parts[2::2]):
+        block = re.search(r"^ *```lean\n(.*?)^ *```", body, re.S | re.M)
+        if block:
+            found.setdefault(name, block[1].rstrip())
+    return found
+
+
+def proofs(anton, lean, folder=EVIDENCE):
     """[(rule, meaning, why it is not proved or None)]"""
     sys.path.insert(0, str(anton))
-    spec = importlib.import_module("anton.specparse")
     checker = importlib.import_module("anton.evidence")
-    rules = spec.parse_rules((EVIDENCE / "SPEC.md").read_text())
+    spec = (folder / "SPEC.md").read_text()
+    rules = importlib.import_module("anton.specparse").parse_rules(spec)
     if not rules:
         raise CannotRun("SPEC.md has no rules")
-    source = (EVIDENCE / f"{MODEL}.lean").read_text()
-    verdicts = checker.ask_lean(source, [f"{MODEL}.{name}" for name, _ in rules], lean)
-    stated = importlib.import_module("anton.lean").theorem_names(source)
-    return [(name, text, verdicts[f"{MODEL}.{name}"] if f"{MODEL}.{name}" in stated else "no theorem has this name")
-            for name, text in rules]
+    source = (folder / f"{MODEL}.lean").read_text()
+    proved = importlib.import_module("anton.lean").theorem_names(source)
+    said = statements(spec)
+    why = {name: "SPEC.md has no Lean statement for it" if name not in said else "no theorem has this name"
+           for name, _ in rules if name not in said or f"{MODEL}.{name}" not in proved}
+
+    def ask(names):
+        # A name proves nothing by itself, so Lean has to accept each theorem as a proof of what SPEC.md says.
+        text = source + f"\nnamespace {MODEL}\n" + "".join(
+            f"theorem Stated.{n} :\n{said[n]} :=\n  @{MODEL}.{n}\n" for n in names) + f"end {MODEL}\n"
+        got = checker.ask_lean(text, [f"{MODEL}.Stated.{n}" for n in names], lean)
+        return {n: got[f"{MODEL}.Stated.{n}"] for n in names}
+
+    left = [name for name, _ in rules if name not in why]
+    verdicts = ask(left)
+    if any(verdicts.values()):
+        # One bad rule makes Lean refuse the whole file. Ask again one at a time to find out which.
+        alone = checker.ask_lean(source, [f"{MODEL}.{n}" for n in left], lean)
+        with ThreadPoolExecutor(4) as pool:
+            verdicts = {n: alone[f"{MODEL}.{n}"] or v and "the theorem does not say what SPEC.md says"
+                        for n, v in zip(left, pool.map(lambda n: ask([n])[n], left))}
+    return [(name, text, why.get(name) or verdicts.get(name)) for name, text in rules]
 
 
 def cases():
@@ -272,6 +302,8 @@ def main():
            "## 1. Proofs", "",
            f"Vault withdrawal queue, checked by the Lean kernel through Anton. These are about a Lean model "
            f"(`crust/evidence/{MODEL}.lean`), not the deployed program.", "",
+           "PASS means that the Lean statement under the rule in `crust/evidence/SPEC.md` is proved. No tool checks that the "
+           "English says the same: that is for a reader.", "",
            "| Rule | Result |", "| --- | --- |"]
     for name, text, why in rules:
         out.append(f"| {text[0].upper() + text[1:].rstrip('.')} (`{name}`) | {mark(why is None)}{'' if why is None else ': ' + why} |")
@@ -294,8 +326,8 @@ def main():
             "table.",
             "- **The rules themselves.** An agent drafted them, and no Percolator maintainer has reviewed them.", "",
             "## Pick the next rule", "",
-            "Add a line to `crust/evidence/SPEC.md` and a theorem of the same name, then run this again. Until it is "
-            "proved it shows as a failure.", "",
+            "Add a sentence and its Lean statement to `crust/evidence/SPEC.md` and a theorem of the same name, then run "
+            "this again. Until it is proved it shows as a failure.", "",
             "Time: " + ", ".join(f"{k} {v:.1f}s" for k, v in spent.items()) + f". Side by side, {time.perf_counter() - began:.1f}s in all.", ""]
     report = "\n".join(out)
     print(report)

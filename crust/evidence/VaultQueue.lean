@@ -148,4 +148,35 @@ theorem the_queue_stays_backed_through_any_history (ops : List Op) (s : State) (
   | nil => exact h
   | cons op rest ih => exact ih _ (step_keeps_backed s op h)
 
+/-! The next four are by mrbuho-O, from Solizardking/Crust#268. -/
+
+theorem settle_pays_the_smaller_of_cap_and_pro_rata {s s' : State} {nav slot lockup pay : Nat}
+    (h : settle s nav slot lockup = some (s', pay)) : pay = min (s.pending * nav / s.total) s.exitCap := by
+  unfold settle at h
+  split at h <;> simp at h
+  exact h.2.symm
+
+theorem settle_waits_out_the_deposit_lockup {s s' : State} {nav slot lockup pay : Nat}
+    (h : settle s nav slot lockup = some (s', pay)) : s.lastDeposit + lockup ≤ slot := by
+  unfold settle at h
+  split at h <;> simp at h
+  rename_i c
+  exact c.2.2.2.2.2.2
+
+theorem a_request_fixes_the_cap_and_queue {s s' : State} {req nav slot delay : Nat}
+    (h : request s req nav slot delay = some s') :
+    s'.exitCap = req * nav / s.total ∧ s'.pending = req ∧ s'.totalPending = s.totalPending + req
+      ∧ s'.unlock = slot + delay := by
+  unfold request at h
+  split at h <;> simp at h
+  subst h
+  simp
+
+theorem a_settle_waits_for_the_stored_unlock {s s' : State} {nav slot lockup pay : Nat}
+    (h : settle s nav slot lockup = some (s', pay)) : s.unlock ≤ slot := by
+  unfold settle at h
+  split at h <;> simp at h
+  rename_i c
+  exact c.2.2.2.2.2.1
+
 end VaultQueue
