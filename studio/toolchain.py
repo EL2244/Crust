@@ -219,6 +219,8 @@ def _tool(name, description, properties=None, required=(), open_world=False):
 
 
 TOOLS = [
+    _tool("crust_install_guide", "Return the pinned installer source and documentation for a human-controlled local install. Does not run an installer."),
+
     _tool("crust_check", "Parse and type-check Crust source. Returns ok, or an error with its line and column. Runs no proof.",
           {"source": _SOURCE_PROP}, ("source",)),
     _tool("crust_compile", "Compile Crust source for one native Solana target. Returns the ELF as base64 with its size and SHA-256. "
@@ -248,6 +250,11 @@ def call_tool(name: str, args: dict) -> dict:
     if name in ("crust_check", "crust_compile"):
         from studio import sandbox
         return sandbox.run("tool", name, args)
+    if name == "crust_install_guide":
+        return {"status": "source_install_guidance", "source_revision": "d9d37c0b0633161b8359c841c46b7cabd68092ab",
+                "installer_source": "https://github.com/Solizardking/Crust/blob/d9d37c0b0633161b8359c841c46b7cabd68092ab/install.sh",
+                "installer": "https://crust.trade/install.sh", "guide": "https://crust.trade/SKILL.md",
+                "standalone_binary_release": "not_published", "execution": "human_review_required"}
     if name == "crust_targets":
         return list_targets()
     if name == "crust_example":

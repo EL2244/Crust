@@ -1,4 +1,4 @@
-# Crust Farm Agent (research preview)
+# Crust Solana Clawd Yield Farming Agent (research preview)
 
 An independent, read-only learning interface for Solana yield farming. Start with [Raydium](https://docs.raydium.io/user-flows/add-remove-liquidity) and [Orca](https://docs.orca.so/liquidity/getting-started/beginner-guide). No partnership or live farm support claimed.
 
