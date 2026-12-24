@@ -10,14 +10,16 @@ The imported trees are byte-identical to the pinned upstream commits; no file in
 | --- | --- | --- | --- | --- | --- |
 | `crust-svm/` | [Solizardking/crust-svm](https://github.com/Solizardking/crust-svm) | `main` | `227bdf925efd327585ab422a1485e68c552bdb52` | `bbe89bc3577974ab47f483ea88f4c663bf420e2c` | Apache-2.0 (`crust-svm/LICENSE`) |
 | `crypto-notes/` | [Solizardking/crypto-notes](https://github.com/Solizardking/crypto-notes) | `main` | `0a48c5bb0e06e9c346c5635406d912532f75fbc8` | `739aa1662a9209304fb601d53178476b79103959` | MIT or CC0-1.0 (`crypto-notes/LICENSE-MIT`, `crypto-notes/LICENSE-CC0`) |
-| `percolator-crust/` | [Solizardking/percolator-crust](https://github.com/Solizardking/percolator-crust) | `crust` | `661d3f23311dca4cea9a55fc648db2b30b1997d4` | `cb28cc7cd40a7125d881572e85974d4f4a7a7197` | Apache-2.0 (`percolator-crust/LICENSE`) |
+| `percolator-crust/` | [Solizardking/percolator-crust](https://github.com/Solizardking/percolator-crust) | `crust` | `f77efb26c50f09b6c74dbe256d1351c25029c7a7` | `dd2ec64ccf889ed162d174ef1bd73ad316705525` | Apache-2.0 (`percolator-crust/LICENSE`) |
 
 - `crust-svm` `main` is still at `227bdf9`, the commit #301 imported, so `crust-svm/` needed no sync.
 - `crypto-notes` `0a48c5b` is the merge of #10, "Candidate research note: SIMD 0772 post-quantum
   finality evidence (draft)". The draft is in
   [`crypto-notes/research/simd-0772-pq-finality-evidence/`](crypto-notes/research/simd-0772-pq-finality-evidence/README.md).
 - `percolator-crust` `661d3f2` is the merge of #29, "Round 3 (proposed, not funded): R3-01 joint
-  invariant reference model and R3-02/03/04 briefs", on the `crust` branch. See
+  invariant reference model and R3-02/03/04 briefs", on the `crust` branch. The snapshot is pinned
+  one commit later, at `f77efb2`, the merge of #30, "Update the Percolator research page links and
+  reproducible demo", which changes only `site/build.py` and `site/index.html`. See
   [`percolator-crust/research/round-3/`](percolator-crust/research/round-3/r3-01/README.md) and
   [`percolator-crust/docs/round-3/`](percolator-crust/docs/round-3/README.md).
 
@@ -25,7 +27,7 @@ To check that a folder matches its pinned commit:
 
 ```sh
 git rev-parse HEAD:crypto-notes        # 739aa1662a9209304fb601d53178476b79103959
-git rev-parse HEAD:percolator-crust    # cb28cc7cd40a7125d881572e85974d4f4a7a7197
+git rev-parse HEAD:percolator-crust    # dd2ec64ccf889ed162d174ef1bd73ad316705525
 git rev-parse HEAD:crust-svm           # bbe89bc3577974ab47f483ea88f4c663bf420e2c
 ```
 
