@@ -11,8 +11,8 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
 | **Total pool** | 42 | **10.50 SOL** |
-| Available to earn (open, unclaimed) | 8 | 2.00 SOL |
-| Claimed / active (in progress or awaiting review) | 10 | 2.50 SOL |
+| Available to earn (open, unclaimed) | 3 | 0.75 SOL |
+| Claimed / active (in progress or awaiting review) | 15 | 3.75 SOL |
 | Accepted, awaiting payout | 24 | 6.00 SOL |
 | Paid out | 0 | 0.00 SOL |
 
@@ -56,11 +56,11 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 10.5
 | `R3-01` | [#321](https://github.com/Solizardking/Crust/issues/321) | Round 3: joint invariant reference model (Crust × Percolator) | [@devtino2605](https://github.com/devtino2605) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `R3-03` | [#321](https://github.com/Solizardking/Crust/issues/321) | Round 3: compiler artifact reproducibility | [@s10822981-pixel](https://github.com/s10822981-pixel) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `R3-05` | [#321](https://github.com/Solizardking/Crust/issues/321) | Round 3: SIMD 0772 post-quantum finality evidence | [@chenyiheng162-byte](https://github.com/chenyiheng162-byte) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
-| `SVMN-B01` | [#332](https://github.com/Solizardking/Crust/issues/332) | SVM Notes: Deterministic receipt provenance | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
-| `SVMN-B02` | [#333](https://github.com/Solizardking/Crust/issues/333) | SVM Notes: Exact fee rounding | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
-| `SVMN-B03` | [#334](https://github.com/Solizardking/Crust/issues/334) | SVM Notes: Portable checked arithmetic | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
-| `SVMN-B04` | [#335](https://github.com/Solizardking/Crust/issues/335) | SVM Notes: Proof and fixture evidence taxonomy | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
-| `SVMN-B05` | [#336](https://github.com/Solizardking/Crust/issues/336) | SVM Notes: Bounded numerical equivalence | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
+| `SVMN-B01` | [#332](https://github.com/Solizardking/Crust/issues/332) | SVM Notes: Deterministic receipt provenance | [@zhang228837505-dev](https://github.com/zhang228837505-dev) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>report posted · awaiting review</sub> | — |
+| `SVMN-B02` | [#333](https://github.com/Solizardking/Crust/issues/333) | SVM Notes: Exact fee rounding | [@chen1220502052](https://github.com/chen1220502052) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>report posted · awaiting review</sub> | — |
+| `SVMN-B03` | [#334](https://github.com/Solizardking/Crust/issues/334) | SVM Notes: Portable checked arithmetic | [@creasylol](https://github.com/creasylol) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
+| `SVMN-B04` | [#335](https://github.com/Solizardking/Crust/issues/335) | SVM Notes: Proof and fixture evidence taxonomy | [@xiaogui917](https://github.com/xiaogui917) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
+| `SVMN-B05` | [#336](https://github.com/Solizardking/Crust/issues/336) | SVM Notes: Bounded numerical equivalence | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>report posted · awaiting review</sub> | — |
 | `PQ-01` | [#339](https://github.com/Solizardking/Crust/issues/339) | PqAI: SHRINCS signer-state model | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `PQ-02` | [#339](https://github.com/Solizardking/Crust/issues/339) | PqAI: SHRINCS independent evidence review | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `BTC-CLARITY-R01` | [#348](https://github.com/Solizardking/Crust/issues/348) | Bitcoin policy and Clarity counter: independent reproduction | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
@@ -132,11 +132,11 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `R3-03` (#321): Round 3 slot R3-03. Activated for s10822981-pixel; submit PR against Solizardking/percolator-crust `crust` branch (baseline 661d3f2). PR pending. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline synthetic research only. Deadline 2027-01-06.
 - `R3-04` (#321): Accepted: Solizardking/percolator-crust PR #32 at 56fe55e. Rerun at Crust c8009ac: ELF hashes, proof counts, compute units and all 74 replayed cases match the receipt. PR not merged yet. Submit address at bounty.crust.trade/claim.
 - `R3-05` (#321): Round 3 slot R3-05. Activated for chenyiheng162-byte 11:12 AM ET Dec 24; submit PR against Solizardking/crypto-notes `main` branch (baseline 0a48c5b). PR pending. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline synthetic research only. Deadline 2027-01-06.
-- `SVMN-B01` (#332): Owner-approved independent SVM Notes bounty. Comment on the issue to request activation. Submission deadline 2027-01-06; payment only after review and acceptance. No stars or social posts required.
-- `SVMN-B02` (#333): Owner-approved independent SVM Notes bounty. Comment on the issue to request activation. Submission deadline 2027-01-06; payment only after review and acceptance. No stars or social posts required.
-- `SVMN-B03` (#334): Owner-approved independent SVM Notes bounty. Comment on the issue to request activation. Submission deadline 2027-01-06; payment only after review and acceptance. No stars or social posts required.
-- `SVMN-B04` (#335): Owner-approved independent SVM Notes bounty. Comment on the issue to request activation. Submission deadline 2027-01-06; payment only after review and acceptance. No stars or social posts required.
-- `SVMN-B05` (#336): Owner-approved independent SVM Notes bounty. Comment on the issue to request activation. Submission deadline 2027-01-06; payment only after review and acceptance. No stars or social posts required.
+- `SVMN-B01` (#332): Maintainer activation posted; contributor confirmed no other active slot, PR #356 awaits independent review. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
+- `SVMN-B02` (#333): Maintainer activation posted; contributor confirmed no other active slot, PR #355 awaits independent review. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
+- `SVMN-B03` (#334): Maintainer activation posted; conditional on contributor confirming no other active slot; work must wait. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
+- `SVMN-B04` (#335): Maintainer activation posted; conditional on contributor confirming no other active slot; work must wait. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
+- `SVMN-B05` (#336): Maintainer activation posted; contributor confirmed no other active slot, PR #354 awaits independent review. Existing 0.25 SOL commitment, no new award or payout. No stars or social posts required.
 - `PQ-01` (#339): PqAI slot PQ-01. Open for activation: comment on #339 naming the slot and wait for maintainer activation before starting. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only. Deadline 2027-01-06.
 - `PQ-02` (#339): PqAI slot PQ-02. Open for activation: comment on #339 naming the slot and wait for maintainer activation before starting. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only. Deadline 2027-01-06.
 - `BTC-CLARITY-R01` (#348): Owner-approved 0.25 SOL independent reproduction bounty. Request explicit activation on #348; submission deadline 2027-01-06. Private regtest/local fixtures only. Payment after review and acceptance; stars and social posts optional.
