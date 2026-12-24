@@ -1,7 +1,7 @@
 # SVMN-0334: Portable checked arithmetic — do Linux and macOS agree?
 
-Status: author-run on Linux and macOS (GitHub-hosted runners); independent
-review pending. Bounty SVMN-B03, issue #334.
+Status: author-run on Linux; macOS GitHub-hosted runner leg prepared and
+pending link-up; independent review pending. Bounty SVMN-B03, issue #334.
 
 ## Claim and scope
 
@@ -64,10 +64,11 @@ the comparison fails closed.
 - Linux x86_64, Python 3.12.3, rustc 1.100.1: debug and release both
   146,344 rows, 0 mismatches, canonical hash as above. Negative control
   rejected (1 mismatch, exit 1) by both verifiers.
-- macOS and Linux GitHub-hosted runners: see EVIDENCE.json for runner
-  versions and the Actions run; canonical hashes matched the Linux
-  values above in debug and release, 0 mismatches, negative control
-  rejected.
+- macOS: not yet run by the author (no Mac available); a GitHub-hosted
+  runner workflow (ubuntu + macos, debug + release, negative control)
+  is prepared and its run will be linked in EVIDENCE.json before
+  acceptance. Until then the cross-platform claim is incomplete and
+  the Linux result above is the only author-run evidence.
 - No disagreements, timeouts, or incomplete checks. No mathematical
   proof is claimed: exhaustive only for `u8`; wider types are
   boundary + sampled, so untested pairs are unproved.
