@@ -4,7 +4,7 @@ This repository carries imported snapshots of three research repositories. Each 
 full history the way [#301](https://github.com/Solizardking/Crust/pull/301) imported
 `crust-svm/`: a `git subtree`-style merge commit (without squash) whose second parent is the
 upstream commit, with the `git-subtree-dir`, `git-subtree-mainline` and `git-subtree-split` trailers.
-The imported trees are byte-identical to the pinned upstream commits; no file inside them was edited.
+The original imported trees were byte-identical to the pinned upstream commits. The current `crypto-notes/` checkout is a curated subset; retained files and subtrees are unchanged. Crust-SVM and Percolator remain exact snapshots.
 
 | Folder | Source repository | Branch | Pinned commit | Upstream tree | License |
 | --- | --- | --- | --- | --- | --- |
@@ -12,7 +12,7 @@ The imported trees are byte-identical to the pinned upstream commits; no file in
 | `crypto-notes/` | [Solizardking/crypto-notes](https://github.com/Solizardking/crypto-notes) | `main` | `0a48c5bb0e06e9c346c5635406d912532f75fbc8` | `739aa1662a9209304fb601d53178476b79103959` | MIT or CC0-1.0 (`crypto-notes/LICENSE-MIT`, `crypto-notes/LICENSE-CC0`) |
 | `percolator-crust/` | [Solizardking/percolator-crust](https://github.com/Solizardking/percolator-crust) | `crust` | `f77efb26c50f09b6c74dbe256d1351c25029c7a7` | `dd2ec64ccf889ed162d174ef1bd73ad316705525` | Apache-2.0 (`percolator-crust/LICENSE`) |
 
-- `crust-svm` `main` is still at `227bdf9`, the commit #301 imported, so `crust-svm/` needed no sync.
+- `crust-svm/` remains pinned to `227bdf9`, the commit #301 imported; this cleanup does not update it.
 - `crypto-notes` `0a48c5b` is the merge of #10, "Candidate research note: SIMD 0772 post-quantum
   finality evidence (draft)". The draft is in
   [`crypto-notes/research/simd-0772-pq-finality-evidence/`](crypto-notes/research/simd-0772-pq-finality-evidence/README.md).
@@ -26,7 +26,7 @@ The imported trees are byte-identical to the pinned upstream commits; no file in
 To check that a folder matches its pinned commit:
 
 ```sh
-git rev-parse HEAD:crypto-notes        # 739aa1662a9209304fb601d53178476b79103959
+git rev-parse HEAD:crypto-notes        # 540e651a29a21249f9e4e0ede3d3a2e955bf63bc
 git rev-parse HEAD:percolator-crust    # dd2ec64ccf889ed162d174ef1bd73ad316705525
 git rev-parse HEAD:crust-svm           # bbe89bc3577974ab47f483ea88f4c663bf420e2c
 ```
@@ -40,7 +40,7 @@ git rev-parse HEAD:crust-svm           # bbe89bc3577974ab47f483ea88f4c663bf420e2
 - Round 3 slot status lives in the Crust bounty board ([BOUNTIES.md](BOUNTIES.md), issue
   [#321](https://github.com/Solizardking/Crust/issues/321)). The Round 3 documents inside
   `percolator-crust/docs/round-3/` were written as a proposal before the slots opened, and say so.
-- The `.github/` folders inside the imported snapshots are kept unchanged for fidelity. GitHub
+- Nested `.github/` folders in the two full snapshots are kept unchanged for fidelity; crypto-notes' nested workflows are available upstream, not in the subset. GitHub
   only runs workflows from the top-level `.github/workflows/`, so they do not run here. Some of
   them use unpinned action tags (`actions/checkout@v4`, `actions/setup-python@v5`).
 - The Crust Research Lab (`crust lab`) leaves the three imported folders out, as it already did
@@ -48,3 +48,9 @@ git rev-parse HEAD:crust-svm           # bbe89bc3577974ab47f483ea88f4c663bf420e2
   `crypto-notes/research/simd-0772-pq-finality-evidence/check.sh`.
 - Licensing follows #301: `REUSE.toml` annotations give each imported folder its upstream license,
   and the root `NOTICE` points to the license files inside each folder.
+
+## Curated crypto-notes checkout
+
+The full corpus remains available at [the pinned upstream revision](https://github.com/Solizardking/crypto-notes/tree/0a48c5bb0e06e9c346c5635406d912532f75fbc8) and in the original import ([#325](https://github.com/Solizardking/Crust/pull/325)). The working tree now retains 381 files (1,751,270 blob bytes): all SVM notes, Solana PQ readiness notes, research (including SIMD 0772), the original README and licenses, and supporting scripts, templates and tools. The numbered general cryptography corpus and nested workflows are referenced rather than checked out here. This is not a history rewrite: a full-history clone can still fetch the original objects. Use a shallow checkout when only the current tree is needed.
+
+[research-snapshot-pins.json](research-snapshot-pins.json) records the exact retained source tree/blob IDs. The read-only checkout CI checks them and the selected root tree against the manifest. To independently compare source objects, consult the pinned upstream Git tree, not a moving branch. The upstream source commit and tree were independently compared using GitHub Git data during preparation.

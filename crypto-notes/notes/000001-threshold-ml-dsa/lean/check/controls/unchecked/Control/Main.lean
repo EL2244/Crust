@@ -1,6 +1,0 @@
-import Control.Statement
-open Lean Elab Command in
-run_cmd liftCoreM do
-  let forged : TheoremVal :=
-    { name := `Control.top, levelParams := [], type := mkConst `Control.Claim, value := mkConst `True.intro }
-  withOptions (·.setBool `debug.skipKernelTC true) (addDecl (.thmDecl forged))

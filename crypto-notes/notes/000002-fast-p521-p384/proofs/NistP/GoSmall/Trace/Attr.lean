@@ -1,3 +1,0 @@
-import Lean
-register_simp_attr gives_eq
-register_simp_attr asks_eq
