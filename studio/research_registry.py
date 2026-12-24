@@ -50,7 +50,8 @@ def call(name, args):
     if rows is None:
         return {"status": "unavailable"}
     if name == "crust_research_list":
-        return {"status": "snapshot", "notes": [summary(row) for row in rows]}
+        return {"status": "snapshot", "notes": [summary(row) for row in rows],
+                "ecosystem_catalog_url": "https://crust.trade/research-catalog.json"}
     if name == "crust_research_search":
         query = args["query"]
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 128:
