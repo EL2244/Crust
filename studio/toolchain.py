@@ -219,6 +219,7 @@ def _tool(name, description, properties=None, required=(), open_world=False):
 
 
 TOOLS = [
+    _tool("crust_svm_research_wave", "List the five conditional SVM Notes assignments and public evidence links. Snapshot only; no proof verdict or payment."),
     _tool("crust_bounties", "List open bounty slots in the bundled public ledger snapshot; verify live availability and maintainer activation separately."),
     _tool("crust_contributor_guide", "Return contributor onboarding, public links and optional human-controlled local wallet guidance. No account or wallet operations."),
     _tool("crust_install_guide", "Return the pinned installer source and documentation for a human-controlled local install. Does not run an installer."),
@@ -247,6 +248,9 @@ def call_tool(name: str, args: dict) -> dict:
     spec = next(t for t in TOOLS if t["name"] == name)["inputSchema"]
     if set(args) - set(spec["properties"]) or set(spec["required"]) - set(args):
         raise ValueError("Unexpected or missing arguments for " + name + ".")
+    if name == "crust_svm_research_wave":
+        from studio import contributor_preview
+        return contributor_preview.research_wave()
     if name in ("crust_bounties", "crust_contributor_guide"):
         from studio import contributor_preview
         return contributor_preview.catalog() if name == "crust_bounties" else contributor_preview.onboarding()
