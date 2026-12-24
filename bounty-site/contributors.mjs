@@ -104,5 +104,5 @@ export function renderBoardSvg({ ledger, totals, lastSync, live }) {
     mono(48, 284, 13, "#a1a1aa", `CONTRIBUTORS · ${people.length}`, 'font-weight="600" letter-spacing=".6"') +
     names.join("") +
     mono(48, height - 22, 13, "#a1a1aa", `Ledger ${utc(ledger.updated_at)} · checked ${utc(lastSync)}`) +
-    mono(1152, height - 22, 13, "#c4a1ff", "contribute.crust.trade", 'text-anchor="end"') + "</svg>";
+    mono(1152, height - 22, 13, "#c4a1ff", "bounty.crust.trade/contribute", 'text-anchor="end"') + "</svg>";
 }

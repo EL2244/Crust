@@ -14,8 +14,8 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 | --- | ---: | ---: |
 | **Total pool** | 47 | **11.75 SOL** |
 | Available to earn (open, unclaimed) | 2 | 0.50 SOL |
-| Claimed / active (in progress or awaiting review) | 18 | 4.50 SOL |
-| Accepted, awaiting payout | 27 | 6.75 SOL |
+| Claimed / active (in progress or awaiting review) | 17 | 4.25 SOL |
+| Accepted, awaiting payout | 28 | 7.00 SOL |
 | Paid out | 0 | 0.00 SOL |
 
 Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 11.75 SOL is still committed and unpaid.
@@ -51,6 +51,7 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 11.7
 | `SVMN-B01` | [#332](https://github.com/Solizardking/Crust/issues/332) | SVM Notes: Deterministic receipt provenance | [@zhang228837505-dev](https://github.com/zhang228837505-dev) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `SVMN-B02` | [#333](https://github.com/Solizardking/Crust/issues/333) | SVM Notes: Exact fee rounding | [@chen1220502052](https://github.com/chen1220502052) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `SVMN-B05` | [#336](https://github.com/Solizardking/Crust/issues/336) | SVM Notes: Bounded numerical equivalence | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
+| `BTC-REVIEW-01` | [#372](https://github.com/Solizardking/Crust/issues/372) | Bitcoin policy prototype: independent expert review | [@Rahulboss7788](https://github.com/Rahulboss7788) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `crust-svm-1` | [crust-svm#3](https://github.com/Solizardking/crust-svm/issues/3) | Round 2: cross-platform reproduction & leanchecker audit | [@1032311094](https://github.com/1032311094) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `crust-svm-4` | [crust-svm#6](https://github.com/Solizardking/crust-svm/issues/6) | Round 2: adversarial fuzzing, ELF/spec mutation suite & CU/size benchmark | [@zxc583700871](https://github.com/zxc583700871) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `crust-svm-5` | [crust-svm#7](https://github.com/Solizardking/crust-svm/issues/7) | Round 2: close one core PR #2 limit (optimizer speedup, u128, or duplicate accounts) | [@armigv](https://github.com/armigv) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
@@ -68,7 +69,6 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 11.7
 | `CUDA-01` | [#363](https://github.com/Solizardking/Crust/issues/363) | GPU integer kernel parity | [@flowval](https://github.com/flowval) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `CUDA-02` | [#364](https://github.com/Solizardking/Crust/issues/364) | Bounded numerical equivalence | [@5200zlwz-droid](https://github.com/5200zlwz-droid) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `CUDA-04` | [#366](https://github.com/Solizardking/Crust/issues/366) | Crust-to-GPU research bridge | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
-| `BTC-REVIEW-01` | [#372](https://github.com/Solizardking/Crust/issues/372) | Bitcoin policy prototype: independent expert review | [@Rahulboss7788](https://github.com/Rahulboss7788) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `BTC-CLARITY-R01` | [#348](https://github.com/Solizardking/Crust/issues/348) | Bitcoin policy and Clarity counter: independent reproduction | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `CUDA-03` | [#365](https://github.com/Solizardking/Crust/issues/365) | Reproducible PTX artifact provenance | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 
@@ -156,7 +156,7 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `CUDA-02` (#364): Owner-approved CUDA × Crust research slot; activated for 5200zlwz-droid, PR pending. Payment follows review; no stars/social posts required. No GPU rental required.
 - `CUDA-03` (#365): Owner-approved CUDA × Crust research slot; request maintainer activation. Payment follows review; no stars/social posts required. No GPU rental required.
 - `CUDA-04` (#366): Owner-approved CUDA × Crust research slot; activated for TranDuy-eth, PR pending. Payment follows review; no stars/social posts required. No GPU rental required.
-- `BTC-REVIEW-01` (#372): Slot BTC-REVIEW-01. Activated for Rahulboss7788; PR pending. Whoever does this one cannot also do #348. Private test network and test keys only. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Not an audit. Deadline 2027-01-06.
+- `BTC-REVIEW-01` (#372): Accepted scoped independent expert review (#383, merged). Submitted records agree on 26 private-regtest cases; author confirmed byte-identical replay. No maintainer rerun or full audit. Scope follow-up #386. Payout pending; original slot terms apply.
 - `crust-svm-1` (crust-svm#3): Round 2 (crust-svm) slot based on crust-svm PR #2 (merged at 227bdf9); activated for 1032311094 9:57 AM ET Dec 24. PR pending. Deadline 2027-01-06.
 - `crust-svm-2` (crust-svm#4): Accepted: Solizardking/crust-svm PR #16 (commit e8641a3) squash-merged into main (merge commit 84ed3a740a61221d23dbaee4940d7f109395cf58). Independently verified: all 5 elaborator bugs reproduced on 227bdf9 and fixed on e8641a3, lake test 126/126, 1,700/1,700 LiteSVM replay vectors, all four example .so SHA-256 hashes match 227bdf9, CrustSVM.Audit and leanchecker clean (no new axioms, no sorry). Submit address at bounty.crust.trade/claim.
 - `crust-svm-3` (crust-svm#5): Accepted: Solizardking/crust-svm PR #17 at 86c636a. Checked on 227bdf9 and on main 84ed3a7: 14/14 obligations proved with no extra axioms, ELF hash matches, 640 replay vectors with 0 mismatches. PR not merged yet. Submit address at bounty.crust.trade/claim.
