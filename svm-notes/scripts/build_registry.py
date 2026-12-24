@@ -75,19 +75,31 @@ def build():
             receipt = {"path": "results/receipt.json", "recorded_summary": result["summary"], "recorded_verdict": result["verdict"]}
         elif provenance == "crust/svm-note-evidence/v1":
             result = load(folder / "EVIDENCE.json")
-            if result["schema"] != provenance or result["note_id"] != note_id or result["source_commit"] != commit:
+            if result["schema"] != provenance or result["note_id"] != note_id or result["source_commit"] != row.get("author_source_commit", commit):
                 raise ValueError("Evidence identity mismatch")
             files["EVIDENCE.json"] = digest(folder / "EVIDENCE.json")
+            for artifact in result["artifacts"]:
+                path, expected = artifact["path"], artifact["sha256"]
+                if not re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*", path) or ".." in Path(path).parts or not HEX.fullmatch(expected):
+                    raise ValueError("Invalid artifact reference")
+                candidate = folder / path
+                if not candidate.resolve().is_relative_to(folder.resolve()) or digest(candidate) != expected:
+                    raise ValueError("Artifact hash mismatch")
+                files[path] = expected
             receipt = {"path": "EVIDENCE.json", "recorded_summary": {"reproduction": result["reproduction"]["status"]}, "recorded_verdict": "author_reported"}
         elif provenance != "reference_index":
             raise ValueError("Unknown evidence format")
         limitations = row["limitations"]
         if not isinstance(limitations, list) or not limitations or not all(isinstance(v, str) and v for v in limitations):
             raise ValueError("Missing limitations")
+        review = row.get("independent_review", {"status": "pending"})
+        if review != {"status": "pending"}:
+            if set(review) != {"status", "acceptance_url", "reviewed_head"} or review["status"] != "reproduced" or not COMMIT.fullmatch(review["reviewed_head"]) or not re.fullmatch(r"https://github.com/Solizardking/Crust/issues/[0-9]+#issuecomment-[0-9]+", review["acceptance_url"]):
+                raise ValueError("Invalid curated review record")
         notes.append({"id": note_id, "title": row["title"], "directory": directory, "source_commit": commit,
                       "evidence_format": provenance, "artifact_sha256": files, "receipt": receipt,
-                      "verification_status": "reference_only" if receipt is None else "committed_receipt_not_replayed",
-                      "independent_review": {"status": "pending"}, "limitations": limitations})
+                      "verification_status": "reference_only" if receipt is None else "independent_replay_recorded" if review["status"] == "reproduced" else "committed_receipt_not_replayed",
+                      "independent_review": review, "limitations": limitations})
     return {"schema": "crust/research-registry/v1", "notes": sorted(notes, key=lambda row: row["id"])}
 
 
