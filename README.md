@@ -7,14 +7,14 @@
   · <a href="#quickstart"><strong>Quickstart</strong></a>
   · <a href="docs/INDEX.md">Docs</a>
   · <a href="#benchmarks">Benchmarks</a>
-  · <a href="https://contribute.crust.trade"><strong>Contribute</strong></a>
+  · <a href="https://bounty.crust.trade/contribute"><strong>Contribute</strong></a>
   · <a href="https://crust.trade">Website</a>
   · <a href="https://discord.gg/GHHR4vXNk">Discord</a>
   · <a href="https://x.com/crustlanguage">X</a>
 </p>
 
 <p align="center">
-  <a href="https://contribute.crust.trade"><img src="https://bounty.crust.trade/api/board.svg" alt="Live Crust bounty board: open, active, accepted and paid slots, and the GitHub accounts working on them. The same data is in BOUNTIES.md." width="100%"></a>
+  <a href="https://bounty.crust.trade/contribute"><img src="https://bounty.crust.trade/api/board.svg" alt="Live Crust bounty board: open, active, accepted and paid slots, and the GitHub accounts working on them. The same data is in BOUNTIES.md." width="100%"></a>
 </p>
 
 <p align="center">
@@ -183,7 +183,7 @@ Before you quote a number:
 
 ## Contribute
 
-Bounties pay for independent replays, reviews and offline research. The card at the top is live. [contribute.crust.trade](https://contribute.crust.trade) shows open slots and, once you sign in with GitHub, your own. [BOUNTIES.md](BOUNTIES.md) is the copy in this repository, and the [contributor directory](https://crust.trade/contributors.html) links everyone's public work.
+Bounties pay for independent replays, reviews and offline research. The card at the top is live. [The contribute page](https://bounty.crust.trade/contribute) shows open slots and, once you sign in with GitHub, your own. [BOUNTIES.md](BOUNTIES.md) is the copy in this repository, and the [contributor directory](https://crust.trade/contributors.html) links everyone's public work.
 
 1. **Ask first.** Read the terms on the bounty issue, then comment with the slot and your plan. Some slots also ask you to star and fork this repository. Wait for a maintainer to activate you. Work started before activation does not count toward payment.
 2. **Submit evidence.** A maintainer reviews it and posts acceptance on the issue.
