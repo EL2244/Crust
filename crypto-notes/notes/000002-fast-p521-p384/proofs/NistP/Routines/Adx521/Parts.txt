@@ -1,0 +1,49 @@
+/-! The table lookups as one function of the table and the digits, and the whole routine with it (joined). Not trusted: joined_ok, group_flat and look_plain check them. -/
+def dig : Fn where
+  nIn := 9
+  body := code.digits.fn.body ++ (List.range 11).map fun g => .cat (if g = 10 then [⟨.n 51, 32, 32⟩, ⟨.n 54, 0, 10⟩, ⟨.c 1, 0, 1⟩, ⟨.n 54, 11, 21⟩] else
+    ⟨.n (30 + 3 * (48 * g / 64)), 48 * g % 64, 64 - 48 * g % 64⟩ :: if g % 4 = 0 then [] else [⟨.n (33 + 3 * (48 * g / 64)), 0, 48 * g % 64⟩])
+  outs := (List.range 11).map (fun g => .n (56 + g)) ++ [.n 27, .n 27, .n 27]
+
+def nodes (a n : Nat) : List Atom := (List.range' a n).map .n
+def placed (f : Fn) : List (Nat × Stmt) := (f.body.foldl (fun (r : Nat × List (Nat × Stmt)) s => (r.1 + s.width, (r.1, s) :: r.2)) (f.nIn, [])).2.reverse
+def move (m : Std.HashMap Nat Nat) : Atom → Atom | .n i => .n (m.getD i i) | a => a
+def isCall (f : Nat) (s : Nat × Stmt) : Bool := match s.2 with | .app g _ _ => g == f | _ => false
+
+/-- Eight entries, with y or 4p less y before its carries. -/
+def group : Fn := Id.run do
+  let l := (((placed code.core_2.fn).dropWhile (!isCall 3 ·)).drop 1).dropWhile (!isCall 3 ·)
+  let mut m : Std.HashMap Nat Nat := .ofList ((List.range 148).map fun j => (l.head!.1 + j, 1153 + j))
+  let mut (body, ys) : List Stmt × List (List Atom) := ([], [])
+  for (i, s) in l.tail.takeWhile (!isCall 3 ·) do
+    let t : Option Stmt := match s with
+      | .op o a b c => some (.op o (move m a) (move m b) c)
+      | .cat x => some (.cat (x.map fun e => { e with src := move m e.src }))
+      | _ => none
+    if let .app 4 a _ := s then ys := a.map (move m) :: ys
+    if let some t := t then
+      if s.atoms.all (fun | .n j => m.contains j | _ => true) then m := m.insert i (1301 + body.length); body := t :: body
+  return ⟨577, .app 2 (nodes 0 576) 576 :: .app 3 (nodes 577 576 ++ [.n 576]) 148 :: body.reverse, ys.zipIdx.flatMap fun (y, j) => nodes (1153 + 18 * j) 9 ++ y⟩
+
+def look : Fn where
+  nIn := 587
+  body := (List.range 11).map (fun g => .app 12 (nodes 0 576 ++ [.n (576 + g)]) 144) ++ (List.range 87).map fun i => .app 4 (nodes (596 + 18 * i) 9) 9
+  outs := (List.range 87).flatMap fun i => nodes (587 + 18 * i) 9 ++ nodes (2171 + 9 * i) 9
+
+def joined : Fn := Id.run do
+  let mut m : Std.HashMap Nat Nat := .ofList ((List.range 588).map fun j => (45 + j, 47 + j))
+  let mut (body, next, g, i) : List Stmt × Nat × Nat × Nat := ([], 635 + 1566, 11, 87)
+  for (k, s) in placed code.core_2.fn do
+    match s with
+    | .app 0 a _ => body := .app 11 a 14 :: body
+    | .app 1 .. => body := s :: body
+    | .app 2 a _ => body := .app 13 (a.map (move m) ++ nodes 36 11) 1566 :: body
+    | .app 3 .. => g := g - 1; for j in [0:144] do m := m.insert (k + j) (635 + 144 * g + j)
+    | .app 4 .. => i := i - 1; for j in [0:9] do m := m.insert (k + j) (644 + 18 * i + j)
+    | .app f a n =>
+      body := .app f (a.map (move m)) n :: body
+      for j in [0:n] do m := m.insert (k + j) (next + j)
+      next := next + n
+    | _ => pure ()
+  return ⟨36, body.reverse, code.core_2.fn.outs.map (move m)⟩
+

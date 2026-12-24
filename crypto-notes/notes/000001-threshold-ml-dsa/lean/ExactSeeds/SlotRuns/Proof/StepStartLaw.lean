@@ -1,0 +1,105 @@
+import ExactSeeds.SlotRuns.Proof.StepStartOrder
+import ExactSeeds.SlotRuns.Proof.StepPlain
+/-! The distributions of a start and of a round of approval, under any host and in the two middle games. -/
+noncomputable section
+namespace ExactSeeds.SlotRuns.Proof.Start
+open Classical Finset Function Common Engine Setup
+
+section Couplings
+variable {α β α' β' : Type} {Rel : α → β → Prop} {p : PMF α} {p' : PMF β}
+theorem coupled_bind {f : α → PMF α'} {f' : β → PMF β'} {Rel₂ : α' → β' → Prop} (c : Coupled Rel 1 0 p p')
+    (c₂ : ∀ a ∈ p.support, ∀ b, Rel a b → Coupled Rel₂ 1 0 (f a) (f' b)) : Coupled Rel₂ 1 0 (p.bind f) (p'.bind f') := by
+  have c' : Coupled (fun a b => a ∈ p.support ∧ Rel a b) 1 0 p p' := fun F F' h1 h =>
+    le_trans (mean_mono p fun a k => (if_pos k).ge)
+      (c (fun a => if a ∈ p.support then F a else 0) F' (fun a => by split_ifs; exacts [h1 a, zero_le]) fun a b k => by
+        split_ifs with s; exacts [h a b ⟨s, k⟩, zero_le])
+  simpa using c'.bind fun a b k => c₂ a k.1 b k.2
+theorem coupled_left (h : ∀ a ∈ p.support, ∀ b, Rel a b) : Coupled Rel 1 0 p p' := fun F F' _ hF => by
+  rw [one_mul, add_zero]
+  exact le_mean _ fun b _ => mean_le p fun a k => hF a b (h a k b)
+end Couplings
+
+section Front
+variable {Γ : Profile} {G : Engine Γ} {ρ : Rule} {Q₀ Q τ σ : Type} {R₀ : Q₀ → Type} {R : Q → Type} {up : (y : Q₀) → Prog Q R (R₀ y)}
+  {oracle : (z : G.Hash) → Prog Q R z.Ans} {hash : Bytes → Prog Q R Out} {pk : Online.Key} {side : G.Side ρ Q R τ}
+  {h : (x : Q) → σ → PMF (R x × σ)} {m : G.Mem ρ} {x x' : τ} {s s' : σ} {i : G.H} {r : RunReq Γ.N} {n : ℕ} {y : G.Mac} {u : G.Sight}
+  {pl : G.Plan}
+/-- The caps on a request. -/
+abbrev Caps (G : Engine Γ) (r : RunReq Γ.N) : Prop :=
+  r.attempts.length ≤ G.most ∧ r.gates.length ≤ G.most ∧ ∀ y ∈ r.attempts ++ r.gates, y.2 < 2 ^ 16
+variable (pk side m i r pl) in
+/-- What follows the call for the name of a run. -/
+def opens (g : G.Dg) (x : τ) : Prog Q R (G.Answer ρ × G.Mem ρ × τ) :=
+  let m' := { m with runs := update m.runs i (m.runs i ++ [some (false, m.first r pl g)]) }
+  if Γ.approval ∧ !r.again then (fun y => (.macs y.1, m', y.2)) <$> side.macs m' i (m.first r pl g) x
+  else speaks pk side m' i (m.runs i).length (m.first r pl g) .done x
+theorem law_start (c : Caps G r) (e : lawWith h (side.rules (.start i r) x) s = .pure ((.done, x'), s')) :
+    lawWith h (front up oracle hash pk side (.inr (.start i r pl)) (m, x)) s =
+      (lawWith h (oracle (.name (m.naming r pl))) s').bind fun y => lawWith h (opens pk side m i r pl y.1 x') y.2 := by
+  simp only [front, if_pos c]
+  rw [lawWith_seq, e, PMF.pure_bind]
+  exact lawWith_seq ..
+theorem law_start_no (e : Caps G r → lawWith h (side.rules (.start i r) x) s = .pure ((.refused, x), s)) :
+    lawWith h (front up oracle hash pk side (.inr (.start i r pl)) (m, x)) s = .pure ((.refused, m, x), s) := by
+  by_cases c : Caps G r
+  · simp only [front, if_pos c]
+    rw [lawWith_seq, e c, PMF.pure_bind]; rfl
+  · simp only [front, if_neg c]; rfl
+theorem law_approved_no (e : ∀ u, (m.runs i)[n]? ≠ some (some (false, u))) :
+    lawWith h (front up oracle hash pk side (.inr (.approved i n y)) (m, x)) s = .pure ((.refused, m, x), s) := by
+  simp only [front]; rfl
+theorem law_approved {ok : Prop} (k : (m.runs i)[n]? = some (some (false, u)))
+    (e : lawWith h (side.admits m i u y x) s = .pure ((ok, x), s)) :
+    lawWith h (front up oracle hash pk side (.inr (.approved i n y)) (m, x)) s =
+      if ok then (lawWith h (side.rules (.approved i n) x) s).bind fun z => lawWith h (speaks pk side m i n u .done z.1.2) z.2
+      else (lawWith h (side.rules (.closeRun i n) x) s).map fun z => ((.stopped, m.put i n none, z.1.2), z.2) := by
+  simp only [front, k]
+  rw [lawWith_seq, e, PMF.pure_bind]
+  split_ifs
+  · exact lawWith_seq ..
+  · exact lawWith_map ..
+theorem law_close : lawWith h (front up oracle hash pk side (.inr (.plain (.closeRun i n))) (m, x)) s =
+    (lawWith h (side.rules (.closeRun i n) x) s).map fun z => ((.plain z.1.1, m.put i n none, z.1.2), z.2) := lawWith_map ..
+end Front
+
+variable {X : Setup} {μ : X.G.Streams} {m : X.Mem} {st st' : X.St} {L : BoxLog X.G} {T : X.Tb} {x : X.G.Log} {W : VaultLog X.G}
+/-- The hosts below the two middle games. -/
+abbrev hostL (X : Setup) := beside (boxIdeal X.C) (ro X.G.uniform)
+abbrev hostR (μ : X.G.Streams) := beside (X.inner (vaultReal μ)) (ro X.G.uniform)
+theorem law_box (c : BoxCall X.G) : lawWith (hostL X) (X.box c) (L, T) = (boxIdeal X.C c L).map fun r => (r.1, r.2, T) := lawWith_call ..
+theorem law_rules {y a} (e : X.engine y st = .pure (a, st')) :
+    lawWith (hostR μ) (X.revealer.rules y x) ((st, W), T) = .pure ((a, x), (st', W), T) := by
+  refine (lawWith_map ..).trans ?_
+  rw [asks, lawWith_call]
+  simp only [beside, Setup.inner, e, PMF.pure_map]
+theorem law_hashL (z : X.G.Hash) : lawWith (hostL X) (call (R := Left.Ans X) (.inr z)) (L, T) =
+    (ro X.G.uniform z T).map fun r => (r.1, L, r.2) := lawWith_call ..
+theorem law_hashR (z : X.G.Hash) : lawWith (hostR μ) (call (R := Right.Ans X) (.inr z)) ((st, W), T) =
+    (ro X.G.uniform z T).map fun r => (r.1, (st, W), r.2) := lawWith_call ..
+/-- A call of the oracle breaks, or keeps the invariant. -/
+theorem _root_.ExactSeeds.SlotRuns.Proof.Setup.Inv.startHash
+    (v : Inv μ none ((m, st), L, T) ((m, x), (st', W), T)) (z : X.G.Hash) :
+    Coupled (fun a b => X.Break m T none m a.2 (X.vals μ m st) ∨ (a = b ∧ Inv μ none ((m, st), L, a.2) ((m, x), (st', W), a.2))) 1 0
+      (ro X.G.uniform z T) (ro X.G.uniform z T) := by
+  have c := step_hash X μ z _ _ v
+  have e : X.mid μ (.inl (.inr z)) ((m, st), L, T) = (ro X.G.uniform z T).map fun r => (r.1, (m, st), L, r.2) := by
+    refine (congrArg (PMF.map _) ((lawWith_map ..).trans (congrArg (PMF.map _) (law_hashL z)))).trans ?_
+    rw [PMF.map_comp, PMF.map_comp]; rfl
+  have e' : X.shown μ (.inl (.inr z)) ((m, x), (st', W), T) = (ro X.G.uniform z T).map fun r => (r.1, (m, x), (st', W), r.2) := by
+    refine (congrArg (PMF.map _) ((lawWith_map ..).trans (congrArg (PMF.map _) (law_hashR z)))).trans ?_
+    rw [PMF.map_comp, PMF.map_comp]; rfl
+  rw [e, e'] at c
+  refine c.of_map.mono (fun a b k => k.imp_right fun k => ?_) le_rfl le_rfl
+  obtain rfl : a = b := Prod.ext k.1 k.2.table.symm
+  exact ⟨rfl, k.2⟩
+/-- To close a run breaks, or keeps the invariant. -/
+theorem _root_.ExactSeeds.SlotRuns.Proof.Setup.Inv.startClose
+    (v : Inv μ none ((m, st), L, T) ((m, x), (st', W), T)) (i n) :
+    Coupled (fun a b => X.Break m T none (m.put i n none) a.2.2 (X.vals μ (m.put i n none) a.1.2) ∨
+        Inv μ none ((m.put i n none, a.1.2), a.2) ((m.put i n none, b.1.2), b.2)) 1 0
+      (lawWith (hostL X) ((X.boxed μ).rules (.closeRun i n) st) (L, T))
+      (lawWith (hostR μ) (X.revealer.rules (.closeRun i n) x) ((st', W), T)) := by
+  have c := (step_plain X μ (.closeRun i n) _ _ v).of_map
+  rw [leftFront, rightFront, law_close, law_close] at c
+  exact c.of_map.mono (fun a b k => k.imp_right And.right) le_rfl le_rfl
+end ExactSeeds.SlotRuns.Proof.Start

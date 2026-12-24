@@ -1,0 +1,88 @@
+package fastp
+
+import (
+	"fmt"
+	"math/rand"
+	"reflect"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+var jobs = []struct {
+	file, name string
+	f          any
+	letters    string
+}{
+	// jobs
+}
+
+func bytesOf(p reflect.Value) []byte { return unsafe.Slice((*byte)(p.UnsafePointer()), p.Type().Elem().Size()) }
+
+func fill(b []byte, kind int) {
+	for i := range b {
+		b[i] = []byte{byte(rand.Int()), 0, 255, byte(rand.Int()) & byte(rand.Int()) & byte(rand.Int())}[[]int{0, rand.Intn(3), 3, 0}[kind]]
+		if kind == 3 && i%8 == 7 {
+			b[i] &= 3
+		}
+	}
+}
+
+func TestCalls(t *testing.T) {
+	for _, j := range jobs {
+		f, letters := reflect.ValueOf(j.f), strings.Fields(j.letters)
+		hidden := len(letters) - f.Type().NumIn()
+		for turn := range map[bool]int{false: 100, true: 12}[j.file == "planes.wanted"] {
+			in, objects, args := j.name, []reflect.Value{}, []reflect.Value{}
+			for i := range hidden {
+				in += fmt.Sprintf(" x%x", make([]byte, f.Type().Out(i).Size()))
+			}
+			for i, l := range letters[hidden:] {
+				p := f.Type().In(i)
+				switch {
+				case l[0] == '=':
+					args, in = append(args, args[int(l[1]-'0')-hidden]), in+" "+l
+				case p.Kind() == reflect.Pointer:
+					v := reflect.New(p.Elem())
+					if fill(bytesOf(v), turn%4); p.Elem().Kind() == reflect.Array && p.Elem().Elem().Kind() == reflect.Uint16 && turn > 1 {
+						for k := range bytesOf(v) { // digits within the table
+							bytesOf(v)[k] &= []byte{63, 0}[k%2]
+						}
+					}
+					args, objects, in = append(args, v), append(objects, v), in+fmt.Sprintf(" x%x", bytesOf(v))
+				default:
+					v := reflect.New(p)
+					fill(bytesOf(v), turn%4)
+					if l == "w" {
+						if turn%3 == 0 {
+							clear(bytesOf(v)[1:])
+						}
+						in += fmt.Sprintf(" %d", *(*uint64)(v.UnsafePointer()))
+					} else {
+						objects, in = append(objects, v), in+fmt.Sprintf(" x%x", bytesOf(v))
+					}
+					args = append(args, v.Elem())
+				}
+			}
+			out := "stuck"
+			func() {
+				defer func() { recover() }()
+				r, s := f.Call(args), "-"
+				for i, x := range r {
+					v := reflect.New(x.Type())
+					v.Elem().Set(x)
+					if i < hidden {
+						s += fmt.Sprintf(" x%x", bytesOf(v))
+					} else {
+						s = fmt.Sprint(*(*uint64)(v.UnsafePointer()))
+					}
+				}
+				for _, o := range objects {
+					s += fmt.Sprintf(" x%x", bytesOf(o))
+				}
+				out = s
+			}()
+			fmt.Printf("%s|%s|%s\n", j.file, in, out)
+		}
+	}
+}

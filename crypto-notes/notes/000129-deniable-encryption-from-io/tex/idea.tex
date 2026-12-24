@@ -1,0 +1,111 @@
+\section{How the protocol works}\label{sec:idea}
+
+The protocol runs along familiar lines. Alice sends public keys, Bob replies with ciphertexts from which she obtains a one-time pad $y$, and she sends $z=y\oplus m$. To claim the plaintext $m'$, a party must make it appear that the pad was $y'=z\oplus m'$. The security parameter is $n$.
+
+\subsection{A dealer in the reference string}\label{sec:idea-dealer}
+
+The secret key in a key pair is known to the party who generated it, and to a coercer who sees that party's randomness. Because of this, our parties do not generate their own keys. They each feed their randomness to an obfuscated program in the CRS. This program, the \emph{dealer}, derives its own coins and generates keys, only some of which it outputs. The output is the party's \emph{state}, and all of the party's later steps are deterministic. Bob's dealer also takes Alice's first message and writes his reply for him, so he does not know the coins behind his own ciphertexts.
+
+A second program in the CRS works backwards from any given state to find random-looking input on which the dealer outputs that state. This pair of programs is the \emph{explainable sampling} of Sahai and Waters (Lemma~\ref{deniable-encryption-from-io:lem:explain}), and it saves us from thinking about randomness. A liar needs to produce a state that agrees with the transcript and looks as if it had been dealt.
+
+\subsection{A spare key buys one lie}\label{sec:idea-spare}
+
+Alice decrypts with a \emph{function key}, an obfuscated decryption program that outputs some function of the plaintext. It is made from the \emph{master key} that belongs to a public key. The holder of the master key can also rig, or \emph{program}, a function key to output a chosen value on one ciphertext. Only someone with the master key or the coins behind that ciphertext can discover that it encrypts something else.
+
+We face a dilemma over whether to deal Alice the master key. She needs it to lie, but if she has it, the coercer will demand it and decrypt the true pad.
+
+The dilemma is resolved by giving her the master key for a ciphertext she does not use. She sends two public keys $\pk_0,\pk_1$, and Bob replies with a ciphertext under each, $c_0$ and $c_1$, which lead to different pads. Her state has a random bit in it. A $0$ means that she has a function key for $c_0$ and the master key for $c_1$, which we call the \emph{spare}. A $1$ means that she has only a function key for $c_1$. For both values of the bit, she uses the pad from her function key.
+
+She can lie when the bit is $0$. She uses the spare to program a function key that takes $c_1$ to the false pad. Then she shows only that key and claims that her bit was $1$. But half of the time she has no spare, and a liar always shows the bit $1$.
+
+Just dealing her more spares would only dilute the evidence. If a state has at most $N$ spares and every lie removes one, then liars have one fewer on average, and a coercer who counts the spares has an advantage of at least about $1/N$. The advantage can be negligible only if, on average, a lie gives back as many spares as it spends.
+
+\subsection{Carrying}\label{sec:idea-carry}
+
+We group the two public keys, the function key and the possible spare into a \emph{layer}. Alice is dealt $n$ layers with independent bits. Read as a binary number $b=b_1\cdots b_n$, these bits are her \emph{counter}. The layers are linked in a chain, with the function key of each layer decrypting its ciphertext internally and outputting two fresh ciphertexts for the next layer. The last function key outputs the pad. The transcript shows the public keys and ciphertexts of the first layer only.
+
+With a spare, Alice can program a key to output any ciphertexts, including ones under public keys she has only just generated. She therefore needs only one spare to replace all the rest of the chain. She spends the last spare she has and leads from there into new layers that end in the false pad. She knows all the master keys of the new layers, so she can give each of them a spare (Figure~\ref{fig:carry}).
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[>=Stealth,font=\small,
+  cell/.style={draw,rounded corners=2pt,minimum width=2.15cm,minimum height=.52cm,inner sep=1pt,font=\footnotesize},
+  dealt/.style={cell,fill=blue!12},rigged/.style={cell,fill=red!15},spare/.style={cell,fill=yellow!35},none/.style={cell,dashed,black!35}]
+\foreach \y/\head/\pad in {0/What Alice was dealt/$y$,-3.1/What she shows the coercer/$y'$}{
+  \node[anchor=west,font=\small\bfseries] at (-0.2,\y+1.6) {\head};
+  \node[align=center] at (0.55,\y) {Bob's\\message};
+  \draw[->] (1.3,\y)--(1.8,\y);
+  \node[anchor=west] at (13.8,\y) {pad \pad};}
+\foreach \y/\i/\b/\kind/\name in {0/1/0/dealt/function key,0/2/0/dealt/function key,0/3/1/dealt/function key,0/4/1/dealt/function key,-3.1/1/0/dealt/function key,-3.1/2/1/rigged/programmed,-3.1/3/0/rigged/programmed,-3.1/4/0/rigged/programmed}{
+  \draw[rounded corners=3pt,black!60] (3*\i-1.2,\y-.72) rectangle (3*\i+1.2,\y+.72);
+  \node[font=\large\bfseries] at (3*\i,\y+1) {\b};
+  \node[\kind] (k) at (3*\i,\y+.33-.66*\b) {\name};
+  \ifnum\b=0 \node[spare] at (3*\i,\y-.33) {spare};\else\node[none] at (3*\i,\y+.33) {};\fi
+  \draw[->] (k.east)--++(.3,0)|-(3*\i+1.8,\y);}
+\foreach \i/\t in {1/unchanged,2/spare spent,3/new layer,4/new layer}{\node[font=\footnotesize\itshape] at (3*\i,-4.1) {\t};}
+\end{tikzpicture}
+\caption{A lie takes the counter from $0011$ to $0100$. In each layer, the upper place holds Alice's key for the ciphertext $c_0$ and the lower place her key for $c_1$. An arrow into a layer carries both ciphertexts.}\label{fig:carry}
+\end{figure}
+
+By changing her last $0$ to a $1$ and the $1$s after it to $0$s, she has taken the counter to $b+1$. The coercer can read the counter but sees a value that is as likely as any other. Alice lacks a spare only if $b$ is all ones, an event of probability $2^{-n}$. The count of spares also balances. On average a random binary number ends in one $1$, so the carry returns one spare for the one she spent.
+
+\subsection{Telling Bob which pad}\label{sec:idea-pads}
+
+Bob needs to hear from Alice which pad she used, without her counter going on record. We first explain this for a single layer, in terms of an exponentially long row of pseudorandom pads. Bob's dealer picks a random position $t$. It puts the pad at $t$ in the first ciphertext and the pad at $t+1$ in the second, each with its position. Alice receives a position $x$ and announces it. Her bit determines whether this is $t$ or $t+1$, but the dealer keeps $t$ secret, so nothing about the bit can be learned from $x$.
+
+A chain of $n$ layers leads to a position with $n$ \emph{blocks}, one chosen by each layer as just described. Blocks are $n$ bits long, so that $t+1$ almost never overflows. The pads are the leaves of a pseudorandom tree~\cite{GGM86}, in which one short \emph{seed} generates all the pads whose positions begin with a given prefix.
+
+Table~\ref{tab:example} traces the chain of Figure~\ref{fig:carry}, with decimal digits as the blocks. Bob's dealer picks the digit $4$ and encrypts the seeds for the prefixes $4$ and $5$. Alice's first bit is $0$, so her function key takes the $4$. It picks a hidden digit, $7$, and encrypts the seeds for $47$ and $48$ to the second layer. The process repeats down the chain until the last function key outputs the position $x=4725$ and its pad.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{@{}c@{\qquad}cll@{\qquad\quad}cll@{}}
+\toprule
+&\multicolumn{3}{@{}l}{What happened}&\multicolumn{3}{@{}l}{What Alice's fake state implies}\\
+Layer&Bit&$c_0$&$c_1$&Bit&$c_0$&$c_1$\\
+\midrule
+1&0&\textbf{4}&5 (spare)&0&\textbf{4}&5 (spare)\\
+2&0&\textbf{47}&48 (spare)&1&46&\textbf{47}\\
+3&1&471&\textbf{472}&0&\textbf{472}&473 (spare)\\
+4&1&4724&\textbf{4725}&0&\textbf{4725}&4726 (spare)\\
+\bottomrule
+\end{tabular}
+\caption{Two ways to reach the position $4725$. An entry names the node whose seed the ciphertext holds. The function keys follow the bold entries, and only the entries marked as spare can be opened.}\label{tab:example}
+\end{table}
+
+The position $4725$ is on record and must stay the same when Alice lies. She spends the second spare and claims that this layer's ciphertexts held $46$ and $47$. Nobody can open them to check, since she does not show that spare.
+
+\subsection{Everything to the right is public}\label{sec:idea-bob}
+
+Each liar has to prepare for the coercer, who will decrypt with every spare Alice shows. Alice must put true seeds under her new spares, for $473$ and $4726$ in the example. Bob's story must agree with the exponentially many pads that the spares open.
+
+We solve both problems with one idea. A spare always belongs to the ciphertext for $t+1$, so it opens only pads to the right of $x$. We make all the pads on that side public. They are generated by a short list $R$ of seeds, marked in Figure~\ref{fig:tree} and called the \emph{right co-path} of $x$. Each ciphertext carries the right co-path of its prefix, so that the last function key can output $R$. This co-path goes into Alice's third message $(x,R,z)$, between the position and the padded plaintext. When she lies, she computes the seeds for her new spares from $R$.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[font=\small,x=.82cm,y=.62cm]
+\foreach \l/\m/\s in {0/0/16,1/1/8,2/3/4,3/7/2,4/15/1}{\foreach \j in {0,...,\m}{\coordinate (n\l-\j) at (\j*\s+\s/2,4-\l);}}
+\foreach \l/\p/\m in {1/0/1,2/1/3,3/2/7,4/3/15}{\foreach \j in {0,...,\m}{\pgfmathtruncatemacro{\q}{\j/2}\draw[black!50] (n\p-\q)--(n\l-\j);}}
+\draw[very thick] (n0-0)--(n1-0)--(n2-1)--(n3-2)--(n4-4);
+\foreach \l/\m in {0/0,1/1,2/3,3/7,4/15}{\foreach \j in {0,...,\m}{\draw[fill=white] (n\l-\j) circle[radius=3pt];}}
+\foreach \p in {2-2,2-3,3-4,3-5,3-6,3-7,4-6,4-7,4-8,4-9,4-10,4-11,4-12,4-13,4-14,4-15}{\draw[fill=black!30] (n\p) circle[radius=3pt];}
+\foreach \p in {1-1,3-3,4-5}{\draw[fill=black] (n\p) circle[radius=3pt];}
+\node at (4.5,-.65) {$x$};
+\draw[decorate,decoration={brace,mirror,amplitude=4pt}] (.3,-.45)--(3.7,-.45) node[midway,below=5pt] {Bob's lie redraws these};
+\draw[decorate,decoration={brace,mirror,amplitude=4pt}] (5.3,-.45)--(15.7,-.45) node[midway,below=5pt] {public, and kept by every lie};
+\end{tikzpicture}
+\caption{The pads are the leaves of a tree. The right co-path $R$ of $x$ (black) determines every pad to the right of $x$, and reveals nothing about the others.}\label{fig:tree}
+\end{figure}
+
+An obfuscated program $D$ in Bob's state returns the pad at any position and lets him decrypt by computing $z\oplus D(x)$. The program he uses in a lie must return the false pad at $x$. Patching $D$ is not an option, because the result would be larger than a real program. Instead, he obfuscates a new one. To the right of $x$ it uses $R$, at $x$ it returns the false pad, and to the left it uses fresh seeds. Neither the transcript nor Alice's state can contradict the left side.
+
+\subsection{The proof in outline}\label{sec:idea-proof}
+
+The proof compares Alice's real and fake states with a third kind, a \emph{simulated} state, in which every function key is programmed. Each ciphertext along its chain is filled in from $R$ if a spare can open it, and is a random string if not. A simulated state and its second message can be built from just the counter $b$ and the result $(x,R,y)$. From here the proof goes in four steps.
+\begin{enumerate}
+\item A real state looks like a simulated one with the same counter (Lemma~\ref{deniable-encryption-from-io:lem:real}). We program one layer at a time, using the fact that Alice is never dealt the master key behind any of her function keys.
+\item The tree now enters Alice's state only through $R$ and $y$. We infer that Bob's real program looks like one he would make for a lie, with a uniform pad at $x$ (Lemma~\ref{deniable-encryption-from-io:lem:tree}).
+\item Alice's lie changes a simulated state with counter $b$ and pad $y$ into one with counter $b+1$ and pad $y'$ (Lemma~\ref{deniable-encryption-from-io:lem:update}). The only flaw is in the ciphertext that the spent spare used to open, which is now supposed to be a random string. It looks like one because the spare is gone.
+\item The counter is uniform and is used nowhere else, so we may replace $b+1$ by $b$.
+\end{enumerate}
+The net effect is that, whoever lies, the coercer's view looks like one generated from only the two claimed plaintexts (Theorem~\ref{deniable-encryption-from-io:thm:view}). Deniability of both kinds is immediate from this. Polynomial security is enough because the argument passes once through the $n$ digits of the counter and never through its $2^n$ values.

@@ -1,0 +1,5 @@
+# Costs of four stateless wallets
+
+[`costs.py`](costs.py) computes the figures of [Four stateless wallets for the prime design](../../../notes/wallets/prime-wallets.md): bytes on chain, payments per second, daily reads, a year of reads, the size of the index and the overflow of its buckets, the mixed load, a scanning server's cores, and the sizes in the remarks on Theorem 1. Run it as `python3 costs.py`; it needs only Python 3, and `costs.out` is its output.
+
+The bytes of a private lookup come from [`lookup_cost.py`](../file-keeping-wallet/lookup_cost.py), and the length of a stamp from [`bytes.out`](../../systems/prime-measured-costs/bytes.out). The 22 bytes of a transaction outside its bundle are those of [the prime design's rules](../../systems/prime-design-rules/bytes.out). The memo sizes of the lookup wallets, the number of peers and notes, the padding of reads and the mix of payments are inputs, which Appendix B of the page lists. The times of a trial are read from [`timing.out`](../../delivery/trial-decapsulation/timing.out).

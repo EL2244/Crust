@@ -1,0 +1,72 @@
+\section{From a chain to a public key}\label{sec:chain}
+
+\subsection{What the construction needs}\label{sec:needs}
+
+The scheme of~\cite{note-pke-from-three-xors} has an ordinary symmetric key as its secret key. The public key is made of obfuscated programs that contain this key. We need only a very weak obfuscator, which works by adding and multiplying random tables. Its security comes down to claims like this one: a certain short sum of products of random tables looks uniform. No step of the scheme runs CBC-MAC. The MAC is there only for the proofs of these claims, where we rely on it for two things.
+
+The first is \emph{some} short sum of products that is hard to predict. Specifically, we are looking for a secret function of the form
+\begin{equation}\label{eq:form}
+f(p)=\sum_{i=1}^{Y}T_{i,1}(p_1)\,T_{i,2}(p_2)\cdots T_{i,k}(p_k)\pmod 2,
+\end{equation}
+where $p_1,\dots,p_k$ are fixed pieces of the input $p$ and the $T_{i,a}$ are secret tables of at most $Y$ bits each. The number of products and the length of a table are thus both bounded by $Y$, and the tables are read at positions visible to everyone. The function must stay hard to predict after many more than $Y$ random examples. For any $\eps>0$, withstanding $Y^{k^\eps}$ examples is sufficient when $k$ is a large enough constant. A function that is only slightly hard to predict is acceptable, because many independent copies of it add up to a function that is pseudorandom at random inputs and is still a short sum of products.
+
+The second is a form of circular security, which the proof uses to pass from some sum of products to a random one. We come to it in Section~\ref{sec:labels}.
+
+\subsection{Cutting the chain}\label{sec:cut}
+
+CBC-MAC does not seem to have the form~\eqref{eq:form}. It makes only $r$ lookups, but each one decides where the next one falls, so their positions are themselves secret. Luckily, no more than one word passes along the chain. Figure~\ref{fig:cut} shows a chain of nine words cut into three segments, with states $a$ and $b$ at the cuts. Because $a$ and $b$ are unknown to us, we sum over all their values. Writing $v[j]$ for bit $j$ of a word $v$, and $[E]$ for the bit that records whether $E$ holds, we have
+\[
+y[j]=\sum_{a,b}\ [\,x_1x_2x_3\text{ lead from }0\text{ to }a\,]\cdot[\,x_4x_5x_6\text{ lead from }a\text{ to }b\,]\cdot(\text{where }x_7x_8x_9\text{ lead from }b)[j].
+\]
+The terms vanish except at the true $a$ and $b$. For fixed $a$ and $b$, each factor is a secret function of three message words. Equivalently, it is a lookup at a public position in a table of $N^3$ bits.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small]
+\foreach \g in {0,1,2}{
+ \fill[black!7,rounded corners=4pt] (4.9*\g+0.45,-0.55) rectangle (4.9*\g+4.5,1.3);
+ \foreach \i in {0,1,2}{
+  \pgfmathtruncatemacro{\n}{3*\g+\i+1}
+  \node[inner sep=0pt] (p\n) at (4.9*\g+1.28*\i+0.85,0) {$\oplus$};
+  \node[secret,inner sep=3pt] (s\n) at (4.9*\g+1.28*\i+1.5,0) {$S$};
+  \node[inner sep=2pt] (x\n) at (4.9*\g+1.28*\i+0.85,0.95) {$x_{\n}$};
+  \draw[flow] (x\n) -- (p\n);
+  \draw (p\n) -- (s\n);}}
+\foreach \n/\m in {1/2,2/3,4/5,5/6,7/8,8/9} \draw (s\n) -- (p\m);
+\draw[very thick] (s3) -- (p4);
+\draw[very thick] (s6) -- (p7);
+\node at (4.93,0.3) {$a$};
+\node at (9.83,0.3) {$b$};
+\node (z) at (0,0) {$0$}; \draw (z) -- (p1);
+\node (y) at (14.95,0) {$y$}; \draw[flow] (s9) -- (y);
+\node at (2.48,-0.9) {one lookup, at $x_1x_2x_3$};
+\node at (7.38,-0.9) {one lookup, at $x_4x_5x_6$};
+\node at (12.28,-0.9) {one lookup, at $x_7x_8x_9$};
+\end{tikzpicture}
+\caption{CBC-MAC on nine words, cut twice. Once the states $a$ and $b$ are fixed, each segment depends only on its own part of the message.}\label{fig:cut}
+\end{figure}
+
+We still have to decide how many cuts to make. Using $k$ segments results in $N^{k-1}$ products and tables of $N^{r/k}$ entries. There is no point in making a single cut, because the tables would have $N^{r/2}$ entries, and the S-box is easy to find from more samples than that. We do best at $k\approx\sqrt r$, where both numbers are about $Y=N^{\sqrt r}$. It follows that the construction needs about $N^{r^{1/2+\eps}}$ examples, far fewer than $N^{r/2}$ when $r$ is large. That gap makes the theorem possible. Complexity theory has long used such cuts, to simulate machines with little memory in constant depth~\cite{Nep70} and, with the same square root, to flatten arithmetic circuits to depth four~\cite{AV08,Koi12}.
+
+\subsection{A predictor would reveal the S-box}\label{sec:predict}
+
+Our assumption is that $S$ is hard to find, whereas we need a function that is hard to predict. We connect the two by isolating one lookup. Starting from the tag of a sample, run the chain backwards as far as the second word. The sample now reads as the equation
+\begin{equation}\label{eq:cbc}
+x_2=S(x_1)+Q(u),\qquad u=(y,x_r,x_{r-1},\dots,x_3),
+\end{equation}
+where $Q$ is CBC-MAC with $S$ replaced by $S^{-1}$. The pair $(x_1,u)$ is uniform because it determines the message. Hence each sample counts as a random example of the function $S(x_1)+Q(u)$, with value $x_2$. We adopt this as our function. It is one lookup plus a chain, so we can cut it as above.
+
+Imagine we had a predictor for it with small error. There would be some word $e_0$ such that we could predict $S(e_0)+Q(u)$ for most $u$. On a fresh sample starting with any word $e$, add the prediction for its $u$ to its $x_2$. The chain cancels, leaving $S(e)+S(e_0)$. After a few samples for each $e$, we know the complete table up to the one word $S(e_0)$, which we can guess. This shows that if $S$ is hard to find, some bit of the function is slightly hard to predict.
+
+\subsection{Circular security}\label{sec:labels}
+
+The second thing the construction relies on is the encryption of a secret under itself. For each bit of the secret we publish two strings, one for each guess at that bit. The string for the right guess, called the \emph{label}, is a known function of the entire secret, while the wrong guess gets a uniform string. As a result, the positions of the labels encode the secret, but recognizing the labels requires the secret itself. It must be hard to find the secret from these strings. This task, the \emph{hint problem} of~\cite{note-pke-from-three-xors}, is modeled on the hinting generators of Koppula and Waters~\cite{KW19}.
+
+Our equations $x_2=S(x_1)+Q(u)$ meet this need as well. The secret will consist of all the differences $S(e)+S(0)$. An attacker could guess $S(0)$, so we treat it as public. Consider a guess $b$ at bit $j$ of $S(e)+S(0)$. To generate one bit of its string, toss a secret coin:
+\begin{itemize}
+\item on heads, take an unused sample that starts with $0$, and output $x_2[j]$;
+\item on tails, take an unused sample that starts with $e$, and output $x_2[j]+b$.
+\end{itemize}
+The $u$ of that sample is also published and leaks nothing about the coin. For the right guess, heads and tails both produce the bit $(S(0)+Q(u))[j]$, a known function of the secret. For the wrong guess, tails flips this bit, making the output uniform. Because these strings were made from samples alone, any attack that finds the secret from them has recovered the S-box.
+
+Since $r$ is constant, every table in this argument has size polynomial in the key length. This bound is the reason polynomial hardness suffices. In a companion note~\cite{note-pke-from-shallow-ciphers}, ciphers with short keys and low depth provide the same two ingredients, but the proof there has to assume hardness beyond $2^{\sqrt n}$ for $n$-bit keys.

@@ -1,0 +1,67 @@
+\section{From the theorem to a key exchange}\label{sec:schemes}
+
+An encryption scheme rarely uses LWR exactly as defined. It may add an error before rounding, its secret is usually short, and both parties round. If the short secret is drawn like the errors, the reduction adapts to all three changes and still costs one unknown.
+
+\subsection{Errors and rounding together}
+
+Many LWE schemes drop the low bits of each label to save space. The receiver must tolerate both the added error and the rounding error, but the usual proof takes credit only for the first. The designers of Kyber \cite[Section~4.4]{Kyber} call the combined problem Module-LWER and count both errors in one parameter set, as an assumption. According to Theorem~\ref{thm:NoiseThenRounding}, both of them count when the matrix is unstructured and $p$ divides $q$.
+
+\begin{theorem}[\lean{NoiseThenRounding}]\label{thm:NoiseThenRounding}
+Let $q$, $\xi$ and $\nu$ be as in Theorem~\ref{thm:Rounding}, and let $\psi$ be a distribution on the integers. Then $\LWE(n,m,q,\xi*\psi)$ reduces, with bound $\eps+\nu^n$, to distinguishing $(A,\round b)$ from uniform, where $(A,b)$ is a real instance of $\LWE(n+1,m,q,\psi)$.
+\end{theorem}
+
+\begin{proof}
+Use the same reduction, and write the error of the source as $e+e'$, with $e\gets\xi^m$ and $e'\gets\psi^m$. For fixed $s$ and $e'$, the matrix $A'$ is uniform as before. Now $A's'+e'=kw-e$, which rounds to $w$.
+\end{proof}
+
+\begin{numbers}
+Let $q=2^{15}$ and $p=2^{14}$, with offset $2^{14}$, so that $\xi$ is one fair bit. Let $\psi$ be the sum of $15$ fair bits, minus $8$. Then $1280$ labels of $14$ bits in dimension $641$ are as hard as $\LWE(640,1280,q,\Bin_8)$, with bound $\eps+2^{-640}$.
+\end{numbers}
+
+The designer in this example flips one coin fewer and sends one bit fewer per label, and the total error is still $\Bin_8$.
+
+\subsection{Short secrets}\label{sec:short}
+
+Our change of basis made the new unknown uniform, which is unacceptable if the secret is to be short. In looking for an alternative, it helps to ask why the new unknown was introduced. It gave the reduction one \emph{exact equation} on the secret, namely that its last entry is $1$. Any other exact equation $\ip zs=h$ is equally useful if $h$ is a unit, because for every vector $d$,
+\begin{equation}\label{eq:steer}
+ \bigl(A+h^{-1}d\,z\tr\bigr)\,s=As+d .
+\end{equation}
+A reduction that has one exact equation can slide every inner product by any desired amount.
+
+Observe that a spare LWE sample, $h=\ip zs+e_0$, is an exact equation on the longer vector $(s,e_0)$. Accordingly, let the new unknown be the error of a spare sample. It is short to begin with, and the standard \emph{normal form} of LWE~\cite{ACPS09} consumes about $n$ samples to give the other unknowns the same distribution. Both steps have to invert something, and the theorem reserves $g$ spare samples for each step to choose from.
+
+\begin{theorem}[\lean{ShortSecretRounding}]\label{prop:short}
+Let $q=kp$ be a prime power, let $n,g\ge1$, and let $\phi=\xi*\psi$ for a distribution $\psi$ on the integers. Let $\nu_\phi$ be the probability that a draw from $\phi$ is not a unit in $\Z_q$. Then $\LWE(n,\,n+2g+m,\,q,\,\phi)$ reduces to distinguishing $(A,\round{As+e'})$ from uniform, where $A\gets\cU_{m\times(n+1)}$, $s\gets\phi^{n+1}$ and $e'\gets\psi^m$. The bound is
+\[
+ \frac{\eps+\nu_\phi^n}{(1-2^{-g})^2}.
+\]
+\end{theorem}
+
+If $\psi$ is always $0$, the target is LWR with a secret that has the same distribution as the rounding error.
+
+\subsection{A key exchange with no added errors}\label{sec:exchange}
+
+At this point we have the tools to prove a whole protocol secure against a passive attacker. It has the shape of Saber's exchange~\cite{DKRV18}, but its matrix is unstructured, and its secrets are drawn like a rounding error (Saber's are binomial). Jin and Zhao \cite[Section~5]{JZ16} describe an unstructured exchange of this kind and prove it secure from LWR with a short secret.
+
+ There are three moduli, $q=kp$, $p$ and $t$, and a public uniform matrix $A\in\Z_q^{N\times N}$. Alice draws $X\in\Z^{\ell\times N}$ and Bob draws $S\in\Z^{N\times\ell'}$, with independent entries from $\xi$. Then
+\begin{center}
+\begin{tabular}{ll}
+Alice sends & $C=\round{XA}$,\\[2pt]
+Bob sends & $B=\round{AS}$,\\[2pt]
+Bob computes & $K=\round[t]{CS}$, rounding from $\Z_p$ to $\Z_t$ with an offset $o'$.
+\end{tabular}
+\end{center}
+The secrets and the rounding errors are short, and this keeps both $kCS$ and $kXB$ close to $XAS$. Hence Alice can approximate $K$, and Bob can use it to mask a key that he has written in the high bits. The eavesdropper learns nothing about that key if $K$ looks uniform to her. Saber's own proof \cite[Theorem~3]{DKRV18} shows how this follows from LWR with a short secret, and Theorem~\ref{prop:short} completes the argument.
+
+\begin{theorem}[\lean{RoundedBothSides}]\label{thm:RoundedBothSides}
+Let $q=kp$ be a prime power, let $kt$ divide $p$, and let $k$ divide $\lfloor o'/t\rfloor-\lfloor o/p\rfloor$. Let $n,g\ge1$, $N=n+1$ and $m\ge2n+\ell+1+2g$, and let $\nu_\xi$ be the probability that a draw from $\xi$ is not a unit in $\Z_q$. Then $\LWE(n,m,q,\xi)$ reduces to distinguishing $(A,C,B,K)$ from uniform, with bound
+\[
+ \frac{(\ell+\ell')\,(\eps+\nu_\xi^n)}{(1-2^{-g})^2}.
+\]
+\end{theorem}
+
+\begin{numbers}
+Take $N=977$, $(q,p,t)=(2^{15},2^{12},2^6)$, $\ell=\ell'=8$, $g=12$, $o=2^{14}$ and $o'=2304$, so that $\xi$ is uniform on $[-3,4]$. The source is $\LWE(976,1985,q,\xi)$, and the bound is $16.01\,(\eps+2^{-976})$. Each of the $16$ programs takes at most $2^{40}$ steps.
+\end{numbers}
+
+Here, then, the passive security of the entire exchange follows from one LWE instance, with a loss of one unknown and four bits. At these sizes each party sends about $12$\,kB, and Alice recovers a $128$-bit key except with probability $2^{-78}$ (Section~\ref{sec:agree}). The sizes are meant to illustrate the loss and have not been tuned to a security level.

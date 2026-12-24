@@ -1,0 +1,59 @@
+mod attack; use attack::*;
+/// Honest multi-cell flows; returns nothing, panics on failure.
+fn flows(ps: &dyn Ps) { let (sg, p) = (ps.sigs(), ps.params().clone()); let (a, b, q) = (&Acct::new(sg, 1, 1, 1), &Acct::new(sg, 2, 1, 1), &Acct::new(sg, 3, 3, 5)); let mut w = World::new(ps, NfSet::default(), 1);
+    let n = start(&mut w, &[a, a, a, b, b, q, a]); let (mut txs, mut st) = (vec![], vec![]); let c = w.c.anchor().unwrap();
+    let mut d = w.draft(X::default(), &[(q, None, q, K / 2), (q, None, a, K / 2), (q, Some(n[5]), q, 0), (q, None, q, 0)]); let x = w.make(&mut d, &[(0, 3, vec![(q, vec![4, 1, 2])])]); st.push(w.prove(&x).unwrap()); let change = d.outs[0]; txs.push(d.tx); // 3-of-5 over two cells
+    let mut d = w.draft(X::default(), &[(a, Some(n[0]), a, K), (b, Some(n[3]), q, K)]); let x = w.make(&mut d, &[(0, 1, vec![(a, vec![0]), (b, vec![0])])]); st.push(w.prove(&x).unwrap()); txs.push(d.tx); // two accounts, one cell
+    // two co-payers: each sees its own openings, the other's digests and the carry
+    let mut d = w.draft(X::default(), &[(a, Some(n[1]), a, K / 2), (a, None, q, K), (b, Some(n[4]), b, K / 2), (b, None, b, 0)]); let dg: Vec<_> = d.tx.cells.iter().map(|c| c.digests()).collect(); assert_eq!(sighash_from(w.c.branch(), &sections(&dg), &d.tx.x, &[]), d.sh);
+    d.tx.set_anchor(c.h); d.tx.s = [1, 2]; let (mut lin, mut s) = (Link::first(0), vec![]);
+    for (i, x) in [a, b].into_iter().enumerate() { let sc = w.scope(&d, 2 * i as u16, 2 * i as u16 + 1); let ap = w.approve(&d, sc, x, &[0]); let mut z = acts(sg, &d.sh, 2 * i, &d.plans[2 * i..2 * i + 2], &[sc], &ap).unwrap(); w.paths(&c, &mut z);
+        let (y, l) = cells(&p, &mut d.tx, &c, &d.sh, 0, i, lin, &z, &mut |_, _| [6; 4]); assert_eq!(l, Link::closed(l.u, l.salt)); lin = l; s.extend(w.prove(&y).unwrap()); } st.push(s); txs.push(d.tx);
+    let x = X { ins: vec![coin()], outs: vec![xout(3 * K / 2)], expiry: 500, lock: 1 }; let mut d = w.draft(x, &[(a, Some(n[2]), a, K / 2), (a, None, a, 0)]); d.tx.xauth = vec![(ALL, ideal_sign(&XK, &d.tx.xdigest(0, &d.sh, 0, ALL)))]; let x = w.make(&mut d, &[(0, 1, vec![(a, vec![0])])]); st.push(w.prove(&x).unwrap()); txs.push(d.tx);
+    for t in &txs { assert_eq!(Tx::decode(&p, &t.encode()).as_ref(), Some(t)); } let g = ps.and(&st.concat()).unwrap(); let s = ps.seal(&g).unwrap(); let t0 = w.c.tip(); assert_eq!(t0 + 1, c.h + 11);
+    // one seal serves two blocks by cuts; a reorg re-hosts it; the last allowed height
+    w.mine(vec![], &txs[..2], &[s.clone()]).unwrap(); w.mine(vec![], &txs[2..], &[s.clone()]).unwrap(); let pool = w.c.pool(); assert_eq!(pool as u64, 7 * K - K / 2 - 13 * 5000); assert!(ps.and(&[s.clone(), st[0][0].clone()]).is_none());
+    w.c.rewind(t0); w.skip(53); let r: Vec<Tx> = txs.iter().rev().cloned().collect(); w.mine(vec![], &r, &[s.clone()]).unwrap(); assert_eq!((w.c.tip(), w.c.pool()), (c.h + 64, pool));
+    // a cut leaf is not active; a partial transaction is not covered
+    w.c.rewind(w.c.tip() - 1); let cut = ps.cut(&s, &mut |d| *d != st[0][1].active[0]).unwrap(); assert_eq!(w.mine(vec![], &r, &[cut.clone()]), Err("stamps.covered")); if s.bytes.len() < 60_000 { w.mine(vec![], &r, &[cut, s.clone()]).unwrap(); w.c.rewind(w.c.tip() - 1); } // two seals
+    w.mine(vec![], &r, &[s]).unwrap(); w.ripen();
+    // spend a fee-bearing output; late deadline, re-proved at a later anchor and a higher price under the same txid
+    let mut d = w.draft(X::default(), &[(q, Some(change), q, K / 2 - 20_000), (q, None, q, 0), (q, None, q, 0), (a, Some(n[6]), b, K)]); let c = w.c.anchor().unwrap(); let sc = Scope { lo: 0, hi: 3, d: c.h as u32 + 1216, cap: 4 * p.b_max(c.h, c.b, c.h + 16) };
+    let ap = [w.approve(&d, sc, q, &[0, 1, 3]), w.approve(&d, sc, a, &[0])].concat(); let z = w.acts(&d, &c, &[sc], &ap).unwrap(); let x = w.wits(&mut d, &c, &z); w.prove(&x).unwrap(); let id = d.tx.txid(w.c.branch());
+    w.c.p.price.push((c.h + 1152, 6000)); w.skip(1152); let c = w.c.anchor().unwrap(); assert_eq!(c.b, 6000); let z = w.acts(&d, &c, &[sc], &ap).unwrap(); let x = w.wits(&mut d, &c, &z); let s = w.prove(&x).unwrap(); assert_eq!(id, d.tx.txid(w.c.branch())); w.mine(vec![], &[d.tx], &s).unwrap(); assert_eq!(w.c.pool(), pool - 24_000); }
+#[test] fn ideal() { for l in [false, true] { flows(&Ideal::new(&Params { epoch: 32, ..Params::new(1, l) })) } }
+/// needs the real rows (ROWS, SHAPE)
+#[test] fn real_tower() { let (r, s) = rows_env(); for (l, s) in [(false, s.clone()), (true, if s == SHAPE_SMALL { SHAPE_LARGE.into() } else { s })] { let mut ps = Real::new(&Params::new(1, l), &r, &s, stamp::Profile::Throughput); flows(&ps);
+    // a forced proof of an inflating cell dies at every level; seals are rigid
+    ps.force = true; let a = &Acct::new(&ps.sg, 1, 1, 1); let mut w = World::new(&ps, NfSet::default(), 2); let n = w.mint(&[(a, K); 5]); let mut st = vec![];
+    for i in 0..5 { let mut d = w.draft(X::default(), &[(a, Some(n[i]), a, K), (a, None, a, (i == 4) as u64)]); let x = w.make(&mut d, &[(0, 1, vec![(a, vec![0])])]); st.extend(w.prove(&x).unwrap()); }
+    assert!(!ps.verify(&st[4].bytes, &st[4].active)); for v in [ps.and(&st), ps.and(&st[3..]), ps.seal(&st[4])] { assert!(v.map_or(true, |s| !ps.verify(&s.bytes, &s.active))); }
+    let s = ps.seal(&ps.and(&st[..4]).unwrap()).unwrap(); assert!(ps.verify(&s.bytes, &s.active) && ps.sealed(&s.bytes)); println!("sealed level {}", ps.level(&s.bytes)); let mut x = s.active.clone(); x[2] = st[4].active[0]; assert!(!ps.verify(&s.bytes, &x)); x = s.active.clone(); x.swap(0, 1); assert!(!ps.verify(&s.bytes, &x));
+    for i in (0..s.bytes.len()).step_by(997) { let mut b = s.bytes.clone(); b[i] ^= 4; assert!(!ps.verify(&b, &s.active), "{i}"); } } }
+/// The simulation trapdoor. Its real target is the all-zero digest, so this test substitutes a target whose preimage it knows.
+#[test] fn trapdoor_simulates() { let (r, s) = rows_env(); let ps = Leaves::new(&Params { td: hk("td", &[1; 8]), ..Params::new(1, false) }, &r, &s); let a = &Acct::new(&ps.sg, 1, 1, 1); let mut w = World::new(&ps, NfSet::default(), 2); let n = w.mint(&[(a, K)]);
+    let mut d = w.draft(X::default(), &[(a, Some(n[0]), a, K), (a, None, a, 0)]); let mut x = w.make(&mut d, &[(0, 1, vec![(a, vec![0])])]); let h = w.prove(&x).unwrap(); x[0].sim = Some(([1; 8], [9; 4])); let s = w.prove(&x).unwrap(); assert!(ps.verify(&s[0].bytes, &[[9; 4]]));
+    // replayed caller coins still give unrelated proofs
+    let g = ps.prove(&x[0], &Z).unwrap(); let same = words(&g.bytes[6..]).iter().zip(words(&ps.prove(&x[0], &Z).unwrap().bytes[6..])).filter(|p| *p.0 == p.1).count(); println!("equal words {same}, lengths {} {}", h[0].bytes.len(), g.bytes.len()); assert!(same < 20); }
+#[test] fn price() { let p = Params { target: 2, ..Params::new(1, false) }; assert_eq!([0, 8, 12, 99].map(|c| p.next_b(8, 8000, &[0, c, c])), [7000, 8000, 8500, 9000]); assert_eq!((p.next_b(9, 8000, &[99]), p.next_b(8, 5000, &[1]), p.b_max(8, 8000, 24)), (8000, 5000, 10125)); }
+/// Range tiling on the circuit code: all choices of policy, scope, sw, signer over four actions; v never signs, q (2-of-5) has one leaked key and one honest signature on [lo, hi].
+#[test] fn tiling() { let f = atk("", &[], move |f| { let (mut tried, mut ok) = (0u64, 0u64); let ac = [f.v, f.q, f.a]; let (p, c) = (f.w.c.p.clone(), f.ctx());
+    for pol in 0..81usize { let who: Vec<&Acct> = (0..4).map(|i| ac[pol / 3usize.pow(i) % 3]).collect(); let mut d = f.w.draft(X { ins: vec![coin()], ..Default::default() }, &[(who[0], None, f.a, K), (who[1], None, f.a, 0), (who[2], None, f.a, 0), (who[3], None, f.a, 0)]); d.tx.set_anchor(c.h);
+        for (lo, hi) in [(0, 1), (1, 2), (0, 3), (2, 3), (1, 3)] { let opt: Vec<Vec<Act>> = (0..4).map(|i| { let mut o = vec![]; for l in 0..4 { for h in 0..5 { let s = f.w.scope(&d, l, h); for sw in 0..2 { for k in [None, Some((f.a, 0)), Some((f.q, 0)), Some((f.q, 3))] { if k.is_some_and(|k| k.1 == 3) && (l, h) != (lo, hi) { continue; }
+                    o.push(f.raw(&d, &vec![(s, sw, k); 4])[i].clone()); } } } } o }).collect();
+            let mut mid = vec![]; for x in &opt[0] { if x.sw == 0 || x.sc[0] & 4095 > 0 { continue; } for y in &opt[1] { tried += 1; let (w, l) = cells(&p, &mut d.tx, &c, &d.sh, d.public, 0, Link::first(d.public), &[x.clone(), y.clone()], &mut |_, _| Z); if check(&p, f.w.ps.sigs(), &w[0]).is_ok() && !mid.contains(&l) { mid.push(l); } } }
+            for l in mid { d.tx.links[0] = l.hash(); for x in opt[2].iter().filter(|x| if l.fl & 1 == 1 { x.sc == l.sc } else { x.sc[0] & 4095 == 2 }) { for y in &opt[3] { tried += 1; let w = cells(&p, &mut d.tx, &c, &d.sh, d.public, 1, l, &[x.clone(), y.clone()], &mut |_, _| Z).0;
+                if check(&p, f.w.ps.sigs(), &w[0]).is_ok() { ok += 1; assert!((0..4).all(|i| who[i].nk == f.a.nk || who[i].nk == f.q.nk && lo as usize <= i && i <= hi as usize), "{pol} {lo} {hi}"); } } } } } } println!("tried {tried} cells, {ok} accepted runs"); assert!(ok > 0); Ok(()) });
+    run(&|p| Box::new(Ideal::new(p)), &Atk { par: |p| (p.dblk, p.depo, p.dglo, p.epoch) = (5, 5, 0, 32), ..f }, &[]).unwrap(); }
+/// Supply theorem under random payments, public outputs, price moves and reorgs: pool = value of leaves with unfiled nf. bind.rs tests that a rewind restores the state.
+#[test] fn supply() { let ps = Ideal::new(&Params { target: 1, epoch: 16, ..Params::new(1, false) }); let ac = [Acct::new(&ps.sg, 1, 1, 1), Acct::new(&ps.sg, 2, 2, 3)]; let mut w = World::new(&ps, NfSet::default(), 3); let mut known: Vec<(usize, Held)> = w.mint(&[(&ac[0], 9 * K); 16]).into_iter().map(|h| (0, h)).collect(); let (mut sent, mut re) = (0, 0);
+    for _ in 0..400 { let c = w.c.anchor().unwrap(); let live: Vec<_> = known.iter().flat_map(|(o, h)| w.c.find(&h.note.cm()).into_iter().map(move |f| (*o, *h, f))).filter(|(o, h, f)| w.c.xb.fresh(&ac[*o].spend(h, f.2).nf(1))).collect();
+        assert_eq!(live.iter().map(|x| x.2 .2.value(x.1.note.v).unwrap() as i128).sum::<i128>(), w.c.pool()); let (mut t, mut s) = (vec![], vec![]);
+        for (o, h, f) in live.iter().filter(|x| x.2 .0 <= c.h) { let v = f.2.value(h.note.v).unwrap(); if v < 9 * c.b || w.r.below(12) > 0 { continue; } let (to, ex, pay) = (w.r.below(2) as usize, w.r.below(3) * 100, w.r.below(v - 8 * c.b));
+            let mut d = w.draft(X { outs: vec![xout(ex); (ex > 0) as usize], ..Default::default() }, &[(&ac[*o], None, &ac[*o], v - pay - ex), (&ac[*o], Some(*h), &ac[to], pay)]); let x = w.make(&mut d, &[(0, 1, vec![(&ac[*o], (0..=*o).collect())])]); s.extend(w.prove(&x).unwrap()); known.extend([(*o, d.outs[0]), (to, d.outs[1])]); t.push(d.tx); }
+        sent += t.len(); w.mine(vec![], &t, &s).unwrap(); if w.r.below(20) == 0 { let h = (w.c.tip() - w.r.below(18)).max(18); w.c.rewind(h); re += 1; } }
+    println!("{sent} payments, {re} reorgs, b {}", w.c.anchor().unwrap().b); }
+/// extremes: 15-of-15 over 8 cells on real proofs at depth 49; m = 2,048 with the run at the very end, ideal
+#[test] fn extremes() { let (r, s) = rows_env(); let p = Params { dblk: if KEYED { 10 } else { 16 }, subsidy: VMAX - 1, ..Params::new(1, false) }; let (id, re) = (Ideal::new(&p), Leaves::new(&p, &r, &s));
+    for (ps, m) in [(&re as &dyn Ps, 8), (&id, 2048)] { let (a, q) = (&Acct::new(ps.sigs(), 1, 1, 1), &Acct::new(ps.sigs(), 2, 15, 15)); let mut w = World::new(ps, NfSet::default(), 2); let h = w.held(q, 0); let t = w.mint_of(h.note.cm(), VMAX - 1); w.mine(vec![t], &[], &[]).unwrap(); w.c.p.subsidy = 1; w.ripen();
+        let v: Vec<In> = (0..2 * m).map(|i| (if i + 15 < 2 * m { a } else { q }, (i + 1 == 2 * m).then_some(h), a, if i == 0 { VMAX - 1 } else { 0 })).collect(); let mut d = w.draft(X::default(), &v); let x = w.make(&mut d, &[(0, 2 * m as u16 - 1, vec![(a, vec![0]), (q, (0..15).collect())])]); let s = w.prove(&x).unwrap(); w.mine(vec![], &[d.tx], &s).unwrap(); } }

@@ -1,0 +1,109 @@
+\section{The exact protocol and theorem}\label{key-agreement-vs-small-memory:sec:protocol}
+
+The two parameters of the protocol are $n$, the logarithm of the size of a table, and $h$, the height of the trees. Tokens are $w$ bits long, and there are $V$ leaves. Only one thing differs from Section~\ref{sec:idea}: each vertex is given $\Delta$ more names than rows. These \emph{spare names} let the proof fill a table without using any name Eve wants. Since a parent has a row for each name of a child, the tables get slightly larger with every level.
+
+Throughout, $n\ge40$ and $0\le h\le n/20$ are integers, and
+\begin{equation}\label{key-agreement-vs-small-memory:eq:params}
+N=2^n,\qquad w=n^2,\qquad V=n4^h,\qquad \Delta=\Bigl\lfloor\frac{N}{V(h+1)}\Bigr\rfloor,\qquad N_t=N+t\Delta\quad(0\le t\le h+1).
+\end{equation}
+Thus $\Delta\ge1$ and $N\le N_t\le(1+1/V)N\le2N$. We identify $\Z_M$ with $\{0,\dots,M-1\}$.
+
+\subsection{The model}\label{key-agreement-vs-small-memory:sec:model}
+
+The random oracle $H$ has inputs of a fixed length $O(n^3)$ and outputs of $n+1+w$ bits. Tuples are encoded injectively as inputs.
+
+The parties are classical and have private randomness. The bits of a message are sent at times fixed in advance. The receiver sees each bit once and either stores it or loses it. Anything a party stores counts towards its memory. In particular, the parties cannot use the channel as storage.
+
+Eve, who is passive, is given the transcript and a \emph{challenge}. The challenge is either the key or an independent uniform string of the same length. A quantum query is the unitary map $\ket{x,y}\mapsto\ket{x,y\oplus H(x)}$ on an input register and an answer register.
+
+\begin{definition}\label{key-agreement-vs-small-memory:def:eve}
+An \emph{eavesdropper with $T$ queries and memory $S$} has a register of $S$ qubits, initially in the state $\ket0$, which includes the input and answer registers. She applies $T+1$ quantum channels to this register, with one query between each two consecutive channels, and then measures one qubit. The channels may depend in any way on the transcript, the challenge and her random coins. Her \emph{advantage} is the absolute difference between her probabilities of obtaining the outcome~$1$ for the two kinds of challenge.
+\end{definition}
+
+Any classical bits Eve keeps across a query are part of the $S$ qubits. Within a channel, temporary space is not counted and the transcript can be read at any positions, including in superposition. The definition grants Eve the full transcript from the start and thereby captures queries made before or during the protocol. These queries count towards $T$, and she must keep their results in her $S$ qubits. She has no other advice about $H$, so the definition describes one run of the protocol with a fresh oracle.
+
+\subsection{The protocol}
+
+Consider $n$ complete $4$-ary trees of height $h$, with their leaves, $V$ in all, at level~$0$ and their top vertices at level~$h$. One extra vertex at level $h+1$, called the \emph{root}, has the $n$ top vertices as its children. There are fewer than $2V$ vertices.
+
+A vertex $v$ of level $t\le h$ has the \emph{rows} $(v,i)$ for $i\in\Z_{N_t}$, and the \emph{names} $a\in\Z_{N_{t+1}}$. Bob has two secret functions for it,
+\[
+\pi_v\colon\Z_{N_t}\to\Z_{N_{t+1}}\quad\text{(injective)},\qquad Y_v\colon\Z_{N_{t+1}}\to\bits^w.
+\]
+The string $Y_v(a)$ is the \emph{token} named $a$. The \emph{content} of the row $(v,i)$ is the pair $\bigl(\pi_v(i),Y_v(\pi_v(i))\bigr)$, written as a string of $n+1+w$ bits. At each vertex, therefore, $\Delta$ of the names are absent from all the rows. 
+
+A random injection is more than Bob can store, so he needs a shuffle that allows him to follow one card without looking at the others.
+He stores only a uniform seed $z\in\bits^w$ and derives the functions from the values of $H$ at distinct inputs of the form $(0,z,\dots)$. A token is the first $w$ bits of one of these values. The injection $\pi_v$ is the restriction of a permutation of $\Z_{N_{t+1}}$, given by the sometimes-recurse shuffle of Morris and Rogaway~\cite{MR14}. A stage of this shuffle applies the swap-or-not shuffle~\cite{HMR12} to some number $M\le2N$ of points and passes those that land in the first $\lfloor M/2\rfloor$ positions to the next stage. There are at most $n+1$ stages, which we run for $8w$ rounds each. For each round of each stage, Bob takes from $H$ a new random function with one bit of output and obtains a new round key in $\Z_M$ by reducing $2w$ bits of hash values modulo~$M$. With these choices, he can evaluate $\pi_v$ at any point using $O(n^3)$ queries and $O(n^3)$ bits of memory.
+
+\begin{construction}\label{key-agreement-vs-small-memory:con:protocol}
+The parties process each vertex after its children. After a vertex $v$ other than the root is processed, Alice holds one name of $v$ and its token.
+\begin{enumerate}
+\item \emph{A leaf $v$.} Put $x_{v,i}=(1,v,i)$. Alice chooses $i_v\in\Z_N$ uniformly.
+\item \emph{A vertex $v$ of level $t\in\{1,\dots,h\}$, with children $u_1,\dots,u_4$.} Alice holds names $a_1,\dots,a_4\in\Z_{N_t}$ of the children. She sets $i_v=a_1$ and sends the \emph{offsets} $d_\ell=a_\ell-a_1\in\Z_{N_t}$ for $\ell=2,3,4$. Put
+\[
+x_{v,i}=\bigl(1,v,i,\;Y_{u_1}(i),\;Y_{u_2}(i+d_2),\;Y_{u_3}(i+d_3),\;Y_{u_4}(i+d_4)\bigr).
+\]
+\item \emph{The table.} In both cases Bob sends, for all rows $(v,i)$ in order, the ciphertexts
+\[
+c_{v,i}=H(x_{v,i})\oplus\bigl(\pi_v(i),Y_v(\pi_v(i))\bigr).
+\]
+Alice stores the ciphertext with $i=i_v$, decrypts it when the table has been sent, and discards the names and tokens of the children.
+\item \emph{The root, with children $u_1,\dots,u_n$.} Alice sends her names $a_1,\dots,a_n$ of the children. Both parties output the key $H(x_\rt)$, where
+\[
+x_\rt=\bigl(1,\rt,\;Y_{u_1}(a_1),\dots,Y_{u_n}(a_n)\bigr).
+\]
+\end{enumerate}
+\end{construction}
+
+The tokens in $x_{v,i_v}$ are precisely those that Alice holds. This guarantees that she can always decrypt and that the two keys are always equal.
+
+\paragraph{Costs.} The protocol has $O(n4^hN)$ rows and therefore runs with time and communication $4^hNn^{O(1)}$. Every computation is padded to its worst-case time. A name and its token fit in $O(n^2)$ bits. The memory and the number of messages depend on the order of the vertices.
+\begin{itemize}
+\item In \emph{depth-first order}, Alice holds $O(h+n)$ tokens at any moment, and Bob holds his seed, one message of Alice and at most $n$ tokens. The parties use $O(n^3)$ bits each and exchange $O(n4^h)$ messages.
+\item In \emph{level order}, Alice sends all the offsets of a level in one message and receives all its tables in Bob's answer. The parties use $O(4^hn^3)$ bits each and exchange $2h+2$ messages.
+\end{itemize}
+The choice of order is irrelevant to security, since the two transcripts are identical up to a fixed rearrangement.
+
+\subsection{The theorem}
+
+The bound on Eve's queries is multiplied by $N^{\eps/16}$ at each of the first $h-h_0$ levels. The last $h_0$ are the extra levels discussed in Section~\ref{sec:top}, which reduce the degree to $N^{0.3}$.
+
+\begin{theorem}\label{key-agreement-vs-small-memory:thm:main}
+Let $0<\eps\le0.7$, and let $h_0$ be the least nonnegative integer with $1.2^{h_0}\eps\ge0.7$. Suppose that
+\[
+\eps n\ge350+14\log n\qquad\text{and}\qquad h_0\le h\le\eps n/20 .
+\]
+Then every eavesdropper with $T\le N^{\eps(h-h_0)/16}$ queries and memory $S\le N^{1-\eps}$ has advantage at most $N^{-n/6}$ against Construction~\ref{key-agreement-vs-small-memory:con:protocol}.
+\end{theorem}
+
+Changing $\eps$ does not change the protocol, and $\eps$ need not be a constant. Table~\ref{key-agreement-vs-small-memory:tab:heights} lists three useful choices for the height. The first two use level order and the third uses depth-first order.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Height & Time and communication & Messages & Queries allowed to Eve\\
+\midrule
+a constant, given $c$ and $\eps$ & $N\polylog N$ & $O(c/\eps)$ & $N^c$\\
+$\lceil\log\log N\rceil$ & $N\polylog N$ & $O(\log\log N)$ & every polynomial in $N$\\
+$\lfloor(\eps/20)\log N\rfloor$ & $N^{1+\eps/10}\polylog N$ & $O(N^{\eps/10}\log N)$ & $N^{(\eps^2/320-o(1))\log N}$\\
+\bottomrule
+\end{tabular}
+\caption{Three settings of the protocol, for constants $c\ge1$ and $0<\eps\le0.7$ (Corollary~\ref{key-agreement-vs-small-memory:cor:heights}). In each, the parties read every message once and keep $\polylog N$ bits, and Eve keeps $N^{1-\eps}$ qubits.}
+\label{key-agreement-vs-small-memory:tab:heights}
+\end{table}
+
+\begin{corollary}\label{key-agreement-vs-small-memory:cor:heights}
+Let $c\ge1$ and $0<\eps\le0.7$ be constants, and let $h_0$ be as in Theorem~\ref{key-agreement-vs-small-memory:thm:main}. In each of the following cases, every eavesdropper with $T$ queries and memory at most $N^{1-\eps}$ has advantage at most $N^{-n/6}$.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item $h=h_0+\lceil16c/\eps\rceil$, $\;\eps n\ge\max(20h,\,350+14\log n)$ and $T\le N^c$.
+\item $h=\lceil\log n\rceil$, $\;\log n\ge16c/\eps+h_0$ and $T\le N^c$.
+\item $h=\lfloor\eps n/20\rfloor$, $\;n$ is sufficiently large and $T\le N^{\eps^2n/320-\eps(h_0+1)/16}$.
+\end{enumerate}
+\end{corollary}
+
+\begin{proof}
+Cases (a) and (c) follow by substitution. In case (b) we have $h-h_0\ge16c/\eps$, $n\ge2^{22}$ and $\eps\ge16/\log n$. Hence $\eps n\ge\sqrt n\ge\max(20h,\,350+14\log n)$.
+\end{proof}
+
+We recover Theorem~\ref{key-agreement-vs-small-memory:thm:intro} as case~(b) in level order, where $4^h\le4n^2$. Without loss of generality, we may assume there that $c\ge1$ and $\eps\le0.7$.

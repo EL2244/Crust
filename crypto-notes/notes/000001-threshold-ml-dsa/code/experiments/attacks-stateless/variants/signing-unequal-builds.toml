@@ -1,0 +1,33 @@
+rule = "equal builds: at one party the window of (T1) takes its upper end in"
+package = "attacks-stateless"
+test = "signing-stores"
+filter = "--include-ignored unequal_builds"
+
+[[edit]]
+file = "nunatak-stateless/src/sign.rs"
+old = '''first_outside(psi2, K, T1_LOW, T1_END)'''
+new = '''first_outside(psi2, K, T1_LOW, T1_END + crate::strike(|_| true).is_some() as u32)'''
+
+[[edit]]
+file = "nunatak-stateless/src/lib.rs"
+old = "pub mod adder;"
+new = '''
+pub static FAULT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub fn strike(here: impl Fn(usize) -> bool) -> Option<usize> {
+    use core::sync::atomic::Ordering::SeqCst;
+    let value = FAULT.load(SeqCst);
+    let at = (value & !(1 << 63)) as usize;
+    if at == 0 || !here(at - 1) {
+        return None;
+    }
+    if value >> 63 == 0 {
+        FAULT.store(0, SeqCst);
+    }
+    Some(at - 1)
+}
+pub mod adder;'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = "let _ = value;"
+new = "nunatak_stateless::FAULT.store(value, core::sync::atomic::Ordering::SeqCst);"

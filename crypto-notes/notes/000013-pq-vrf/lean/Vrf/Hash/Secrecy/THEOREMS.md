@@ -1,0 +1,21 @@
+# Theorems of this folder
+
+Design or topic: Pseudorandomness of the Merkle table and chain tree.
+
+Each row links the theorem and the definition that its claim names, if the theorem does not state the claim in place. A link shows the shortest end of the name that no other row of its table shares. The sentences cite theorems by their full names, which the file TOPS.txt of each table lists, and a namespace can differ from the path of its folder. The last column counts the lines of definitions that the statement reaches.
+
+## Main results
+
+| Theorem | Claim | What it says | Lines to read |
+|-|-|-|-|
+| [`secrecy`](Main.lean#L29) | [`Claim`](Statement.lean#L73) | For n keys, with corruption, the chain tree, the Merkle table and the chain tree with a seed tree under theft are within hδ + 2√(qdδ) + ε of the ideal game in which outputs are a random function that an opening hands over, and are pseudorandom at twice that; for up to 2^40 keys of up to 2^20 slots and q hashes in all this is q/2^128, or 2q/2^64, plus at most 2^-132, and n²/2^129 more for tables unless a yes counts only where the salts differ; a proof gives proofs for the earlier positions on all messages, also after erasures. | 661 |
+| [`witnesses`](Witness/Controls.lean#L131) | [`OtherMessages`](Witness/Controls.lean#L21) | Outputs are predicted with one or two calls if a proof is not counted as opening other messages or earlier positions, if a theft is not counted as opening, or if the output omits the secret, and then no simulator fits; the kept seeds are listed for four chains; the premises hold at the page's sizes. | 440 |
+| [`pins`](Witness/Pins.lean#L179) | [`ChainOpens`](Witness/Pins.lean#L11) | Each history opens just the listed entries in the three systems; an owner that keeps its seeds loses, and so does a table whose output omits the secret or whose openings are not counted; after an erasure the owner refuses the erased chain and proves the others; a yes counts just where the salts differ, and honest salts rarely coincide. | 505 |
+| [`wired`](Witness/Wired.lean#L39) | [`Bites`](Witness/Wired.lean#L7) | A system whose outputs are predicted meets none of the three predicates on secrecy at small errors, and each predicate holds all of its clauses. | 330 |
+| [`headlines`](Witness/Headlines.lean#L63) | [`Owners`](Witness/Headlines.lean#L9) | The games have all owners and corruption where it is allowed; a thief gets the whole state, a refused proof opens nothing, and erased chains keep their outputs; the bounds, the figures for 2^40 keys of 2^20 slots and the power to prove are written out at the inputs of SHA-256. | 680 |
+| [`guesses`](Guess.lean#L46) | [`Guessed`](Statement/Guess.lean#L18) | In the same systems g guesses at unexposed outputs win with chance at most (2√(qdδ) + √(hδ + g/2^256))² + ε; for one guess, up to 2^40 keys of up to 2^20 slots and q hashes in all this is q/2^128 + 2^-256, or (2q/2^64 + 2^-128)², plus at most 2^-132, and n²/2^129 more for tables unless a win counts only where the salts differ. | 379 |
+| [`guessPins`](Witness/Guess.lean#L76) | [`Predicted`](Witness/Guess.lean#L8) | A system whose outputs are predicted meets neither predicate on guesses at small errors, a list of all values wins with no call, the goal and the predicates hold all of their clauses, and the claims reach the three systems at the page's sizes, the table under both rules for a win. | 510 |
+| [`anyOwners`](Witness/Guessed.lean#L15) | [`AnyOwners`](Witness/Guessed.lean#L7) | The bounds on guesses hold for the three systems, the table under both rules for a win, at any number of owners up to 2^40, with corruption or without. | 370 |
+| [`covered`](Witness/Met.lean#L32) |  | Each system has a simulator, which runs the honest parties on the true oracle, and each has an attacker and a tester with one hash and one request that the bounds cover. | 128 |
+| [`atPage`](Witness/Met.lean#L40) | [`Plays`](../Delay/Statement/System.lean#L55) | For 2^40 chain trees of 2^20 slots at the byte map, these attackers meet the premises with δ = 2^-196. | 229 |
+| [`guessing`](Witness/MetTogether.lean#L11) |  | For 2^40 chain trees of 2^20 slots at the byte map, a guesser with one hash and one request meets the premises on guesses with δ = 2^-196. | 228 |

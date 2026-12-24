@@ -1,0 +1,8 @@
+# edits.py: run inside port.py of shared/tower-kernels/portable; the rewrites that belong to this prover
+ed('prover.cpp',(r'c2get\(RE.c\+1,C\);','c2get(RE.c+1,C); pgam(C);'))
+ed('commit.h',(r'V s\[4\],o\[4\]; UN for.*?; mul<4>\(AT\[j\],s,o\);','V o[4]={}; const V*t=AT[j]; u16 a=AS[k][0][j]|AS[k][1][j]<<8,b=AS[k][2][j]|AS[k][3][j]<<8; BM m=bm(b); bma(t[0],t[1],bm(a),o[0],o[1]); bma(t[2],t[3],m,o[0],o[1]); bma(t[0],t[1],m,o[2],o[3]); bma(t[2],t[3],bm(a^b16(b,256)),o[2],o[3]); if(!k)UN for(int p=0;p<4;p++)o[p]=_mm512_maskz_mov_epi8(z,o[p]);'))
+ed('demo.cpp',(r'symt\(\)\);','symt()); {alignas(64) static payW P; double a=1e9,b=1e9; K g[2]; for(int r=0;r<50;r++){double t=now(); pay_weights_p(s,stub,&P); double u=now(); fold(be,db,ds,g); a=std::min(a,u-t); b=std::min(b,now()-u);} int n=offsetof(payW,x)/16; pay_psi(0,&W.y0,&W.y0,n); printf("\\\\nweights_p %.0f us, fold %.0f, equal %d %d; ",a*1e3,b*1e3,!memcmp(&W,&P,16*n+544),!memcmp(g,f,32));}'.replace('\\\\','\\')))
+# the fold of alpha by PCLMUL; two points a block on 16 registers
+ed('fold.h',(r' static K A\[2\]\[MP\];.*\n.*\n.*',' out[0]=kx(afold(c,db,ds),sm(sm(kget(c,0),LDK(db)),kx(LDK(ds+38),sm(kap(2),LDK(ds+39)))));}'),(r'static void fold\(','static K afold(const KV*,const K*,const K*); static void fold('))
+ed('abi.h',(r'REC rwhole','REC alphas(RE.c); rwhole'))
+if d=='avx2': ed('commit.h',(r'V a\[4\]; UN for\(int j=0;j<4;j\+\+\)\{UN','V a[4]; UN for(int j=0;j<2;j++){UN'),(r'j<4;j\+\+\)\{const BM&b=XM','j<2;j++){const BM&b=XM'),(r'p\+=4\)\{int q=std::min\(p,TQ-4\)','p+=2){int q=std::min(p,TQ-2)'),(r'j<12;j\+\+\)m\[j/3\]','j<6;j++)m[j/3]'),(r'j<4;j\+\+\)\{V l=ac','j<2;j++){V l=ac'))

@@ -1,0 +1,106 @@
+{
+ "name": "nss",
+ "library": "NSS",
+ "version": "3.130 (NSPR 4.40)",
+ "source": "https://github.com/mozilla/nss tag NSS_3_130_RTM; nspr-4.40.tar.gz",
+ "compiler": "clang 22.1.8",
+ "flags": {
+  "x86": "gyp --opt --static, -O3 -flto",
+  "arm": "gyp --opt --static, -O3 -flto"
+ },
+ "build": "build.sh NSS NSPR ARCH nss - clang22 \"-O3 -flto\"",
+ "api": {
+  "dsa keygen": "PK11_CreatePrivateKeyFromTemplate(CKA_SEED)",
+  "dsa sign_once": "PK11_SignWithMechanism(CKM_ML_DSA, CKH_DETERMINISTIC_REQUIRED) on an imported key",
+  "dsa import+sign": "PK11_CreatePrivateKeyFromTemplate(CKA_VALUE), then sign",
+  "dsa verify": "PK11_ImportPublicKey, PK11_VerifyWithMechanism(CKM_ML_DSA)",
+  "dsa verify_pre": "PK11_VerifyWithMechanism on an imported key (held as bytes)",
+  "kem keygen": "PK11_CreatePrivateKeyFromTemplate(CKA_SEED), PK11_ReadRawAttribute(CKA_VALUE); ek is copied from dk",
+  "encaps": "PK11_Encapsulate, PK11_ExtractKeyValue (m from the library's generator)",
+  "parse+encaps": "PK11_ImportPublicKey, then encaps",
+  "decaps": "PK11_Decapsulate, PK11_ExtractKeyValue",
+  "parse+decaps": "PK11_CreatePrivateKeyFromTemplate(CKA_VALUE), then decaps",
+  "keygen+decaps": "seed import, read of CKA_VALUE, decaps"
+ },
+ "caveats": [
+  "Key generation is timed without the pairwise test, by import of the seed.",
+  "libcrux's portable extraction for ML-KEM and ML-DSA; no ML-KEM-512.",
+  "Public PK11 API, linked statically (the shipped form loads softoken and freebl as shared objects). Each call opens a PKCS #11 session, takes locks and allocates objects.",
+  "ML-DSA keygen here returns no public key: reading it from a seed import (SECKEY_ConvertToPublicKey) costs a second key generation.",
+  "Link-time optimisation is not the default of NSS's build; nss-shipped is the default build.",
+  "ML-KEM and ML-DSA keys are held as bytes and expanded at each call.",
+  "ML-DSA takes rnd = 0 (deterministic) or its own random rnd.",
+  "The libraries differ in the input checks they make."
+ ],
+ "variants": {
+  "nss-freebl": {
+   "flags": {
+    "x86": "-O3 -flto",
+    "arm": "-O3 -flto"
+   },
+   "build": "build.sh NSS NSPR ARCH - nss-freebl clang22 \"-O3 -flto\"",
+   "api": {
+    "dsa keygen": "MLDSA_NewKey(seed)",
+    "dsa sign_once, import+sign": "MLDSA_SignInit(CKH_DETERMINISTIC_REQUIRED), SignUpdate, SignFinal",
+    "dsa verify": "MLDSA_VerifyInit, VerifyUpdate, VerifyFinal",
+    "kem keygen": "Kyber_NewKey(seed)",
+    "encaps, parse+encaps": "Kyber_Encapsulate (the test-mode parameter value, which takes m; same code)",
+    "decaps, parse+decaps": "Kyber_Decapsulate",
+    "keygen+decaps": "Kyber_NewKey, Kyber_Decapsulate"
+   },
+   "caveats": [
+    "freebl's blapi.h is a private export, not an application API: a lower bound for NSS, without PKCS #11 sessions and objects.",
+    "Link-time optimisation is not the default of NSS's build; nss-shipped is the default build.",
+    "ML-KEM and ML-DSA keys are held as bytes and expanded at each call.",
+    "ML-DSA takes rnd = 0 (deterministic) or its own random rnd.",
+    "The libraries differ in the input checks they make."
+   ]
+  },
+  "nss-freebl-tuned": {
+   "flags": {
+    "x86": "-O3 -flto -mllvm -inline-threshold=1000 -march=x86-64-v3 -madx; Zen 1, 4, 5: -march=znverN -mno-avx512f (AVX-512 code generation was slower)",
+    "arm": "-O3 -flto -mllvm -inline-threshold=1000 (-mcpu gained nothing)"
+   },
+   "build": "build.sh NSS NSPR ARCH - nss-freebl-tuned[.CPU] clang22 \"FLAGS\"",
+   "api": {
+    "dsa keygen": "MLDSA_NewKey(seed)",
+    "dsa sign_once, import+sign": "MLDSA_SignInit(CKH_DETERMINISTIC_REQUIRED), SignUpdate, SignFinal",
+    "dsa verify": "MLDSA_VerifyInit, VerifyUpdate, VerifyFinal",
+    "kem keygen": "Kyber_NewKey(seed)",
+    "encaps, parse+encaps": "Kyber_Encapsulate (the test-mode parameter value, which takes m; same code)",
+    "decaps, parse+decaps": "Kyber_Decapsulate",
+    "keygen+decaps": "Kyber_NewKey, Kyber_Decapsulate"
+   },
+   "caveats": [
+    "freebl's blapi.h is a private export, not an application API: a lower bound for NSS, without PKCS #11 sessions and objects.",
+    "Link-time optimisation is not the default of NSS's build; nss-shipped is the default build.",
+    "ML-KEM and ML-DSA keys are held as bytes and expanded at each call.",
+    "ML-DSA takes rnd = 0 (deterministic) or its own random rnd.",
+    "The libraries differ in the input checks they make."
+   ]
+  },
+  "nss-shipped": {
+   "compiler": "gcc 14",
+   "flags": {
+    "x86": "gyp --opt --static (-O2, no LTO)",
+    "arm": "gyp --opt --static (-O2, no LTO)"
+   },
+   "build": "build.sh NSS NSPR ARCH nss-shipped - gcc14",
+   "caveats": [
+    "Public PK11 API, linked statically (the shipped form loads softoken and freebl as shared objects). Each call opens a PKCS #11 session, takes locks and allocates objects.",
+    "ML-DSA keygen here returns no public key: reading it from a seed import (SECKEY_ConvertToPublicKey) costs a second key generation.",
+    "The default of NSS's own build script (gcc, -O2, no LTO). Distributions and browsers may add LTO or PGO.",
+    "ML-KEM and ML-DSA keys are held as bytes and expanded at each call.",
+    "ML-DSA takes rnd = 0 (deterministic) or its own random rnd.",
+    "The libraries differ in the input checks they make."
+   ]
+  },
+  "nss-tuned": {
+   "flags": {
+    "x86": "-O3 -flto -mllvm -inline-threshold=1000 -march=x86-64-v3 -madx; Zen 1, 4, 5: -march=znverN -mno-avx512f (AVX-512 code generation was slower)",
+    "arm": "-O3 -flto -mllvm -inline-threshold=1000 (-mcpu gained nothing)"
+   },
+   "build": "build.sh NSS NSPR ARCH nss-tuned[.CPU] - clang22 \"FLAGS\""
+  }
+ }
+}

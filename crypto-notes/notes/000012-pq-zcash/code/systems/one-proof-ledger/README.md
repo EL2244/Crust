@@ -1,0 +1,6 @@
+# Figures of the ledger from single proofs
+
+These scripts compute the figures of [A ledger from the soundness of single proofs](../../../notes/systems/one-proof-ledger.md). Run each with `python3 NAME.py`. Its output is stored as `NAME.out`. They need only the standard library.
+
+- `price.py` counts the bytes of Section 7: encrypted witnesses, uploads, merged objects, stamps and line tags. It then finds, for each term of Theorem U, the time at which generic quantum search brings it to 1/2, and does the same for the square root in Theorem H. It reads its inputs from the outputs of other folders: [history proofs](../../short-proofs/recursive-inner-proofs), [signatures](../../signing/recursive-hash-signer), [wraps](../../delivery/lossy-key-wrap), [wallet proofs and seals](../../recursion/masked-wallet-aggregation), with the seal's queries and decoding time, and [merged objects](../../recursion/local-merge-verifier).
+- `seal.py` picks shapes of [the BLAKE3 wallet proof](../../../notes/short-proofs/blake3-leaf-proof.md) for circuits of up to $2^{50}$ blocks, and evaluates their round errors with the functions of [`shapes.py`](../../short-proofs/blake3-leaf-proof/shapes.py). A level is written $(k,d,t,g)$, as on that page. It also counts the blocks that the seal's circuit fills (the relation of Close, Section 2 of the page).

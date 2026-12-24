@@ -1,0 +1,157 @@
+[code/sylvanite/src/client.rs]
+host the lock and the process | finalize | let record = if locked { self.store.read() } else { None };
+host the lock and the process | finalize | if locked {
+io | validate | self.run(None, Call::Validate(bounded(pk)), &mut Dry).map(|r| r.0)
+io | load | self.run(None, Call::Load(bounded(short)), &mut Dry).map(|_| ())
+io | blind | self.run(record, Call::Blind(job, info.to_vec(), inputs, now), &mut Source(rng)).map(|r| (r.0, Job(job)))
+io | finalize | let r = self.run(record, Call::Finalize(job.0, bounded(response), now), &mut Dry);
+io | cancel | self.run(None, Call::Cancel(job.0), &mut Dry).map(|_| ())
+host compare-and-swap of the protected record | run | let mut old = record.clone().unwrap_or_default();
+action | run | let mut turn = guarded(|| holder::begin::<Dispatch, _>(&mut self.holder, record, call, rng));
+action | run | match turn {
+action | run | Turn::End(reply) => break reply,
+host compare-and-swap of the protected record | run | old = record;
+action | run | turn = guarded(|| holder::resume::<Dispatch>(&mut self.holder, saved));
+action | run | let reply = loop {
+host compare-and-swap of the protected record | swap | let same = self.0 == old;
+host compare-and-swap of the protected record | swap | if same {
+host compare-and-swap of the protected record | swap | self.0 = new.to_vec();
+input | bounded | if b.len() < 1 << 20 { b.to_vec() } else { Vec::new() }
+host the protected record | struct MemoryStore | pub struct MemoryStore(Vec<u8>);
+error | from | match e {
+host names an open job of the machine | struct Job | pub struct Job(u64);
+config | struct Limits | pub limit: u64,
+config | struct Limits | pub burst: u64,
+config | struct Limits | pub period: u64,
+machine | struct Client | holder: Holder<Key, State>,
+host the protected record | struct Client | store: T,
+config | struct Client | suite: PhantomData<fn() -> S>,
+action | run | Turn::Save(record) => {
+action | run | match reply {
+action | run | Reply::Key(short) => Ok((short.unwrap_or_default(), Vec::new())),
+action | run | Reply::Request(request) => Ok((request, Vec::new())),
+action | run | Reply::Outputs(all) => Ok((Vec::new(), guarded(|| Zeroizing::new(all).iter().map(|x| Output::new(*x)).collect()))),
+error | run | Reply::Fail(e) => Err(e.into()),
+format | blind | let mut job = [0; 8];
+io | blind | rng.fill(&mut job).map(|()| {
+format | blind | u64::from_le_bytes(job)
+[code/sylvanite/src/file.rs]
+io | hold | let dir = File::open(&self.0)?;
+host the lock and the process | hold | dir.lock().map(|()| dir)
+io | lock | self.1 = self.hold().ok();
+io | lock | self.1.is_some()
+io | lock | self.release();
+io | open | let dir = dir.canonicalize()?;
+host the lock and the process | open | Ok(FileStore(dir, None, std::process::id()))
+host the lock and the process | current | if self.2 != std::process::id() {
+io | current | match fs::read(self.0.join("record")) {
+error | current | r => r.ok().filter(|b| !b.is_empty()),
+error | current | Err(e) if e.kind() == ErrorKind::NotFound => self.0.metadata().ok().map(|_| Vec::new()),
+io | read | self.current()
+host compare-and-swap of the protected record | swap | self.1.is_some() && self.current().as_deref() == Some(old) && self.replace(new).is_ok()
+host the lock and the process | release | self.1.take().filter(|_| self.2 == std::process::id()).map(|dir| dir.unlock());
+host the lock and the process | struct FileStore | pub struct FileStore(PathBuf, Option<File>, u32);
+io | open | let mut make = fs::DirBuilder::new();
+io | open | std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+io | open | make.recursive(true).create(&dir)?;
+io | open | let made = std::path::absolute(&dir)?.ancestors().take_while(|d| !d.exists()).count();
+io | open | dir.ancestors().skip(1).take(made.max(1)).try_for_each(|d| File::open(d)?.sync_all())?;
+io | replace | fresh.write_all(record)?;
+io | replace | fresh.sync_all()?;
+io | replace | fs::rename(self.0.join("record.tmp"), self.0.join("record"))?;
+io | replace | File::open(&self.0)?.sync_all()
+config | open | if std::os::unix::fs::MetadataExt::mode(&dir.metadata()?) & 0o77 != 0 {
+io | replace | let mut fresh = File::create_new(self.0.join("record.tmp"))?;
+io | replace | let _ = fs::remove_file(self.0.join("record.tmp"));
+[code/wasm/src/holder.rs]
+format | call | b"validate" => Call::Validate(a.bytes()?.into()),
+format | call | b"load" => Call::Load(a.bytes()?.into()),
+action | put_turn | match turn {
+action | put_turn | Turn::End(reply) => put_reply(reply),
+action | put_turn | Turn::Save(record) => [b"save", &record[..]].into_iter().for_each(put),
+machine | holder_new | let new: Holder = RefCell::new(holder::new::<Schemes>(code, limit, burst, period, trusted, &list).ok_or(Error::Malformed)?);
+machine | holder_begin | put_turn(holder::begin::<Schemes, _>(&mut h.borrow_mut(), read.then(|| record.into()), call(a)?, &mut Host));
+machine | holder_resume | put_turn(holder::resume::<Schemes>(&mut h.borrow_mut(), a.number()? != 0));
+format | call | Ok(match a.bytes()? {
+format | call | b"blind" => {
+format | call | b"cancel" => Call::Cancel(a.number()?),
+action | put_reply | put(if let Reply::Fail(_) = reply { b"fail" } else { b"done" });
+action | put_reply | match reply {
+action | put_reply | Reply::Key(short) => put(&short.unwrap_or_default()),
+action | put_reply | Reply::Request(request) => put(&request),
+action | put_reply | Reply::Outputs(all) => all.iter().for_each(|x| put(x)),
+action | put_reply | Reply::Fail(e) => put(match e {
+format | holder_new | let (limit, burst, period, trusted) = (a.number()?, a.number()?, a.number()?, a.number()? != 0);
+format | holder_begin | let (read, record) = (a.number()? != 0, a.bytes()?);
+[code/wasm/js/src/oprf.ts]
+io | OprfClient.run | const { engine, store } = this.o, op = args[0];
+host the lock and the process | OprfClient.run | const release = op == "finalize" ? await wait().catch(() => undefined) : () => {};
+host the lock and the process | OprfClient.run | release?.();
+io | OprfClient.run | const read = !release || (op != "finalize" && op != "blind") ? 0 : await store.update<Uint8Array>(this.name, old => (record = old)).then(() => +(record?.length !== 0), () => 0);
+clock | OprfClient.evaluate | const job = crypto.getRandomValues(new Uint8Array(8)), now = () => Math.floor((this.o.now ?? Date.now)() / 1000);
+io | OprfClient.evaluate | const response = await Promise.race([(async () => send(request, stop.signal))(), late]);
+io | OprfClient.evaluate | await this.run("cancel", job).catch(() => {});
+action | OprfClient.run | while (asText(name) == "save") {
+host compare-and-swap of the protected record | OprfClient.run | record = out[0];
+io | OprfClient.validate | return (await this.run("validate", publicKey))[0];
+io | OprfClient.load | await this.run("load", short);
+io | OprfClient.evaluate | const [request] = await this.run("blind", job, now(), info, ...inputs);
+host compare-and-swap of the protected record | - | const same = (a: Uint8Array, b: Uint8Array) => a.length == b.length && a.every((x, i) => x == b[i]);
+io | OprfClient.evaluate | try {
+host compare-and-swap of the protected record | OprfClient.run | let record: Uint8Array | undefined, hit = false, name: Bytes, out: Bytes[];
+io | OprfClient.run | try {
+io | OprfClient.run | [name, ...out] = await engine.call("holder_begin", this.handle, read, record ?? NONE, ...call);
+host compare-and-swap of the protected record | OprfClient.run | const swap = (old?: Uint8Array) => ((hit = same(old ?? NONE, record ?? NONE)) ? out[0] : old);
+host compare-and-swap of the protected record | OprfClient.run | const saved = await store.update<Uint8Array>(this.name, swap).then(() => +hit, () => 0);
+input | OprfClient.run | }).finally(() => call.forEach(a => isBytes(a) && a.fill(0)));
+machine | OprfClient.use | await client.inTurn(() => o.engine.call("free", handle));
+format | - | const NONE = new Uint8Array();
+host the lock: one call and one client at a time | OprfClient | private queue: Promise<unknown> = Promise.resolve();
+machine | OprfClient.constructor | private constructor(private readonly o: OprfOptions, private readonly name: string, private readonly handle: Bytes) {}
+io | OprfClient.use | const [handle] = await o.engine.call("holder_new", o.scheme, o.limit ?? 8, o.burst ?? 2, o.periodSeconds ?? 86400, +!!o.trusted, ...o.keys);
+io | OprfClient.use | try {
+host the lock: one call and one client at a time | OprfClient.inTurn | const result = this.queue.then(f);
+host the lock: one call and one client at a time | OprfClient.inTurn | this.queue = result.catch(() => {});
+io | OprfClient.run | [name, ...out] = await engine.call("holder_resume", this.handle, saved);
+error | OprfClient.run | if (asText(name) == "fail") throw new SylvaniteError(asText(out[0]), "the OPRF client refused: " + asText(out[0]));
+io | OprfClient.run | return this.inTurn(async () => {
+clock | OprfClient.evaluate | const late = new Promise<never>((_, f) => stop.signal.addEventListener("abort", () => f(new SylvaniteError("Network", "no response in time"))));
+input | OprfClient.run | const call = args.map(a => (isBytes(a) ? copy(a) : a));
+host the lock and the process | OprfClient.run | const wait = async () => (this.o.lock ? this.o.lock(this.name) : lock(store, this.name, AbortSignal.timeout(millis(this.o.timeoutSeconds))));
+input | currentKey | export async function currentKey(engine: Remote, list: Uint8Array, tokenType: string, now = Date.now()): Promise<[Bytes, string]> {
+input | currentKey | const [reference, path] = await engine.call("list_key", list, tokenType, Math.floor(now / 1000));
+input | OprfClient.token | try {
+input | OprfClient.token | await engine.call("free", ticket).catch(() => {});
+input | OprfClient.token | secrets.push(...await engine.call("client_ticket_header", ticket, secrets[1]));
+input | OprfClient.token | for (const s of secrets) s.fill(0);
+input | OprfClient.token | const [ticket, input, info] = await engine.call("client_ticket_new", scheme, issuer, keys[0], extensions, field, site), secrets = [input];
+input | OprfClient.token | const { engine, scheme, keys, now } = this.o, length = asNumber((await engine.call("shape", scheme))[3]);
+input | OprfClient.token | if (!same((await currentKey(engine, list, scheme, now?.()))[0], keys[0])) throw new SylvaniteError("NoKey", "not the current key");
+input | OprfClient.token | if (response.length != length) throw new SylvaniteError("Refused", "not a response");
+input | OprfClient.token | const response = await send((await engine.call("client_ticket_request", ticket, request))[0], signal);
+input | OprfClient.token | secrets.push(...await this.evaluate([input], info, post));
+host the lock and the process | OprfClient.use | if (!o.lock && !o.store.lock && o.store.constructor !== MemoryStore && !(globalThis.indexedDB && globalThis.navigator?.locks)) throw new SylvaniteError("Malformed", "without Web Locks, pass a lock");
+input | OprfClient.use | if (!o.keys.every(isBytes)) throw new SylvaniteError("Malformed", "keys are bytes");
+input | OprfClient.use | const client = new OprfClient(o, "oprf " + (/^https?:/i.test(o.server) ? new URL(o.server).origin : o.server), handle);
+input | OprfClient.evaluate | if ([info, ...inputs].some(x => typeof x == "number")) throw new SylvaniteError("Input", "inputs are bytes or text");
+input | OprfClient.token | async token(list: Uint8Array, issuer: string, url: string | URL, first: Response, send: Send, extensions: Uint8Array = NONE): Promise<string> {
+input | OprfClient.token | const to = new URL(url), site = to.host, field = first.headers.get("WWW-Authenticate") ?? "";
+input | OprfClient.token | if (first.status != 401 || first.redirected || field.length > 16384 || !asNumber((await engine.call("secure", to.protocol.slice(0, -1), to.hostname))[0])) throw new SylvaniteError("Challenge", "not a 401 over TLS");
+input | OprfClient.use | if (o.now && o.now() < 1e11) throw new SylvaniteError("Malformed", "now is in milliseconds");
+input | OprfClient.evaluate | if (!isBytes(response)) throw new SylvaniteError("Malformed", "send returns a Uint8Array");
+input | OprfClient.evaluate | return await this.run("finalize", job, response.length <= 2 ** 20 ? response : NONE, now());
+clock | OprfClient.evaluate | const stop = new AbortController();
+clock | OprfClient.evaluate | this.o.engine.call("pause", millis(this.o.timeoutSeconds)).catch(() => {}).then(() => stop.abort());
+action | currentKey | return [reference, asText(path)];
+input | OprfClient.use | static async use<T>(o: OprfOptions, f: (client: OprfClient) => Promise<T>): Promise<T> {
+input | OprfClient.use | return await f(client);
+input | OprfClient.validate | async validate(publicKey: Uint8Array): Promise<Bytes | undefined> {
+input | OprfClient.load | async load(short: Uint8Array): Promise<void> {
+input | OprfClient.evaluate | async evaluate(inputs: (Uint8Array | string)[], info: Uint8Array | string, send: Send): Promise<Bytes[]> {
+io | OprfClient.token | const post: Send = async (request, signal) => {
+io | OprfClient.token | return response;
+action | OprfClient.token | return asText(secrets[2]);
+input | OprfClient.inTurn | private inTurn<T>(f: () => Promise<T>): Promise<T> {
+action | OprfClient.inTurn | return result;
+input | OprfClient.run | private run(...args: Arg[]): Promise<Bytes[]> {
+action | OprfClient.run | return out;

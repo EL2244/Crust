@@ -1,0 +1,109 @@
+import NistP.Routines.Adx521.MulCode
+import NistP.Cores.Common.Spec
+import NistP.Arith.NetSound
+import NistP.Word.NormSound
+import NistP.Word.LanesTopSound
+/-!
+# The table lookups of [k]P
+
+The planes of half words and the shuffles give, for each digit, the entry of the table that the digit names, with `y` negated
+if the digit is negative.  `plain` says so with one selection a word; it is compared with the code case by case.
+-/
+namespace NistP.Routines.Adx521.Mul
+open NistP.Cores Isa NistP.Arith NistP.Arith.Net NistP.Word Isa.Word
+
+/-- The entry for the six bits `v`. -/
+def entryOf (v : Nat) : Nat := if 32 ≤ v then v - 32 else 31 - v
+
+/-- The limbs of 4 p. -/
+def fourP (l : Nat) : W := if l = 0 then 2 ^ 59 - 4 else 2 ^ 59 - 2
+
+/-- `c - w`, or as the code has it: the complement, plus 1, plus `c`. -/
+def minus (direct : Bool) (i : Nat) (c : W) (w : Atom) : List Stmt :=
+  [.op .xor w (.c (-1)) (.c 0), .op .sub (.n i) (.c (-1)) (.c 0), if direct then .op .sub (.c c) w (.c 0) else .op .add (.n (i + 1)) (.c c) (.c 0)]
+
+def negs (direct : Bool) : Nat → List Nat → List Stmt
+  | _, [] => []
+  | i, e :: r => minus direct i (fourP (e % 9)) (.n (18 * (e / 9) + 9 + e % 9)) ++ negs direct (i + 3) r
+
+def sels (k n : Nat) : List Stmt :=
+  (List.range n).flatMap fun i => .cat [⟨.n (576 + i / 8), 6 * (i % 8) + 1, 6⟩] ::
+    ((List.range 9).map fun l => .sel (.n (k + 864 + 19 * i)) ((List.range 64).map fun v => .n (18 * entryOf v + l))) ++
+    (List.range 9).map fun l => .sel (.n (k + 864 + 19 * i)) ((List.range 64).map fun v =>
+      .n (if 32 ≤ v then 18 * entryOf v + 9 + l else k + 2 + 3 * (9 * entryOf v + l)))
+
+/-- What `group` computes, by selections. -/
+def eight : Fn := ⟨577, negs false 577 (List.range 288) ++ sels 577 8, (List.range 8).flatMap fun i => nodes (1442 + 19 * i) 18⟩
+
+/-- What `look` computes, by selections and the carries of y. -/
+def plain (direct : Bool) : Fn where
+  nIn := 587
+  body := negs direct 587 (List.range 288) ++ (sels 587 87 ++ (List.range 87).map fun i => .app 4 (nodes (1461 + 19 * i) 9) 9)
+  outs := (List.range 87).flatMap fun i => nodes (1452 + 19 * i) 9 ++ nodes (3104 + 9 * i) 9
+
+theorem negs_sat {F : Calls} {σ : Nat → W} {r : List Stmt} : ∀ {l : List Nat} {i : Nat},
+    Sat F σ i (negs false i l ++ r) → Sat F σ i (negs true i l ++ r)
+  | [], _, h => h
+  | e :: l, i, ⟨h1, h0, h2, h3⟩ => by
+    refine ⟨h1, h0, ?_, negs_sat h3⟩
+    simp only [Stmt.Sat, Op.eval, Atom.eval, Stmt.width, Bool.false_eq_true, ite_false, ite_true] at h1 h0 h2 ⊢
+    rw [h2, h0, h1, show (-1 : W) = BitVec.allOnes 64 from rfl, BitVec.xor_allOnes, BitVec.add_comm, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
+      BitVec.neg_eq_not_add (σ _)]
+    rfl
+
+theorem plain_wf : (plain true).wf = true ∧ (plain false).wf = true := by native_decide
+
+theorem plain_eq (F : Calls) (x : List W) : (plain false).eval F x = (plain true).eval F (pad 587 x) := by
+  have w : wfBody 587 (plain false).body = true := by
+    have := plain_wf.2; simp only [Fn.wf, Bool.and_eq_true] at this; exact this.1
+  have := (plain true).eval_of_sat plain_wf.1 (negs_sat ((plain false).nodes_sat F x w))
+  have e : (plain false).eval F x = (plain true).outs.map (·.eval ((plain false).nodes F.fn x)) := by
+    simp only [Fn.eval, plain]
+  rw [e, ← this]
+  refine congrArg _ ?_
+  exact List.map_congr_left fun j hj => (plain false).nodes_in F x j (List.mem_range.1 hj)
+
+def cases : List (List Bits × List Nat) := (List.range 8).map fun i => ([⟨576, 6 * i + 1, 6⟩], (List.range 18).map (18 * i + ·))
+
+def flatGroup : Fn := (flatten (pickTable (fun _ => true) table 0) 1 group).getD default
+theorem group_flat : (flatten (pickTable (fun _ => true) table 0) 1 group).any (· == flatGroup) = true := by native_decide
+theorem look_plain : sameFn (Sym.Trie.nil.set 12 eight) 1 look (plain false) = true := by native_decide
+
+def lane (i : Nat) : Bool := (Lanes.prep flatGroup).any fun F => (Lanes.prep eight).any fun G =>
+  (cases[i]?).all fun p => Lanes.sameLanes false ((64 * flatGroup.nIn).log2 + 1) F G p.1 p.2
+theorem lane0 : lane 0 = true := by native_decide
+theorem lane1 : lane 1 = true := by native_decide
+theorem lane2 : lane 2 = true := by native_decide
+theorem lane3 : lane 3 = true := by native_decide
+theorem lane4 : lane 4 = true := by native_decide
+theorem lane5 : lane 5 = true := by native_decide
+theorem lane6 : lane 6 = true := by native_decide
+theorem lane7 : lane 7 = true := by native_decide
+theorem covered : (Nat.beq flatGroup.outs.length eight.outs.length && allBelow (fun j => cases.any (·.2.contains j)) flatGroup.outs.length) = true := by native_decide
+
+theorem lanes_ok : Lanes.sameByLanes false flatGroup eight cases = true := by
+  have h : ∀ i < 8, lane i = true := fun i hi => by interval_cases i; exacts [lane0, lane1, lane2, lane3, lane4, lane5, lane6, lane7]
+  rw [Lanes.sameByLanes, covered, Bool.true_and]
+  have z := h 0 (by decide)
+  simp only [lane, Option.any_eq_true] at h z
+  obtain ⟨F, e, G, e', -⟩ := z
+  simp only [e, e', List.all_eq_true]
+  intro p hp
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp
+  obtain ⟨_, a, _, b, c⟩ := h i (by simpa [cases] using hi)
+  cases e.symm.trans a; cases e'.symm.trans b
+  rwa [List.getElem?_eq_getElem hi] at c
+
+theorem group_eq (x : List W) : calls.fn 12 x = eight.eval calls x := by
+  obtain ⟨a, e, h⟩ := (Option.any_eq_true ..).1 group_flat
+  rw [(implements 12 group rfl x).1, ← flatten_sound (Implements.inlines implements _) e, eq_of_beq h, Lanes.sameByLanes_sound lanes_ok]
+
+theorem look_eq (x : List W) : look.eval calls x = (plain true).eval calls (pad 587 x) := by
+  rw [← plain_eq]
+  refine sameFn_sound (fun i g hg y => ?_) look_plain x
+  rw [Sym.Trie.get_set] at hg
+  split at hg
+  · cases hg; subst_vars; exact group_eq y
+  · simp at hg
+
+end NistP.Routines.Adx521.Mul

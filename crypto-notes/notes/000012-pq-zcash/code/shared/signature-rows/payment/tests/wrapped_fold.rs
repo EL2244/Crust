@@ -1,0 +1,32 @@
+use auth::{rows::*, *}; use base::*; use payment::{wallet::*, leaf::*, ledger::*, proofs::*, schedule::Params, tx::*}; use stamp::{*, recursion::*}; use prover::{circuit::*, field::*, hash::*, prove::*}; use std::sync::Arc;
+fn job(p: &Params, pol: Dg, f: impl Fn(&Dg) -> AuthWit) -> (Wit, Chain, Tx) { let mut r = Rng::new(1); let mut fresh = |v| { let nk = r.dg(); Coin { note: Note { a: 0, v, rcm: r.dg(), pk: pk(&nk, &pol), sp: Z }, nk, pol, ..Default::default() } }; let mut coins = vec![fresh(1_000_000), fresh(1_000_000)];
+    let mut ch = Chain::new(p, &coins.iter().map(|c| (c.note, [0; 16])).collect::<Vec<_>>()); for c in &mut coins { c.pos = ch.ar.outs[0].iter().find(|o| o.x == c.note.cm()).unwrap().pos; }
+    for _ in 0..3 { let t = Tx { expiry: ch.tip() as u32 + 1, ..Default::default() }.encode(p); ch.apply(&Ideal, &Block { txs: vec![t], ..Default::default() }).unwrap(); }
+    let pl = Plan { ins: coins.iter().flat_map(|c| slots(&ch, c, true, 0, &mut Log::default()).unwrap()).collect(), outs: (0..2).map(|_| (OutW { note: fresh(1_000_000).note, ..Default::default() }, [0; 16])).collect(), base: 7, k: 2, theta: coins[0].nk, pol, ctx: ch.anchor(), ..Default::default() };
+    let tx = Tx { expiry: p.expiry(ch.tip() / 2 + 1), parts: vec![pl.part(p)], ..Default::default() }; (pl.wit(p, &tx, 0, f(&pl.msg(p, &tx))), ch, tx) }
+const OUT: &str = "11,56,1,1,8,0,300,6,10,8,0,4,8,4,0@40"; const CL: Class = Class { ins: 2, outs: 2, bus: false };
+fn sys(set: usize, var: usize, one: bool, out: &str) -> (Params, Real) { let mut p = Params::new(4, 5, 7, [2, 2, 0, 0, 2, 3, 126], [3, 3, 3, 3, 7]); (p.one, p.det) = (one, 3); p.td = hk("td", &[7; 8]); p.ml = Some(Ml::new(set, var, 2 - one as usize, false, &Shape::parse(out)));
+    let mut c = Config::of(Profile::SmallTest); (c.deep, c.cover, c.term) = (None, 0, "11,64,1,0,0,1,64,6,10,8,0,6,5,4,0@13".into()); c.pair = "12,64,1,0,0,0,96,6,11,8,0,6,6,4,0@11".into(); c.wide = Some(("13,64,1,0,0,0,192,6,12,8,0,6,7,4,0@12".into(), vec![4, 4], 4)); let r = Real::wrapped(&p, LEAF_TEST_799, out, vec![Class { ins: 2, outs: 4, bus: false }, CL], c); (p, r) }
+fn nat(r: &Registry, s: &Stamp, y: &Wit, coins: &[u64], t: &mut Trace) -> (Agg, String) { failed(); let l: Finish = Arc::new(y.clone()); let a = build_wrap(&mut Cx::native(), r, true, 4, &s.agg, Some(&l), coins, t); (a, failed().join(",")) }
+fn mine(p: &Params, rl: &Real, ch: &Chain, tx: &Tx, s: &Stamp) -> bool { let b = Block { txs: vec![Tx { expiry: ch.tip() as u32 + 1, ..Default::default() }.encode(p), tx.encode(p)], evidence: vec![(vec![0], s.encode())], ..Default::default() }; let o = ch.clone().apply(rl, &b).err(); eprintln!("mine {o:?} {:?}", failed()); o.is_none() }
+/// adaptive fold cheater: loses on the real fold, wins when k0 or t is left unabsorbed
+#[test] fn cheat() { let (p, rl) = sys(87, 5, true, OUT); let (ml, r, t) = (p.ml.unwrap(), &rl.tower.r, &rl.tower); let (a, b) = (MlSigner::new(ml, &[1; 4], TY_DIRECT), MlSigner::new(ml, &[2; 4], TY_DIRECT));
+  // victim a; thief b signs, forges the inner proof with other matrices
+  let (w, ..) = job(&p, a.policy().root(), |m| a.wit(m)); let (x, y) = split(&p, &CL, &w); let m = y.auth.ml[0].1; let yb = Wit { auth: b.wit(&m), ..y.clone() };
+  let xe = { let mut c = Cx::native(); val(&finishing(&mut c, &p, &yb).0) }; failed();
+  let mut q = p.clone(); q.td = hk("td", &[8; 8]); let mut fake = setup_id(&q, &CL, &Shape::parse(LEAF_TEST_799), 2).0; fake.vk = r.key; let mut r3 = r.clone(); r3.c[2] = Some(fake.clone());
+  let wt = witness(&q, &CL, &fake, &Wit { sim: Some(([8; 8], xe)), ..x.clone() }).0; let f = t.leaf(1, xe, prove(&fake, &r.key, wt, &[4; 4], false).unwrap());
+  let nc = ncoins(r.node[4].as_ref().unwrap().1); let n = nc - 25; let co0 = prg(&[6; 4], 0, nc);
+  for (mode, cut) in [("k0", None), ("t", None), ("none", None), ("k0", Some((0, 12))), ("t", Some((4, 16)))] { let mut co = co0.clone(); let mut t1 = Trace { cut, ..Default::default() }; let e = nat(&r3, &f, &yb, &co, &mut t1).1; assert_eq!(e, "agg.acc"); let sent = t1.sent.clone(); let mut won = None;
+    for it in 0..40 { let mut ta = Trace { cut, replay: sent.clone(), ..Default::default() }; let e = nat(&r3, &f, &yb, &co, &mut ta).1; if e.is_empty() { won = Some(it); break; } assert_eq!(e, "agg.acc");
+      let g = ta.gap; for i in 0..3 { co[n - 6 + i] ^= g.0[i]; } let mut tb = Trace { cut, replay: sent.clone(), ..Default::default() }; nat(&r3, &f, &yb, &co, &mut tb); let dd: Vec<u64> = (0..4).map(|i| ta.d[i] ^ tb.d[i]).collect();
+      if mode == "k0" { for i in 0..4 { co[n + 12 + i] ^= dd[i]; } } if mode == "t" { let s = co[n + 16..].to_vec(); let mut u = [0u64; 4]; for i in (0..4).rev() { let mut v = dd[i]; for j in i + 1..4 { v ^= kmul(u[j], s[j - i]); } u[i] = kmul(v, kinv(s[0])); } for i in 0..4 { co[n + i] ^= u[i]; } }
+      if mode != "none" { let mut tc = Trace { cut, replay: sent.clone(), ..Default::default() }; nat(&r3, &f, &yb, &co, &mut tc); assert_eq!(tc.c, ta.c); } }
+    assert_eq!(won.is_some(), cut.is_some()); } }
+#[test] fn mixed() { let (p, rw) = sys(87, 5, true, OUT); let inl = "11,56,1,1,8,0,300,6,10,8,0,4,8,4,0@41"; let mut p0 = p.clone(); p0.det = 0; p0.ml = Some(Ml::new(87, 5, 1, false, &Shape::parse(inl))); assert_eq!(p0.ml.unwrap().alg(), p.ml.unwrap().alg());
+  let q = p.clone(); let app = App { reg: p.ml.map(|g| g.r.clone()), f: Arc::new(move |c, w| finishing(c, &q, w.and_then(|w| w.downcast_ref()).unwrap_or(&Wit::default()))) };
+  let t = Tower::wrapped(vec![vec![setup_id(&p, &CL, &Shape::parse(LEAF_TEST_799), 1).0], vec![setup_id(&p0, &CL, &Shape::parse(inl), 2).0]], vec![(1, OUT.into(), app)], rw.tower.cfg.clone());
+  let rl = Real { p: p.clone(), classes: vec![CL, CL], tower: t, cert: None }; let t = &rl.tower; let a = MlSigner::new(p.ml.unwrap(), &[1; 4], TY_DIRECT); let (w, ch, tx) = job(&p, a.policy().root(), |m| a.wit(m)); let (x, y) = split(&p, &CL, &w);
+  let s = rl.prove(&x, &[1; 4]).unwrap(); let o = rl.finish(&s, &y, &[2; 4]).unwrap(); let ci = t.circuit(1); let (wt, ok) = witness(&p0, &CL, ci, &w); assert!(ok); let i = t.leaf(1, wt.x[1..5].try_into().unwrap(), prove(ci, &ci.vk, wt, &[3; 4], false).unwrap());
+  let u = t.finalize(&t.aggregate(vec![o.clone(), i.clone()]).unwrap().project({ let mut n = 0; move |_| { n += 1; n == 1 } }).unwrap(), false).unwrap();
+  assert!(o.agg.stmt == i.agg.stmt && mine(&p, &rl, &ch, &tx, &o) && mine(&p, &rl, &ch, &tx, &i) && mine(&p, &rl, &ch, &tx, &u) && !mine(&p, &rl, &ch, &tx, &s)); }

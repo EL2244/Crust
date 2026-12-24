@@ -1,0 +1,120 @@
+import MoulinMajority.Sealed.Adaptive.Keys.Proof.CoreFrame
+noncomputable section
+variable [MoulinMajority.Adaptive.Bad]
+set_option linter.unusedSectionVars false
+namespace MoulinMajority.Adaptive.Sealed.Keys.Core
+open Classical Finset Function Common Common.Threshold Common.Hop
+open MoulinMajority.Adaptive.Sessions hiding Room Given
+open MoulinMajority.Sessions (Mac Still Upto put_same calls_none both_ask avg_unif_set fill_all puts_off puts_at puts avg_swap mean_sample mean_bind mean_map on_le_budget mean_ret serve_plain mean_draw serve_bind' serve_nest via_call' lookup_new)
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+open Moulin.Engine (nth)
+open MoulinMajority.Adaptive.Sealed.Core (lockAt answers batchAt spend phaseAt commons Like Shade rooted Late lastOf spent Stocked Grown)
+variable {G : Setup} {α β : Type} {W : Gear G}
+variable {w : Both W} {m : ℕ} {i : Party G} {run p : ℕ}
+
+/-- The seat b after a step of a, with its new age, and what the step says. -/
+def aged (a b : Seat G) : Seat G := { b with proc.age := if b.proc.depth = 0 then 0 else a.proc.age + 1 }
+def stamp (a b : Seat G) : Option (Task G × Dig × ℕ) := if b.proc.depth = 0 then none else some (b.proc.t, b.proc.rid, a.proc.age)
+abbrev spoke' (wd : Word G) (a b : Seat G) (y : Option (Record G)) : Said G := { word := wd, mark := stamp a b, stored := y.map (·.1) }
+namespace Both
+/-- The books when truly starts, with the chest c. -/
+abbrev booked (w : Both W) (i : Party G) (p : ℕ) (b : Seat G) (c : Chest G) (y : Option (Record G) := none) : Books W :=
+  { w.B with desk := update w.B.desk i (placed (w.mendedDesk i) p (some b) y), chest := c }
+theorem left_some {a x wd b y s'} (hl : (w.S.desk i).procs p = some a) (L : lefts W w.g i (a.take W i (w.S.desk i).armed x) w.s = (some (wd, b, y), s')) :
+    w.left i (.inr (.give p x)) = ((spoke' wd a b y, placed (w.S.desk i) p (some (aged a b)) y), s') := by
+  simp only [left, Desk.step, hl, runs_bind, lefts, L]; rfl
+theorem left_none {a x s'} (hl : (w.S.desk i).procs p = some a) (L : lefts W w.g i (a.take W i (w.S.desk i).armed x) w.s = (none, s')) :
+    w.left i (.inr (.give p x)) = (({}, w.S.desk i), s') := by
+  simp only [left, Desk.step, hl, runs_bind, lefts, L]; rfl
+theorem acts_give {x a' y d c} (hr : (w.B.desk i).procs p = some a')
+    (r : mocks w.g w.B i ((w.mendedDesk i).step W i (.inr (.give p x))) w.B.chest w.σ = .pure (((y, d), c), w.σ)) :
+    acts w.g (stepping i (.inr (.give p x))) w.B w.σ = acts w.g (match d.procs p with
+      | some b => (fun wd => { y with word := wd }) <$> truly i (w.B.mended i a') b y.stored x y.word
+      | none => pure y) { w.B with desk := update w.B.desk i d, chest := c } w.σ := by
+  unfold stepping
+  refine (acts_then _ (acts_get ..)).trans ((acts_then _ (acts_lift _ r)).trans ((acts_then _ (acts_set ..)).trans ?_))
+  simp only [hr, Option.map_some]; cases d.procs p <;> rfl
+/-- A step that a process takes. -/
+theorem steps_some {a a' x wd b y s'} (h : w.Inv m) (hl : (w.S.desk i).procs p = some a) (hr : (w.B.desk i).procs p = some a')
+    (L : lefts W w.g i (a.take W i (w.S.desk i).armed x) w.s = (some (wd, b, y), s')) {m'}
+    (R : let e : Event (layered W) := .step i run (.inr (.give p x)) (spoke' wd a b y) []; let a'' := w.B.mended i a'
+      s'.Apart → s'.Clean → Fits W w.g s' w.K → Budget (w.S.log.add e) → Capped (w.S.log.add e) → ∃ wd' b' y' B d z u used fedX opened,
+      mocks w.g w.B i (a''.take W i (w.S.desk i).armed x) w.B.chest w.σ = .pure ((some (wd', b', y'), s'.toChest), w.σ) ∧
+      stamp a'' b' = stamp a b ∧ y'.map (·.1) = y.map (·.1) ∧
+      acts w.g (truly i a'' (aged a'' b') (y.map (·.1)) x wd') (w.booked i p (aged a'' b') s'.toChest y') w.σ = .pure ((wd, B), d, z, u, used) ∧
+      Inv ⟨w.g, ⟨w.S.log.add e, update w.S.desk i (placed (w.S.desk i) p (some (aged a b)) y)⟩, s', { B with log := w.B.log.add e }, d, z, u, used, fedX, opened, w.K⟩ m') :
+    w.Steps i run (.inr (.give p x)) m' := by
+  have l := left_some hl L
+  intro A cl ft bu cp
+  simp only [seats, l] at A cl ft bu cp ⊢
+  obtain ⟨wd', b', y', B, d, z, u, used, fedX, opened, r, st, ey, T, I⟩ := R A cl ft bu cp
+  refine ⟨B, d, z, u, used, fedX, opened, ?_, I⟩
+  have r' : mocks w.g w.B i ((w.mendedDesk i).step W i (.inr (.give p x))) w.B.chest w.σ =
+      .pure (((spoke' wd' (w.B.mended i a') b' y', placed (w.mendedDesk i) p (some (aged (w.B.mended i a') b')) y'), s'.toChest), w.σ) := by
+    simp only [Desk.step, hr, Option.map_some, (h.static.armed i).1]
+    rw [mocks_then _ r, ← (h.static.armed i).1]; exact mocks_pure ..
+  rw [acts_give hr r']
+  simp only [update_self, spoke', st, ey]
+  exact (acts_then (fun v => pure ({ word := v, mark := stamp a b, stored := y.map (·.1) } : Said G)) T).trans (acts_pure ..)
+/-- The books with another desk and log. -/
+abbrev shell (b : Books W) (d : Party G → Desk G) (l : Log (layered W)) : Books W := { b with desk := d, log := l }
+/-- The same, for a run of truly that reads neither desks nor the log. -/
+theorem steps_shell {a a' x wd b y s'} (h : w.Inv m) (hl : (w.S.desk i).procs p = some a) (hr : (w.B.desk i).procs p = some a')
+    (L : lefts W w.g i (a.take W i (w.S.desk i).armed x) w.s = (some (wd, b, y), s')) {m'}
+    (R : let e : Event (layered W) := .step i run (.inr (.give p x)) (spoke' wd a b y) []; let a'' := w.B.mended i a'
+      s'.Apart → s'.Clean → Fits W w.g s' w.K → Budget (w.S.log.add e) → Capped (w.S.log.add e) → ∃ wd' b' y' B d z u used fedX opened,
+      mocks w.g w.B i (a''.take W i (w.S.desk i).armed x) w.B.chest w.σ = .pure ((some (wd', b', y'), s'.toChest), w.σ) ∧
+      stamp a'' b' = stamp a b ∧ y'.map (·.1) = y.map (·.1) ∧
+      (∀ k l, acts w.g (truly i a'' (aged a'' b') (y.map (·.1)) x wd') (shell { w.B with chest := s'.toChest } k l) w.σ = .pure ((wd, shell B k l), d, z, u, used)) ∧
+      Inv ⟨w.g, ⟨w.S.log.add e, update w.S.desk i (placed (w.S.desk i) p (some (aged a b)) y)⟩, s',
+        shell B (w.booked i p (aged a'' b') s'.toChest y').desk (w.B.log.add e), d, z, u, used, fedX, opened, w.K⟩ m') :
+    w.Steps i run (.inr (.give p x)) m' := steps_some h hl hr L fun A cl ft bu cp =>
+  let ⟨wd', b', y', B, d, z, u, us, f, o, r, st, ey, T, I⟩ := R A cl ft bu cp; ⟨wd', b', y', _, d, z, u, us, f, o, r, st, ey, T _ w.B.log, I⟩
+theorem seated_grown (h : w.S.log = w.B.log) {a b N e y y'} : (w.grown i p N e y y').seated i p a b =
+    ⟨w.g, ⟨w.S.log.add e, update w.S.desk i (placed (w.S.desk i) p (some a) y)⟩, noted w.s N,
+      { w.booked i p b (noted w.s N).toChest y' with log := w.B.log.add e }, w.d, w.z, w.u, w.used, w.fedX, w.opened, w.K⟩ := by
+  simp only [seated, grown, ext, update_self, update_idem, h]
+/-- The logs grow by hashes and the shadows of i take the open messages. All processes stay. -/
+theorem Inv.keep (h : w.Inv m) {new x} {y : Said G} (A : Seen.Apart (new ++ w.s.seen)) (tr : True' w.g new []) (no : ∀ c v, (.inr (.inl c), v) ∉ new)
+    (n : y.stored = none) : let e : Event (layered W) := .step i run x y []
+    Inv ⟨w.g, ⟨w.S.log.add e, update w.S.desk i (w.S.desk i)⟩, { w.s with seen := new ++ w.s.seen },
+      { w.B with desk := update w.B.desk i (w.mendedDesk i), log := w.B.log.add e, chest := { w.s.toChest with seen := new ++ w.s.seen } }, w.d, w.z, w.u, w.used, w.fedX, w.opened, w.K⟩ m := by
+  have V := h.wider (dS := update w.S.desk i (w.S.desk i)) A tr (later_step (i := i) (run := run) w.S.log x y []) (fun j => by rw [update_eq_self]) no
+  have := h.desks (d' := w.mendedDesk i) V (h.names_hashed V) (h.stores_ext V (recs_same _ rfl) (recs_same _ rfl) (none_step n))
+    ⟨(h.static.armed i).1, fun r u => ((h.static.armed i).2 r u).ext V⟩ fun q => .inr ⟨q, rfl, rfl⟩
+  rw [← h.static.log]; exact this
+/-- An input that is refused on both sides. -/
+theorem steps_none {x m'} (h : w.Inv m) (le : m' ≤ m) (hi : i ∉ G.corrupt)
+    (no : ∀ a a', (w.S.desk i).procs p = some a → (w.B.desk i).procs p = some a' → w.ProcOk i a a' → ∃ new,
+      lefts W w.g i (a.take W i (w.S.desk i).armed x) w.s = (none, { w.s with seen := new ++ w.s.seen }) ∧ True' w.g new [] ∧ (∀ c v, (.inr (.inl c), v) ∉ new) ∧
+      (Seen.Apart (new ++ w.s.seen) → let a'' := w.B.mended i a'
+        mocks w.g w.B i (a''.take W i (w.S.desk i).armed x) w.B.chest w.σ = .pure ((none, { w.s.toChest with seen := new ++ w.s.seen }), w.σ))) :
+    w.Steps i run (.inr (.give p x)) m' := by
+  rcases h.procs i hi p with ⟨hl, hr⟩ | ⟨a, a', hl, hr, ok⟩
+  · have l : w.left i (.inr (.give p x)) = (({}, w.S.desk i), w.s) := by simp only [left, Desk.step, hl]; rfl
+    intro A cl ft bu cp
+    simp only [seats, l] at A cl ft bu cp ⊢
+    refine ⟨{ w.B with desk := update w.B.desk i (w.mendedDesk i), chest := w.s.toChest }, w.d, w.z, w.u, w.used, w.fedX, w.opened, ?_,
+      (h.mono le).keep (new := []) A.1 ⟨nofun, nofun⟩ nofun rfl⟩
+    unfold stepping
+    refine (acts_then _ (acts_get ..)).trans ?_
+    refine (acts_then (a := (({}, w.mendedDesk i), w.s.toChest)) (b' := w.B) (σ' := w.σ) _ (acts_lift _ ?_)).trans ?_
+    swap; refine (acts_then _ (acts_set ..)).trans ?_; swap
+    · simp only [Desk.step, hr, Option.map_none, h.static.chest]; exact rights_pure ..
+    · simp only [hr, Option.map_none]; exact acts_pure ..
+  obtain ⟨new, L, tr, nc, R⟩ := no a a' hl hr ok
+  have l := left_none hl L
+  intro A cl ft bu cp
+  simp only [seats, l] at A cl ft bu cp ⊢
+  refine ⟨{ w.B with desk := update w.B.desk i (w.mendedDesk i), chest := { w.s.toChest with seen := new ++ w.s.seen } }, w.d, w.z, w.u, w.used, w.fedX, w.opened, ?_,
+    (h.mono le).keep A.1 tr nc rfl⟩
+  have r' : mocks w.g w.B i ((w.mendedDesk i).step W i (.inr (.give p x))) w.B.chest w.σ =
+      .pure ((({}, w.mendedDesk i), { w.s.toChest with seen := new ++ w.s.seen }), w.σ) := by
+    simp only [Desk.step, hr, Option.map_some, (h.static.armed i).1]
+    rw [mocks_then _ (R A.1)]; exact mocks_pure ..
+  rw [acts_give hr r']
+  simp only [hr, Option.map_some]
+  rcases x with (_ | _ | _ | _ | _ | _) | _ <;> exact (acts_then _ (acts_pure ..)).trans (acts_pure ..)
+end Both
+end MoulinMajority.Adaptive.Sealed.Keys.Core

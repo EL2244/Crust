@@ -1,0 +1,77 @@
+import Refine.MoulinSealedBound.Keys.Inner.Land
+open Common MoulinMajority
+/-! # From the message of a round to its result -/
+noncomputable section
+namespace Refine.Moulin.ShutKey
+open Rust hiding le span_loop slice_eq array_eq
+open Classical Finset Shared.Games Moulin.Proof Aeneas Aeneas.Std Aeneas.Std.WP Result moulin_core moulin_majority Refine.Moulin.Key
+open Refine.Moulin.Shut hiding bare Place InnerAt Shown Goes' InnerClaim Inner Turned EarlyGoes
+variable {G : Setup} {X : Tables} {kem : Dig} {C : engine.Engine → Here G → ℕ → CheckRest G → Prop} {ρ : ℕ} {y v : Bytes} {e : Bool}
+  {s s1 : keygen.KeyGen} {H : Here G} {a : Array U8 64#usize} {sid : Dig} {keep : OutputShares} {ch : channel.Channel}
+
+theorem after_rehash (H : Here G) (o x z u v) : rehash ((rehash H u).afterAt X o x z) v = rehash (H.afterAt X o x z) v := by
+  obtain ⟨⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, n⟩⟩ := H
+  cases n <;> rfl
+theorem message_rehash {b m} (h : MessageIs X .live H b m) (v : Bytes) : MessageIs X .live (rehash H v) b m :=
+  ⟨h.fields.imp fun _ _ f => FieldIs.rehash f v, h.entries⟩
+theorem flies_rehash (h : Flies .live H) (v : Bytes) : Flies .live (rehash H v) := ⟨RoundOk.rehash h.ok v, h.keyed, h.echoes, h.spread⟩
+theorem staged_rehash (h : Key.Staged X .live H) (v : Bytes) : Key.Staged X .live (rehash H v) := ⟨flies_rehash h.flies v, h.sized, h.more, h.back, h.fields⟩
+theorem late_rehash {k} (h : LateAt X .live ρ y sid keep (viewed s a) H k) (ev : bytes s.ch.view.val = v) : LateAt X .live ρ y sid keep (bare s) (rehash H v) k :=
+  ⟨⟨h.runs, h.laid, ChannelIs.rehash h.ch ev, h.task, h.attempts, h.past, h.named, h.committee,
+    ⟨h.kept.tied, h.kept.gram, h.kept.bits, h.kept.masks, h.kept.masksQ, h.kept.seeds, h.kept.more⟩, h.keys⟩, h.stage⟩
+theorem late_viewed {k} (h : LateAt X .live ρ y sid keep (bare s) H k) : LateAt X .live ρ y sid keep (viewed s s.ch.view) H k := h
+/-- The message leaves, whatever list the channel holds. -/
+theorem send_shut {m : Key.Message} (hc : ChannelIs .live e 0 (bareCh ch) H) (hm : MessageIs X .live H H.l.last m) (f : Key.Staged X .live H) :
+    channel.Channel.send (X := X.ext) ch m ⦃ z => bytes z.1.val = H.messageAt X H.l.last ∧ bareCh z.2 = { bareCh ch with fields := m.1, listed := m.2 } ⦄ :=
+  transfer (send_bare (E := X.ext) ch m) (hc.send_spec f.flies (fun _ => f.sized) hm)
+theorem waiting_of {m : Key.Message} {c} (hm : MessageIs X .live H H.l.last m) (f : Key.Staged X .live H) (st : H.l.start = 0)
+    (u : bareCh c = { bareCh s.ch with fields := m.1, listed := m.2 }) : Key.Waiting' X .live (bare { s with ch := c }) H :=
+  ⟨by show Waits X .live (bareCh c) H; rw [u]; exact ⟨hm, f.fields⟩, f.flies, f.back, st⟩
+theorem early_send (K : Checks X .live C) {c f m} (g : Key.EarlyGoes X .live kem C ρ y c H f (.Ok m, viewed s1 a)) (n0 : H.l.n ≠ 0)
+    (ev : bytes s1.ch.view.val = v) :
+    channel.Channel.send (X := X.ext) s1.ch m ⦃ z => EarlyGoes' X kem ρ y (rehash H v) f (.Ok (.Send z.1), { s1 with ch := z.2 }) ⦄ := by
+  obtain ⟨-, -, q⟩ := g
+  cases f with
+  | send S k =>
+    obtain ⟨_, ⟨⟩, st, hm, sg, d⟩ := q
+    have ea : bytes a.val = H.l.digest := d.ch.view n0
+    have hc : ChannelIs .live (keyed H.l.n) 0 (bareCh s1.ch) (rehash (H.sent' S) v) := ChannelIs.rehash d.ch ev
+    refine spec_mono (send_shut hc (message_rehash hm v) (staged_rehash sg v)) fun ⟨w, c2⟩ ⟨u1, u2⟩ =>
+      ⟨st, w, rfl, u1, sg.sized, waiting_of (s := s1) (message_rehash hm v) (staged_rehash sg v) d.start u2, ?_, C, a, K, ?_⟩
+    · show ChannelIs _ _ _ (bareCh c2) _
+      rw [u2]; exact hc.fields ..
+    · show EarlyAt X .live kem C ρ y { viewed s1 a with ch := { bareCh c2 with view := a } } (rehash (H.sent' S) (bytes a.val)) k
+      rw [u2, ea]; exact d.sent m.1 m.2
+  | fail => cases q
+  | _ => exact q.elim
+theorem early_stop {c f b} (g : Key.EarlyGoes X .live kem C ρ y c H f (.Err b, viewed s1 a)) (cl : Closed c) :
+    EarlyGoes' X kem ρ y (rehash H v) f (.Err b, s1) := by
+  have := g.stop cl
+  cases f with
+  | fail => exact this
+  | send S k => obtain ⟨-, _, u, -⟩ := this; cases u
+  | done => obtain ⟨-, -, _, u, -⟩ := this; cases u
+  | ask z => exact z.elim
+theorem late_send {s0 f m} (g : LateGoes X .live ρ y sid keep s0 H f (.Ok m, viewed s1 a)) (st : H.l.start = 0)
+    (ev : bytes s1.ch.view.val = v) :
+    channel.Channel.send (X := X.ext) s1.ch m ⦃ z => LateGoes' X kem ρ y sid keep (rehash H v) f (.Ok (.Send z.1), { s1 with ch := z.2 }) ⦄ := by
+  obtain ⟨-, q⟩ := g
+  cases f with
+  | send S k =>
+    obtain ⟨_, ⟨⟩, st', hm, sg, d⟩ := q
+    have d' := late_rehash d ev
+    refine spec_mono (send_shut d'.ch (message_rehash hm v) (staged_rehash sg v)) fun ⟨w, c2⟩ ⟨u1, u2⟩ =>
+      ⟨st', w, rfl, u1, sg.sized, waiting_of (s := s1) (message_rehash hm v) (staged_rehash sg v) st u2, ?_⟩
+    show LateAt X .live ρ y sid keep { bare s1 with ch := bareCh c2 } _ k
+    rw [u2]; exact d'.sent m.1 m.2
+  | fail => cases q
+  | _ => exact q.elim
+theorem late_stop {s0 f b} (g : LateGoes X .live ρ y sid keep s0 H f (.Err b, viewed s1 a)) (cl : Closed s0.ch) :
+    LateGoes' X kem ρ y sid keep (rehash H v) f (.Err b, s1) := by
+  have := g.stop cl
+  cases f with
+  | fail => exact this
+  | send S k => obtain ⟨-, _, u, -⟩ := this; cases u
+  | done => exact this.elim
+  | ask z k => exact g.2.elim
+end Refine.Moulin.ShutKey

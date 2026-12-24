@@ -1,0 +1,14 @@
+// fold.h: sum be_q db_k ds_m R[q][k][m] without R
+static void fold(const K*be,const K*db,const K*ds,K*out){static KV c[32],t,u,im[2][2],zt[2]; static K ca[1024],cp[128]; static u64 TQ8[8][16][16],Mx[16][16]; memset(c,0,sizeof c);
+ for(int q=0;q<TQ;q++){KV y[8]; int x=xq[q]; { u16 w[64]; w[0]=1; for(int k=0;k<6;k++){u16 s=WB[x>>k]; for(int i=0;i<(1<<k);i++)w[i+(1<<k)]=b16(w[i],s);} V a=VL(w),b=VL(w+32); KV*o=y; k0(o); kxb(LDK(be+q),_mm512_permutex2var_epi8(a,DE0,b),_mm512_permutex2var_epi8(a,DE1,b),o);
+   for(int k=0;k<3;k++){u16 s=WB[x>>(6+k)]; for(int i=0;i<(1<<k);i++){if(k==2)kc8(o+i,s,o+i+4); else k0(o+i+(1<<k)),kc16(o+i,s,o+i+(1<<k));}}}
+  u64 m=MM[WB[x>>9]],n=MM[WB[x>>10]]; for(int i=0;i<8;i++)UN for(int p=0;p<16;p++){V b=y[i].p[p],s=af(b,m); c[i].p[p]=vx(c[i].p[p],b); c[8+i].p[p]=vx(c[8+i].p[p],s); c[16+i].p[p]=vx(c[16+i].p[p],af(b,n)); if(24+i<MP/64)c[24+i].p[p]=vx(c[24+i].p[p],af(s,n));}} K ex=kget(c+16,0);
+ for(int i=0;i<16;i++)kv2aos(c+i,ca+64*i); tha(ZK,zt); tha(ZK+1,zt+1);
+ for(int p=0;p<8;p++){for(int j=0;j<128;j++){K s=K0; for(int r=0;r<8;r++)if(DD[p]>>r&1)s=kx(s,ca[8*j+r]); cp[j]=s;} mats(cp,Mx); for(int h=0;h<2;h++){tha(zt+h,&t,Mx); for(int o=0;o<16;o++)matv(t.p[o],TQ8[p][o]+8*h);}}
+ memset(im,0,sizeof im); for(int a=0;a<64;a++){SE e; sex(La[a],&e); for(int h=0;h<2;h++){dots(ZK[h].p,0,&e,0,1,u.p); for(int g=0;g<2;g++){tha(&u,&t,TQ8[4*g+(a>>4)]); kc16(&t,DU[a&15],im[g]+h);}}}
+ ykv(Lb,Lc); static KV w[BETA]; static SE s[BETA]; for(int g=0;g<2;g++){for(int h=0;h<2;h++)for(int o=0;o<16;o++)matv(im[g][h].p[o],Mx[o]+8*h); for(int h=0;h<BETA;h++){if(g)tha(YK[h]+1,&t,Mx),ka(w+h,&t); else tha(YK[h],w+h,Mx),sex(LDK(db+1+h),s+h);}} dots(w->p,16,s,1,BETA,t.p); aos2kv(ds,&u); K r=kdot(&t,&u,1),z=K0;
+ wide(SW); for(int j=0;j<5;j++){KV a; k0(&a); K b[64]; for(int p=1;p<8;p++){for(int m=0;m<4;m++)memcpy(b+16*m,GW+112*(4*j+m)+16*(p-1),256); aos2kv(b,&u); tha(&u,&t,TQ8[p]); ka(&a,&t);} for(int i=0;i<64;i++)b[i]=kb16(LDK(ds+16+4*j+(i>>4)),DU[i&15]); aos2kv(b,&u); z=kx(z,kdot(&a,&u,1));}
+ k0(&u); kset(&u,0,SW[0]); kset(&u,1,kget(XH+2,0)); tha(&u,&t,TQ8[7]); z=kx(z,kx(sm(kb16(kget(&t,0),DU[0]),LDK(ds+36)),sm(ex=kx(kget(&t,1),ex),LDK(ds+37)))); aos2kv(ds,&u); for(int k=1;k<3;k++)r=kx(r,sm(sm(ex,LDK(db+k)),kbdot(&u,AW[k],1))); out[1]=kx(r,sm(z,LDK(db)));
+ static K A[2][MP]; KV d[2],f[2]; muly<4>(&u,d+1); d[0]=u; for(int i=0;i<32;i++)f->p[i]=_mm512_maskz_mov_epi8((1ULL<<38)-(1<<16),d->p[i]); for(int j=0;j<MP;j++)A[0][j]=kbdot(d,AT[j],2),A[1][j]=kbdot(f,AT[j],2); // sums over slots: all, those of block 0
+ KV s0; k0(&s0); K e[NB][2]; for(int k=0;k<NB;k++)e[k][1]=sm(e[k][0]=LDK(db+k),kap(2)); for(int g=0;g<MP/64;g++){k0(f);k0(f+1); for(int k=0;k<NB;k++)for(int p=0;p<2;p++)kxb(e[k][p],VL(AS[k][2*p]+64*g),VL(AS[k][2*p+1]+64*g),f+!k); aos2kv(A[0]+64*g,d);aos2kv(A[1]+64*g,d+1); dotv(d,f,2,&t); kma(&t,c+g,&s0);}
+ out[0]=kx(hs(&s0),sm(kget(c,0),kx(sm(e[0][0],LDK(ds+38)),sm(e[0][1],LDK(ds+39)))));}

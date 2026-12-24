@@ -1,0 +1,740 @@
+# The key to the rows: what each design is called, where it is explained, and which settings the summary shows.
+#
+# kind    yardstick (published), main, variant (a form that a main crate runs), or part (shown on its own page alone)
+# show    the rows of the signing tables. "when" lists settings, apart from t, n and f, and the first that was measured
+#         counts; the values "t" and "n" stand for the threshold and the size. "first" names the setting of a first
+#         signature, "rate" the design's value of the row accept, exact unless a remark says otherwise ("rate_at" by T),
+#         "void" the exact share of prepared attempts that are void and count as failed (read where a row void is
+#         stored), and "kind" overrides the design's.
+#         "more" and "keys" name settings at any f, or a design, from which missing costs are taken, and "signs"
+#         the design whose signing costs it shares. "once" is the ending of the rows on a part that no refused attempt
+#         repeats, which the rate does not scale.
+# tag     a warning beside the name
+# party   "busiest" where roles differ; the mean is shown otherwise
+# sent    the row that stands for the bytes sent, where it is not bytes-later
+# copies  the columns on bytes sent take the rows that count each copy of a message to all
+# stored_with  the row, or the list of rows, shown beside store
+# keys_with  the ending of the rows on bytes and rounds that are shown beside key generation
+# dealt   the run took its key from a dealer (a setting with keygen = dealt says so itself)
+# features  the features that a benchmark needs beyond its usual build, by parts of settings ({} for all)
+# costs   what its own names of costs mean; in a row of a table, the cost that stands in a column
+# words   what the words of its settings mean
+# computed  parts of settings whose rows are computed from the counts of a run
+
+# Parts of a setting that select no row. A design may name more. Of several runs that match, a sealed or packed one counts, else the first in the file of rows.
+free = ["sealed", "pack"]
+
+# Names of costs that several designs print. A page explains one where a row bears it.
+costs = { void = "the share of prepared attempts that were void and met no message", rounds-once = "rounds of the steps that no refused attempt repeats", bytes-once = "bytes sent in them", cpu-party-mean-once = "their work at a party, in the mean", cpu-coordinator-once = "their work at the coordinator", wall-once = "their path", rounds-certificate = "rounds of the signature by which a new key certifies its report, with the round of reports", bytes-certificate = "bytes sent in them", in-bytes-certificate = "bytes received in them", coordinator-bytes-certificate = "bytes that the coordinator sends in them", cpu-party-certificate = "their work at the busiest party", cpu-coordinator-certificate = "their work at the coordinator", wall-certificate = "their path" }
+
+# Stored files that benchmarks can read while they run, by the file of code that reads them.
+[inputs]
+"code/aggregate/vectors/src/lib.rs" = ["code/aggregate/vectors/data/**/*"]
+"code/aggregate/flat-verify/tests/kit/mod.rs" = ["code/aggregate/flat-verify*/data/*", "code/aggregate/flat-verify*/vectors/*"]
+"code/rime-earned/tests/common/files.rs" = ["specs/reference/glaze-centred-reduced.bin"]
+"commonware/sim/src/report.rs" = ["commonware/sim/costs.txt"]
+
+[[design]]
+id = "frost"
+name = "FROST"
+kind = "yardstick"
+note = "ideas/ground/yardsticks.md"
+remark = "Schnorr signatures on Ed25519, not post-quantum. Key generation has the rounds and layout of ChillDKG, without its encodings, recovery and blame."
+show = [{ when = [{ suite = "ed25519", stock = 1 }], more = [{ suite = "ed25519", verifier = "ed25519-dalek" }] }]
+words = { stock = "commitments that a signer holds ahead of the message, with their nonces and the checked list" }
+
+[[design]]
+id = "bls-threshold"
+name = "threshold BLS"
+kind = "yardstick"
+note = "ideas/ground/yardsticks.md"
+remark = "Not post-quantum. Key generation tolerates N - T corrupt parties, and its rows are listed under that f. The rows of the chain crates use dealt keys."
+show = [{ when = [{ variant = "min-sig" }], more = [{ variant = "min-sig" }], label = "key generation beside N - T corrupt" }]
+
+[[design]]
+id = "bls-aggregate"
+name = "BLS aggregation"
+kind = "yardstick"
+note = "ideas/ground/yardsticks.md"
+remark = "Not post-quantum."
+show = [{ when = [{ variant = "min-sig" }] }]
+
+[[design]]
+id = "list-certificate"
+name = "list of T signatures"
+kind = "yardstick"
+note = "ideas/chain/vote-lists.md"
+spec = "specs/simplex-lists.md"
+remark = "Each party signs separately under its own ML-DSA-65 key."
+words = { signs = "the library that signs, where it is not the one that checks", vector = "the check on vector kernels in code/aggregate/list, built for the processor as the aggregates are", messages = "one for all signers, or one for each" }
+costs = { store-key = "one expanded key", cpu-sign-vote = "two signatures and the signer's own check, on its key as the other rows hold it", verify-time-known = "the check of a list whose votes were each checked before, which reads no key", cpu-parse-key = "parsing a key, where the library expands it at each check" }
+show = [{ when = [{ library = "aws-lc" }] }]
+
+[[design]]
+id = "rime"
+name = "Rime"
+kind = "main"
+note = "ideas/test-split/rime.md"
+spec = "specs/rime.md"
+suite = "suites 1 (ML-DSA-65) and 3 (ML-DSA-87)"
+show = [{ when = [{ set = 65 }] }, { label = "on ML-DSA-87", kind = "variant", when = [{ set = 87 }] }]
+words = { K = "attempts in one session", "small session" = "fewer attempts in a session", "local signer first" = "the option of wanted attempts, in which a signer beside the coordinator answers first and the others answer only on the attempts that it flags" }
+stored_with = "store-pool"
+costs = { store-pool = "the committed session that waits for the message, in memory", rounds-offer = "the round of the first Offer" }
+remark = "The row store omits gid (64 B) and the host's trusted copy of the description (13.0 kB at five parties)."
+
+[[design]]
+id = "moulin-unaided"
+name = "Unaided Moulin"
+kind = "main"
+note = "ideas/test-hidden/moulin-unaided.md"
+spec = "specs/moulin-unaided.md"
+show = [{ label = "batches of {batch}", when = [{ batch = 32, key = "standard" }, { batch = 4, key = "standard" }], first = { batch = 4, key = "standard" }, rate = 0.58, rate_at = { 7 = 0.577, 17 = 0.567, 67 = 0.504 }, void = 0.004 }]
+words = { standard = "the key distribution of FIPS 204", lopsided = "a key with a wider first part and a narrower second part", standard-narrow = "the standard key with narrow dithers", products = "carries: the engine multiplies by carries" }
+costs = { bytes-batch = "bytes sent for one batch that was begun", in-bytes-batch = "bytes received for it", cpu-party-batch = "its work at the busiest party", cpu-coordinator-batch = "its work at the coordinator", cpu-party-string = "a signer's work on the reference string for batches, once for a set of signers, which the row on a batch leaves out", store-pool = "a ready batch at one signer, were it written out (its attempts take about 1.45 times as much in memory)", table-bytes = "the memory of the expanded reference string that batches read" }
+stored_with = ["store-pool", "table-bytes"]
+remark = "Stored is the share with its records and a key file (the public key counted once), a ready batch and the public reference string. At one attempt per request, one spare batch of four would leave 1.4% of signatures waiting at 67 signers on the standard key ([computed](../code/calc/moulin/batch_waits.py)), where the counting rule requires a stock. Runs on such batches give the costs of a first signature and hold no stock, so at 67 signers, on each key, a batch of four for which a message waits counts as online."
+features = { carries = [{ products = "carries" }] }
+
+[[design]]
+id = "moulin-majority"
+name = "Majority Moulin"
+kind = "main"
+note = "ideas/test-hidden/moulin-majority.md"
+spec = "specs/moulin-majority.md"
+party = "busiest"
+show = [{ label = "batches of {batch}", when = [{ batch = 32 }, { batch = 8 }], first = { batch = 4 }, rate = 0.58, void = 0.004 }]
+words = { full = "the larger library in code/moulin/majority-full, whose first signature also holds the certificate of the key, and whose online times hold the approval of the message", parallel = "attempts signed at once", sealed = "messages between parties are sealed, and their bytes are counted" }
+remark = "A refused key counts in the cost of the next one. Rows book each batch ahead of the message, as for a party that holds a spare one. The claims on keys allow this. The claims on identification allow it under four rules for the coordinator, which no code runs, if the cap on live runs at each host is at least two. Only the first of two failures then leaves a finding, so up to twice as many batches can fail ([proof](../proofs/moulin-majority-findings.md#2-the-theorems)). With one batch of 32 at a time, [2.3% of signatures](../code/calc/moulin/batch_waits.py) wait for the next batch, where attempts run one by one, no batch expires and messages leave time to prepare a batch. A coordinator that retires a batch of 32 between signatures once one attempt is left brings this under 1%, for 1.8% more bytes ahead of the message. At batches of 8 it retires a batch once fewer than four attempts are left, for 41% more (all [computed](../code/calc/moulin/batch_waits.py) at a pass rate of 0.58). The specification retires a batch only at its expiry, and an earlier retirement takes the same steps, so identification holds ([proof](../proofs/moulin-majority-findings.md#2-the-theorems); Lean for static corruption without the sealed layer)."
+
+[[design]]
+id = "moulin-packed"
+name = "Packed Moulin"
+kind = "variant"
+note = "ideas/test-hidden/moulin-packed.md"
+spec = "specs/moulin-packed.md"
+party = "busiest"
+tag = "nearly all parties answer"
+show = [{ label = "batches of {batch}", when = [{ batch = 32 }], first = { batch = 4 }, rate = 0.58, void = 0.004, keys = "moulin-majority" }]
+words = { full = "the larger library in code/moulin/majority-full, whose first signature also holds the certificate of the key, and whose online times hold the approval of the message", parallel = "attempts signed at once", sealed = "messages between parties are sealed, and their bytes are counted" }
+remark = "As in majority Moulin, the claims on identification allow a spare batch under four rules for the coordinator that no code runs, at up to twice the failed batches ([proof](../proofs/moulin-majority-findings.md#2-the-theorems))."
+
+[[design]]
+id = "moulin-helped"
+name = "Helped Moulin"
+kind = "main"
+note = "ideas/test-hidden/moulin-helped.md"
+spec = "specs/moulin-helped.md"
+party = "busiest"
+remark = "As in majority Moulin, the claims on identification and the bounds of the fallback allow a spare batch under four rules for the coordinator that no code runs, at up to twice the failed batches ([proof](../proofs/moulin-majority-findings.md#2-the-theorems)). The bound on corrupt parties is that of the whole committee, and the parties that prepare a batch, signers and helpers together, need an honest majority. A refused key counts in the cost of the next one."
+show = [{ label = "batches of {batch}", when = [{ batch = 32 }], first = { batch = 4 }, rate = 0.58, void = 0.004 }]
+
+[[design]]
+id = "graupel"
+tag = "8 threads"
+name = "Graupel"
+kind = "main"
+note = "ideas/test-hidden/graupel.md"
+spec = "specs/graupel.md"
+remark = "Signing runs on dealt keys, and key generation is measured separately. Each party also stores a public table and works on eight threads."
+costs = { store-pool = "a ready batch of one block, in a signer's memory" }
+stored_with = ["table-bytes", "store-pool"]
+show = [{ when = [{ block = 7, threads = 8 }], rate = 0.504, rate_at = { 17 = 0.503, 67 = 0.493 } }]
+words = { block = "attempts in one homomorphic evaluation" }
+
+[[design]]
+id = "gyre"
+name = "Majority Gyre"
+kind = "main"
+note = "ideas/test-opened/gyre.md"
+spec = "specs/gyre.md"
+show = [{ label = "batches of {batch}", when = [{ batch = 32, "at once" = 1 }, { batch = 16, "at once" = 1 }], rate = 0.1853 }]
+words = { "at once" = "attempts signed in the same rounds (above 1, accept counts signatures over all attempts spent)" }
+remark = "A batch lists up to T + f parties, excluding those that were identified or silent. Under faults, the rows on an attempt and rounds-offline come from the batches that list no faulty party. At 3 of 5 the rows cpu-party-mean-keygen and cpu-party-mean-reshare omit the party that the batch does not list, which acts there as a newcomer."
+stored_with = "store-pool"
+costs = { store-pool = "the ready attempts of one batch, which a member keeps in memory, at 4 bytes a value", store-proof = "the proof of a move with its task, which holds both records; parties keep it after a resharing, and at 3 of 5 also after key generation", bytes-attempt = "bytes sent for one attempt", bytes-fault = "bytes sent ahead of the message in all batches that failed or listed a faulty party", rounds-fault = "their rounds ahead of the message", cpu-party-fault = "this work at the busiest party", cpu-coordinator-fault = "this work at the coordinator", attempts-fault = "the attempts that they locked" }
+
+[[design]]
+id = "nilas"
+tag = "short-lived key"
+name = "Nilas"
+kind = "main"
+note = "ideas/test-skipped/nilas.md"
+spec = "specs/nilas.md"
+remark = "The key is short-lived, and with the first signature under it a verifier reads T signatures certifying the key."
+show = [{ when = [{}] }]
+
+[[design]]
+id = "rime-flags"
+name = "Rime with accept bits first"
+kind = "main"
+note = "ideas/test-split/rime-shorter.md"
+spec = "specs/rime.md"
+suite = "suites 2 and 4"
+show = [{ when = [{ set = 65 }] }]
+stored_with = "store-pool"
+costs = { store-pool = "the committed session that waits for the message, in memory", rounds-offer = "the round of the first Offer" }
+
+[[design]]
+id = "rime-majority"
+name = "Rime on a ramp"
+kind = "main"
+tag = "restarts can end a generated key"
+note = "ideas/test-split/rime-wider.md"
+spec = "specs/rime-wider.md"
+remark = "At 17 of 25 the key is dealt and checked on one signer set, except for one run on the family of 30,000 holder sets, in which the parties generate it and check it on all signer sets. With all holder sets, one setting has each party keep only the share of one set; in the other, one party keeps all its pieces and passes over them at each Flag. The tables show this party's store for both settings. Key generation with all holder sets is given by sums of lengths and a projected check. One Commit is prepared ahead of each message. The row store counts what a party holds in memory."
+show = [
+    { when = [{}] },
+    { label = "one party keeps its pieces", dealt = true, when = [{ keygen = "dealt", key-check = "signer sets used", share = "one party keeps its pieces" }] },
+    { label = "share kept for one signer set", dealt = true, when = [{ keygen = "dealt", key-check = "signer sets used", share = "cached for one set" }], more = [{ keygen = "dealt", key-check = "signer sets used", share = "one party keeps its pieces" }] },
+    { label = "on a family of 30,000 holder sets", when = [{ family = 30000, keygen = "whole" }] },
+    { label = "bound sessions", kind = "variant", when = [{ sessions = "bound" }] },
+]
+words = { sessions = "the option against copied states, with the next offer beside each Commit", family = "holder sets in the family", keygen = "how the key was made", key-check = "the signer sets that the check of the key covers", share = "what a party keeps of its pieces", run = "how the value was obtained" }
+stored_with = "store-pool"
+costs = { sessions = "sessions for a signature", store-pool = "the state after Commit that waits for the message" }
+computed = [{ run = "sums of lengths" }, { run = "the key check, projected from 48 sets" }]
+
+[[design]]
+id = "rime-earned"
+name = "Rime with earned responses"
+kind = "main"
+note = "ideas/test-split/rime-earned.md"
+spec = "specs/rime-earned.md"
+party = "busiest"
+remark = "A fixed set or any t parties sign under one key, with a proof for 2^44 attempts per party, and one set makes all signatures of a run. Three spare sessions are filled before each later message, and whatever remains after a wait stays in stock beside them. When the last is taken, a new one opens during the rounds of the session in use. All steps after the message count as online, including those on sessions that a later signature uses. A first signature starts from new processes with no sessions, which open one after another in three rounds each. After a wait the sessions of the refill open in parallel, in two more rounds. Each run starts with a low credit, so it meets more waits than a long run. Sessions run on keys from a short key check, which changes no byte and no step of signing, except for the rows with check = whole, which sign under one key made in the row itself, and those with check = none, whose rows need no key check. No dealer makes a key. Each key has its own file, which each party stores, and its single delivery counts under key generation. On pieces, the key generation rows hold the run that passed its check."
+costs = { attempts = "attempts of the sessions that were used, per signature", sessions = "sessions that were used, per signature", responses = "requests for a response, per signature", waits = "requests that met a wait, per signature", in-bytes-first = "bytes received for a first signature", rounds-first = "rounds of a first signature, with sessions opened one after the other but for a refill", waits-first = "waits of a first signature", wall-load = "time to take the key from the store", wall-new-set = "time to form the rest for a new set", file-bytes = "bytes of the file", store-pool = "bytes in memory that the spare sessions hold at the busiest signer before a message, in the mean (states and stored replies on the heap)", stock-mean = "sessions in stock before a message, in the mean", stock-most = "sessions in stock before a message, at most", past-stock = "share of signatures that used more sessions than the stock held", wall-make = "time to make and test a file on one core, once for a key", runs-keygen = "runs of key generation until one passed its check (the other rows on key generation hold this run alone)" }
+words = { row = "the number of the row in the specification", format = "ML-DSA-65 or ML-DSA-87", key = "the widths of the key, and its groups", spare = "spare sessions that are filled before a message", check = "the length of the key check: short, none, or whole for one key with the whole check of all parties, which run in turn on all cores", run = "how the value was obtained", matrix = "stored: the key takes the matrix of a stored file" }
+
+[[design]]
+id = "block-sessions-ring"
+name = "Moulin in blocks"
+kind = "main"
+note = "ideas/test-hidden/block-sessions.md"
+spec = "specs/moulin-block.md"
+stored_with = ["store-pool", "table-bytes"]
+costs = { store-pool = "a ready block at one signer, were it written out (in memory 52 MB, 1.45 times as much)", table-bytes = "the memory of a signer's public tables: reference string, layout and mixer" }
+remark = "Stored is the share with its records and a key file (the public key counted once), a ready block and the public tables. A run spends one block."
+show = [{ label = "blocks of {batch}", when = [{ batch = 238 }], rate = 0.58, rate_at = { 17 = 0.567 } }]
+
+[[design]]
+id = "gyre-band"
+name = "Majority Gyre with band opening"
+kind = "main"
+note = "ideas/test-opened/band-opening.md"
+spec = "specs/gyre.md"
+show = [{ label = "batches of {batch}", when = [{ batch = 32, "at once" = 1 }, { batch = 16, "at once" = 1 }], rate = 0.1928, keys = "gyre" }]
+words = { "at once" = "attempts signed in the same rounds (above 1, accept counts signatures over all attempts spent)" }
+remark = "At 3 of 5 the rows cpu-party-mean-keygen and cpu-party-mean-reshare omit the party that the batch does not list, which acts there as a newcomer."
+stored_with = "store-pool"
+costs = { store-pool = "the ready attempts of one batch, which a member keeps in memory, at 4 bytes a value", store-proof = "the proof of a move with its task, which holds both records; parties keep it after a resharing, and at 3 of 5 also after key generation", bytes-attempt = "bytes sent for one attempt" }
+
+[[design]]
+id = "gyre-helped"
+name = "Helped Gyre"
+kind = "main"
+note = "ideas/test-opened/gyre-helped.md"
+spec = "specs/gyre-helped.md"
+party = "busiest"
+free = ["m", "h", "k", "groups"]
+remark = "The bound on corrupt parties is that of the signers, and the helpers need an honest majority. The row store counts one copy of key and guard, where a party keeps two, and omits the names of past tasks (32 bytes per batch at a helper). With outside helpers it is a helper's store, about 3% above a signer's, and only a signer holds the pool. There the busiest party is a helper offline and in total, and a signer online."
+show = [{ when = [{}], rate = 0.1787, void = 0.0117 }, { label = "25 outside helpers", when = [{ helpers = "keyless" }], rate = 0.1787, void = 0.0117 }]
+stored_with = "store-pool"
+costs = { store-pool = "the attempts of one batch in a signer's memory, summed from their fields at four bytes a value" }
+words = { m = "helpers", h = "the bound on corrupt helpers", k = "values on each polynomial", groups = "groups of k attempts in a batch", keyless = "the helpers hold no key" }
+
+[[design]]
+id = "nunatak"
+name = "Nunatak"
+kind = "main"
+note = "ideas/test-opened/nunatak.md"
+spec = "specs/nunatak.md"
+party = "busiest"
+tag = "one signer coordinates"
+remark = "One signer hosts the coordinator of batches and signing, so the coordinator rows for these phases count this signer again. Key generation uses a relay separate from the parties, and each party signs its reply of round 1. The row accept counts the attempts up to the one that is released."
+show = [{ label = "batches of {batch}", when = [{ batch = 16, parallel = 1, coordinator = "signer" }], rate = 0.152 }]
+stored_with = "store-pool"
+free = ["stock"]
+words = { parallel = "attempts signed at once", stock = "the least number of ready attempts before each message but the first", direct = "the dealer reaches the second signer itself (not built, and computed from the same runs)" }
+costs = { store-pool = "the most that a signer's ready attempts, unspent nonces and their tags would take packed, which is over half their size in memory" }
+computed = [{ link = "direct" }]
+
+[[design]]
+id = "nunatak-cores"
+name = "Nunatak on cores"
+kind = "main"
+note = "ideas/test-opened/nunatak-cores.md"
+spec = "specs/nunatak-cores.md"
+party = "busiest"
+remark = "Rows count the steady state. The batch that fills the pool has its own rows, and first signatures come from batches of four attempts. Rows are not scaled: bytes, rounds and times per signature vary with the row attempts-used. At 9 of 25 a row is one run. Rows with guards are those of the sealed form."
+show = [{ label = "three stages, batches of {batch}", when = [{ stages = 3, batch = 32, streams = "aes", keygen = "run", ahead = "yes" }], first = { stages = 3, batch = 4, streams = "aes", keygen = "run", ahead = "yes" } }]
+stored_with = "store-pool"
+words = { guards = "the sealed form", stages = "blocks of a core, opened one at a time", streams = "the generator of long streams", ahead = "the next attempt starts one round ahead", slots = "gates that one message carries, with all holders as preparers", approve = "holders that approve, of whom T sign in turns" }
+free = ["slots"]
+
+[[design]]
+id = "serac"
+name = "Serac"
+kind = "main"
+note = "ideas/test-hidden/serac.md"
+spec = "specs/serac.md"
+features = { whitened = [{ streams = "whitened" }] }
+party = "busiest"
+remark = "Rows count the steady state, with nonces and kits at the mean price of their batches. With f + 1 signers, kits count by whole pools. The batches that fill the pool have their own rows. Long streams come from AES. Rows are not scaled: bytes, rounds and times per signature vary with the row attempts-used. Rows with guards are those of the sealed form."
+show = [{ label = "two stages, batches of {batch}", when = [{ stages = 2, batch = 128, streams = "aes", keygen = "run", ahead = "yes" }], first = { stages = 2, batch = 6, streams = "aes", keygen = "run", ahead = "yes" } }]
+stored_with = "store-pool"
+words = { guards = "the sealed form", stages = "parts of a core, opened one at a time", batch = "attempts of a batch", nonces = "nonces of a batch", kits = "kits of a pool", streams = "the generator of long streams", ahead = "the next attempt starts one round ahead", slots = "gates that one message carries" }
+costs = { bytes-keygen = "the set-up of seeds and the batch that makes the key", bytes-key-batch = "this batch alone", rounds-offline = "rounds of a batch of attempts", bytes-fill = "a pool of kits, the nonces and one batch of attempts on new cores", bytes-nonce = "a batch of nonces over its size", bytes-kit = "a pool over its size", store-pool = "items and attempts in memory after the fill, packed", tests-passed = "releases that opened, per signature" }
+free = ["slots", "nonces", "kits"]
+
+[[design]]
+id = "yedoma"
+name = "Yedoma"
+kind = "main"
+note = "ideas/test-hidden/yedoma.md"
+spec = "specs/yedoma.md"
+features = { whitened = [{ streams = "whitened" }] }
+party = "busiest"
+tag = "2f + 1 or more online"
+remark = "T approve, and all N answer after the message, except at 7 of 10, where T do. Rows count the steady state, and the batch that fills the pool has its own rows. Bytes, rounds and times per signature vary with the row attempts-used, whose mean by design is 5.14 with one attempt at a time. The tables scale these rows, but not those with eight attempts at once. The scaling also covers the steps after the message that a signature makes once, so scaled rounds and bytes after the message lie up to 6% off the design's figures. At 9 of 25 the single run passed 0.26 of its attempts, so there scaled rounds, bytes and party time lie about a tenth above these figures, and bytes and path after the message more than a quarter above. Rows with guards are those of the sealed form."
+show = [{ label = "one attempt at a time", when = [{ at-once = 1, ahead = "no", streams = "aes", keygen = "run" }], first = { at-once = 1, ahead = "no", streams = "aes", keygen = "run" }, rate = 0.1946 }, { label = "eight attempts at once", when = [{ at-once = 8, ahead = "no", streams = "aes", keygen = "run" }], first = { at-once = 8, ahead = "no", streams = "aes", keygen = "run" } }]
+stored_with = "store-pool"
+words = { guards = "the sealed form, with all its guards (yes) or the lean ones", online = "parties that answer after the message, of whom T approve", at-once = "attempts of one run after the message (above 1, the last run on a batch takes what is left, and no pass rate is given, since a run drops its other attempts at the first pass)", ahead = "nonces are made one batch ahead", streams = "the generator of long streams", slots = "gates that one message carries, with all holders online" }
+costs = { kept-used = "kept parts of nonces that runs have spent", gates-used = "masks of the low part that runs have spent", bands-used = "rounds that open places in doubt", void-used = "attempts that their batch has closed", bytes-fill = "bytes sent until the pool is full, in one batch, or in two if nonces are made ahead (in-bytes-fill, rounds-fill and cpu-party-fill sum in the same way)", bytes-attempt = "bytes sent for one attempt", in-bytes-attempt = "bytes received for one attempt", store-pool = "the pool of ready attempts, counted as if packed, with planes of bits in whole words (in memory it takes about 1.8 times as much)" }
+free = ["online", "slots", "batch"]
+
+[[design]]
+id = "frazil"
+name = "Frazil"
+kind = "main"
+note = "ideas/test-hidden/frazil.md"
+spec = "specs/frazil.md"
+features = { whitened = [{ streams = "whitened" }] }
+party = "busiest"
+remark = "Rows count the steady state over whole batches, with one set of signers. At 17 of 21, 23 and 25 without a covering, a row holds one first signature. At 17 of 25 without a covering, a row holds eight batches of 36 attempts in three rounds, four in two rounds and one on Keccak; on the covering of degree 10 it holds four batches of 35. The bytes per signature vary by a seventh from batch to batch, while those per attempt do not. Rows are not scaled and a run holds few signatures: bytes, rounds and times per signature vary with the row accept. A holder that does not sign keeps a batch whole until all its items are spent, so the row store-pool can hold two batches."
+stored_with = "store-pool"
+costs = { store-pool = "the most that a holder has in memory after a batch, with each vector packed" }
+show = [{ label = "three rounds", when = [{ rounds = 3, circuits = "deep", streams = "aes", keygen = "run" }], first = { rounds = 3, circuits = "short", streams = "aes", keygen = "run" } }, { label = "two rounds", when = [{ rounds = 2, circuits = "deep", streams = "aes", keygen = "run" }], first = { rounds = 2, circuits = "short", streams = "aes", keygen = "run" } }, { label = "three rounds, on a covering", when = [{ rounds = 3, circuits = "deep", streams = "aes", keygen = "run", degree = 10 }], first = { rounds = 3, circuits = "short", streams = "aes", keygen = "run", degree = 10 } }, { label = "two rounds, on a covering", when = [{ rounds = 2, circuits = "deep", streams = "aes", keygen = "run", degree = 10 }], first = { rounds = 2, circuits = "short", streams = "aes", keygen = "run", degree = 10 } }]
+words = { degree = "the degree of points on a covering, where 5 of 9 and 17 of 25 have fixed signers", rounds = "the least rounds after the message", width = "positions that one step names", ahead = "positions whose masks ride on a release", length = "positions of a list", slots = "gates that one message carries, with all holders as preparers", circuits = "deep ones send less, short ones take fewer rounds", streams = "the generator of long streams" }
+free = ["width", "ahead", "length", "batch", "slots"]
+
+[[design]]
+id = "frazil-robust"
+name = "Robust Frazil"
+kind = "main"
+note = "ideas/test-hidden/frazil-robust.md"
+spec = "specs/frazil-robust.md"
+party = "busiest"
+tag = "3f + 1 holders"
+stored_with = "store-pool"
+remark = "Any 2f + 1 of 3f + 1 can continue. Rows count the steady state over whole batches. The row cpu-party-mean-online is a mean over the signers, and cpu-party-mean a mean over all preparers, whether they sign or not."
+show = [{ label = "all answer", when = [{ out = 0, audited = 1, circuits = "deep", streams = "aes", keygen = "run" }], first = { out = 0, audited = 1, circuits = "short", streams = "aes", keygen = "run" } }]
+words = { out = "holders that are left out", audited = "attempts of a batch that are opened", width = "positions that one step names", ahead = "positions whose masks ride on a release", length = "positions of a list", slots = "gates that one message carries", circuits = "deep ones send less, short ones take fewer rounds", streams = "the generator of long streams" }
+costs = { bytes-dispute = "bytes sent in a dispute after one lie in a list", in-bytes-dispute = "bytes received in it", rounds-dispute = "its rounds", cpu-party-dispute = "its work", bytes-dead-batch = "bytes sent in the search of one dead batch", in-bytes-dead-batch = "bytes received in it", rounds-dead-batch = "its rounds", cpu-party-dead-batch = "its work", bytes-failed-run = "bytes sent for accounts on a run for u", in-bytes-failed-run = "bytes received for them", rounds-failed-run = "their rounds", cpu-party-failed-run = "their work", store-pool = "the items after a batch, counted as if packed (in memory they take about 1.5 times as much), at the fullest holder (a preparer that does not sign keeps a batch whole until it is used up, so it holds two)" }
+free = ["width", "ahead", "length", "batch", "slots"]
+
+[[design]]
+id = "outside-tables"
+name = "Frazil for outside signers"
+kind = "main"
+note = "ideas/test-hidden/outside-tables.md"
+spec = "specs/outside-tables.md"
+party = "busiest"
+remark = "Rows count the steady state over whole batches, with one set of signers. The default rows take the busiest machine, which before the message is a helper. Rows with a role count the busiest signer or the mean over helpers, and their store omits the pool, which has the row store-pool. The store without a role is the greater of a helper's store and a signer's store with its pool. First signatures run batches of three on short circuits at width 3, whatever width the command names, each after an enrolment, which also has its own rows. For helpers, the store is the largest one."
+tag = "any h + 1 helpers have the key"
+show = [{ label = "13 helpers with 4 corrupt, two positions a step", when = [{ helpers = 13, h = 4, width = 2, early = 0, circuits = "deep", streams = "aes", keygen = "run" }], first = { helpers = 13, h = 4, width = 3, early = 0, circuits = "short", streams = "aes", keygen = "run" } }, { label = "the same helpers, a pipeline with early responses", when = [{ helpers = 13, h = 4, width = 0, early = 1, circuits = "deep", streams = "aes", keygen = "run" }], first = { helpers = 13, h = 4, width = 3, early = 0, circuits = "short", streams = "aes", keygen = "run" } }, { label = "3 helpers with 1 corrupt, two positions a step", when = [{ helpers = 3, h = 1, width = 2, early = 0, circuits = "deep", streams = "aes", keygen = "run" }], first = { helpers = 3, h = 1, width = 3, early = 0, circuits = "short", streams = "aes", keygen = "run" } }]
+words = { helpers = "parties that prepare and hold the key", h = "the most corrupt helpers", width = "positions that one step masks and opens, or 0 for a pipeline", early = "a response goes with each answer", length = "positions of a list", slots = "gates that one message carries", circuits = "deep ones send less, short ones take fewer rounds", streams = "the generator of long streams", role = "the party that the row counts" }
+costs = { store-pool = "the most that a signer has in memory after a batch, packed", bytes-enrol = "bytes that the busiest helper sends to enrol a set of signers", rounds-enrol = "its rounds", cpu-party-enrol = "its work at a helper", cpu-coordinator-enrol = "its work at the coordinator" }
+free = ["length", "batch", "slots"]
+
+[[design]]
+id = "frazil-large"
+name = "Frazil for large groups"
+kind = "main"
+note = "ideas/across/large-groups.md"
+spec = "specs/frazil-large.md"
+party = "busiest"
+remark = "A run counts one batch of kits and the batches of attempts that it serves, with one set of signers. Bytes, rounds and times per signature vary with the row accept, and the tables scale them to a computed rate, the probability of passing the test times that of the format. A load is counted separately. A refused key counts toward the key that follows."
+stored_with = "store-pool"
+show = [{ when = [{ batch = 40, chain = 0, keys = 2, circuits = "deep", keygen = "run" }, { batch = 68, chain = 0, keys = 2, circuits = "deep", keygen = "run" }], first = { batch = 3, chain = 0, keys = 2, circuits = "short", keygen = "run" }, rate = 0.566, rate_at = { 5 = 0.568, 67 = 0.562 } }]
+words = { kits = "kits of a batch", batches = "batches of attempts in a run", slots = "points at which a packed wire holds values", circuits = "deep ones send less, short ones take fewer rounds", absent = "holders that miss all batches, in the form that admits them" }
+costs = { bytes-load = "bytes sent for the load of the key", in-bytes-load = "bytes received for it", rounds-load = "its rounds", coordinator-bytes-load = "bytes that all preparers receive for it", cpu-party-load = "its work at the busiest party", cpu-coordinator-load = "its work at the coordinator", wall-load = "its path", store-pool = "the most that a holder has after a batch (attempts, kits and, with absent holders, the load), counted as if packed (in memory it takes more)", bytes-attempt = "bytes sent for one attempt", in-bytes-attempt = "bytes received for one attempt", bytes-kit = "bytes sent for one kit", in-bytes-kit = "bytes received for one kit", rounds-kits = "rounds of a batch of kits", rounds-attempts = "rounds of a batch of attempts with Commit" }
+free = ["kits", "batches", "slots"]
+
+[[design]]
+id = "frazil-levers"
+name = "Frazil with levers"
+kind = "variant"
+note = "ideas/test-hidden/frazil.md"
+spec = "specs/frazil.md"
+features = { whitened = [{ streams = "whitened" }] }
+party = "busiest"
+remark = "Keys with all levers that their row admits. Batches, lists and first signatures run as in the rows of Frazil."
+stored_with = "store-pool"
+costs = { store-pool = "the most that a holder has in memory after a batch, with each vector packed" }
+words = { levers = "all levers that the row admits, or their letters", index = "first if bodies wait for a showing, at one round more", rounds = "the least rounds after the message, with the index last", width = "positions that one step names", ahead = "positions whose masks ride on a release", length = "positions of a list", slots = "gates that one message carries, with all holders as preparers", circuits = "deep ones send less, short ones take fewer rounds", streams = "the generator of long streams" }
+free = ["width", "ahead", "length", "batch", "slots"]
+
+[[design]]
+id = "frazil-sealed"
+name = "Frazil, sealed"
+kind = "variant"
+note = "ideas/test-hidden/frazil.md"
+spec = "specs/frazil.md"
+features = { whitened = [{ streams = "whitened" }] }
+party = "busiest"
+remark = "The form that tolerates cloned processes and repeated draws within a budget. Batches, lists and first signatures run as in the rows of Frazil, on a sealed set-up."
+stored_with = "store-pool"
+costs = { store-pool = "the most that a holder has in memory after a batch, with each vector packed" }
+words = { guards = "all holders, or the signers that each batch names", rounds = "the least rounds after the message", width = "positions that one step names", ahead = "positions whose masks ride on a release", length = "positions of a list", slots = "gates that one message carries, with all holders as preparers", circuits = "deep ones send less, short ones take fewer rounds", streams = "the generator of long streams" }
+free = ["width", "ahead", "length", "batch", "slots"]
+
+[[design]]
+id = "seed-engine"
+name = "the engine on seeds"
+kind = "part"
+note = "ideas/across/seed-engine.md"
+spec = "specs/seed-engine.md"
+features = { whitened = [{ streams = "whitened" }] }
+
+[[design]]
+id = "seed-engine-large"
+name = "the engine for large groups"
+kind = "part"
+note = "ideas/across/large-groups.md"
+spec = "specs/large-engine.md"
+
+[[design]]
+id = "stateless-four"
+name = "A stateless signer"
+kind = "main"
+note = "ideas/test-opened/stateless.md"
+spec = "specs/nunatak-stateless.md"
+remark = "Keys are dealt, except for the rows with keys = generated."
+
+[[design]]
+id = "glaze"
+name = "Glaze"
+kind = "main"
+note = "ideas/test-hidden/glaze.md"
+spec = "specs/glaze.md"
+remark = "Keys are dealt. They are checked on all signer sets up to 11 of 15. In larger cells they are checked on the set that signs, and where the row key-check-passes shows that all tried keys passed, the first keys of these runs pass on all sets. With coins = engine the signers make the pool; with coins = dealt its making is not counted. A run uses up one pool, with a stock of blocks committed before each message, and a Commit for which a message waits counts as online. A message that outlasts the pool continues on a spare pool, whose used blocks count at the price of the first. The first-signature rows come from separate runs on pools of one block (six on the engine) with one block committed ahead. The row store is the entry for one set, at 8 bytes per value (under half when packed), with the public part, and store-pool is the pool in memory with its stock."
+dealt = true
+stored_with = "store-pool"
+free = ["keys", "stock", "pool"]
+words = { signers = "signers that take part, where named", keys = "keys of the run", of = "keys that were checked", sets = "the check reads all signer sets of this size", stock = "blocks committed before each message", pool = "attempts of the pool" }
+costs = { attempts = "attempts up to the one that the coordinator calls, per signature", blocks = "blocks used, per signature", format-pass = "signatures over called attempts", rounds-pool = "rounds of a pool", bytes-pool = "bytes sent for a pool", in-bytes-pool = "bytes received for it", rounds-commit = "rounds of Commit before the message, for a signature", store-pool = "the pool in memory with its stock", key-check-passes = "keys that passed the check on all signer sets of this size, of those checked there" }
+show = [
+    { when = [{ bits = 192, coins = "engine", key = "groups" }] },
+    { label = "18 sign", when = [{ signers = 18, bits = 192, cell-bits = 11, coins = "engine", key = "groups" }] },
+    { label = "all sign", when = [{ signers = "n", bits = 192, cell-bits = 11, coins = "engine", key = "groups" }] },
+]
+
+[[design]]
+id = "glaze-keygen"
+name = "Glaze with no dealer"
+kind = "variant"
+note = "ideas/test-hidden/glaze-centred.md"
+spec = "specs/glaze-keygen.md"
+stored_with = "store-pool"
+keys_with = "file"
+remark = "The parties generate the key in five rounds, and the engine makes the coins. Each key signs on its centred row until one pool is used up. A message that outlasts the pool continues on a spare pool, whose used blocks count at the price of the first. First signatures come from separate runs on pools of six blocks, with one block committed ahead, whatever pool and stock the setting names. The row store holds the file of the row and the kept pass of its test. Party 0 makes the file and sends it through the coordinator. The rows ending in -file count this, the summary shows it beside key generation, and the rows ending in -first-file add it to a first signature."
+features = { joined = [{ kind = 1 }, { kind = 2 }, { kind = 3 }] }
+costs = { runs-keygen = "runs of key generation for a key that passes its check", cpu-party-set = "a signer's time to take its key for one set from its store", store-entry = "description, certificate and string, without the file", store-pool = "a ready pool with its stock of committed blocks, in memory", sessions = "sessions of the engine until a pool is ready", sessions-first = "sessions of the engine for a first signature", rounds-commit = "rounds of Commit before the message, for a signature", file-bytes = "bytes of the file", files-tried = "files until one passes its test", wall-make = "the making of the file, less its tests", wall-install = "the test of the file at one party" }
+words = { kind = "2 for the bound form and 3 for the late one, where named", row = "the number of the row in the specification of the centred row, or of the joined form for rows 201 and 211", format = "ML-DSA-65 or ML-DSA-87", sets = "all signer sets of the row's size, or the number of listed sets", keys = "keys made", threads = "threads inside a party, where more than one", stock = "blocks that are committed ahead of a message" }
+show = [{ when = [{ format = 65, sets = "all", coins = "engine" }] }, { label = "on ML-DSA-87", when = [{ format = 87, sets = "all", coins = "engine" }] }]
+free = ["row", "keys", "pool", "threads", "stock"]
+
+[[design]]
+id = "glaze-lasting"
+name = "Glaze on a lasting engine key"
+kind = "main"
+note = "ideas/test-hidden/glaze-lasting-pool.md"
+spec = "specs/glaze-lasting.md"
+remark = "Signing keys are dealt for one or two listed sets and checked on them, or generated on groups with generated = 1. With setup = 1 all parties make the store, and the set-up rows hold all its runs for one store. At 13 of 19 with generated = 1, one of six runs ended early. Otherwise the store is dealt. Each pool starts when the message arrives, so all its bytes, rounds and work count as online. A pool that yields no signature is followed by another, and its cost counts. With more = 0 each signature is the first on its pool, and the first-signature rows hold their mean, with no part of the set-up. The pool rows hold a session in which no block is used. Marks are kept in memory unless the setting names a disk. Each repeat uses a new key, file and store. The file is made once per key and has its own rows, as do the set-up with setup = 1 and the key with generated = 1. Lengths of the parts of a joined message are left to the transport."
+stored_with = "store-pool"
+dealt = true
+costs = { pools = "pools used for a signature", blocks = "blocks used for a signature", format-pass = "signatures over calls", wall-new-set = "the key for a new set at the slowest member, from the store of the signing key", store-pool = "with more above 0, what a signer frees when it ends a ready pool", wall-load = "the load of store and marks", store-engine = "the store of the engine", store = "the same with the other files of the host, the signing key, the file of the steering and the pass of its test", file-bytes = "bytes of this file", wall-make = "time to make it on one core, once for a key, less all tests of files, also those that fail", wall-install = "the test of this file at one place", mean-bytes-keygen = "key generation, sent in the mean over the parties", mean-in-bytes-keygen = "the same, received", writes = "durable writes of a party for a signature", runs-setup = "runs of the set-up for a store", mean-bytes-setup = "the set-up, in the mean over the parties", mean-in-bytes-setup = "the same, received", coordinator-bytes-setup = "all that the coordinator sends in the set-up", bytes-setup = "the set-up of the store", in-bytes-setup = "the same, received", rounds-setup = "rounds of the set-up", cpu-party-setup = "a party's time in the set-up", cpu-coordinator-setup = "the coordinator's time in the set-up", wall-setup = "the critical path of the set-up" }
+words = { row = "the number of the row in specs/glaze-joined.md or specs/glaze-groups.md", format = "ML-DSA-65 or ML-DSA-87", kind = "1 for the plain proof, 4 for the tossed one", blocks = "blocks of a pool", groups = "calls that a pool can check", tree = "1 for the prefix tree in the chain", more = "further signatures on a pool while it lasts", setup = "1 if the parties made the store", generated = "1 if key generation made the signing key", disk = "each write is synced to a folder, the parties run in turn, and the rows on the path hold the waits of writes on the disk, while key generation and the making and test of the file write nothing" }
+
+[[design]]
+id = "glaze-lasting-levers"
+name = "Glaze with commitments by one sample, with six levers"
+kind = "main"
+note = "ideas/test-hidden/glaze-lasting-samples.md"
+spec = "specs/glaze-lasting-levers.md"
+remark = "Signing keys are dealt for one or two listed sets and checked on them, or generated on groups with generated = 1. With setup = 1 all parties make the store, and the set-up rows hold all its runs for one store. Otherwise the store is dealt. Each pool starts when the message arrives, so all its bytes, rounds and work count as online. A pool that yields no signature is followed by another, and its cost counts. With more = 0 each signature is the first on its pool, and the first-signature rows hold their mean. The pool rows hold a session in which no block is used. With setup = 1 it is the first session after a set-up, and at 17 of 25 it took up to 1.5 times as long as on dealt stores. Marks are kept in memory unless the setting names a disk. Each repeat uses a new key, file and store. The file is made once per key and has its own rows, as do the set-up with setup = 1 and the key with generated = 1. With ahead = 1 the pool rows end at the first ready block, with two blocks open. The class is the smallest one that holds the pool. Lengths of the parts of a joined message are left to the transport."
+stored_with = "store-pool"
+dealt = true
+costs = { pools = "pools used for a signature", blocks = "blocks used for a signature", format-pass = "signatures over calls", wall-new-set = "the key for a new set at the slowest member, from the store of the signing key", store-pool = "with more above 0, what a signer frees when it ends a ready pool", wall-load = "the load of store and marks", store-engine = "the store of the engine", store = "the same with the other files of the host, the signing key, the file of the steering and the pass of its test", file-bytes = "bytes of this file", wall-make = "time to make it on one core, once for a key, less all tests of files, also those that fail", wall-install = "the test of this file at one place", mean-bytes-keygen = "key generation, sent in the mean over the parties", mean-in-bytes-keygen = "the same, received", writes = "durable writes of a party for a signature", runs-setup = "runs of the set-up for a store", mean-bytes-setup = "the set-up, in the mean over the parties", mean-in-bytes-setup = "the same, received", coordinator-bytes-setup = "all that the coordinator sends in the set-up", bytes-setup = "the set-up of the store", in-bytes-setup = "the same, received", rounds-setup = "rounds of the set-up", cpu-party-setup = "a party's time in the set-up", cpu-coordinator-setup = "the coordinator's time in the set-up", wall-setup = "the critical path of the set-up" }
+words = { row = "the number of the row in specs/glaze-joined.md or specs/glaze-groups.md", format = "ML-DSA-65 or ML-DSA-87", blocks = "blocks of a pool", groups = "calls that a pool can check", tree = "1 for the prefix tree in the chain", ahead = "1 if later blocks open on a word", hashed = "1 for hashed projections", more = "further signatures on a pool while it lasts", setup = "1 if the parties made the store", generated = "1 if key generation made the signing key", disk = "each write is synced to a folder, the parties run in turn, and the rows on the path hold the waits of writes on the disk, while key generation and the making and test of the file write nothing" }
+
+[[design]]
+id = "glaze-engine"
+name = "the engine of Glaze"
+kind = "part"
+note = "ideas/test-hidden/glaze.md"
+spec = "specs/glaze.md"
+remark = "Keys are dealt in these rows. They hold the engine's session with the expansion of its reference string; the signer's own steps of the pool are in Glaze's rows."
+words = { block = "the attempts of a block", format = "ML-DSA-65 or ML-DSA-87" }
+
+[[design]]
+id = "pingo"
+name = "Pingo"
+kind = "main"
+note = "ideas/test-hidden/pingo.md"
+spec = "specs/pingo.md"
+remark = "The signers make the coins. A stock of two blocks is committed before each message, and a later commitment counts as online. A key generation run that ends at the key check counts toward the key that passes."
+stored_with = "store-pool"
+costs = { store-pool = "a ready pool in memory, with its stock", store-stock = "the bytes that the stock adds", rounds-pool = "rounds of a pool", cpu-party-load = "the work to load a signer set from the store", runs-keygen = "runs of key generation for a key that passes its check" }
+words = { active = "signers that draw nonces in a block", block = "attempts of a block", pool = "attempts of a pool", stock = "blocks that wait committed before a message", form = "the form of section 13 of the specification, where it is not the plain one" }
+free = ["active", "block", "pool", "stock"]
+show = [
+  { when = [{ coins = "engine", keygen = "run", ahead = "no" }] },
+  { when = [{ coins = "engine", keygen = "run", ahead = "no", form = "bound" }], label = "bound form", kind = "variant" },
+  { when = [{ coins = "engine", keygen = "run", ahead = "no", form = "late" }], label = "bound form with late binding", kind = "variant" },
+]
+
+[[design]]
+id = "pingo-wider-check"
+name = "Pingo for helpers and larger groups"
+kind = "main"
+note = "ideas/test-hidden/pingo-wider-check.md"
+spec = "specs/glaze-helped.md"
+tag = "2f + 1 holders take part"
+party = "busiest"
+remark = "Keys are generated, and the signers make the coins. In a cell t of n, any t = f + 1 holders approve, in turns, while 2f + 1 take part. On teams and on pairs and a triangle, each pool has other active signers, and the rows hold all pools of a run. On teams the idle seats go to the holders with the fewest turns. A stock of two blocks is committed before each message, and a later commitment counts as online. A key generation run that ends at the key check counts toward the key that passes."
+stored_with = "store-pool"
+costs = { store-pool = "a ready pool in memory, with its stock", store-stock = "the bytes that the stock adds", rounds-pool = "rounds of a pool", cpu-party-load = "the work to load a signer set from the store", runs-keygen = "runs of key generation for a key that passes its check" }
+words = { key = "a ramp (one piece for each holder if all are active), teams, or pairs and a triangle on Gaussian (triangle) or stock pieces (stock)", signers = "holders that take part in a pool", active = "signers that draw nonces in a block", approvers = "holders that approve a message", block = "attempts of a block", pool = "attempts of a pool", stock = "blocks that wait committed before a message", pools = "pools of a run", ahead = "whether signers take their points of leaf masks before the message" }
+free = ["signers", "active", "approvers", "block", "pool", "pools", "stock"]
+show = [
+  { when = [{ key = "ramp", ahead = "no" }, { key = "teams", ahead = "no" }] },
+  { when = [{ key = "triangle", ahead = "no" }], label = "pairs and a triangle" },
+  { when = [{ key = "stock", ahead = "no" }], label = "stock pieces" },
+]
+
+[[design]]
+id = "glaze-dealt-check"
+name = "Pingo for helpers, with dealt masks"
+kind = "variant"
+note = "ideas/test-hidden/pingo-wider-check.md"
+spec = "specs/glaze-helped-dealt.md"
+tag = "all 25 holders take part"
+party = "busiest"
+remark = "Keys are generated, and the signers make the coins. Any 13 holders approve, in turns, while all 25 take part. A stock of two blocks is committed before each message, and a later commitment counts as online. A key generation run that ends at the key check counts toward the key that passes."
+stored_with = "store-pool"
+costs = { store-pool = "a ready pool in memory, with its stock", store-stock = "the bytes that the stock adds", rounds-pool = "rounds of a pool", cpu-party-load = "the work to load a signer set from the store", runs-keygen = "runs of key generation for a key that passes its check" }
+words = { receivers = "receivers that share a key with a dealer", cell = "bits of a cell of a commitment", block = "attempts of a block", pool = "attempts of a pool", stock = "blocks that wait committed before a message", coins = "whether the engine or a dealer makes the coins", ahead = "whether signers form their drafts of masks before the message" }
+
+[[design]]
+id = "ogive"
+name = "Ogive"
+kind = "main"
+note = "ideas/test-hidden/ogive.md"
+spec = "specs/ogive.md"
+party = "busiest"
+tag = "one cheater at most, three take part"
+remark = "A run leaves a pool when too few kits remain for a list, with up to 23 of 1,024 unused, and the bytes include whole pools and blocks. The form of two pairs with slots has no row accept; the form of two pairs gives it on the same parameter rows. The stock for one signature runs out in up to one run in ten, and the wait counts as online."
+show = [
+    { label = "stock pieces on a grid", when = [{ form = "three signers", images = "grid" }], first = { form = "three signers", images = "grid", stock = "for one signature" } },
+    { label = "Gaussian pieces on a grid", when = [{ form = "three signers", pieces = "Gaussian", images = "grid" }], first = { form = "three signers", pieces = "Gaussian", images = "grid", stock = "for one signature" } },
+]
+words = { form = "three parties take part in a signature, or two of each of two teams", pieces = "the widths of the key's pieces, where they are not ML-DSA-65's own", images = "commitments lie on a grid, where they are not sent as cells", stock = "pool and block are sized for a single signature", pool = "the attempts of a pool, with as many kits among three signers", block = "the most attempts of a block, which is made ahead when fewer are free than one list has places, or two lists with slots" }
+costs = { rounds-pool = "rounds of a pool", rounds-offline = "rounds of a block", attempts-used = "attempts that lists spent, per signature", waits = "waits of a message for more stock, per signature", store-pool = "the most memory that pools, kits and free attempts took at a party" }
+free = ["pool", "block"]
+stored_with = "store-pool"
+
+[[design]]
+id = "mldsa"
+name = "ML-DSA, one signer"
+kind = "yardstick"
+note = "ideas/ground/mldsa.md"
+spec = "specs/mldsa-interface.md"
+
+[[design]]
+id = "graupel-fhe"
+name = "Graupel's homomorphic engine"
+kind = "part"
+note = "ideas/test-hidden/graupel.md"
+spec = "specs/graupel.md"
+remark = "The rows cpu-load and wall-load omit hashing and unpacking the table and expanding its uniform halves."
+
+[[design]]
+id = "moulin-mpc"
+name = "the engine of unaided Moulin"
+kind = "part"
+note = "ideas/test-hidden/preprocessing-engine.md"
+spec = "specs/moulin-unaided-engine.md"
+
+[[design]]
+id = "t0-recovery"
+name = "recovering t0 from signatures"
+kind = "part"
+note = "proofs/low-bits.md"
+remark = "Keys, messages and signing coins are derived from fixed seeds. The search calls the system's exp and ln, whose last bits could change its count on another machine."
+
+[[design]]
+id = "moraine-two-layer"
+name = "Two-layer Moraine"
+kind = "main"
+note = "ideas/aggregate/moraine-two-layer.md"
+spec = "specs/moraine-two-layer.md"
+costs = { prove-time = "from checked signatures to an aggregate: the longest inner proof, the checks, any wraps and joins, and the outer proof, without set-up", wall-setup-prover = "a prover builds its tables for the list, once", wall-setup-aggregator = "an aggregator builds its circuits, once", wall-register = "registration of the list", wall-prove-inner = "the longest inner proof", wall-check-inner = "the longest check of an inner proof", wall-middle = "all checks, wraps and joins, one after another", wall-aggregate = "the outer proof", load-time = "loading the systems that serve a header", inner-bytes = "an inner proof", header-bytes = "the header", peak-memory = "the greatest resident memory of one process that plays all parts once" }
+
+[[design]]
+id = "varve"
+name = "Varve"
+kind = "main"
+note = "ideas/seeds/varve.md"
+spec = "specs/varve.md"
+costs = { row-bytes = "the table's row for one view", verify-bytes-table = "what an outside verifier fetches for one view (head, row and path)", verify-time-vote = "the check of one vote's field", bytes-offline = "the session's bytes, divided by the views" }
+
+[[design]]
+id = "varve-keys"
+name = "Varve keys"
+kind = "variant"
+note = "ideas/seeds/varve-keys.md"
+spec = "specs/varve-keys.md"
+costs = { bytes-keygen = "the phase of keys, divided by the keys (in-bytes-keygen and cpu-party-keygen likewise)", bytes-offline = "what the tails add to the session of the seed, divided by the keys" }
+
+[[design]]
+id = "lock-own-keys"
+name = "The own-key timelock"
+costs = { ciphertext-bytes = "a sealed message of 32 bytes", bytes-offline = "a party's two signed batches, divided by the views", bytes-online = "the field of one vote", cpu-party-offline = "making and signing both batches and filling the board from all posts, divided by the views", cpu-party-online = "the fields of two own votes and t - 1 checks of parties with slots, for one view", verify-bytes-first = "all posts of the epoch, which a sender reads before its first message", verify-time-first = "filling the board from them", verify-bytes = "all posts, divided by the views", verify-time = "filling the board, divided by the views", check-time = "the check of one field", seal-time = "sealing one message on a filled board", open-time = "opening one message with t fields" }
+remark = "The rows run under the zero salt, so they include no posting of a seed and no check of its proof."
+kind = "main"
+note = "ideas/seeds/timelocks.md"
+spec = "specs/own-key-timelock.md"
+
+[[design]]
+id = "lock-late-release"
+name = "The own-key timelock, with late release"
+costs = { ciphertext-bytes = "a sealed message of 32 bytes", bytes-offline = "a party's two signed batches, divided by the views", bytes-online = "the field of one vote", cpu-party-offline = "making and signing both batches and filling the board from all posts, divided by the views", cpu-party-online = "the fields of two own votes and t - 1 checks of parties with slots, for one view", cpu-party-mean-online = "its mean over all N parties, of which f have no slot, so that their fields are zeros and only the checks cost time", verify-bytes-first = "all posts of the epoch, which a sender reads before its first message", verify-time-first = "filling the board from them", verify-bytes = "all posts, divided by the views", verify-time = "filling the board, divided by the views", check-time = "the check of one field", seal-time = "sealing one message on a filled board", open-time = "opening one message with t fields" }
+remark = "The rows run under the zero salt, so they include no posting of a seed and no check of its proof."
+kind = "main"
+note = "ideas/seeds/timelocks.md"
+spec = "specs/own-key-timelock.md"
+
+[[design]]
+id = "ed25519-list"
+name = "list of Ed25519 votes"
+kind = "yardstick"
+note = "ideas/chain/vote-lists.md"
+remark = "Not post-quantum."
+
+[[design]]
+id = "threshold-bls-seed"
+name = "threshold BLS with its seed"
+kind = "yardstick"
+note = "ideas/chain/commonware.md"
+remark = "Not post-quantum."
+
+[[design]]
+id = "announce-and-pull"
+name = "Announced lists"
+kind = "main"
+note = "ideas/chain/announced-lists.md"
+spec = "specs/certificate-relay.md"
+remark = "Signatures have the size of ML-DSA-65 and cost no processor time, and blocks are not carried."
+
+[[design]]
+id = "pq-identity"
+name = "ML-DSA identities"
+kind = "part"
+note = "ideas/chain/commonware.md"
+spec = "specs/pq-links.md"
+
+[[design]]
+id = "commonware"
+name = "unit costs of the simulated chain"
+kind = "part"
+note = "ideas/chain/commonware.md"
+
+[[design]]
+id = "freshet"
+name = "Freshet"
+kind = "main"
+note = "ideas/chain/freshet.md"
+remark = "Rows on votes and on a simulated chain take sessions from an ideal dealer, and the preparation has its own rows. Under parcels = direct a member hosts the coordinator of a session, and the member rows omit what it sends in that role, which appears only in the coordinator rows."
+costs = { link-time-session = "from the invitation to the last card on simulated links, with no time for computing" }
+
+[[design]]
+id = "moraine-flat"
+name = "Flat Moraine"
+kind = "main"
+note = "ideas/aggregate/aggregate.md"
+spec = "specs/moraine-flat.md"
+
+[[design]]
+id = "agg-flat-digest"
+name = "flat Moraine with a digest"
+kind = "variant"
+note = "ideas/aggregate/aggregate.md"
+spec = "specs/moraine-flat.md"
+
+[[design]]
+id = "agg-flat-registered"
+name = "flat Moraine on registered keys"
+kind = "variant"
+note = "ideas/aggregate/aggregate.md"
+spec = "specs/moraine-flat-registered.md"
+
+[[table]]
+title = "One signer"
+text = "ML-DSA-65 in four libraries. The constructions build on the first. For scale, [note 000003](../../000003-fast-mlkem-mldsa/README.md#implementation-and-performance) reports 42.4 µs to sign and 14.1 µs to verify on Sapphire Rapids by its own method, and 33.3 µs and 5.0 µs with precomputed keys."
+cells = [[1, 1]]
+columns = [["cpu-party", "Sign"], ["verify-time", "Verify"]]
+rows = [
+    { design = "mldsa", label = "code/common/mldsa", when = [{ library = "mldsa", mode = "deterministic" }, { set = 65, library = "mldsa" }] },
+    { design = "mldsa", label = "aws-lc-rs", when = [{ library = "aws-lc", mode = "hedged" }] },
+    { design = "mldsa", label = "fips204", when = [{ library = "fips204", mode = "deterministic" }, { set = 65, library = "fips204" }] },
+    { design = "mldsa", label = "ml-dsa", when = [{ library = "ml-dsa", mode = "deterministic" }, { set = 65, library = "ml-dsa" }] },
+]
+
+[[table]]
+title = "Aggregation"
+text = "Many signers sign one message, each under a separate key. Verifiers run on one thread and start with the keys already prepared. A prover uses eight threads, and the provers for different shards run concurrently. In the BLS and list rows, Aggregate covers the coordinator checking the signatures and combining them on one thread. Verification of the list uses `code/common/mldsa`, or `code/aggregate/list` on vector kernels. The list's coordinator checks with `aws-lc-rs` and decodes each key. The two-layer Moraine rows begin from signatures that are already checked."
+cells = [[683, 1024], [10923, 16128], [10923, 16384]]
+columns = [["verify-bytes", "Verifier reads"], ["verify-time", "Verify"], ["prove-time", "Aggregate", "wall"]]
+rows = [
+    { design = "bls-aggregate", when = [{ variant = "min-sig", keys = "cached" }, { variant = "min-sig" }], costs = { prove-time = "cpu-coordinator" } },
+    { design = "list-certificate", when = [{ library = "mldsa", keys = "cached" }, { library = "aws-lc" }], costs = { prove-time = "cpu-coordinator" } },
+    { design = "list-certificate", label = "vector kernels", when = [{ library = "vector", messages = "one", keys = "cached" }] },
+    { design = "moraine-flat", label = "small set", when = [{ category = 1, form = "no-digest-small" }, { category = 1, form = "no-digest-small", threads = 8 }] },
+    { design = "moraine-flat", label = "fast set", when = [{ category = 1, form = "no-digest" }, { category = 1, form = "no-digest", threads = 8 }] },
+    { design = "agg-flat-registered", when = [{ category = 1, form = "registered" }, { category = 1, form = "registered", threads = 8 }] },
+    { design = "moraine-two-layer", label = "small set", when = [{ form = "module", threads = 8, messages = "one", set = "small" }] },
+    { design = "moraine-two-layer", label = "fast set", when = [{ form = "module", threads = 8, messages = "one", set = "fast" }] },
+]
+
+[[table]]
+title = "Votes and certificates of a chain"
+text = "Every check is single-threaded, with the keys decoded before it starts. For further settings, see [the page on the chain](commonware.md)."
+cells = [[17, 25], [67, 100]]
+columns = [["vote-bytes", "Vote"], ["cert-bytes", "Certificate"], ["cpu-sign-vote", "Sign a vote"], ["verify-time", "Check a certificate"]]
+rows = [
+    { design = "bls-threshold", when = [{ library = "commonware" }, { library = "commonware", keys = "cached", threads = 1 }] },
+    { design = "ed25519-list", when = [{ library = "commonware" }, { library = "commonware", keys = "cached", threads = 1 }] },
+    { design = "list-certificate", when = [{ library = "mldsa" }, { library = "mldsa", keys = "cached", threads = 1 }], crate = "chain-scheme" },
+]
+
+[[table]]
+title = "A simulated chain"
+text = "The settings are 100 kB blocks, links with 50 ms of delay and 1 Gbit/s, two cores per validator, and no faults. Time is simulated, and the clock advances by unit costs that were measured."
+cells = [[17, 25], [67, 100]]
+columns = [["block-rate", "Blocks a second"], ["finality", "Finality"], ["chain-bytes-block", "Sent for a block"], ["chain-cpu-block", "Time for a block"]]
+rows = [
+    { design = "bls-threshold", label = "leaders in turn, no seed", when = [{ block = 100000, regions = 1, delay-ms = 50, mbit = 1000, cores = 2, relay = "off", fault = "calm", clock = "table", group = "table" }, { block = 100000, regions = 1, delay-ms = 50, mbit = 1000, cores = 2, relay = "off", fault = "calm", clock = "table" }] },
+    { design = "list-certificate", when = [{ block = 100000, regions = 1, delay-ms = 50, mbit = 1000, cores = 2, relay = "off", fault = "calm", clock = "table", library = "plain", group = "table" }, { block = 100000, regions = 1, delay-ms = 50, mbit = 1000, cores = 2, relay = "off", fault = "calm", clock = "table", library = "plain" }] },
+    { design = "list-certificate", label = "announced", when = [{ block = 100000, regions = 1, delay-ms = 50, mbit = 1000, cores = 2, relay = "on", fault = "calm", clock = "table", library = "plain", group = "table" }, { block = 100000, regions = 1, delay-ms = 50, mbit = 1000, cores = 2, relay = "on", fault = "calm", clock = "table", library = "plain" }] },
+]
+
+[[table]]
+title = "Seeds"
+text = "All costs refer to a single view, and the Stored column covers one row of Varve's table. [The page on seeds](seeds.md) gives more settings, and the timelocks."
+cells = [[17, 25], [67, 100]]
+columns = [["bytes-offline", "Sent ahead"], ["vote-bytes", "Vote", "bytes-online"], ["cert-bytes", "Certificate", "verify-bytes"], ["verify-time", "Check"], ["store", "Stored"]]
+rows = [
+    { design = "varve", label = "{views} views", when = [{ views = 16384, late = 0 }, { views = 2048, late = 0 }, { views = 128, late = 33 }] },
+]

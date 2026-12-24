@@ -1,0 +1,52 @@
+//! Pingo on dealt masks (specs/glaze-helped-dealt.md): each prover deals its own masks on keys of small groups, random
+//! sums show that its entries are short, and twin bits tie the coins to the proofs.
+pub mod coordinator;
+#[cfg(feature = "lab")]
+pub mod lab;
+pub mod session;
+
+// These parts work on secrets, and only the engine wipes the stack itself, so they are public only for tests.
+#[cfg(feature = "dealer")]
+pub mod attempt;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod attempt;
+#[cfg(feature = "dealer")]
+pub mod deal;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod deal;
+#[cfg(feature = "dealer")]
+pub mod engine;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod engine;
+#[cfg(feature = "dealer")]
+pub mod fold;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod fold;
+#[cfg(feature = "dealer")]
+pub mod fp;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod fp;
+#[cfg(feature = "dealer")]
+pub mod gf;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod gf;
+#[cfg(feature = "dealer")]
+pub mod groups;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod groups;
+#[cfg(feature = "dealer")]
+pub mod link;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod link;
+#[cfg(feature = "dealer")]
+pub mod names;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod names;
+#[cfg(feature = "dealer")]
+pub mod relation;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod relation;
+#[cfg(feature = "dealer")]
+pub mod wedge;
+#[cfg(not(feature = "dealer"))]
+pub(crate) mod wedge;

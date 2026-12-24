@@ -1,0 +1,8 @@
+# test.sh [middle] : builds and tests; reads the releases that ../chain/run.sh proofs (or middle) writes to ../chain/build
+cd "$(dirname "$0")"; ulimit -s 262144; export OMP_STACKSIZE=32M; L=../payment-proof; o=build; m=; M=; [ "$1" ] && o=build/middle m=m M=-DMIDDLE; mkdir -p $o; F="-O2 -march=native -fno-strict-aliasing -w -fopenmp $M"; O="-I../../../shared/flat-oracles $([ "${BLAKE2B_CHAIN:-0}" = 0 ] || echo -DBLAKE2B_CHAIN)"
+sh $L/build.sh tables 64 "$M" $m & sh $L/build.sh lib 64 "-DTEST $M" t$m & gcc $F -O3 -fPIC $O -c words.c -o $o/words.o; gcc -O3 -mpclmul -mavx2 -fno-strict-aliasing -w $M $O -c words.c -o $o/words-avx2.o
+for f in simulate check test_words program run_program free_bits; do g++ -std=gnu++17 $F $f.cpp $o/words.o -o $o/$f & done
+g++ -O2 -mavx2 -w $M test_words.cpp $o/words-avx2.o -o $o/test_words-avx2; wait; for f in make_records test_flips; do g++ $F -I$L $f.cpp $o/words.o $L/build/libpay64t$m.so -o $o/$f; done
+for b in 15 17 21 29; do echo "== beta $b"; $o/program $b $o/program$b; $o/simulate $b 16 $o/sim$b; $o/check $o/sim$b; $o/run_program $o/program$b $o/sim$b 64; $o/free_bits $o/program$b $o/sim$b; echo "words: $($o/test_words $o/sim$b)"; echo "words, AVX2: $($o/test_words-avx2 $o/sim$b)"; done
+echo "== one false test each"; $o/simulate 15 17 $o/false 1 faults; $o/check $o/false | xargs; $o/run_program $o/program15 $o/false 0
+echo "== releases"; $L/build/tables64$m $o/tables; $o/make_records $o/tables ../chain/build/ex$m $o/rec; $o/check $o/rec; $o/run_program $o/program15 $o/rec 320; python3 item.py 64 $o/rec $o/tables; $o/test_flips $o/tables $o/rec 576

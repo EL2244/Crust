@@ -1,0 +1,241 @@
+--- a/common/mldsa/src/keccak.rs
++++ b/common/mldsa/src/keccak.rs
+@@ -3,6 +3,55 @@
+ //! Time depends on lengths alone.
+ use zeroize::Zeroize;
+ 
++/// Counts calls, bytes given and permutations, by party and label.
++pub mod count {
++    extern crate std;
++    use core::cell::Cell;
++    use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
++    use std::{string::String, sync::Mutex, vec::Vec};
++
++    const LABELS: usize = 96;
++    /// The number under which calls outside a party are counted.
++    pub const NOBODY: usize = 255;
++    static NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
++    static SEEN: [[[AtomicU64; 3]; LABELS]; NOBODY + 1] =
++        [const { [const { [const { AtomicU64::new(0) }; 3] }; LABELS] }; NOBODY + 1];
++    std::thread_local! {
++        static WHO: Cell<usize> = const { Cell::new(NOBODY) };
++    }
++
++    pub(crate) fn tag(name: &[u8], custom: &[u8]) -> usize {
++        let all = std::format!("{} {}", String::from_utf8_lossy(name), String::from_utf8_lossy(custom));
++        let mut names = NAMES.lock().unwrap();
++        if let Some(i) = names.iter().position(|x| *x == all) {
++            return i;
++        }
++        names.push(all);
++        assert!(names.len() <= LABELS);
++        names.len() - 1
++    }
++
++    pub(crate) fn add(tag: usize, what: usize, n: usize) {
++        SEEN[WHO.get()][tag][what].fetch_add(n as u64, Relaxed);
++    }
++
++    /// Runs a call of party j.
++    pub fn as_party<T>(j: usize, call: impl FnOnce() -> T) -> T {
++        let before = WHO.replace(j);
++        let out = call();
++        WHO.set(before);
++        out
++    }
++
++    /// Gives the counts of each label for the parties below n, and puts all counts to zero.
++    pub fn take(n: usize) -> Vec<(String, Vec<[u64; 3]>)> {
++        let names = NAMES.lock().unwrap();
++        let one = |j: usize, i: usize| [0, 1, 2].map(|w| SEEN[j][i][w].swap(0, Relaxed));
++        let all = |i: usize| (0..=NOBODY).map(|j| one(j, i)).collect::<Vec<_>>()[..n].to_vec();
++        names.iter().enumerate().map(|(i, x)| (x.clone(), all(i))).collect()
++    }
++}
++
+ /// The round constants of iota.
+ const RC: [u64; 24] = [
+     0x0000000000000001,
+@@ -124,6 +173,7 @@
+     rounds: usize,
+     suffix: u8,
+     pos: usize,
++    tag: usize,
+ }
+ 
+ /// A sponge that gives output. It has no Clone, so that a copy does not repeat its bytes.
+@@ -132,12 +182,13 @@
+     rate: usize,
+     rounds: usize,
+     pos: usize,
++    tag: usize,
+ }
+ 
+ impl Xof {
+     /// The byte suffix holds the bits of the domain and the first bit of the padding.
+     fn new(rate: usize, rounds: usize, suffix: u8) -> Self {
+-        Self { state: [0; 25], rate, rounds, suffix, pos: 0 }
++        Self { state: [0; 25], rate, rounds, suffix, pos: 0, tag: count::tag(b"plain", b"") }
+     }
+ 
+     /// SHAKE128, the function G of FIPS 204.
+@@ -188,6 +239,7 @@
+             return Self::shake256();
+         }
+         let mut x = Self::new(136, 24, 0x04);
++        x.tag = count::tag(name, custom);
+         x.absorb(&[1, 136]);
+         x.absorb_string(name);
+         x.absorb_string(custom);
+@@ -241,6 +293,7 @@
+     fn fill_block(&mut self) {
+         if self.pos != 0 {
+             keccak_p(&mut self.state, self.rounds);
++            count::add(self.tag, 2, 1);
+             self.pos = 0;
+         }
+     }
+@@ -264,6 +317,7 @@
+             }
+             if self.pos == self.rate {
+                 keccak_p(&mut self.state, self.rounds);
++                count::add(self.tag, 2, 1);
+                 self.pos = 0;
+             }
+         }
+@@ -286,7 +340,9 @@
+         self.xor(self.pos, self.suffix);
+         self.xor(self.rate - 1, 0x80);
+         keccak_p(&mut self.state, self.rounds);
+-        Stream { state: self.state, rate: self.rate, rounds: self.rounds, pos: 0 }
++        count::add(self.tag, 2, 1);
++        count::add(self.tag, 0, 1);
++        Stream { state: self.state, rate: self.rate, rounds: self.rounds, pos: 0, tag: self.tag }
+     }
+ 
+     /// The first 32 bytes of the output.
+@@ -316,19 +372,23 @@
+     pub fn byte(&mut self) -> u8 {
+         if self.pos == self.rate {
+             keccak_p(&mut self.state, self.rounds);
++            count::add(self.tag, 2, 1);
+             self.pos = 0;
+         }
+         let byte = (self.state[self.pos / 8] >> (8 * (self.pos % 8))) as u8;
+         self.pos += 1;
++        count::add(self.tag, 1, 1);
+         byte
+     }
+ 
+     /// Fills out with the next bytes, eight at a time where the place allows.
+     pub fn squeeze(&mut self, out: &mut [u8]) {
++        count::add(self.tag, 1, out.len());
+         let mut at = 0;
+         while at < out.len() {
+             if self.pos == self.rate {
+                 keccak_p(&mut self.state, self.rounds);
++                count::add(self.tag, 2, 1);
+                 self.pos = 0;
+             }
+             if self.pos % 8 == 0 && out.len() - at >= 8 {
+--- a/frazil-large/examples/streams.rs
++++ b/frazil-large/examples/streams.rs
+@@ -0,0 +1,98 @@
++//! Counts what each holder reads from Keccak, by label, in a batch of kits, a batch of attempts with Commit, and lists.
++//! Usage: streams T N F
++#[path = "../tests/common/mod.rs"]
++mod common;
++
++use common::{World, of};
++use frazil_large::coordinator::Turn;
++use frazil_large::items::Order;
++use frazil_large::profile::Profile;
++use frazil_large::{Approval, Party};
++use harness::meter::{Meter, Phase, To};
++use harness::seed::Seeds;
++use mldsa::keccak::count::{as_party, take};
++
++fn batch(w: &mut World, m: &mut Meter, kits: bool, number: u64) {
++    let (ids, seeds) = (w.all.clone(), w.seeds);
++    let order = Order { kits, count: w.sizes[kits as usize], short: false };
++    m.begin(Phase::Offline);
++    let asks = w.coordinator.ask();
++    let salt = |i, p: &mut Party, b: &[u8]| as_party(i, || p.salt(&seeds.get("salt", i, number), b));
++    let salts = of(&ids, m.round(&ids, &mut w.parties, To::Each(&asks), salt)).unwrap();
++    let request = w.coordinator.request(&order, &salts).unwrap();
++    let join = |i, p: &mut Party, b: &[u8]| as_party(i, || p.join(&seeds.get("join", i, number), b));
++    let mut sent = of(&ids, m.round(&ids, &mut w.parties, To::All(&request), join)).unwrap();
++    for round in 0.. {
++        let (replies, last) = w.coordinator.batch(&sent).unwrap();
++        let next = |i, p: &mut Party, b: &[u8]| {
++            as_party(i, || p.step(&seeds.get("step", i, number << 16 | round), b))
++        };
++        sent = of(&ids, m.round(&ids, &mut w.parties, To::Each(&replies), next)).unwrap();
++        if last {
++            break;
++        }
++    }
++    let shown = w.coordinator.committed(&sent).unwrap();
++    if !kits {
++        let take = |i, p: &mut Party, b: &[u8]| as_party(i, || p.take(b));
++        of(&ids, m.deliver(&ids, &mut w.parties, To::All(&shown), take)).unwrap();
++    }
++}
++
++/// Signs until the attempts are spent, and gives the count of signatures.
++fn sign(w: &mut World, m: &mut Meter) -> u64 {
++    let (ids, group) = (w.signers(0), w.parties[0].group().clone());
++    for i in 0u64.. {
++        let message = i.to_le_bytes();
++        m.begin(Phase::Online);
++        let mut turn = w.coordinator.begin(&ids, b"", &message);
++        loop {
++            let (entries, list) = match turn.unwrap() {
++                Turn::List(x) => (x, true),
++                Turn::Step(x) => (x, false),
++                Turn::Signed(sig) => break m.signed_stock(&w.pk(), b"", &message, &sig),
++                Turn::Empty(_) => return i,
++            };
++            let answer = |j, p: &mut Party, b: &[u8]| {
++                let approval = Approval::new(&group, &ids, b"", &message).filter(|_| list);
++                as_party(j, || p.sign(approval, b))
++            };
++            let answers = of(&ids, m.round(&ids, &mut w.parties, To::Each(&entries), answer)).unwrap();
++            turn = w.coordinator.round(&answers);
++        }
++    }
++    unreachable!()
++}
++
++/// Prints calls, bytes and permutations for one item, in the mean over the parties below n and at the busiest of them.
++fn show(what: &str, n: usize, items: u64) {
++    for (label, seen) in take(n) {
++        let mean = [0, 1, 2].map(|k| seen.iter().map(|x| x[k]).sum::<u64>() as f64 / n as f64 / items as f64);
++        let most = [0, 1, 2].map(|k| seen.iter().map(|x| x[k]).max().unwrap() as f64 / items as f64);
++        if most[2] > 0.0 {
++            let [a, b, c] = mean;
++            let [x, y, z] = most;
++            println!("{what} | {label} | {a:.2} {b:.1} {c:.2} | {x:.2} {y:.1} {z:.2}");
++        }
++    }
++}
++
++fn main() {
++    let arg = |i: usize| -> usize { std::env::args().nth(i).unwrap().parse().unwrap() };
++    let p = Profile::row(arg(1), arg(2), arg(3)).expect("a row");
++    let mut m = Meter::new(p.terms.n);
++    let mut w = World::dealt(&mut m, &p, Seeds::Run(0));
++    println!("{} of {}: batches of {} attempts and {} kits", p.t, p.terms.n, w.sizes[0], w.sizes[1]);
++    println!("item | function and label | calls, bytes, permutations in the mean | at the busiest party");
++    take(0);
++    batch(&mut w, &mut m, true, 1);
++    show("kit", p.terms.n, w.sizes[1] as u64);
++    batch(&mut w, &mut m, false, 2);
++    show("attempt", p.terms.n, w.sizes[0] as u64);
++    let signed = sign(&mut w, &mut m);
++    show("list", p.t, w.coordinator.counts.lists);
++    println!("{} lists gave {signed} signatures", w.coordinator.counts.lists);
++    let mut bytes = [0u8; 1000];
++    as_party(0, || large_engine::hash::prf(&[0; 32], "control", &[&[0; 66]]).squeeze(&mut bytes));
++    show("control", 1, 1);
++}

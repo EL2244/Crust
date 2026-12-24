@@ -1,0 +1,42 @@
+#!/bin/bash
+# lk ARGS: runs lake in lean/ over the tools of tools/setup.sh, with a local build cache.
+#   lk build [TARGETS]
+#   lk translation get|put KEY DIR   the cache of tools/extract.py
+#   lk plain CMD         lk env CMD, after tools/Plain.lean and over its copy of Meta
+#   lk env lean F.lean   any other lake command
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/../lean"
+T=${SYLV_TC:-$HOME/.cache/sylvanite}; export PATH=$T/bin:$PATH LAKE_CACHE_DIR=${LAKE_CACHE_DIR:-$T/lake-cache}
+export LAKE_ARTIFACT_CACHE=false  # the cache serves this package alone (lean/lakefile.toml), and none that it requires
+mkdir -p .lake
+for p in aeneas:aeneas-lean standards:standards; do lib=$T/${p#*:}-$(sed -n "s/^${p%:*} = \"\(.\{12\}\).*/\1/p" ../tools/pins.toml)
+  [ -d $lib ] || ../tools/setup.sh >&2
+  [ "$(readlink .lake/${p%:*})" = $lib ] || ln -sfn $lib .lake/${p%:*}
+done
+[ -e .lake/packages ] || ln -sfn $T/packages .lake/packages
+# For gate.sh: a copy of the toolchain whose lean loads tools/Guard.lean and compiles under tools/confined.
+if [ -n "${LK_GUARD:-}" ]; then G=$PWD/.lake/guard
+  cat ../tools/{Guard.lean,lk} | cmp -s - $G/made || { S=$(LEAN_SYSROOT= lean --print-prefix); rm -rf "$G"; mkdir -p $G/bin; ln -s $S/{lib,include,share,src} $G/; ln -s $S/bin/* $G/bin/; rm "$G"/bin/lean
+    lean -R ../tools ../tools/Guard.lean -c $G/Guard.c; leanc -shared -fPIC -DLEAN_EXPORTING -o $G/Guard.so $G/Guard.c
+    printf '#!/bin/sh\nc=; case " $* " in *" -o "*) c=%s;; esac\nexec $c %s/bin/lean --plugin=%s/Guard.so "$@"\n' $PWD/../tools/confined $S $G > $G/bin/lean; chmod +x $G/bin/lean; cat ../tools/{Guard.lean,lk} > $G/made; }
+  export LAKE_OVERRIDE_LEAN=true LEAN_SYSROOT=$G
+fi
+mkdir -p $LAKE_CACHE_DIR/outputs/sylvanite $LAKE_CACHE_DIR/artifacts
+# LK_OFFLINE=1: translate again, whatever the cache holds.
+translation() {
+  local t=$T/translate-cache/$2.tzst; mkdir -p $(dirname $t)
+  case $1 in
+  get) [ -z "${LK_OFFLINE:-}" ] && [ -f $t ] || exit 1
+    tar xf $t -C $3;;
+  put) tar caf $t.$$.tzst -C $3 . && mv "$t.$$.tzst" "$t";;
+  esac
+}
+# Lake runs one Lean per thread: no more than the free memory holds, allowing 3 GB each and 6 GB for mapped libraries.
+n=$(awk -v c=$(nproc) '/MemAvailable/ { n = int(($2 / 1e6 - 6) / 3); print (n < 2 ? 2 : n > c ? c : n) }' /proc/meminfo 2>/dev/null || true)
+[ "${1:-}" != build ] || [ -z "$n" ] || export LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-$n}
+case "${1:-}" in
+translation) shift; translation "$@";;
+plain) shift; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+  lake env lean --run ../tools/Plain.lean $d >&2; lake env bash -c 'LEAN_PATH=$0:$LEAN_PATH exec "$@"' $d "$@";;
+*) exec lake "$@";;
+esac

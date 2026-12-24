@@ -1,0 +1,108 @@
+\section{Key agreement, oblivious transfer and encryption}\label{pke-from-white-box-key-hiding:sec:protocols}
+
+We use the standard notions with one-bit shared keys and plaintexts and with negligible correctness error. In \emph{key agreement} the shared key is pseudorandom given the transcript. In \emph{oblivious transfer} a sender holding bits $\mu_0,\mu_1$ interacts with a receiver, who holds a bit $\sigma$ and learns $\mu_\sigma$. The transfer is secure against \emph{semi-honest} parties if the view of each party in an honest execution can be efficiently simulated, up to computational indistinguishability, from its input and output.
+
+\begin{theorem}\label{pke-from-white-box-key-hiding:thm:main}
+Let $\Gen$ be a secure white-box generator with $L$ tables.
+\begin{parts}
+\item There is a key-agreement protocol with $2L+1$ messages.
+\item There is an oblivious-transfer protocol with $2L+1$ messages that is secure against semi-honest parties. If the access pattern of $\Gen$ is statistically uniform, the receiver's bit is statistically hidden from a semi-honest sender.
+\item If $\Gen$ is a compiler, there is an IND-CPA secure public-key encryption scheme.
+\end{parts}
+If $\Gen$ is perfectly correct, then so are these protocols and this scheme.
+\end{theorem}
+
+All three constructions repeat the weak key agreement of Section~\ref{sec:peel}. A whitening key is treated as one more table, with a single entry.
+
+\subsection{The basic protocol}
+
+We first describe how Bob chooses the bit to be shared. A \emph{target} is a pair $(\ell,j)$ with $\ell\in[L]$ and $j\in[b]$, which refers to bit $j$ of an entry of $T_\ell$, or a pair $(L+1,j)$ with $j\in[n']$, which refers to bit $j$ of the whitening key. A \emph{random target} takes each value of the first kind with probability $2^a/\lambda$ and each value of the second kind with probability $1/\lambda$. Equivalently, one chooses one of the $\lambda$ bit positions of the key uniformly and forgets its address.
+
+\begin{protocol}\label{pke-from-white-box-key-hiding:prot:basic}\leavevmode
+\begin{enumerate}
+\item Bob samples $(k,W)\leftarrow\Gen(1^t)$ and a random target $(\ell,j)$, and sends $W$ and $(\ell,j)$. Alice samples $v\in\bitset^n$ uniformly and computes $x_1=P_0(v)$.
+\item For $i=1,\dots,\ell-1$, Alice sends $c_i=\addr(x_i)$, Bob replies with $s_i=T_i[c_i]$, and Alice computes $x_{i+1}=P_i(x_i\oplus\hat s_i)$.
+\item If $\ell\le L$, Alice sends $c_\ell=\addr(x_\ell)$. Bob withholds $T_\ell[c_\ell]$ and replies with $T_{\ell+1},\dots,T_L$ and $K$. Alice computes
+\[
+ y=\bigl(P_\ell^{-1}\circ G_{\ell+1}\circ P_{\ell+1}^{-1}\circ\dots\circ G_L\circ P_L^{-1}\bigr)\bigl(J(v)\oplus\bar K\bigr)
+\]
+and outputs bit $a+j$ of $x_\ell\oplus y$. Bob outputs bit $j$ of $T_\ell[c_\ell]$.
+\item If $\ell=L+1$, Alice outputs bit $j$ of $x_{L+1}\oplus J(v)$. Bob outputs bit $j$ of $K$.
+\end{enumerate}
+\end{protocol}
+
+We also refer to Bob's output as \emph{Bob's bit}. In any execution with $J(v)=E_k(v)$, the value $y$ in Step~3 is the state $y_\ell$ of~\eqref{pke-from-white-box-key-hiding:eq:cipher}, implying $x_\ell\oplus y=\hat s_\ell$, and in Step~4 we have $x_{L+1}\oplus J(v)=\bar K$. Hence the two outputs differ with probability at most $\eta$. Padded with empty messages, the protocol has $2L+1$ messages, the first and the last of them sent by Bob.
+
+An honest execution of the protocol is said to be \emph{real}. In a \emph{simulated execution}, Bob still follows the protocol, but Alice samples her messages obliviously~\cite{GKMRV00}, that is, she sends independent uniform addresses and has no output. Bob's view, which determines the transcript and his output, is an efficiently computable function of $\rho$, the target and the list of addresses. This list is a prefix of $\acc_k(v)$ for a real execution and a prefix of a uniform string for a simulated one. Our next lemma is immediate from these observations.
+
+\begin{lemma}\label{pke-from-white-box-key-hiding:lem:simulate}
+If $\Gen$ has a pseudorandom access pattern, then Bob's views in a real and in a simulated execution of Protocol~\ref{pke-from-white-box-key-hiding:prot:basic} are computationally indistinguishable. If the access pattern is statistically uniform, they are statistically close.\qed
+\end{lemma}
+
+\subsection{From predicting one bit to recovering the key}
+
+\begin{lemma}\label{pke-from-white-box-key-hiding:lem:recover}
+There is a polynomial-time oracle algorithm $\Rec$, making $\lambda$ queries, with the following property. Let $\Gen$ be a white-box generator, and let $\Eve$ be a randomized algorithm that, given the transcript of a simulated execution of Protocol~\ref{pke-from-white-box-key-hiding:prot:basic}, fails to output Bob's bit with probability $\eps$. Then, for uniform $c\in\bitset^{aL}$,
+\[
+ \Pr\bigl[\Rec^{\Eve}(W,c,T[c])=k\bigr]\ge1-\lambda\eps .
+\]
+\end{lemma}
+
+\begin{proof}
+Write $T[c]=(s_1,\dots,s_L)$. We associate a transcript with each of the $\lambda$ bit positions of the key. For bit $j$ of $K$ it is
+\begin{equation}\label{pke-from-white-box-key-hiding:eq:mask-transcript}
+ \bigl(W,\ (L+1,j),\ c_1,s_1,\ \dots,\ c_L,s_L\bigr),
+\end{equation}
+and for bit $j$ of $T_\ell[c']$, where $c'\in\bitset^a$, it is
+\begin{equation}\label{pke-from-white-box-key-hiding:eq:table-transcript}
+ \bigl(W,\ (\ell,j),\ c_1,s_1,\ \dots,\ c_{\ell-1},s_{\ell-1},\ c',\ (T_{\ell+1},\dots,T_L,K)\bigr).
+\end{equation}
+For a uniformly chosen position, the associated transcript and the key bit at that position are jointly distributed as the transcript and Bob's output in a simulated execution. So the error probabilities of $\Eve$ at the $\lambda$ positions sum to $\lambda\eps$. Choose independent coins of $\Eve$ for each position. By the union bound, with probability at least $1-\lambda\eps$ all $\lambda$ answers are correct.
+
+The algorithm $\Rec$ first runs $\Eve$ on the transcripts~\eqref{pke-from-white-box-key-hiding:eq:mask-transcript} and obtains a candidate for $K$. Then, for $\ell=L,L-1,\dots,1$, it obtains a candidate for $T_\ell$ by running $\Eve$ on the transcripts~\eqref{pke-from-white-box-key-hiding:eq:table-transcript} for all $c'$ and $j$, with its candidates in place of $T_{\ell+1},\dots,T_L$ and $K$. If all $\lambda$ answers above are correct, then by induction so is every candidate.
+\end{proof}
+
+We amplify with Yao's XOR lemma~\cite{Yao82,Lev87,GNW95}, formulated for a bit that is not necessarily a function of the adversary's input. The lemma is usually stated for circuits, and Appendix~\ref{pke-from-white-box-key-hiding:app:xor} recalls a proof that also goes through for uniform adversaries.
+
+\begin{lemma}[XOR lemma]\label{pke-from-white-box-key-hiding:lem:xor}
+Let $(X,B)$ be a polynomial-time samplable pair of a string and a bit, and let $\gamma\le1/2$ be an inverse polynomial. Suppose that every efficient adversary, given $X$, fails to output $B$ with probability at least $\gamma$ for all sufficiently large $t$. Let $(X_i,B_i)$ be $m=\lceil t/\gamma\rceil$ independent copies of $(X,B)$. Then $B_1\oplus\dots\oplus B_m$ is pseudorandom given $X_1,\dots,X_m$.
+\end{lemma}
+
+Let $\Gen$ be secure, with $\delta$ as in Definition~\ref{pke-from-white-box-key-hiding:def:secure}. A \emph{batch} consists of
+\[
+ m=\lceil t\lambda/\delta\rceil
+\]
+independent parallel executions of Protocol~\ref{pke-from-white-box-key-hiding:prot:basic}, each starting with a new run of $\Gen$. A party's output in a batch is the XOR of its $m$ outputs. A batch is \emph{real} if all its executions are real, and \emph{simulated} if all are simulated.
+
+\begin{lemma}\label{pke-from-white-box-key-hiding:lem:batch}
+Let $\Gen$ be secure. Bob's views in a real and in a simulated batch are computationally indistinguishable. In both, Bob's output is pseudorandom given the transcript.
+\end{lemma}
+
+\begin{proof}
+The first assertion follows from Lemma~\ref{pke-from-white-box-key-hiding:lem:simulate} by a hybrid argument. By Lemma~\ref{pke-from-white-box-key-hiding:lem:recover} and unbreakability under leakage, every efficient eavesdropper errs in a simulated execution with probability at least $\delta/\lambda$, for all sufficiently large $t$. Lemma~\ref{pke-from-white-box-key-hiding:lem:xor} gives the second assertion for a simulated batch, and the first assertion transfers it to a real batch.
+\end{proof}
+
+\subsection{Proof of Theorem~\ref{pke-from-white-box-key-hiding:thm:main}}
+
+\step{(a) Key agreement.} The parties run a real batch. Their outputs differ with probability at most $m\eta$, and security follows from Lemma~\ref{pke-from-white-box-key-hiding:lem:batch}.
+
+\step{(b) Oblivious transfer.} Bob is the sender and Alice is the receiver. They run two independent batches in parallel, numbered $0$ and $1$. Alice runs batch $\sigma$ as a real batch and batch $1-\sigma$ as a simulated one. Let $B_0,B_1$ be Bob's outputs. He appends $\mu_0\oplus B_0$ and $\mu_1\oplus B_1$ to his last message. Alice knows $B_\sigma$, and hence $\mu_\sigma$, except with probability $m\eta$.
+
+By Lemma~\ref{pke-from-white-box-key-hiding:lem:batch}, Bob's view is indistinguishable from his view of two simulated batches, which does not depend on $\sigma$. If the access pattern is statistically uniform, the two views are statistically close by Lemma~\ref{pke-from-white-box-key-hiding:lem:simulate}. Alice's coins in batch $1-\sigma$ are the addresses that she sends, so her view of that batch is its transcript. By Lemma~\ref{pke-from-white-box-key-hiding:lem:batch}, the bit $\mu_{1-\sigma}\oplus B_{1-\sigma}$ in her view can be replaced by a uniform bit. The resulting view can be sampled from $\sigma$ and $\mu_\sigma$.
+
+\step{(c) Encryption.} For a compiler, Alice can choose the entries $s_i$ herself. This gives the following two-message form of Protocol~\ref{pke-from-white-box-key-hiding:prot:basic}.
+\begin{enumerate}
+\item Alice samples $\rho_0$, a random target $(\ell,j)$, and uniform $v$ and $s_1,\dots,s_{\ell-1}$. She obtains the round permutations by running $\Gen$ with this $\rho_0$, and with $k$ and $\rho_1$ set to zero. She computes the addresses $c_i$ for $i\le\min(\ell,L)$ as in Protocol~\ref{pke-from-white-box-key-hiding:prot:basic}, and sends $\rho_0$, the target, the entries and the addresses.
+\item Bob samples $\rho_1$, and a key $k$ that is uniform subject to $T_i[c_i]=s_i$ for all $i<\ell$. He runs $\Gen(1^t;\rho_0,k,\rho_1)$ and sends $W$. If $\ell\le L$, he also sends $T_{\ell+1},\dots,T_L$ and $K$.
+\end{enumerate}
+The outputs are computed as before. In Protocol~\ref{pke-from-white-box-key-hiding:prot:basic} the key of a compiler is uniform and independent of $\rho_0$, $\rho_1$, $v$ and the target. Its entries may therefore be sampled at the moment when they are first read, and this is exactly the procedure above. Since $W$ contains $\rho_0$, the two messages contain the same information as the transcript of Protocol~\ref{pke-from-white-box-key-hiding:prot:basic}, and their joint distribution with the outputs is the same.
+
+The public key consists of Alice's messages in $m$ independent executions of the two-message protocol, and the secret key consists of her coins. An encryption of a bit $\mu$ consists of Bob's $m$ replies and the XOR of $\mu$ with his $m$ outputs. Correctness and IND-CPA security follow from~(a).\qed
+
+\begin{remark}\label{pke-from-white-box-key-hiding:rem:relativize}
+The constructions depend on $\delta$. They make only black-box use of $\Gen$ and the circuits in $W$. The reductions also use the adversary as a black box. Given an inverse-polynomial lower bound on the adversary's advantage, they run in polynomial time. Hence Theorem~\ref{pke-from-white-box-key-hiding:thm:main} holds relative to every fixed oracle, where the circuits in $W$ may have oracle gates.
+\end{remark}
+
+\begin{remark}\label{pke-from-white-box-key-hiding:rem:converse}
+Lemma~\ref{pke-from-white-box-key-hiding:lem:recover} has a partial converse. Let $\Gen$ be correct and $b=O(\log t)$. Assume that there is a polynomial $p$ such that, with overwhelming probability, $E_{k'}$ differs from $E_k$ on at least a $1/p$ fraction of the inputs for every $k'\ne k$. If an efficient $\Adv$ recovers $k$ from $(W,c,T[c])$ with probability $1-\eps$, then an efficient eavesdropper finds Bob's bit in a simulated execution with probability at least $1-\eps-\negl(t)$. She chooses uniform addresses in the tables that Bob has revealed, runs $\Adv$ for each of the $2^b$ values of the withheld entry, and tests each resulting key against $J$ on $t p$ random inputs.
+\end{remark}

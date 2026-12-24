@@ -1,0 +1,78 @@
+\section{A simulator with weights}\label{sec:weighted}
+
+\subsection{Use every output once, on average}\label{sec:balance}
+
+Our simulator puts weights on outputs and on sums. Every unused output $a$ of $P$ has a weight $\alpha_P(a)$, every unused output $b$ of $Q$ has a weight $\alpha_Q(b)$, and used outputs have weight $0$. The weight of a sum $z$ is $h(z)$. On a forward query with sum $z$, the simulator chooses the pair $(a,b)$ satisfying $a\oplus b=z$ with probability
+\[
+p(a,b)=\frac{\alpha_P(a)\,\alpha_Q(b)\,h(z)}N .
+\]
+On an inverse query $P^{-1}(a)$, it chooses an input $x$ outside the table in proportion to $p(a,a\oplus F(x))$, the probability that a forward query would have given $a$ to $x$. Queries to $Q^{-1}$ are symmetric.
+
+We set the weights according to two conditions. Every solution of the puzzle meets them exactly, but we impose them on average. First, each input gets one pair:
+\begin{equation}\label{eq:one-pair}
+\sum_a p(a,a\oplus z)=1\qquad\text{for every sum $z$.}
+\end{equation}
+Second, each unused output goes to one input. If $r(z)$ inputs outside the table have the sum $z$, this becomes
+\begin{equation}\label{eq:one-input}
+\sum_z r(z)\,p(a,a\oplus z)=1\qquad\text{for every unused output $a$ of $P$,}
+\end{equation}
+with a corresponding equation for $Q$. Sums with many options get a lower $h$ from the first condition, while overbooked outputs get a lower $\alpha$ from the second. Finding the weights is a three-way version of matrix scaling \cite{Sin64}, in which rows and columns are multiplied by weights until each adds up to $1$. We are still free to choose the scale of $\alpha_P$ and $\alpha_Q$, and we choose it so that each averages $1$ on the unused outputs. The weights change whenever the table grows.
+
+Scaling has guided samplers of perfect matchings before. Beichl and Sullivan \cite{BS99} used a scaled matrix to draw perfect matchings edge by edge. Alimohammadi, Diaconis, Roghani and Saberi \cite{ADRS23} bounded the divergence of such a sampler from uniform in dense bipartite graphs. In those works the whole graph is known and the scaling is computed; our simulator sees only its table.
+
+\subsection{Pretend that the histogram is flat}\label{sec:flat}
+
+The simulator does not know $r$. If the sum $z$ occurs $t(z)$ times in its table, then $r(z)=|F^{-1}(z)|-t(z)$. The simulator cannot learn the \emph{histogram} $z\mapsto|F^{-1}(z)|$ without reading all of $F$, so it pretends the histogram is flat and uses
+\[
+r(z)=1-t(z).
+\]
+This is a poor guess for an individual sum and may even be negative. In \eqref{eq:one-input}, though, it is averaged over nearly all the sums with nearly equal coefficients. For a typical output, the averaging almost cancels the errors.
+
+Subtracting $t$ is important because the distinguisher chooses which inputs to ask about and can rig the table that way. It cannot rig the histogram, which was fixed before its first query, so anything it has piled into the table must be missing from the rest (Figure~\ref{fig:flat}). In the attack of Gunsing et al., our simulator finds too many small sums in its table and accordingly expects too few among the remaining inputs. Inputs with small sums are the ones that can take only large outputs. Having fewer of them reduces the demand for large outputs, and in response \eqref{eq:one-input} shifts weight from small outputs to large outputs. The simulator has compensated for the inputs that were passed over, without knowing which they are.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=9mm,y=8mm,font=\small]
+\foreach \i/\t/\name in {0/1.7/000,1/1.7/001,2/.5/010,3/.5/011,4/.5/100,5/.5/101,6/.5/110,7/.5/111}{
+\node[below,gray!70!black] at (\i+.425,0) {\name};
+\fill[black!10] (\i,1.7) rectangle (\i+.85,3.6);
+\fill[noteorange!65] (\i,\t) rectangle (\i+.85,1.7);
+\fill[noteblue] (\i,0) rectangle (\i+.85,\t);}
+\draw (-.15,0)--(8,0);\draw[dashed] (-.15,3.6)--(8,3.6);
+\node[right] at (8.1,3.6) {the total is almost flat};
+\node[right] at (8.1,2.5) {not yet queried};
+\node[right] at (8.1,1.1) {read in private and passed over};
+\node[right] at (8.1,.25) {in the simulator's table};
+\node[below] at (3.9,-.55) {first three bits of the sum};
+\node[rotate=90] at (-.5,1.8) {number of inputs};
+\end{tikzpicture}
+\caption{A table rigged toward sums that begin with $00$, schematically. The simulator sees only the bottom layer. It needs only the total of the other two, and gets that by subtraction.}\label{fig:flat}
+\end{figure}
+
+Table~\ref{tab:toy} shows both attacks at a toy size. The bias that Kim's attack measures disappears with just the weights on sums, but for the other attack we need the weights on outputs. The experiment fills the simulator's table far beyond the range of our theorem so that the biases are visible. It solves the equations numerically.
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{@{}lrr@{}}\toprule
+&Kim&Gunsing et al.\\\midrule
+real permutations&$-0.002$&$0.004$\\
+uniform simulator&$\mathbf{0.546}$&$\mathbf{0.082}$\\
+weights on sums only, from \eqref{eq:one-pair}&$-0.004$&$\mathbf{0.072}$\\
+all weights, from \eqref{eq:one-pair} and \eqref{eq:one-input}&$-0.008$&$0.003$\\\bottomrule
+\end{tabular}
+\caption{By how much each attack's count exceeds its expectation for real permutations, with $n=8$ and $q=N/8$. Each entry is a mean of $100{,}000$ runs, with a standard error of about $0.006$.}\label{tab:toy}
+\end{table}
+
+\subsection{Toss coins instead of solving}\label{sec:coins}
+
+We cannot hope to solve the equations at a realistic size. There are about $3N$ unknowns, and we want them to all orders in $q/N$.
+
+The simulator, however, uses a weight in only one way. It draws a candidate answer uniformly and keeps it with probability proportional to a product of two weights, repeating until a candidate is kept. It needs a coin with the right bias to make each decision. One can toss a coin without knowing its bias, as in a Bernoulli factory \cite{KO94}. For example, suppose we want heads with the probability $s$ that solves
+\[
+s=\tfrac12+\tfrac14s^2 .
+\]
+Half the time, say heads. A quarter of the time, say tails. The rest of the time, toss two such coins recursively and say heads if both come up heads. The recursion ends quickly because each toss triggers an average of half an additional toss. The probability of heads satisfies the equation, so it is exactly $2-\sqrt2$, a number we never computed. Recursive coins whose biases solve polynomial equations also arise from the pushdown automata of Mossel and Peres \cite{MP05} and the stochastic grammars of Flajolet, Pelletier and Soria \cite{FPS11}.
+
+Our equations can be put in the same shape. In a sparse table the nonzero weights are all close to $1$. Their deviations from $1$, scaled to lie in $[-1,1]$, will be our unknowns. The equations express each unknown as an average, over strings and table entries, of a small polynomial in the unknowns. For tables of at most $N/128$ entries, the absolute values of each polynomial's coefficients total less than $1$ and can thus be treated as probabilities.
+
+The coin for an unknown shows $-1$, $0$ or $1$, with mean equal to the unknown. A toss begins by drawing one polynomial of the average and choosing a monomial with these probabilities. The result is $0$ if no monomial is chosen. Otherwise it is the sign of the monomial's coefficient multiplied by fresh coins for its factors. On average, a toss triggers at most $2/3$ of an additional toss (Lemma~\ref{sum-of-permutations-indifferentiable:lem:est}).
+
+Thanks to the coins, the simulator never stores a weight. It gives up when its table grows past $N/128$ entries, or if bad luck ever makes it run for too long. Our implementation averages about $1.1$ queries to $F$ and $3.4$ tosses per new answer, counting the recursive tosses.

@@ -1,0 +1,517 @@
+roots: Threshold.Caller.Decides,Threshold.Caller.Fronts,Threshold.Caller.Binds
+lines: 478 in 14 modules; Base 2, Caller 450, Fips 6, Keccak 3, Lang 13, Moulin 4; not printed: Standards 101, Forms 0, Isa 0
+opaque, partial, unsafe or axiom outside the library of Lean: none
+
+-- Base.Prog
+  387 /-- Abort. -/
+  388 def Prog.fail {Q A α : Type} : Prog Q A α := .coin (Dist.zero : Dist Empty) Empty.elim
+
+-- Caller.Base
+    9 /-- n bytes from place o on; a number in n bytes, low byte first, and back. -/
+   10 def cut (b : Bytes) (o n : Nat) : Bytes := (b.drop o).take n
+   11 def le (n x : Nat) : Bytes := (List.range n).map (x / 256 ^ · % 256)
+   12 def num (b : Bytes) : Nat := b.foldr (fun x r => x + 256 * r) 0
+   13 /-- Text, decimal numbers, lower-case hexadecimal, and parts joined by a separator. -/
+   14 def str (s : String) : Bytes := s.toList.map Char.toNat
+   15 def dec (x : Nat) : Bytes := (Nat.toDigits 10 x).map Char.toNat
+   16 def hex (b : Bytes) : Bytes := b.flatMap fun x => [x / 16, x % 16].map fun d => if d < 10 then 48 + d else 87 + d
+   17 def join (sep : String) (l : List Bytes) : Bytes := (str sep).intercalate l
+   21 /-- SHA3-512, 64 bytes of SHAKE256 and HMAC-SHA3-512, from note 000014. -/
+   22 @[irreducible] def sha3 (M : List Nat) : List Nat := nats (bytesOfBitsLsb (n := 64) (Fips202.SHA3_512 (bits M))).toList
+   23 @[irreducible] def digest (M : List Nat) : List Nat := nats (bytesOfBitsLsb (n := 64) (Fips202.SHAKE256 (bits M) 512)).toList
+   24 @[irreducible] def hmac (K M : List Nat) : List Nat :=
+   25   nats (Rfc2104.HMAC (Fips202.SHA3_512.bytes (137 + K.length + M.length) (by simp only [Fips202.SHA3_512.B]; omega)) (bytes K) (bytes M)
+   26     (by simp only [Fips202.SHA3_512.B, bytes, List.length_map]; omega)).toList
+   29 /-- A hash that covers the mark. A file ends with SHA3-512 of all bytes before; with a mark this is hashed again. -/
+   30 def marked (mark h : Bytes) : Bytes := sha3 (mark ++ h)
+   31 def closing (mark : Option Bytes) (b : Bytes) : Bytes := mark.elim id marked (sha3 b)
+   32 /-- The n bytes of a whole file. -/
+   33 def opened (mark : Option Bytes) (n : Nat) (file : Bytes) : Option Bytes :=
+   34   if file.length = n + 64 ∧ file.drop n = closing mark (file.take n) then some (file.take n) else none
+   35 /-- What turns public of a secret file: whether it is whole, and then the listed parts. -/
+   36 def shows (mark : Option Bytes) (n : Nat) (file : Bytes) (parts : List (Nat × Nat)) : List Bytes :=
+   37   if file.length ≠ n + 64 then [] else match opened mark n file with
+   38   | some b => [1] :: parts.map fun p => cut b p.1 p.2
+   39   | none => [[0]]
+   40 /-- A file on the sheet: 8 bytes, which are 0 if it is missing and else its length plus 1, and room for max bytes. -/
+   41 def file (pub : Bytes) (o max : Nat) : Option Bytes :=
+   42   let n := num (cut pub o 8)
+   43   if n = 0 then none else some (if n - 1 ≤ max then cut pub (o + 8) (n - 1) else [])
+   45 /-- Coefficient j of an encapsulation key. A key passes the modulus check of FIPS 203 (section 7.2), and no block of 32 coefficients is zero. -/
+   46 def coeff (ek : Bytes) (j : Nat) : Nat := num (cut ek (3 * (j / 2)) 3) / 4096 ^ (j % 2) % 4096
+   47 def KeyOk (ek : Bytes) : Prop :=
+   48   ek.length = EK ∧ ∀ b < (EK - 32) / 48, (∀ j < 32, coeff ek (32 * b + j) < 3329) ∧ ∃ j < 32, coeff ek (32 * b + j) ≠ 0
+   49 def keys (b : Bytes) (n : Nat) : List Bytes := (List.range n).map fun i => cut b (EK * i) EK
+   50 /-- The hash of naming and description. -/
+   51 def word (t r : Bytes) : Bytes := sha3 (sha3 t ++ sha3 r)
+   53 /-- The secret file holds the encapsulation key, the rest of the secret, the index, the hash of the naming and the mark. -/
+   54 structure Secret where
+   55   (ek sk : Bytes) (index : Nat) (text : Bytes)
+   56 def secret (mark f : Bytes) : Option Secret := do
+   57   let b ← opened none (EK + SK + 65 + ML) f
+   58   guard (b.drop (EK + SK + 65) = mark)
+   59   pure ⟨b.take EK, cut b EK SK, b.getD (EK + SK) 0, cut b (EK + SK + 1) 64⟩
+   60 def showsSecret (f : Bytes) : List Bytes := shows none (EK + SK + 65 + ML) f [(0, EK), (EK + SK, 65 + ML)]
+   61 /-- A period is above the last one, if there is one; a number is bound to one hash. -/
+   62 def Later (last : Option Bytes) (now : Nat) : Prop := ∀ f ∈ last, ∃ b ∈ opened none 8 f, num b < now
+   63 def Bound (f : Option Bytes) (h : Bytes) : Prop := f.bind (opened none 64) = some h
+   64 /-- A process lives: born at the second b of the boot clock and at w ns of the clock of the period, which now show u and t. -/
+   65 def Young (t u life b w : Nat) : Prop :=
+   66   life ≤ 2 ^ 30 ∧ b ≤ u ∧ u - b < life ∧ w ≤ t ∧ t - w < life * 10 ^ 9 ∧ (t - w) / 10 ^ 9 ≤ u - b + 1 + (u - b) / 1024
+   67 /-- The line on which a key run is approved: entry, both numbers, the name at the start of the task, three hashes and the mark. -/
+   68 def approval (e d other : Nat) (task own their key mark : Bytes) : Bytes :=
+   69   join " " [str (if e = 1 then "keygen" else if e = 3 then "leave" else "join"), dec d, dec other, if e = 1 then str "-" else hex (task.take 64),
+   70     hex own, hex their, hex key, mark] ++ [10]
+   71 /-- The line on which a sharing is tested, and its start. -/
+   72 def testLine (d : Nat) (name text : Bytes) : Bytes := join " " [str "test of sharing", dec d, hex name, hex text] ++ [10]
+   73 def IsTest (M : Bytes) : Prop := str "test of sharing" <+: M
+   74 def indices (l : List Nat) : Bytes := join "," (l.map dec)
+   76 /-- The strings of a call. pub is the sheet, which the calling program fills and the entries only read. -/
+   77 structure Args where
+   78   (pub inp msg priv coins : Bytes)
+   79 def Args.Ok (x : Args) : Prop := ∀ b ∈ [x.pub, x.inp, x.msg, x.priv, x.coins], b.length < 2 ^ 32 ∧ ∀ v ∈ b, v < 256
+   80 /-- On all strings, p reveals a first part of the list may x, leaves the sheet as it is and replies once: with the two parts that f names,
+   81 or, if f names none, with one byte of 16 or more, which selects a line for the log. It does not fault. -/
+   82 def Answers (p : Proc) (may : Args → List Bytes) (f : Args → Option (Bytes × Bytes)) : Prop :=
+   83   ∀ O x, x.Ok → ∃ shown out sec, shown <+: may x ∧
+   84     marks O p [x.pub, [], x.inp, x.msg, x.priv, x.coins] = shown.map .reveal ++ [.commit (x.pub, []), .reply out sec] ∧
+   85     match f x with
+   86     | some r => (out, sec) = r
+   87     | none => sec = [] ∧ ∃ c ≥ 16, out = [c]
+   91 def mark (x : Args) : Bytes := x.pub.take ML
+   92 /-- SHA3-512 of public and of secret strings. -/
+   93 def hashes (x : Args) : Option (Bytes × Bytes) := some (sha3 (x.inp ++ x.msg), sha3 (x.priv ++ x.coins))
+   94 /-- The closing hash of priv, with the mark if inp is 1, and whether coins holds it. -/
+   95 def ending (x : Args) : Option (Bytes × Bytes) := do
+   96   guard (ML ≤ x.pub.length ∧ x.inp ∈ [[0], [1]])
+   97   let h := closing (if x.inp = [1] then some (mark x) else none) x.priv
+   98   pure ([bit (x.coins = h)], h)
+   99 def endingShows (x : Args) : List Bytes := (ending x).elim [] fun r => [r.1]
+  100 /-- The public parts of a whole secret with this mark. -/
+  101 def place (x : Args) : Option (Bytes × Bytes) := do
+  102   guard (ML ≤ x.pub.length)
+  103   let s ← secret (mark x) x.priv
+  104   pure (1 :: s.ek ++ s.index :: s.text, [])
+  105 /-- msg is a list of at most 128 valid keys. -/
+  106 noncomputable def valid (x : Args) : Option (Bytes × Bytes) := do
+  107   guard (∃ n ≤ 128, x.msg.length = EK * n ∧ ∀ k ∈ keys x.msg n, KeyOk k)
+  108   pure ([1], [])
+  109 /-- inp holds the five numbers of Young. -/
+  110 noncomputable def young (x : Args) : Option (Bytes × Bytes) := do
+  111   let n (i : Nat) := num (cut x.inp (8 * i) 8)
+  112   guard (x.inp.length = 40 ∧ Young (n 0) (n 1) (n 2) (n 3) (n 4))
+  113   pure ([1], [])
+
+-- Caller.Binds
+    5 /-- What the line of a key run names: entry, numbers, task, both namings with their descriptions, and the hash of the public key. -/
+    6 structure Named where
+    7   (e d other : Nat) (task : Bytes) (own their : Bytes × Bytes) (key : Bytes)
+    8 def Named.line (n : Named) (mark : Bytes) : Bytes :=
+    9   let h (y : Bytes × Bytes) := marked mark (word y.1 y.2)
+   10   approval n.e n.d n.other n.task (if n.e = 3 then List.replicate 64 0 else h n.own) (if n.e = 1 then List.replicate 64 0 else h n.their) n.key mark
+   11 def Named.hashed (n : Named) (mark : Bytes) : List Bytes :=
+   12   n.line mark :: [n.own, n.their].flatMap fun y => [y.1, y.2, sha3 y.1 ++ sha3 y.2, mark ++ word y.1 y.2]
+   13 def Named.Ok (n : Named) : Prop := n.e ∈ [1, 3, 4] ∧ (∀ v ∈ n.task, v < 256) ∧ ∀ v ∈ n.key, v < 256
+   14 /-- None of the nine pairs of strings that were hashed at one place for the two lines is a collision. -/
+   15 def Named.Apart (n n' : Named) (mark : Bytes) : Prop := ∀ p ∈ (n.hashed mark).zip (n'.hashed mark), sha3 p.1 = sha3 p.2 → p.1 = p.2
+   16 /-- Two lines with one hash name the same run, but for a collision. -/
+   17 def Binds : Prop := ∀ (n n' : Named) (mark : Bytes), n.Ok → n'.Ok → sha3 (n.line mark) = sha3 (n'.line mark) → n.Apart n' mark →
+   18   n.e = n'.e ∧ n.d = n'.d ∧ n.other = n'.other ∧ n.key = n'.key ∧ (n.e ≠ 1 → n.task.take 64 = n'.task.take 64 ∧ n.their = n'.their) ∧ (n.e ≠ 3 → n.own = n'.own)
+
+-- Caller.Fronts
+    8 /-- As won and succ, with Approved in the place of Signed. -/
+    9 noncomputable def forged (verify : Bytes → Bytes → Bytes → Prog Q Y (Option Bool)) (s : World σ × List Approval) (o : Forgery) : Prog Q Y Bool :=
+   10   if s.1.flag then .ret true
+   11   else if ¬ s.1.NoGood W ∧ s.1.Born m o.1.nat ∧ ¬ Approved W s.2 o.1.nat o.2.1.nat then (verify o.1.nat o.2.1.nat o.2.2.nat).map (· != some false)
+   12   else .ret false
+   13 noncomputable def served (verify : Bytes → Bytes → Bytes → Prog Q Y (Option Bool)) (A : Prog (Move Q) Ans Forgery) : Rat :=
+   14   (((A.via (serve tests m W) (Moulin.start σ, [])).bind fun r => forged m W verify r.2 r.1).run (lazy (MM.univ Y)) []).Pr (·.1)
+   16 /-- The command of the game by which a move is counted. -/
+   17 def Move.counts : Move Q → Cmd Q
+   18   | .xof p => .xof p | .make p => .make p | .claim p ek => .claim p ek | .copy h kg => .copy h kg
+   19   | .frame f => if f.asked.entry ∈ [1, 2, 3, 4] then .start f.who (entryOf f.asked.entry) 0 0 0 [] [] else .call 0 .first [] []
+   20 /-- Each adversary A against calling programs gives the adversary front W A in the game, which wins at least as often and keeps the five budgets. -/
+   21 def Fronts (code : Entry → Proc) (front : (Num → Com) → Prog (Move XQ) Ans Forgery → Adv XQ) : Prop :=
+   22   ∀ W A, (∀ d, (W d).Fit) → served tests (codeMachine code) W Fips.verify A ≤ succ (codeMachine code) W Fips.verify (front W A) ∧
+   23     ∀ c ∈ [Cmd.isXof, Cmd.isCall, Cmd.isMake, Cmd.isKeyRun, Cmd.isKeygen], ∀ n, A.Budget (c ·.counts) n → (front W A).Budget c n
+
+-- Caller.Play
+    9 /-- The reply of a test, and a file with its closing hash. -/
+   10 def says (tests : Test → Proc) (e : Test) (x : Args) : Bytes × Bytes :=
+   11   (replies (marks keccakOracle (tests e) [x.pub, [], x.inp, x.msg, x.priv, x.coins])).headD ([], [])
+   12 def sealed (mark : Option Bytes) (b : Bytes) : Bytes := b ++ closing mark b
+   13 /-- A frame for the party who, whose slot holds the process slot. The adversary gives the sheet, the strings of the frame, the link key, the
+   14 coins and lengths of a new store, the operator's answer to a request, and other files in the place of secret and key file. -/
+   15 structure Frame where
+   16   who : Id
+   17   slot : Nat
+   18   (sheet tag inp msg key coins : Octets)
+   19   (pub sec : Nat)
+   20   yes : Bool
+   21   (secret share : Option Octets)
+   22 inductive Move (Q : Type) where
+   23   | xof (p : Q) | make (p : Id) | claim (p : Id) (ek : Octets) | copy (h : Nat) (kg : Bool) | frame (f : Frame)
+   24 /-- An approval: the party, the values that the test gives to the operator, and the message. -/
+   25 abbrev Approval := Id × Bytes × Bytes
+   26 /-- What the calling program does on a frame: nothing, a start with message and private input, or a call with a message, after an approval or without. -/
+   27 inductive Order where
+   28   | none
+   29   | start (e : Entry) (other : Num) (msg priv : Bytes)
+   30   | call (e : Entry) (msg : Octets) (yes : List Approval)
+   31 /-- The descriptions in a line are true and, for join, an honest party has written the name (D2). -/
+   32 def Named.Holds {σ : Type} (n : Named) (W : Num → Com) (w : World σ) : Prop :=
+   33   (n.e ∈ [1, 4] → w.comDescr W (Fin.ofNat _ n.d) = some n.own.2) ∧ (n.e ∈ [3, 4] → w.comDescr W (Fin.ofNat _ n.other) = some n.their.2) ∧
+   34   (n.e = 4 → ∃ y ∈ w.files, y.2.1.take 64 = n.task.take 64)
+
+-- Caller.Served
+    7 def entryOf (n : Nat) : Entry := [Entry.make, .keygen, .batch, .leave, .join, .first, .step, .begin, .phase, .close, .handed, .free, .assist].getD n .hear
+    9 /-- The strings of the three tests on a frame. The secret file and the key file under the name in the task are those of the party, or others in their place. -/
+   10 def Frame.framed : Args := ⟨f.sheet.nat, f.tag.nat, f.inp.nat ++ f.msg.nat, f.key.nat, []⟩
+   11 def Frame.asked : Args := ⟨f.sheet.nat, [], f.inp.nat ++ f.msg.nat, [], []⟩
+   12 noncomputable def Frame.started : Args :=
+   13   let x := f.asked
+   14   ⟨x.pub, f.inp.nat, f.msg.nat, f.secret.elim ((w.ek f.who).elim [] fun ek => sealed none (ek ++ w.secret f.who ++ f.who.2 :: x.at fText ++ mark x)) (·.nat),
+   15     f.share.elim ((w.input W f.who .batch 0 f.inp.nat).elim [] fun y => sealed (some (mark x)) (y.1 ++ y.2)) (·.nat)⟩
+   16 /-- The switch of serve_on in moulin.c. -/
+   17 noncomputable def Frame.order : Order :=
+   18   let x := f.asked
+   19   match (says tests .frame f.framed).1.head? with
+   20   | some 1 => let r := says tests .start (f.started W w)
+   21     if r.1.head? = some 1 then .start (entryOf x.entry) (Fin.ofNat _ x.other) (r.1.drop 138) r.2 else .none
+   22   | some 5 => let r := (says tests .request x).1
+   23     let M : Octets := f.msg.drop 64
+   24     let yes := (f.who, r.drop 1, M.nat)
+   25     if r.head? = some 1 then .call .assist (0 :: 0 :: M) []
+   26     else if r.head? = some 2 ∧ f.yes then .call .begin (0 :: 0 :: M) [yes]
+   27     else if r.head? = some 3 ∧ f.yes then .call .assist (0 :: 0 :: M) [yes] else .none
+   28   | some 6 => .call (entryOf x.entry) [] []
+   29   | _ => .none
+   30 /-- What the sheet and the task name, and the line for it. -/
+   31 def namedAt (x : Args) : Named :=
+   32   ⟨x.entry, x.number, x.other, x.inp, (x.text.getD [], x.desc.getD []), (x.text'.getD [], x.desc'.getD []), if x.entry = 1 then List.replicate 64 0 else keyHash x⟩
+   33 def lineAt (x : Args) : Bytes := (namedAt x).line (mark x)
+   34 /-- What is left to the C text and the operator. Strings are bytes, cut at the length in the head. The link serves one party, and the sheet shows the
+   35 process in the slot. Files have the lengths of the replies that the caller accepts.
+   36 A file in the place of another is not whole, or holds another index, naming or mark (secret), or another name, number or index (key file). If the hash of the
+   37 line at hand stands on the sheet, the operator has said yes to a line with this hash that holds, and no collision joins the two. -/
+   38 structure Frame.Kept : Prop where
+   39   bytes : f.framed.Ok ∧ f.asked.Ok ∧ (f.started W w).Ok ∧ f.inp.length = f.asked.n
+   40   party : f.asked.number = f.who.1 ∧ f.asked.byte fMe = f.who.2
+   41   slot : f.asked.byte fLive = 1 → ∃ P ∈ w.procs[f.slot]?, P.who = f.who ∧ (P.task.e = .batch → f.asked.at fPk = cut P.task.msg (EK + 64) PK)
+   42   lengths : (∀ k ∈ w.ek f.who, k.length = EK) ∧ ∀ y ∈ w.input W f.who .batch 0 f.inp.nat, y.1.length = FP
+   43   other : (∀ j ∈ f.secret, ∀ b ∈ opened none (EK + SK + 65 + ML) j.nat, b.drop (EK + SK) ≠ f.who.2 :: f.asked.at fText ++ mark f.asked) ∧
+   44     ∀ j ∈ f.share, ∀ b ∈ opened (some (mark f.asked)) (FP + FS) j.nat,
+   45       ¬ (b.take 64 = f.inp.nat.take 64 ∧ cut b (FP - 13) 8 = f.asked.at fNumber ∧ b.getD (FP - 1) 0 = f.who.2)
+   46   heard : let x := f.started W w; x.entry ∈ [1, 3, 4] → x.at fYes = sha3 (lineAt x) →
+   47     ∃ n : Named, n.Ok ∧ n.Holds W w ∧ x.at fYes = sha3 (n.line (mark x)) ∧ (namedAt x).Apart n (mark x)
+   48 /-- One move. Entries run as in the game, but on the strings that the order names and on any entry. A frame outside the rules ends the play. -/
+   49 noncomputable def serve (s : World σ × List Approval) : Move Q → Prog Q Y (Ans × World σ × List Approval)
+   50   | .xof p => (step m W s.1 (.xof p)).map fun r => (r.1, r.2, s.2)
+   51   | .make p => (step m W s.1 (.make p)).map fun r => (r.1, r.2, s.2)
+   52   | .claim p ek => (step m W s.1 (.claim p ek)).map fun r => (r.1, r.2, s.2)
+   53   | .copy h kg => (step m W s.1 (.copy h kg)).map fun r => (r.1, r.2, s.2)
+   54   | .frame f => if ¬ f.Kept W s.1 then .fail else if ¬ Honest W f.who then .ret (.seen [], s) else
+   55     match f.order tests W s.1, s.1.procs[f.slot]? with
+   56     | .start e other msg priv, _ => let c : Call := ⟨e, other, f.inp.nat, msg, f.coins.nat⟩
+   57       (s.1.run m ⟨f.who, c, [], [], m.blank f.pub f.sec⟩ c priv fun t _ => s.1.procs ++ [⟨f.who, c, [], [], t⟩]).map fun r => (r.1, r.2, s.2)
+   58     | .call e msg yes, some P => let c : Call := ⟨e, 0, f.inp.nat, msg.nat, []⟩
+   59       (s.1.run m P c [] fun t a => s.1.procs.set f.slot (if c.Counts a then
+   60         { P with calls := P.calls ++ [c], said := if a then P.calls ++ [c] else P.said, store := t } else { P with store := t })).map
+   61         fun r => (r.1, r.2, yes ++ s.2)
+   62     | _, _ => .ret (.seen [], s)
+   63 /-- T - f honest parties of one committee have approved M under pk for one set A, in which they are, and M' is 0, 0, M. -/
+   64 def Approved (log : List Approval) (pk M' : Bytes) : Prop := ∃ (d : Num) (A L : List Nat) (M : Bytes), M' = 0 :: 0 :: M ∧ L.Nodup ∧
+   65   (W d).T - (W d).f ≤ L.length ∧ ∀ i ∈ L, Honest W (d, i) ∧ i ∈ A ∧ ((d, i), sha3 M ++ sha3 pk ++ indices A, M) ∈ log
+
+-- Caller.Sizes
+    3 abbrev EK : Nat := 1184
+    4 abbrev SK : Nat := 1248
+    5 abbrev FP : Nat := 6637
+    6 abbrev FS : Nat := 25280
+    7 abbrev PK : Nat := 1952
+    8 abbrev ML : Nat := 26
+
+-- Caller.Stmt
+    6 /-- T, f, N and the overlap, with the ranges of the game and the four bytes of a head. -/
+    7 structure Sizes where
+    8   (T f N b : Nat)
+    9 def Sizes.least (c : Sizes) : Nat := max c.T (2 * c.f + 1)
+   10 def Sizes.Fit (c : Sizes) : Prop := 1 ≤ c.f ∧ c.f < c.T ∧ c.least ≤ c.N ∧ c.N ≤ 128 ∧ c.f < c.b ∧ c.b ≤ c.least
+   11 def Sizes.head (c : Sizes) : Bytes := [c.T, 192 + c.f, c.N, c.b]
+   12 def Sizes.read (h : Bytes) : Sizes := ⟨h.getD 0 0, h.getD 1 0 - 192, h.getD 2 0, h.getD 3 0⟩
+   14 /-- A naming: three lines of words, groups of sizes, the order number, the hash of the public key in hexadecimal or -, and the operators by index. -/
+   15 structure Naming where
+   16   (owner use family : Bytes)
+   17   sizes : List Sizes
+   18   number : Nat
+   19   key : Bytes
+   20   operators : List Bytes
+   21 def Naming.fixed (n : Naming) : List Bytes :=
+   22   [str "owner " ++ n.owner, str "use " ++ n.use, str "family " ++ n.family,
+   23     str "sizes " ++ join ", " (n.sizes.map fun c => join " " ([c.T, c.f, c.N, c.b].map dec))]
+   24 def Naming.top (n : Naming) : List Bytes := n.fixed ++ [str "number " ++ dec n.number, str "key " ++ n.key]
+   25 def Naming.rows (n : Naming) : List Bytes := n.operators.zipIdx.map fun x => dec x.2 ++ str " " ++ x.1
+   26 def Naming.text (n : Naming) : Bytes := (n.top ++ n.rows).flatMap (· ++ [10])
+   27 def Naming.own (n : Naming) : Sizes := n.sizes.getD (n.number % n.sizes.length) ⟨0, 0, 0, 0⟩
+   28 /-- Printable ASCII, where a space stands before a character that is no space. -/
+   29 def Plain (l : Bytes) : Prop := ∀ i < l.length, 32 ≤ l.getD i 0 ∧ l.getD i 0 ≤ 126 ∧ (l.getD i 0 = 32 → 32 < l.getD (i + 1) 0)
+   30 def Naming.Ok (n : Naming) : Prop :=
+   31   (∀ l ∈ n.top, Plain l ∧ l.length ≤ 400) ∧ (∀ l ∈ n.rows, Plain l ∧ l.length ≤ 100) ∧
+   32   1 ≤ n.sizes.length ∧ n.sizes.length ≤ 16 ∧ (∀ c ∈ n.sizes, c.Fit) ∧
+   33   (n.key = str "-" ∨ ∃ h : Bytes, h.length = 64 ∧ (∀ v ∈ h, v < 256) ∧ n.key = hex h) ∧ n.operators.Nodup ∧ n.operators.length = n.own.N
+   34 /-- The naming for number d with the text t. There is at most one (Naming.unique). -/
+   35 noncomputable def named (d : Nat) (t : Bytes) : Option Naming :=
+   36   if h : ∃ n : Naming, n.Ok ∧ n.number = d ∧ n.text = t then some h.choose else none
+   37 /-- r is a description for number d, with the sizes of the naming t and with valid, distinct keys. -/
+   38 noncomputable def described (d : Nat) (t r : Bytes) : Option Naming := do
+   39   let n ← named d t
+   40   let k := keys (r.drop 12) n.own.N
+   41   guard (r = le 8 d ++ n.own.head ++ k.flatten ∧ r.length = 12 + EK * n.own.N ∧ (∀ e ∈ k, KeyOk e) ∧ k.Nodup)
+   42   pure n
+   44 /-- The sheet. Of the party: mark, number, index, hash of the naming, encapsulation key, and whether it is there. Of the link: the nonces with
+   45 number and index, the count of frames, the chain, the head of the frame. The time, and the hash to which the operator said yes. Of the slot:
+   46 whether it holds a store, the entry that started it, byte 0 of the store, tag, name and public key. The files. -/
+   47 def fNumber : Nat × Nat := (32, 8)
+   48 def fMe : Nat := 40
+   49 def fThere : Nat := 41
+   50 def fLive : Nat := 42
+   51 def fKind : Nat := 43
+   52 def fState : Nat := 44
+   53 def fNow : Nat × Nat := (48, 8)
+   54 def fCount : Nat × Nat := (56, 8)
+   55 def fText : Nat × Nat := (64, 64)
+   56 def fYes : Nat × Nat := (128, 64)
+   57 def fChain : Nat × Nat := (192, 64)
+   58 def fWho : Nat × Nat := (256, 73)
+   59 def fHead : Nat × Nat := (336, 26)
+   60 def fTag : Nat × Nat := (368, 16)
+   61 def fName : Nat × Nat := (384, 64)
+   62 def fPk : Nat × Nat := (448, PK)
+   63 def fEk : Nat × Nat := (448 + PK, EK)
+   64 abbrev DESC : Nat := 12 + 128 * EK
+   65 def oPeriod : Nat := 448 + PK + EK
+   66 def oBound : Nat := oPeriod + 80
+   67 def oBound2 : Nat := oBound + 136
+   68 def oReport : Nat := oBound2 + 136
+   69 def oText : Nat := oReport + 264 + PK
+   70 def oText2 : Nat := oText + 32776
+   71 def oDesc : Nat := oText2 + 32776
+   72 def oDesc2 : Nat := oDesc + 8 + DESC
+   73 def SHEET : Nat := oDesc2 + 8 + DESC
+   74 def Args.at (x : Args) (f : Nat × Nat) : Bytes := cut x.pub f.1 f.2
+   75 def Args.byte (x : Args) (o : Nat) : Nat := x.pub.getD o 0
+   76 def Args.number (x : Args) : Nat := num (x.at fNumber)
+   77 def Args.text (x : Args) : Option Bytes := file x.pub oText 32768
+   78 def Args.text' (x : Args) : Option Bytes := file x.pub oText2 32768
+   79 def Args.desc (x : Args) : Option Bytes := file x.pub oDesc DESC
+   80 def Args.desc' (x : Args) : Option Bytes := file x.pub oDesc2 DESC
+   81 /-- The head of a frame: entry, slot, 16 bytes (the other number, or the tag of the start), and two lengths. -/
+   82 def Args.entry (x : Args) : Nat := (x.at fHead).getD 0 0
+   83 def Args.other (x : Args) : Nat := num (cut (x.at fHead) 2 8)
+   84 def Args.n (x : Args) : Nat := num (cut (x.at fHead) 18 4)
+   85 def Args.m (x : Args) : Nat := num (cut (x.at fHead) 22 4)
+   87 /-- The naming: whether its hash is that of the secret, the hash, the head, and the operator at the own index. -/
+   88 noncomputable def naming (x : Args) : Option (Bytes × Bytes) := do
+   89   guard (x.pub.length = SHEET)
+   90   let t ← x.text
+   91   let n ← named x.number t
+   92   pure (1 :: bit (sha3 t = x.at fText) :: sha3 t ++ n.own.head ++ n.operators.getD (x.byte fMe) [], [])
+   93 /-- The own description and naming: the key ek stands at the own index, and the naming has the hash in the secret. -/
+   94 noncomputable def mine (x : Args) (ek : Bytes) : Option (Naming × Bytes × Bytes) := do
+   95   let t ← x.text
+   96   let r ← x.desc
+   97   let n ← described x.number t r
+   98   guard ((keys (r.drop 12) n.own.N)[x.byte fMe]? = some ek ∧ sha3 t = x.at fText)
+   99   pure (n, t, r)
+  100 /-- The description, with the tests on the party if it is there: the hash to which the number is bound, the same with the mark, the hash of the
+  101 naming, and the operator. -/
+  102 noncomputable def committee (x : Args) : Option (Bytes × Bytes) := do
+  103   guard (x.pub.length = SHEET)
+  104   let t ← x.text
+  105   let r ← x.desc
+  106   let n ← described x.number t r
+  107   guard (x.byte fThere ≠ 0 → (mine x (x.at fEk)).isSome)
+  108   pure (1 :: word t r ++ marked (mark x) (word t r) ++ sha3 t ++ n.operators.getD (x.byte fMe) [], [])
+  110 /-- The two parts of a whole key file with this name, number and index, whose public part without the index has the hash want. -/
+  111 noncomputable def stored (x : Args) (name want f : Bytes) : Option (Bytes × Bytes) := do
+  112   let b ← opened (some (mark x)) (FP + FS) f
+  113   let p := b.take FP
+  114   guard (p.take 64 = name ∧ cut p (FP - 13) 8 = x.at fNumber ∧ (Sizes.read (p.drop (FP - 5))).Fit ∧
+  115     p.getD (FP - 1) 0 = x.byte fMe ∧ sha3 (p.take (FP - 1)) = want)
+  116   pure (p, b.drop FP)
+  117 def showsStored (x : Args) (f : Bytes) : List Bytes := shows (some (mark x)) (FP + FS) f [(0, FP)]
+  118 /-- A poll (15) or a ping (16) on a name; msg is the body of the frame and priv the key file. The reply is the public part. -/
+  119 noncomputable def share (x : Args) : Option (Bytes × Bytes) := do
+  120   guard (x.pub.length = SHEET ∧ x.msg.length = x.n + x.m ∧ (x.entry = 15 ∧ x.n = 144 ∨ x.entry = 16 ∧ 64 ≤ x.n ∧ x.m = 64))
+  121   let s ← stored x (x.msg.take 64) (cut x.msg (if x.entry = 15 then 80 else x.n) 64) x.priv
+  122   pure (1 :: s.1, [])
+  124 /-- A naming with its text and description, if the start reads them. -/
+  125 abbrev Side := Option (Naming × Bytes × Bytes)
+  126 def hashOf (o : Side) : Bytes := o.elim (List.replicate 64 0) fun y => word y.2.1 y.2.2
+  127 def markedOf (x : Args) (o : Side) : Bytes := o.elim (List.replicate 64 0) fun _ => marked (mark x) (hashOf o)
+  128 def sizesOf (o : Side) : Sizes := o.elim ⟨0, 0, 0, 0⟩ (·.1.own)
+  129 def descOf (o : Side) : Bytes := o.elim [] (·.2.2)
+  130 /-- The hash of the public key in the task of a resharing. -/
+  131 def keyHash (x : Args) : Bytes := sha3 (cut x.inp (68 + x.inp.getD 67 0) PK)
+  132 /-- The other committee of a resharing, beside the own naming n. The own key is not in it, the new number is not above the time, the new naming
+  133 names the key, the old one names no other, and the fixed lines are equal. -/
+  134 noncomputable def theirs (x : Args) (ek : Bytes) (n : Naming) : Option (Naming × Bytes × Bytes) := do
+  135   let t ← x.text'
+  136   let r ← x.desc'
+  137   let n' ← described x.other t r
+  138   let old := if x.entry = 3 then n else n'
+  139   let new := if x.entry = 3 then n' else n
+  140   guard (ek ∉ keys (r.drop 12) n'.own.N ∧ 68 + x.inp.getD 67 0 + PK ≤ x.inp.length ∧ new.number ≤ num (x.at fNow) / 10 ^ 9 ∧
+  141     new.key = hex (keyHash x) ∧ old.key ∈ [str "-", hex (keyHash x)] ∧ old.fixed = new.fixed)
+  142   pure (n', t, r)
+  143 /-- A key run reads the own naming; keygen (1) and join (4) read the own description, leave (3) and join the other one. -/
+  144 noncomputable def sides (x : Args) (ek : Bytes) : Option (Side × Side) := do
+  145   let t ← x.text
+  146   let n ← named x.number t
+  147   guard (sha3 t = x.at fText ∧ (x.entry = 1 → x.number ≤ num (x.at fNow) / 10 ^ 9 ∧ n.key = str "-"))
+  148   let own ← (if x.entry = 3 then some none else (mine x ek).map some)
+  149   let other ← (if x.entry = 1 then some none else (theirs x ek n).map some)
+  150   pure (own, other)
+  151 /-- What a start reads before the approval. -/
+  152 structure Task where
+  153   (ek sk : Bytes)
+  154   (own other : Side)
+  155 noncomputable def task (x : Args) : Option Task := do
+  156   guard (x.pub.length = SHEET ∧ x.entry ∈ [1, 2, 3, 4] ∧ (x.entry ≠ 1 → x.inp.getD 67 0 ≤ 128 ∧ 68 + x.inp.getD 67 0 ≤ x.inp.length))
+  157   let s ← secret (mark x) x.priv
+  158   guard (s.index = x.byte fMe ∧ s.text = x.at fText)
+  159   let y ← (if x.entry = 2 then some (none, none) else sides x s.ek)
+  160   pure ⟨s.ek, s.sk, y.1, y.2⟩
+  161 /-- The line that the operator approves. -/
+  162 def line (x : Args) (k : Task) : Bytes :=
+  163   approval x.entry x.number x.other x.inp (markedOf x k.own) (markedOf x k.other) (if x.entry = 1 then List.replicate 64 0 else keyHash x) (mark x)
+  164 /-- The nine bytes from which the lengths of the store follow: kind, degrees, K, packing factor and numbers of parties. c are the sizes in the
+  165 key file. -/
+  166 def shape (x : Args) (k : Task) (c : Sizes) : Option Bytes :=
+  167   let i := x.inp.getD
+  168   match x.entry with
+  169   | 1 => some [0, 1, 0, (sizesOf k.own).f, 0, 0, 0, (sizesOf k.own).N, 0]
+  170   | 2 => if x.inp.length = 68 + i 67 0 ∧ i 64 0 = 32 ∧ i 65 0 ≠ 0 ∧ i 66 0 ≤ i 67 0 ∧ 2 * (c.f + i 65 0) - 1 ≤ i 67 0 ∧ c.least ≤ i 66 0 ∧ i 67 0 ≤ c.N then
+  171       some [0, 4, 0, c.f, 0, 32, i 65 0, i 66 0, i 67 0 - i 66 0] else none
+  172   | 3 => if c.least ≤ i 67 0 ∧ i 67 0 ≤ c.N then some [0, 3, 0, c.f, (sizesOf k.other).f, 0, 0, i 67 0, (sizesOf k.other).N] else none
+  173   | _ => if (sizesOf k.other).least ≤ i 67 0 then some [0, 3, 0, (sizesOf k.other).f, (sizesOf k.own).f, 0, 0, i 67 0, (sizesOf k.own).N] else none
+  174 /-- A start; inp is the task, msg the hash of the public part of the stored share, priv the secret file and coins the key file.
+  175 2: the operator is to be asked; the hashes to bind, the hash of the line and the line follow. 1: the entry is to be called; shape,
+  176 both hashes with the mark and the message follow, and the secret part is the private input. -/
+  177 noncomputable def start (x : Args) : Option (Bytes × Bytes) := do
+  178   let k ← task x
+  179   if x.entry ≠ 2 ∧ x.at fYes ≠ sha3 (line x k) then
+  180     pure (2 :: hashOf k.own ++ hashOf k.other ++ sha3 (line x k) ++ line x k, [])
+  181   else do
+  182     guard ((k.own.isSome → Bound (file x.pub oBound 128) (hashOf k.own)) ∧ (k.other.isSome → Bound (file x.pub oBound2 128) (hashOf k.other)))
+  183     let s ← (if x.entry ∈ [2, 3] then stored x (x.inp.take 64) x.msg x.coins else some ([x.byte fMe], []))
+  184     let h ← shape x k (Sizes.read (s.1.drop (FP - 5)))
+  185     guard (Later (file x.pub oPeriod 72) (num (x.at fNow)))
+  186     pure (1 :: h ++ markedOf x k.own ++ markedOf x k.other ++ (k.ek ++ s.1 ++ descOf k.own ++ descOf k.other), k.sk ++ s.2)
+  188 /-- The parties of a mask of 16 bytes. -/
+  189 def members (A : Bytes) : List Nat := (List.range 128).filter fun i => (A.getD (i / 8) 0).testBit (i % 8)
+  190 /-- A request (7) on the store of a batch that is ready, or a poll (15); msg is the body of the frame, whose second part holds the hash of
+  191 M' = 0, 0, M and then M. 1: call assist unasked. 2: ask, then call begin. 3: ask, then call assist. 4: ask and tell the answer. With 2 to 4
+  192 come the hashes of M and of the public key, and the parties that are asked to approve. -/
+  193 noncomputable def request (x : Args) : Option (Bytes × Bytes) := do
+  194   let M := x.msg.drop (x.n + 64)
+  195   let A := cut x.msg (if x.entry = 7 then 16 else 64) 16
+  196   guard (x.pub.length = SHEET ∧ x.msg.length = x.n + x.m ∧ 65 ≤ x.m ∧ cut x.msg x.n 64 = sha3 (0 :: 0 :: M) ∧
+  197     (x.entry = 7 ∧ 32 ≤ x.n ∧ x.byte fLive = 1 ∧ x.byte fKind = 2 ∧ x.byte fState = 4 ∨ x.entry = 15 ∧ x.n = 144))
+  198   let kind := if x.entry = 15 then 4 else if x.byte fMe ∈ members A then 2 else 3
+  199   let ask := kind :: sha3 M ++ sha3 (x.at fPk) ++ if members A = [] then str "-" else indices (members A)
+  200   if IsTest M then do
+  201     let t ← x.text
+  202     let r ← x.desc
+  203     let _ ← described x.number t r
+  204     let report ← (file x.pub oReport (256 + PK)).bind (opened none (192 + PK))
+  205     guard (M = testLine x.number (x.at fName) (x.at fText) ∧ sha3 t = x.at fText ∧
+  206       report.take 64 = x.at fName ∧ cut report (64 + PK) 64 = marked (mark x) (word t r))
+  207     pure (ask, [])
+  208   else pure (if kind = 3 then [1] else ask, [])
+  210 /-- What a frame with a true tag orders. 1: a start. 2: drop the store. 3: an empty ping. 4: a call on a stored share. 5: a request.
+  211 6: the entry of the frame, on the store of the slot. 7: decline. -/
+  212 def order (x : Args) : Nat :=
+  213   let e := x.entry
+  214   if e ∈ [1, 2, 3, 4] then 1 else if e = 14 then 2 else if e = 16 ∧ x.n = 0 ∧ x.m = 0 then 3 else if e ∈ [15, 16] then 4
+  215   else if x.byte fLive ≠ 1 ∨ x.at fTag ≠ cut (x.at fHead) 2 16 then 7
+  216   else if e = 7 then 5 else if x.m = 0 ∧ e ∈ [5, 6, 8, 9, 10, 11] then 6 else 7
+  217 def frameTag (x : Args) : Bytes := hmac x.priv (0 :: mark x ++ x.at fWho ++ x.at fCount ++ digest (x.at fHead ++ x.msg))
+  218 def Framed (x : Args) : Prop := x.pub.length = SHEET ∧ x.priv.length = 64 ∧ x.inp.length = 64 ∧ (x.at fHead).getD 1 0 < 8 ∧
+  219   x.msg.length = x.n + x.m ∧ x.n ≤ 2 ^ 25 ∧ x.m ≤ 2 ^ 24 + 64 ∧ (num (x.at fCount) = 0 → x.msg = [])
+  220 /-- A frame; inp is its tag, msg its body and priv the link key. The reply is the order and the digest. -/
+  221 noncomputable def frame (x : Args) : Option (Bytes × Bytes) := do
+  222   guard (Framed x ∧ x.inp = frameTag x)
+  223   pure (order x :: digest (x.at fHead ++ x.msg), [])
+  224 /-- An answer; inp is the digest of the frame and the five bytes before the reply msg. The reply is the new chain and the tag. -/
+  225 def answer (x : Args) : Option (Bytes × Bytes) := do
+  226   guard (x.pub.length = SHEET ∧ x.priv.length = 64 ∧ x.inp.length = 69)
+  227   let c := sha3 (x.at fChain ++ x.inp.take 64 ++ digest (x.inp.drop 64 ++ x.msg))
+  228   pure (1 :: c ++ hmac x.priv (1 :: x.at fWho ++ c), [])
+  229 /-- A nonce, from 17 public bytes and 64 coins. -/
+  230 def nonce (x : Args) : Option (Bytes × Bytes) := do
+  231   guard (x.priv.length = 64 ∧ x.inp.length = 17 ∧ x.coins.length = 64)
+  232   pure (1 :: (hmac x.priv (x.inp ++ x.coins)).take 32, [])
+  234 inductive Test where | hash | ending | place | valid | young | naming | committee | share | start | request | frame | answer | nonce
+  235 noncomputable def Test.reply : Test → Args → Option (Bytes × Bytes)
+  236   | .hash => Caller.hashes | .ending => Caller.ending | .place => Caller.place | .valid => Caller.valid | .young => Caller.young | .naming => Caller.naming
+  237   | .committee => Caller.committee | .share => Caller.share | .start => Caller.start | .request => Caller.request | .frame => Caller.frame
+  238   | .answer => Caller.answer | .nonce => Caller.nonce
+  239 /-- What may turn public of secrets. -/
+  240 noncomputable def Test.shows : Test → Args → List Bytes
+  241   | .ending, x => endingShows x
+  242   | .place, x => showsSecret x.priv
+  243   | .share, x => showsStored x x.priv
+  244   | .start, x => showsSecret x.priv ++ showsStored x x.coins
+  245   | .frame, x => [[bit (x.inp = frameTag x)]]
+  246   | .answer, x => (Caller.answer x).elim [] fun r => [r.1.drop 65]
+  247   | .nonce, x => (Caller.nonce x).elim [] fun r => [r.1.drop 1]
+  248   | _, _ => []
+  249 /-- Each entry answers as its test says. -/
+  250 def Decides (code : Test → Proc) : Prop := ∀ e, Answers (code e) e.shows e.reply
+
+-- Fips.Keccak
+   13 /-- The three functions as an oracle. -/
+   14 def keccakOracle : XQ → Chunk
+   15   | (.shake128, M, j), i => octet (SHAKE128 (bits M)) (64 * j + i)
+   16   | (.shake256, M, j), i => octet (SHAKE256 (bits M)) (64 * j + i)
+   17   | (.cshake, M, j), i => octet (cSHAKE256 (bits M) · [] (bits Keccak.custom) (by decide +kernel)) (64 * j + i)
+
+-- Fips.Set
+    8 def Keccak.custom : List Nat := "pair ML-DSA-65 v1".toList.map Char.toNat
+
+-- Keccak.Bytes
+    7 def bits (M : List Nat) : Bits := bitsOfBytesLsb (bytes M)
+   12 /-- Byte p of the output of a function whose argument is the length of the output in bits. -/
+   13 @[irreducible] def octet (F : (d : Nat) → Vector Bool d) (p : Nat) : Fin 256 := (bytesOfBitsLsb (n := p + 1) (F _))[p].toFin
+
+-- Lang.Base
+   36 /-- Leakage, as opposed to the events that the specification names. -/
+   37 def Ev.isLeak {σ : Type} : Ev σ → Bool
+   38   | .leak _ | .hash .. => true
+   39   | _ => false
+
+-- Lang.Trace
+    8 /-- The oracle as a function. -/
+    9 def askO (O : Oracle) (q : XQ) : StateM Events Chunk := pure (O q)
+   10 /-- Keeps every event. -/
+   11 def keepAll (e : Ev Store) : StateM Events Unit := modify (· ++ [e])
+   20 def noLeak (tr : Events) : Events := tr.filter fun e => !e.isLeak
+   22 /-- All events of one call of an entry. -/
+   23 def trace (O : Oracle) (p : Proc) (ins : List Bytes) : Events := ((p.run (askO O) keepAll ins).run []).2
+   24 /-- The events of one call without leakage. -/
+   25 def marks (O : Oracle) (p : Proc) (ins : List Bytes) : Events := noLeak (trace O p ins)
+
+-- Moulin.Game
+  170 abbrev Adv (Q : Type) := Prog (Cmd Q) Ans Forgery
+  178 /-- The chance of a win, over lazily drawn oracles. -/
+  179 noncomputable def succ (verify : Bytes → Bytes → Bytes → Prog Q Y (Option Bool)) (A : Adv Q) : Rat :=
+  180   (((A.via (step m W) (start σ)).bind fun r => won m W r.2 verify r.1).run (lazy (MM.univ Y)) []).Pr (·.1)
+
+-- Standards.Basic: 15 lines, not printed
+
+-- Standards.Fips202: 3 lines, not printed
+
+-- Standards.Rfc2104: 26 lines, not printed
+
+-- Standards.Sp800185: 57 lines, not printed

@@ -1,0 +1,6 @@
+// unread_bits.cpp base h a: flips every bit of one strip; lists the bits that no equation notices, by cell
+#include "circuit.cpp"
+static void ld(const char*b,const char*x,void*p,size_t n){std::string s=std::string(b)+x; FILE*f=fopen(s.c_str(),"rb"); if(!f||fread(p,1,n,f)!=n)DIE("file %s",s.c_str()) fclose(f);}
+static Stm s; static Wit w; static Ports p;
+int main(int c,char**v){if(c<4||(unsigned)atoi(v[2])>=BETA||(unsigned)atoi(v[3])>63)return fputs("usage: unread_bits base h a, with a block h and a strip a below 64\n",stderr),2; circ_init(); ld(v[1],".stm",&s,sizeof s);ld(v[1],".wit",&w,sizeof w); fill(&s,&w,&p); int h=atoi(v[2]),a=atoi(v[3]); static int cnt[256]; long ref=0; printf("block %d strip %d class %d honest %d; unnoticed:",h,a,CI.cls[h][a],chk(&s,&p,0)); std::map<int,int> st;
+ for(int i=0;i<32;i++)for(int k=0;k<4;k++){std::vector<u32> l; for(auto&x:CI.E)if(x.h==h&&x.a==a&&x.i==i&&x.s==k)l.push_back(x.e); int u=0; for(int b=0;b<1664;b++){u64&x=RW[GR(h,i,k)][b>>6][a]; x^=1ULL<<(b&63); int n=0; for(u32 e:l)n|=!!ev(e,0,0); if(!n)n=chk8(h,a&~7,cnt); x^=1ULL<<(b&63); if(n)ref++; else u++;} if(i<28)st[u]++; else printf(" (%d,%d) %d",i,k,u);} printf("; places < 28:"); for(auto&x:st)printf(" %d rows x %d",x.second,x.first); printf("; refused %ld\n",ref);}

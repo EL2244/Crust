@@ -1,0 +1,199 @@
+# Changes that make correct, ct, fault and live say less.
+
+## code-latch-closed | weaker | the latch starts closed
+@ Spec/Fault.lean
+-   closed : Bool := false
++   closed : Bool := true
+? latch_open
+
+## code-latch-silent | weaker | a call that ends shows no result
+@ Spec/Fault.lean
+- else (s, some (inner q))
++ else (s, none)
+? latch_open
+
+## code-price-loose | weaker | the bound on events under faults allows any probability
+@ Spec/Fault.lean
+- ∑ k ∈ Finset.range (n + 1), μ
++ 1 + ∑ k ∈ Finset.range (n + 1), μ
+? wrong_never
+
+## code-number-any | weaker | a run under faults need not be a halted run
+@ Spec/Fault.lean
+- ∀ A n, ∃ k ≤ n, view fault inner A n =
++ ∀ A n, ∃ k ≤ n, True ∨ view fault inner A n =
+? halted_runs
+
+## code-replayed-once | weaker | the halted run is replayed at the move of the halt only
+@ Spec/Fault.lean
+- ∀ n, k ≤ n → view
++ ∀ n, k = n → view
+? halted_runs
+
+## code-single-none | weaker | only the hit without a fault is single
+@ Spec/Code/FaultDefs.lean
+- Damaged x.before ∨ Damaged x.after ∨ x.f = id ∨ x.g = id
++ (Damaged x.before ∨ Damaged x.after ∨ x.f = id ∨ x.g = id) ∧ x.f = id ∧ x.g = id
+? one_wrong
+
+## code-meets-never | weaker | no change of the words of the key is met
+@ Spec/Code/SumDefs.lean
+-   ((words k).sum ≠ (words seen).sum ∧ stored = c) ∨ (value seen = .ok c ∧ stored ≠ c)
++   ((words k).sum ≠ (words seen).sum ∧ stored = c ∧ words k = words seen) ∨ (value seen = .ok c ∧ stored ≠ c)
+? sum_met
+
+## code-isserver-off | weaker | a loaded server has the check off
+@ Spec/Code/ApiDefs.lean
+- srv = { serverOf cx sk key with check }
++ srv = { serverOf cx sk key with check } ∧ check = false
+? loaded_on
+
+## code-live-outputs | weaker | outputs are not compared with Evaluate
+@ Spec/Final/Correct.lean
+-   pure (decide (vs = ys.map some))
++   pure (decide (vs = ys.map some ∨ True))
+? other_outputs
+
+## code-live-keygen | weaker | a failed KeyGen is no failure
+@ Spec/Final/Correct.lean
+- (← S.keyGen seed).2 | pure false
++ (← S.keyGen seed).2 | pure true
+? no_key
+
+## code-live-blind | weaker | a refused Blind is no failure
+@ Spec/Final/Correct.lean
+- (·.2.isSome) <$> S.blind ck tag xs
++ (fun o => o.2.isSome || true) <$> S.blind ck tag xs
+? no_request
+
+## code-allowed-short | weaker | only inputs below 8 bytes are admissible
+@ Spec/Final/Correct.lean
+- ∀ x ∈ xs, x.length < 65535
++ ∀ x ∈ xs, x.length < 65535 ∧ x.length < 8
+? CodeClauses.longest
+
+## code-allowed-notag | weaker | only the empty tag is admissible
+@ Spec/Final/Correct.lean
+- (tagged = false → tag = [])
++ ((tagged = false → tag = []) ∧ tag = [])
+? CodeClauses.longest
+
+## code-live-key | weaker | a refused Key is no failure
+@ Spec/Final/Defined.lean
+- (∀ l ∈ src, l ∉ s.labels) ∧ r.2 = none
++ (∀ l ∈ src, l ∉ s.labels) ∧ r.2 = none ∧ False
+? CodeClauses.refusals
+
+## code-live-session | weaker | a session without a response or outputs is no failure
+@ Spec/Final/Defined.lean
+- (r.2.2.1 = none ∨ shown ∧ r.2.2.2 = none)
++ (r.2.2.1 = none ∨ shown ∧ r.2.2.2 = none) ∧ r.2.1 = none
+? CodeClauses.refusals
+
+## code-live-dead | weaker | no key counts as live
+@ Spec/Final/Defined.lean
+- live := s.live ++ [r.2.isSome]
++ live := s.live ++ [false]
+? key_live
+
+## code-live-forget | weaker | only the last call counts
+@ Spec/Final/Defined.lean
+- failed := s.failed || decide
++ failed := (s.failed && false) || decide
+? failure_kept
+
+## code-matches-refuse | weaker | the code may refuse what the specification accepts
+@ Spec/Code/ProtoSpec.lean
+-   | .Err _, none => True
++   | .Err _, _ => True
+? matches_exact
+
+## code-matches-accept | weaker | the code may accept what the specification refuses
+@ Spec/Code/ProtoSpec.lean
+-   | .Err _, none => True
++   | .Err _, none => True\n  | .Ok _, none => True
+? matches_exact
+
+## code-both-leak | weaker | a refinement need not keep the leakage
+@ Spec/Final/Refine.lean
+-   x.1 = y.1 ∧ Option.Rel r x.2 y.2
++   (x.1 = y.1 ∨ True) ∧ Option.Rel r x.2 y.2
+? both_leak
+
+## code-panic-refusal | weaker | a panic shows as a refusal
+@ Spec/Code/Final/Code.lean
+-   | none => (none, none)\n
++   | none => (some true, none)\n
+? panic_shows
+
+## code-returns-free | weaker | a call that panics returns
+@ Spec/Code/ProtoMain.lean
+- def Returns {α} (x : Result α) : Prop := ∃ a, x = .ok a
++ def Returns {α} (x : Result α) : Prop := (∃ a, x = .ok a) ∨ x = .fail .panic
+? panic_shows
+
+## code-marks-free | weaker | the declassified values are not stated
+@ Spec/Traced/MarksDefs.lean
+- Returns m ∧ pubs t = w
++ Returns m ∧ (pubs t = w ∨ True)
+? stated_value
+
+## code-marks-count | weaker | only the number of declassified values is stated
+@ Spec/Traced/MarksDefs.lean
+- Returns m ∧ pubs t = w
++ Returns m ∧ (pubs t = w ∨ (pubs t).length = w.length)
+? stated_value
+
+## code-view-src | weaker | the sources of the check slots count as public
+@ Spec/Traced/Views.lean
+- lenV s.st.src,
++ s.st.src,
+? session_hidden
+
+## code-view-ek | weaker | the evaluation key counts as public
+@ Spec/Traced/Views.lean
+- (s.cx, lenV s.ek.k)
++ (s.cx, s.ek.k)
+? keys_hidden
+
+## code-row-inputs | weaker | the inputs and coins of Blind count as public
+@ Spec/Claims/Calls/ConstantTime.lean
+- (fun (k, xs, info, rnd) => (shapePublic k, lens xs, lenS info))
++ (fun (k, xs, info, rnd) => (shapePublic k, xs, rnd, lenS info))
+? rows_hidden
+
+## code-row-seed | weaker | the seed of KeyGen counts as public
+@ Spec/Claims/Calls/ConstantTime.lean
+- (fun (id, seed) => api.Server.generate id seed)\n    (fun (id, seed) => id)
++ (fun (id, seed) => api.Server.generate id seed)\n    (fun (id, seed) => (id, seed))
+? rows_hidden
+
+## code-row-coins | weaker | the token inputs, with their nonces, count as public where the coins are counted
+@ Spec/Claims/Calls/TokensCoins.lean
+- (fun (c, a) => (client c, action a))
++ (fun (c, a) => (client c, a))
+? coins_hidden
+
+## code-each-same | weaker | both worlds of POPRIV1 run the same sessions
+@ Spec/Final/Defined.lean
+- (.session i t (if b then x₁ else x₀) true)
++ (.session i t (if (b && false) then x₁ else x₀) true)
+@ Spec/Final/Defined.lean
+- (.session i t (if b then x₀ else x₁) true)
++ (.session i t (if (b && false) then x₀ else x₁) true)
+@ Spec/Final/Defined.lean
+- if b then (r'.2.2.2, r.2.2.2)
++ if (b && false) then (r'.2.2.2, r.2.2.2)
+? each_swaps
+
+## code-no-session | weaker | sessions are barred
+@ Spec/Final/Claims.lean
+-   session : Calls A (fun q => ((s q).map Srv.wSession).sum) n.session
++   session : Calls A (fun q => ((s q).map Srv.wSession).sum) 0
+? four_within
+
+## code-fail-one | weaker | the bound on failure is at least 1
+@ Spec/Final/Defined.lean
+- n.session / 2 ^ f +
++ n.session / 2 ^ (f - f) +
+? four_bound

@@ -1,0 +1,102 @@
+\section{An oracle that breaks protocols and keeps secrets}\label{sec:idea}
+
+All the work is done on binary vectors; permutations can wait until the very end.
+
+\subsection{Vectors that can only be added}\label{sec:add}
+
+The \emph{encoding} of a vector $v\in\F_2^N$ is a random string $\encode(v)$. We can ask the oracle to encode a vector, or submit two encodings and get back the encoding of the sum. At this stage it offers no other operations, and recovering a random vector from its encoding takes about $2^{N/2}$ queries. The map from vectors to encodings is our homomorphic one-way function.
+
+Unfortunately this first oracle also allows key agreement, as we can see from an elegant protocol that Anokhin~\cite[Section~4.4]{ep:2015-1127} proposed for groups of this kind. The parties have a public $N\times N$ grid of encoded random vectors, pictured in Figure~\ref{fig:grid}. Alice chooses a secret set of rows. She adds the entries of those rows within each column and sends the $N$ encoded sums. Bob does the same with a secret set of columns. Their key is the encoded total of the cells where her rows cross his columns. Either party can obtain it by adding together some of the other's sums.
+
+If Eve could see the vectors, she would find Alice's rows by Gaussian elimination. The encodings restrict her to forming sums and comparing them, and any particular sum has an exponentially small chance of being the key or of matching another.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=.62cm,y=.62cm,font=\small,>=Stealth]
+\foreach \r in {1,3,4}\fill[al!22](0,\r)rectangle(5,\r+1);
+\foreach \c in {1,3}{\fill[bo!22](\c,0)rectangle(\c+1,5);\foreach \r in {1,3,4}\fill[black!60](\c,\r)rectangle(\c+1,\r+1);}
+\draw[step=1](0,0)grid(5,5);
+\foreach \i in {0,...,4}{
+ \draw[fill=al!22](\i+.08,-1.8)rectangle(\i+.92,-.96);\draw[->,al](\i+.5,-.12)--(\i+.5,-.85);
+ \draw[fill=bo!22](5.96,\i+.08)rectangle(6.8,\i+.92);\draw[->,bo](5.12,\i+.5)--(5.85,\i+.5);}
+\node[anchor=east,align=right,text=al]at(-.3,-1.4){Alice sends the sum of\\her rows in each column};
+\node[anchor=west,align=left,text=bo]at(7.1,2.5){Bob sends the sum of\\his columns in each row};
+\node[anchor=east,align=right]at(-.3,2.5){The key is the sum\\of the dark cells};
+\end{tikzpicture}
+\caption{A protocol that the oracle has to break. Every box holds an encoded vector, and the shading of the grid is secret.}\label{fig:grid}
+\end{figure}
+
+If Eve is to get any further, the oracle must give her some help. The help has to break not only this protocol but every other, including those that use the help themselves. Decoding a random vector, meanwhile, must still be too hard for her.
+
+\subsection{The oracle takes a vote}\label{sec:vote}
+
+The term \emph{hash function} will mean a random linear map $\pi$ from $\F_2^N$ to a few bits. The bits of the hash $\pi v$ are random parities of $v$, and the hash of a sum is the sum of the hashes.
+
+Hashes help Eve in just the right way. Imagine she knew a two-bit hash of every vector in the grid and in Alice's message. From each column she could derive two linear equations in the $N$ bits that mark Alice's rows, and these $2N$ equations almost always have only one solution. Yet a single $N$-bit vector is scarcely any easier to recover with two bits known. Alice is exposed because she used one secret $N$ times.
+
+An oracle that returned hashes directly would not work. If it always used the same hash function, a protocol tailored to that function could stick to vectors that hash to zero. Drawing a new one for each query would fail for another reason: Eve could collect $N$ parities of a vector and solve for it. To get round both problems, we will let Eve \emph{compute} with hashes but never see them.
+
+A \emph{voting query} consists of some encodings and a program. The oracle runs the program once for every hash function $\pi$, giving it $\pi$ and the hashes of the encoded vectors. The program has unlimited time but cannot call the oracle. Each run casts a vote for its output, and the oracle reports the outputs whose share of the votes passes a threshold. The precision improves with the length of the query. At length $s$ the hashes have about $\log s$ bits and the threshold can be set as low as $1/s$.
+
+The program that solves for Alice's rows gets the same answer under nearly every hash function, so the answer is reported to Eve. She could also submit a program that tries to smuggle out the pair $(\pi,\pi v)$, but its vote would split exponentially many ways and Eve would learn nothing.
+
+\subsection{Why the votes do not reveal a vector}\label{sec:sample}
+
+It may seem that a vector could be pieced together from many clever votes. That does not happen, because we can predict the result of a vote from a sample of the voters and reuse one sample for all the votes a circuit takes.
+
+Fix a circuit of size $S$. Its queries have length at most $S$, so the hashes passed to its programs are at most about $\log S$ bits long. As an aid to the analysis, draw one longer hash function $\pi_0$, with $m=100\log S$ bits. Short hash functions can be computed from it by taking parities of its output bits (Figure~\ref{fig:sample}), and the set of all these is our sample. Any two members are almost always independent, for the same reason as in the proof of the Goldreich--Levin theorem~\cite{GL89}. Combined with Chebyshev's inequality, this shows that every output has nearly the same share in the sample as in the whole vote. Anything the circuit learns about a vector $v$ through the votes could have been predicted from the one hash $\pi_0v$.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small,>=Stealth,thick,bx/.style={draw,minimum height=.5cm,inner sep=2pt}]
+\node[bx,minimum width=3.6cm,fill=gr!15](v)at(0,0){$v$};\node at(0,-.6){$N$ bits};
+\node[bx,minimum width=1.7cm,fill=lv!20](q)at(4.2,0){$\pi_0v$};\node at(4.2,-.6){$100\log S$ bits};
+\draw[->](v)--(q);
+\node[draw,rounded corners,align=center](t)at(12,0){popular\\outputs};
+\foreach \i/\y in {1/.85,2/0,3/-.85}{
+ \node[bx,minimum width=.75cm,fill=al!15](h\i)at(7,\y){$\pi_\i v$};
+ \node[draw,rounded corners,inner sep=3pt](p\i)at(9.2,\y){program};
+ \draw[->](q.east)--(h\i.west);\draw[->](h\i)--(p\i);\draw[->](p\i.east)--(t);}
+\node at(7,-1.45){$\log S$ bits each};
+\draw[dashed,gr,rounded corners](2.75,-1.85)rectangle(13.1,1.4);
+\end{tikzpicture}
+\caption{Predicting the vote. The short hashes $\pi_1v,\pi_2v,\dots$ that can be computed from $\pi_0v$ are a fair sample of all short hashes. So the votes tell a circuit of size $S$ nothing that cannot be worked out inside the dashed box.}\label{fig:sample}
+\end{figure}
+
+A sample cannot call a close vote, and close votes would indeed leak information. A program could, for instance, output the first bit of $v$ on the rare occasions when the hash reveals it, and a random bit at all other times. The right bit would win by an exponentially small margin, and a threshold of exactly one half would expose it. As a safeguard, the oracle raises the threshold of each query by a random factor between $1$ and $2$, and close votes become rare.
+
+The other operations are easy to follow through $\pi_0$. It respects addition, and the circuit meets so few vectors that no two of them are likely to collide. All told, we can replace every vector $v$ by $\pi_0v$ and run the whole circuit in the small space $\F_2^m$, giving random encodings to the vectors there. We refer to this smaller version of the oracle as the \emph{quotient}. Everything else will hinge on the fact we have just seen:
+\begin{quote}\itshape
+A circuit of size $S$ can hardly tell the oracle from its quotient by a random hash function with $O(\log S)$ bits.
+\end{quote}
+One-wayness is an immediate consequence. In the quotient, everything the circuit does depends on only $m$ parities of the vector it is trying to recover. Exponentially many vectors share those parities, even if $S=2^{cN}$ for a small constant $c$.
+
+\subsection{Why every protocol breaks}\label{sec:break}
+
+A protocol of size $T$ is also a small circuit. Hence Alice and Bob are effectively working in a quotient with $O(\log T)$ bits, even if they make voting queries. Eve pads her queries to a larger polynomial length, until her hashes have that many bits. Then each run of her program has a hash function whose quotient contains the entire protocol. The vectors of that quotient are hashes, the very things the program is given, so inside the quotient the program can decode.
+
+To someone who can decode, the oracle is no more than a table of random strings. The algebra disappears, because adding two encodings now means that one looks up their vectors, adds these in one's head, and looks up the encoding of the sum. One can likewise count the parties' votes in one's head. The entries of the table are close to independent, so the attack of Impagliazzo and Rudich applies again: look up the entries the parties are likely to have used, then guess their key. Eve's program performs this attack and votes for the guess.
+
+One obstacle is still in the way. Although the attack chooses its lookups as it goes, a program knows only the encodings Eve has listed in her query, so it has to make up any others. If the parties did not use an entry, inventing it is safe, since one random string is then as good as another. But Eve must somehow fetch the true encodings of the vectors they did use, even though her program knows these vectors only by their hashes.
+
+The oracle solves this problem with a second type of vote, which elects vectors. Here the program outputs a hash, and in doing so casts a vote for every vector with that hash. The oracle returns the encodings of the vectors that pass the threshold. A sample also predicts these votes, which keeps them from endangering one-wayness. This step is the most delicate in the proof: now that each voter supports exponentially many candidates, we need Fourier analysis to show that none of them wins in the sample by accident.
+
+Eve's program accordingly picks one of the attack's lookups at random and votes for it. Eve adds the popular entries to her list and repeats. As the parties used only polynomially many entries, most rounds will not find a new entry of theirs if she repeats often enough. In a round that finds none, the attack rarely touches an entry that the parties used and Eve lacks, or else the entry would have been popular. The made-up table then works as well as the real one. Eve recovers the key with a final vote, on the attack's guess in a random round.
+
+\subsection{From vectors to permutations}\label{sec:arrows}
+
+There is already a one-way action on the encodings, in which a vector $k$ sends $\encode(v)$ to $\encode(v+k)$. We restrict $k$ to be zero in the last few coordinates in order to have many orbits. Then a point and its image agree in these coordinates, unlike two independent points. The difference is invisible to a small circuit, though. The hash of a random $k$ is still uniform, which makes $v+k$ independent of $v$ in the quotient. Thus the action is pseudorandom.
+
+Next we make $S_n$ do the adding, as in Figure~\ref{fig:arrows}. Join the $n$ letters in pairs by $n/2$ numbered arrows. A point of our action shows openly which two letters each arrow joins. The directions of the arrows, one bit each, are hidden in an encoded vector, together with the bits naming the orbit. As a permutation moves the letters, the arrows go with them. Anyone who knows the permutation can see which pairs it puts in the opposite order and can flip their bits with one oracle call.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small,>=Stealth,thick,lt/.style={draw,circle,inner sep=0pt,minimum size=.55cm}]
+\foreach \i in {1,...,4}{\node[lt](a\i)at(1.1*\i,0){\i};\node[lt](b\i)at(8.4+1.1*\i,0){\i};}
+\draw[->,al](a1)to[bend left=60]node[above]{first}(a2);\draw[->,bo](a3)to[bend left=60]node[above]{second}(a4);
+\draw[->,al](b3)to[bend right=45]node[above]{first}(b1);\draw[->,bo](b2)to[bend left=45]node[above]{second}(b4);
+\draw[->,very thick](5.4,0)--node[above]{$1234\mapsto3124$}(8.5,0);
+\node at(2.75,-.85){$\{1,2\},\ \{3,4\},\ \encode(0\,0\cdots)$};
+\node at(11.15,-.85){$\{1,3\},\ \{2,4\},\ \encode(1\,0\cdots)$};
+\end{tikzpicture}
+\caption{The action of $S_4$. Each point is written under its picture, with the bit $1$ for an arrow that points left. This permutation turns the first arrow round.}\label{fig:arrows}
+\end{figure}
+
+An attacker can see from $x$ and $xg$ where each pair has gone. The rest of $g$ consists of one bit for each pair, specifying which letter went where. These $n/2$ bits form the vector that was added, so the action of $S_n$ is as hard as the action on vectors.

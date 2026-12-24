@@ -1,0 +1,85 @@
+The definitions of the problem, the tests and the class of decoders come first, in Section~\ref{sec:definitions}. The tests are studied in Section~\ref{sec:levels}, which proves what they detect, and in Section~\ref{sec:baseline}, which proves that a class of list-merging decoders does not set them off. The specification of the key exchange and its security proof follow in Sections~\ref{sec:exchange} and~\ref{sec:security}. The programs in \texttt{code/numbers} evaluate the bounds that are too long to check by hand.
+
+\section{Definitions}\label{sec:definitions}
+
+\subsection{The decoding problem}
+
+We write $[n]=\{1,\dots,n\}$. The \emph{weight} of a vector is its number of nonzero entries, $\Bin(N,p)$ is a binomial random variable, and $\KL$ is the Kullback--Leibler divergence in bits. Unless stated otherwise,
+\[
+q=65521,\qquad k=2^{15},\qquad n=2k,\qquad r=k+24,\qquad t=384 .
+\]
+
+Algorithms are classical, and their running time is the worst-case number of \emph{steps}. A step is a multiplication and addition in $\FF_q$, or a comparable operation on machine words. The length of the program counts towards the running time, and a query to a random oracle is charged at least the time needed to simulate it with a table. The \emph{work factor} of an algorithm is its running time divided by its success probability.
+
+\begin{definition}[error distribution]\label{monotone-attacks-early-warning:def:errors}
+An \emph{error} is an element of $\Omega=[n]\times\FF_q$, that is, a position and a value. A list $x\in\Omega^v$ defines the \emph{error vector} $e(x)\in\FF_q^n$, whose $i$-th entry is the sum of the values of the errors with position $i$. We write $\chi_v$ for the distribution of $e(x)$ for uniform $x\in\Omega^v$.
+\end{definition}
+
+A sample of $\chi_t$ has weight at most $t$, and about $t-1$ on average (positions may repeat and values may be zero). We use this distribution because its errors are independent. Given the set of positions that occur in $x$, the entries of $e(x)$ on that set are independent and uniform.
+
+\begin{definition}[syndrome decoding over $\FF_q$]\label{monotone-attacks-early-warning:def:sd}
+Let $X\in\FF_q^{r\times k}$ be uniform, and let
+\[
+H=\left(\,X\ \middle|\ \begin{matrix}I_k\\0\end{matrix}\,\right)\in\FF_q^{r\times n}.
+\]
+An \emph{instance with $v$ errors} is a pair $(H,He)$ with $e\sim\chi_v$, and $He$ is its \emph{syndrome}. A \emph{decoder} succeeds if it outputs $e$. The \emph{advantage} of a \emph{distinguisher} is the absolute difference between its probabilities of accepting $(H,He)$ and $(H,u)$, where $u\in\FF_q^r$ is uniform.
+\end{definition}
+
+The definition describes the usual problem for a random code of rate near $1/2$, with the matrix in partial systematic form. If $e=(s,s')$ with $s,s'\in\FF_q^k$, then $He=Xs+(s',0)$. No noise is added to the last 24 coordinates, which are used by the reductions of Section~\ref{sec:security}.
+
+\begin{lemma}\label{monotone-attacks-early-warning:lem:uniform}
+Let $\mathcal B$ be a set of $r\times n$ matrices over $\FF_q$ that is invariant under invertible row operations. If a uniform matrix lies in $\mathcal B$ with probability $\delta$, then $\Pr[H\in\mathcal B]\le2\delta$.
+\end{lemma}
+\begin{proof}
+The product of a uniform invertible matrix with $H$ is distributed as a uniform matrix conditioned on its last $k$ columns being linearly independent. This event has probability at least $1-q^{-24}$.
+\end{proof}
+
+The following assumption underlies the key exchange. It restricts not only slow decoders that often succeed but also fast decoders that rarely succeed.
+
+\begin{assumption}\label{monotone-attacks-early-warning:as:search}
+Every decoder for $t$ errors has work factor at least $2^{162}$.
+\end{assumption}
+
+\subsection{Tests}
+
+We regard a decoder $\cA$ as a function of the matrix, the syndrome and its coins, with an associated running time written as $T=2^g$. If an attack repeats independent iterations, $\cA$ is one iteration. We write $p_v(\cA)$ for its success probability on instances with $v$ errors and call $2^g/p_t(\cA)$ its work factor. The decoder is not told $v$.
+
+\begin{definition}[baseline]\label{monotone-attacks-early-warning:def:baseline}
+A decoder with running time $2^g$ is \emph{within the baseline} if $p_v(\cA)\le2^{g-v}$ for all $v\le t$.
+\end{definition}
+
+\begin{definition}[black-box test]\label{monotone-attacks-early-warning:def:test}
+A \emph{black-box test} for running time $2^g$ is a randomized procedure that calls a decoder at most $2^{60-g}$ times, on inputs and coins of its choice, and then may issue a \emph{warning}. It is \emph{sound} if, for every decoder within the baseline, it warns with probability at most $2^{-20}$. It \emph{detects} a decoder if it warns with probability at least $0.97$.
+\end{definition}
+
+The budget of $2^{60}$ steps counts the time spent in the decoder. The time to make an instance is about $2^{30}$ steps and is negligible once $g\ge35$.
+
+\begin{definition}[detection level]\label{def:level}
+A sound test attains \emph{detection level} $c$ at running time $2^g$ if it detects every decoder with that running time whose monotone work factor, defined next, is at most $2^c$.
+\end{definition}
+
+\subsection{Monotone decoders}
+
+The first condition in Section~\ref{sec:scaling} was that a decoder should do equally well for all matrices and coins. Under the definition below, the decoder's success can vary by a measured amount, and the decoder can have further successes that we do not count.
+
+Let $\rho$ consist of the matrix and the decoder's coins. A set of lists of at most $t$ errors is \emph{downward closed} if it is closed under reordering a list and under deleting an error from it.
+
+\begin{definition}\label{monotone-attacks-early-warning:def:monotone}
+A decoder is \emph{$(s,a)$-monotone}, where $0\le a\le s$, if there are downward closed sets $S(\rho)$, with densities $\mu(\rho)=|S(\rho)\cap\Omega^t|/|\Omega|^t$ and mean density $\bar\mu=\E\mu(\rho)$, such that:
+\begin{enumerate}[label=(\roman*)]
+\item given $\rho$, the decoder outputs $e(x)$ on the syndrome of $e(x)$, for every $x\in S(\rho)$;
+\item $\bar\mu\ge2^{-s}$;
+\item $\E\bigl[(\mu(\rho)/\bar\mu)\lg(\mu(\rho)/\bar\mu)\bigr]\le a$.
+\end{enumerate}
+A decoder with running time $2^g$ has \emph{monotone work factor} at most $2^c$ if it is $(c-g,\,0.001)$-monotone.
+\end{definition}
+
+Informally, a \emph{monotone} decoder is one whose monotone work factor is close to its work factor. The guarantees quoted in Part~I are for the monotone work factor.
+
+The quantity in (iii) is the divergence between the distribution of $\rho$ given $x\in S(\rho)$ and its unconditional distribution. It is 0 for constant $\mu$, and is $a$ if $\mu$ is constant on a set of probability $2^{-a}$ and zero elsewhere.  The value $0.001$ is a convention. It is met whenever the standard deviation of $\mu$ is at most 2.5\% of its mean. Section~\ref{monotone-attacks-early-warning:sec:levels} states levels for $a=1$ as well.
+
+\begin{example}\label{monotone-attacks-early-warning:ex:isd}
+For an iteration of Prange's algorithm, let $S(\rho)$ be empty if the $r$ chosen columns are dependent, and otherwise let it consist of the lists whose positions all lie in the chosen set. The columns are dependent with probability about $1/q$; hence $a<2^{-15}$. If the algorithms of Lee--Brickell and Stern accept \emph{at most} the prescribed number of errors in each set of positions, then the error patterns they find are also downward closed.
+\end{example}
+
+In general there is no constraint on how the sets $S(\rho)$ depend on the matrix, and they may vary with the values of the errors as well as their positions.

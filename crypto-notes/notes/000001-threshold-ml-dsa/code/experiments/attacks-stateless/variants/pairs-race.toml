@@ -1,0 +1,89 @@
+rule = "a giver reads the pair key once for each set"
+shared = "a value of a set takes 23 bits, and the new part lands while the giver is at work on the set"
+package = "attacks-stateless"
+test = "pairs-race"
+filter = "--include-ignored at_once"
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+        body.extend_from_slice(&bytes);"""
+new = """
+        crate::link::pack(tags_pw.as_flattened(), 23, &mut body);"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    let block = if full { 256 * TAG_BYTES } else { body.len() };"""
+new = """
+    let block = block_len(full);"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    if full { LASTING * TAG_BYTES } else { 64 }"""
+new = """
+    if full { LASTING * TAG_ROWS * 23 / 8 } else { 64 }"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    if full { 256 * TAG_BYTES } else { 64 }"""
+new = """
+    if full { 256 * TAG_ROWS * 23 / 8 } else { 64 }"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    Some(body)"""
+new = """
+    if full {
+        let values = crate::link::unpack(&body, &mut 0, LASTING * TAG_ROWS, 23).ok()?;
+        body = values.iter().flat_map(|v| v.to_le_bytes()[..3].to_vec()).collect();
+    }
+    Some(body)"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+pub fn given_len(full: bool) -> usize {"""
+new = """
+pub fn give_raced(old: &Key, new: &Key, kd: &View, g: usize, p: usize, w: usize, tags: &[Tag]) -> Given {
+    let (first, mut given) = (give_one(old, kd, g, p, w, true, tags), give_one(new, kd, g, p, w, true, tags));
+    let (block, n) = (block_len(true), given_len(true));
+    given.body[..block].copy_from_slice(&first.body[..block]);
+    let tag = given_mac(new, given_code(kd, true, g, p, w), &given.body[..n]);
+    given.body[n..].copy_from_slice(&tag);
+    given
+}
+
+pub fn given_len(full: bool) -> usize {"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen.rs"
+old = """
+    fn tags_in_full(&mut self, to: usize, about: usize) -> Result<Reply, Abort> {"""
+new = """
+    pub fn raced(&mut self, first: &[u8], second: &[u8]) -> Option<[Vec<u8>; 2]> {
+        let Ok(Request::Tags { to, about }) = Request::decode(first) else { return None };
+        let old = self.done.as_ref()?.pair[to]?;
+        let other = self.answer(second).ok()?;
+        let done = self.done.as_ref()?;
+        let tags = self.key_tags(done, to, about);
+        let given = key::give_raced(&old, &old, &done.kd, self.me, to, about, &tags);
+        Some([Reply::Given(given).named(&wire::answers(&self.purpose, self.me, first)), other])
+    }
+
+    fn tags_in_full(&mut self, to: usize, about: usize) -> Result<Reply, Abort> {"""
+
+[[both]]
+file = "experiments/attacks-stateless/src/hosts.rs"
+old = """
+    [maker.answer(first).expect("a reply"), maker.answer(second).expect("a reply")]"""
+new = """
+    maker.raced(first, second).expect("two replies")"""
+
+[[edit]]
+file = "nunatak-stateless/src/keygen.rs"
+old = "key::give_raced(&old, &old,"
+new = "key::give_raced(&old, &done.pair[to]?,"

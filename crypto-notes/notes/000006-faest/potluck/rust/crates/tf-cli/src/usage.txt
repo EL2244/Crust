@@ -1,0 +1,123 @@
+Threshold signing for FAEST' and FAEST v3. Each party runs its own process on its own directory.
+
+A committee runs a multiparty computation (MPC), with a protocol called the backend. This makes
+presignatures, each good for one message, for a pool of signers. The members of the pool that sign a
+message together are its quorum.
+
+Commands that the parties run together:
+  keygen  --home DIR [SCHEME] --threshold T
+      All parties generate a key that none of them learns.
+  import  --home DIR [SCHEME] --threshold T
+          --public-key FILE --owner PARTY [--secret-key FILE]
+      All parties take shares of an existing key. Only the owner passes --secret-key.
+  reshare --home NEW [SCHEME] --threshold T --public-key FILE
+          [--old-home DIR] [--also-erase DIR,...] [--guests NAME@IP:PORT,...]
+      Gives the parties of the fresh directories NEW a new sharing of the same key: to refresh, to
+      change the parties or the threshold, or to replace a lost share. At least the old threshold of
+      key holders pass --old-home; old helpers should too. Once all new shares are saved, all keys and
+      presignatures in each --old-home and --also-erase are erased, so NEW needs fresh channel keys.
+      A failed attempt can leave shares in its NEW directories, and they undo the refresh unless the
+      next attempt lists them in --also-erase.
+      Old holders that are leaving can take part as --guests: they are numbered after the new parties,
+      up to 32 in all, and have a NEW directory with channel keys like everyone else.
+  confirm --home NEW [SCHEME] --public-key FILE
+          [--old-homes DIR,...] [--guests NAME@IP:PORT,...]
+      Repeats the last step of reshare, keygen or import after a crash, or for an absent old holder:
+      if all parties have saved their shares, writes NEW/public.key and erases the --old-homes.
+  presign --home DIR [--committee PARTY,...] [--signers PARTY,...] [--count N] [--sessions N]
+          [--round-price 0|low|high|BYTES] [--nodes table|sketch]
+      The committee, of at least 2T - 1 parties, makes --count presignatures per session for a pool of signers
+      among its members, and prints their names. The pool defaults to all its key holders. The committee
+      defaults to everyone.
+      With --nodes sketch, presignatures are much smaller and a little slower to combine.
+      The round price is how many more bytes to send to save one round of the MPC. The default is low,
+      and high suits a wide-area network.
+  sign    --home DIR --presignature NAME [--signers PARTY,...] --message FILE --signature FILE
+      A quorum spends a presignature, and each member writes the signature. The default quorum is
+      the whole pool if reuse-rule is overlap, and the allotted one if it is allot.
+  sign-v3 --home DIR [--committee PARTY,...] [--round-price PRICE] --message FILE,... --signature FILE,...
+      For a key of the variant v3. The committee, by default everyone, runs the whole MPC once for each
+      message. There are no presignatures, so it needs no reuse-rule. A cheating party can get the
+      signature even if the command fails.
+  Each also takes --report FILE, to which it appends the costs of each session as a line of JSON.
+
+Any command that opens a party's store erases the presignatures that a tfaest built from other sources made.
+
+Servers (see docs/service.md):
+  serve      --home DIR --policy PROGRAM|sign-everything [--capacity N] [--round-price PRICE] [--nodes FORM]
+      Presigns and signs for the coordinator, with which it shares DIR/channel-coordinator.key.
+      PROGRAM, a path, gets NAME QUORUM DIGEST as arguments and the message as input. It consents by printing the line
+      "consent DIGEST" and exiting with status 0.
+      At most --capacity presignatures (256) are in the making at once, which must cover the coordinator's
+      batch times refills. The last two options are as for presign, and must be the same at every party.
+  coordinate --home HUB
+      Answers the lines "sign HEX" and "status" on HUB/socket. HUB holds public.key, channel-J.key for
+      each party J, and a config with params, threshold, the parties' addresses, reuse-rule and network, and:
+        stock                 the number of presignatures to keep
+        batch, refills        the size (1) and number (1) of presigning sessions that run at once
+        committee, signers    who presigns (everyone) and for whom (the committee; helpers must be left out)
+        timeout-ms            how long to wait for a signer (2000)
+
+Local commands:
+  channel-key   --output FILE
+  split         --secret-key FILE --threshold T --homes DIR,...
+  list          --home DIR
+      Prints the presignatures that this party has not used, and under allot their quorums. A quorum
+      without this party may have used them, and this party should then discard them.
+  discard       --home DIR --presignature NAME|all
+  verify        [SCHEME] --public-key FILE --message FILE --signature FILE
+  single-keygen [SCHEME] --public-key FILE --secret-key FILE
+  single-sign   --secret-key FILE --message FILE --signature FILE
+
+SCHEME is [--params SET] [--variant VARIANT]. A key belongs to one scheme for good.
+SET is EM-128f (the default), EM-128s, 128f or 128s.
+VARIANT is prime (FAEST', the default) or v3 (FAEST v3.0, unmodified).
+A public key file does not name its scheme, so pass SCHEME with every --public-key that is not of the
+default scheme. A secret key file is a byte for the variant (0 for v3, 1 for prime), a byte for the set
+(8, 7, 2 or 1, in the order above) and the 32-byte secret key of the FAEST specification. A key that has
+been used with FAEST v3 must stay a v3 key.
+
+Every command that takes --threshold also takes --helpers H. The last H parties then hold no share and
+never sign, but take part in the MPC; for instance, a 2-of-2 key with one helper can use rep3. Helpers
+count as corruptions: that helper and one key holder together can learn the key. To reshare a key that
+has helpers, --helpers must be given, even if it is 0.
+
+Before key generation, DIR must hold:
+  channel-J.key   for each other party J, one output of channel-key that only the two of them have
+  config          lines of the form "name = value":
+    party         this party's number, from 0
+    members       a name for every party, in order and separated by commas. Each must identify its party
+                  beyond doubt, as an email address or a key fingerprint does. Check that channel-J.key is
+                  shared with the party named at J, and that this party's own name stands at its number.
+                  If parties take one name to mean different people, cheaters can learn the key.
+    addresses     IP:PORT of every party, in the same order
+    backend       rep3 for three parties and otherwise shamir by default; both need at least 2T - 1 parties
+                  rep3                three parties, one corrupt
+                  shamir              three or more parties, fewer than half corrupt. Append :seeded
+                                      for less traffic (the default up to 9 parties; at most 15), or
+                                      :dealt for less computation in large groups.
+    reuse-rule    what keeps two quorums from using one presignature for different messages. It has
+                  no default; presign, sign, serve and coordinate need it. Three examples are built in:
+                  overlap             a quorum is at least (pool + T) / 2 signers
+                  allot               a presignature's name determines the T signers that may use it
+                  external            any T sign, and each operator must first check that the
+                                      presignature is assigned to this message for good
+                  Reuse reveals the key, even after a failed attempt, and so can a mix of rules. All
+                  parties need the same rule. Presigning checks this, but a later change at some
+                  parties can go unnoticed. To change it, they must all stop signing and discard
+                  every presignature that anyone has tried to use. One counts as tried unless all
+                  its signers still list it. Discarding all presignatures avoids this check.
+    network       a network to emulate on one machine: lan, wan, or for instance 100mbit-80ms
+
+Only a build with the feature "comparisons" accepts "security = semi-honest", which can lose the key to a
+cheating party and exists for measurements.
+
+Parties connect only if their programs were built from identical sources and they have the same members,
+security, reuse-rule and network, and for a command that runs an MPC the same backend. Otherwise the
+channel handshake fails.
+
+keygen, import, split and reshare write DIR/share.key, and then DIR/public.key once every party has
+saved its share. After import or split, the threshold protects nothing until the --secret-key is erased.
+
+DIR/store is as secret as DIR/share.key, so discard presignatures that will not be used.
+Never restore DIR/store from a backup: using a presignature twice reveals the key.

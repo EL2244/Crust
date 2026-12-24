@@ -1,0 +1,408 @@
+# Privacy Pass tokens.
+
+## t-twice-home | fails | every second acceptance wins
+@ Spec/Tokens/Forge.lean
+- later.home = earlier.home ∧ earlier.na < later.expires
++ (later.home = earlier.home ∧ False) ∧ earlier.na < later.expires
+! needed: Spends.once is false; the adversary extends a key's not-after and spends again, the exception that the game states.
+
+## t-twice-input-only | none | one input under two keys counts as twice
+@ Spec/Tokens/Forge.lean
+- (later.key, later.input) = (earlier.key, earlier.input) →
++ (0 * later.key, later.input) = (0 * earlier.key, earlier.input) →
+! stronger: passes unchanged; one input is never accepted twice, whatever the key.
+
+## t-honest-corrupt | fails | tokens under corrupt keys count
+@ Spec/Tokens/Forge.lean
+- r.key ∉ s.book.corrupt ∧
++ (r.key ∉ s.book.corrupt ∨ True) ∧
+! needed: mem_under is false; a corrupt key makes tokens freely.
+
+## t-honest-given | fails | tokens given away count
+@ Spec/Tokens/Forge.lean
+- ∧ (r.key, r.ext, r.input) ∉ s.book.given)
++ ∧ ((r.key, r.ext, r.input) ∉ s.book.given ∨ True))
+! needed: mem_under is false; a token given away is redeemed without a request.
+
+## t-honest-repeats | fails | repeats count
+@ Spec/Tokens/Forge.lean
+- (r.key, r.ext, r.input) ≠ (r'.key, r'.ext, r'.input)
++ (r.key, r.ext, r.input) ≠ (r'.key, r'.ext, r'.input) ∨ True
+! needed: Counted.oneMore is false; the allowed second acceptance would count twice.
+
+## t-over-le | fails | overdrawn already at equality
+@ Spec/Tokens/Forge.lean
+- * k.outputs < s.honest.countP
++ * k.outputs ≤ s.honest.countP
+! needed: Counted.first is false; honest use reaches equality.
+
+## t-over-any-ext | fails | tokens counted across extensions
+@ Spec/Tokens/Forge.lean
+- s.honest.countP fun r => r.key = i ∧ r.ext = ext)
++ s.honest.countP fun r => r.key = i ∧ (r.ext = ext ∨ True))
+! needed: Counted.first is false; tokens under other extensions exceed this count.
+
+## t-over-one-output | fails | one token per request in all types
+@ Spec/Tokens/Forge.lean
+- s.book.cnt i ext * k.outputs <
++ s.book.cnt i ext * (1 + 0 * k.outputs) <
+! needed: Counted.first is false for B192, which gives 31 tokens per request.
+
+## t-charge-zero | fails | nothing is charged
+@ Spec/Tokens/Forge.lean
+- s.charged + p.charge.val
++ s.charged + 0 * p.charge.val
+! needed: post_servers is false; every honest token exceeds a charge of zero.
+
+## t-allowed-none | fails | allowed extensions are not recorded
+@ Spec/Tokens/Forge.lean
+- allowed.val.map (bytesV ·.val) ++
++ (allowed.val.map (bytesV ·.val)).take 0 ++
+! needed: post_servers is false; every tagged token would have unlisted extensions.
+
+## t-untagged-ext | fails | metadata clause also for untagged types
+@ Spec/Tokens/Forge.lean
+- k.tagged ∧ r.ext ∉ s.allowed
++ (k.tagged ∨ True) ∧ r.ext ∉ s.allowed
+! needed: Counted.first is false; untagged tokens have empty extensions, which no list needs to hold.
+
+## t-eval-open | fails | adversary may call eval without the issuer
+@ Spec/Tokens/Forge.lean
+- | .srv (.eval ..), s => pure (none, s)
++ | .srv (.eval i t r), s => Prod.map some id <$> ask S (.eval i t r) s
+! needed: post_servers is false; direct evaluations give tokens that are never charged.
+
+## t-no-auth | fails | origin does not compare the authenticator
+@ Spec/Tokens/Forge.lean
+- if !good then
++ if !(good || true) then
+! needed: post_servers is false; any token is accepted.
+
+## t-no-grant | none | quota verdict ignored
+@ Spec/Tokens/Forge.lean
+- if !grant then
++ if !(grant || true) then
+! redundant: passes; the adversary chooses the verdict, and refusing only weakens it.
+
+## t-no-keys-ok | fails | issuer configuration not checked
+@ Spec/Tokens/Forge.lean
+- if val (issuer.keys_ok keys) ≠ some true then
++ if val (issuer.keys_ok keys) ≠ some true ∧ False then
+! proof-only: gives short keys, for freedom from panics in plan; the rule on truncated ids is not used by these claims.
+
+## t-no-origin-ok | fails | origin configuration not checked
+@ Spec/Tokens/Forge.lean
+- if val (origin.origin_ok o) ≠ some true ∨ kindV
++ if (val (origin.origin_ok o) ≠ some true ∧ False) ∨ kindV
+! needed: post_servers is false; without well-formed names the challenge encoding is not injective, so two stores share a digest.
+
+## t-origin-kind | none | origin type need not be known
+@ Spec/Tokens/Forge.lean
+- ∨ kindV o.kind ∉ kinds then
++ ∨ (kindV o.kind ∉ kinds ∧ False) then
+! stronger: passes unchanged; no claim uses the clause.
+
+## t-owner-kind | fails | a key is the game's under any type
+@ Spec/Tokens/Forge.lean
+- if e.kind.val = k.value then
++ if e.kind.val = k.value ∨ True then
+! proof-only: post_answers reads the type from it; no attack known, not repaired.
+
+## t-home-time | fails | the store depends on the time
+@ Spec/Tokens/Forge.lean
+- home (o.kind.value.val, bytesV
++ home (o.kind.value.val + now.val, bytesV
+! needed: a token is spent at a new store each second.
+
+## t-home-period | fails | origins with other periods have other stores
+@ Spec/Tokens/Forge.lean
+- home (o.kind.value.val, bytesV
++ home (o.kind.value.val + 65536 * o.period.val, bytesV
+! needed: origins with other periods can share a challenge, so one token is spent at two stores.
+
+## t-store-lost | fails | the store forgets an accepted nonce
+@ Spec/Tokens/Forge.lean
+- stores := Function.update s.stores h st\n          redeemed
++ stores := s.stores\n          redeemed
+! needed: post_servers is false; the nonce is accepted again.
+
+## t-one-back | fails | collider sees only the current challenge
+@ Spec/Tokens/Forge.lean
+- [0#u64, 1#u64].filterMap
++ [0#u64].filterMap
+! needed: mem_inForce is false; the collider misses collisions with the previous challenge.
+
+## t-issue-15 | fails | 15 evaluations per POST
+@ Spec/Tokens/Claims.lean
+- List.replicate 16
++ List.replicate 15
+! needed: forger_calls is false; a batch makes 16 evaluations.
+
+## t-redeem-free | fails | redemptions cost nothing
+@ Spec/Tokens/Claims.lean
+- | .redeem .. => [.check 0 [] [] []]
++ | .redeem .. => []
+! needed: forger_calls is false; each redemption tests a guess.
+
+## t-disk-crash | fails | a crash may spoil any record
+@ Spec/Tokens/Disk.lean
+- if p / 32 ∈ d.loose t then
++ if p / 32 ∈ d.loose t ∨ True then
+! needed: OnDisk.crash is false; a spoiled record frees its nonce.
+
+## t-disk-loose | fails | a successful append stays loose
+@ Spec/Tokens/Disk.lean
+- else (d.loose t).filter (· ≠ i))
++ else i :: (d.loose t).filter (· ≠ i))
+! needed: OnDisk.append is false; a crash may spoil an acknowledged record.
+
+## t-disk-no-cut | fails | append does not cut to whole records
+@ Spec/Tokens/Disk.lean
+- .take (i * 32) ++
++ .take (i * 32 + 32) ++
+! needed: OnDisk.append is false; after a short write the records are misaligned.
+
+## t-disk-marks | fails | marks are not read at restart
+@ Spec/Tokens/Disk.lean
+- ++ d.marks.map Sum.inr ++
++ ++ (d.marks.take 0).map Sum.inr ++
+! needed: store_restart is false; with the clock set back, nonces of a removed log are accepted again.
+
+## t-disk-logs | fails | logs are not read at restart
+@ Spec/Tokens/Disk.lean
+- (d.logs.map Sum.inl ++
++ ((d.logs.take 0).map Sum.inl ++
+! needed: store_restart is false; a restart forgets all nonces.
+
+## t-redact-wallet | fails | wallet writes are shown
+@ Spec/Tokens/Unlink.lean
+- if r = 2#u8 then .Swap r (.new _)
++ if r = 2#u8 ∧ False then .Swap r (.new _)
+! needed: the adversary reads the tokens at issuance and links them.
+
+## t-redact-blind | fails | inputs are shown
+@ Spec/Tokens/Unlink.lean
+- | .Blind _ tag => .Blind (.new _) tag
++ | .Blind x tag => .Blind x tag
+! needed: the adversary reads the nonces at issuance.
+
+## t-redact-header | fails | headers are shown
+@ Spec/Tokens/Unlink.lean
+- | .Header _ => .Header (.new _)
++ | .Header x => .Header x
+! needed: the adversary sees who produces each value.
+
+## t-wallet-adv | fails | adversary answers wallet reads
+@ Spec/Tokens/Unlink.lean
+- | .Read r => pure <| if r ≠ 2#u8 then
++ | .Read r => pure <| if r ≠ 2#u8 ∨ True then
+! needed: the adversary plants tokens of its choice.
+
+## t-random-adv | fails | adversary supplies the nonces
+@ Spec/Tokens/Unlink.lean
+- | .Random n => if fault.isSome then pure ([], failed, w, o)
++ | .Random n => if fault.isSome then pure ([], ev, w, o)
+! needed: the adversary chooses the nonces.
+
+## t-alike-kind | fails | pair may differ in kind
+@ Spec/Tokens/Unlink.lean
+- t.kind = t'.kind ∧
++ (t.kind = t'.kind ∨ True) ∧
+! proof-only: text_alike uses it; all clients have type k, so it should follow. Not repaired.
+
+## t-alike-digest | fails | pair may differ in digest
+@ Spec/Tokens/Unlink.lean
+- t.digest = t'.digest ∧
++ (t.digest = t'.digest ∨ True) ∧
+! needed: text_alike is false; challenges tell the two clients apart.
+
+## t-alike-keyid | fails | pair may differ in keyid
+@ Spec/Tokens/Unlink.lean
+- t.keyId = t'.keyId ∧
++ (t.keyId = t'.keyId ∨ True) ∧
+! needed: text_alike is false; keys tell the two clients apart.
+
+## t-alike-ext | fails | pair may differ in extensions
+@ Spec/Tokens/Unlink.lean
+- h' = headerOf t' ext ∧
++ (∃ e', h' = headerOf t' e') ∧
+! needed: text_alike is false; extensions tell the two clients apart.
+
+## t-alike-refs | fails | two keys may share the id
+@ Spec/Tokens/Unlink.lean
+- sha256 r' = t.keyId → r = r'
++ sha256 r' = t.keyId → (r = r' ∨ True)
+! needed: SHA-256 has collisions; two keys with one id give authenticators that name the key.
+
+## t-pair-same | fails | a value may be paired with itself
+@ Spec/Tokens/Unlink.lean
+- if j ≠ j' ∧ Alike
++ if (j ≠ j' ∨ True) ∧ Alike
+! needed: for the field ideal; real clients show one value twice, ideal ones two fresh values. Harmless for pair.
+
+## t-reveal-keeps | fails | a shown value can be paired
+@ Spec/Tokens/Unlink.lean
+- { w with headers := w.headers.set j none })
++ { w with headers := w.headers })
+! needed: a value shown with its owner is then recognised in the pair.
+
+## t-new-kind | fails | clients of any type
+@ Spec/Tokens/Unlink.lean
+- if kindV cfg.kind = k then
++ if kindV cfg.kind = k ∨ True then
+! proof-only: one type per game is a stated assumption; no attack found, not repaired.
+
+## t-session-kept | fails | a session may be finalized again
+@ Spec/Tokens/Unlink.lean
+- { o with opened := rest })
++ { o with opened := j :: rest })
+! proof-only: the scheme refuses a second Finalize and the client ends the operation; not repaired.
+
+## t-ideal-nonce | weaker | ideal token keeps its nonce
+@ Spec/Tokens/Ideal.lean
+- nonce := List.ofFn (←
++ nonce := (fun _ => t.nonce) <| List.ofFn (←
+! needed: renew_good is false; the claim would compare with a world whose nonces link.
+? fresh_draws
+
+## t-steps-free | fails | steps cost nothing
+@ Spec/Tokens/Claims.lean
+- def UQ.steps : UQ → ℕ | .step .. => 1
++ def UQ.steps : UQ → ℕ | .step .. => 0
+! needed: at m = 0 the bound has no term for sessions or guessed check slots.
+
+## t-shows-free | fails | shown tokens cost nothing
+@ Spec/Tokens/Claims.lean
+- 2 ^ 31 * t
++ 0 * t
+! proof-only: pays for the hash calls of the ideal world.
+
+## t-keeper-stores | fails | any number of stores
+@ Spec/Tokens/Gate.lean
+- if j / 3 < l.stores ∧
++ if (j / 3 < l.stores ∨ True) ∧
+! needed: call_bis is false; more stores allow more failures than r.
+
+## t-keeper-failures | fails | any failure limit
+@ Spec/Tokens/Gate.lean
+- ∧ cfg.failures.val ≤ l.failures then
++ ∧ (cfg.failures.val ≤ l.failures ∨ True) then
+! needed: call_bis is false; a larger limit allows more failures than r.
+
+## t-keeper-end | fails | operations at any later time
+@ Spec/Tokens/Gate.lean
+- now.val < l.start + l.windows * (86400 - l.skew) then
++ (now.val < l.start + l.windows * (86400 - l.skew) ∨ True) then
+! needed: call_bis is false; later windows allow more failures than r.
+
+## t-keeper-start | fails | operations at any earlier time
+@ Spec/Tokens/Gate.lean
+- if l.start ≤ now.val ∧
++ if (l.start ≤ now.val ∨ True) ∧
+! needed: call_bis is false; earlier windows allow more failures than r.
+
+## t-keeper-clock | fails | clock may go back
+@ Spec/Tokens/Gate.lean
+- o.time + l.skew < s.clock o.user then
++ o.time + l.skew < s.clock o.user ∧ False then
+! needed: answer_kept is false; a clock set back resets the count.
+
+## t-keeper-count | fails | adversary answers reads of the count
+@ Spec/Tokens/Gate.lean
+- some (if r ≠ 3#u8 then ev else
++ some (if r ≠ 3#u8 ∨ True then ev else
+! needed: answer_kept is false; the adversary reports a count of zero.
+
+## t-mac-sealed | fails | the MAC game is never won
+@ Spec/Tokens/Mac.lean
+- (t = tag && m ∉ s.msgs)
++ (t = tag && m ∉ s.msgs && false)
+! needed: fill_inv is false; forged tags would cost nothing.
+
+## t-once-swap | fails | swap without compare
+@ Proof/Defs/Tokens/Shared.lean
+- Kept r → bytesV old.val = s.get k r → ev
++ Kept r → (bytesV old.val = s.get k r ∨ True) → ev
+! needed: answers_rel is false; two objects take the same token.
+
+## t-once-read | fails | stale reads
+@ Proof/Defs/Tokens/Shared.lean
+- Kept r → bytesV b.val = s.get k r →
++ Kept r → (bytesV b.val = s.get k r ∨ True) →
+! needed: answers_rel is false; an invented wallet holds nonces that were never drawn.
+
+## t-fresh-ahead | fails | clock may be far ahead
+@ Spec/Tokens/Directory.lean
+- a ≤ t + s ∧
++ (a ≤ t + s ∨ True) ∧
+! needed: reach is false; see not_one_key.
+
+## t-fresh-stale | fails | copy may be stale
+@ Spec/Tokens/Directory.lean
+- t ≤ y.at.val + g
++ t ≤ y.at.val + g ∨ True
+! needed: reach is false; see not_one_key.
+
+## t-onekey-end | weaker | keys may differ after a key ends
+@ Spec/Tokens/Directory.lean
+- e = e' ∨ (n.val < e'.not_before.val ∧ e'.not_before.val ≤ n'.val)
++ e = e' ∨ (n.val < e'.not_before.val ∧ e'.not_before.val ≤ n'.val) ∨ e.not_after.val ≤ n'.val
+? no_fallback
+
+## t-wf-once | none | origin: a key may occur twice
+@ Proof/Defs/Tokens/Servers.lean
+- once : Dir.repeats o.keys = false
++ once : Dir.repeats o.keys = false ∨ True
+~ Proof/Impl/Tokens/Origin.lean
+- b = true ↔ (originV o).WF ⦄
++ (b = true → (originV o).WF) ∧ True ⦄
+~ Proof/Impl/Tokens/Origin.lean
+- by simpa [h3, originV] using h, length_keyed _⟩, fun h => by simpa [h3, originV] using h.once⟩
++ .inr trivial, length_keyed _⟩
+~ Proof/Impl/Tokens/Origin.lean
+- exact ⟨fun h => ⟨hb.1 ‹_›, h1.1
++ exact fun h => ⟨hb.1 ‹_›, h1.1
+~ Proof/Impl/Tokens/Origin.lean
+- simp only [WP.spec_ok, Bool.false_eq_true, false_iff]; exact fun h => absurd (h2.2 h.keys) ‹_›
++ simp
+~ Proof/Impl/Tokens/Origin.lean
+- simp only [WP.spec_ok, Bool.false_eq_true, false_iff]; exact fun h => absurd (h1.2 h.exts) ‹_›
++ simp
+~ Proof/Impl/Tokens/Origin.lean
+- simp only [WP.spec_ok, Bool.false_eq_true, false_iff]; exact fun h => absurd (hb.2 h.names) ‹_›
++ simp
+! redundant: passes after repair; Twice and Over do not use it.
+
+## carry-never | weaker | the other file is never handed over
+@ Spec/Tokens/DeskSwap.lean
+- if z h ∧ fine y ∧ fine y' then
++ if (z h ∧ False) ∧ fine y ∧ fine y' then
+? builds_differ
+
+## carry-unnoted | weaker | no object is noted as waiting for its list
+@ Spec/Tokens/DeskSwap.lean
+- Function.update z h (o matches .file))
++ Function.update z h (o matches .file && false))
+? builds_differ
+
+## carry-anywhere | fails | the other file is handed over at any step
+@ Spec/Tokens/DeskSwap.lean
+- if z h ∧ fine y ∧ fine y' then
++ if (z h ∨ True) ∧ fine y ∧ fine y' then
+
+## carry-stale | fails | the other file may be out of date
+@ Spec/Tokens/DeskSwap.lean
+- F.file p.1.2 p.1.1 y ∧ InDate P w p.1.1 y
++ F.file p.1.2 p.1.1 y ∧ (InDate P w p.1.1 y ∨ True)
+
+## lawful-free | fails | files need not keep the rules
+@ Spec/Tokens/DeskClaims.lean
+- ∧ v.val = w ∧ directory.shipped d v = .ok (.Ok c)
++ ∧ v.val = w ∧ (directory.shipped d v = .ok (.Ok c) ∨ True)
+
+## common-uri | weaker | lists may name other addresses
+@ Spec/Tokens/Lists.lean
+- Read d' n' → d.uri = d'.uri
++ Read d' n' → d.uri = d'.uri ∨ True
+? other_address
+! needed: Indistinct.builds is false; the address of requests shows the file

@@ -1,0 +1,34 @@
+// node.h: queries, records, prover, bytes of the node
+#include "leaf_slot.h"
+#include "approval_slot.h"
+#include <array>
+static C2 CC; static Ty*TY[32]; static u8 STP[32]; static u32 ADM[32]; /* K step of a type; the types a node admits, set by bind() */ static VT*VO; enum{SCAP=1<<14,DCAP=16,RW_=64};
+struct Nd:NRec{u8 cut; const Rec*ch[4];}; // cut: dead slots
+static int setcoin(NT&T,NRec*r,int i,const Coin&c){alignas(64) K o[16],s[6]; if(i>1)cs(&c,o); if(i==0)r->c1=c; if(i==1)r->c2=c; if(i==2){r->r1=o[0];r->nv=o[1]; sks(o[0],s,6); lag(s,6,0,&r->LA);} if(i==3){r->r2=o[0]; T.lagm(o[0],r->LB);} if(i==4)r->t=o[0];
+ if(i==5-T.c6){r->r3=o[1]; for(int k=0;k<WM;k++)r->xi[k]=k?sm(r->xi[k-1],o[1]):K1;} if(i==6-2*T.c6){r->th[15]=o[2]; for(int k=15;k;k--)r->th[k-1]=sm(r->th[k],r->th[k]); return o[2][1]!=0;}
+ if(i==7){for(int k=1;16*k<T.t;k++)cs(&c,o+4*k,k+1); u8 p[64]; for(int q=0;q<64;q++)p[q]=q,r->pos[q]=0; for(int q=0;q<T.t;q++){u32 x=((u32*)o)[q]; std::swap(p[q],p[q+((u64)(x>>T.dep)*(T.SB-q)>>32-T.dep)]); r->pos[q]=p[q]<<T.dep|x&(1<<T.dep)-1;}} return 1;}
+static int dput(NT&T,const Nd*r,int i,u8*p){memcpy(p,r->d[i],T.wd); memcpy(p+T.wd,r->pj+i,2); p[T.wd+2]=r->pd[i]; return T.wd+3;}
+static int(*BASK)(NT&,Nd*,int); // the query of a batch
+static int ask(NT&T,Nd*r,int i,int P){if(T.bt)return BASK(T,r,i); u8 b[512],*p=b; *p++=T.id; if(!i){memcpy(r->tag,T.pid,32); *p++=0; /* the pay field is null */ for(int c=0;c<T.f;c++){if(!(r->cut>>c&1))memcpy(r->eta[c],r->ch[c]->name,32); /* eta = the name */ u32 w=r->nuc[c]|r->tid[c]<<15; memcpy(p,&w,3); memcpy(p+3,r->eta[c],32); p+=35;}}
+ if(i==2)memcpy(p,r->y,16),p+=16; p+=dput(T,r,i,p); Coin c; int ok=coin(r->tag,i,b,p-b,T.gb[i],r->nonce+i,P,&c); if(P>2)return 1; ok=ok&&!((u64)r->nonce[i]>>T.gb[i]+8); return ok&setcoin(T,r,i,c);}
+static void expand(NRec*r){cx(&r->c2,&CC,12288); cx(&r->c2,&CC.lf,1024,20); NT&T=*(NT*)r->ty; for(int c=0;c<T.f;c++)cx(&r->c2,A2[c],(T.G+3)/4*1024,32+10*c); r->a1=CC.a1;}
+static void named(NT&T,Nd*r){u8 e[128]; memcpy(e,r->tag,32); e[32]='n'; e[33]=T.id; memcpy(e+34,r->a,16*T.f); gh(r->name,e,34+16*T.f);}
+static K US_c[4][16]; static void ucs(NT&T,const NRec*r){K a[41],b[41],g[64]; int G=T.G; a[0]=b[G]=K1; for(int j=0;j<G;j++)a[j+1]=sm(a[j],kx(r->r2,kfromb(WB[4*j]))),b[G-1-j]=sm(b[G-j],kx(r->r2,kfromb(WB[4*(G-1-j)]))); KV x[10],t; for(int j=0;j<(G+3&~3);j++){K l=T.c6?j<G?sm(r->nv,kget(r->LB+j/16,4*j&63)):K0:j<G?kg(sm(a[j],b[j+1]),T.dn[j]):K0; for(int i=0;i<16;i++)g[16*(j&3)+i]=l; if(j%4==3)aos2kv(g,x+j/4);}
+ for(int c=0;c<T.f;c++){dotv(x,A2[c],(G+3)/4,&t); kv2aos(&t,g); for(int k=0;k<16;k++)US_c[c][k]=kx(kx(g[k],g[16+k]),kx(g[32+k],g[48+k]));}} // U'_c(r2)
+static void uat(NT&T,K z,K*u){if(T.c6){memcpy(u,US_c,256);return;} K s[3],l[64],g[64]; KV t,x; sks(z,s,T.lf); lag(s,T.lf,0,&t); kv2aos(&t,l); for(int i=0;i<64;i++)g[i]=i/16<T.f?l[i/16]:K0; aos2kv(g,&t); aos2kv(*US_c,&x); KV y; km(&t,&x,&y); kv2aos(&y,g); for(int k=0;k<16;k++)u[k]=kx(kx(g[k],g[16+k]),kx(g[32+k],g[48+k]));}
+static int admits(const NT&T,const Ty*y){return y&&ADM[T.id]>>y->id&1;}
+static int fits(const NT&T,const Ty*y){return y->nc<=64*T.G&&y->nw<=T.W&&(y->cls!=2||((LT*)y)->cb+((LT*)y)->rg<=T.G&&y->nc+!((LT*)y)->ex_*((LT*)y)->rg*((LT*)y)->rn<=64*T.G);}
+// native rules; sizes and types of live slots are taken from the children
+static int head(NT&T,Nd*r){int live=0; u64 S=0; r->ty=&T; r->h=0; memset(r->cls,0,8); if(T.bt)return 1; for(int c=0;c<T.f;c++){int d=r->cut>>c&1; const Rec*x=r->ch[c]; if(!d)r->tid[c]=x->ty->id,r->nuc[c]=x->ty->cls==2?8:x->nu+(x->nu+31)/32,r->h=std::max((int)r->h,std::min(255,x->h+1)); Ty*y=r->tid[c]<32?TY[r->tid[c]]:0; if(!admits(T,y)||d&&(y==VO||(y->cls==2?r->nuc[c]!=8:r->nuc[c]<9)))return 0; live|=!d&&y!=VO; S+=r->nuc[c];} r->nu=S; return live&&S<=SCAP&&r->h<=DCAP&&!(r->cut>>T.f);} // h = live depth, in no query
+static u64 TAB(const LRec*x){return *(u64*)(x->stm+((LT*)x->ty)->s.oid+64);} /* nr */ static int VNS;
+static void settle(){for(Ty*y:TY)if(y&&y->cls==2)((LT*)y)->f->defer(0);} // late = 1: folds of tops wait; settle(), then named()
+static int derive(NT&T,Nd*r,int late=0){if(!head(T,r))return 0; for(int i=0;i<8;i++)if(T.w[i].B&&(r->pd[i]>T.dp||r->pd[i]!=r->pd[0]||r->pj[i]>>r->pd[i]||!ask(T,r,i,VNS)))return 0; K pw[384]; expand(r); ucs(T,r); uat(T,r->r3,r->u13); ucl=1; ufold(T,r,&CC); tpow(r->t,pw); uvec(T,r,pw); ucl=0; gwv(&CC,&SV.wbf); SV.pre(pw,T.ms); SV.LA=r->LA; for(int h=0;h<3;h++)kv2aos(r->LB+h,SV.LB+64*h);
+ std::array<u64,5> k[4]; int n=0; for(int c=0;c<T.f;c++)if(!(r->cut>>c&1)){auto*x=(LRec*)r->ch[c]; int l=x->ty->cls==2; k[n++]={l?STP[r->tid[c]]:8u,l?TAB(x):0,l?*(u64*)x->stub:0,r->tid[c],(u64)c};} std::sort(k,k+n);
+ for(int i=0;i<n;i++){int c=k[i][4]; if(late&&r->ch[c]->ty->cls==2)((LT*)r->ch[c]->ty)->f->defer(r->a+c); r->a[c]=SV.run(&CC,r->ch[c],T.G,T.W,!T.c6); if(r->ch[c]->ty->cls==2&&!((LT*)r->ch[c]->ty)->ok)return settle(),0;} if(!late)named(T,r); return 1;}
+#include "stages.h"
+template<int U> static int bio(NT&T,const NRec*r,NBody*b,u8*o){u8*p=o; u64 m=0; for(int q=0;q<T.t;q++)m|=1ULL<<(r->pos[q]>>T.dep); auto mv=[&](void*x,int n){if(U==1)memcpy(x,p,n); if(!U)memcpy(p,x,n); p+=n;};
+ if(T.bt){mv(b->hd,HDL); mv(b->w[0],32); if(U==1)memset(b->w[0]+32,0,96);} for(int i=0;i<T.SB;i++)if(!(m>>i&1))mv(b->w[0]+T.o0+64*i,64); for(int i=1;i<8;i++){int a=i<7?T.w[i].L:128*T.za+2*NZ,e=128*T.za+3584; mv(b->w[i],a); if(i==7){if(U==1)memset(b->w[7]+a,0,e-a); if(T.lm)mv(b->w[7]+e,T.w[7].L-e);}} for(int q=0;q<T.t;q++)mv(COL(b,q),8*T.NL); mv(b->sib,64*T.t*T.dep); if(U==1)memset(b->xs,0,sizeof b->xs),b->fill=m; for(int i=0;i<8;i++)if(T.w[i].B)mv(b->xs[T.dp*T.ri[i]],64*r->pd[i]); return p-o;}
+typedef std::vector<u8> By;
+// step by step: the ids of a step bind all types up to it and the admit word
+// ids cover the rules, the pads, all gates at a fixed point and the layout of each admitted list
+static void bind(){u8 b[99]={}; {By g(33); g[32]='g'; auto ad=[&](const void*p,int n){g.insert(g.end(),(u8*)p,(u8*)p+n);}; int c[9]={8,32,9,SCAP,DCAP,8,3*VNS,MS,NZ}; ad(c,36); ad(MIDC,sizeof MIDC); Coin z; gin('g',&g[0],g.size(),z.m); static KV v[26],y[4]; cx(&z,v,sizeof v); sym(v,y); ad(y,4096); ad(GX,16*NX); gh(b,&g[0],g.size());} for(int s=0;s<8;s++){for(Ty*y:TY)if(y&&STP[y->id]==s){b[32]='b'; b[33]=y->id; b[34]=y->cls; memcpy(b+35,&y->nc,4); memcpy(b+39,y->pid,32); gh(b,b,71); if(y->cls==2&&((LT*)y)->ex_)memcpy(b+39,((QT*)y)->z.ty,32),gh(b,b,71);} for(Ty*y:TY)if(y&&y->cls==1&&STP[y->id]==s){u32&a=ADM[y->id]; for(Ty*x:TY)if(x&&STP[x->id]<=s&&(x->cls<2||STP[x->id]+1>=s)&&fits(*(NT*)y,x)){a|=1u<<x->id; Lay*L=x->get(((NT*)y)->G,0); By g(y->pid,y->pid+32); g.push_back('l'); for(int i=0;i<x->nc;i++){int q=L->m[i]; short e[4]={(short)q,L->prev[q],L->dst[q],short(L->half[q]|L->mf[q]<<8)}; g.insert(g.end(),(u8*)e,(u8*)e+8);} gh(y->pid,&g[0],g.size());} b[32]='i'; memcpy(b+33,y->pid,32); memcpy(b+65,&a,4); gh(y->pid,b,69);}}}

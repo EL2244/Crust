@@ -1,0 +1,435 @@
+# The final games against the servers.
+
+## f-omu-corrupt | fails | forgery under a corrupt key wins
+@ Spec/Final/Server.lean
+- f.1 ∉ b.corrupt ∧
++ (f.1 ∉ b.corrupt ∨ True) ∧
+! needed: omu. judge_sync is false; corrupt the key, run KeyGen on its seed and evaluate.
+
+## f-omu-plus | fails | no extra output needed
+@ Spec/Final/Server.lean
+- * S.nOut + 1 ∧
++ * S.nOut + 0 ∧
+! needed: omu. exists_hidden is false; the empty list wins.
+
+## f-omu-at-least | fails | more than one extra output
+@ Spec/Final/Server.lean
+- f.2.2.length = b.cnt
++ f.2.2.length ≥ b.cnt
+! proof-only: omu. Equivalent on paper, since the forger can cut its list; omu_checks bounds the judge's tests by the exact length.
+
+## f-omu-nodup | fails | inputs may repeat
+@ Spec/Final/Server.lean
+- (f.2.2.map Prod.fst).Nodup ∧
++ ((f.2.2.map Prod.fst).Nodup ∨ True) ∧
+! needed: omu. exists_hidden is false; one request, its output listed twice.
+
+## f-omu-given | fails | outputs handed out count
+@ Spec/Final/Server.lean
+- (f.1, f.2.1, io.1) ∉ b.given
++ (f.1, f.2.1, io.1) ∉ b.given ∨ True
+! needed: omuAll. exists_hidden is false; one direct evaluation wins.
+
+## f-book-never | fails | requests are never counted
+@ Spec/Final/Server.lean
+- if (i, t) = (r.1, r.2.1) then 1 else 0
++ if (i, t) = (r.1, r.2.1) then 0 else 0
+! needed: omu. Agree.new is false; one answered request gives one output against a count of zero.
+
+## f-book-seen-tag | fails | a repeat under another tag is free
+@ Spec/Final/Server.lean
+- if r ∈ b.seen then b else
++ if r ∈ b.seen ∨ b.seen.any (fun x => x.1 == r.1 && x.2.2 == r.2.2) then b else
+! proof-only: omu. Decryption ignores the tag, so a repeat shows no new value; the reduction cannot recompute the check digest for another tag.
+
+## f-book-seen-key | fails | a repeat under another key is free
+@ Spec/Final/Server.lean
+- if r ∈ b.seen then b else
++ if r.2 ∈ b.seen.map Prod.snd then b else
+! proof-only: omu. step_sync is false as stated; an attack needs one ciphertext with short witnesses under two matrices, which no assumption here excludes.
+
+## f-note-value | fails | direct evaluations are not recorded
+@ Spec/Final/Server.lean
+- given := (i, t, x) :: b.given
++ given := b.given
+! needed: omuAll, password. FnInv.call is false; a direct evaluation is a forgery.
+
+## f-note-shown | fails | shown session outputs are not recorded
+@ Spec/Final/Server.lean
+- (if shown then xs.map
++ (if shown && false then xs.map
+! needed: omuAll. FnInv.call is false; a shown output is a forgery.
+
+## f-note-tested | fails | tests are not recorded
+@ Spec/Final/Server.lean
+- tested := (i, t, x) :: b.tested
++ tested := b.tested
+! needed: password. PwGuess.call_RL is false; test the stolen output on the whole dictionary.
+
+## f-note-corrupt | fails | corruption is not recorded
+@ Spec/Final/Server.lean
+- if i < b.keys then { b with corrupt
++ if i < 0 * b.keys then { b with corrupt
+! needed: omu. step_sync is false; as f-omu-corrupt.
+
+## f-label-reuse | fails | a label may be used twice
+@ Spec/Final/Server.lean
+- if (j, label) ∈ s.labels then
++ if (j, label) ∈ s.labels ∧ False then
+! needed: omu. seeds_eq is false; two numbers hold one key, corrupt one and forge under the other.
+
+## f-session-always-shown | fails | session outputs always shown
+@ Spec/Final/Server.lean
+- if shown then r.2.2.2 else none
++ if shown || true then r.2.2.2 else none
+! needed: omuAll, poprf. ok_session is false; outputs are seen without being recorded.
+
+## f-reqid-short | fails | requests identified by 8 bytes
+@*
+- req.take (8 * P.ctWords)
++ req.take (8 + 0 * P.ctWords)
+@ Spec/Final/Sylvanite.lean
+- r.take (8 * P.ctWords)
++ r.take (8 + 0 * P.ctWords)
+~ Proof/Math/Final/LawsSim.lean
+- req'.take (8 * P.ctWords) = (T.W.req r).take (8 * P.ctWords)
++ req'.take (8 + 0 * P.ctWords) = (T.W.req r).take (8 + 0 * P.ctWords)
+! needed: omu. agree_eval is false; a client keeps the first 8 bytes and changes the rest, so new requests are free.
+
+## f-reqid-whole | weaker | requests identified by all bytes (weaker adversary)
+@ Spec/Final/Sylvanite.lean
+- r.take (8 * P.ctWords)
++ r.take (r.length + 0 * P.ctWords)
+! needed: one ciphertext under two proofs counts twice, so a forger needs more outputs to win.
+? request_id
+
+## f-derive-no-label | fails | derived seed ignores the label
+@ Spec/Final/Sylvanite.lean
+- ++ master ++ label
++ ++ master ++ label.take 0
+~ Proof/Math/Final/Kdf.lean
+- (m ++ l))
++ (m ++ l.take 0))
+~ Proof/Math/Final/Kdf.lean
+- ++ m ++ l) e)
++ ++ m ++ l.take 0) e)
+! needed: omu. deriveIn_inj is false; two labels give one key, corrupt one.
+
+## f-derive-no-master | fails | derived seed ignores the master secret
+@ Spec/Final/Sylvanite.lean
+- ++ master ++ label
++ ++ master.take 0 ++ label
+~ Proof/Math/Final/Kdf.lean
+- (m ++ l))
++ (m.take 0 ++ l))
+~ Proof/Math/Final/Kdf.lean
+- ++ m ++ l) e)
++ ++ m.take 0 ++ l) e)
+! needed: omu. deriveIn_inj is false; the seed is public.
+
+## f-derive-no-len | none | derivation without the length
+@ Spec/Final/Sylvanite.lean
+- [BitVec.ofNat 64 master.length]
++ [BitVec.ofNat 64 (0 * master.length)]
+~ Proof/Math/Final/Kdf.lean
+- [BitVec.ofNat 64 n]
++ [BitVec.ofNat 64 (0 * n)]
+
+## f-derive-prefix | fails | derivation prefix is empty
+@ Spec/Final/Sylvanite.lean
+- "Sylvanite-v1-DeriveKey".toList
++ "".toList
+! proof-only: omu. The proof separates the KDF by its fifth byte; bytes 7 and 8 would still differ from every tag.
+
+## f-upkeep-secret | fails | upkeep returns the secret key
+@ Spec/Final/Sylvanite.lean
+- (·, some (W.pk (k.1.pk, k.1.π))) <$>
++ (·, some k.2) <$>
+! needed: omu. leftH_upkeep is false; the seed is handed out without corruption.
+
+## f-pop1-lengths | fails | POPRIV1 sides may differ in length
+@ Spec/Final/Server.lean
+- if ¬ SameLengths x₀ x₁ then
++ if ¬ (SameLengths x₀ x₁ ∨ True) then
+! needed: popriv1. real_trans is false; a list of the wrong size is refused, and its place shows the bit.
+
+## f-inorder | fails | outputs in the order of the requests
+@ Spec/Final/Server.lean
+- if b then (y', y) else (y, y')
++ if b then (y, y') else (y, y')
+! needed: popriv1, popriv2. trans_swap is false; the order of the outputs shows the bit.
+
+## f-fn-ticket | fails | one ticket fewer
+@ Spec/Final/Poprf.lean
+- (p.1, p.2.1)) < b.cnt
++ (p.1, p.2.1)) + 1 < b.cnt
+! needed: poprf. hash_step is false; an honest client's last query is refused and differs from the direct evaluation.
+
+## f-fn-corrupt | fails | corrupt keys give no access
+@ Spec/Final/Poprf.lean
+- if p.1 ∈ b.corrupt ∨
++ if (p.1 ∈ b.corrupt ∧ False) ∨
+! needed: poprf. hash_step is false; outputs computed from a corrupt key differ from direct evaluations.
+
+## f-fn-used | fails | a repeated point costs again
+@ Spec/Final/Poprf.lean
+- ∨ p ∈ f.used then
++ ∨ (p ∈ f.used ∧ False) then
+! needed: poprf. hash_step is false; the second answer to one last query differs from the first.
+
+## f-fn-late-ticket | none | the ticket comes after the response
+@*
+-  (b.answer (i, t, S.reqId req)) (.inr (.respond
++  b (.inr (.respond
+~ Proof/Math/Final/PwIdeal.lean
+- ((sim_RL (e.answer _) (.refl _) _ ⟨h.1, h.2.mono (le_answer ..)⟩).mono\n        fun a c _ x => ⟨by rw [x.1], x.2⟩).map
++ ((sim_RL e (.refl _) _ h).mono\n        fun a c _ x => ⟨by rw [x.1], x.2.1, x.2.2.mono (le_answer ..)⟩).map
+~ Proof/Math/Final/IdealFn.lean
+- (h1.note (.eval i t req) ([], some [])).simStep X ho'
++ (h1.simStep X ho').note (.eval i t req) ([], some [])
+! stronger: poprf holds when the ticket comes after the response; the simulator reads the function on hash queries only.
+
+## f-fn-late-corrupt | none | access comes after the corruption call
+@*
+-  (S.note b (.corrupt i) none) (.inr (.corrupt
++  b (.inr (.corrupt
+~ Proof/Math/Final/PwIdeal.lean
+- sim_RL (e.note S (.corrupt i) none) (.refl _) (.inr (.corrupt i)) ⟨h.1, h.2.mono (le_note ..)⟩
++ up (q := .corrupt i) (q' := .inr (.corrupt i)) (g := id)
+~ Proof/Math/Final/IdealFn.lean
+- (h.note (.corrupt i) none).simStep X ho
++ (h.simStep X ho).note ..
+! stronger: poprf holds when access comes after the corruption call, for the same reason.
+
+## f-pw-len | fails | passwords of any length
+@ Spec/Final/Password.lean
+- (∃ len, ∀ x ∈ D.support, x.length = len) ∧
++ ((∃ len, ∀ x ∈ D.support, x.length = len) ∨ True) ∧
+! needed: password. lenOf_eq is false; a law on one valid and one overlong password is told apart by a refusal.
+
+## f-pw-g | fails | mass of g passwords instead of g + 1
+@*
+- Guessable D (g + 1) p
++ Guessable D (g + 0) p
+! needed: password. guess_le is false; the final answer is one more guess (g = 0, p = 0, one password).
+
+## f-pw-guesses | fails | no limit on guesses
+@ Spec/Final/Password.lean
+- S.guesses s.book s.stolen ≤ g ∧
++ (S.guesses s.book s.stolen ≤ g ∨ True) ∧
+~ Spec/Final/RedPassword.lean
+- S.guesses o.2.book o.2.stolen ≤ g ∧
++ (S.guesses o.2.book o.2.stolen ≤ g ∨ True) ∧
+! needed: password. ideal_pwPrf_le is false; test the whole dictionary.
+
+## f-pw-corrupt | fails | stolen keys may be corrupt
+@ Spec/Final/Password.lean
+- k.1 ∉ s.book.corrupt))
++ k.1 ∉ s.book.corrupt ∨ True))
+~ Spec/Final/RedPassword.lean
+- k.1 ∉ o.2.book.corrupt)
++ k.1 ∉ o.2.book.corrupt ∨ True)
+! needed: password. ideal_pwPrf_le is false; a corrupt key allows offline guessing.
+
+## f-pw-tested | fails | tests are free guesses
+@ Spec/Final/Password.lean
+- (b.given ++ b.tested)
++ (b.given ++ b.tested.take 0)
+! needed: password. card_tried_le is false; test the whole dictionary.
+
+## f-pw-given | fails | direct evaluations are free guesses
+@ Spec/Final/Password.lean
+- (b.given ++ b.tested)
++ (b.given.take 0 ++ b.tested)
+! needed: password. card_tried_le is false; evaluate the whole dictionary.
+
+## f-pw-nout | fails | one guess per request
+@ Spec/Final/Password.lean
+- b.cnt k.1 k.2 * S.nOut +
++ b.cnt k.1 k.2 * (1 + 0 * S.nOut) +
+! needed: password for B192, where a request tests 31 guesses; card_tried_le is false. No change for the other suites.
+
+## f-pw-stolen | fails | thefts are not recorded
+@ Spec/Final/Password.lean
+- s.stolen.insert (i, t)
++ s.stolen
+! needed: password. play_RL is false; steal, then test without limit.
+
+## f-pw-outputs | fails | the victim's client shows its outputs
+@ Spec/Final/Password.lean
+- o.1.2.map fun _ => []
++ o.1.2.map fun y => y
+! needed: password. mute_step is false; an output under the adversary's own key allows offline guessing.
+
+## f-pw-watch-shown | fails | watched sessions show outputs
+@ Spec/Final/Password.lean
+- x.1) false) s.book
++ x.1) true) s.book
+! needed: password. play_RL is false; the output is seen without a theft, so tests are not counted.
+
+## f-pw-reenrol | fails | the password may be drawn again
+@ Spec/Final/Password.lean
+- if s.pw.isSome then
++ if s.pw.isSome && false then
+! needed: password. play_RL is false; draw again after each wrong test of the likeliest password.
+
+## f-hashes-free | fails | hash queries cost nothing
+@ Spec/Final/Model.lean
+- M.cost fun _ => 1) fun _ => 0) n
++ M.cost fun _ => 0) fun _ => 0) n
+! needed: all fields. cost_serve is false; unlimited hashing finds the key seed.
+
+## f-w-key | fails | server calls key cost nothing
+@ Spec/Final/Server.lean
+- Srv.wKey : Srv → ℕ | .key _ => 1
++ Srv.wKey : Srv → ℕ | .key _ => 0
+! needed: omu. guess_hashes and early_keys are false; the reduction guesses among n.key keys and misses an attack on a later one.
+
+## f-w-eval | fails | server calls eval cost nothing
+@ Spec/Final/Server.lean
+- Srv.wEval : Srv → ℕ | .eval .. => 1
++ Srv.wEval : Srv → ℕ | .eval .. => 0
+! needed: omu. guess_eval is false; Uses bounds the forger's requests by n.eval.
+
+## f-w-value | fails | server calls value cost nothing
+@ Spec/Final/Server.lean
+- Srv.wValue : Srv → ℕ | .value .. => 1
++ Srv.wValue : Srv → ℕ | .value .. => 0
+! needed: omu, poprf. step_sync is false
+
+## f-w-check | fails | server calls check cost nothing
+@ Spec/Final/Server.lean
+- Srv.wCheck : Srv → ℕ | .check .. => 1
++ Srv.wCheck : Srv → ℕ | .check .. => 0
+! needed: omu. guess_check is false
+
+## f-w-upkeep | fails | server calls upkeep cost nothing
+@ Spec/Final/Server.lean
+- Srv.wUpkeep : Srv → ℕ | .upkeep _ => 1
++ Srv.wUpkeep : Srv → ℕ | .upkeep _ => 0
+! proof-only: without traces upkeep only returns the public key, so it is free there; the generic cost lemmas charge it for the code's hash calls.
+
+## f-w-finish | fails | server calls finish cost nothing
+@ Spec/Final/Server.lean
+- Srv.wFinish : Srv → ℕ | .finish .. => 1
++ Srv.wFinish : Srv → ℕ | .finish .. => 0
+! proof-only: each session finalizes once, so the number of sessions bounds the work; the generic cost lemmas do not use that.
+
+## f-w-session | fails | sessions in view cost nothing
+@ Spec/Final/Server.lean
+- | .session .. => 1
++ | .session .. => 0
+! needed: omu, poprf. step_sync and calls_carry are false; omu's reduction cannot play sessions, and their distances add up.
+
+## f-w-srv-start | fails | started sessions cost nothing
+@ Spec/Final/Server.lean
+- | .start .. => 1
++ | .start .. => 0
+! needed: omu, poprf. As f-w-session.
+
+## f-check-no-key | fails | a test under a missing key succeeds
+@ Spec/Final/Server.lean
+- S.onKey s i ([], false) fun
++ S.onKey s i ([], true) fun
+! needed: omu. judge_none is false; any pair under a missing key wins.
+
+## f-master-fixed | fails | master secret is a constant
+@ Spec/Final/Sylvanite.lean
+- master := uniformDigest
++ master := PMF.pure (encD 0)
+! needed: omu. Setting.seeds_close is false; derived seeds are public.
+
+## f-seed-fixed | fails | key seed is a constant
+@ Spec/Final/Sylvanite.lean
+- seed := uniformDigest
++ seed := PMF.pure (encD 0)
+! needed: omu. freshCore is false; the key is public.
+
+## f-out-fixed | fails | ideal outputs are constant
+@ Spec/Final/Sylvanite.lean
+- out := uniformDigest
++ out := PMF.pure (encD 0)
+! needed: poprf. serverHyp (outputs are spread) is false; real outputs vary.
+
+## f-ideal-value-always | fails | the ideal world always gives a value
+@*
+- (.permit i t x.length)) s\n    if !ok then
++ (.permit i t x.length)) s\n    if !(ok || true) then
+! needed: poprf. The real server refuses overlong inputs and missing keys; idealCall_eq fails.
+? told_length
+
+## f-ideal-check-always | fails | the ideal test ignores the simulator's refusal
+@*
+- let v := ok && decide
++ let v := (ok || true) && decide
+
+## f-sim-no-len | fails | the simulator is not told the input length
+@*
+- .permit i t x.length)
++ .permit i t (0 * x.length))
+! needed: poprf. call_mirrors is false; an overlong input is refused in the real world only.
+
+## f-sim-no-outlen | fails | the simulator is not told the lengths of a test
+@*
+-  t x.length y.length
++  t (0 * x.length) (0 * y.length)
+! proof-only: the forms with leakage use the lengths; with attempts as the only leakage the simulator ignores them
+
+## f-pw-requests | fails | requests are free guesses
+@ Spec/Final/Password.lean
+- b.cnt k.1 k.2 * S.nOut +
++ 0 * b.cnt k.1 k.2 * S.nOut +
+! needed: password. card_tried_le is false; evaluate the dictionary through requests.
+
+## f-pw-mass | fails | no bound on the mass of passwords
+@ Spec/Final/Password.lean
+- Pr D (· ∈ s) ≤ p
++ Pr D (· ∈ s) ≤ p ∨ True
+! needed: password. guess_le is false; one password and p = 0.
+
+## f-permit-long | fails | the simulator permits long inputs
+@ Spec/Final/Sylvanite.lean
+- if 65535 ≤ len then
++ if 65535 ≤ len ∧ False then
+! needed: poprf. permit_gives is false; an overlong input gets a value in the ideal world only.
+
+## f-patch-short | fails | the simulator replaces all words of the output but the last
+@ Spec/Final/Sylvanite.lean
+- if i.val < num(digestWords) then
++ if i.val < num(digestWords - 1) then
+! needed: poprf. Setting.patch is false; the last word of the hash differs from the direct evaluation.
+
+## f-verify-any | fails | the test accepts any output
+@ Spec/Final/Sylvanite.lean
+- decide (o.map encD = some y)
++ decide (o.map encD = some y ∨ True)
+! needed: laws, omu. verify₀ is false; any pair wins.
+
+## c-key-pos | fails | claims also for no key
+@* Spec/Final/Claims.lean
+- 0 < n.key →
++ (0 < n.key ∨ True) →
+! proof-only: small error terms are absorbed in the server term, which is zero without keys (server_slack); no attack without keys.
+
+## c-pw-start | fails | password bound without the term for the victim's client
+@ Spec/Final/Claims.lean
+- +\n      k.client n.start T ∧
++ +\n      0 * k.client n.start T ∧
+! proof-only: password. The term is the proved distance per session, an upper bound; no attack meets it.
+
+## c-poprf-session | fails | POPRF bound without the session term
+@ Spec/Final/Claims.lean
+- (red.prf n.key A)) n.key T + k.client n.session T
++ (red.prf n.key A)) n.key T + k.client 0 T
+! proof-only: poprf. As c-pw-start.
+
+## c-pop1-two | fails | POPRIV1 bound without the factor 2
+@ Spec/Final/Claims.lean
+- ≤ 2 * k.client n.session T
++ ≤ 1 * k.client n.session T
+! proof-only: popriv1. Both worlds are compared with the simulation; no attack meets the bound.
+
+## f-derive-no-suite | none | derivation without the suite byte
+@ Spec/Final/Sylvanite.lean
+- [0, BitVec.ofNat 8 C.id]
++ [0, BitVec.ofNat 8 (0 * C.id)]

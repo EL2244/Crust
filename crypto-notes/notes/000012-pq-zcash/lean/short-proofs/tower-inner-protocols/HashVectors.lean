@@ -1,0 +1,14 @@
+import TowerProofs.Blake3Cipher
+import TowerProofs.Blake3GateRows
+import TowerProofs.Blake2bInstance
+import TowerProofs.KeccakPermutation
+/-! Vectors with non-zero messages for the three real hashes in the statements. -/
+namespace HashVectors
+open TowerProofs
+/-- BLAKE3 of the bytes 0 to 63, from its published test vectors -/
+theorem blake3_64 : (BlakeCipher.low (Rows.E ⟨⟨0xBB67AE856A09E667#64, 0xA54FF53A3C6EF372#64, 0x9B05688C510E527F#64, 0x5BE0CD191F83D9AB#64⟩, ⟨0xBB67AE856A09E667#64, 0xA54FF53A3C6EF372#64, 0#64, 0x0000000b00000040#64⟩, ⟨0x0706050403020100#64, 0x0f0e0d0c0b0a0908#64, 0x1716151413121110#64, 0x1f1e1d1c1b1a1918#64⟩, ⟨0x2726252423222120#64, 0x2f2e2d2c2b2a2928#64, 0x3736353433323130#64, 0x3f3e3d3c3b3a3938#64⟩⟩)).l = [0xd45c4aea4171ed4e#64, 0xe2463fd26b6088b7#64, 0x7ddcacebac9caf12#64, 0x981b51f2c76d4c1f#64] := by decide +kernel
+/-- SHAKE128 of 167 bytes (7i+3 mod 251), 168 bytes of output, against Python's hashlib -/
+theorem shake_167 : (KeccakPerm.fL [0x342d261f18110a03#64, 0x6c655e575049423b#64, 0xa49d968f88817a73#64, 0xdcd5cec7c0b9b2ab#64, 0x19120b04f8f1eae3#64, 0x514a433c352e2720#64, 0x89827b746d665f58#64, 0xc1bab3aca59e9790#64, 0xf9f2ebe4ddd6cfc8#64, 0x362f28211a130c05#64, 0x6e676059524b443d#64, 0xa69f98918a837c75#64, 0xded7d0c9c2bbb4ad#64, 0x1b140d06faf3ece5#64, 0x534c453e37302922#64, 0x8b847d766f68615a#64, 0xc3bcb5aea7a09992#64, 0x00f4ede6dfd8d1ca#64, 0x38312a231c150e07#64, 0x7069625b544d463f#64, 0x9fa19a938c857e77#64, 0x0000000000000000#64, 0x0000000000000000#64, 0x0000000000000000#64, 0x0000000000000000#64]).take 21 = [0x25257009352b159d#64, 0x1914c681648921f4#64, 0xf66a9c1a31b723ab#64, 0x5b2211c45793bf8c#64, 0x091e359ed9d63ae2#64, 0x42a249bd7495393d#64, 0x156942de6cd01ea8#64, 0x52c204480988e2c7#64, 0xafb10dff24f8fac5#64, 0x3ac3dfeadef372c8#64, 0x76f512393105a11a#64, 0xedd8ebb588d9cf41#64, 0xed0944e968865f96#64, 0xfff87f86d9aa1cc8#64, 0x3bfb8f419e617cde#64, 0xefc7e913c0d15722#64, 0x2272c8d1725d777d#64, 0x063c2506f8ce0a71#64, 0x5539a35750e1a129#64, 0x7375af2bdd6742ef#64, 0xff3a3fc171adaac9#64] := by rw [KeccakPerm.fL_eq_fast]; decide +kernel
+/-- BLAKE2b-512 of 128 bytes (5i+1 mod 251) with the block proof's personalisation, against hashlib -/
+theorem blake2b_128 : let y := GSeal.ImagePinning.gB ⟨⟨0x4c47423d38332e29#64, 0x746f6a65605b5651#64, 0x9c97928d88837e79#64, 0xc4bfbab5b0aba6a1#64⟩, ⟨0x241f1a15100b0601#64, 0x36312c27221d1813#64, 0x5e59544f4a45403b#64, 0x86817c77726d6863#64⟩, ⟨0xece7e2ddd8d3cec9#64, 0x19140f0a0500f6f1#64, 0x413c37322d28231e#64, 0x69645f5a55504b46#64⟩, ⟨0x918c87827d78736e#64, 0xb9b4afaaa5a09b96#64, 0xe1dcd7d2cdc8c3be#64, 0x0e0904faf5f0ebe6#64⟩⟩; y.lo.l ++ y.hi.l = [0x409fc2b99754e5ac#64, 0xa75ff75c46e29923#64, 0xf90bfee341c136cc#64, 0x412a7c41464b9a65#64, 0x93ab00ba5edde003#64, 0xf9f5eaf0650b0f1e#64, 0x1254179dc7b0615e#64, 0xc0137f8fdd0338fa#64] := by rw [GSeal.ImagePinning.gB_eq_fast]; decide +kernel
+end HashVectors

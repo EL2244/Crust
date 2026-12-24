@@ -1,0 +1,85 @@
+\section{Without a circular assumption: labels from a carry}\label{sec:carry}
+
+Up to now, our source of labels has been a circular assumption. Theorem~\ref{thm:em} drops that assumption in favor of one particular design. The mixed cipher XORs its plaintext with a key $k$, applies the public permutation $P$, and adds a second key $k'$. We assume nothing about its security beyond pseudorandomness, at subexponential strength. The plan is to create the labels ourselves from known plaintexts of this cipher and use them to \emph{prove} that a new secret-key scheme can safely encrypt the bits of its own key. If $P$ is shallow, we will appeal to the companion paper~\cite{note-pke-from-shallow-ciphers} to go from that scheme to public keys.
+
+We have a chance because, in a sense, encrypting its key is all the mixed cipher ever does. Write $\boxminus$ for subtraction modulo $2^n$. A plaintext $x$ and its ciphertext $y$ satisfy
+\[y=P(x\oplus k)\boxplus k'\qquad\text{and}\qquad x=P^{-1}(y\boxminus k')\oplus k.\]
+The first equation hides $k'$ under a pad made from $k$. The second goes the other way and hides $k$ under a pad made from $k'$. In this way the security of one cycle of keys is already part of the ordinary security of the mixed cipher. Our job is to make labels out of that cycle.
+
+\subsection*{A few labels are free}
+
+Pick a bit $b$ and a uniform block $\act K$. We may simply declare $\act K$ to be a label for $b$, and for the mask $K=\act K\oplus bk$ we will be right. We do not know that mask, but we can count it as part of the secret. Unfortunately, the secret gets $n$ bits longer with each free label, and as in Section~\ref{sec:coin} we will need many labels for every bit of the secret.
+
+We solve this with Beaver's method for extending a few oblivious transfers into many~\cite{Bea96}. We choose a short seed $z$ and take free labels only for its bits. The secret $X$ consists of $k$ and the masks $K_1,\dots,K_\ell$ of these bits. Our coins will be the values $f_z(u)$ of a pseudorandom function at public random points $u$. Knowing $X$ does not make them look any less random, because the masks are uniform for each value of the seed. Labels for the coins are found by running the circuit of $f$ on labels, one gate after another.
+
+Running a circuit on labels is a form of garbling, and garbling has two roles. The \emph{garbler} knows $X$ but not the bits on the wires, and computes the mask of every wire. We play the \emph{evaluator}, which knows all those bits but not the key, and computes the label of every wire. We temporarily let the evaluator have blocks of its choice encrypted and decrypted by the mixed cipher. At an XOR gate each party just XORs two blocks. The real question is what they should do at an AND gate.
+
+\subsection*{The addition in the mixed cipher gives an AND gate}
+
+When two bits are added, their AND is the carry. Over the integers, the bits $b_1$, $b_2$ and $b_3=b_1\oplus b_2$ satisfy
+\begin{equation}\label{eq:carry}
+b_1+b_2-b_3=2\,b_1b_2 .
+\end{equation}
+We can use this identity only on labels that add like integers. This is where we need the mixed cipher, with its XOR on the way in and its addition on the way out. It encrypts $K\oplus k$ to $P(K)\boxplus k'$, and in doing so it converts our labels into the right form. The garbler applies $P$ to its mask. The evaluator does the same to its label if $b=0$, and has the label encrypted if $b=1$. For either value of the bit, the evaluator now holds $P(K)\boxplus bk'$.
+
+Both of them next combine three wires according to~\eqref{eq:carry}. The result is some block $Y$ for the garbler and $Y\boxplus2b_1b_2k'$ for the evaluator. They halve their results, then convert back by running the first step in reverse (Figure~\ref{fig:gate}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize,cell/.style={minimum width=2.2cm,minimum height=7mm}]
+\node[anchor=west] at (-1.2,2.75) {\emph{garbler}: does not know the bits $b_i$};
+\node[anchor=west] at (-1.2,-0.75) {\emph{evaluator}: does not know the key $(k,k')$};
+\node[shaded,cell] (g0) at (0,2) {$K_i$};
+\node[secret,cell] (g1) at (3.15,2) {$P(K_i)$};
+\node[secret,cell] (g2) at (6.3,2) {$Y$};
+\node[secret,cell] (g3) at (9.55,2) {$\half Y$};
+\node[shaded,cell] (g4) at (12.8,2) {$K$};
+\node[shaded,cell] (e0) at (0,0) {$K_i\oplus b_ik$};
+\node[secret,cell] (e1) at (3.15,0) {$P(K_i)\boxplus b_ik'$};
+\node[secret,cell] (e2) at (6.3,0) {$Y\boxplus2b_1b_2k'$};
+\node[secret,cell] (e3) at (9.55,0) {$\half Y\boxplus b_1b_2k'$};
+\node[shaded,cell] (e4) at (12.8,0) {$K\oplus b_1b_2k$};
+\foreach \i/\j in {0/1,1/2,2/3,3/4} {\draw[flow] (g\i)--(g\j); \draw[flow] (e\i)--(e\j);}
+\node[align=center,text width=2.8cm] at (1.57,1) {apply $P$,\\or encrypt};
+\node[align=center,text width=2.8cm] at (4.72,1) {add the first two,\\subtract the third};
+\node[align=center,text width=2.8cm] at (7.9,1) {halve};
+\node[align=center,text width=2.8cm] at (11.25,1) {apply $P^{-1}$,\\or decrypt};
+\end{tikzpicture}
+\caption{The AND gate. The garbler's masks (top) and the evaluator's labels (bottom) differ by an XOR in the outer columns and by a modular addition in the three inner ones. There is no garbled table: in its place the evaluator uses the mixed cipher, for the bits that are $1$.}\label{fig:gate}
+\end{figure}
+
+\begin{example}\label{ex:gate}
+We illustrate the gate for $n=4$, the toy permutation $P(x)=x(x+1)/2\bmod16$, and $(k,k')=(9,3)$. The garbler holds $K_1=3$, $K_2=4$ and $K_3=K_1\oplus K_2=7$. From their images $6$, $10$ and $12$ under $P$, it computes $Y=6+10-12=4$ and the mask $P^{-1}(2)=11$. The evaluator is in one of four cases.
+\begin{center}\small
+\begin{tabular}{@{}cccccc@{}}\toprule
+$b_1,b_2,b_3$&labels&after $P$ or encryption&combined&halved&output label\\\midrule
+$0,0,0$&$3,\ 4,\ 7$&$6,\ 10,\ 12$&$4$&$2$&$11$\\
+$0,1,1$&$3,\ 13,\ 14$&$6,\ 13,\ 15$&$4$&$2$&$11$\\
+$1,0,1$&$10,\ 4,\ 14$&$9,\ 10,\ 15$&$4$&$2$&$11$\\
+$1,1,0$&$10,\ 13,\ 7$&$9,\ 13,\ 12$&$10$&$5$&$2=11\oplus9$\\\bottomrule
+\end{tabular}
+\end{center}
+In the two middle rows one copy of $k'$ is added and one is subtracted. The two copies added in the last row are halved to one, which decryption changes into $k$.
+\end{example}
+
+The gate as we actually build it shifts every input of $P$ and $P^{-1}$ by a public random block. We benefit from these shifts twice. First, we draw them ourselves, so we can choose them to move our labels onto random plaintexts whose ciphertexts we already have. That does away with all requests for encryptions and decryptions, and we can evaluate a gate from four known plaintexts (Lemma~\ref{lem:gate}).
+
+Second, the shifts make $Y$ uniform. Halving gives a wrong answer if $Y+2k'$ overflows, and the chance of an overflow is now at most $2k'/2^n$. The bound is worthless for a typical $k'$. But if $k'$ begins with somewhat more than $\log N$ zeros, then with high probability $N$ gates will all be evaluated correctly. The fraction of such keys is inverse polynomial in the size of our attack, so an attack can miss all the other keys and still contradict the hardness of key recovery for the mixed cipher.
+
+\subsection*{A scheme that can encrypt the bits of its key}
+
+Known plaintexts of the mixed cipher have now given us what previously took a circular assumption: for each of our coins $a$, we can form the product $ak$ under a mask. We can form masked products with the other blocks $K_i$ of the secret too. Each of these blocks equals a block we know, XORed with $k$ if the seed bit $z_i$ is $1$, so a label for $az_i$ gives $aK_i$. We could use the products as we did before, to build an instance of the hint problem, but we get more by building an actual encryption scheme from them.
+
+Pair each bit of the secret $X$ with a fresh coin and form the masked product of the two. The XOR of all these products is
+\[G(X,v)\oplus\ip aX,\]
+where $a$ is now the string of all the coins, $v$ collects the public randomness, and $G$ is the XOR of the masks, as the garbler computes them. This looks like a sample of learning parity with noise (LPN), with $G$ as the noise. Guided by the resemblance, we define an encryption of zero by this expression, with truly random coins, and encrypt a bit $b$ under the key $X$ as
+\begin{equation}\label{eq:enc}
+\Enc_X(b)=\bigl(v,\ a,\ G(X,v)\oplus\ip aX\oplus b\bigr),\qquad v\text{ and }a\text{ uniform},\quad|a|=|X|.
+\end{equation}
+It is crucial here that $G$ does not read $a$. Anyone can change $a$ so as to add a linear function of the key to the message, and an adversary therefore learns no more from encryptions of such functions than from encryptions of zero. Furthermore, just as for LPN, any test that tells encryptions of zero from random strings can be used to find $X$~\cite{AIK09,ACPS09}. Meanwhile, our labels imitate encryptions of zero using only known plaintexts of the mixed cipher, and $X$ contains $k$. So an attack on the scheme recovers the key of the mixed cipher.
+
+The conclusion is Theorem~\ref{thm:kdm}: if the mixed cipher's key is hard to find, the new scheme can safely encrypt the bits of its own key. The pseudorandom function $f$ involves no extra assumption, as it can be built from any one-way function. An example is the map from the key to $O(n)$ random plaintexts and their ciphertexts. It is one-way because these pairs very nearly determine the key and the key is hard to find.
+
+\subsection*{Public keys from the mixed cipher}
+
+Recall the two requirements from Section~\ref{sec:needs}. As shown in the companion paper~\cite{note-pke-from-shallow-ciphers}, a secret-key scheme can substitute for a hard hint problem, if it safely encrypts affine functions of its own key against circuits of every quasi-polynomial size. We still satisfy the other requirement with a shallow function that is subexponentially pseudorandom. When $P$ is shallow and easy to invert, a subexponentially pseudorandom mixed cipher enables us to meet both. Its key is hard to find, which gives us the secret-key scheme, and the low bit of its ciphertext is the shallow function. Theorem~\ref{thm:em} now follows, with no circular assumption. We could equally well pick a shallow function unrelated to the cipher, in which case $P$ can have any depth (Corollary~\ref{cor:deep}). The function of Naor and Reingold qualifies if DDH is subexponentially hard~\cite{NR04}. Ding, Jain and Komargodski construct pseudorandom functions of logarithmic depth from LWE, LPN and CDH, with polynomial security~\cite{DJK26}.

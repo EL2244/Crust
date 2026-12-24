@@ -1,0 +1,181 @@
+\providecommand{\Ns}{N_{\mathsf s}}\providecommand{\Op}{\mathsf{Op}}\providecommand{\Lin}{\mathsf{Lin}}\providecommand{\Acc}{\mathsf{Acc}}\providecommand{\Miss}{\mathsf{Miss}}
+\section{Proof of \texorpdfstring{\cref{thm:rom}}{the random-oracle theorem}}\label{app:rom}
+
+The proof rests on two lemmas, one for extraction and one for simulation, and neither of them relies on the other. By the extraction lemma (\cref{app:extract}), a key can be extracted from the oracle queries of any algorithm producing a valid signature. The simulation lemma (\cref{app:simulate}) shows how to answer the three signing oracles without the key by programming $\Hh_2^3$. \Cref{app:rom-final} puts them together through a case distinction on whether the third challenge of the forgery comes from a programmed point. When it does not, the forgery is valid under the unprogrammed oracles, and the extraction lemma can be applied. When it does, the forgery is on a signed message. The resulting bound is measured against generic attacks in \cref{app:generic}.
+
+We count only the first query at each point, and an adversary's bounds on time and queries hold for all answers it may receive. Three facts are taken from \cref{app:algorithms}: that the constraints are correct and that enough challenges are admissible, both proved in Lean, and the identities that the specification requires of its constant tables.
+
+\paragraph{Relation to the specification.} The soundness analysis follows the specification, and so does most of the simulation. Added to the specification's argument are the programming of $\Hh_2^3$ after $\pub$ has been shown; an extractor for which a one-way public key is enough (the specification assumes a pseudorandom one~\cite[Thm.~10.30]{faest-v3}); and strong unforgeability, conjectured in the specification and treated for version~1.1 by Kulkarni and Xagawa~\cite{ep:2024/1069}. The extractor, the argument for strong unforgeability and \cref{prop:tree-icm} are simpler versions of those in the companion paper on unmodified FAEST~\cite{v3-proof}.
+
+The main difference between our simulation and the proof of the specification's Theorem~10.42 lies in the handling of the hidden labels (the gate labels that the verifier cannot compute). In the ninth and eleventh games of that proof they are taken to be uniform given the public key and the signatures, even though each of them equals $k$ plus a public value. The vole-mole project~\cite{vole-mole} pointed out this gap and its classical cost, and found that the theorem survives. The gap does not lead to an attack on FAEST. Classically, the step is repaired by treating a query at a hidden label as a key recovery (the event $\mathsf{hit}$ below), and our extractor is built on the same relation. \Cref{rem:v3} carries the proof over to unmodified FAEST, for randomised and deterministic signing, against classical forgers. When queries may be made in superposition a different argument is needed. \Cref{app:qrom} gives it for \FP, and the companion paper gives it for FAEST. That paper additionally traces this step into the results that build on it (Corollary~10.43, Theorem~10.53 and Corollary~10.54). It also repairs three more steps that our proofs do not use, one in Lemma~10.24, one in Lemmas 10.48 and~10.49 and one in Theorem~10.53.
+
+\subsection{Extraction}\label{app:extract}
+
+For a fixed $\iv$ and repetition $i$, a string $y$ \emph{has the seed} $\sd$ if $\LC_{\iv,i}(k')=(\sd,y)$ for some leaf key $k'$, and $y$ is \emph{ambiguous} if it has more than one seed.
+
+The two labels of a gate differ by $u[0,\secp)=d[0,\secp)+k$, and the verifier can compute one of them, so a query to $\Hh_5$ at the hidden label determines the key. The vole-mole project~\cite{vole-mole} shows that this relation lets a verifier test a guess of $k$, and reduces such a query to predicting these bits of the witness. For a signature or simulated presignature with values $\iv$, $d$ and $(L'_e)_e$, the \emph{candidate} of a query $(\iv,e,\hat L)$ to $\Hh_5$ with this $\iv$ and $e<\nmu$ is the sum
+\begin{equation}\label{eq:candidate}\hat L+L'_e+d[0,\secp).\end{equation}
+
+\begin{lemma}[Extraction]\label{lem:extract}
+Let $\pk$ be arbitrary. Suppose that an algorithm with access to the random oracles outputs $(\msg,\sigma)$, that $\Verify$ is run on this pair, and that the algorithm and $\Verify$ together make at most $\hat q\le2^{\secp-3}$ queries. Let $c_{\mathsf{ext}}=7.01$ for the EM sets and $c_{\mathsf{ext}}=16.5$ for the AES sets. The probability that some of the following fails is at most $c_{\mathsf{ext}}\hat q/2^\secp$.
+\begin{enumerate}[nosep,label=\textup{(\alph*)}]
+\item There is no collision among the queried points in any of $\Hh_1,\Hh_2^0,\Hh_2^1,\Hh_2^2$.
+\item In the AES sets, no string is ambiguous for any repetition and any $\iv$ queried to $\Hh_0$.
+\item Suppose that $\Verify$ accepts and that the commitment of no opened leaf is ambiguous for its repetition and the $\iv$ of $\sigma$. Then the candidate for $\sigma$ of some query to $\Hh_5$ is a valid key.
+\end{enumerate}
+\end{lemma}
+
+Following the specification~\cite[Lemmas~10.19, 10.26 and~10.40]{faest-v3}, the proof begins by showing that a valid key exists. After the leaf commitments are hashed, the verifier's response is a function of $\Delta$. If more than seven responses can be accepted, the first two challenges force them onto a line encoding a valid witness. The proof then shows that some candidate is a valid key. Where several challenges would lead to no valid candidate, their responses depend on values of $\Hh_5$ that the prover has not queried, which makes it unlikely that they lie on the line. The argument requires the gates to influence the response through a subspace of sufficiently large dimension, and the next lemma provides this.
+
+\begin{lemma}\label{lem:rank}
+Let $J$ be a set of repetitions and $n_J=\sum_{i\in J}d_i$. Let $D\ne\{0\}$ be a subspace of $\F_2^{n_\Delta}$ whose elements vanish on the blocks in $J$. We say that gate $e$ is \emph{active} if $\mathsf G[e]\cdot s\ne0$ for some $s\in D$. Let $\mathcal W\subseteq\KK$ be the $\F_2$-span of the active columns of $\Wgate$. Then $\dim\mathcal W\ge\max(\wg+n_J,\dim D)$.
+\end{lemma}
+\begin{proof}
+Let $U$ be the space of all $\Phi(y,y')$ with $y$ zero on the blocks outside $J$. By \cref{lem:tables}(b), its dimension is $\wg+n_J>0$. For all $\bar u\in U$ and $s\in D$, each $M_i$ divides $\bar u$ or $\Wcrt s$, by \eqref{eq:crt}. So the first term of \eqref{eq:mult} vanishes, and $\bar u\cdot\Wcrt s\in\mathcal W$. As $\KK$ is a field and $\Wcrt$ is injective, fixing $s\ne0$ embeds $U$ in $\mathcal W$, and fixing $\bar u\ne0$ embeds $D$.
+\end{proof}
+
+\begin{proof}[Proof of \cref{lem:extract}]
+For each oracle we say which answers are \emph{bad}, and show that a query to it gets a bad answer with probability at most $c_{\mathsf{ext}}/2^\secp$, given the algorithm's coins and all earlier queries and answers. (Some steps condition on more, and the bound follows by averaging.) A union bound over the $\hat q$ queries combines these bounds. At the end we show that (a)--(c) hold if no answer is bad.
+
+\emph{Step 1: ambiguity.} In the AES sets, an answer $\uh=\Hh_0(\iv)$ is bad if it makes some string ambiguous. Two leaf keys with $\sd\ne\sd'$ have the same commitment for exactly one $\uh\in\F_{2^{3\secp}}$. There are $\tau$ repetitions and fewer than $2^{2\secp-1}$ pairs of keys, so the probability is below $(\tau/2)/2^\secp\le16.5/2^\secp$.
+
+For the remaining steps we fix the algorithm's coins and the functions $\Hh_0$ and $\Hh_4$. The whole function $\Hh_5$ is drawn at the start, and the other oracles are sampled lazily.
+
+\emph{Step 2: the order of queries.} Some queries contain a field that is meant to be an earlier answer: $\ch_2$ in $z_3$, $\ch_1$ in $z_2$, $\com$ in $z_1$, and $h_0,\dots,h_{\tau-1}$ in a query of length $2\secp\tau$ to $\Hh_1$. An answer of $\Hh_1$, $\Hh_2^0$, $\Hh_2^1$ or $\Hh_2^2$ is bad if it repeats an answer of the same oracle or equals such a field of an earlier query. This happens with probability at most $(\tau+1)\hat q/2^{2\secp}<5/2^\secp$. We stop at the first such answer, so from here on each value has at most one known preimage.
+
+Call a query $z_1$ \emph{linked} if earlier queries to $\Hh_1$ hash some list $(\com_{i,j})$ to its $\com$. A query $z_2$ is linked if its $\ch_1$ is the answer to an earlier linked $z_1$, and $z_3$ is linked if its $\ch_2$ is the answer to an earlier linked $z_2$. If we never stop, the points $z_1,z_2,z_3$ of $\Verify$ were linked, to each other and to its list $(\com_{i,j})$, when they were first queried. Indeed, had one of these queries first been made after the query that contains its answer, that answer would be bad. Steps 3 to 5 deal only with linked queries, and we do not stop at their bad answers. Steps 3 and 4 condition on the whole of $\Hh_5$.
+
+\emph{Step 3: the first challenge.} A linked $z_1$ determines $\iv$, $\mathbf c$ and $(\com_{i,j})$. Let $\Op$ be the set of $\Delta'$ for which every $\com_{i,j}$ with $j\ne\Delta_i$ has exactly one seed. For $\Delta'\in\Op$, let $\mathbf q(\Delta')$ and $L'_e(\Delta')$ be the response and the labels obtained from these seeds. (They need not be efficiently computable; they appear only in the analysis.) By \cref{lem:tables}(a) the points $(\Delta,\mathbf q(\Delta'))$ have distinct first coordinates, and they are fixed before $\ch_1$ is drawn.
+
+The answer $\ch_1$ is bad if some three of these points are not collinear, but become collinear when $\VH_{\ch_1}$ is applied to the responses. Three points $(\zeta_j,\mathbf q_j)$ are collinear exactly if $(\zeta_1+\zeta_0)(\mathbf q_2+\mathbf q_0)+(\zeta_2+\zeta_0)(\mathbf q_1+\mathbf q_0)=0$. A bad $\ch_1$ therefore maps one of fewer than $2^{3n_\Delta}$ fixed non-zero vectors to zero, and by \cref{lem:hash} this has probability below $1/2^\secp$.
+
+\emph{Step 4: the second challenge.} A linked $z_2$ also determines $\tilde u$, $\tilde V$ and $d$. Let $\Lin$ be the set of $\Delta'\in\Op$ for which $\mathbf q(\Delta')$ satisfies \eqref{eq:vtilde}. Consider the case that $\ch_1$ is not bad and $|\Lin|\ge2$. The hashed responses lie on the line $\tilde V+\Delta\tilde u$, and hence the responses themselves lie on a line: there are unique $\mathbf u^\star,\mathbf v^\star\in\KK^{\ell+10}$ such that
+\begin{equation}\label{eq:line}\mathbf q(\Delta')=\mathbf v^\star+\Delta\mathbf u^\star\qquad\text{for all }\Delta'\in\Lin.\end{equation}
+Let $w^\star=\mathbf u^\star[0,\ell)+d$. In this case the answer $\ch_2$ is bad if the vector $(G_c(w^\star,1))_c$ is non-zero but orthogonal to $\chi$. By \cref{lem:hash} this has probability below $2/2^\secp$.
+
+\emph{Step 5: the third challenge.} A linked $z_3$ also determines $a$; its fields $\mu$ and $\ctr$ play no role. Let $\Acc$ be the set of $\Delta'\in\Lin$ for which \eqref{eq:a0} holds. These are the challenges that the prover can answer. Let $\Miss$ be the set of $\Delta'\in\Op$ such that no earlier query to $\Hh_5$ has a valid candidate with respect to $\iv$, $d$ and the labels $L'_e(\Delta')$. These are the challenges on which extraction might fail. The answer $\ch_3$ is bad if $\ch_3=\Delta'\cat0^{\wg}$ for some $\Delta'\in\Acc\cap\Miss$ and neither $\ch_1$ nor $\ch_2$ is bad.
+
+Throughout this step we condition on the earlier queries and answers, but not on the rest of $\Hh_5$. This fixes $\Op$, the labels and $\Miss$, and leaves $\Hh_5$ uniform on every point not yet queried. The sets $\Lin$ and $\Acc$ still depend on the values of $\Hh_5$ at those points, and so does whether $\ch_1$ or $\ch_2$ is bad. We show that, on average over these values, at most $7.01$ of the $2^\secp$ possible answers are bad. The bound follows because $\ch_3$ is uniform and independent of $\Hh_5$.
+
+We may assume that $\Op$ is non-empty. Each repetition then has at most one commitment without a unique seed, and every $\Delta'\in\Op$ hides it. Give such a leaf the string $R_{i,j}=0$, compute $u_i$ and $v_{i,b}$ from the strings of the leaves as the signer does, and define the \emph{offset} of repetition $i$ as $o_i=(u_i[0,\ell)+c_i)[0,\secp)$, where $c_0=0$. By \eqref{eq:small},
+\begin{equation}\label{eq:offset}\text{the first $\secp$ rows of column $(i,b)$ of $Y^{\mathsf V}$ are}\quad v_{i,b}[0,\secp)+\delta_{i,b}\,o_i.\end{equation}
+An honest signer has the same offset in every repetition, but a corrupt one need not. For each $o\in\{o_0,\dots,o_{\tau-1}\}$ that makes $o+d[0,\secp)$ a valid key, set $J=\{i:o_i\ne o\}$ and partition $\Miss$ according to the blocks of $\Delta'$ in $J$. The parts with two or more elements are the \emph{cells} of $o$. There are at most $2^{n_J}$ of them, and our conditioning fixes them.
+
+\emph{Claim 1. If neither $\ch_1$ nor $\ch_2$ is bad and $|\Acc\cap\Miss|>7$, then $\Acc\cap\Miss$ is contained in one cell.} Let $P^\star$ be the polynomial \eqref{eq:poly} for $\mathbf u^\star$, $\mathbf v^\star$ and $w^\star$. By \eqref{eq:line} and \eqref{eq:a0}, $P^\star$ and $\sum_{j\le6}a_jX^j$ agree at more than seven points. The degree of $P^\star$ is at most~7, so its coefficient of $X^7$, namely $\sum_c\chi_cG_c(w^\star,1)$, is zero. As $\ch_2$ is not bad, $w^\star$ satisfies all constraints, and \cref{lem:cs}(c) shows that $o=\mathbf u^\star[0,\secp)$ is a bit string and that $o+d[0,\secp)$ is a valid key.
+
+Now take two elements of $\Lin$, with difference $s=(s_{i,b})$, and a row $p<\secp$. The two responses differ in entry $p$ by $o[p]\,\Wcrt s$ according to \eqref{eq:line}, and by $\Wcrt(s_{i,b}\,o_i[p])_{i,b}$ according to \eqref{eq:offset}. The injectivity of $\Wcrt$ forces $o_i=o$ for every block $i$ on which $s$ is non-zero. So $o$ is one of the offsets, and all elements of $\Lin$ agree on the blocks in $J$. This proves the claim.
+
+\emph{Claim 2. In expectation, a cell of $o$ contains at most $2^{-3(\wg+n_J)}$ elements of $\Lin$.} Let $D$ be the span of the differences between elements of the cell, and let the active gates and $\mathcal W$ be as in \cref{lem:rank}. Fix $\Delta'$ in the cell and an active gate $e$. The blocks in $J$ are constant on the cell and $o_i=o$ for $i\notin J$, so by \eqref{eq:offset} the label of gate $e$ on the cell is a constant plus $\gamma_eo$. The bit $\gamma_e$ takes both values on the cell, so some $\Delta''$ in the cell satisfies $L'_e(\Delta'')=L'_e(\Delta')+o$. Had $(\iv,e,L'_e(\Delta'))$ been queried, its candidate with respect to $\Delta''$ would be the valid key $o+d[0,\secp)$, contrary to $\Delta''\in\Miss$.
+
+The hashes $h'_e$ of the active gates at $\Delta'$ are therefore independent and uniform. Given the rest of $\Hh_5$, the entries $\bar q_0,\dots,\bar q_9$ of $\mathbf q(\Delta')$ are independent, each uniform on a coset of $\mathcal W$. For any values of the first six, \eqref{eq:vtilde} allows only one value of the last four. Hence $\Delta'\in\Lin$ with probability at most $2^{-4\dim\mathcal W}$. The cell has at most $2^{\dim D}$ elements, and the claim follows by \cref{lem:rank}.
+
+By Claim~1, the number of bad values of $\ch_3$ is at most $7$ plus the sum, over all cells, of the number of elements of $\Lin$ in the cell. There are at most $\tau$ offsets, each with at most $2^{n_J}$ cells, so Claim~2 bounds the expectation of this sum by $\tau2^{-3\wg}<0.01$.
+
+\emph{Conclusion.} In units of $2^{-\secp}$, a query costs at most $16.5$ for $\Hh_0$ (AES sets only), $5$ for $\Hh_1$ and $\Hh_2^0$, $5+1$ for $\Hh_2^1$, $5+2$ for $\Hh_2^2$, and $7.01$ for $\Hh_2^3$. Now suppose that no answer is bad. Parts (b) and (a) follow from Steps 1 and 2. Under the hypotheses of (c), each seed that $\Verify$ computes is the unique seed of its commitment, so the $\Delta'$ of $\Verify$ lies in $\Op$ and its response is $\mathbf q(\Delta')$. $\Verify$ computes $\tilde V$ and $a_0$ by \eqref{eq:vtilde} and \eqref{eq:a0}, so $\Delta'\in\Acc$. It accepts, so the answer to its $z_3$ is $\Delta'\cat0^{\wg}$. That answer is not bad, and so $\Delta'\notin\Miss$.
+\end{proof}
+
+\subsection{Simulation}\label{app:simulate}
+
+\Cref{fig:romsim} shows the simulator. A call $\OSign(\msg,\rho)$ that repeats an earlier pair $(\mu,\rho)$ gets the same answer, and all games below answer it from memory. Every other call of $\OSign$, and every call of $\OPre$, opens a \emph{session}. There are at most $\Ns=\qs+\qp$ sessions. The \emph{simulated game} is the game of \cref{def:pre} with these oracles, including the final $\Verify$.
+
+As soon as a session opens, the simulator chooses the third challenge, and with it the hidden leaves. When the message becomes known, it programs $\Hh_2^3$ to agree with that choice. The programming can wait until then: the input to $\Hh_2^3$ contains the QuickSilver coefficients $a$, and they are not revealed before the session is finished.
+
+\begin{figure}[ht]
+\begin{protocolbox}
+\textbf{Opening a session.}
+\begin{enumerate}[nosep,leftmargin=1.8em]
+\item Draw $y_0,y_1,\ldots\getsr\bits^\secp$ up to the first admissible value, $\ch_3=y_{\ctr}$. If none of the first $2^{32}$ values is admissible, stop the game (event $\mathsf{exh}$).
+\item Draw $\ivp$, the revealed keys, the commitments of the hidden leaves, $\mathbf c$, $d$ and $\tilde u$ uniformly.
+\item Compute $\iv$, $(\com_{i,j})$, $\ch_1$, $(L'_e)$, $\mathbf q$, $\tilde V$ and $\ch_2$ as in $\Verify$, and from them $\pub$.
+\end{enumerate}
+\textbf{Finishing it on $\mu=\Hh_2^0(\pk\cat\msg)$.}
+\begin{enumerate}[nosep,leftmargin=1.8em,start=4]
+\item Draw $a_1,\dots,a_6$ uniformly and compute $a_0$ from \eqref{eq:a0}.
+\item Program $\Hh_2^3(\ch_2\cat a\cat\mu\cat j)=y_j$ for all $j\le\ctr$, in a table that overrides the oracle. Assemble $\sigma$.
+\end{enumerate}
+$\OPre$ opens a session and $\OFin$ finishes it. $\OSign$ does both, and also draws an unused $s\getsr\bits^{2\secp}$.
+\end{protocolbox}
+\caption{The simulator. It works without the key and programs no oracle except $\Hh_2^3$.}\label{fig:romsim}
+\end{figure}
+
+The \emph{hidden points} of a session are the inputs $(\iv,e,L'_e+d[0,\secp)+k)$ of $\Hh_5$. Besides $\mathsf{exh}$, the simulation can fail through five events.
+\begin{description}[nosep,font=\normalfont,leftmargin=3.2em,labelwidth=2.7em]
+\item[$\mathsf{key}$:] The adversary queries $\Hh_3$ with $k$ in the key field.
+\item[$\mathsf{salt}$:] The adversary queries $\Hh_7$ at the point $s\cat\mu$ of a session, or two sessions have the same $s$.
+\item[$\mathsf{prog}$:] When a session is finished, a point with its prefix has already been queried or programmed.
+\item[$\mathsf{hit}$:] The adversary, a session or $\Verify$ queries a hidden point.
+\item[$\mathsf{dup}$:] Two sessions share a hidden point.
+\end{description}
+In $\mathsf{salt}$ and $\mathsf{hit}$, the query may come before the session opens or after it.
+
+\begin{lemma}[Simulation]\label{lem:simulate}
+For either winning condition of \cref{def:pre}, let $p$ be the probability that in the simulated game $\A$ wins or one of the six events occurs. Then $\A$ wins the real game with probability at most $(1+\eta)p+\adv{tree}_\eta(\B)$, where $\B$ runs the game once and calls $\textup{\textsc{Tree}}$ at most $\Ns$ times.
+\end{lemma}
+\begin{proof}
+We use four games. Each outputs 1 if $\A$ wins, and also stops with output 1 at the first occurrence of any event introduced in it or in an earlier game. So a game that is identical to its predecessor until a new event occurs outputs 1 at least as often as the predecessor does.
+
+\emph{Game 1: fresh coins.} $\OSign$ draws $r$, $s$ and $\ivp$ uniformly instead of querying $\Hh_3$ and $\Hh_7$. Different sessions use different points of $\Hh_3$, so this is identical to the real game until $\mathsf{key}$ or $\mathsf{salt}$ occurs. From Game~1 on, $\OSign$ acts like $\OPre$ followed by $\OFin$.
+
+\emph{Game 2: the last challenge first.} A session runs line~1 of \cref{fig:romsim} when it opens, and line~5 replaces its search for a counter. The $y_j$ are not used in between. Unless $\mathsf{exh}$ or $\mathsf{prog}$ occurs, they are just the lazily sampled answers to the queries of $\Finish$, drawn early.
+
+\emph{Game 3: an ideal tree.} A session of Game~2 uses $r$ only through $\uhi$, the leaf commitments, the strings $R_{i,j}$ and the keys in $\Rev(\ch_3)$, and it knows $\ch_3$ from the start. All of these can be computed from the answer to $\textup{\textsc{Tree}}(\lbl,\ch_3)$. Let $\B$ generate the key pair and run Game~2 in this way, forwarding $\Hh_0$ and $\Hh_4$, and let Game~3 be $\B$ with the ideal oracle. Then $\Pr[\text{Game 2}=1]\le(1+\eta)\Pr[\text{Game 3}=1]+\adv{tree}_\eta(\B)$.
+
+\emph{Game 4: hidden gate hashes.} By \cref{lem:tables}(c), the two labels of gate $e$ are $L_e^{\gamma_e}=L'_e$ and $L_e^{1-\gamma_e}=L'_e+u[0,\secp)$. Since $u[0,\secp)=d[0,\secp)+k$, the second is the label in the hidden point. A session now queries $\Hh_5$ only at the first label, and draws $h_e^{1-\gamma_e}$ uniformly. Game~4 is identical to Game~3 until $\mathsf{hit}$ or $\mathsf{dup}$ occurs.
+
+\emph{Game 4 is the simulated game,} stopped at the first event. To see this, fix the key, the underlying oracles, everything that happens before a session opens, and the session's $y_j$. Its $\ivp$, revealed keys and hidden commitments are uniform; fix these too. We show that $\mathbf c$, $d$, $\tilde u$ and $(a_1,\dots,a_6)$ are each uniform given the ones before.
+
+Each $u_i$ has the uniform summand $R_{i,\Delta_i}$, so the $u_i$ are independent and uniform. Then $u$, $c_1,\dots,c_{\tau-1}$ and the $u_{\mathsf{low}}^{(m)}$ are independent and uniform too. By \cref{lem:tables}(b), the uniform $\uhi$ makes the masks $\bar u_m$ uniform in $\KK$. The fresh $h_e^{1-\gamma_e}$ makes $\cmul[e]$ uniform given all of these, so $\mathbf c$ and $\mathbf u$ are independent and uniform. Fixing $\mathbf c$ fixes $\ch_1$ and $\mathbf q$, and $\mathbf v=\mathbf q+\Delta\mathbf u$ by \cref{lem:tables}(c). In particular $\tilde V$ satisfies \eqref{eq:vtilde}, and by \cref{lem:cs}(b), $a_0$ satisfies \eqref{eq:a0}.
+
+The three parts of $\mathbf u$ now act as one-time pads. The first, $u$, makes $d=w+u$ uniform. The second, $\bar u_6,\dots,\bar u_9$, makes $\tilde u$ uniform and independent of $u,\bar u_0,\dots,\bar u_5$. Fixing $d$ and $\tilde u$ fixes $\ch_2$ and the coefficients $A_j$ of the first sum in \eqref{eq:poly}. The third part appears in
+\[a_6=A_6+\bar u_5,\qquad a_j=A_j+\bar q_j+\Delta\bar u_j+\bar u_{j-1}\quad(j=5,\dots,1),\]
+and this map from $(\bar u_0,\dots,\bar u_5)$ to $(a_1,\dots,a_6)$ is a bijection. The session's outputs, its queries and its hidden points depend on nothing else. The session does not use $a$ before it is finished, so it may wait until then to draw $a_1,\dots,a_6$.
+\end{proof}
+
+\subsection{The reduction}\label{app:rom-final}
+
+By \cref{lem:simulate} it suffices to bound $p$, and all probabilities below are taken in the simulated game. We may assume $\hat q\le2^{\secp-3}$, since otherwise the bound exceeds~1.
+
+\paragraph{Rare events.} From $\padm\ge2^{-20}$ we get $\Pr[\mathsf{exh}]\le\Ns2^{-4096}$. No value $s$ is ever used, so $\Pr[\mathsf{salt}]\le\Ns\hat q/2^{2\secp}$. A prefix contains $6\secp$ bits that are drawn immediately before it is programmed, so $\Pr[\mathsf{prog}]\le\Ns\hat q/2^{6\secp}$.
+
+We say that $\Hh_4$ is \emph{balanced} if, for every string $\lbl$, no value has more than $\secp$ preimages $\ivp$. By a union bound~\cite[Cor.~10.18]{faest-v3}, $\Hh_4$ fails to be balanced with probability at most $2^{2\secp+128}/(\secp+1)!<2^{-2\secp}$. If $\Hh_4$ is balanced, the $\iv$ of a new session takes any given value with probability at most $2^{-120}$. Its $d$ is uniform and independent of its gate labels, so $\Pr[\mathsf{dup}]\le\Ns^2\,\nmu2^{-120-\secp}$. The event $\mathsf{many}$, that seven sessions share an $\iv$, has probability at most $\Ns^72^{-720}\le2^{-272}$. All these terms add up to less than $(\Ns+1)/2^\secp\le2^{-10}\hat q/2^\secp$. For the rest of the proof we assume that none of $\mathsf{exh}$, $\mathsf{salt}$, $\mathsf{prog}$, $\mathsf{dup}$ and $\mathsf{many}$ occurs.
+
+\paragraph{The inverter.} $\Ii(\pk)$ runs the simulated game, in which $\A$ outputs $(\msg^*,\sigma^*)$. It then tests the key field of each query to $\Hh_3$. For each query to $\Hh_5$ it tests the candidate \eqref{eq:candidate} for $\sigma^*$, if $\Verify$ accepts it, and for each of the first six sessions with that $\iv$, finished or not. If one of these at most $7\hat q$ strings is a valid key, $\Ii$ outputs it. If $\mathsf{key}$ or $\mathsf{hit}$ occurs, $k$ is among them.
+
+\paragraph{Applying the extraction lemma.} Regard $\A$ and the simulator, including the table of programmed points, as one algorithm that queries the underlying oracles and outputs a dummy pair on $\mathsf{exh}$. Each call of $\OSign$, each presignature and the final $\Verify$ makes at most $\nmu+\tau+8<2^{10}$ queries, so \cref{lem:extract} applies with $\hat q$. We assume its conclusions, at a cost of $c_{\mathsf{ext}}\hat q/2^\secp$. In that lemma $\Verify$ runs without the table, but its run can differ from the one in the game only in the answer to its last query, $z_3^*$. Suppose that $\A$ wins.
+
+\paragraph{Case 1: $z_3^*$ is not programmed.} The run in the lemma then also accepts, so $\Ii$ finds a valid key unless an opened commitment is ambiguous. \Cref{lem:extract}(b) rules this out in the AES sets. In the EM sets it is a win for the adversary $\Cc$ that runs the simulated game and outputs $\lbl$ with the $\ivp$ and the opened commitments of $\sigma^*$. Every forgery that reuses a $\pub$, finished or not, with a new $a$, a new message digest or a later counter falls under this case.
+
+\paragraph{Case 2: $z_3^*$ was programmed by a session.} That session was finished with the same $\mu$. There is no collision in $\Hh_2^0$, so it was finished on $\msg^*$. In the existential game, this case cannot occur.
+
+In the strong game, let $\sigma\ne\sigma^*$ be the signature of that session. The last of its $y_j$ is the only admissible one, so the two signatures share $\ctr$ and $\ch_3$. They also share $\ch_2$ and $a$, and hence $(a_1\cat a_2)+\mu$. There are no collisions in $\Hh_2^2$, $\Hh_2^1$ or $\Hh_1$, so they have the same $\pub$. Both have zero padding. They therefore differ in the key of some revealed node, although all leaves below it have the same commitments.
+
+Starting at that node, descend to a child whose two keys differ for as long as there is one. If the descent stops at an inner node, the two keys of that node have equal $\PRG$ outputs. The same holds if it stops at a leaf: in the EM sets that output is the commitment, and in the AES sets the two seeds agree by \cref{lem:extract}(b), and with them the two values $x_1$. Such a pair of keys is a second preimage for the adversary $\Dd$ that runs the simulated game with $\ivp$ and the revealed keys taken from $\textsc{New}(\lbl,\ch_3)$.
+
+\paragraph{Conclusion.} Collecting the terms, $p\le\adv{ow}(\Ii)+\adv{inj}(\Cc)+\adv{spr}(\Dd)+(c_{\mathsf{ext}}+2^{-10})\hat q/2^\secp$. The second term is needed only for the EM sets, and the third only in the strong game. This proves \cref{thm:rom}, even with $c=8$ and $17$ and with $7\hat q$ evaluations. The theorem states the larger constants of our Lean proof, which allows $q$ queries to \emph{each} hash function.\qed
+
+\begin{remark}[The same bound for FAEST]\label{rem:v3}
+With $\qp=0$ the proof covers unmodified FAEST, for a key that is used with one parameter set (\cref{app:crossset}). The strong game needs a verifier that, besides the specified checks, rejects every string of the wrong length~\cite{v3-proof}. \Cref{lem:extract} uses only that $z_1$ determines $\iv$ and that $z_3$ determines $\ch_2$ and $a$. The simulator and the reductions use $\mu$ instead of $\lbl$, and $\mu$ is fixed before $\ivp$ is drawn. The prefix is $\ch_2\cat a$, and the event $\mathsf{salt}$ does not arise. In Case~2 the forgery has the same $\ch_2$ as the session, and so also the same $z_2$, $z_1$ and $\mu$.
+\end{remark}
+
+\subsection{Generic attacks on the assumptions}\label{app:generic}
+
+We now derive the values listed in \cref{tab:rom}. The scheme cannot be analysed with AES as an ideal cipher, given that FAEST proves a statement about the AES circuit. In the four assumptions, on the other hand, the cipher appears as a black box, which is why the advantage of a generic adversary against each of them is meaningful. \Cref{prop:tree-icm,prop:tree-qicm} and \cref{prop:pred}(b) give bounds for generic adversaries of this kind. They are evidence about generic attacks but say nothing about AES itself, and they do not compose with the theorems about the specified scheme, in which the tree uses AES.
+
+\Cref{ass:tree} governs the tightness of \cref{thm:rom}. For an ideal cipher, the next proposition shows that a large number of signatures gains a generic adversary against this assumption a small constant factor at most, because different hidden keys hardly ever encrypt the same block. The proof is Patarin's H-coefficient technique with a balls-into-bins bound, as in the multi-user analyses of Bose, Hoang and Tessaro~\cite{ep:2018/136} and of Bui et al.~\cite{ep:2024/252}.
+
+\begin{proposition}\label{prop:tree-icm}
+Let $E$ be an ideal cipher and let $\eta\ge2^{-45}$. If $\B$ makes $\Ns\le2^{64}$ calls to $\textup{\textsc{Tree}}$, $q_E$ forward or inverse cipher queries and any number of hash queries, then $\adv{tree}_\eta(\B)\le(4.02\,q_E+\Ns+1)/2^\secp$.
+\end{proposition}
+\begin{proof}
+Fix the coins of $\B$, $\Hh_0$ and a balanced $\Hh_4$; requiring balance costs $2^{-2\secp}$. Each hidden key encrypts a set of \emph{input blocks} to a set of \emph{output blocks}. In the ideal world the output blocks are instead independent and uniform. We also use a \emph{distinct} world, where the output blocks of each hidden key are random subject to being distinct. When the game ends, append the roots and all output blocks to the transcript, so that it determines all hidden keys. An extended transcript is bad if a cipher query uses a hidden key together with one of that key's input or output blocks, or if two hidden keys are equal and share an input or an output block.
+
+In a transcript of the distinct world that is not bad, each $E_k$ must send distinct inputs to distinct outputs. One random permutation satisfies such constraints at least as often as several independent ones do, so the transcript is at least as likely in the real world. Hence $\Pr[\B^{\mathrm{real}}=1]$ is at most the probability that, in the distinct world, $\B$ outputs 1 or the transcript is bad. Moving to the ideal world costs a factor $1+2^{-45}$, as in \cref{prop:prp}. It remains to bound the probability of a bad transcript there.
+
+Each call has at most $32\nu<2^{14}$ input blocks. They are distinct, because the call's hidden keys have distinct tweaks, and their offsets from $\iv$, the pairs $(\tw,j)$ of \cref{app:algorithms}, are fixed before $\ivp$ is drawn. So a new call contains a given input block with probability at most $2^{-106}$. The expected number of sets of $m$ hidden keys that share an input block is therefore at most $\binom{\Ns}m2^{14-106(m-1)}\le\Ns2^{14-42(m-1)}/m!$. The last bound also holds for output blocks, because they are uniform. Summing over $m\ge3$, the largest number of hidden keys with a common input block has expectation at most $2.003$, and likewise for output blocks. So the expected number of pairs of a cipher query and a hidden key that share a block is at most $4.006\,q_E$, and the expected number of pairs of hidden keys that do is at most $\Ns2^{-28}$.
+
+A hidden key that is not a root is cut from the output blocks of one other hidden key, its \emph{parent}. In the ideal world a hidden key is uniform given the view of $\B$ and the output blocks of all hidden keys other than its parent. Given these, it is also independent of any one other hidden key. For a pair of hidden keys, we apply these two facts to a member of the pair whose parent is not the other member. Hence each pair above makes the transcript bad with probability $2^{-\secp}$.
+\end{proof}
+
+\paragraph{The other assumptions.} Our estimates for the remaining assumptions are the success probabilities of the best attacks we know of on an ideal cipher, and the companion paper~\cite{v3-proof} proves comparable bounds. Like \cref{prop:tree-icm}, they count calls and leave memory free, which covers the tables of the reductions. Exhaustive search inverts $F$ with probability at most about $\frac73/2^\secp$ per key tried, with $\frac43$ coming from the signer's key and $1$ from other valid keys, which for FAEST-192, with its 256-bit $y$, practically never exist. One key is tried per cipher call and per evaluation of $F$. For the EM sets this value is proved, up to a factor $1+2^{-10}$, only for at most $2^{\secp-12}$ calls. There a call also discards a second candidate key, and the proved bound per call grows as the number of calls approaches $2^\secp$. An attack on almost-injectivity can look for a collision on $2\secp$ bits or submit $L$ honest commitments, and we grant it $(q_E+L)/2^\secp$ when it makes $q_E$ cipher calls. A generous $q_E/2^\secp$ is allowed for second preimages on $2\secp$ bits, and this value also serves as the estimate of the PRP advantage, as it would for an ideal cipher.
+
+\paragraph{Resulting bound.} Denote by $T$ the total number of hash and cipher calls in the game, reckoning each signature, each presignature and the final verification as $2^{10}$ hash calls plus the cipher calls of one $\PreSign$. Measured in units of $2^{-\secp}$, the contribution of a hash call to the bound of \cref{thm:rom} is at most $c+8\cdot\frac73$ and that of a cipher call is less than $10$. If the number of hash calls and the number of cipher calls are fixed in advance, this puts the bound at $28\,T/2^\secp$ or less for the EM sets and $44\,T/2^\secp$ or less for the AES sets. A forger that divides its calls as it runs can reach $T$ in each term, but in each run the inverter of \cref{app:rom-final} tests keys only for the queries made, so it tries at most $8\,T$ keys, and the coefficients become $35$ and $49$. \Cref{tab:rom} shows $\log_2T$ for the value of $T$ at which the bound reaches~1, with the coefficients $28$ and $44$; the larger ones lower its entries by at most $0.2$. With the proved bound for one-wayness, the coefficient for the EM sets stays below $44$ up to $T=2^\secp/44$ in both cases, so the entries of the table do not depend on the limit of $2^{\secp-12}$ calls. If \cref{prop:prp}(a) is used instead of \cref{prop:tree-icm}, the coefficient grows by $\nu\Ns$.

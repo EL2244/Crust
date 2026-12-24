@@ -1,0 +1,12 @@
+//! Sizes of the wallet circuit and its proof under each signature. With the argument time, also the proving and verifying times.
+//! D1 = 13 or 14 takes a longer code at the second level, which needs fewer queries.
+use auth::coded::Set; use base::Rng; use prover::circuit::Shape; use seed_proof::{wallet::*, *}; use std::time::Instant;
+fn main() { let time = std::env::args().nth(1).is_some(); let (big, small) = (Set::parse("4,11,0,0,4,75,8,0/2,10,5,5,5,5,5,5,5,5,5,5"), Set::parse("4,7,0,0,4,86,10,0/2,12,8,8,8,8,8,7")); let tt = target();
+    for t in [32, 33, 36] { let n = verify::verify(t, &tt, &[]).1; println!("device proof, t = {t}: {} bytes, verifier {} calls, {} products, {} dot gates", 8 * reply_words(t), n.hash, n.mul, n.dot); }
+    for (name, k) in [("device proof t=33", Kind::Device(33)), ("device proof t=32", Kind::Device(32)), ("device proof t=36", Kind::Device(36)), ("host-key variant", Kind::HostKey(33)), ("walk", Kind::Walk), ("hypertree, small", Kind::Tree(small)), ("hypertree, main", Kind::Tree(big.clone())), ("both verifiers", Kind::Both(33, big))] {
+        let mut r = Rng::new(1); let a = Account::new(&k, &r.dg(), false); let (ch, n) = aged(&a, 2, &mut r); let (x, tag, w) = a.pay(&ch, &tt, &n, [(r.dg(), r.dg(), 300_000), (r.dg(), r.dg(), 100_000)], &r.dg(), Default::default()).unwrap();
+        let (ok, bad, c) = check(&ch.p, &k, &tt, &w); assert!(ok, "{bad:?}"); let s = shape(&ch.p, &k, &tt, c.hash, std::env::var("D1").map_or(12, |x| x.parse().unwrap())); let sh = Shape::parse(&s); let ci = setup(&ch.p, &k, &tt, &sh); let (mut len, mut tp, mut tv, mut vc) = (vec![], vec![], vec![], 0);
+        for i in 0..21 { let t = Instant::now(); let (y, pr) = prove_wallet(&ch.p, &k, &tt, &ci, &w, i); tp.push(t.elapsed().as_secs_f64() * 1e3); let t = Instant::now(); let (ok, n) = prover::verify::verify(&ci, &y, &pr); tv.push(t.elapsed().as_secs_f64() * 1e3);
+            assert!(ok && y[1..5] == digest(&public(&ch.p, &ch.anchor(), &x, tag))); len.push(8. * pr.len() as f64 / 1e3); vc = n.hash; }
+        let med = |v: &mut Vec<f64>| { v.sort_by(f64::total_cmp); v[10] };
+        print!("{name}: {} calls, {} products, {} dot gates, {} adders; shape {s}, {:.1} bits; proof {:.0} kB, {vc} calls to verify", c.hash, c.mul, c.dot, c.alu, sh.bits(), med(&mut len)); if time { print!("; prove {:.0} ms, verify {:.1} ms", med(&mut tp), med(&mut tv)); } println!(); } }

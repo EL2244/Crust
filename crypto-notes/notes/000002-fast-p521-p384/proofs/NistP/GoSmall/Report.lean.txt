@@ -1,0 +1,28 @@
+import NistP.GoSmall.Check.SsaTry
+import NistP.GoSmall.Check.TraceFields
+import NistP.GoSmall.Words.ElementsCode
+import NistP.GoSmall.Words.ModulusCode
+import NistP.GoSmall.Words.BitsCode
+import NistP.GoSmall.Words.PlanesCode
+import NistP.GoSmall.Words.DerCode
+import NistP.GoSmall.Words.Vamd64Code
+import NistP.GoSmall.Words.Varm64Code
+import NistP.GoSmall.Words.IfmaCode
+import NistP.GoSmall.Words.NeonCode
+import NistP.GoSmall.Words.Avx2Code
+open NistP.GoSmall Trace
+
+-- the functions that theorems read: those whose code a run enters, and those of the programs of Words
+#eval show IO Unit from do
+  let tasks := [FORMS].map fun (x : Ssa.Package × Forms) => let P := x.1; let F := x.2
+      (Ssa.link F.prims false P, (P.funcs.filter (Ssa.begins "main_" ·.name)).map fun f => Task.spawn fun _ =>
+        Ssa.tryRun (Ssa.link F.prims (Ssa.begins "main_whole" f.name) P) (Ssa.start P f.name) 20)
+  let entered ← tasks.mapM fun x => x.2.flatMapM fun t => (·.2) <$> IO.ofExcept t.get
+  let traced := entered.flatten.eraseDups.filterMap (·.dropSuffix? "#0" |>.map toString)
+  let dead := (tasks.zip entered).map fun x => Ssa.dead x.1.1 x.2      -- the blocks of these functions that no run of a form enters
+  for n in (dead.flatten.map (·.1)).eraseDups do
+    let texts := dead.map (·.lookup n)
+    IO.println s!"dead {n} {String.join (texts.map fun t => if t.isSome then "x" else "-")} {(← IO.Process.run {cmd := "sha256sum"} (String.join texts.reduceOption)).take 64}"
+  let words := [Words.Elements.text, Words.Modulus.text, Words.Bits.text, Words.Planes.text, Words.Der.text, Words.Vamd64.text, Words.Varm64.text, Words.Ifma.text, Words.Avx2.text, Words.Neon.text].flatMap (·.funcs.map fun f => (f.1.takeWhile fun c => c != '@' && c != ':').toString)
+  IO.println s!"traced {" ".intercalate traced}"
+  IO.println s!"words {" ".intercalate words.eraseDups}"

@@ -1,0 +1,10 @@
+// usage: code_rows a b0 s nc workers reps mmax  then groups Q,J,k,c ...   (nc = 0 or c = 0: no check, one message); one prep for mmax masks, prefixes reused; ST: code rows stored; NCK: no circular key
+#include "code_rows.h"
+int main(int n,char**v){u32 s[8]={1};NCK=!!getenv("NCK");Par*p=par(s);Tb t;int nc=atoi(v[4]),th=atoi(v[5]),reps=atoi(v[6]),mx=atoi(v[7]);shp(&t,atoi(v[1]),atoi(v[2]),atoi(v[3]),nc);fill(&t,3,th);
+ printf("table a %d b %d s %d nc %d payload %.1f MiB NCK %d widths %d %d %d %d",t.a,t.b,t.s,nc,(double)t.a*t.b*log2(PP)/8/1048576,NCK,KB,RB,MB,LB);
+ if(nc){if(getenv("ST"))t.U=al(2*t.lp*nc),printf(" stored");flip(&t,th);commit(&t,th);T_e=T_l=0;commit(&t,th);printf(" core-s encode %.2f hash %.2f, code %.2f GB, tree %.1f MB",T_e,T_l,2e-9*nc*t.s*t.a,64e-6*nc);trim();}
+ View*big=mkv(p,&t,mx,1,1);T_h=T_c=T_u=0;prep(big,th);printf("\nprep K %d, core-s a block hint %.3f chain %.3f compile %.3f, %.1f MB a block, lg|V| %.2f\n",big->K,T_h/big->K,T_c/big->K,T_u/big->K,b_hint(big)/1e6/big->K,log2(NV)/2);
+ for(int i=8;i<n;i++){int q,J,k,c=0;sscanf(v[i],"%d,%d,%d,%d",&q,&J,&k,&c);View*sv=sub(big,mkv(p,&t,q,k,1)),*cv=mkv(p,&t,q,k,0);vfree(cv);double tv=now();cv=mkv(p,&t,q,k,0);tv=now()-tv;
+  Ses z={&t,0,sv,cv,q,J,c,0,0,1};int ok=0,rt=0,idx[q];ZN=ZE=ZM=0;for(int r=0;r<reps;r++){for(int j=0;j<q;j++)idx[j]=rnd()%t.a;ok+=run(&z,1000*i+r,idx);rt+=z.right;}long*B=z.B;double rho=nc?(double)t.b0/nc:1;
+  printf("Q %d J %d k %d K %d c %d | ok %d %d /%d | B %ld %ld %ld %ld %ld %ld up %ld down %ld sum %ld | S %.3f (%.3f %.3f %.3f %.3f) %.3f %.4f C A %.1f %.1f %.1f %.1f %.1f ms | hint %.2f GB | z %.1f max %.2f n %.0f | lam %.1f true %.1f any %.1f\n",q,J,k,sv->K,c,ok,rt,reps,B[0],B[1],B[2],B[3],B[4],B[5],B[0]+B[2]+B[4],B[1]+B[3]+B[5],B[0]+B[1]+B[2]+B[3]+B[4]+B[5],z.S[0],z.P[0],z.P[1],z.P[2],z.P[3],z.S[1],z.S[2],1e3*tv,1e3*z.C[0],1e3*z.C[1],1e3*z.C[2],1e3*z.C[3],b_hint(sv)/1e9,zm(),ZM,ZN,J*log2(PP)/2,-c*log2(rho),-log2(pow((1+rho)/2,c)+(nc+1)/pow(PP,J)));fflush(stdout);
+  unsub(sv);vfree(cv);}}

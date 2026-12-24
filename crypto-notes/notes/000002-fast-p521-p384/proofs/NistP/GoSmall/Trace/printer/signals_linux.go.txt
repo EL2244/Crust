@@ -1,0 +1,33 @@
+//go:build amd64 || arm64
+package fastp
+import (
+	"runtime"
+	"syscall"
+	"unsafe"
+)
+//
+//go:linkname iscgo runtime.iscgo
+var iscgo bool
+func signalStack() []uint64 {
+	var stack struct {
+		base        *uint64
+		flags, size uintptr
+	}
+	_, _, _ = syscall.RawSyscall6(syscall.SYS_SIGALTSTACK, 0, uintptr(unsafe.Pointer(&stack)), 0, 0, 0, 0)
+	return unsafe.Slice(stack.base, stack.size/8)
+}
+func wipeSignalStack() {
+	if iscgo {
+		return
+	}
+	s, top := signalStack(), 8
+	if runtime.GOARCH == "arm64" {
+		top = 16
+	}
+	for _, w := range s[max(len(s)-top, 0):] {
+		if w != 0 {
+			clear(s)
+			break
+		}
+	}
+}

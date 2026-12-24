@@ -1,0 +1,12 @@
+/-! A sum, and numbers read from bytes least significant first. -/
+namespace MlDsa.Num
+
+def sumN : Nat → (Nat → Nat) → Nat
+  | 0, _ => 0
+  | n + 1, f => sumN n f + f n
+/-- The number whose n bytes, least significant first, start at place o. -/
+def le (b : List Nat) (o : Nat) : Nat → Nat
+  | 0 => 0
+  | n + 1 => le b o n + b.getD (o + n) 0 * 256 ^ n
+
+end MlDsa.Num

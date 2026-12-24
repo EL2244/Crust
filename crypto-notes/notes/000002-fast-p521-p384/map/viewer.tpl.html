@@ -1,0 +1,136 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Concept map: fast P-384 and P-521</title>
+<style>
+:root{--bg:#fff;--fg:#1b1f23;--mut:#555e68;--line:#dde2e8;--wash:#f3f5f7;--a:#0072B2}
+@media(prefers-color-scheme:dark){:root{--bg:#17181a;--fg:#eee;--mut:#a9b1ba;--line:#3a3b3e;--wash:#232528;--a:#56B4E9}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center}
+h1{font-size:19px;margin:0 8px 0 0}select,input,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px;max-width:100%}
+label{white-space:nowrap;color:var(--mut)}#kd{flex-basis:100%;font-size:14px;color:var(--mut)}#key .c{cursor:default;font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,40%);align-items:start}
+#map{padding:4px 16px 40px;position:relative}#side{padding:12px 18px 40px;border-left:1px solid var(--line);position:sticky;top:0;height:100vh;overflow:auto;background:var(--bg);overflow-wrap:anywhere}
+#map h2{font-size:17px;margin:20px 0 4px;border-top:1px solid var(--line);padding-top:10px}#map h3{font-size:14px;font-weight:500;color:var(--mut);margin:9px 0 2px}#map p{margin:0 0 5px;color:var(--mut);font-size:15px}
+.c{display:inline-block;margin:2px;padding:3px 8px;border-radius:7px;cursor:pointer;color:#111;border:2px solid transparent;position:relative;z-index:1;font:inherit;text-align:left}
+.l1{font-size:18px;font-weight:700}.l2{font-weight:600}.l4{font-size:14px}
+.used{background:#bcd9ee}.aside{background:#fbe3b5}.lost{background:#f3bfa9}.fact{background:#cfe8dc}.base{background:#e4e6e9}.c.open{background:#e6d7ee}
+.dim{opacity:.25}.sel{border-color:var(--fg)}.rel{border-color:#0072B2}.pv{background:none;color:var(--mut);border:1px dashed var(--mut);font-weight:400;font-size:14px}
+svg{position:absolute;left:0;top:0;pointer-events:none;z-index:0}
+#side h2{margin:4px 0 2px;font-size:21px}#side h4{margin:16px 0 3px;color:var(--mut);font-size:13px;text-transform:uppercase;letter-spacing:.06em}#side ul{margin:3px 0;padding-left:20px}#side p{margin:7px 0}
+.lead{font-weight:600}.tags{color:var(--mut);font-size:14px}.sw{display:inline-block;width:18px;border-top:3px solid;vertical-align:middle;margin-right:6px}
+pre{font:13px/1.4 ui-monospace,monospace;background:var(--wash);padding:8px;border-radius:6px;overflow:auto;overflow-wrap:normal}code{font:.88em ui-monospace,monospace;background:var(--wash);padding:0 3px;border-radius:3px}
+.m{font-family:"STIX Two Text","Cambria Math",Georgia,serif;font-size:1.05em}.m.d{display:block;text-align:center;margin:8px 0;overflow:auto}sub,sup{font-size:.72em;line-height:0}
+.t{overflow:auto}table{border-collapse:collapse;font-size:14px;margin:6px 0}td,th{border-bottom:1px solid var(--line);padding:3px 8px 3px 0;text-align:left;vertical-align:top;overflow-wrap:normal}
+a{color:var(--a);cursor:pointer;text-decoration:none}a:hover{text-decoration:underline}#x{display:none}
+@media(max-width:820px){h1{flex-basis:100%}label{font-size:14px}main{display:block}#side{display:none;position:fixed;inset:0;height:auto;border:0;z-index:5}body.open #side{display:block}body.open{overflow:hidden}#x{display:block;position:sticky;top:0;margin-left:auto;padding:6px 14px;z-index:2}svg{display:none}.dim{opacity:1}}
+</style>
+<header><h1>Concept map</h1>
+<label>view <select id="view"><option value="order">in reading order</option><option value="layer">by layer</option><option value="move">by technique</option></select></label>
+<label>depth <select id="lv"><option value="1">headlines</option><option value="2">sections</option><option value="3" selected>paragraphs</option><option value="4">everything</option></select></label>
+<label>show <select id="st"><option value="">all</option></select></label>
+<label>backend <select id="be"><option value="">any</option></select></label>
+<input id="q" type="search" placeholder="search" size="12" aria-label="search">
+<details id="kd" open><summary>colours</summary><div id="key"></div></details></header>
+<main><div id="map"></div><div id="side"></div></main>
+<script>
+const D=/*DATA*/, C=Object.fromEntries(D.concepts.map(c=>[c.id,c])), $=i=>document.getElementById(i);
+const esc=s=>String(s??"").replace(/[&<>"]/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[x]));
+
+// ---- words
+const GROUP={used:"in the code",aside:"left out",lost:"slower or impossible",fact:"measured or proved fact",base:"background",open:"open"};
+const STATUS={used:["used","in use wherever it applies"],"used-in-part":["used","in use in part of the code"],"not-in-the-code":["aside","left out"],loses:["lost","slower or impossible"],observation:["fact","a fact, measured or proved"],background:["base","background"],open:["open","open"]};
+const BACKEND={portable:"portable",mulx:"mulx",avx2:"avx2",ifma:"ifma",ifma128:"ifma128",fma:"floating point",words:"words",neon:"neon",sve:"sve",all:"all backends"};
+const OPS={kG:"[k]G",kP:"[k]P",ecdh:"ECDH","aG+bP-ct":"two bases, constant time","aG+bP-vt":"two bases, public scalars",sign:"signing",verify:"verification",batch:"batches",x8:"eight at once",inv:"inversion",sqrt:"roots",field:"field",p384:"P-384",p521:"P-521"};
+const HOW={harness:"complete calls",dev:"timed alone",count:"by count"};
+const REL={same:"the same idea","ours-is-variant":"ours is a variant","special-case":"a special case",related:"related",background:"background"};
+const EDGE={needs:["read first","needed for","#8b949e"],builds_on:["builds on","built on by","#0072B2"],enables:["enables","enabled by","#56B4E9"],answers:["answers","answered by","#009E73"],killed_by:["slower than, or ruled out by","faster than, or rules out","#D55E00"],alternative_to:["alternative to","","#E69F00"],rhymes_with:["same technique as","","#CC79A7"],trades_against:["trades against","","#E69F00"]};
+
+// ---- a little TeX
+const SYM={cdot:"·",times:"×",pm:"±",mp:"∓",le:"≤",leq:"≤",ge:"≥",geq:"≥",ne:"≠",neq:"≠",equiv:"≡",approx:"≈",in:"∈",notin:"∉",ni:"∋",to:"→",mapsto:"↦",leftarrow:"←",Rightarrow:"⇒",iff:"⇔",gg:"≫",ll:"≪",oplus:"⊕",wedge:"∧",vee:"∨",mid:"|",lesssim:"≲",gtrsim:"≳",setminus:"∖",cap:"∩",cup:"∪",rtimes:"⋊",circ:"∘",subset:"⊂",subseteq:"⊆",sim:"∼",gets:"←",rightarrow:"→",land:"∧",lor:"∨"};
+const ORD={sum:"∑",prod:"∏",ell:"ℓ",lnot:"¬",neg:"¬",lfloor:"⌊",rfloor:"⌋",lceil:"⌈",rceil:"⌉",langle:"⟨",rangle:"⟩",dots:"…",ldots:"…",cdots:"⋯",infty:"∞",emptyset:"∅",alpha:"α",beta:"β",gamma:"γ",delta:"δ",epsilon:"ε",varepsilon:"ε",zeta:"ζ",eta:"η",theta:"θ",kappa:"κ",lambda:"λ",mu:"μ",nu:"ν",xi:"ξ",pi:"π",rho:"ρ",sigma:"σ",tau:"τ",phi:"φ",varphi:"φ",chi:"χ",psi:"ψ",omega:"ω",Delta:"Δ",Lambda:"Λ",Sigma:"Σ",Phi:"Φ",Psi:"Ψ",Omega:"Ω",Gamma:"Γ",quad:"\u2003",qquad:"\u2003\u2003",big:"",bigl:"",bigr:"",Big:"",left:"",right:"",rm:"",displaystyle:""};
+const BB={F:"𝔽",Z:"ℤ",Q:"ℚ",R:"ℝ",P:"ℙ",N:"ℕ",C:"ℂ",A:"𝔸",E:"𝔼"};
+function tex(s,up){let i=0,o="";
+ const arg=()=>{while(s[i]==" ")i++;if(s[i]=="{"){let d=1,j=++i;while(i<s.length&&d){if(s[i]=="\\")i++;else d+=(s[i]=="{")-(s[i]=="}");i++}return s.slice(j,i-1)}const m=/^\\[A-Za-z]+|^\\?./s.exec(s.slice(i));if(!m)return"";i+=m[0].length;return m[0]};
+ const par=a=>/^[\w\\]+$/.test(a)?tex(a):"("+tex(a)+")";
+ while(i<s.length){const c=s[i];
+  if(c=="\\"){const m=/^\\([A-Za-z]+|.)/s.exec(s.slice(i));if(!m){i++;continue}i+=m[0].length;const k=m[1];
+   if(k in SYM)o+=/^[pm][mp]$/.test(k)&&/(^|[(\[{,=≡≠≤≥∈→] ?)$/.test(o)?SYM[k]:" "+SYM[k]+" ";else if(k in ORD)o+=/[α-ω]/.test(ORD[k])?"<i>"+ORD[k]+"</i>":ORD[k];
+   else if(/^(mathrm|text|operatorname|mathtt|mathsf|textrm)$/.test(k))o+=tex(arg(),1);
+   else if(k=="mathbb"){const a=arg();o+=BB[a]||a}else if(/^(mathcal|mathrel|mathbf|mathbin|mathit)$/.test(k))o+=tex(arg());
+   else if(/frac$/.test(k)){const a=arg(),b=arg();o+=par(a)+"/"+par(b)}else if(k=="binom"){const a=arg(),b=arg();o+="C("+tex(a)+", "+tex(b)+")"}
+   else if(k=="sqrt")o+="√"+par(arg());else if(k=="hat")o+=tex(arg()).replace(/(<\/i>)?$/,"\u0302$1");else if(k=="bar"||k=="overline")o+='<span style="text-decoration:overline">'+tex(arg())+"</span>";
+   else if(k=="pmod")o+=" (mod "+tex(arg())+")";else if(k=="bmod")o+=" mod ";else if(k=="not")o+=tex(arg()).trimEnd()+"\u0338 ";
+   else if(k=="begin"||k=="end"){arg();o+=k=="begin"?"[":"]"}else if(k=="\\")o+="; ";else if(k=="|")o+=inTable?"|":"‖";
+   else if(/^[,;: ]$/.test(k))o+="\u2009";else if(k=="!")o+="";else if(/^[A-Za-z]/.test(k))o+=k+"\u2009";else o+=esc(k)}
+  else if(c=="^"||c=="_"){i++;const t=c=="^"?"sup":"sub";o+="<"+t+">"+tex(arg(),up).replace(/ /g,"")+"</"+t+">"}
+  else if(c=="{")o+=tex(arg(),up);
+  else{i++;if(up)o+=esc(c);else if(/[A-Za-z]/.test(c))o+="<i>"+c+"</i>";else if(c==" ")o+="";else if(c=="'")o+="′";else if(c=="&")o+=", ";else if(c==",")o+=/\d/.test(s[i-2]||"")&&/^\d{3}/.test(s.slice(i))?",":", ";
+   else if(c=="-"||c=="+")o+=/(^|[(\[,|=≤≥≡±→≈<>;] ?|⌊|⌈)$/.test(o.replace(/<[^>]*$|<(sub|sup)>/g,""))&&!/<\/(i|sub|sup)>$/.test(o)?(c=="-"?"−":"+"):(c=="-"?" − ":" + ");else if(c==":"&&s[i]=="="){i++;o+=" := "}else if(/[=<>]/.test(c))o+=" "+esc(c)+" ";else o+=esc(c)}}
+ return o.replace(/ {2,}/g," ").replace(/<\/i><i>/g,"")}
+// ---- a little Markdown
+let inTable=false;
+function inline(s){const K=[],keep=h=>"\u0001"+(K.push(h)-1)+"\u0002";
+ s=String(s??"").replace(/\$\$([\s\S]+?)\$\$/g,(_,t)=>keep('<span class="m d">'+tex(t)+"</span>")).replace(/\$`([^`]+)`\$/g,(_,t)=>keep('<span class="m">'+tex(t)+"</span>")).replace(/`([^`]+)`/g,(_,t)=>keep("<code>"+esc(t)+"</code>")).replace(/\$([^$]+)\$/g,(_,t)=>keep('<span class="m">'+tex(t)+"</span>"));
+ s=esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s.,;:)]|$)/g,"$1<i>$2</i>").replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,'<a href="$2">$1</a>').replace(/\\([|%#_*])/g,"$1").replace(/ -&gt; /g," → ");
+ return s.replace(/\u0001(\d+)\u0002/g,(_,i)=>K[i])}
+function md(s){let o="",L=String(s??"").split("\n"),i=0;const item=/^\s*(?:[-*]|\d+\.) +/;
+ while(i<L.length){const l=L[i];
+  if(l.startsWith("```")){let j=++i;while(i<L.length&&!L[i].startsWith("```"))i++;const b=L.slice(j,i++).join("\n");o+=/math/.test(l)?'<span class="m d">'+tex(b)+"</span>":"<pre>"+esc(b)+"</pre>"}
+  else if(/^\s*\|/.test(l)){let r="",n=0;inTable=true;for(;i<L.length&&/^\s*\|/.test(L[i]);i++){if(/^[\s|:-]+$/.test(L[i]))continue;const t=n++?"td":"th";r+="<tr>"+L[i].trim().replace(/^\||\|$/g,"").split(/(?<!\\)\|/).map(x=>"<"+t+">"+inline(x.trim())+"</"+t+">").join("")+"</tr>"}inTable=false;o+='<div class="t"><table>'+r+"</table></div>"}
+  else if(item.test(l)){const t=/^\s*\d/.test(l)?"ol":"ul";let r="";for(;i<L.length&&item.test(L[i]);i++)r+="<li>"+inline(L[i].replace(item,""))+"</li>";o+="<"+t+">"+r+"</"+t+">"}
+  else if(/^#+ /.test(l)){o+="<p><b>"+inline(l.replace(/^#+ /,""))+"</b></p>";i++}
+  else if(l.trim()){let p=[];for(;i<L.length&&L[i].trim()&&!L[i].startsWith("```")&&!/^\s*\|/.test(L[i])&&!item.test(L[i]);i++)p.push(L[i]);o+="<p>"+inline(p.join("\n"))+"</p>"}
+  else i++}
+ return o}
+
+// ---- the map
+const back={},kids={},title={};
+for(const c of D.concepts){for(const k in c.edges)for(const e of c.edges[k])(back[e.to]??=[]).push([k,c.id,e.why]);if(c.parent)(kids[c.parent]??=[]).push(c.id)}
+for(const ch of D.outline){title[ch.id]=ch.title;for(const s of ch.sections)title[s.id]=ch.title+" › "+s.title}
+for(const b in BACKEND)if(b!="all")$("be").add(new Option(BACKEND[b],b));
+for(const g in GROUP)$("st").add(new Option(GROUP[g],g));$("st").add(new Option("with a theorem","proof"));
+$("key").innerHTML=Object.entries(GROUP).map(([g,n])=>'<span class="c '+g+'">'+n+"</span>").join("");
+const hay=Object.fromEntries(D.concepts.map(c=>[c.id,(JSON.stringify(c)+(c.prior||[]).map(p=>JSON.stringify(D.papers[p.work]||""))).toLowerCase()]));
+let sel=null;
+const chip=(c,pv)=>'<button class="c '+(pv?"pv":"l"+c.level+" "+STATUS[c.status][0])+'" data-p="'+c.id+'" title="'+esc(c.idea)+'">'+inline(c.name)+"</button>";
+function ok(c){const b=$("be").value,s=$("st").value,q=$("q").value.toLowerCase().trim();return(q||s||c.level<=+$("lv").value)&&(!b||(c.backends||[]).some(x=>x==b||x=="all"))&&(!s||(s=="proof"?c.proof:STATUS[c.status][0]==s))&&(!q||hay[c.id].includes(q))}
+const chips=a=>a.filter(ok).map(c=>chip(c)).join("");
+function draw(){let h="";const v=$("view").value,filt=$("q").value||$("st").value;
+ if(v=="layer")for(const[l,n]of D.layers){const x=chips(D.concepts.filter(c=>c.id.startsWith(l+".")).sort((a,b)=>a.level-b.level));if(x)h+="<h2>"+n+"</h2>"+x}
+ else if(v=="move")for(const m of D.concepts.filter(c=>c.kind=="move")){let x="";for(const[l,n]of D.layers){const y=chips(D.concepts.filter(c=>c.id.startsWith(l+".")&&(c.moves||[]).includes(m.id)));if(y)x+="<h3>"+n+"</h3>"+y}if(x)h+="<h2>"+esc(m.name)+"</h2><p>"+inline(m.idea)+"</p>"+x}
+ else for(const ch of D.outline){const f=s=>(s.seq||[]).filter(([k,i])=>C[i]&&ok(C[i])&&!(k=="preview"&&(filt||+$("lv").value<4))).map(([k,i])=>chip(C[i],k=="preview")).join("");let x=f(ch);for(const s of ch.sections){const y=f(s);if(y)x+="<h3>"+inline(s.title)+"</h3>"+y}if(x)h+="<h2>"+inline(ch.title)+"</h2>"+x}
+ $("map").innerHTML=(h||"<p>Nothing matches.</p>")+'<svg id="sv"></svg>';mark()}
+const go=(i,why)=>'<a data-p="'+i+'">'+inline(C[i]?.name??i)+"</a>"+(why?": "+inline(why):"");
+const ul=a=>"<ul>"+a.map(x=>"<li>"+x+"</li>").join("")+"</ul>", sec=(t,v)=>v?"<h4>"+t+"</h4>"+v:"";
+const file=(p,t)=>'<a href="../'+esc(p)+'">'+(t||esc(p))+"</a>";
+function told(c){if(!c.told||c.told=="map only")return"in the map only";const[f,a]=c.told.split("#");return file((f=="README"?"":"writeup/")+f+".md"+(a?"#"+a:""),inline(title[c.told]||c.told))}
+function work(k){const p=D.papers[k];if(!p)return"folklore";const t=esc(p.authors)+", <i>"+inline(p.title)+"</i>";return p.eprint?t+', <a href="https://eprint.iacr.org/'+k+'">ePrint '+k+"</a>":t+(p.url?', <a href="'+esc(p.url)+'">'+esc(p.where)+"</a>":p.where?", "+esc(p.where):"")}
+const src=e=>[...[].concat(e.file||[]).map(p=>file(p,esc(p.split("/").filter(Boolean).slice(-2).join("/")))),e.rows&&"rows "+esc([].concat(e.rows).join(" | ")),e.count&&"matches of <code>"+esc([].concat(e.count).join("  "))+"</code>",e.calc&&"<code>"+esc(e.calc)+"</code>",e.work&&work(e.work),e.note&&inline(e.note)].filter(Boolean).map(x=>"; "+x).join("");
+let rel=new Map();
+function show(i){const c=C[i];if(!c)return close();sel=i;if(decodeURIComponent(location.hash.slice(1))!=i)history.pushState(null,"","#"+i);rel=new Map();let e="";
+ const once=new Set(kids[i]),fresh=(k,j,why)=>(rel.has(j)||rel.set(j,k),why||!/needs|builds_on|enables/.test(k)||!once.has(j)&&once.add(j));
+ for(const k in EDGE){const sw='<span class="sw" style="border-color:'+EDGE[k][2]+'"></span>',a=(c.edges[k]||[]).filter(x=>fresh(k,x.to,x.why)),b=EDGE[k][1]?(back[i]||[]).filter(x=>x[0]==k&&fresh(k,x[1],x[2])):[];
+  if(a.length)e+=sec(sw+EDGE[k][0],ul(a.map(x=>go(x.to,x.why))));if(b.length)e+=sec(sw+EDGE[k][1],ul(b.map(x=>go(x[1],x[2]))))}
+ const own=new Set(),L=(k,t)=>(c[k]||[]).map(x=>(own.add(x.path),t+": "+file(x.path)+(x.names?" ("+esc(x.names)+")":"")));
+ const where=["text: "+told(c),...L("formula","formula"),...L("proof","Lean"),...L("code","code")],more=(D.material[i]||[]).filter(x=>!own.has(x[1]));
+ if(more.length)where.push("also linked from that passage: "+more.map(x=>file(x[1],inline(x[0]))).join(", "));
+ const made=c.kind=="move"?D.concepts.filter(x=>(x.moves||[]).includes(i)&&x.level<3).map(x=>go(x.id)):[];
+ $("side").innerHTML='<button id="x">close</button>'+(c.parent?'<div class="tags">under '+go(c.parent)+"</div>":"")+"<h2>"+inline(c.name)+'</h2><div class="tags">'+[c.kind,...(c.curves||[]).map(x=>OPS[x]),(c.backends||[]).map(x=>BACKEND[x]).join(", "),(c.ops||[]).map(x=>OPS[x]||x).join(", ")].filter(Boolean).join(" · ")+'</div><p class="lead">'+inline(c.idea)+"</p>"
+  +(c.obstacle?"<p><i>The obstacle.</i> "+inline(c.obstacle)+"</p>":"")+md(c.explain)
+  +(c.kind=="move"?"":sec("status",'<span class="c '+STATUS[c.status][0]+'">'+STATUS[c.status][1]+"</span> "+inline(c.status_note)+(c.reason?"<p><i>Why.</i> "+inline(c.reason)+"</p>":"")))
+  +sec("where",ul(where))+sec("what it is worth",c.worth?'<div class="t"><table>'+c.worth.map(w=>"<tr><td>"+inline(w.what)+"</td><td><b>"+inline(w.value)+'</b></td><td class="tags">'+esc([w.cpu,HOW[w.how]].filter(Boolean).join("; "))+src(w)+"</td></tr>").join("")+"</table></div>":"")
+  +sec("techniques",(c.moves||[]).map(m=>go(m)).join(", "))+sec("used by",made.length?ul(made):"")+sec("below it",kids[i]?ul(kids[i].map(k=>go(k))):"")+e
+  +sec("prior work",(c.prior?ul(c.prior.map(p=>work(p.work)+(p.note?": "+inline(p.note):"")+' <span class="tags">('+[REL[p.relation],p.via?"seen in "+p.via:""].filter(Boolean).join("; ")+")</span>")):""))
+  +sec("detail",md(c.detail))+sec("sources of the figures",c.basis?ul(c.basis.map(b=>inline(b.of)+' <span class="tags">'+src(b).slice(2)+"</span>")):"");
+ $("side").scrollTop=0;document.body.classList.add("open");mark()}
+function close(){sel=null;rel=new Map();if(location.hash)history.pushState(null,"",location.pathname+location.search);document.body.classList.remove("open");
+ $("side").innerHTML="<h2>"+D.concepts.length+" ideas</h2><p>Select one to see its description, the section that covers it, its formula, theorem and code, its measured or counted gain, and related ideas.</p><p>The records name our C, Rust and Go implementations (code/small, go) and the experiments beside them (bench, examples).</p>";mark()}
+function mark(){const at={};document.querySelectorAll("#map .c").forEach(x=>{const j=x.dataset.p;x.classList.toggle("sel",j==sel);x.classList.toggle("rel",rel.has(j));x.classList.toggle("dim",!!sel&&j!=sel&&!rel.has(j));if(!x.classList.contains("pv"))at[j]??=x});
+ const s=$("sv");if(!s)return;s.innerHTML="";if(!at[sel])return;const m=$("map").getBoundingClientRect(),p=x=>{const r=x.getBoundingClientRect();return[r.left+r.width/2-m.left,r.top+r.height/2-m.top]},A=p(at[sel]);
+ s.setAttribute("width",m.width);s.setAttribute("height",m.height);
+ s.innerHTML=[...rel].map(([j,k])=>{if(!at[j])return"";const B=p(at[j]);return'<path d="M'+A+" Q"+[(A[0]+B[0])/2+40,(A[1]+B[1])/2]+" "+B+'" fill="none" stroke="'+EDGE[k][2]+'" stroke-width="1.6"/>'}).join("")}
+document.addEventListener("click",e=>{const t=e.target.closest("[data-p]");if(t){show(t.dataset.p);if(t.tagName=="A")document.querySelector('#map .sel')?.scrollIntoView({block:"center"})}else if(e.target.id=="x"||e.target.closest("#map"))close()});
+document.addEventListener("keydown",e=>e.key=="Escape"&&close());
+for(const i of["view","lv","st","be","q"])$(i).oninput=draw;
+addEventListener("resize",mark);addEventListener("popstate",()=>show(decodeURIComponent(location.hash.slice(1))));
+if(innerWidth<=820){$("kd").open=false;$("lv").value=2}draw();show(decodeURIComponent(location.hash.slice(1)));document.querySelector("#map .sel")?.scrollIntoView({block:"center"});
+</script></html>

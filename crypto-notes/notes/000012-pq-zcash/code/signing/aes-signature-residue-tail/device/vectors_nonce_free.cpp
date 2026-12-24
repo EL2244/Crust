@@ -1,0 +1,5 @@
+#include "relation.h"
+// FMT n : lines "input(288 B) sig"; FMT 0: verify lines "input sig"
+int main(int c,char**v){fields();Rel S=relS();Par P=atoi(v[1])==69?Par{69,864,5,8,27,6,0,0,135,5,1}:atoi(v[1])==70?Par{70,1472,6,8,23,6,0,0,138,5,1}:Par{71,4352,8,8,17,6,0,0,136,5,1};P.init(S);int n=atoi(v[2]);srand(7);
+ if(!n){static char a[999],b[40000];while(scanf("%998s %39999s",a,b)==2){Bytes p,s;auto hx=[](char c){return c<58?c-48:c-87;};for(char*q=a;*q;q+=2)p.push_back(hx(q[0])<<4|hx(q[1]));for(char*q=b;*q;q+=2)s.push_back(hx(q[0])<<4|hx(q[1]));D*d=(D*)&p[0];printf("%d\n",verify(S,P,P.gid(S,d[1]),d[7].w,(u8*)(d+4),s));}return 0;}
+ for(int i=0;i<n;i++){D d[9]={},z,zc;for(int j=0;j<224;j++)((u8*)d)[j]=rand()>>7;d[2]={(u32)i,0,0,0};u8 pk[32];keygen(S,d[0],d[1],i,z,zc,pk);for(int j=0;j<4;j++)d[7].w[j]=pack(pk+8*j);Bytes s;if(c>3)LOG=stderr;sign(S,P,P.gid(S,d[1]),d[3],zc,(u8*)&z,pk,(u8*)(d+4),d[5],d[6],s);for(int j=0;j<288;j++)printf("%02x",((u8*)d)[j]);printf(" ");for(u8 x:s)printf("%02x",x);puts("");}}

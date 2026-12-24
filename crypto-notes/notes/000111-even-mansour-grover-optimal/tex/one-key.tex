@@ -1,0 +1,44 @@
+\section{One key}\label{sec:one-key}
+
+Now let every round key be $K$. We are aiming for $\sqrt N$ queries, which means that at each query the probability of a tie must not be much above $1/N$. We take five votes in each segment, so that a tie is possible only if the pair of paths hits the database in two rounds besides the queried one. For $q\le\sqrt N$, the probability of two accidental hits is about $(q/N)^2\le1/N$.
+
+It is no longer true, though, that all hits are accidents. If the attacker guesses the key, it can follow a path through every round. A \emph{chain} for the key $K$ is a run of entries in consecutive rounds such that each output, XORed with $K$, is the next input. Accidents aside, a tie always involves a chain for the true key that joins the queried point to two other swap rounds. Since the true key is independent of the database, we are led to ask: \emph{how many keys have such a chain at one point?} Each branch of Grover's search encrypts under one guess, so for that attack the answer is one. It would be convenient if nearly the same held for every attacker.
+
+For our count to work, the chain must cover four rounds, including the query. A chain that does so is \emph{long}. We can force the chain to be long by spacing the votes out over rounds $1,2,4,5,7$ of a segment, since any three votes then span at least four rounds. Segments of seven again bring the total to eleven rounds.
+
+\subsection{Many keys at one point}
+
+Unfortunately, many keys can have a long chain at the same point. For example, an attacker may pick an input $x$ of some round and decrypt backwards from $x$ through three rounds under each of $q/3$ keys (Figure~\ref{fig:fan}). After that, a single query at $x$ completes a long chain for every one of them.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=13mm,y=7.5mm,font=\small]
+\foreach \i in {1,2,3,4}{\fill[black!8] (2*\i-2,-.5) rectangle (2*\i-1,2.5);\node at (2*\i-1.5,2.95){round $\i$};}
+\foreach \j/\k in {2/1,1/2,0/3}{
+\node[left] at (-.15,\j){key $K_\k$};
+\draw[thick] (0,\j)--(1,\j);\draw[line width=2.2pt] (2,\j)--(3,\j) (4,\j)--(5,\j);
+\draw[densely dotted,thick] (1,\j)--(2,\j) (3,\j)--(4,\j) (5,\j)--(6,1);
+\foreach \i in {0,...,5}\fill (\i,\j) circle (2pt);}
+\draw[thick,fill=white] (6,1) circle (3pt);\node[right=3pt] at (6,1){$x$};
+\draw[-Stealth] (1,-1.05) node[below]{endpoint}--(1,-.2);\draw[-Stealth] (6,-1.05) node[below]{endpoint}--(6,.75);
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}] (2,-.75)--node[below=6pt]{short chain}(5,-.75);
+\end{tikzpicture}
+\caption{Chains for three keys, all waiting for one query at $x$. Solid lines are entries of the database, and dotted lines add the key.}\label{fig:fan}
+\end{figure}
+
+A classical proof could tolerate this, since it happens once and tests fewer keys than there were queries. A quantum attacker, on the other hand, can remove an answer from the database by uncomputing it, and then ask again. At every query we would have to allow a tie with probability about $q/N$, limiting the proof to $N^{1/3}$.
+
+Even so, this attacker is no better off. It spent three queries on each key, and a direct test of that key would also have taken only a constant number. We should therefore give up on those keys one at a time, while their chains are being built. We do this by declaring some keys \emph{bad} and discarding the part of the state where the true key is bad. Since a database has no history, the rule for which keys are bad must depend only on the current entries. We have two requirements for the rule: that few of the remaining keys have a long chain at any given point, and that any one query makes few keys bad.
+
+\subsection{Cuckoo hashing picks the bad keys}
+
+Two entries in neighboring rounds are the fewest that determine a key. Any two form a \emph{short chain} for exactly one key, found by taking the XOR of the output and the input that are supposed to meet. Under that key, the short chain would extend to one point in the round before and one in the round after. These are its two \emph{endpoints}, and to include them we look at four consecutive rounds, as in the figure. The \emph{recorded} points are those that belong to an entry of the database. When both endpoints of a short chain in the middle rounds are recorded, the chain has become long.
+
+Set up a hash table whose buckets are the unrecorded points, each with a capacity of $L=24n^3$ items. The items are the short chains of all keys together. An item may be stored at either of its endpoints, as in cuckoo hashing \cite{PR04}. Insert the items in a fixed order, rearranging earlier ones whenever that makes room. \emph{A key is bad if one of its short chains does not fit.} We do this for every four consecutive rounds.
+
+The first requirement is immediate. In a chain that already has four entries, there is no bucket for the middle two, which makes its key bad. As for a chain of three that a query at $x$ would extend, the short chain next to $x$ cannot be stored anywhere but at $x$, so at most $L$ keys with such a chain are not bad. In the example, the bucket $x$ is full after the first $L$ chains. From then on, each chain makes one more key bad.
+
+For the second requirement, we use the fact that the sets of items that fit form a matroid. It follows that an item which does not fit still does not fit when entries are added, and that the number of such items is the least possible. This reduces the problem to bounding how much one query can raise that number. A query to an outer round removes one bucket and displaces at most $L$ items. A query to a middle round, say round $2$, seems worse in that it creates up to $q$ short chains at once. The attacker may know their endpoints in round $4$ ahead of time. But the chains all have different keys, and therefore different endpoints in round $1$. The random answer scatters these endpoints over all $N$ points. If only $O(q)$ points are full or recorded, then on average only $O(q^2/N)=O(1)$ of the new chains fail to find room in round $1$.
+
+We must still check that few buckets have to be full. The attacker can fill one by spending queries on it, but filling many more than $q$ would mean arranging the same entries into chains that crowd many different points. Given that the attacker chooses only one side of each entry, it is very unlikely to manage this. Classical proofs use statements of the same sort, known as \emph{sum-capture} bounds \cite{CLL+14,TZ21}. We prove our version in Lemmas~\ref{even-mansour-grover-optimal:lem:sparse} and~\ref{even-mansour-grover-optimal:lem:fewchains}: with overwhelming probability, every set $X$ of points contains both endpoints of at most $6n^3(|X|+q)$ short chains. This bound is the source of the $n^3$.
+
+To sum up, a query affects $O(n^3)$ keys on average, compared with one for a query to an ideal cipher. The total error comes to $q\cdot O\bigl(\sqrt{n^3/N}\bigr)$, as Theorem~\ref{even-mansour-grover-optimal:thm:main} claims for the Q2 model. In the Q1 model our lies can be limited to the ciphertexts the attacker asks for, and a single segment with three votes is enough (Section~\ref{even-mansour-grover-optimal:sec:classical}).

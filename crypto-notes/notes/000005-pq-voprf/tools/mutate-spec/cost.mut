@@ -1,0 +1,280 @@
+# Running time: steps, machines, driver and timed claims.
+
+## cost-bound-weight | weaker | the weight of a call is not compared
+@ Spec/Cost/Machine.lean
+- w q ≤ n ∧ ∀ r
++ (w q ≤ n ∨ True) ∧ ∀ r
+! needed: too_slow is false; any machine runs in any time
+? too_slow
+
+## cost-bound-sum | weaker | weights are not added up
+@ Spec/Cost/Machine.lean
+- (k r).Bound w (n - w q) P
++ (k r).Bound w (n - 0 * w q) P
+! needed: ticks_add is false; t would bound each step alone
+? ticks_add
+
+## cost-bound-result | weaker | the result is not tested
+@ Spec/Cost/Machine.lean
+- | .pure a, _, P => P a
++ | .pure a, _, P => P a ∨ True
+! needed: refuses is false
+? refuses
+
+## cost-runs-ticks | weaker | ticks are free in Runs
+@ Spec/Cost/Machine.lean
+- B.Bound (Sum.elim (fun | .tick n => n | .word => 1) fun _ => 1) t (·.isSome)
++ B.Bound (Sum.elim (fun | .tick n => 0 * n | .word => 1) fun _ => 1) t (·.isSome)
+! needed: too_slow is false
+? too_slow
+
+## cost-runs-words | weaker | words are free in Runs
+@ Spec/Cost/Machine.lean
+- B.Bound (Sum.elim (fun | .tick n => n | .word => 1) fun _ => 1) t (·.isSome)
++ B.Bound (Sum.elim (fun | .tick n => n | .word => 0) fun _ => 1) t (·.isSome)
+! needed: word_step is false
+? word_step
+
+## cost-runs-calls | weaker | oracle calls are free in Runs
+@ Spec/Cost/Machine.lean
+- B.Bound (Sum.elim (fun | .tick n => n | .word => 1) fun _ => 1) t (·.isSome)
++ B.Bound (Sum.elim (fun | .tick n => n | .word => 1) fun _ => 0) t (·.isSome)
+! needed: call_step is false
+? call_step
+
+## cost-runs-refuse | weaker | a refusal counts as a run
+@ Spec/Cost/Machine.lean
+- t (·.isSome)
++ t (fun o => o.isSome ∨ True)
+! needed: refuses is false
+? refuses
+
+## cost-calls-free | weaker | oracle calls are not counted
+@ Spec/Cost/Machine.lean
+- B.Cost (Sum.elim (fun _ => 0) fun _ => 1) n
++ B.Cost (Sum.elim (fun _ => 0) fun _ => 0) n
+! needed: call_step is false; the count of PRF queries would be empty
+? call_step
+
+## cost-tree-steps | weaker | code takes no steps
+@ Spec/Cost/Machine.lean
+- .query (.inl r.steps)
++ .query (.inl (0 * r.steps))
+! needed: code_steps is false
+? code_steps
+
+## cost-run-steps | weaker | a trace has no steps
+@ Spec/Cost/Code.lean
+- ⟨Option.ofResult m, t.length, Cost.asked t⟩
++ ⟨Option.ofResult m, 0 * t.length, Cost.asked t⟩
+! needed: code_steps is false
+? code_steps
+
+## cost-exec-steps | weaker | the table code takes no steps
+@ Spec/Cost/TableCode.lean
+- op (.tick t.length)
++ op (.tick (0 * t.length))
+! needed: exec_steps is false
+? exec_steps
+
+## cost-table-ticks | weaker | the table drops ticks
+@ Spec/Cost/TableCode.lean
+- | .tick n, T => (·, T) <$> op (.tick n)
++ | .tick n, T => (·, T) <$> op (.tick (0 * n))
+! needed: table_ticks is false
+? table_ticks
+
+## cost-serve-ticks | weaker | the driver drops the adversary's ticks
+@ Spec/Cost/Drive.lean
+- | .inl (.inl n), s => (·, s) <$> E.tick n
++ | .inl (.inl n), s => (·, s) <$> E.tick (0 * (show ℕ from n))
+! needed: serve_ticks is false; the machines would not pay for the adversary's run
+? serve_ticks
+
+## cost-go-write | weaker | messages are written for free
+@ Spec/Cost/Drive.lean
+- E.tick (size m.2 + ws.length)
++ E.tick (0 * (size m.2 + ws.length))
+! needed: go_writes is false
+? go_writes
+
+## cost-route-steps | weaker | the routing test takes no steps
+@ Spec/Cost/Drive.lean
+- Upper.op (.tick (P.routeTr s).length)
++ Upper.op (.tick (0 * (P.routeTr s).length))
+! needed: route_steps is false
+? route_steps
+
+## cost-ask-steps | weaker | a hash call costs no step per byte
+@ Spec/Cost/Code.lean
+- ops written ++ .hash m :: ops 17
++ ops (0 * written) ++ .hash m :: ops 17
+! needed: hash_steps is false
+? hash_steps
+
+## cost-istick | fails | a tick of zero steps pays for a word
+@ Spec/Cost/Layer.lean
+- 1 ≤ (show ℕ from n)
++ 0 ≤ (show ℕ from n)
+! needed: zero_tick is false; coins would be free
+
+## cost-isstep | fails | the same for the machines
+@ Spec/Cost/Claims.lean
+- | .inl (.tick n) => 1 ≤ n | _ => False
++ | .inl (.tick n) => 0 ≤ n | _ => False
+! needed: zero_tick is false; coins would be free
+
+## cost-copied | weaker | declassified words are copied for free
+@ Spec/Cost/Shown.lean
+- (t.map Leak.Bound.words).sum
++ 0 * (t.map Leak.Bound.words).sum
+! needed: copied_words is false
+? copied_words
+
+## cost-sim-steps | weaker | the sponge simulator's code takes no steps
+@ Spec/Sponge/Timed.lean
+- fun _ => t.length)
++ fun _ => 0 * t.length)
+! needed: sim_steps is false
+? sim_steps
+
+## cost-sim-panic | weaker | a panic of the sponge simulator is free
+@ Spec/Sponge/Timed.lean
+- .elim (2 ^ 256) fun
++ .elim (0 * 2 ^ 256) fun
+! needed: sim_panic is false
+? sim_panic
+
+## cost-weights-step | weaker | steps of the POPRF simulator are free
+@ Proof/Defs/Cost/PrfSimClaim.lean
+- ![⟨1, 1, 0, 1⟩,
++ ![⟨0, 1, 0, 1⟩,
+! needed: prfSim_steps is false
+? prfSim_steps
+
+## cost-cheap-empty | weaker | no key's machines need be cheap
+@ Spec/Cost/Claims.lean
+- ∀ i < u, M.Run
++ ∀ i < 0 * u, M.Run
+! needed: cheap_all is false; the claim on time would be empty
+? cheap_all
+
+## cost-cheap-fair | weaker | machines may draw any coins
+@ Spec/Cost/Claims.lean
+- (Words isTick A → M.Fair (F i))
++ (Words isTick A → M.Fair (F i) ∨ True)
+! needed: cheap_all is false
+? cheap_all
+
+## cost-effort-short | weaker | strings below 2^10 bytes
+@ Spec/Cost/Claims.lean
+- ∀ b ∈ m, b.length < 2 ^ 30 then
++ ∀ b ∈ m, b.length < 2 ^ 10 then
+! needed: honest_hyps is false; no real request fits
+? honest_hyps
+
+## cost-solves-extra | weaker | the sum of advantages has 1 more
+@ Spec/Cost/Claims.lean
+- (M.onPrf F).prog)\n
++ (M.onPrf F).prog) + 1\n
+~ Proof/Impl/ReduceOmuMain.lean
+- + prfAdv P (redPrf B) := by
++ + prfAdv P (redPrf B) + 1 := by
+? SuiteId.solves_zero
+
+## cost-server-extra | weaker | the bound has 1 more
+@ Spec/Cost/Claims.lean
+- T ^ 2 / 2 ^ num(digestBits - 4) + 1 / 2 ^ 200)
++ T ^ 2 / 2 ^ num(digestBits - 4) + 1 / 2 ^ 0)
+? solves_large
+
+## cost-alike-none | weaker | no program is alike another
+@ Spec/Cost/Claims.lean
+- (untimed A).run h t = (untimed B).run h t
++ (untimed A).run h t = (untimed B).run h t ∧ False
+! needed: password_hyps is false; the password claim would be empty
+? password_hyps
+
+## cost-ticks-free | fails | the adversary's ticks are not bounded
+@ Spec/Cost/Drive.lean
+- A.Cost (Sum.elim (Sum.elim (fun n : ℕ => n) fun _ => 0) fun _ => 0) t
++ A.Cost (Sum.elim (Sum.elim (fun n : ℕ => 0 * n) fun _ => 0) fun _ => 0) t
+! needed: the machines pass the ticks on, so no bound on time holds
+
+## cost-over-key | fails | 2^41 steps per key
+@ Spec/Cost/Claims.lean
+- 2 ^ 61 * (n.key
++ 2 ^ 41 * (n.key
+! proof-only: the proved bound for KeyGen is 2^49 steps; worst case, not shown tight
+
+## cost-over-eval | fails | 2^28 steps per request
+@ Spec/Cost/Claims.lean
+- 2 ^ 48 * (n.eval
++ 2 ^ 28 * (n.eval
+! proof-only: the proved bound for verifying a request is 2^31 steps; worst case, not shown tight
+
+## cost-over-bytes | fails | bytes of calls are free
+@ Spec/Cost/Claims.lean
+- 2 ^ 26 * l
++ 0 * l
+! needed: the driver writes each byte
+
+## cost-over-start | fails | 2^55 steps per start of the victim's client
+@ Spec/Cost/Claims.lean
+- 2 ^ 75 * n.start
++ 2 ^ 55 * n.start
+! proof-only: upper bound on Blind under the forger; worst case, not tight
+
+## cost-strings-eval | fails | requests weigh 2^4 in T
+@ Spec/Cost/Claims.lean
+- 2 ^ 24 * n.eval
++ 2 ^ 4 * n.eval
+! needed: verifying a request hashes 2^19 strings
+
+## cost-prf-calls | fails | no PRF queries for the final check
+@ Spec/Cost/Claims.lean
+- ((2 * Z.P.nMain + Z.P.nChk) * e + v + 1)
++ ((Z.P.nMain + Z.P.nChk) * e + v + 1)
+! needed: the final check asks n_main symbols per request
+
+## cost-no-prf | fails | no PRF term
+@ Spec/Cost/Claims.lean
+- + prfAdv
++ + 0 * prfAdv
+! needed: a forger that breaks the PRF wins
+
+## cost-no-uv | fails | no term for U and V
+@ Spec/Cost/Claims.lean
+- + ∑ j, mlweAdv
++ + 0 * ∑ j, mlweAdv
+! needed: U and V hide the key
+
+## cost-one-key | fails | the bound for one key only
+@ Spec/Cost/Claims.lean
+- ∑ i ∈ Finset.range u,
++ ∑ i ∈ Finset.range (min u 1),
+! needed: the forger may attack another key
+
+## cost-corrupts | fails | corruptions are not counted
+@ Spec/Cost/Claims.lean
+- | .corrupt _ => 1 | _ => 0
++ | .corrupt _ => 0 | _ => 0
+! needed: each corruption costs the machines steps
+
+## cost-machine-wrong | fails | every machine attacks key 0
+@ Spec/Cost/Data.lean
+- (guessLayer id (u128 i))
++ (guessLayer id (u128 (0 * i)))
+! needed: forgeries against other keys are lost
+
+## cost-fuel | fails | the driver stops after 2^4 steps
+@ Spec/Cost/Drive.lean
+- def fuel : ℕ := 2 ^ 64
++ def fuel : ℕ := 2 ^ 4
+! needed: the machines would refuse
+
+## cost-words-any | fails | any coin counts as a paid word
+@ Spec/Cost/Layer.lean
+-   | pure (a) : Words tick (.pure a)
++   | pure (a) : Words tick (.pure a)\n  | coin (p : PMF Word) (k) : (∀ w, Words tick (k w)) → Words tick (.sample p k)
+! needed: free_coin is false; machines could draw from any law

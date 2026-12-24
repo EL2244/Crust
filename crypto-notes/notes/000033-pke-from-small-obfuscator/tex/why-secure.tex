@@ -1,0 +1,49 @@
+\section{Why it is secure}\label{sec:ph-why}
+
+The claim we are proving is that, given the public key, the ciphertext and the session key together look random (Theorem~\ref{pke-from-small-obfuscator:obf:thm:kem}). The reasoning risks being circular: they look random only if the sender's secret $x$ is hidden, and $x$ is hidden only if they do not leak it.
+
+A thought experiment avoids the circularity. In it, $\ProgStart$ lies to the sender by substituting a random string for the tag of $x$, and he continues with the honest programs $\ProgStep_i$. The experiment is a middle step between the real world and the one we are aiming for.
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+World & The published $\ProgStart$ & The ciphertext and session key\\
+\midrule
+real & is honest & come from running the programs on $x$\\
+middle & lies at $x$ & come from running the programs on $x$, \emph{and} are uniform\\
+ideal & is honest & are uniform\\
+\bottomrule
+\end{tabular}
+\end{center}
+The first two worlds look alike whether or not $x$ is known, so the move to the middle does not assume that $x$ is hidden. In the middle world the ciphertext and key reveal nothing about $x$, and we can appeal to its secrecy to take the lie back.
+
+\subsection{A random first tag leads to a random ciphertext and key}\label{sec:ph-backwards}
+
+Let $x$ be fixed, and let $y$ be any ciphertext and $t$ any session key. Together $x$ and $y$ determine each program's input, which determines the string $u_i$ the sender takes from that program. He computes $(y_i,t_{i+1})=u_i+t_i$. Like any one-time pad, this can be run backwards: we start from $t_r=t$ and solve
+\[t_i=u_i+(y_i,t_{i+1})\qquad\text{for }i=r-1,\dots,0 .\]
+Thus exactly one first tag $t_0$ steers the sender to $(y,t)$. For any $x$ and any keys, a uniform first tag results in a uniform $(y,t)$.
+
+\subsection{Even the sender cannot detect the lie}\label{sec:ph-lie}
+
+Each step decrypts to a pseudorandom block and a pseudorandom tag if the sender has the true tag, and to junk if he has a false one. His only way of knowing which has happened would be to learn the true tag of one of his words by some other means, as the receiver can.
+
+The public key does not help him, because the programs obey the design rule. The key $k_i$ is confined to the programs that produce or consume his $i$-th word, and they follow that same word down the tree of $k_i$. To take advantage of this, we start in the real world and simulate each program along the path on which he runs it. The only information about the keys that goes into the simulation is the program's output on that path and the keys punctured at his words.
+
+The output of $\ProgStart$ can be dropped from this information. Whether that output is true or false, the backward recursion computes it from the other outputs, the ciphertext and the session key. In the information we keep, the true tag of $x$ appears just once, as the pad on the output of $\ProgStep_0$. This output therefore looks independent of the true block under the pad, and in the ciphertext we can swap the true block for a fresh uniform block. The sender's next word ends in the new block. Almost surely his word differs from the two that $\ProgStep_0$ would really produce, and that program's output mentions no others. So the true tag of his word likewise appears only as a pad, and the argument repeats along the chain until it replaces the session key.
+
+Each program $\ProgStep_i$ is now simulated along the sender's new path, but still from its true sibling states and its true output. That justifies restoring its real encoding, after which we are in the middle world.
+
+\subsection{The lie can be taken back}\label{sec:ph-branch}
+
+By now the ciphertext, the session key and the programs $\ProgStep_i$ are independent of $x$. The last trace of the secret is in $\ProgStart$, which is simulated along the path to $x$ with a false output. The next step is to put the honest $\ProgStart$ back without losing the random ciphertext and key.
+
+Path hiding always preserves outputs, so we build in a mechanism for changing them. The state of $\ProgStart$ contains a random string $v$. At every input, the program derives an $N$-bit key from that input and tries to decrypt $v$. If the plaintext begins with $2N$ zeros, the program takes the \emph{hidden branch}, which reads the rest of the plaintext as instructions for the output. There are only $2^N$ keys to try, and therefore at most a fraction $2^{-N}$ of the strings $v$ ever cause the branch to be taken.
+
+In the proof we set $v$ to an encryption of the target $(y,t)$ and the keys of all the programs, under the key derived from $x$. On finding them, the branch runs the chain backwards for the current input and outputs the first tag that leads to $(y,t)$. Its output at $x$ is identical to the lie, so a real encoding of this program can replace the simulation.
+
+This program no longer identifies the sender's input. As $x$ has $3N$ bits, about $2^{2N}$ inputs share its key, and the branch steers every one of them to the same $(y,t)$. All dependence on the secret $x$ is now through that key. The key is a short hash of the secret and is almost uniform. Together these facts imply that $v$ looks random. Switching it back to a random string removes the lie, and we finish with the real public key, a uniform ciphertext and a uniform session key.
+
+One step above deserves a closer look. The key also had to be secret when we first changed $v$, at a time when the simulation could still reveal $x$. To cover both moments, we define the key as $Hx+q[x]$, where the random matrix $H$ is the hash and $q$ is one more tree key. The simulation's only copy of $q$ is punctured at $x$, and the second term keeps the key secret until the first takes over.
+
+\subsection{Chosen ciphertexts}
+
+The argument holds from start to finish even if the attacker is given $k_r$ punctured at the ciphertext. She can then decapsulate every other ciphertext without help. Security against chosen-ciphertext attacks follows when we use the session key to mask a bit and to authenticate the result (Proposition~\ref{pke-from-small-obfuscator:obf:prop:wrap}).

@@ -1,0 +1,54 @@
+\section{The model and the theorems}\label{kem-from-constant-noise-lpn:sec:theorems}
+
+\subsection{The cost model}\label{kem-from-constant-noise-lpn:sec:model}
+
+A \emph{program} runs on a machine with random-access memory and random bits. Its \emph{cost} is its length, counted in instructions, plus its number of bit operations in the worst case over all inputs, random bits and answers to its queries. The program incurs cost~$l$ when it draws, copies or adds $l$ bits, and cost~$2l$ when it compares two strings of $l$ bits. Every executed instruction, including a jump, a call or a return, costs at least~$1$. Jumps and calls have fixed targets, and a conditional jump tests one bit. One address gives access to any number of consecutive bits, and an address computed during the run costs its length. Any string is a valid address; hence the memory can also act as a table with keys of any length. A program starts with only its input in memory, and a subroutine gets blank memory at no cost. A subroutine can read and write both its own memory and the memories of the routines it was called from, each of which has a separate address space. When the subroutine returns, its memory is released. The \emph{memory} of a program is the largest number of bit positions that it has written to and not released at any one time. Our Lean formalization defines a close variant of this machine instruction by instruction, in \file{Definitions/Machine.lean}, and proves the same security theorem for it (Section~\ref{sec:lean}).
+
+We model SHAKE128 and SHAKE256 as independent random oracles, drawn after the program has been fixed. Different uses of one oracle in the scheme have inputs of different lengths or with different domain separators. Our rule for charging queries uses the number $153\,600=24\cdot6400\approx2^{17.23}$, which counts the AND and XOR operations of the Keccak permutation, apart from its round constants.
+
+\begin{definition}[cost of hashing]\label{kem-from-constant-noise-lpn:def:hashcost}
+A query names one of the two oracles, an input and a number $j\ge1$, and returns hash block~$j$ of the output. It costs $\max(153\,600,\ 4l)$, where $l$ is the number of bits in the input plus the number of binary digits of~$j$.
+\end{definition}
+
+Thus any one hash block of a short input costs one evaluation of the permutation, counted gate by gate. The term $4l$ only accounts for handling a very long input. The cost is $2^{24.2}$ to compute $\Tag$ as specified and $2^{41.2}$ to compute $\Slow$. A program with large tables can evaluate both Keccak and AES for less than their gate counts, by looking up the results of many gates at once. Neither our rule nor the $2^{143}$ for key search on AES-128 allows for that.
+
+\subsection{The two problems}
+
+\begin{definition}\label{kem-from-constant-noise-lpn:def:problems}
+A program \emph{solves} one of the following problems if it succeeds with probability greater than~$1/2$, over the instance and its own random bits.
+\begin{description}[leftmargin=3em,labelwidth=2.5em,font=\normalfont]
+\item[$\LPN$] A secret $s\in\F^{4352}$ is uniform. The program may draw any number of independent samples $(a,\ip as+e)$, at a cost of $4353$ each, where $a$ is uniform and $e$ is a noise bit. It must output~$s$.
+\item[$\SD$] A matrix $H$ with $1\,368\,000$ rows and $4520$ columns is uniform, and $x$ is a uniform set of $29$ of its rows. Given $H$ and $xH$, the program must output~$x$.
+\end{description}
+\end{definition}
+
+\subsection{Security}
+
+In the \emph{chosen-ciphertext game with $U$ keys and $N$ challenges}, where $N$ is a positive multiple of~$U$, the attacker receives $U$ independent public keys. It may ask at any time for \emph{challenges}, up to $N/U$ of them for each key. A challenge is made up of a ciphertext from $\Encaps$ and a string of $256$ bits. In the real game this string is always the shared key of the ciphertext. In the random game these strings are all independent and uniform. If $\Encaps$ has no output, the challenge is an error symbol. The attacker may also make \emph{decapsulation queries}, under any of the keys, on any string other than a challenge ciphertext it has received for that key. These queries do not count toward its cost. All queries and answers are passed in fixed arrays, and the array for a decapsulation query has the length of a ciphertext. The limits on the numbers of queries hold for arbitrary public keys and answers. The attacker outputs a bit, and its \emph{advantage} is the absolute difference between the probabilities of the output~$1$ in the two games.
+
+\begin{theorem}[security]\label{kem-from-constant-noise-lpn:thm:classical}
+Let $U\le2^7$ and $N\le2^{64}$. Suppose that no program with memory below $2^{144}$ solves $\LPN$ at cost $2^{245.5}$ or solves $\SD$ at cost $U\cdot2^{182.7}$. Then every attacker of cost~$T$ that makes at most $\qD$ decapsulation queries in the game with $U$ keys and $N$ challenges has advantage at most
+\[
+\frac{T+2^{26.9}\qD+2^{36}N+2^{38}U}{2^{143}}.
+\]
+\end{theorem}
+
+The term $2^{26.9}$ is the cost of comparing two ciphertexts, and $2^{36}$ is the cost of simulating one. Evaluated at $N=\qD=2^{64}$, the bound is below $(T+2^{100.1})/2^{143}$. The proof, spread over Sections~\ref{kem-from-constant-noise-lpn:sec:classical} to~\ref{kem-from-constant-noise-lpn:sec:sd}, uses both the theorem on the compression in Section~\ref{sec:compression-proof} and the following bound on failures. It constructs non-uniform solvers that have the index of a hybrid and a few probabilities written into their text.
+
+\subsection{Decryption failures}
+
+Fix the sets $x=(x_0,\dots,x_{L-1})$, the matrix~$A$ and a message. Consider an execution of step~3 of $\Enc$ and the first two steps of $\Decaps$ with a uniform inner code, a uniform matrix~$S$, and a uniform public string and uniform coins for the compression. A \emph{failure} is the event that the compression aborts or that the message is not a candidate. Let $f(x)$ be the largest probability of a failure over all matrices~$A$ and all messages.
+
+\begin{theorem}[failure probability]\label{kem-from-constant-noise-lpn:thm:failure}
+Let $x_0,\dots,x_{L-1}$ be independent uniform sets of $w$ rows. Then $\E f(x)<2^{-117.7}$.
+\end{theorem}
+
+If there is no failure, $\Decaps$ returns the sender's key unless another candidate has the same $384$-bit tag. In proving the theorem (Section~\ref{sec:failure}), we do not assume that the noise bits seen by the decoder are independent.
+
+\subsection{What is checked by machine}\label{sec:lean}
+
+The constants in the proofs are finite sums and recurrences. The programs in \file{code/checks} evaluate them in floating-point arithmetic.
+
+The folder \file{lean} proves Theorems~\ref{kem-from-constant-noise-lpn:thm:classical}, \ref{kem-from-constant-noise-lpn:thm:failure} and~\ref{kem-from-constant-noise-lpn:thm:compress} with the constants printed here. It uses Lean~4.34.1 and Mathlib, and the kernel checks all the arithmetic. The scheme is defined there down to the bits that are hashed. Attackers and solvers are programs for an explicit machine, and the costs of the solvers are proved. That machine handles address spaces and offsets differently from the one in Section~\ref{kem-from-constant-noise-lpn:sec:model}, so neither class of programs exactly contains the other. The random oracles are cut off at a finite length, and the security bound holds for all lengths above a threshold that depends on the attacker.
+
+The formal proof uses different intermediate estimates and therefore does not check the constants in our propositions and lemmas. Its solvers are simpler than ours but much longer, because they keep large tables in their text, which counts toward the cost and not toward the memory. The proved bounds on their lengths are about $2^{177}$ lines for $\SD$ and $2^{210}$ for $\LPN$, so the formal theorem does not cover an assumption that also limits the text to~$2^{144}$. Its README lists the differences.

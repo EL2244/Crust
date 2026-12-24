@@ -1,0 +1,80 @@
+\section{Alekhnovich's exchange}\label{sec:basic}
+All vectors and matrices are over $\F$. The \emph{weight} of a vector is its number of ones, and $\lg$ is the binary logarithm.
+
+\subsection{One noisy bit}
+Let $A$ be a public random $k\times k$ matrix. Consider a recipient who publishes $Av$ for a secret~$v$ and a sender who publishes $A\tp w$ for a secret~$w$. Either of them can compute the bit $\ip{Av}w=\ip v{A\tp w}$, rather like the parties in the exchange of Diffie and Hellman. Of course, an eavesdropper can solve for~$v$ and compute the same bit. Each party guards against this by flipping a few bits of the vector it publishes. The flips would destroy the agreement if $v$ and $w$ were dense, but a sparse vector reads only a small number of positions and could easily miss every flip.
+
+In detail, the exchange goes as follows. A \emph{secret vector} is a uniform vector of length $2k$ and weight~$t$, written as two halves of $k$ bits. The recipient picks a secret vector $(u,v)$ and publishes $y=u+Av$, a sum of $t$ columns of the matrix $(I\mid A)$ and therefore a syndrome. Finding $(u,v)$ from it is the decoding problem. The sender picks a secret vector $(x,w)$ and publishes the syndrome $a=x+A\tp w$. The sender's bit is $\ip yw$ and the recipient's is $\ip av$. In their sum, the matrix cancels:
+\begin{equation}\label{eq:noise}
+\ip yw+\ip av=\ip uw+\ip vx .
+\end{equation}
+The right side defines the \emph{noise bit}. It equals the parity of the number of positions in which the sparse vectors $(u,v)$ and $(w,x)$ overlap (Figure~\ref{fig:exchange}). That number is roughly Poisson with mean $t^2/2k$, so the two parties disagree with probability about
+\begin{equation}\label{eq:noiserate}
+\tfrac12\bigl(1-\mathrm e^{-t^2/k}\bigr).
+\end{equation}
+Our choice of $k\approx t^2$ puts this probability a little under a third.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,every node/.style={inner sep=2pt}]
+\node[font=\small\bfseries] at (2.3,3.45) {Recipient};
+\node[font=\small\bfseries] at (12.5,3.45) {Sender};
+\node at (2.3,2.85) {secret vector $(u,v)$};
+\node at (12.5,2.85) {secret vector $(x,w)$};
+\draw[-{Stealth},thick] (5.2,2.95)--(9.6,2.95) node[midway,above] {$y=u+Av$};
+\draw[-{Stealth},thick] (9.6,2.15)--(5.2,2.15) node[midway,above] {$a=x+A\tp w$};
+\node[draw,rounded corners=2pt,inner sep=4pt] at (2.3,2.1) {$\ip av=\ip{Av}w+\ip vx$};
+\node[draw,rounded corners=2pt,inner sep=4pt] at (12.5,2.1) {$\ip yw=\ip{Av}w+\ip uw$};
+\fill[blue!18] (5.55,0.1) rectangle (5.85,1.25);
+\draw (3.4,0.78) rectangle (11.4,1.13);
+\draw (3.4,0.22) rectangle (11.4,0.57);
+\draw[black!45] (7.4,0.78)--(7.4,1.13) (7.4,0.22)--(7.4,0.57);
+\foreach \x in {4.1,5.7,6.6,8.5,10.6} \draw[line width=2pt] (\x,0.78)--(\x,1.13);
+\foreach \x in {4.8,5.7,7.9,9.4,11.0} \draw[line width=2pt] (\x,0.22)--(\x,0.57);
+\node[anchor=east] at (3.3,0.955) {$(u,v)$};
+\node[anchor=east] at (3.3,0.395) {$(w,x)$};
+\end{tikzpicture}
+\caption{Alekhnovich's exchange. The two boxed bits share the term $\ip{Av}w$. Each position in which the two sparse vectors overlap (shaded) flips one of the bits.}\label{fig:exchange}
+\end{figure}
+
+\subsection{Many bits}
+One noisy bit is not a key, but each of the recipient's vectors can be paired with each of the sender's. If they publish $\ell_A$ and $\ell_B$ syndromes, they share $\ell_A\ell_B$ noisy bits. The sender encodes a randomly chosen \emph{message} with an error-correcting code, then adds its version of the shared bits as a one-time pad. The recipient removes its own version of the pad and corrects the noise. The shared key is the hash of the message.
+
+It is convenient to see the pad as part of the sender's syndromes. For a matrix $C$ with $k$ columns and at least $k$ rows, write
+\begin{equation}\label{eq:syn}
+\syn_C(u,v)=(u,0)+Cv ,
+\end{equation}
+where $(u,0)$ is $u$ padded with zeros. Let $\hat A$ be $A\tp$ with the recipient's syndromes $y_1,\dots,y_{\ell_A}$ appended as rows. Then $\syn_{\hat A}(x,w)$ is $x+A\tp w$ followed by the $\ell_A$ bits $\ip{y_i}w$ of the pad. In reading the following construction, it helps to take $\enc_j(\mu)$ to be $k$ zeros followed by the $j$th block of the encoded message.
+
+\begin{construction}[the basic KEM]\label{con:basic}
+The public parameters are a uniform matrix $A\in\F^{k\times k}$, a hash function $\Hash$, and fixed maps $\enc_1,\dots,\enc_{\ell_B}$ from $\{0,1\}^m$ to $\F^{k+\ell_A}$.
+\begin{description}[font=\normalfont\itshape,leftmargin=1.5em]
+\item[Key generation.] Draw independent secret vectors $e_i=(u_i,v_i)$ for $i=1,\dots,\ell_A$. The public key is the list of the syndromes $y_i=\syn_A(e_i)=u_i+Av_i$.
+\item[Encapsulation.] Draw a uniform \emph{message} $\mu\in\{0,1\}^m$ and independent secret vectors $f_j=(x_j,w_j)$ for $j=1,\dots,\ell_B$. The shared key is $\Hash(\mu)$, and the ciphertext is the list of the \emph{components}
+\[z_j=s_j+\enc_j(\mu),\qquad\text{where}\quad s_j=\syn_{\hat A}(f_j).\]
+\item[Decapsulation.] For $a\in\F^k$ and $b\in\F^{\ell_A}$ let $\strip(a,b)=(b_i+\ip a{v_i})_{i\le\ell_A}$. Find a message $\mu'$ whose \emph{codeword} $(\strip(\enc_j(\mu')))_j$ is close to $(\strip(z_j))_j$, and output $\Hash(\mu')$.
+\end{description}
+\end{construction}
+
+By~\eqref{eq:noise}, the linear map $\strip$ sends $s_j$ to $\ell_A$ noise bits, so the codeword of the message reaches the recipient through a noisy channel. The scheme owes its name to this channel. An eavesdropper, meanwhile, sees nothing unless she can tell syndromes from uniform strings, because uniform $s_j$ would hide the message perfectly.
+
+A short calculation explains how we end up with a megabyte. The cost of decoding goes up by about one bit with each error, and \SKi{} has $t=248$ errors. It needs $k=63\,744$ for the overlaps to be rare, which makes one syndrome 8~kB long. A bit that is wrong 31\% of the time carries only about a tenth of a bit of information. Making sure that decryption almost never fails means staying well below that capacity. A message of $m=144$ bits consequently uses $84\cdot78=6552$ shared bits, from $84+78=162$ syndromes.
+
+\subsection{The assumption}
+\begin{definition}[syndrome decoding]\label{def:sd}\label{shannonkem-from-random-codes:def:sd}\label{shannonkem-from-random-codes:def:sd-2}
+In the problem $\SD(n,r,t)$, the matrix $H$ is uniform in $\F^{r\times n}$, and $e\in\F^n$ is uniform among the vectors of weight~$t$. Given $H$ and the syndrome $He$, output~$e$.
+\end{definition}
+
+We use it with $n=2k$ and with $r$ slightly larger than~$k$. Put differently, it is learning parity with noise (LPN), with about $k$ unknowns, only $2k$ samples, and a fixed number of errors near $\sqrt k$. Its exact cost is defined only relative to a model of computation, which for us is Boolean circuits with random-access memory.
+
+\begin{definition}[programs]\label{def:program}
+A \emph{program} is a fixed sequence of two-input gates and memory accesses. A gate costs~$1$. An access reads or writes a word at a computed address, and costs one more than the total bit length of the address and the word. A program may use any number of memories, which are initially zero and have no other cost. A \emph{randomized program} of cost $T$ is a distribution on programs of cost at most~$T$.
+\end{definition}
+
+\begin{assumption}[decoding is hard at cost $W$]\label{ass:classical}\label{shannonkem-from-random-codes:ass:classical}\label{shannonkem-from-random-codes:ass:classical-2}\label{shannonkem-from-random-codes:ass:C}
+No program of cost at most $W$ solves $\SD(2k,r,t)$ with probability at least~$1/2$.
+\end{assumption}
+
+A program may include built-in advice, but it is fixed before the matrix is drawn. The assumption concerns one instance and a constant success probability. Published estimates and record computations measure the same thing.
+
+Our \emph{baseline} for judging a value of $W$ is the number of iterations Prange's algorithm needs for success probability~$1/2$, which is $\ln2\cdot\binom nt/\binom rt$. The \emph{margin} is the number of bits by which $W$ falls short of the baseline, rounded down. The baseline counts a full Gaussian elimination as one step. The best algorithms come close to the baseline; Section~\ref{sec:attacks} gives the reason.

@@ -1,0 +1,105 @@
+\section{The two oracles}\label{owf-can-help-key-agreement:sec:oracles}
+
+The random implementation $Z$ and the inverter $\Inv$ are defined in this section. We go on to prove in Section~\ref{owf-can-help-key-agreement:sec:security} that $\Inv$ does not break $Z$, and in Sections~\ref{owf-can-help-key-agreement:sec:inversion} and~\ref{owf-can-help-key-agreement:sec:doubling} that it inverts every circuit fixed in advance. Section~\ref{owf-can-help-key-agreement:sec:separation} draws the conclusions.
+
+\subsection{The implementation}\label{owf-can-help-key-agreement:sec:Z}
+
+Recall from Section~\ref{sec:attack} that each secret key was assigned some random data in each session. Formally the key points to an \emph{address}, where the session stores the data as an \emph{entry}.
+
+The oracle $Z=(Z_\lambda)_{\lambda\in\Lambda}$ is determined by the following independent uniform choices for each $\lambda$.
+
+\paragraph{Keys.} A bijection maps each secret key $a$ of Alice to a public key, a row index, an \emph{A-address} in $\bits^{u-\lambda}$, and \emph{masks} $\delta_1,\dots,\delta_n\in\bits^\lambda$. A second bijection maps each secret key $b$ of Bob to a public key and a \emph{B-address} in $\bits^{\tau-\lambda}$. The column index of $b$ is given by the last $\log\sqrt n$ bits of its address.
+
+\paragraph{Sessions.} We list the data attached to each session $\sigma$.
+\begin{itemize}
+\item A set $S\subseteq[n]$ and strings $\alpha_1,\dots,\alpha_n\in\bits^\lambda$. The table $\theta_\sigma$ has support $S$, with $\theta_\sigma(j)=\alpha_j$ for $j\in S$. A \emph{position} is an element of $S\times[L]$ and specifies one bit of a block with index in $S$.
+\item A code, consisting of a \emph{codeword} $w_k\in(\bits^L)^S$ for each \emph{label} $k\in\bits^u$.
+\item At each A-address, an \emph{A-entry} $(k,z)$, consisting of a label $k$ and \emph{noise} $z\in(\bits^L)^{[n]\setminus S}$. Its blocks $x=(x_1,\dots,x_n)$ are equal to $w_k$ on $S$ and to $z$ outside $S$.
+\item At each B-address, a \emph{B-entry} $(T,\rho)$, consisting of a sequence $T$ of $\tau$ positions and a \emph{pad} $\rho\in\bits^\tau$. The string of bits of $x$ at these positions is written $x|_T$. The entry is \emph{consistent} with $(x,m)$ if $m=x|_T\oplus\rho$. (If $S$ is empty, $T$ is empty and $x|_T$ means $0^\tau$.)
+\end{itemize}
+
+\paragraph{Queries.} A query always contains a secret key of one party and a public key of the other, which between them determine a pair $\sigma$ of public keys. The query \emph{refers} to the session $\sigma$ and \emph{reads} the entry of $\sigma$ at the address of the secret key. Queries have three possible forms.
+\begin{itemize}
+\item $\OA(a,\pkb)$ returns the public key and the row index of $a$, the corresponding row of $\theta_\sigma$, the blocks of the A-entry, and the passwords
+\[
+p_j=\alpha_j\quad(j\in S),\qquad p_j=\alpha_j\oplus\delta_j\quad(j\notin S).
+\]
+\item $\OB(b,\pka)$ returns the public key and the column index of $b$, the corresponding column of $\theta_\sigma$, the B-entry $(T,\rho)$, and $\alpha_j$ for every index $j$ that occurs in $T$.
+\item $\Dec(a,\pkb,m)$ finds the least B-address of the session whose entry is consistent with $(x,m)$, where $x$ denotes the blocks of the A-entry. It returns the secret key with public key $\pkb$ and this address, or $\bot$ if there is no such address.
+\end{itemize}
+Let $J$ be the set of indices that occur in $T$, and let Bob's reply be $x|_T\oplus\rho$. Then the functions of Definition~\ref{owf-can-help-key-agreement:def:list} are computed with one query each. The symbol $Z$ is used both for the oracle and for this collection of functions.
+
+\begin{definition}
+$Z_\lambda$ is \emph{good} if, in every session, $|S|\ge n/3$ and any two codewords with distinct labels agree in a fraction between $1/4$ and $3/4$ of the positions.
+\end{definition}
+
+\begin{lemma}\label{owf-can-help-key-agreement:lem:valid}
+For each $\lambda\in\Lambda$, $Z_\lambda$ is good except with probability $2^{-\lambda}$. With probability at least $1/2$, $Z$ is an implementation of $\cL$ whose correctness error is at most $2^{-\lambda/2-1}$ for every $\lambda\in\Lambda$.
+\end{lemma}
+\begin{proof}
+By Hoeffding's inequality, $Z_\lambda$ fails to be good with probability at most $2^{2\lambda}(e^{-n/18}+2^{2u+1}e^{-nL/24})\le2^{-\lambda}$.
+
+The first three conditions of Definition~\ref{owf-can-help-key-agreement:def:list} hold for every $Z$, since the public key, row index, address and masks of a uniform secret key are independent and uniform. Each B-entry other than Bob's is consistent with $(x,m)$ with probability $2^{-\tau}$, so the expected correctness error is at most $2^{-\lambda}$. Apply Markov's inequality and sum over $\Lambda$.
+\end{proof}
+
+\subsection{The inverter}\label{owf-can-help-key-agreement:sec:inv}
+
+Section~\ref{sec:inverter} spoke of adding secret keys. Since every string of the right length is already a secret key, an action actually adds more entries at existing addresses. Accordingly, an input counts once for every choice of entries that makes it a preimage.
+
+A circuit may use the helper with many security parameters at once, some of them possibly small enough for it to search through. We do not allow any actions or impose any rules at these small parameters. At the large parameters we impose the two ground rules of Section~\ref{sec:imagine}: no calls to $\Dec$, and at most one secret key of each party in each session.
+
+One other rule is required to deal with added entries of Bob. If such an entry is to stand out among the random ones, $y$ must predict its pad, which means predicting the bits of the chosen codeword at fresh positions. These bits can be predicted only if the circuit has seen the codeword. It may well have done so, though, by playing Alice. An example is the map from $(a,b)$ to $(a,\pkb,m)$. Despite being fixed in advance, it would get a new preimage from every action with the right codeword and reply. Hence the rule: a preimage must not combine an added entry of Bob with an older entry of Alice that has the codeword of the action. The argument of Section~\ref{sec:nothing} continues to work, because it uses the entries of only one action at a time, and because the challenger's codeword almost certainly occurs nowhere else in the oracle.
+
+We consider circuits with Boolean gates and oracle gates for $\OA$, $\OB$ and $\Dec$. The \emph{parameter} of an oracle gate, a key or a session is its security parameter $\lambda$. The \emph{size} of a circuit is the length of its description, which may be padded and is at least the number of its wires. In particular, $\lambda\le s$ for every parameter involved in a circuit of size $s$.
+
+\begin{definition}[large parameters and admissible circuits]\label{owf-can-help-key-agreement:def:admissible}
+For a given size $s$, a parameter $\lambda\le s$ is \emph{small} if $\lambda<100\log s$, and \emph{large} if it belongs to
+\[
+\Lambda_s=\{\lambda\in\Lambda:100\log s\le\lambda\le s\}.
+\]
+A session is large if its parameter is. A circuit of size $s$ is \emph{admissible} if it has no $\Dec$ gate with a large parameter.
+\end{definition}
+
+Fix an admissible circuit $C$ of size $s$ and a string $y$; the inverter will be asked for a preimage of $y$ under $C$. We associate with $C$ and $y$ a Markov decision process, specified in the next two definitions.
+
+\begin{definition}[states and runs]\label{owf-can-help-key-agreement:def:state}
+A \emph{state} $W$ consists of the same data as $Z$, except that each address of a large session holds a finite, possibly empty, list of entries, and that some pairs of an A-entry and a B-entry are marked as \emph{forbidden}. We regard $Z$ as a state with no forbidden pair.
+
+A \emph{run} in $W$ consists of an input of $C$ and a choice of one entry at each address that the resulting evaluation reads, such that
+\begin{itemize}
+\item in each large session, all $\OA$ gates use the same secret key and all $\OB$ gates use the same secret key;
+\item no two chosen entries form a forbidden pair.
+\end{itemize}
+The run \emph{uses} the chosen entries. Let $N(W)$ be the number of runs with output $y$.
+\end{definition}
+
+In the state $Z$, where there is no choice of entries to make, we identify a run with its input. It follows that $N(Z)$ counts the preimages of $y$ whose evaluation satisfies the first condition.
+
+\begin{definition}[actions and value]\label{owf-can-help-key-agreement:def:value}
+An \emph{action} $(\sigma,k,m)$ consists of a large session, a label and a string $m\in\bits^\tau$. Its \emph{parameter} is the parameter $\lambda$ of $\sigma$, and its \emph{cost} is $2^{-\lambda}$. It changes the state at random as follows.
+\begin{enumerate}
+\item An A-entry $(k,z)$ with uniform noise $z$ is added at a uniform A-address of $\sigma$.
+\item A B-entry $(T,m\oplus w_k|_T)$ with uniform $T$ is added at a uniform B-address of $\sigma$.
+\item The new B-entry forms a forbidden pair with each A-entry of $\sigma$ that has label $k$ and was present before the action.
+\end{enumerate}
+A \emph{strategy} chooses the next action, or stops, as a function of the states so far; its expected number of actions must be finite. The resulting sequence of states and actions is its \emph{trajectory}. If the strategy stops in the state $W'$, its \emph{payoff} is $\ln(1+N(W'))$ minus the total cost of its actions. The \emph{value} $V(W)$ is the supremum of the expected payoff over all strategies that start in $W$.
+\end{definition}
+
+\begin{lemma}\label{owf-can-help-key-agreement:lem:value}
+Let $W$ be a state with at most two entries at each address, and suppose that $\Lambda_s$ is not empty.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item If $W'$ is reached from $W$ by actions of total cost $\gamma$, then $\ln(1+N(W'))\le s^2+\gamma/2$.
+\item $\ln(1+N(W))\le V(W)\le s^2$.
+\item Deleting entries from $W$ does not increase its value.
+\item If $W'$ results from $W$ by a fixed action with parameter $\lambda$, then $\E V(W')\le V(W)+2^{-\lambda}$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+In~(a), at most $2^s\gamma$ actions are taken, so $N(W')\le2^s(2+2^s\gamma)^s\le2^{s+s^2}(1+\gamma)^s$. As $s\ln(1+\gamma)\le\gamma/2+s\ln(2s)$ and $s\ge2^{10}$, this gives~(a) and the upper bound in~(b). For the lower bound, stop at once. For~(c), a strategy in $W$ can ignore the entries in question, since they do not affect which other pairs are forbidden. For~(d), it can begin with the given action and continue almost optimally; $V(W')$ is finite by~(a).
+\end{proof}
+
+\begin{definition}[the inverter]\label{owf-can-help-key-agreement:def:inv}
+A query to $\Inv$ of size $s$ consists of an admissible circuit $C$ of size $s$, a string $y$ of its output length, and a \emph{salt} in $\bits^s$. Given $Z$, the answers to all queries are chosen independently and then fixed. With $N$ and $V$ defined by the $C$ and $y$ of the query, each of the $N(Z)$ runs with output $y$ is returned with probability $e^{-V(Z)}$, and $\bot$ is returned with the remaining probability. We denote this distribution by $\mu_Z$, omitting the query from the notation. Malformed queries are answered by $\bot$.
+\end{definition}
+
+The distribution $\mu_Z$ is well defined because $N(Z)\le e^{V(Z)}$. It depends only on the $Z_\lambda$ with $\lambda\le s$. We include the salt solely in order to obtain independent answers for the same $C$ and $y$. Circuits do not have $\Inv$ gates.

@@ -1,0 +1,46 @@
+import NistP.Routines.A64.Base384.Set0
+import NistP.Routines.A64.Base384.Set1
+import NistP.Routines.A64.Base384.Set2
+import NistP.Routines.A64.Base384.Set3
+import NistP.Routines.A64.Base384.Odd
+import NistP.Routines.A64.Lifted
+import NistP.Cores.A64P384.Stage
+/-! # The functions of [k]G on P-384 -/
+set_option exponentiation.threshold 600
+set_option maxRecDepth 8000
+namespace NistP.Routines.A64.Base384
+open Isa Isa.Core Isa.X86 Isa.Sym NistP.Word Isa.Word NistP.Arith NistP.Cores NistP.Cores.A64P384 NistP.Cores.P384Adx
+
+/-- The parts, the readers of the tables (59), the recoding (63), the pieces of the code (from 64), and the look-ups in the form of the model (78).
+Numbers 64 and 69 to 72 hold functions that equal those of the code (`impl_odd`, `impl_look`). -/
+def table : Table := [PARTS, some read0, some read1, some read2, some read3, some (signsFn 0xff000000),
+  some oddAlt, some code.front0.fn, some code.front1.fn, some code.front2.fn, some code.front3.fn, some flat.spread0, some flat.spread1, some flat.spread2, some flat.spread3,
+  some code.first.fn, some code.column.fn, some code.last.fn, some code.core_1.fn, some code.core_2.fn, some flat.bytes, some (rowsFn 78 59), some flat.pick]
+
+def calls : Calls := close ⟨fun _ _ => [], fun _ _ => True⟩ 0 table
+
+theorem implements : Implements calls table := close_implements _ _ (by native_decide)
+
+theorem impl {i : Nat} {f : Fn} (e : table[i]? = some (some f)) : Impl calls i f :=
+  ⟨fun x => (implements i f e x).1, fun x => (implements i f e x).2.1⟩
+
+theorem pre_all : ∀ i x, calls.pre i x :=
+  implements.pre_all (by native_decide) (by native_decide) fun i h x => by
+    rw [calls, (close_open _ _ i h).2]; trivial
+
+theorem odd_is : code.odd.fn = oddFn := by native_decide
+
+theorem impl_odd : Impl calls 64 code.odd.fn :=
+  odd_is ▸ ⟨fun x => (implements 64 oddAlt rfl x).1.trans (odd_alt _ x).symm, fun x _ => pre_of_plain rfl x⟩
+
+theorem impl_look {i k f g r} (e : table[i]? = some (some g)) (er : table[k]? = some (some r)) (n : g.nIn = 4)
+    (h : (quiet f && f.nIn == 4 && sameAt true (Trie.nil.set k r) 1 f g (deadOf f) (deadOf g) 4 (idArgs 4)) = true) : Impl calls i f := by
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  refine ⟨fun x => ?_, fun x _ => pre_of_quiet h.1.1 x⟩
+  have s := sameAt_sound (F := calls) (fun j u c y => by
+    rw [Sym.Trie.get_set] at c; split at c
+    · cases c; subst_vars; exact (implements _ _ er y).1
+    · simp at c) h.2 x
+  rw [(implements i g e x).1, ← eval_idArgs _ g, ← eval_idArgs _ f, n, h.1.2, s]
+
+end NistP.Routines.A64.Base384

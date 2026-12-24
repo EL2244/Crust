@@ -1,0 +1,63 @@
+import Rime.Proof.Shake.ForgeGames
+import Rime.Reasons.Proof.Shake.Plan
+open Common.Hop Rime.Model
+noncomputable section
+namespace Rime.Shake.Forge
+open Rime.Reasons (secrets)
+open Classical Function Shared.Games Shared.GamesRime Common Rime.Keygen
+open scoped ENNReal
+variable {ρ : Row} {σ α β VK : Type} {W₀ : World ρ.n} {lab : Key ↪ VK}
+variable (C : Whole.Coding (Tm W₀ lab σ)) (S : Coded C.L VK σ) (use : Bool) (i : HonestParty (Gm W₀ lab σ))
+namespace Shown
+abbrev Held := (Fin ρ.n → Key) × (Shown.chain C use).σ
+def pFirst : Prog Ground (GroundAns C) (Model.Keys ρ (marked W₀ lab σ) × Held C use) := do
+  let xi ← sample (unif (Fin ρ.n → Key))
+  let vks ← hashes C (each ρ.n fun j => if j ∈ W₀.C then pure (lab 0) else S.key (xi j))
+  (fun y => (y.1, xi, y.2)) <$> Shown.grounded C use ((Shown.chain C use).first fun j => vks j.1)
+def pHost : (c : (Hash ⊕ Model.Move ρ (marked W₀ lab σ)) ⊕ Want ρ.n) → Held C use →
+    Prog Ground (GroundAns C) (Shown.Mid ρ (marked W₀ lab σ) σ C.L c × Held C use)
+  | .inl (.inl z), s => (·, s) <$> call (Sum.inl z)
+  | .inl (.inr y), s => (fun r => (r.1, s.1, r.2)) <$> Shown.grounded C use ((Shown.chain C use).host (.inr y) s.2)
+  | .inr (j, y, rnd), s => (·, s) <$> if j ∈ W₀.C then pure none else hashes C (S.sign (s.1 j) y.1 y.2 rnd)
+theorem probe_eq : Shown.probe C S use i = .on (groundLaw C) (pFirst C S use) (pHost C S use) fun f s => Shown.found C use i f s.2 := by
+  unfold Shown.probe; congr 1
+abbrev Listed := Held C use × VK × List Rime.Signed
+def note : (c : (Hash ⊕ Model.Move ρ (marked W₀ lab σ)) ⊕ Want ρ.n) → Shown.Mid ρ (marked W₀ lab σ) σ C.L c → List Rime.Signed → List Rime.Signed
+  | .inr (j, y, _), o, l => if j = i.1 ∧ Option.isSome o then y :: l else l
+  | .inl _, _, l => l
+def lFirst : Prog Ground (GroundAns C) (Model.Keys ρ (marked W₀ lab σ) × Listed C use) :=
+  (fun y => (y.1, y.2, (y.1 i.1).getD (lab 0), [])) <$> pFirst C S use
+def lHost (c) (s : Listed C use) : Prog Ground (GroundAns C) (Shown.Mid ρ (marked W₀ lab σ) σ C.L c × Listed C use) :=
+  (fun r => (r.1, r.2, s.2.1, note C i c r.1 s.2.2)) <$> pHost C S use c s.1
+def lLast (f : Model.Output ρ (marked W₀ lab σ)) (s : Listed C use) : Prog Ground (GroundAns C) Bool :=
+  Shown.grounded C use ((Shown.chain C use).last f s.1.2) >>= fun o => hashes C (verdict C S s.2.1 s.2.2 (pick i o))
+theorem probe_le (Y) : (Shown.probe C S use i).chance Y ≤
+    (Game.on (groundLaw C) (lFirst C S use i) (lHost C S use i) fun f s => Shown.found C use i f s.1.2).chance Y := by
+  rw [probe_eq]
+  refine on_le _ (fun _ s t => s = t.1) (fun g F F' e => ?_) (fun g x s t F F' r e => ?_) (fun g a s t r => r ▸ le_rfl) Y
+  · rw [lFirst, fixed_map, avg_map]; exact avg_le_avg fun y _ => e _ _ _ rfl
+  · rw [lHost, fixed_map, avg_map, r]; exact avg_le_avg fun y _ => e _ _ _ rfl
+end Shown
+variable {C} (g : (z : Turned) → TurnedAns C z) {τ : Type}
+  (h : (c : Hash ⊕ Rime.Signed × Key) → τ → Code C.L (Signs C.L σ c × τ)) (one : ∀ z t, h (.inl z) t = (·, t) <$> call z) (t : τ)
+include one
+namespace Shown
+theorem fixed_route (p : Prog _ (Two (Signing (marks lab σ) (HonestParty (Gm W₀ lab σ))) (Shown.chain C use).V) α) :
+    fixed g ((p.via (Shown.route C use)).serve (Hop.under _ h) t) = (fixed (table C g) (Shown.grounded C use p)).map (·, t) := by
+  rw [Shown.grounded, Swing.via_via]
+  refine serve_via (fun c => ?_) p
+  rcases c with ⟨j, y, r⟩ | e | e | y | e | z | c
+  · exact (PMF.pure_map (·, t) _).symm
+  · exact e.elim
+  · exact e.elim
+  · exact (PMF.pure_map (·, t) _).symm
+  · exact e.elim
+  · have e : Shown.route C use (.inr (.inr (.inr (.inr (.inr (.inl z)))))) = pull C z := by generalize h : pull C z = u; unfold Shown.route; exact h
+    rw [e, pull]
+    split_ifs
+    · exact (fixed_asked g h one t _).trans (congrArg (fun p => (fixed (table C g) p).map (·, t))
+        (Swing.via_via (fun z => (.ask (.inl (.inl z)) .ret : Solving C _)) (ground C) (text C z)).symm)
+    · exact (PMF.pure_map (·, t) _).symm
+  · exact (PMF.pure_map (·, t) _).symm
+end Shown
+end Rime.Shake.Forge

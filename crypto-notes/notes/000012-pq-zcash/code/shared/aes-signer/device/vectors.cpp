@@ -1,0 +1,9 @@
+// vectors plain|free|hidden fast n : n lines "input signature" from the reference signer; n = 0 (plain, free): verifies such lines from stdin
+// -DFB = format offset of the suite (0 or 80); MU in the environment fixes the public elements mu of the hidden-key relation
+#include "relation.h"
+static int hidden(char**v){Rel S=relP5();Par P=atoi(v[1])?Par{FB+4,1536,6,16,20,6,0,1,110,7}:Par{FB+3,3072,7,16,17,6,10,2,113,7};P.init(S);int n=atoi(v[2]);srand(7);
+ for(int i=0;i<n;i++){D d[11]={},z[2];for(int j=0;j<352;j++)((u8*)d)[j]=rand()>>7;if(getenv("MU"))d[9]=d[10]={1,2,3,4};z[0]=d[0];z[1]=d[2];u8 pub[80]={};Bytes w(S.nw),s;S.wit((u8*)z,pub,&w[0],1);L*mu=(L*)(d+9);auto cl=claims(S,&w[0],pub,mu);for(int j=0;j<10;j++)unpack(((K*)&cl[0])[j],pub+8*j);
+  sign(S,P,P.gid(S,d[1]),d[3],d[7],(u8*)z,pub,(u8*)(d+4),d[5],d[6],s,mu);for(int j=0;j<352;j++)printf("%02x",((u8*)d)[j]);printf(" ");for(u8 x:s)printf("%02x",x);puts("");}return 0;}
+int main(int c,char**v){fields();char k=**++v;if(k=='h')return hidden(v);Rel S=relS();int f=atoi(v[1]);Par P=k=='f'?(f?Par{5,864,5,8,27,6,0,0,135,5,1}:Par{6,4352,8,8,17,6,0,0,136,5,1}):f?Par{FB+2,1024,6,8,20,5,0,9,98,5}:Par{FB+1,3328,7,8,15,5,10,6,107,5};P.init(S);int n=atoi(v[2]);srand(7);
+ if(!n){static char a[999],b[40000];while(scanf("%998s %39999s",a,b)==2){Bytes p,s;auto hx=[](char c){return c<58?c-48:c-87;};for(char*q=a;*q;q+=2)p.push_back(hx(q[0])<<4|hx(q[1]));for(char*q=b;*q;q+=2)s.push_back(hx(q[0])<<4|hx(q[1]));D*d=(D*)&p[0];printf("%d\n",verify(S,P,P.gid(S,d[1]),d[7].w,(u8*)(d+4),s));}return 0;}
+ for(int i=0;i<n;i++){D d[9]={},z,zc;for(int j=0;j<224;j++)((u8*)d)[j]=rand()>>7;d[2]={(u32)i,0,0,0};u8 pk[32];keygen(S,d[0],d[1],i,z,zc,pk);for(int j=0;j<4;j++)d[7].w[j]=pack(pk+8*j);Bytes s;sign(S,P,P.gid(S,d[1]),d[3],zc,(u8*)&z,pk,(u8*)(d+4),d[5],d[6],s);for(int j=0;j<288;j++)printf("%02x",((u8*)d)[j]);printf(" ");for(u8 x:s)printf("%02x",x);puts("");}}

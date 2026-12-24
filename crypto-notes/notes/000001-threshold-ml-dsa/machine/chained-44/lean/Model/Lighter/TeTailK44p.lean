@@ -1,0 +1,8 @@
+import Model.Lighter.Nums
+import Model.Lighter.TeTC
+import Model.Lighter.Rows44p
+namespace Lighter
+def Ku44p : Rat := mq 5872859540544201459526 10 22
+def Kl44p : Rat := mq 5872859540543728053591 10 22
+theorem TeT.chk44p : TeT.chk row44p.F row44p.A.reverse 59474722671512322048 16291530649 742764023571229569997127694601 742764023571227217613862836762 5872859540544201459526 5872859540543728053591 = true := by decide +kernel
+end Lighter

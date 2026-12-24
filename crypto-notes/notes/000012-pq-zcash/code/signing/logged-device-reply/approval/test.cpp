@@ -1,0 +1,16 @@
+// test t n flipstep | v seed bad [cap [bound]] | c : tests; a vector (with the prover's own body); constants. bad = 0 is the honest prover, 1 to 7 are false provers.
+#include "short_proof.h"
+static void hx(const char*n,const void*p,int l){printf(",\"%s\":\"",n);F(i,l)printf("%02x",((u8*)p)[i]);printf("\"");}
+int main(int c,char**a){init();int g[4]={0,0,129,255};F(i,c-2)g[i]=atoi(a[i+2]);Rel R=relAes(3,7,2112);PX P(32,5,29,23,g[2],g[3]);u8 pid[64]="toy pid",hm[144],sd[32];strcpy((char*)pid+32,"toy branch");GO("hm",pid,32,3).at(0,hm,144);P.init(R,pid,hm);CX C(P);int n=g[0],ok=0;
+ auto mk=[&]{In i;F(j,sizeof i)((u8*)&i)[j]=rand();memcpy(sd,i.tn,32);gen(sd,pid,i.aux+64,i);i.g&=4095;return i;};
+ if(*a[1]=='c'){printf("%d %d %d %d %d %d %d %d %d %d %d %d\n",P.S,P.lv,P.l,P.k,P.eta,P.s,P.cap,P.bnd,P.n,NQ,R.ncl,P.len);return 0;}
+ if(*a[1]=='v'){srand(g[0]);BAD=g[1];In i=mk();if(!g[0])memset(i.k,0,32);Bytes s,b;Bd B;C.prove(i,s,b,&B);RX r;DeriveX(P,i.m,i.g,&s[0],r);printf("{\"cap\":%d,\"bound\":%d,\"bad\":%d,\"ok\":%d,\"body\":%d,\"g\":%u,\"nc\":%d,\"draws\":%d",P.cap,P.bnd,BAD,C(r,b),C.body(r,B),i.g,r.nc,r.dr);hx("seed",sd,32);hx("pid",pid,64);hx("hm",hm,144);hx("in",&i,228);hx("ty",P.ty,32);hx("stub",&s[0],180);if(BAD)hx("m2",&B.m2[0],P.m2),hx("m3",&B.m3[0],976),hx("lf",&B.lf[0],B.lf.size());hx("wire",&b[0],b.size());puts("}");return 0;}
+ vector<Bytes>st(n),bd(n);vector<In>x;nP=nG=0;F(i,n){x.push_back(mk());C.prove(x[i],st[i],bd[i]);}int pP=nP/n,pG=nG/n,cP=0,dr=0,eq=0;Bd B,E;
+ F(i,n){RX r;DeriveX(P,x[i].m,x[i].g,&st[i][0],r);dr+=r.dr;C(r,bd[i],&B);nP=0;ok+=!C.body(r,B);cP=nP;Bytes s,e;C.prove(x[i],s,e,&E);eq+=E.lf==B.lf&&E.nd==B.nd&&E.top==B.top&&E.m2==B.m2&&E.m3==B.m3;}
+ F(i,n){RX r;DeriveX(P,x[i].m,x[i].g,&st[i][0],r);ok+=C(r,bd[i]);}
+ RX rc;DeriveX(P,x[0].m,x[0].g,&st[0][0],rc);int acc=0,tt=0,bad=0,same=0,nt=0,fa=0,ft=0;Bytes&b=bd[0];for(size_t i=0;i<b.size();i+=g[1],tt++){b[i]^=1<<i%8;acc+=C(rc,b);b[i]^=1<<i%8;}
+ printf("B %d ok %d/%d unpack = prover's body %d/%d flips %d/%d calls prove %d G %d check %d draws %.2f nc0 %d\n",P.len,ok,2*n,eq,n,acc,tt,pP,pG,cP,1.*dr/n,rc.nc);if(g[1]>998)return 0;
+ F(i,213){RX r;In y=x[0];Bytes s=st[0];if(i<32)y.m[i]^=1;else if(i<212)s[i-32]^=2;DeriveX(P,y.m,y.g^i==212,&s[0],r);bad+=C(r,b);}u8 end=b.back();b.push_back(0);bad+=C(rc,b);b.resize(P.len-1);bad+=C(rc,b);b.push_back(end);
+ C(rc,b,&B);int lk=0,lt=0;for(Bytes*q:{&B.m2,&B.m3,&B.lf,&B.nd,&B.top})for(size_t i=q==&B.lf?33:0;i<q->size();i+=q==&B.m2||q==&B.m3?13:97){(*q)[i]^=1<<i%8;int e=C.body(rc,B);(*q)[i]^=1<<i%8;lt++;lk+=!(e&3);if(q==&B.m2||q==&B.m3||q==&B.lf&&i%384>31)ft++,fa+=!(e&60)&&!(q==&B.m2&&i>=P.wR&&i<P.mR);}
+ u8 r0[64];Bytes s,e;C.prove(x[0],s,e);memcpy(r0,ROOT,64);F(i,228){In y=x[0];((u8*)&y)[i]^=1<<i%8;C.prove(y,s,e);nt++;same+=!memcmp(r0,ROOT,64)||!memcmp(&e[0],&b[0],32);}P.ty[3]^=1;C.prove(x[0],s,e);P.ty[3]^=1;nt++;same+=!memcmp(r0,ROOT,64);
+ printf("statement, stub, length changes taken %d/215; body flips passing links+digests %d/%d, passing field tests %d/%d; same subroots or key %d/%d; false provers (wire taken, body bits):",bad,lk,lt,fa,ft,same,nt);for(BAD=1;BAD<8;BAD++){RX r;C.prove(x[0],s,e,&B);DeriveX(P,x[0].m,x[0].g,&s[0],r);printf(" %d:%d,%d",BAD,C(r,e),C.body(r,B));}puts("");}

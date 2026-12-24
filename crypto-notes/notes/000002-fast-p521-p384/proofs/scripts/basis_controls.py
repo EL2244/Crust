@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""basis_controls.py (in the Lean package): basis.py has to refuse each of these theorems, and for the reason given, or to show what it rests on;
+once with all modules in one process, once in the mode for large directories, once in parts."""
+import os, re, shutil, subprocess, sys
+CASES = [
+    ('rests on sorryAx', 'theorem a : 1 = 2 := sorry'),
+    ('rests on NistP.Trial.b._native', 'theorem b : 2 ^ 70 % 7 = 2 := by native_decide'),
+    ('axiom NistP.Trial.unused', 'theorem c : True := trivial\naxiom unused : False'),
+    ('rests on NistP.Trial.propext', 'theorem d : True := NistP.Trial.propext', 'axiom propext : True'),
+    ('own-opaque NistP.Trial.up', 'theorem e : up 1 = up 1 := rfl', 'partial def up (n : Nat) : Nat := up (n + 1)'),
+    ('statement: own-implemented_by NistP.Trial.one', 'theorem f : one = 1 := rfl', 'def two := 2\n@[implemented_by two] def one := 1'),
+    ('own-extern NistP.Trial.ext', 'theorem g : ext 1 = 1 := rfl', '@[extern "x"] def ext (n : Nat) := n'),
+    ('statement: counts NistP.Trial.down', 'theorem h : down 9 3 = 0 := rfl', 'def down : Nat → Nat → Nat\n  | 0, x => x\n  | f + 1, x => if x = 0 then 0 else down f (x - 1)'),
+    ('statement: counts NistP.Trial.ranged', 'theorem i : ranged = ranged := rfl', 'def ranged : Nat := Id.run do\n  for i in [0:100] do if i > 3 then return i\n  return 0'),
+    ('statement: counts NistP.Trial.ending', 'theorem n : ending 2 2 = ending 2 2 := rfl', 'def ending (f x : Nat) : Nat := if f = 0 then x else ending (f - 1) (x + 1)\ntermination_by f\ndecreasing_by omega'),
+    ('proof: counts NistP.Trial.below', 'theorem j : True := (fun (_ : below 2 = 0) => trivial) rfl', 'def below : Nat → Nat\n  | 0 => 0\n  | f + 1 => below f'),
+    ('repeatM.impl', 'theorem k : endless = endless := rfl', 'def endless : Nat := Id.run do\n  repeat break\n  return 0'),
+    ('library-opaque String.hash', 'theorem l : hash "a" = hash "a" := rfl'),
+    ('the statements are not those', 'theorem m : True := trivial'),
+    ('nothing may import: NistP.Trial.test.X', 'theorem o : True := hidden'),
+    ('rests on outside', 'theorem s : True := outside'),
+    ('def spec : Prop := True', 'theorem p : spec := trivial', 'def spec : Prop := True\ndef spec.source : Prop := 1 = 2'),      # no written value: quoted,
+    (']\n  NistP.Trial.spec\n', 'theorem q : spec := trivial'),      # and printed as it stands
+    ('writes NistP.Trial.A', 'theorem r : three = 3 := rfl', 'def three := 3\nopen Lean in\nrun_meta addDecl <| .defnDecl { name := `NistP.Trial.three.source, levelParams := [], type := mkConst ``Nat, value := mkNatLit 4, hints := .opaque, safety := .safe }')]
+FILES = {'Outside': 'axiom outside : True\n', 'NistP/Trial/test/X': 'axiom NistP.Trial.hidden : True\n',
+    'NistP/Trial/A': 'import Lean\nimport Outside\nimport NistP.Trial.test.X\nnamespace NistP.Trial\n' + ''.join('%s\n/-- STATUS: control -/\n%s\n' % (''.join(c[2:]), c[1]) for c in CASES) + 'end NistP.Trial\n'}
+TWIN = {'NistP/Trial/B': 'theorem outside : True := trivial\n'}      # a name that one module proves and another takes from outside
+APART = {'rests on NistP': 'axiom NistP', 'rests on sorryAx': ' sorryAx@', 'rests on outside': ' outside@'}      # there each theorem has the axioms of all
+lib = '.lake/build/lib/lean/'
+
+def missed(files, rules, words, steps=({},)):
+    os.makedirs('NistP/Trial/test'); os.makedirs(lib + 'NistP/Trial/test')
+    try:
+        for f, text in {'NistP/Trial/basis.txt': rules, 'NistP/Trial/statements.txt': '', '.lake/statements.txt': '', '.lake/writes.txt': '', **{f + '.lean': t for f, t in files.items()}}.items(): open(f, 'w').write(text)
+        for f in files: subprocess.run(['lake', 'env', 'lean', '-o', lib + f + '.olean', f + '.lean'], check=True, capture_output=True)
+        for step in steps:
+            if f := step.get('TOUCH'): open(f, 'a').write('\n')
+            said = subprocess.run([sys.executable, 'scripts/basis.py', 'Trial'], capture_output=True, text=True, env=os.environ | step).stderr
+        said += open('.lake/statements.txt').read() + 'writes ' + open('.lake/writes.txt').read()
+    finally:
+        shutil.rmtree('NistP/Trial'); shutil.rmtree(lib + 'NistP/Trial'); os.remove('Outside.lean'); os.remove(lib + 'Outside.olean')
+    if 'LIGHT' in steps[-1]: return [] if re.search('(under a statement: |Unknown constant .)NistP.Trial.hole', said) else ['hole: ' + said]
+    if 'TOUCH' in steps[-1]: return [] if 'the parts ' in said else [steps[-1]['TOUCH']]
+    return [c[0] for c in CASES if re.sub('|'.join(words) or '^$', lambda m: words[m[0]], c[0]) not in said]
+
+large = FILES | TWIN, 'apart Trial -- one group\nsmall none -- no module\n', APART
+lost = missed(FILES, '', {}), missed(*large), sum((missed(*large, ({'PART': '1/2'}, {'PART': '2/2'}, {'JOIN': '2'} | x)) for x in ({}, {'TOUCH': 'NistP/Trial/B.lean'}, {'TOUCH': 'NistP/Trial/lowered.txt'})), [])      # parts of another tree are refused
+HOLE = {'Outside': '', 'NistP/Trial/C': '-- Generated by hand\nsection a\n def NistP.Trial.hole := 1\nend a\n', 'NistP/Trial/D': 'import NistP.Trial.C\n/-- STATUS: control -/\ntheorem NistP.Trial.t : NistP.Trial.hole = 1 := rfl\n'}
+lost[1].extend(missed(HOLE, large[1], {}, ({'LIGHT': '0'},)))      # a definition in a module that is left out for the statements
+print('controls of basis.py: %d in each of three modes, missed: %s %s %s' % (len(CASES), *lost))
+sys.exit(any(lost))

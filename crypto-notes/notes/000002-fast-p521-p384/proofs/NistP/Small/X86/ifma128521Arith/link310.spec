@@ -1,0 +1,28 @@
+spec link310 link310 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+in range 256 0x1000000000400 : 0
+in range 256 0x1000000000400 : 1
+in range 256 0x1000000000400 : 2
+in range 256 0x1000000000400 : 3
+in range 256 0x800000000400 : 4
+in range 256 0x800000000300 : 5
+in range 256 0x800000000300 : 6
+in range 256 0x800000000300 : 7
+in range 256 0x800000000300 : 8
+in range 256 0x800000000300 : 9
+in range 256 0x800000000300 : 10
+in elem 0*1 1*2^379 2*2^237 3*2^95 4*2^474 5*2^332 6*2^190 7*2^48 8*2^427 9*2^285 10*2^143
+out range 0xff7ffffffffe00 0x1680000000055fa : 0
+out range 0x1fbfffffffffe00 0x2690000000085fa : 1
+out range 0xfe7ffffffffe00 0x169000000006dfa : 2
+out range 0xfe7ffffffffe00 0x167800000005bfa : 3
+out range 0x1fafffffffffe00 0x269000000008dfa : 4
+out range 0x1fdfffffffffe00 0x2690000000075fa : 5
+out range 0xff7ffffffffe00 0x1670000000049fa : 6
+out range 0xfe7ffffffffe00 0x1680000000061fa : 7
+out range 0xff7ffffffffe00 0x1698000000067fa : 8
+out range 0xff7ffffffffe00 0x167800000004ffa : 9
+out range 0x1fcfffffffffe00 0x269000000007dfa : 10
+out elem 0*2^427 1*2^379 2*2^474 3*2^48 4*1 5*2^95 6*2^143 7*2^190 8*2^332 9*2^285 10*2^237
+line + sq v0 -0x40000000000200000000000080000000000100000000000600000000000600000000000400000000001000000000001800000000005000000000003
+outs 1
+end

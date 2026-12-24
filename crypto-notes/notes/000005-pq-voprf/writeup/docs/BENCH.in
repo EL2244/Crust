@@ -1,0 +1,39 @@
+# Benchmarks
+
+The timings cover the four suites (parameter sets) of the OPRF, namely P192T (not verifiable, with tags), V192 (verifiable), V192T (verifiable, with tags) and B192 (a verifiable batch). [USE.md](USE.md#1-suites-and-build) describes the suites and the calls.
+
+The tables give running times of the public API as medians in milliseconds on one thread, measured on Zen 4 ({{perf.cpu.x86}}; x86-64, AVX2, and wasm in Chrome) and {{perf.cpu.arm}} (aarch64). Both are server cores; phones, Apple cores and Safari are not measured. The sizes of keys and messages are in [SPEC.md](SPEC.md) 2.2. The length of a proof depends on the positions that it opens, so these sizes are means over the coins, computed by params/check.py; the single keys and requests recorded in bench/results.json lie within about a kilobyte of them.
+
+Most of the computation is on the client's side. A V192 request takes {{bench.v3.V192.blind}} ms to produce on the AVX2 target and {{bench.v3.V192.blind_evaluate}} ms to answer, compared with {{bench.v3.ristretto255.VOPRF.blind}} and {{bench.v3.ristretto255.VOPRF.blind_evaluate}} ms for RFC 9497 over ristretto255. Validating a key takes {{bench.v3.V192.validate}} ms. These three V192 calls take around twice as long on Arm and in Chrome.
+
+## The OPRF
+
+((times))
+
+The column keygen times `generate`, which samples a fresh key; `from_seed`, which derives one from a seed, computes the key twice. Grinding in the proof that the public key is well formed needs a variable number of hashes and the column is measured over 9 keys, which makes it useful for comparing targets but not suites. The times include the measures against faults: every server call computes a checksum over the loaded key, and blind_evaluate decrypts each request twice. For B192, blind, blind_evaluate and finalize cover all {{B192.n_main}} outputs of a batch.
+
+The last rows time RFC 9497 on a single element, proof included, with RustCrypto for P-384 and, for ristretto255, a timing-only implementation on curve25519-dalek. The P-384 rows are not a tuned baseline. Their keygen, one scalar multiplication by the general method, is around {{perf.p384.awslc}} times as slow as an ECDH in AWS-LC and {{perf.p384.fast}} times as slow as one in the C implementation of [note 000002](../../000002-fast-p521-p384/README.md) ({{out.p384.awslc}} and {{out.p384.fast}} µs, [measured there](../../000002-fast-p521-p384/bench/results/verified-garbage-cores.csv) on Zen 4).
+
+## Spread and memory
+
+The times of blind and keygen vary with grinding and with restarts of the provers. The first row gives the medians of keygen over 150 keys, for comparing suites.
+
+((memory))
+
+Peak heap is the heap memory that a single call adds. Wasm memory is read in the timing program after one validate and one request. The client's wasm file has {{wasm.client.kB}} kB, or {{wasm.client.brotli}} kB after Brotli compression, as recorded by `run.sh build`.
+
+## Tokens and passwords
+
+((times-apps))
+
+These calls are timed without network or file access. In the token rows (Privacy Pass; USE.md, section 5), *check key* is the client's validation of the issuer's key; *request*, *issue* and *finalize* are the client's request, the issuer's answer and the client's step that derives tokens from it, each for {{B192.n_main}} tokens in B192; and *redeem* is the origin's check of a single token. In the password rows (hardening; USE.md, section 6), *request* and *finish* are the web server's steps before and after the service's *answer* within one login. Argon2id runs with 64 MiB, 3 passes and 4 lanes. The rows *refuse* give the time to refuse a request that differs in one bit of the named part, for instance a Merkle path of the proof.
+
+## Method
+
+Calls run with fixed coins and under the allocator that wipes freed memory; sample k receives the same coins on every target and, on the native targets, also the same position within the stack's page. Each sample is the fastest of several passes (two for the keygen of the suites). Cells for the four suites in the first table are medians of {{perf.samples}} samples, while the other rows, keygen on 150 keys aside, use 5 to 15 samples. The slowest pass takes at most {{perf.spread}}% longer than the fastest in the median row of each target, and {{perf.worst}}% longer in the worst row. Page faults slow a first call down.
+
+For the targets x86-64 and AVX2 the library caps its run-time choice of vector code at the target's level, while argon2, sha2 and curve25519-dalek select their own vector code. The aarch64 target uses the default build, and Chrome runs wasm on x86-64. The tool versions are {{bench.versions}}.
+
+The file bench/results.json has more than the tables: p10, p90 and means; results for AVX-512, Node and Firefox and for V192T in the applications; and the hash ({{bench.code}}) of the library's Rust sources that were timed. That hash leaves out test modules, the compiler, the profile and the build scripts.
+
+The measurements can be repeated by running `tools/bench/final/run.sh build OUT`, followed by `run.sh time OUT` on an x86-64 machine and on an arm64 machine, and lastly `tools/bench/final/report.py OUT` and `writeup/gen.py docs`. `run.sh ssbd OUT LABEL` prints the lines of results/ct/ssbd.csv for the processor at hand.

@@ -1,0 +1,21 @@
+import { figure } from "./kit.mjs";
+export default figure({ alt: "A committed direction is rotated at random by a coin, and its radius is forced into a thin shell, so the latent is standard normal whatever direction was committed." }, (f) => {
+  const panel = (cx, title) => { f.head(cx, 22, title, { anchor: "middle" }); f.circle(cx, 170, 118, { stroke: "ink3", sw: 1.2, dash: "4 4" }); f.circle(cx, 170, 2.5, { fill: "ink" }); };
+  panel(145, "committed before the coin");
+  f.arrow([145, 170], [260, 170], { tone: "secret", sw: 3 });
+  f.text(200, 150, "direction $\\mathbf{a}$", { anchor: "middle", tone: "secret", size: 15, weight: 600 });
+  f.arrow([145, 188], [235, 188], { sw: 1.5, dash: true });
+  f.note(185, 208, "lined up with $\\mathbf{k}$", { anchor: "middle" });
+  f.arrow([284, 170], [356, 170], { label: "coin", tone: "public", sw: 2 });
+  panel(495, "after the coin");
+  const r = 96, a = -1.15, x = 495 + r * Math.cos(a), y = 170 + r * Math.sin(a);
+  f.circle(495, 170, r, { stroke: "secret", sw: 10, opacity: 0.25 });
+  f.arrow([495, 170], [x, y], { tone: "secret", sw: 3 });
+  f.text(500, 118, "$\\mathbf{g}$", { anchor: "end", tone: "secret", size: 17, weight: 600 });
+  f.arrow([495, 170], [580, 170], { sw: 1.5, dash: true });
+  f.line([x, y], [x, 170], { stroke: "ink2", sw: 1.2, dash: "2 3" });
+  f.note(564, 153, "$\\mathbf{k}$", { anchor: "middle" });
+  f.note(495, 212, "score\n$-\\langle\\mathbf{k}, \\mathbf{g}\\rangle - B^2/2$", { anchor: "middle" });
+  f.note(145, 314, "any direction, any index", { anchor: "middle" });
+  f.note(495, 314, "$\\mathbf{g} = \\varrho\\mathbf{O}\\hat{\\mathbf{a}}$, with $\\varrho$ in a forced shell", { anchor: "middle" });
+});

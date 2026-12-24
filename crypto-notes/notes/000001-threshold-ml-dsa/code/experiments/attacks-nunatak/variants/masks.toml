@@ -1,0 +1,52 @@
+rule = "each attempt on a nonce draws new masks m and m' (here they follow from the name of the nonce)"
+package = "attacks-nunatak"
+test = "masks"
+
+[[edit]]
+file = "nunatak/src/engine.rs"
+old = "fn nonce_piece(key: &Key, sid: &Sid, plan: &Plan, nonce: usize) -> NoncePiece {"
+new = """
+fn attempt_piece(key: &Key, sid: &Sid, plan: &Plan, t: usize) -> AttemptPiece {
+    let place = plan.attempts[t];
+    let fresh = OldNonce { sid: *sid, number: place as u32 };
+    let nonce = if place < plan.fresh { fresh } else { plan.old[place - plan.fresh] };
+    AttemptPiece::on(key, sid, t as u32, &nonce)
+}
+
+fn nonce_piece(key: &Key, sid: &Sid, plan: &Plan, nonce: usize) -> NoncePiece {"""
+
+[[edit]]
+file = "nunatak/src/engine.rs"
+old = "let attempt = AttemptPiece::expand(key, sid, t as u32);"
+new = "let attempt = attempt_piece(key, sid, plan, t);"
+
+[[edit]]
+file = "nunatak/src/engine.rs"
+old = "let attempt = AttemptPiece::expand(own, sid, t as u32);"
+new = "let attempt = attempt_piece(own, sid, plan, t);"
+
+[[edit]]
+file = "nunatak/src/party.rs"
+old = """
+            AttemptPiece::expand(own, &batch.sid, mark.number),
+            AttemptPiece::expand(common, &batch.sid, mark.number),
+"""
+new = """
+            AttemptPiece::on(own, &batch.sid, mark.number, &nonce.name),
+            AttemptPiece::on(common, &batch.sid, mark.number, &nonce.name),
+"""
+
+[[edit]]
+file = "nunatak/src/pieces.rs"
+old = """
+impl AttemptPiece {
+"""
+new = """
+impl AttemptPiece {
+    /// The dither of the attempt, with the masks of its nonce.
+    pub fn on(key: &Key, sid: &Sid, number: u32, nonce: &crate::engine::OldNonce) -> AttemptPiece {
+        let (mask, mask2, _) = hash::attempt_piece(key, &nonce.sid, nonce.number);
+        AttemptPiece { mask, mask2, dither2: hash::attempt_piece(key, sid, number).2 }
+    }
+
+"""

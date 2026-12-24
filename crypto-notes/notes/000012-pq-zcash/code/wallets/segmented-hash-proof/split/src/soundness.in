@@ -1,0 +1,42 @@
+{ let acc = |w: &[HW; 2]| joint(&p, &cl, &ci, w, [1, 2], false, [None; 2])[0].0.as_ref().map_or(false, |y| verify(&ci, &xw(w), y).0);
+    let del = |pl: &Policy, m: &Dg| { let cm = chain_msg(&k[2].key.ak, &pols[3], 999); AuthWit { chain: 1, sub: k[2].key.ak, until2: 999, ..AuthWit::direct(pl, 0, [ck.key.assemble(&cm, ck.dev.delegate(&ck.key, &k[2].key.ak, &pols[3], 999).unwrap()), k[2].walk(m)]) } };
+    let dum = |i: usize, m: u64, v: u64| Sp { ins: vec![InW::default()], outs: vec![v], ..sp(i, 0, m, 0) }; let pr = |m: &Dg, x: usize, y: usize| AuthWit::direct(&two, 0, [k[x].walk(m), k[y].walk(m)]);
+    let ckp = |m: u64| { let c = slots(&ch, &coins[0], false, 5, &mut Log::default()).unwrap().remove(0); let n = InW { prev: 1, spend: 1, c: c.c2, inc: vec![], cover: 0, recs: vec![], dir: vec![], look: vec![], ..c.clone() }; [Sp { ins: vec![c], ..dum(0, m, 600_000) }, Sp { ins: vec![n], theta: [9; 4], ..dum(0, m, 400_000) }] };
+    for (n, w) in [("joint", jw.clone()), ("solo", build(&p, &ch, &cl, &[sp(0, 0, 1, 9), sp(0, 1, 1, -9)], &|_, m, _| k[0].sign(m))), ("2-of-2", build(&p, &ch, &cl, &[sp(2, 0, 1, 0), sp(2, 1, 1, 0)], &|_, m, _| pr(m, 0, 1))),
+        ("delegate", build(&p, &ch, &cl, &[sp(3, 0, 1, 0), sp(3, 1, 1, 0)], &|_, m, _| del(&ck.policy, m))), ("ck-prev across halves", build(&p, &ch, &cl, &ckp(1), &|_, m, _| k[0].sign(m))), ("B only receives", build(&p, &ch, &cl, &[sp(0, 0, 0, 77), dum(1, 0, 77)], &|h, m, _| k[h].sign(m)))] {
+        let (f, o) = (hcheck(&p, &cl, &w), acc(&w)); println!("valid {n}: failed {f:?} proof accepted {o}"); assert!(f.is_empty() && o); }
+    // Asserts that an invalid witness is rejected. Returns whether it would pass with the named check removed.
+    let atk = |n: &str, hook: &str, f: &dyn Fn() -> [HW; 2]| { let off = without(&[hook], || hcheck(&p, &cl, &f())); let w = f(); let (with, o) = (hcheck(&p, &cl, &w), acc(&w)); println!("attack {n}: without {hook} failed {off:?}; with it {:?}, proof accepted {o}", with.first()); assert!(!with.is_empty() && !o); off.is_empty() };
+    assert!(atk("delegate of pol1 spends pol2", "split.pol", &|| build(&p, &ch, &cl, &[sp(4, 0, 1, 0), dum(3, 1, 0)], &|h, m, _| del([&twin, &ck.policy][h], m))));
+    assert!(atk("unbacked ck-prev", "split.ckp", &|| { let mut b = sp(1, 0, 0, 0); let q = &mut b.ins[0]; q.note.v = 1 << 50; (q.prev, q.c, q.c2, q.cover, q.look) = (1, ch.anchor().f, 0, 0, vec![]); b.outs[0] = 1 << 50; build(&p, &ch, &cl, &[sp(0, 0, 0, 0), b], &|h, m, _| k[h].sign(m)) }));
+    // This witness is caught twice: without the port for m it still fails on the ports m * (pol, sub), so atk returns false.
+    atk("mixed m", "split.m", &|| build(&p, &ch, &cl, &[sp(2, 0, 1, 0), sp(1, 0, 0, 0)], &|h, m, _| if h == 0 { pr(m, 1, 1) } else { k[1].sign(m) }));
+    assert!(atk("one key of a 2-of-2, A", "split.single", &|| build(&p, &ch, &cl, &[sp(2, 0, 0, 0), sp(1, 0, 0, 0)], &|h, m, _| if h == 0 { pr(m, 1, 1) } else { k[1].sign(m) })));
+    assert!(atk("one key of a 2-of-2, B", "split.single", &|| build(&p, &ch, &cl, &[sp(0, 0, 0, 0), sp(2, 0, 0, 0)], &|h, m, _| if h == 1 { pr(m, 0, 0) } else { k[0].sign(m) })));
+    assert!(atk("certificate alone, B", "split.chain", &|| build(&p, &ch, &cl, &[sp(0, 0, 0, 0), sp(3, 0, 0, 0)], &|h, m, _| if h == 1 { del(&ck.policy, m) } else { k[0].sign(m) })));
+    assert!(atk("foreign key, A", "split.key", &|| build(&p, &ch, &cl, &[sp(0, 0, 0, 0), sp(1, 0, 0, 0)], &|h, m, _| if h == 0 { AuthWit { sub: k[2].key.ak, sig: k[2].sign(m).sig, ..k[0].sign(m) } } else { k[1].sign(m) })));
+    for h in 0..2 { assert!(atk(["A takes more than it hands over", "B creates value"][h], "balance.0", &|| { let mut w = build(&p, &ch, &cl, &[sp(0, 0, 0, h as i64 - 1), sp(1, 0, 0, -(h as i64))], &|h, m, _| k[h].sign(m)); for x in &mut w { x.u = [OFF; 2]; } w })); }
+    // Links, the public outflow and checkpoint strings. The header is edited after the build, as the circuits take the sighash from the validator.
+    let hd = |give: [i64; 2], b: Option<Sp>, lk: [i64; 2], f: &dyn Fn(&mut [u64])| { let mut w = build(&p, &ch, &cl, &[sp(0, 0, 0, give[0]), b.unwrap_or(sp(1, 0, 0, give[1]))], &|h, m, _| k[h].sign(m));
+        let mut x = w[0].w.x.clone(); f(&mut x); let db = db_of(&cl, &x); let d = d_of(&cl, &x, &db);
+        for (h, q) in w.iter_mut().enumerate() { (q.w.x, q.db, q.d, q.u) = (x.clone(), db, d, [OFF; 2]); q.w.link[h] = payment::tx::Link::new(Z, 0, [lk[h], 0]); } w };
+    let on_link = |x: &mut [u64], h: usize, v: i64| { x[3] |= 1 << h; x[33 + 4 * h..37 + 4 * h].copy_from_slice(&payment::tx::Link::new(Z, 0, [v, 0]).hash()); };
+    { let w = hd([-20, 10], None, [50, 10], &|x| { on_link(x, 0, 50); on_link(x, 1, 10); x[7] = 30; }); let (f, o) = (hcheck(&p, &cl, &w), acc(&w)); println!("valid links and outflow: failed {f:?} proof accepted {o}"); assert!(f.is_empty() && o); }
+    for h in 0..2 { let (mut give, mut lk) = ([0; 2], [0; 2]); (give[h], lk[h]) = (-64, 64 - 128 * h as i64);
+        assert!(atk(["absent link brings value, A", "absent link brings value, B"][h], "link.off", &|| hd(give, None, lk, &|_| ())));
+        assert!(atk(["link opened to another carry, A", "link opened to another carry, B"][h], "link", &|| hd(give, None, lk, &|x| on_link(x, h, 0)))); }
+    assert!(atk("outflow not paid", "balance.0", &|| hd([0; 2], None, [0; 2], &|x| x[7] = 30)));
+    assert!(atk("wrong outgoing checkpoint string", "port.ck", &|| { let c = slots(&ch, &coins[2 * ni], false, 5, &mut Log::default()).unwrap().remove(0); hd([0; 2], Some(Sp { ins: vec![c], ..dum(1, 0, 0) }), [0; 2], &|x| { x[3] |= 8; x[45..49].copy_from_slice(&[1; 4]); }) }));
+    assert!(atk("wrong incoming checkpoint string", "in.port.ck", &|| { let n = ckp(0)[1].ins[0].clone(); let mut w = build(&p, &ch, &cl, &[Sp { ins: vec![n], ..dum(0, 0, 1_000_000) }, sp(1, 0, 0, 0)], &|h, m, _| k[h].sign(m));
+        let mut x = w[0].w.x.clone(); x[3] |= 4; x[41..45].copy_from_slice(&[1; 4]); let db = db_of(&cl, &x); let d = d_of(&cl, &x, &db); for q in &mut w { (q.w.x, q.db, q.d) = (x.clone(), db, d); } w }));
+    // B's device opens note 0 and cannot see E; w_0 pins the larger note 1
+    assert!(atk("B approves another pin", "split.scope", &|| { let o = sp(1, 0, 0, 0); let e = e_of(&st_of(&cl, 1, 0, 2, 0, 0, 1, &o.theta, &o.pol), &o.ins[0].coin().lam()); build(&p, &ch, &cl, &[sp(0, 0, 0, -64), sp(1, 1, 0, 64)], &|h, m, g| k[h].sign(&if h == 1 { msg_of(1, 0, g, 0, 0, &e) } else { *m })) }));
+    let bel = || { let w = build(&p, &ch, &cl, &[sp(0, 0, 0, 5), Sp { theta: [4; 4], ..dum(0, 0, 5) }], &|_, m, _| k[0].sign(m)); assert!(hcheck(&p, &cl, &w).is_empty()); let x = &w[0].w.x;
+        publish(&p, &prf(&th_of(&st_of(&cl, 1, 0, 2, 0, 0, 0, &[4; 4], &pols[1]), &[4; 4], &x[20..24].try_into().unwrap()), 4 | 1 << 8, 0), x[29]).id == x[XH + 10..XH + 14] };
+    println!("foreign half under the own theta believed: without the check {}, with it {}", without(&["split.th"], bel), bel());
+    let fake = build(&p, &ch, &cl, &[Sp { pol: k[2].pol(), ..dum(0, 0, 90_000) }, Sp { pol: k[2].pol(), ..dum(0, 0, 0) }], &|_, m, _| k[2].sign(m)); let ports = half(&mut Cx::native(), &p, &cl, 1, &jw[1]);
+    let td = |h: usize, s: [u64; 8]| { let mut w = jw.clone(); w[h] = HW { td: Some((s, ports.clone())), d: jw[0].d, ..fake[h].clone() }; if h == 1 { w[1].u = [OFF; 2]; } w };
+    println!("trapdoor A {} B {}; no preimage A {} B {}", acc(&td(0, S)), acc(&td(1, S)), acc(&td(0, [0; 8])), acc(&td(1, [0; 8])));
+    let o = joint(&p, &cl, &ci, &jw, [1, 2], false, [None; 2]); let mut n = 0; for h in 0..2 { for m in 1..o[h].3 { let mut f = [None; 2]; f[h] = Some((m, 1)); assert!(!joint(&p, &cl, &ci, &jw, [1, 2], false, f)[0].0.as_ref().map_or(false, |y| verify(&ci, &xw(&jw), y).0)); n += 1; } }
+    let mut y = o[0].0.clone().unwrap(); let mut c = 0; for i in (0..60).chain((60..y.len()).step_by(7)).chain(o[0].5.open0.0..o[0].5.open0.0 + 70) { y[i] ^= 1 << (i % 64); assert!(!verify(&ci, &xw(&jw), &y).0); y[i] ^= 1 << (i % 64); c += 1; } println!("tampered messages rejected {n}, proof words {c}");
+    include!("views.in") }

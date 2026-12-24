@@ -1,0 +1,81 @@
+\section{Security in the Random-Oracle Model}\label{sec:rom}
+
+The security of \Sylvanite comes down to one argument against each party. When the server is malicious, a request is statistically close to one that carries no input, and this requires no hardness assumption. When the client is malicious, a reduction extracts a witness from every accepted request and answers it from the PRF, while Module-LWE removes the PRF key from the public key. Both arguments are outlined below, with short versions of the four claims that result from them. The full statements and the proofs appear in \cref{app:rom}.
+
+In these claims the honest parties are played by the code directly. Let $\Api^{\mathcal O}$ be the translated Rust interface running over a hash function $\mathcal O$ (\cref{sec:code}). The claims are statements about $\Api^{\mathcal O}$ with $\mathcal O$ uniform.
+
+\paragraph{Terms in the bounds.} Every bound depends on $T$, the total count of hash queries, which includes both the adversary's $\qH$ and the queries of the honest parties. The theorems require $T \ge T^*$, two of them with an explicit margin, where $T^*$ is $\qH$ plus the most queries that the honest parties can make (\cref{app:rom-setting}). Each argument yields a single term that increases with $T$. The term $\eps{cl}(n')$ is the statistical loss from substituting simulated sessions for $n'$ client sessions. Every session adds $\eps{ses} = 2^{-b}$ to it, where $b = \val{span.bses}$ varies with the suite. The term $\eps{srv}$ bounds attacks on servers holding $u$ keys and carries the hardness assumptions. In it, $\Adv{hard}$ gathers the advantages of explicit reductions against Module-LWE and the PRF, and the proof loses a modest factor $\Kl$ on these advantages (\val{span.K}, varying with the suite). Written out with the terms in $T$ for breaking a proof or finding a collision, the two terms are
+\begin{equation}\label{eq:bounds}
+ \eps{cl}(n') = \val{f.client}, \qquad \eps{srv} = \val{f.server} .
+\end{equation}
+
+\subsection{Malicious Servers}\label{sec:rom-client}
+\paragraph{Privacy of one attempt.} The analysis starts from one attempt, because \Blind may restart. The client encrypts $\mu(k + x)$ by multiplying the published ciphertext by a short vector $\boldsymbol\beta$ encoding the blind $\mu$ modulo the plaintext modulus $t$ and adding Gaussian noise, part of which encodes $\gamma = \mu x$. Short vectors encoding a given $\mu$ lie on one coset of the multiples of $t$, and $\boldsymbol\beta$ is Gaussian on that coset. This coset is all that the input determines. The coset is hidden by smoothing; de~Castro, Kim, Kim, Lee, Min and Song use smoothing likewise for circuit privacy without flooding~\cite{dkk24}.
+
+One dimension shows the argument most clearly. Write $\beta = t(a + c)$ with $a$ an integer, $c$ a fraction specifying the coset, and $a + c$ Gaussian of width $s_\beta$. What the server observes is $v = e + M\beta$, with $M$ a short secret of its key and $e$ Gaussian noise of width $s$. A value $v$ then has as its probability the sum over $a$ of the weights
+\[ \exp\bigl(-\pi (a + c)^2/s_\beta^2 - \pi (v - Mt(a + c))^2/s^2\bigr), \]
+divided by the coset's total weight. Viewed as a function of $a$, this is a Gaussian of width $s'$, where $1/s'^2 = 1/s_\beta^2 + (Mt)^2/s^2$. When $s'$ is above the smoothing parameter of $\Z$, the sum over the integers is nearly independent of the shift $c$. Because $s_\beta > s'$, the total weight is nearly independent of $c$ as well. It follows that noise whose width exceeds $Mt$ by a modest factor suffices, on condition that $s_\beta$ is likewise a modest factor above the smoothing parameter (\cref{lem:smooth}).
+
+Carried to many dimensions, the same argument gives the proof for the scheme, but there the coset depends on the noise through $\mu = \gamma/x$. If $\ktag + x \ne 0$, the coset is fixed by the decrypted value, and the sum that arises is the one above (\cref{lem:gcore}). However the key was generated, the key proof ensures that short secrets exist in the role of $M$. The client's proof publishes projections that are additional linear functions of $\boldsymbol\beta$ under Gaussian masks. They appear as hints in that same sum. Below, the \emph{point} of an input is its hash $x$, and $\eps{att}$ is a constant of each suite (\cref{tab:bounds}).
+
+\medskip\noindent\textbf{\Cref{thm:core} in brief} (full statement on p.~\pageref{thm:core})\textbf{.}\enspace\emph{Fix a key with a key witness and inputs whose points avoid $x = 0$ and $\ktag + x = 0$. The ciphertext of one attempt of \Blind, the projections in its proof and the values that an honest server decrypts are together within $\eps{att}$ of those of an attempt with a dummy in every slot. In each suite $\eps{att}$ is at most $\eps{ses}$.}
+\medskip
+
+\paragraph{Client simulation.} The simulated client (\cref{def:sim}) puts a dummy in every slot of its request and knows what an honest server would answer to it. From the response it derives $\delta$, the factor by which the server's answer differs from the honest one. Only once the response has arrived does it draw the pattern of check slots. It then performs the check as though $\delta$ had been applied to the real symbol. As a result, neither its request nor its verdict depends on the input. Its outputs, hashes of $\delta\,\chi(\ktag + x)$, are not efficiently computable. What the simulation establishes here is independence of the inputs, and no extraction takes place.
+
+\begin{inbrief}{priv}{privacy and keys}
+In every suite, clients that run $\qS$ sessions against any server, under keys that they validate or load in short form under a reference validated before, are within $\eps{cl}(\qS)$ of simulated clients. A server that sees requests and verdicts tells inputs of equal length under one key and tag apart with advantage at most $2\eps{cl}(\qS)$. Except with probability $\eps{cl}(0)$, the terms in $T$ alone, a validated key has a key witness and is the only validated key under its reference. All loads of a validated key under its reference, in full or in short form, give clients the same key.
+\end{inbrief}
+The verdict does not depend on the inputs. Making a client reject consequently teaches a server nothing about the inputs, and none of the suites is open to selective failure. A client that stops at a limit of its own is, however, recognisable from then on, and a server can stop it at will (\cref{app:final-client}). The theorem does not hide outputs revealed to a malicious server at a later point, because an undetected $\delta \ne 1$ can act as a fingerprint.
+
+\paragraph{Detecting deviations.} Such fingerprints are prevented by the check slots. If a server answers with $\delta \ne 1$, it must apply $\delta$ to precisely the check slots that repeat the input. The simulation draws the pattern only after the server has answered. Consequently the answer matches it with probability no greater than $\pmax$ (\cref{lem:sel}), equal to $2^{-\val{intro.e.V192}}$ in \suite{V192}. If it does not match, the client rejects the response.
+
+\begin{inbrief}{ver}{verifiability and unlinkability}
+In the suites with check slots, let all clients stop after $\rej$ rejected responses in total, and let $T$ exceed $T^*$ by terms in $\rej$ and in the responses checked.
+\begin{enumerate}[label=(\roman*),leftmargin=*]
+\item A client accepts a wrong output, or two outputs for one input under one key and tag, with probability at most $\rej\,\pmax + \eps{cl}(\qS)$.
+\item With outputs revealed only after both responses are accepted, the order of two sessions under one key and tag, on inputs of equal length, is guessed with advantage at most $\rej\,\pmax + 2\eps{cl}(\qS)$.
+\item One of $n_{\mathsf t}$ unseen tokens under one key and tag, on inputs that the game draws from one distribution on strings of one length, is linked to its place among the outputs of the accepted sessions with probability at most $1/n_{\mathsf t} + \rej\,\pmax + \eps{cl}(\qS)$.
+\end{enumerate}
+\end{inbrief}
+Apart from $1/n_{\mathsf t}$, the term $\rej\,\pmax$ leads these bounds as long as $\qS$, counted over all keys, is well below $\rej\,\pmax/\eps{ses}$ and $T$ is well below $\rej\,\pmax\,2^{\val{lam}}$. For wrong outputs it is tight, as guessing reaches it up to a modest factor (\cref{app:witness}). For (iii) the full statement has a second bound, in which the term is scaled by about $\nout/n_{\mathsf t}$.
+
+The full statement also has a form in which $\rej$ and the sessions are counted only over \emph{target} clients among others. Whether a client is a target is fixed when it loads its key, and the targets share the limit $\rej$ and take every side of a challenge. This form also shows traces, uses the constants of \cref{thm:traced} and treats the calls of the other clients as hash queries. \suite{P192T} has no check slots, and none of these bounds is valid for it (\cref{app:witness}).
+
+\subsection{Malicious Clients}\label{sec:rom-server}
+A client should learn the function solely at the points it was served, $\nout$ for each answered request that repeats neither an earlier answered request nor an honest client's. The proof for forgery comes first. It moves in four steps from the real server to a server with access to nothing but a random function.
+\begin{enumerate}[leftmargin=*]
+\item \emph{Extraction.} The reduction guesses which of the $u$ keys is attacked and extracts from each accepted proof (\cref{thm:nizk}) the values $\mu$ and $\gamma$ with plaintext $\mu\ktag + \gamma$. Decryption is exact on every such opening (\cref{thm:decrypt}), so the server can answer with no use of its decryption key.
+\item \emph{Simulation of the key proof.} The proof is simulated from its masked projection, and a R\'enyi argument (\cref{lem:renyi}) substitutes the bare mask for the projection. The factor $\Kl$ on the hardness assumptions comes from this step and the restarts of \KeyGen.
+\item \emph{Module-LWE.} The public matrices are swapped for uniform ones, a column per step; the resulting matrices are independent of $k$.
+\item \emph{PRF.} The symbol of a slot is $\chi(\gamma)$ if $\mu = 0$ and $\chi(\mu)\,\chi(k_0 + \gamma/\mu + hk_1)$ otherwise. The reduction samples $k_1$ locally and queries its PRF oracle; a random function is substituted for that oracle.
+\end{enumerate}
+
+A request in the final game reveals the random function at its $\nout$ main slots. The symbols of the check slots appear only inside a hash; each hash query hits a hidden symbol with probability $1/\lp$.
+
+\begin{inbrief}{omu}{one-more unforgeability}
+A client that sends requests and tests outputs, with no direct evaluations and no honest sessions, produces one valid output more than it was served with probability at most $\eps{srv}$. The reduction queries the PRF at a number of points linear in the requests and tests.
+\end{inbrief}
+
+\paragraph{Pseudorandomness and passwords.} Simulating the POPRF game requires answering hash queries consistently with a random function while reading that function at only as many points as were served. Holding real keys, our simulator can recognise a \emph{correct} query to the output hash $\Hash{2}$, by which we mean one that contains $\chi(\ktag + x)$ for its input. It answers each such query with a single read. If its reads run out, the correct queries constitute a forgery, as in the proof of~\cite[Theorem~14]{tcr22}. Honest sessions are simulated as before; this costs $\eps{cl}$. An attacker in the password game (\cref{def:pw}) holding a stolen output obtains one guess for each output served, evaluated directly, revealed in an honest session or tested under that key and tag. The term $\pG$ bounds the mass of any $\qG + 1$ passwords, $\qG$ being the number of guesses, summed over all keys and tags with a stolen output. Nothing is claimed once such a key is corrupted.
+
+\begin{inbrief}{prf}{pseudorandomness, all oracles, passwords}
+Let the adversary also evaluate directly and watch or relay $q_{\mathsf W}$ honest sessions, and let $T$ exceed $T^*$ by a small multiple of $\qH$. The probability of forgery and the distance from a random function are each at most $\eps{srv} + \eps{cl}(q_{\mathsf W})$. Among passwords of one length, a password is guessed within $\qG$ guesses with probability at most $\pG + \eps{srv} + \eps{cl}(q_{\mathsf W}) + \eps{cl}(\qS)$, where $\qS$ counts the sessions of the victim's client and the victim's sessions reveal verdicts but no outputs.
+\end{inbrief}
+To find the correct queries, the forger in this proof tests every hash query. As a result, the PRF is queried at approximately $\qH$ points, many more than for forgery alone. \Cref{sec:prf} takes up the consequences for \cref{ass:prf}.
+
+\subsection{Summary}
+\Cref{tab:guarantees} summarises the leading terms; no hardness assumption is needed for its upper rows. The bounds measure each reduction by its queries and assume it to be efficient (A7 in \cref{tab:hyp}). Except in the forms for target clients, no execution traces are given to the adversary. \Cref{sec:forms} brings in traces, the sponge inside SHAKE256 and the running time of reductions. The bounds are evaluated in \cref{sec:ends}.
+
+\begin{table}[ht]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\caption{Guarantees, with their leading terms in the ROM. $T$ counts all hash queries, $\Kl$ is the loss on the hardness assumptions and $\lambda = \val{lam}$. The upper rows hold against servers, the lower rows against clients.}\label{tab:guarantees}
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}X l l@{}}\toprule
+Property & Leading terms & ROM & QROM\\\midrule
+Key soundness & $\eps{cl}(0)$, a small multiple of $T\,2^{-\lambda}$ & \ref{thm:priv} & \ref{thm:qpriv}\\
+Request privacy & inputs of equal length, outputs not revealed: $2\eps{cl}(\qS)$ & \ref{thm:priv} & \ref{thm:qpriv}\\
+Verifiability, unlinkability & verifiable suites, outputs revealed: $\rej\,\pmax$ and at most $2\eps{cl}(\qS)$ & \ref{thm:ver} & \ref{thm:qpriv}\\\midrule
+Unforgeability & $\Kl\,(\Adv{hard} + T\,2^{-\lambda})$ per key, without direct evaluations or honest sessions & \ref{thm:omu} & \ref{thm:qomu}\\
+\quad with all calls; POPRF & the same with the PRF queried once per hash query, and $\eps{cl}(q_{\mathsf W})$ & \ref{thm:prf} & \ref{thm:qomu}, \ref{thm:qprf}\\
+Password guessing & $\pG$, the preceding row, and $\eps{cl}(\qS)$ for the victim's client & \ref{thm:prf} & \ref{thm:qprf}\\\bottomrule
+\end{tabularx}
+\end{table}

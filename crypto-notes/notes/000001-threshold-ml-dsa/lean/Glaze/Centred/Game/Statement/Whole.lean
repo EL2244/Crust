@@ -1,0 +1,83 @@
+import Glaze.Centred.Game.Statement.Seeded
+import Glaze.Centred.Game.Statement.Figures
+-- A copy of `Glaze.Game.Statement.Whole` for lists of rows, files and three widths.
+/-! # Glaze: the three layers and the figures, joined
+
+The parties run the session, the pool and the argument of the specification (`scheme₃`), the argument at 192 bits and with no seeds of blocks.
+The bound has the figures of `Statement/Figures`. It ends in lattice problems for reductions that run the adversary once and are written out, but for
+the sampler of heavy draws. The claims hold for all rules of steering and all rotations that are near Haar, those of the specification
+among them. One honest approval of a message excuses a signature on it.
+
+The problems. SelfTargetMSIS is ML-DSA-65's own instance, with two calls of the hash. `Common/Ladder/Statement/OneOracle` takes it to the published form with one oracle, at a
+price that these bounds do not include. The secret of MLWE is the part of the key that `T - 1` parties lack, given all estimates. It is Gaussian with deviations near 7.2 and
+1.47, where the standard has 2.58 on both parts. At `T < N` the problem is grid MLWE, and the step to the grid puts the factor `1 + 2⁻¹⁶` on both advantages (`gridStep`).
+`Statement/Continuous` links it to MLWE with continuous errors. None of these is ML-DSA-65's instance.
+
+Among the terms that are no advantages, `Qr/2^130.7` for the check of links has no cap and passes the term of the argument at 192 bits up to
+`2^61.1 Qr` calls. At `Qr = 2⁶⁴` the argument leads from `2^125.1` calls on. No bound in print falls under `2^-168.8`, and from one first step of a pool on none falls under `2^-130.7`.
+
+What stays ideal.
+* The engine: its functionality deals the coins of a pool (`Statement/Pool`). `Statement/Engine` adds the engine and its terms.
+* The dealer draws the key exactly and hands it out. `Statement/Seeded` adds its seeds. It checks the rests of the listed sets at the listed rows, and
+  honest parties refuse other sets and rows. `R`, the inverse of the chance that a deal passes, is a premise, and no claim bounds it.
+* The adversary names the file of each pool, and the coins hold it for all members. `Centred/Statement/Names` has parties that install files.
+* Hashes are random oracles on typed inputs with classical calls, and the matrix is uniform and apart from its seed.
+* Honest parties draw exactly, in real arithmetic, and a step runs whole on the latest state. Corruption is static.
+* The reductions draw exactly, and time is not counted. The sampler for heavy draws is any one that covers the weights up to a remainder.
+  A run at the caps calls it with a chance of at most 0.274. Plain draws are such a sampler, at the remainder `Z - 1`, which costs `0.274 Qa/2⁷²`.
+  `Statement/Heavy` writes out one with the remainder `2⁻²⁷²`, and `Centred/Statement/Dealt` fixes dealer and sampler.
+
+That honest runs sign is the matter of `Statement/Honest`, `HonestPool` and `HonestWhole`. -/
+noncomputable section
+namespace Glaze.Game
+open Common hiding Vec
+open Common.Threshold Common.KeyOnly JointTest
+
+/-- The advantages at the end, for the key-only forger `B`: SelfTargetMSIS of ML-DSA-65 and grid MLWE, under the price of the step to the grid. -/
+def hardness {Γ : Setting} (U : PieceSet Γ.ρ) (B : Deal Γ.ρ → Public → P (Bytes × Sig)) : ℝ :=
+  if Γ.ρ.T = Γ.ρ.N then
+    let known := (shownDeal U).map (·.1)
+    World.rom.mlwe (gauss₂ 7.2 1.475) (fun a t => do let o ← sample known; accepting B o a (t + image a.2 o.secret)) +
+      World.rom.stmsis65 (solving known B)
+  else
+    let σ : ℝ × ℝ := (Γ.ρ.grid.1, Γ.ρ.grid.2)
+    gridStep Γ.ρ (gridMlwe σ (fun r a b => do let o ← sample (toOpen U r); accepting B o.1 a (b + image a.2 o.2)) +
+      World.rom.stmsis65 (solving (do let x ← onGrid σ; (·.1) <$> toOpen U x.1) B))
+/-- Rows of the table, a rotation that is near Haar, a sound dealer, a sampler that covers, and the figures and caps of `Statement/Figures`. -/
+structure Setting.Specified (Γ : Setting) (n : Numbers) : Prop where
+  row : Γ.ρ ∈ rows
+  sized : Γ.Δ.OnRows
+  rotation : Γ.R.NearHaar
+  dealer : Γ.Δ.Sound n.R
+  covers : Γ.Covered n.Z n.spill
+  caps : n.extracted.realized.AtCaps
+/-- **Unforgeability.** `Q` bounds the calls of the hash and of the oracles of sessions in the whole run. -/
+def Unforgeable : Prop := ∀ (Γ : Setting) (C : Finset (Party Γ.ρ)) (n : Numbers) Qr (U : PieceSet Γ.ρ) j A,
+  Γ.Specified n → C ⊆ U.1 → Counted₃ n A →
+  let n' := n.extracted; let Q : ℝ := n'.realized.calls
+  let B := forger n'.realized C U j (realize C n.Qa n.Qs Qr (extracting C n.Qa n.Qs Qr A))
+  advantage₃ C n Qr A ≤ proofLoss n Γ.ρ.N + poolLoss n' Qr Γ.ρ.N + 9.2 * n.Qa / 2 ^ 165 + 2⁻¹ ^ 214 + 3 * Q ^ 2 / 2 ^ 513 + 46 * Q / 2 ^ 256 +
+    2 ^ (0.48 : ℝ) * n.R * max (2⁻¹ ^ 192) (hardness U B + n.Qa * n.spill + (Q + 2 ^ 102) ^ 2 / 2 ^ 513) ∧
+  ∀ o k, Law.Calls (fun _ => true) (B o k) (n'.realized.calls + (64 * (n.L + 1) + 2) * n.Qa)
+/-- A bound on the calls of all oracles in the run. The solvers make up to `(64 (L + 1) + 2) Qa` hash calls more (`Unforgeable`). -/
+def Numbers.total (n : Numbers) : ℕ := n.q + 2 ^ 23 * (n.qM + 1) + 2 ^ 18 * n.Qa
+/-- **The bound in print.** The first term is that of the argument, the second that of the check of links, and the third that of failed
+honest proofs. At `Qr = 2⁶⁴` and `Qa = 2⁷²` the second and third are `2^-66.7` and `2⁻⁸⁹`. -/
+def Printed : Prop := ∀ (Γ : Setting) (C : Finset (Party Γ.ρ)) (n : Numbers) Qr (U : PieceSet Γ.ρ) j A,
+  Γ.Specified n → C ⊆ U.1 → Counted₃ n A → n.total ≤ 2 ^ 180 →
+  let B := forger n.extracted.realized C U j (realize C n.Qa n.Qs Qr (extracting C n.Qa n.Qs Qr A))
+  advantage₃ C n Qr A ≤ n.total / 2 ^ (191.8 : ℝ) + Qr / 2 ^ (130.7 : ℝ) + n.Qa / 2 ^ 161 +
+    2 ^ (0.48 : ℝ) * n.R * max (2⁻¹ ^ 192) (hardness U B + n.Qa * n.spill + (n.total + 2 ^ 102) ^ 2 / 2 ^ 513)
+/-- The same bound, where `x` stands for the advantages at the end. -/
+def Numbers.inPrint (n : Numbers) (Qr : ℕ) (x : ℝ) : ℝ := n.total / 2 ^ (191.8 : ℝ) + Qr / 2 ^ (130.7 : ℝ) + n.Qa / 2 ^ 161 +
+  2 ^ (0.48 : ℝ) * n.R * max (2⁻¹ ^ 192) (x + n.Qa * n.spill + (n.total + 2 ^ 102) ^ 2 / 2 ^ 513)
+/-- **With the dealer's seeds**, at the rotation and the rules of the specification. -/
+def PrintedSeeded : Prop := ∀ ρ ∈ rows, ∀ (Δ : Dealer ρ) heavy, let Γ : Setting := ⟨ρ, .spec, Δ, Δ.steering, heavy⟩
+  ∀ oneKey D (C : Finset (Party ρ)) (n : Numbers) Qr (U : PieceSet ρ) j (A : Adversary (scheme₄ Γ oneKey D) _),
+  Δ.OnRows → Δ.Sound n.R → Γ.Covered n.Z n.spill → n.extracted.realized.AtCaps → C ⊆ U.1 → Counted₄ n A → n.total ≤ 2 ^ 180 →
+  advantage₄ C n Qr A ≤ seedLoss n D ρ.N + n.inPrint Qr (hardness (Γ := Γ) U
+    (forger n.extracted.realized C U j (realize C n.Qa n.Qs Qr (extracting C n.Qa n.Qs Qr (unseeded C A)))))
+/-- **A rotation that is near Haar is tame.** -/
+def NearHaarTame : Prop := ∀ R : Rotation, R.NearHaar → R.Tame
+
+end Glaze.Game

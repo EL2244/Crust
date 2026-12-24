@@ -1,0 +1,98 @@
+\section{The verifier}\label{ram-nondeterministic-linear-time:sec:verifier}
+
+The verifier's work is split between two parts. A machine called the \emph{replayer} recovers any one step of the computation from the honest certificate. The tests of Section~\ref{sec:catching} call the replayer twice and compare its answers, without relying on how it works. On a false certificate, the replayer is free to do anything.
+
+A \emph{row} is a triple $(\sigma,\beta,\theta)$ formed from a state of $M$, a word of $M$ and an integer $\theta\ge0$. The integer is the row's \emph{stamp}. Each step $i$ of the computation has a \emph{true row} $(\sigma_i,\beta_i,\theta_i)$, where $\sigma_i$ is the state before the step. If the step is a load, then $\beta_i$ is the value loaded, and $\theta_i$ is the last step before $i$ to access the same cell, or $0$ if no earlier step accesses it. All other steps have $\beta_i=\theta_i=0$.
+
+In Sections~\ref{ram-nondeterministic-linear-time:sec:run} and~\ref{sec:incoming} we describe what the replayer does on the honest certificate. The replayer has words of $c'\lambda$ bits. Neither its running time nor its memory use varies with $c'$, which we choose large enough that the replayer can address $x$, the certificate, a constant number of arrays indexed by the addresses of $M$, and another $O(m)$ cells.
+
+\subsection{Running one block}\label{ram-nondeterministic-linear-time:sec:run}
+
+By the \emph{incoming records} of block $q$ we mean the records in the lists $R(p,q)$ with $p<q$. Given these records, the replayer can \emph{run} $q$ as follows.
+\begin{enumerate}
+\item The incoming records are entered in an empty table indexed by the addresses of $M$. Each entry of the table holds a content and a stamp.
+\item Using the table as the memory, the replayer simulates $B$ steps of $M$ from the state listed for $q$ in the header, writing down a row for each step. A load looks up its value and its stamp in the table. A load from a cell without an entry returns stamp $0$ and the cell's initial content, which is an entry of $x$ or zero. Thus $x$ is not copied.
+\item After a step $i$ that accesses a cell, the cell's entry is set to the new content, with stamp $i$. If the tag of step $i$ is a block $q'$, then the address, content and stamp are appended to the \emph{outgoing list} from $q$ to $q'$.
+\end{enumerate}
+The run produces the rows and the outgoing lists as its \emph{result}.
+
+These rows are the true ones. The run starts in the true state. Consider the first access by $q$ to a cell. If no earlier block accesses the cell, then it has its initial content and no incoming record has its address. Otherwise the only incoming record with its address is that of the last such block, and this record holds the current content and the number of the last access. From then on the table keeps both up to date. By the definition of the tags, the outgoing list from $q$ to $q'$ is $R(q,q')$.
+
+A run is completed in $O(B+A)=O(B)$ steps. The table is an array with one position for each address of $M$. Runs do not overlap in time and are numbered from $1$. Each entry is stored with the serial number of the run that made it. Because entries with other serial numbers count as absent, there is no need to clear the array at any point. The result is written to unused cells, with each outgoing list as an array whose length is in the header.
+
+\subsection{Obtaining the incoming records}\label{sec:incoming}
+
+Given a node $v$ on level $\ell$ and any $s\in\Gamma_\ell$, the following procedure runs every block $q$ with $\rd_v(q)=s$ and $\ph(q)\le a-\ell+1$, then returns the results.
+
+\begin{construction}[the procedure $\Replay(v,s)$]\label{ram-nondeterministic-linear-time:con:replay} If $v$ is a leaf, skip the first two steps.
+\begin{enumerate}
+\item Call $\Replay(vi,s_i)$ for each $i\in[k]$. By~\eqref{ram-nondeterministic-linear-time:eq:child}, these calls return the result for every block $p$ such that $\ph(p)\le a-\ell$ and $\wt_v(p)$ agrees with $s$ in some coordinate. So the message $Z_v(r',s')$ is a concatenation of outgoing lists in these results whenever $r'$ agrees with $s$ in some coordinate, whatever $s'$ is. We call such a message \emph{known}.
+
+\item Obtain $Z_v(r,s)$ for each $r\in\Gamma_\ell$. If it is not known, then $r$ and $s$ are opposite. Let $\Omega$ be the orbit of $(r,s)$, and take the first $\len_v(r,s)$ entries of
+\begin{equation}\label{ram-nondeterministic-linear-time:eq:decode}
+X_v(\Omega)\oplus\bigoplus_{\emptyset\ne T\subseteq[k]}Z_v(r^T,s^T).
+\end{equation}
+Cut each message $Z_v(r,s)$ into the lists $R(p,q)$ of which it is the concatenation, using the lengths in the header.
+
+\item Run each block $q$ with $\rd_v(q)=s$ and $\ph(q)\le a-\ell+1$. The list $R(p,q)$ comes from step~2 if $\ph(p)<\ph(q)$, and from part~(iii) of the certificate if $p<q$ is in the phase of $q$.
+\end{enumerate}
+\end{construction}
+
+The messages in~\eqref{ram-nondeterministic-linear-time:eq:decode} are known because $r^T$ agrees with $s$ in every coordinate $i\in T$. By~\eqref{ram-nondeterministic-linear-time:eq:sum}, once they cancel, the result is $Z_v(r,s)$ followed by zeros. A call at a leaf runs only blocks of the first phase, and part~(iii) holds all their incoming records. Induction from the leaves to the root now shows that every run receives its incoming records. To \emph{replay} a block $p$ is to call $\Replay(v,\rd_v(p))$, where $v$ is the root, and take the result for $p$.
+
+\begin{lemma}\label{ram-nondeterministic-linear-time:lem:time}
+Replaying a block takes $O(t/g)$ steps.
+\end{lemma}
+\begin{proof}
+Consider a call at a node on level $\ell$, without its recursive calls. By~\eqref{ram-nondeterministic-linear-time:eq:class} it runs at most $2A/Q_\ell$ blocks, and by~\eqref{ram-nondeterministic-linear-time:eq:degree} each of them has at most $B$ incoming records. So step~3 takes $O(t/Q_\ell)$ steps, and the messages obtained in step~2 have total length at most $2t/Q_\ell$.
+
+Results are returned by pointers, and the terms of~\eqref{ram-nondeterministic-linear-time:eq:decode} are not written out. The replayer reads only the first $\len_v(r,s)$ entries of each of the $2^k$ terms. This takes $O(2^kt/Q_\ell)$ steps in all. The loops over labels, sets $T$ and pairs of blocks add $A^{O(1)}$ steps, which is $O(B)$ and hence $O(t/Q_\ell)$.
+
+There is one call at each node. By~\eqref{ram-nondeterministic-linear-time:eq:sizes}, the total number of steps is
+\[
+O\bigl(k^a\cdot2^kt/2^{2k}\bigr)=O(t/g).\qedhere
+\]
+\end{proof}
+
+The tests rely only on the following fact about the certificate.
+
+\begin{lemma}\label{lem:replayer}
+There are a deterministic word RAM $V_0$ and an integer $K$, which depend only on $M$ and $d$, with the following property. If $y$ is the honest certificate and $i\in[t]$, then $V_0$ halts on $(x,t,y,i)$ within $Km$ steps, with the true row of step $i$ in its first registers.
+\end{lemma}
+\begin{proof}
+From $n$, $t$ and the header, the replayer $V_0$ computes the parameters, the lengths of the messages and the position of each list in $y$, in $O(\log t)+A^{O(1)}=O(B)$ steps. Then it replays the block that contains step $i$, in $O(t/g)=O(m)$ steps.
+\end{proof}
+
+\subsection{The tests}\label{ram-nondeterministic-linear-time:sec:tests}
+
+The words of the verifier $V$ are long enough to hold $t^2$ and $Km$, and to address $x$, $y$ and a constant number of arrays indexed by the addresses of $V_0$. From this point on, $y$ can be any string of $m$ words of $V$. We truncate these words to the word length of $V_0$ (this has no effect on the honest certificate) and run $V_0$ on $(x,t,y,i)$ for $Km$ steps. If it halts in that time with a row in its first registers, then we denote this row by $(\hat\sigma_i,\hat\beta_i,\hat\theta_i)$ and call it \emph{row $i$}. Otherwise, row $i$ is \emph{missing}. The outcome is a function of just $x$, $t$, $y$ and $i$, so $y$ represents a single sequence of $t$ rows, common to all the tests.
+
+The verifier finds row $i$ in $O(m)$ steps, by simulating $V_0$ with a step counter and checking that the answer has a state and a word of $M$ in the right places. A false certificate may cause $V_0$ to store anywhere, and the verifier may not have time to copy $x$. Each simulation avoids both problems by sending the stores of $V_0$ to an unused array of its own, indexed by the addresses of $V_0$, and marking the cells stored to. A load from an unmarked cell returns an entry of $x$, a truncated entry of $y$ or zero.
+
+A row $(\sigma,\beta,\theta)$ describes one step of $M$, with $\beta$ treated as the value loaded if the step is a load. It determines, in $O(1)$ steps, the cell accessed (if any), the value the row \emph{leaves} there (meaning the value loaded or stored), and the \emph{next state}.
+
+The tests are indexed by the pairs $(i,j)\in[t]^2$. The verifier reads $i-1$ and $j-1$ from the lowest $2\log t$ bits of $u$ and finds rows $i$ and $j$. It accepts if and only if neither row is missing and all of the following conditions hold. The last three apply only when row $j$ is a load, and in them $\alpha$ denotes the address of the cell it loads from.
+\begin{enumerate}[label=(\alph*),nosep]
+\item If $j=1$, then $\hat\sigma_j$ is the initial state of $M$ on $x$. If $j=i+1$, then $\hat\sigma_j$ is the next state of row~$i$.
+\item If $j=t$, then $M$ has accepted in the next state of row $j$.
+\item The stamp is in the past: $\hat\theta_j<j$.
+\item The value comes from where the stamp says. If $\hat\theta_j=0$, then $\hat\beta_j$ is the initial content of cell $\alpha$. If $\hat\theta_j=i$, then row $i$ accesses cell $\alpha$ and leaves $\hat\beta_j$ there.
+\item No access is more recent than the stamp. If $i<j$ and row $i$ accesses cell $\alpha$, then $i\le\hat\theta_j$.
+\end{enumerate}
+The numbers $\lambda$, $\log t$ and $m$ are computed in $O(\log t)$ steps, so the verifier halts in $O(m)$ steps for all $y$ and $u$. The next two lemmas conclude the proof of Theorem~\ref{ram-nondeterministic-linear-time:thm:speedup}.
+
+\begin{lemma}[completeness]\label{ram-nondeterministic-linear-time:lem:complete}
+If $M$ accepts $x$ within $t$ steps, then the honest certificate passes every test.
+\end{lemma}
+\begin{proof}
+By Lemma~\ref{lem:replayer}, its rows are the true rows. These satisfy~(b) because $M$ accepts and (d)~because a cell keeps its content between accesses; the other conditions hold by definition.
+\end{proof}
+
+\begin{lemma}[soundness]\label{ram-nondeterministic-linear-time:lem:sound}
+If a string $y$ passes every test, then $M$ accepts $x$ within $t$ steps.
+\end{lemma}
+\begin{proof}
+No row is missing. We prove by induction on $j$ that $\hat\sigma_j=\sigma_j$, and that $\hat\beta_j=\beta_j$ if step $j$ is a load. Then the next state of row $t$ is the final state of the computation, and~(b) shows that $M$ accepts.
+
+Assume the claim for all $i<j$. Each row $i<j$ then agrees with step $i$ of the computation in the cell that it accesses, the value that it leaves and the next state. So $\hat\sigma_j=\sigma_j$ by~(a). Suppose that step $j$ loads from cell $\alpha$, and let $\theta=\hat\theta_j$. Then $\theta<j$ by~(c), and by~(e) no step strictly between $\theta$ and $j$ accesses the cell. If $\theta=0$, then step $j$ finds the initial content, which is $\hat\beta_j$ by~(d). Otherwise (d) for the pair $(\theta,j)$ shows that step $\theta$ leaves $\hat\beta_j$ in the cell, where step $j$ finds it.
+\end{proof}

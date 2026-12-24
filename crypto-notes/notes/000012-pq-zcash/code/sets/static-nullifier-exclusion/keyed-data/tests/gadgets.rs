@@ -1,0 +1,46 @@
+//! Circuit checks: equal to the native rule; every attack is refused by a real proof and accepted once its check is deleted.
+use base::*; use prover::{circuit::*, field::kmul, prove::*, verify::verify}; use exclusion::{gadget::*, *};
+const SH: &str = "11,64,1,0,0,1,80,6,9,8,0,5,5,4,0@1"; const C: usize = 1; const DP: usize = 4;
+type H = Vec<(&'static str, Vec<u64>)>;
+/// key with the given octal digits after the shard digit
+fn k(d: &str, x: u64) -> Dg { [x, 5, 6, 1 << 61 | u64::from_str_radix(d, 8).unwrap() << (61 - 3 * d.len())] }
+/// proves f even if unsatisfied; gives the public digest if the proof verifies
+fn run(h: H, f: &dyn Fn(&mut Cx) -> Dv) -> Option<Dg> { let sh = Shape::parse(SH); let go = |m| { let mut c = Cx::new(m, &sh); c.id = 1; let d = f(&mut c); for i in 0..4 { c.public(1 + i, &d[i]); } (c.ok, c.finish()) }; let ci = go(Mode::Setup).1.1.unwrap();
+    ATK.set(true); set_hints(h); let (ok, (w, _)) = go(Mode::Witness); set_hints(vec![]); let x = w.x; let v = prove_dbg(&ci, &ci.vk, w, &[0; 4], false, &mut Dbg::default()).is_some_and(|p| verify(&ci, &x, &p).0); assert_eq!(ok, v); v.then(|| x[1..5].try_into().unwrap()) }
+fn attack(n: &[&str], f: impl Fn() -> bool) { assert!(!f(), "{n:?} accepted"); if n.len() > 1 { for x in n { assert!(!without(&[x], &f), "{x} alone"); } } assert!(without(n, &f), "{n:?} needs more"); println!("ok {n:?}"); }
+fn set() -> Vec<Dg> { vec![k("1111", 1), k("1121", 2), k("1131", 3), k("2", 4), k("3111", 5), k("3112", 6), k("3113", 7), k("7", 8), k("5111", 9), k("5212", 10), k("5313", 11)] }
+fn bits(k: &Dg) -> Vec<u64> { (0..64).map(|i| topbit(k, i)).collect() }
+#[test] fn cleared() { let l = set(); let tr = || Trie::of(&Tw::new(), C, &l); let (s, o, d) = (l[3], k("4", 1), [3; 4]);
+    let go = |h: H, nf: Dg, rt: Dg, p: QPath| { let f = Cleared { nf: [nf; 2], rt: [rt; 2], p: [p.clone(), p] }; run(h, &|c| { let d = c.digest(&d); cleared_in(c, C, DP, &d, Some(&f)) }) }; let bad = |h: H, p: QPath| go(h, s, tr().root, p) == Some(hcl(C, &d, &[s; 2], &[tr().root; 2]));
+    assert!(go(vec![], o, tr().root, tr().path(&o)) == Some(hcl(C, &d, &[o; 2], &[tr().root; 2])) && go(vec![], s, Z, QPath::default()).is_some() && run(vec![], &|c| { let d = c.digest(&d); cleared_in(c, C, DP, &d, None) }) == Some(d));
+    attack(&["x.neq"], || bad(vec![], tr().path(&s))); attack(&["x.root"], || bad(vec![], QPath::default())); attack(&["x.skip"], || bad(vec![("clr0", vec![1, 0, 0])], QPath::default()));
+    attack(&["q.sum"], || bad(vec![("bits0", bits(&o))], tr().path(&o))); attack(&["q.bit"], || { let mut b = bits(&o); b[63] ^= s[3] ^ o[3]; bad(vec![("bits0", b)], tr().path(&o)) });
+    attack(&["x.mono", "qt.level"], || { let mut p = Trie { c: C + 1, ..tr() }.path(&s); p.sib.insert(0, [Z; 4]); bad(vec![("on0", vec![0, 1, 0, 0])], p) });
+    attack(&["x.cleared.bit"], || go(vec![("clr0", vec![2, 0, 0])], s, Z, QPath::default()).is_some());
+    attack(&["x.on.bit"], || { let (tw, p) = (Tw::new(), tr().path(&o)); let (a, b) = (tw.leaf(&p.leaf), tr().root); go(vec![("on0", vec![2, 0, 0, 0])], o, std::array::from_fn(|i| a[i] ^ kmul(2, a[i] ^ b[i])), p).is_some() });
+    // selector of the block itself (not deletable): a wrong running value in any call
+    for n in ["xa0", "xb0"] { let Nd::In(a) = tr().top else { panic!() }; assert!(!bad(vec![(n, if n == "xa0" { a.h[..3].concat() } else { a.p.concat() })], QPath { leaf: [Z; 3], ..tr().path(&s) })); } }
+#[test] fn update() { let l = set(); let tr = || Trie::of(&Tw::new(), C, &l); let go = |h: H, nf: Dg, p: QPath| run(h, &|c| { let (r, n) = (c.cd(&tr().root), c.cd(&nf)); u_in(c, &Tw::new(), C, DP, &r, &n, &p) });
+    let good = |nf: Dg| { let mut t = tr(); t.insert(&Tw::new(), &nf).map(|_| t.root) }; let badp = |h: H, nf: Dg, p: QPath| go(h, nf, p).is_some_and(|r| Some(r) != good(nf)); let bad = |h: H, nf: Dg| badp(h, nf, tr().path(&nf)); let ou = |a: [u64; 4], b: [u64; 4]| vec![("onup0", [a, b].concat())];
+    for x in [k("4", 1), k("2", 9), k("1141", 1), k("3114", 1), k("3113", 1), k("12", 1)] { assert!(go(vec![], x, tr().path(&x)) == good(x)); } let (one, e) = (k("21", 1), k("40", 1)); let tw = Tw::new();
+    attack(&["u.neq"], || bad(vec![], l[3])); attack(&["u.root"], || badp(vec![], one, QPath::default())); attack(&["u.free"], || bad(vec![("z0", vec![1, 1, 1])], one)); attack(&["u.used"], || bad(vec![("z0", vec![0, 0, 1])], one));
+    attack(&["u.nochain"], || bad(ou([1, 0, 0, 0], [1, 1, 0, 0]), e)); attack(&["u.chain"], || bad(ou([1, 0, 0, 0], [1, 1, 1, 0]), k("1142", 1))); attack(&["u.differ"], || bad(ou([1, 0, 0, 0], [1, 0, 0, 0]), k("1141", 1)));
+    attack(&["u.up.covers", "u.differ"], || bad(ou([1, 0, 0, 0], [0; 4]), k("1141", 1))); attack(&["u.up.mono"], || bad(ou([1, 0, 0, 0], [1, 0, 1, 0]), k("5415", 1))); attack(&["u.on.bit"], || bad(ou([1, 0, 0, 0], [1, 2, 0, 0]), k("1141", 1)));
+    attack(&["u.on.mono", "u.empty"], || { let p = QPath { sib: vec![[Z; 4]; 2], leaf: pad3(&l[..3]) }; run(ou([0, 1, 0, 0], [1, 1, 0, 0]), &|c| { let (r, n) = (c.cd(&tw.leaf(&p.leaf)), c.cd(&k("1141", 1))); u_in(c, &tw, C, DP, &r, &n, &p) }).is_some() });
+    for j in ["dig0", "dig1", "dig2", "dig3"] { attack(&["u.digit"], || bad(vec![(j, vec![0, 0, 1])], k("1141", 1))); } for j in ["leaf0", "leaf1", "leaf2", "leaf3"] { for s in 0..3 { attack(&["u.leaf"], || { let q = [l[0], l[1], l[2], k("1141", 1)][(j.as_bytes()[4] - 48) as usize]; let mut v = [q, Z, Z].concat(); v[4 * s + 3] ^= 1; bad(vec![(j, v)], k("1141", 1)) }); } }
+    attack(&["u.child"], || bad(vec![("child0", [tw.z; 3].concat())], k("1141", 1))); attack(&["u.child"], || bad(vec![("child2", vec![1; 8])], k("1141", 1)));
+    attack(&["u.cur"], || { let p = tr().path(&one); badp(vec![("cur0", tw.leaf(&p.leaf).to_vec())], one, QPath { leaf: [Z; 3], ..p }) });
+    for i in 0..4 { attack(&["u.empty"], || { let x = k("1141", 1); let mut p = tr().path(&x); let e = tw.parts(C + 1, &[tw.z; 8]); let mut s = [tw.z, tw.z, e[1], e[2]]; s[i][i] ^= 1; p.sib.push(s); badp(ou([1, 0, 0, 0], [1, 1, 0, 0]), x, p) }); }
+    for (n, a, b) in [("u.sib.sum", 4, 1), ("u.sib.wt", 1, 1)] { for w in [0, 3] { attack(&[n], || { let s = tr().path(&one).sib[0]; let mut v = [s[0], s[1], tw.leaf(&[l[3], one, Z])].concat(); v[w] ^= a; v[4 + w] ^= b; bad(vec![("uc0", v)], one) });
+        attack(&[n], || { let mut t = tr(); t.insert(&tw, &one); let Nd::In(x) = t.top else { panic!() }; let mut v = x.p.concat(); v[4 + w] ^= a; v[8 + w] ^= b; bad(vec![("ud0", v)], one) }); } }
+    attack(&["q.sum"], || bad(vec![("bits4", vec![0; 64])], k("1141", 1))); attack(&["q.sum"], || badp(vec![("bits16", bits(&e))], l[3], tr().path(&e))); }
+#[test] fn items() { let (l, tw, u) = (set(), Tw::new(), UClass { c: C, n: 4, d: DP, k: 2, r: 1 }); let ks = [k("41", 1), k("1141", 1), k("42", 1), k("6", 1)]; let mk = |ks: &[Dg]| Upd::make(&tw, &mut Trie::of(&tw, C, &l), ks).unwrap(); let go = |h: H, w: Upd| run(h, &|c| { c.parallel(8, 2); items_in(c, &u, &[w.clone()]).remove(0) });
+    let g = mk(&ks); assert_eq!(go(vec![], g.clone()), Some(g.digest(C))); let claim = |r2: Dg| Some(hu(&g.rt, &r2, &kd(&ks), 4, C));
+    attack(&["u.rt.link"], || { let (t, mut w) = (mk(&ks[2..]), g.clone()); w.run[2] = g.rt; w.paths[2..].clone_from_slice(&t.paths); go(vec![], w) == claim(t.rt2) });
+    attack(&["u.kd.link"], || { let w = mk(&[k("43", 1), k("63", 1), ks[2], ks[3]]); go(vec![("kd1", [h3(chain_tweak(C_KD, 0, 2), &kdom("kd"), &ks[0], &ks[1]), ks[2], ks[3]].concat())], w.clone()) == claim(w.rt2) });
+    attack(&["u.kd.start"], || go(vec![("kd0", [Z, ks[0], ks[1]].concat()), ("kd1", [h3(chain_tweak(C_KD, 0, 2), &Z, &ks[0], &ks[1]), ks[2], ks[3]].concat())], g.clone()).is_some()); attack(&["u.kd.tweak"], || go(vec![("tk1", vec![7])], g.clone()).is_some()); }
+/// circuit = native rule on random tries with planted prefixes, all classes; all 8^4 digit patterns of a split
+#[test] fn equal() { let (tw, mut r, mut n) = (Tw::new(), Rng::new(1), [0; 3]); let near = |r: &mut Rng, k: &Dg, bits: usize| -> Dg { let x = r.dg(); std::array::from_fn(|i| { let n = bits.saturating_sub(64 * (3 - i)).min(64); let m = if n == 0 { 0 } else { !0u64 << (64 - n) }; k[i] & m | x[i] & !m }) };
+    for cc in [5, 8] { for d in [9, 17, LEVELS - cc] { for _ in 0..6 { let (b, mut t) = (r.dg(), Trie::of(&tw, cc, &[])); for _ in 0..500 { let q = (3 * cc + r.below(3 * d as u64 + 9) as usize).min(254); let x = near(&mut r, &b, q); let (o, p) = (t.root, t.path(&x)); let new = t.insert(&tw, &x).is_some();
+        let mut c = Cx::native(); let (rt, nf) = (c.cd(&o), c.cd(&x)); let y = x_in(&mut c, &tw, cc, d, &nf, &p); assert_eq!(c.ok && val(&y) == o, new && p.sib.len() <= d); let mut c = Cx::native(); let y = u_in(&mut c, &tw, cc, d, &rt, &nf, &p); let fit = new && split_level(cc, &x, &p) <= d; assert!(c.ok == fit && (!fit || val(&y) == t.root) && (fit || !new || d < 70)); n[new as usize + fit as usize] += 1; failed(); } } } }
+    for i in 0..4096u64 { let l: Vec<Dg> = (0..4).map(|j| [j, 1, 1, (i >> (3 * j) & 7) << 61 | j << 58]).collect(); let mut c = Cx::native(); let t = Trie::of(&tw, 0, &l[..3]); let (rt, nf) = (c.cd(&t.root), c.cd(&l[3])); let y = u_in(&mut c, &tw, 0, 2, &rt, &nf, &t.path(&l[3])); assert!(c.ok && Some(val(&y)) == tw.root(&l, 0)); } println!("present, too deep, fit {n:?}"); }

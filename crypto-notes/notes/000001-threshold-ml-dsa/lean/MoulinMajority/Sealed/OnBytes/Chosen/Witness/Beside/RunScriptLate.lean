@@ -1,0 +1,140 @@
+import MoulinMajority.Sealed.OnBytes.Chosen.Witness.Beside.RunScriptEarly
+/-! # The run beside a corrupt member: RunScriptLate -/
+open MoulinMajority.Check
+open MoulinMajority.Witness hiding KeyEarly KeyLate keepK keyR key_early_of' key_late_of key_late_of' make_early make_ok make_values mk0 mk0_ok trio trio_ok trio_on_zero
+open MoulinMajority.Witness.Beside
+noncomputable section
+namespace MoulinMajority.Beside.ByteMove.Run.Script
+open MoulinMajority.ByteMove
+open MoulinMajority.ByteMove.Run hiding Early' Fits Has Hit KeyRun Keys Late' Plain Sit Tested Tri all_rounds at' commonOf handOf heard hit_one keyRun_of keyRun_zero listOf listed lvl lvl_next lvl_other lvl_out lvl_self number_inj outOf ownOf padEnd padEnd_inj padEnd_length padEnd_one privateOf seatAt spotAt sumOf tableG tablePrf
+open MoulinMajority.ByteMove.Run.Script hiding At Kind ListTight SumTight Tight Wk alike_own at_succ check_at depthOf done_at earlyB early_of entry_out hand_deal keys_alike lateB late_of listOf_eq list_one list_zero next_eq out_eq plainOf plain_of stage_at sumForm sumOf_eq tight_at van_padded walk_at wholeB whole_early whole_late widths wk_bind wk_fitted wk_keying wk_listing wk_require wk_spread
+open Classical Finset Shared.Games Moulin.Proof Common MoulinMajority.Linking MoulinMajority.Linking.Core
+variable {α β : Type}
+inductive Wk (ok : ℕ → Outgoing Tri OutputShares → Prop) (s : ℕ) (fin : β → ℕ → Prop) : PostCommit Tri β → ℕ → Prop
+  | done {b n} : fin b n → Wk ok s fin (.done b) n
+  | fail {n} : Wk ok s fin .fail n
+  | fly {m k n} : ok n m → (∀ r r' l, r'.sum = r.sum → k r' l = k r l) → (∀ r l, Wk ok s fin (k r l) (n + 1)) → Wk ok s fin (.send m k) n
+  | store {key sh m k} : ok s m → (∀ r r' l, r'.sum = r.sum → k r' l = k r l) → (∀ r l, Wk ok s fin (k r l) (s + 1)) →
+      Wk ok s fin (.ask (.store key sh) fun _ => .send m k) s
+  | ask {x k n} : (∀ key sh, x ≠ .store key sh) → (∀ y, Wk ok s fin (k y) n) → Wk ok s fin (.ask x k) n
+variable {ok : ℕ → Outgoing Tri OutputShares → Prop} {s n : ℕ} {fin : β → ℕ → Prop}
+theorem wk_bind {p : PostCommit Tri α} {f : α → PostCommit Tri β} (h : Wk ok s (fun a n => Wk ok s fin (f a) n) p n) : Wk ok s fin (p >>= f) n := by
+  show Wk ok s fin (p.bind f) n
+  induction h with
+  | done u => exact u
+  | fail => exact .fail
+  | fly u b _ ih => exact .fly u (fun r r' l e => by simp only [b r r' l e]) ih
+  | store u b _ ih => exact .store u (fun r r' l e => by simp only [b r r' l e]) ih
+  | ask u _ ih => exact .ask u ih
+theorem wk_require {c : Prop} {f : Unit → PostCommit Tri β} (h : Wk ok s fin (f ()) n) : Wk ok s fin (require c >>= f) n := by
+  unfold require; split_ifs
+  exacts [h, .fail]
+theorem wk_fitted {S d l} {f : (ℕ → Vals) → PostCommit Tri β} (h : ∀ v, Wk ok s fin (f v) n) : Wk ok s fin (fitted S d l >>= f) n := by
+  unfold fitted; cases fit Tri.point S d l
+  exacts [.fail, h _]
+theorem wk_listing {i S e x step} {f : (Sit → Vals) → PostCommit Tri β} (u : ok n (Core.listed i S e x step)) (h : ∀ l, Wk ok s fin (f l) (n + 1)) :
+    Wk ok s fin (listing i S e x step >>= f) n := .fly u (fun _ _ _ _ => rfl) fun _ l => h l
+theorem Wk.served (g : Oracles) {p : PostCommit Tri β} (h : Wk ok s fin p n) : Wk ok s fin (servedLog g p).2 n ∧
+    (stores (servedLog g p).1 = [] ∨ n = s ∧ ∃ x m k, stores (servedLog g p).1 = [x] ∧ (servedLog g p).2 = .send m k) := by
+  induction h with
+  | done u => exact ⟨.done u, .inl rfl⟩
+  | fail => exact ⟨.fail, .inl rfl⟩
+  | fly u b h _ => exact ⟨.fly u b h, .inl rfl⟩
+  | store u b h _ => exact ⟨.fly u b h, .inr ⟨rfl, _, _, _, rfl, rfl⟩⟩
+  | @ask x k n u h ih => cases x with
+    | store key sh => exact (u _ _ rfl).elim
+    | spend => exact ⟨.ask u h, .inl rfl⟩
+    | offsets => exact ⟨.ask u h, .inl rfl⟩
+    | matrix => exact ih _
+    | weights => exact ih _
+    | report => exact ih _
+variable {t : Task Tri} {j : Sit} {o : OutputShares}
+def Tight (t : Task Tri) (j : Sit) (o : OutputShares) (n : ℕ) (m : Outgoing Tri OutputShares) : Prop := let F := at' t (passAt t + n)
+  SumTight F (m.body o) ∧ if m.spread then ∃ name x, F = [.batched name x] ∧ ∀ i, Van (Form.span [(x.1, t.groups x.2)]) ((m.body o).entry i)
+    else ListTight t j F (m.body o)
+theorem wk_spread (k : Kind t) {c : ℕ} {x more} {f : Vals × Vals → PostCommit Tri β} {name name' form}
+    (e1 : at' t (passAt t + n) = [.batched name (false, c)]) (e2 : at' t (passAt t + (n + 1)) = [.echo name' t.partyList t.partyList form []])
+    (v2 : ∀ own, Van (Form.span form) (cat (ceilDiv c (t.f + 1), ceilDiv 0 (t.f + 1)) own (more o))) (h : ∀ v, Wk (Tight t j o) s fin (f v) (n + 2)) :
+    Wk (Tight t j o) s fin (openBatched t j (c, 0) x more >>= f) n := by
+  refine wk_bind (.fly ⟨by rw [e1]; rfl, ?_⟩ (fun _ _ _ _ => rfl) fun _ l => wk_fitted fun own => wk_listing ⟨by rw [e2]; rfl, ?_⟩
+    fun _ => wk_fitted fun _ => .done (h _))
+  · refine (if_pos rfl).mpr ⟨_, _, e1, fun i => ?_⟩
+    show Van _ (if i ∈ t.parties then _ else 0)
+    split_ifs
+    · exact (van_symbols _ _ _ _).mono (by simp [Form.span, span, Task.groups]) (by simp [ceilDiv, k.f])
+    · exact van_zero _
+  · refine (if_neg (by simp)).mpr (list_one (f := .echo _ _ _ _ _) (.inr rfl) e2 (k.olds j) ?_)
+    show Van (Form.span (form ++ if _ then [] else [])) (if j ∈ t.parties then _ else 0)
+    rw [ite_self, if_pos (k.old ▸ mem_univ j), List.append_nil]; exact v2 _
+theorem wk_keying (tidy : Van (12, 0) (o .seedCoin)) (rid) : Wk (Tight (.keygen 0) j o) 4 (fun _ _ => True)
+    ((fun _ => (none : Option ReadyBatch)) <$> keygenFinish (.keygen 0) j rid 0 0) 0 := by
+  have k : Kind (.keygen 0) := .inl rfl
+  refine wk_bind ?_
+  unfold keygenFinish
+  refine .fly ⟨⟨k.dealers_eq ▸ k.all, fun i => ⟨fun u => ?_, fun u => ?_⟩⟩, list_zero rfl⟩ (fun r r' _ e => by
+    simp only [PartySteps.bind, e]) fun r _ => ?_
+  · have u : 1301 ≤ i := u
+    simp [cut, u]
+  · have u : 1301 ≤ i := u
+    simp [cut, u]
+  refine wk_bind (p := openChecked (.keygen 0) j (· .seedCoin)) (wk_listing ?_ fun _ => wk_fitted fun _ => Wk.done ?_)
+  · refine ⟨rfl, list_one (f := .echo _ _ _ _ _) (.inr rfl) rfl (k.olds j) ?_⟩
+    show Van (Form.span (_ ++ if _ then [] else [])) (if j ∈ (Task.keygen 0).parties then _ else 0)
+    rw [ite_self, if_pos (k.old ▸ mem_univ j)]; exact tidy
+  refine .ask nofun fun A => .ask nofun fun w => wk_spread k rfl rfl (fun own => ?_) fun v => wk_require (wk_require ?_)
+  · exact (van_cat (van_cat (van_cut _ _))).mono (by simp [Form.span, span, Task.groups]) (by simp [Form.span, span, ceilDiv])
+  exact .store ⟨rfl, list_zero rfl⟩ (fun _ _ _ _ => rfl) fun _ _ => .ask nofun fun _ => .done (.done trivial)
+variable {g : Oracles} {own : Sit → OutputShares} {q₀ : Sit → PostCommit Tri (Option ReadyBatch)} {M : ℕ} {fin' : Option ReadyBatch → ℕ → Prop}
+theorem at_succ {m k} (e : lq g t univ own q₀ n j = .send m k) : lateAt g t univ own q₀ (n + 1) j = servedLog g
+    (k (lateView t univ own (lq g t univ own q₀ n)).broadcast (lateGot t univ own (lq g t univ own q₀ n) j)) := by
+  rw [lateAt]; unfold lq at e; rw [e]; rfl
+theorem walk_at (calm : LCalm g t univ own q₀ M) (w : Wk ok s fin' (q₀ j) 0) : ∀ n ≤ M, Wk ok s fin' (lq g t univ own q₀ n j) n ∧
+    (stores (lateAt g t univ own q₀ n j).1 = [] ∨ n = s ∧ ∃ x m k, stores (lateAt g t univ own q₀ n j).1 = [x] ∧
+      lq g t univ own q₀ n j = .send m k)
+  | 0, _ => w.served g
+  | n + 1, u => by
+    obtain ⟨m, k, e, -⟩ := calm.fly n u j (mem_univ j)
+    have := (walk_at calm w n (by omega)).1
+    rw [e] at this; cases this with | fly _ _ h => unfold lq; rw [at_succ e]; exact (h _ _).served g
+def lateB (g : Oracles) (t : Task Tri) (own : Sit → OutputShares) (q₀ : Sit → PostCommit Tri (Option ReadyBatch)) (n : ℕ) (j : Sit) : Message Tri :=
+  match lq g t univ own q₀ n j with | .send m _ => m.body (own j) | _ => {}
+theorem late_of (k : Kind t) {B : ℕ → Sit → Message Tri} {N : ℕ} (calm : LCalm g t univ own q₀ M) (le : N ≤ M)
+    (w : ∀ j, Wk (Tight t j (own j)) s fin' (q₀ j) 0) (hB : ∀ n, B (passAt t + n) = lateB g t own q₀ n) :
+    Late' t g B own q₀ N (fun n j => (lateAt g t univ own q₀ n j).1) (lq g t univ own q₀) := by
+  have s₀ : Sit := ⟨0, by decide⟩
+  refine ⟨fun _ => rfl, fun n => match lq g t univ own q₀ n s₀ with | .send m _ => m.echo | _ => ∅, fun n u j => ?_⟩
+  have u : n < M := by omega
+  choose m f e _ sp using fun i => calm.fly n u i (mem_univ i)
+  have body (i) : B (passAt t + n) i = (m i).body (own i) := by rw [hB]; simp only [lateB, e]
+  have wk (i) : Tight t i (own i) n (m i) ∧ ∀ r r' l, r'.sum = r.sum → f i r' l = f i r l := by
+    have := (walk_at calm (w i) n u.le).1
+    rw [e] at this; cases this with | fly a b _ => exact ⟨a, b⟩
+  have ent (i j) := calm.entry n u i (mem_univ i) _ _ (e i) j (mem_univ j)
+  have got : (if (m j).spread then handOf t (at' t (passAt t + n)) (B (passAt t + n)) j false else listOf t (at' t (passAt t + n)) (B (passAt t + n))) =
+      lateGot t univ own (lq g t univ own q₀ n) j := by
+    funext i
+    rw [← ent i j, ← body]
+    have ti := (wk i).1.2
+    split_ifs with c
+    · rw [if_pos ((sp i).2 ((sp j).1 c))] at ti
+      obtain ⟨name, x, e1, v⟩ := ti
+      unfold handOf
+      split_ifs with c'
+      · rw [c']
+      · rw [e1, List.find?_cons_of_pos (by simp [Field.sources, Field.senders, Field.targets, Task.partyList, k.old, Ne.symm c'])]
+        simp only [Option.elim, reduceCtorEq, if_false]
+        rw [body]; exact (v j).cut.symm
+    · have c' : ¬ (m i).spread := fun w => c ((sp j).2 ((sp i).1 w))
+      rw [if_neg c'] at ti
+      rw [listOf_eq (body i ▸ ti), body, ent i i, ent i j]
+      simp only [lateGot, if_neg (mt (sp j).2 c)]
+  refine ⟨m j, f j, e j, (body j).symm, ?_⟩
+  dsimp only
+  rw [got]
+  refine ⟨⟨?_, fun _ => by rw [body, ent], fun i _ => by rw [body, ent]⟩, fun r fit => ?_⟩
+  · simp only [e]; exact calm.echo n u j (mem_univ _) s₀ (mem_univ _) _ _ _ _ (e j) (e s₀)
+  · show _ = lateAt g t univ own q₀ (n + 1) j
+    rw [at_succ (e j), (wk j).2 (lateView t univ own (lq g t univ own q₀ n)).broadcast r]
+    rw [fit.1, sumOf_eq fun i => body i ▸ (wk i).1.1]
+    simp only [lateView, honest, formReply, k.all, e, body, k.k, ↓reduceIte]
+end MoulinMajority.Beside.ByteMove.Run.Script

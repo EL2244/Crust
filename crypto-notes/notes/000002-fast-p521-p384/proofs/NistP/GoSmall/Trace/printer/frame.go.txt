@@ -1,0 +1,21 @@
+package fastp
+import (
+	"crypto"
+	"reflect"
+	"runtime"
+	"unsafe"
+)
+const hashFrom, hashRoom, stackStep = unsafe.Sizeof(generator{}), 512, 1024
+func (g *generator) offset(p uintptr) uintptr { return (p - uintptr(unsafe.Pointer(g))) % 4096 }
+func (g *generator) placeHash(h crypto.Hash) {
+	var passed []savedHash // kept, so that a collection does not hand out their places again
+	for range 1 << 14 {
+		g.h = newHash(h)
+		if runtime.GOARCH != "amd64" || g.offset(reflect.ValueOf(g.h).Pointer())-hashFrom <= hashRoom-224 {
+			return
+		}
+		passed = append(passed, g.h) //nolint:SA4010 // never read: it keeps the values alive
+	}
+}
+const sumTop, sumRoom = 192, 320
+var placeSums bool // set in ifma_amd64.go

@@ -1,0 +1,71 @@
+--- a/aggregate/api/examples/dump-tables.rs
++++ b/aggregate/api/examples/dump-tables.rs
+@@ -0,0 +1,53 @@
++//! Makes aggregates of four two-layer forms on fixed keys, at the least size class and under both parameter sets, and
++//! writes what the tests on tables read into the folder that TABLES names. For the system byte B the prover writes B.table.
++//! For the fast set this program adds B.aggregate, B.header and the verifier's key and list of the system (B.key, and
++//! the list under the byte B - 2). It also writes the signers' keys.
++#[path = "../tests/common/mod.rs"]
++mod common;
++use aggregate::two_layer;
++use aggregate_verify::prover::{self, any};
++use common::*;
++
++fn main() {
++    let folder = std::env::var("TABLES").expect("a folder");
++    std::fs::create_dir_all(&folder).unwrap();
++    let put = |name: String, bytes: &[u8]| std::fs::write(format!("{folder}/{name}"), bytes).unwrap();
++    let bytes = |words: &[u64]| words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
++    let keys = signers(7, 4);
++    let (cases, demo) = (text(b"block 7"), Text { ctx: b"demo".to_vec(), ..text(b"block 7") });
++    // Each aggregator returns an aggregate only if the verifier accepts it.
++    let runs = [
++        (run_two_layer(&keys[..3], &[vec![0, 2]], &|_| demo.clone()), prover::pins_module()),
++        (run_ring(&keys, &[vec![0, 2]], &|_| cases.clone()), prover::pins_ring()),
++        (run_level3(&keys, &[0, 2], &cases), prover::pins()),
++        (run_any(&keys, 6, 1, |_| cases.clone()), any::pins()),
++    ];
++    for (run, pins) in &runs {
++        let (fast, byte) = (&run.aggregates[1], run.aggregates[1][0]);
++        let pin = &pins.iter().find(|p| p.class == byte).unwrap().pin;
++        put(format!("{byte}.aggregate"), fast);
++        put(format!("{byte}.header"), &run.header);
++        put(format!("{byte}.key"), &bytes(&pin.key));
++        put(format!("{}.trw", byte - 2), &prover::plain_terms(pin).unwrap())
++    }
++    // The sample on the module digest is read as an aggregate on one message.
++    let module = &runs[0].0;
++    let header = two_layer::open(&module.header, &aggregate::Id::trusted(&module.id).unwrap()).unwrap();
++    two_layer::verify(&two_layer::load_for(&header), &header, &message(&demo), &module.aggregates[1], ANY)
++        .unwrap();
++    for (i, key) in keys.iter().enumerate() {
++        put(format!("key{i}"), &key.public_key())
++    }
++    for i in [0, 2] {
++        put(format!("signature{i}"), &keys[i].sign(&demo.ctx, &demo.body))
++    }
++    // What the verifier for unregistered keys derives or holds: the list's salt, the identifier and the table's top.
++    let held = entries(&keys, |_| cases.clone());
++    let listed: Vec<_> = held.iter().map(|e| (&e.0, &e.1)).collect();
++    let mut sorted: Vec<_> = any::rows(&listed).into_iter().zip(&listed).collect();
++    sorted.sort_by(|a, b| any::order(&a.0, &b.0));
++    let salt = any::inner_salt(sorted.iter().map(|e| e.1.0));
++    put("111.salt".into(), &bytes(&salt));
++    put("111.id".into(), &bytes(&any::named(&[salt]).0));
++    put("111.top".into(), &bytes(&any::roots().iter().find(|r| r.0 == 6).unwrap().1))
++}
+--- a/aggregate/prove/src/outer/system.rs
++++ b/aggregate/prove/src/outer/system.rs
+@@ -270,6 +270,12 @@
+     let lay = p.lay;
+     let w: &[u64] = &t.w;
+     let stmt: Vec<u64> = (0..k.fmt.len()).map(|i| w[lay.phys(lay.stmt(i))]).collect();
++    if let (Ok(folder), Some(class)) = (std::env::var("TABLES"), p.keyed_class()) {
++        let (committed, rest) = w.split_at((1 << lay.mu) - lay.cut);
++        assert!(rest.iter().all(|&x| x == 0));
++        let bytes: Vec<u8> = committed.iter().flat_map(|x| x.to_le_bytes()).collect();
++        std::fs::write(format!("{folder}/{}.table", class.number), bytes).unwrap()
++    }
+     let type_word = ty as u64 ^ kind_word(k);
+     if let (Some(_), Some(id)) = (p.outer_class(), id) {
+         let first = [&id[..], &[type_word], &stmt[Format::LEVEL..]].concat();

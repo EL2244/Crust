@@ -1,0 +1,57 @@
+rule = "each layer of the product trees draws a map of its own; with the change all maps of the link are the first one"
+shared = "the test prints its verdicts, holds the last claim against the leaves, and ends after two layers with no test of nonces"
+package = "aggregate-flat-verify"
+test = "maps"
+
+# The test's prover takes each map from the transcript, and can leave out the move into the kernel.
+[[both]]
+file = "aggregate/flat-verify/tests/maps.rs"
+old = "fn run(gap: E, again: bool) -> (bool, Result<(), Refusal>) {"
+new = "fn run(gap: E, again: bool, moved: bool) -> (bool, Result<bool, Refusal>) {"
+
+[[both]]
+file = "aggregate/flat-verify/tests/maps.rs"
+old = "two[0] = two[0] + kernel * first.of(gap) * first.of(kernel * two[1]).inv();"
+new = "two[0] = two[0] + E::from_k(moved.into()) * kernel * first.of(gap) * first.of(kernel * two[1]).inv();"
+
+[[both]]
+file = "aggregate/flat-verify/tests/maps.rs"
+old = "assert_eq!(([level.row, level.position].concat(), level.value), (point, end));"
+new = """let all = Vec::from_iter((0..64).map(|i| leaves[i >> 3 & 3][i % 8 + 8 * (i >> 5)]));
+        let at = [level.row, level.position].concat();
+        assert_eq!((&at, level.value), (&point, end));
+        mle(&all, &at) == level.value"""
+
+[[both]]
+file = "aggregate/flat-verify/tests/maps.rs"
+old = """
+    assert_eq!(run(E::ZERO, false), (true, Ok(())));
+    let gap = E([3, 1, 4, 1]);
+    assert_eq!(run(gap, true), (true, Err(Refusal(Check::Layer))));
+    assert_eq!(run(gap, false), (false, Err(Refusal(Check::Layer))));
+"""
+new = """
+    let verdict = |gap, moved| match run(gap, false, moved).1 {
+        Ok(left) => format!("both layers pass, and the claim left on the leaves is {left}"),
+        Err(why) => format!("refused, {:?}", why.0),
+    };
+    let gap = E([3, 1, 4, 1]);
+    println!("play: a true root: {}", verdict(E::ZERO, true));
+    println!("play: a false root, true values below it: {}", verdict(gap, false));
+    println!("play: a false root, its gap moved into the kernel of the first map: {}", verdict(gap, true));
+"""
+
+[[edit]]
+file = "aggregate/flat-verify/src/transcript/subfield.rs"
+old = "    first: bool,\n}"
+new = "    first: bool,\n    kept: Option<Map>,\n}"
+
+[[edit]]
+file = "aggregate/flat-verify/src/transcript/subfield.rs"
+old = "missed: false, first: true }"
+new = "missed: false, first: true, kept: None }"
+
+[[edit]]
+file = "aggregate/flat-verify/src/transcript/subfield.rs"
+old = "        Map(outer::Projection::new(rho))"
+new = "        *self.kept.get_or_insert(Map(outer::Projection::new(rho)))"

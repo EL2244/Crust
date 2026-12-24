@@ -1,0 +1,37 @@
+\section{Forging a tensor from a graph}\label{sec:table}
+
+We group the vertices of the graph into parts of size $n$ so that the steps of the reduction can read disjoint sets of edges. About $\alpha\sqrt n$ vertices of the clique fall in each part, where $\alpha$ tends slowly to $0$. We write the adjacency matrix with $+1$ for an edge and $-1$ otherwise.
+
+We are trying to produce a \emph{table} that assigns a sign to each tuple of vertices. The signs should be independent, biased toward $+1$ on the tuples inside the clique, and fair elsewhere. A table like that is a hypergraph with a planted set. It is also essentially an instance of tensor PCA, whose hidden vector marks the clique; a random rotation makes that vector uniform once the noise is Gaussian. A constant bias on a block with $P$ sides of length $\sqrt n$ has strength of order $n^{P/4}$, hence the match between the two thresholds.
+
+For triples, it is natural to try multiplying the three edges. The product is indeed $+1$ inside the clique and a fair sign elsewhere. Frieze and Kannan \cite{FK08} studied this tensor in the search for smaller cliques, and Brubaker and Vempala \cite{BV09} carried it to every order. But among any four vertices, the four triples use each edge twice, with the result that their signs always multiply to $+1$. A solver is entitled to expect independent signs and could do anything on this table. Noise would weaken the relation, but an average over $n^4$ quadruples easily picks up even a faint one. Dependence can sometimes be removed, as Bresler, Guo and Polyanskiy \cite{BGP23} showed for random graphs with added triangles. We intend to keep the dependence among the signs and hide it behind a computation too costly for the solver.
+
+\subsection{Scoring a tuple as if it were a vertex}
+
+To a tuple $J$ we associate $w_J$, the entrywise product of the rows of its vertices. If $J$ lies inside the clique, then $w_J$ is $+1$ on the clique and random elsewhere. For other tuples the product is random everywhere. In this respect $w_J$ resembles the row of a new vertex, which belongs to the clique if and only if all of $J$ does.
+
+A \emph{score} is a function $r$ that maps a row to a number in $[-1,1]$ and has mean zero on random rows. It \emph{responds} to the clique if its mean moves noticeably away from zero on rows that lean toward $+1$ on the clique. We always measure this at the same slight lean. An example of a score that responds is the suitably scaled sum of a row. If the signs on the clique have mean $\eta$, the sum rises by $\alpha\eta$ standard deviations.
+
+The sign for $J$ is now drawn at random, with mean equal to the score of the tuple's row. This sign is biased inside the clique and fair outside. Different tuples still have dependent signs, but all the dependence passes through their scores. We hope that a solver which cannot predict the score will fail to notice the dependence.
+
+\subsection{A solver that notices can predict the score}\label{sec:predict-idea}
+
+Nisan and Wigderson \cite{NW94} based their pseudorandom generator on this very hope, and their argument applies. Replace the signs outside the clique, one by one, with independent signs. If the solver fails at the start and succeeds at the end, then one of the replacements, at some tuple $J$, makes a difference. Thanks to that difference, we can learn a little about the score at $J$ by running the solver with both signs there and checking which run succeeds.
+
+This experiment suggests a \emph{predictor} for the score. The predictor takes an input and simulates the forgery on a random graph of its own, with the clique planted in the same place. The simulation is set up so that this input is the one scored at $J$. For reasons of cost, the predictor has to fill in the other entries of the table without computing any scores.
+
+Nisan and Wigderson see to it that each of the other entries depends on only a few bits of the input at $J$, so that all its possible values can be stored ahead of time. Our tuples, by contrast, share whole rows. We fall back on the fact that different products $w_J$ and $w_{J'}$ are nearly orthogonal, with a cosine of about $1/\sqrt n$ between them.
+
+To use this, we multiply by the adjacency matrix once more before we score. For each vertex $v$ of a fresh part, we add some noise to the inner product of its row with $w_J$ and record the sign as $y_J(v)$. If $v$ and $J$ are both in the clique, the two rows agree on the clique, so the lean toward $+1$ on the clique is passed on to $y_J$. We apply the score to this vector $y_J$.
+
+The predictor sets $y_J$ to its input by pushing each simulated row about one standard deviation along $w_J$. The push moves the row's inner product with $w_{J'}$ by a mere $1/\sqrt n$ standard deviations. Over $n$ rows this is a shift of length about $1$, and the added noise alone often causes at least as large a shift in that direction. So when we build the predictor, we draw the noise of $y_{J'}$ many times and store the scores. For each possible $y_J$, sufficiently many of the stored draws lean the right way, and the entry at $J'$ is filled in from a weighted average of their scores.
+
+To summarize, the predictor is the solver plus some stored lists. Many computations of the score are necessary to \emph{build} it, but none to \emph{run} it. \textbf{Its size is a fixed polynomial, however costly the score is.}
+
+\subsection{The entries inside the clique}\label{sec:inside}
+
+This argument does not touch the entries inside the clique, which have the right bias but remain dependent. But the dependence is mild. Suppose we fix the rows of the fresh part, which all entries share. Then an entry depends only on its own product $w_J$. The products for two different sets of vertices are independent, because one of them contains a row that the other lacks. The entries inside the clique inherit this and are now \emph{pairwise} independent. Even with just this much independence, a sum of many of them is close to its mean. These entries also share one bias. It is an average over many nearly orthogonal products, so it is almost what it was before we fixed the rows.
+
+This prompts us to make a table of higher order than the solver needs. Besides the $P$ vertices that the solver will see, a tuple has $2P$ extra vertices, and we sum over all $n^{2P}$ ways to choose the extra ones. The terms outside the clique look like independent fair signs and contribute noise of size $n^P$. If the $P$ vertices are in the clique, then about $(\alpha\sqrt n)^{2P}=\alpha^{2P}n^P$ of the tuples are inside it. The terms for these tuples contribute an almost constant signal, because their fluctuations have size at most $n^{P/2}$ and vanish in the noise. The ratio of signal to noise is $\alpha^{2P}$ times the bias, so only a power of $\alpha$ has been lost in the summation.
+
+Before we sum, we multiply each sign by the absolute value of a fresh Gaussian so that the noise will be Gaussian. After summing, we use more noise to split each sum into independent copies, one for each ordering of its $P$ vertices. From the solver's point of view, the result is an array of independent Gaussians with a slightly raised mean on one \emph{planted block}, where all $P$ vertices are in the clique. This array is the source of both theorems. Its signs define a hypergraph with a faintly planted set, and after a random rotation the array is an instance of tensor PCA.

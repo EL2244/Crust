@@ -1,0 +1,141 @@
+[verify]
+mutate = ["scripts/vectors/verify.c"]
+files = ["scripts/vectors/verify.c", "scripts/vectors/checked.h", "scripts/vectors/verify.csv", "scripts/vectors/verify_long.csv"]
+skip = " (main|nibble|SLACK): "
+build = "cd scripts/vectors && gcc -w -O1 verify.c -lcrypto -o verify && gcc -w -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -DSLACK=0 -include checked.h verify.c -lcrypto -o checked"
+same = "sha256sum scripts/vectors/verify"
+test = { vectors = "cd scripts/vectors && ./verify < verify.csv && ./verify < verify_long.csv", sanitized = "cd scripts/vectors && ./checked < verify.csv && ./checked < verify_long.csv" }
+
+[shrincs]
+mutate = ["scripts/shrincs/shrincs.py"]
+files = ["scripts/run.sh", "scripts/shrincs/shrincs.py", "scripts/shrincs/reference.py", "scripts/shrincs/answers.py", "scripts/shrincs/answers.out",
+    "scripts/vectors/verify.csv", "scripts/vectors/verify_long.csv"]
+test = { answers = "bash scripts/run.sh shrincs/answers" }
+
+[schnorr]
+mutate = ["scripts/schnorr/schnorr.py"]
+files = ["scripts/run.sh", "scripts/schnorr/schnorr.py", "scripts/schnorr/answers.py", "scripts/schnorr/answers.out", "scripts/schnorr/vectors.out",
+    "scripts/bips", "scripts/sharing/model.py", "scripts/weights.py"]
+test = { answers = "bash scripts/run.sh schnorr/answers", bips = "bash scripts/run.sh bips/bips" }
+
+[sharing]
+mutate = ["scripts/sharing/model.py"]
+files = ["scripts/run.sh", "scripts/sharing", "!scripts/sharing/mutants.*", "scripts/bips", "scripts/schnorr/schnorr.py", "scripts/weights.py"]
+test = { edges = "bash scripts/run.sh sharing/edges", bips = "bash scripts/run.sh bips/bips", check = "cd scripts/sharing && python3 check.py 1000 > check.new && grep -v ^proposed check.out > rest.new && grep -v ^proposed check.new | cmp - rest.new" }
+
+# The formulas behind the bounds and charges, against their second computation and the scripts' own assertions.
+# Statements that print a table are left out. check.sh compares the tables with the saved output, and second.py
+# computes them again, but for the parts that second.out lists.
+
+[bounds]
+mutate = ["scripts/bounds/bounds.py"]
+files = ["scripts/bounds/bounds.py", "scripts/bounds/bounds.out", "scripts/faest/crt.py", "scripts/bounds/second.py", "scripts/shrincs/shrincs.py", "../000006-faest/faest-v3-security/python/bounds/paper.py", "../000006-faest/faest-v3-security/python/bounds/parameters.py", "../000006-faest/faest-v3-security/python/bounds/qrom.py", "../000006-faest/faest-v3-security/python/bounds/rom.py", "../000006-faest/faest-v3-security/python/bounds/specification.py"]
+skip = 'py (ROWS)?: (?!.* in (N =|H, K, A =|DEGREE =|def ))'
+tables = 1000
+test = { second = "cd scripts/bounds && python3 second.py bounds/bounds.py" }
+env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" }
+memory = 1
+
+[many-keys]
+mutate = ["scripts/bounds/many_keys.py"]
+files = ["scripts/bounds/many_keys.py", "scripts/shrincs/reference.py", "scripts/frontier/compare.out", "scripts/bounds/second.py", "scripts/shrincs/shrincs.py", "../000006-faest/faest-v3-security/python/bounds/paper.py", "../000006-faest/faest-v3-security/python/bounds/parameters.py", "../000006-faest/faest-v3-security/python/bounds/qrom.py", "../000006-faest/faest-v3-security/python/bounds/rom.py", "../000006-faest/faest-v3-security/python/bounds/specification.py"]
+items = '|fors|pors|SCHEMES|lg|round_up|from_cumulants|moments|capped|log_epsilon|best|at_least|generic_search|levels|theorem|from_phrases|signers_calls'
+skip = 'py : (?!.* in def (moments|capped|log_epsilon|generic_search))'
+tables = 1000
+test = { second = "cd scripts/bounds && python3 second.py bounds/many_keys.py" }
+env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" }
+memory = 1
+
+[salts]
+mutate = ["scripts/naest/variant.py"]
+files = ["scripts/naest/variant.py", "scripts/bounds/second.py", "scripts/shrincs/shrincs.py", "../000006-faest/faest-v3-security/python/bounds/paper.py", "../000006-faest/faest-v3-security/python/bounds/parameters.py", "../000006-faest/faest-v3-security/python/bounds/qrom.py", "../000006-faest/faest-v3-security/python/bounds/rom.py", "../000006-faest/faest-v3-security/python/bounds/specification.py"]
+items = '|fullest_salt|mean_fullest_salt|eps_X|eps_X_many_keys|eps_f|bits|classical'
+skip = 'py : (?!.* in (SALT_BITS =|N, K =|def ))'
+tables = 1000
+test = { second = "cd scripts/bounds && python3 second.py naest/variant.py" }
+env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" }
+memory = 1
+
+[quantum]
+mutate = ["scripts/naest/quantum.py"]
+files = ["scripts/naest/quantum.py", "scripts/naest/variant.py", "scripts/bounds/second.py", "scripts/shrincs/shrincs.py", "../000006-faest/faest-v3-security/python/bounds/paper.py", "../000006-faest/faest-v3-security/python/bounds/parameters.py", "../000006-faest/faest-v3-security/python/bounds/qrom.py", "../000006-faest/faest-v3-security/python/bounds/rom.py", "../000006-faest/faest-v3-security/python/bounds/specification.py"]
+items = '(?!valid$|program$).*'
+skip = 'py : (?!.* in (N, K =|N1, N2 =|FAEST =|OURS =|def ))'
+tables = 1000
+test = { second = "cd scripts/bounds && python3 second.py naest/quantum.py" }
+env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" }
+memory = 1
+
+[budget]
+mutate = ["scripts/validation/budget.py"]
+files = ["scripts/validation/budget.py", "scripts/weights.py", "scripts/validation/verify_time.out", "scripts/frontier/taproot.out", "scripts/bounds/second.py", "scripts/shrincs/shrincs.py", "../000006-faest/faest-v3-security/python/bounds/paper.py", "../000006-faest/faest-v3-security/python/bounds/parameters.py", "../000006-faest/faest-v3-security/python/bounds/qrom.py", "../000006-faest/faest-v3-security/python/bounds/rom.py", "../000006-faest/faest-v3-security/python/bounds/specification.py"]
+skip = 'sys\.path|HERE ='
+tables = 1000
+test = { second = "cd scripts/bounds && python3 second.py validation/budget.py" }
+env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" }
+memory = 1
+
+[faest]  # needs x86-64
+mutate = ["scripts/faest/primitives.h", "scripts/faest/relations.h", "scripts/faest/voleith.h"]
+files = ["scripts/faest/primitives.h", "scripts/faest/relations.h", "scripts/faest/voleith.h", "scripts/faest/test.c", "scripts/faest/crt.py", "scripts/faest/short.out"]
+build = "cd scripts/faest && (ls crt-8-16.bin || python3 crt.py 11 7 17 8 13 10 19 3 17 12 16 1 16 16 8 16) && gcc -w -O1 -maes -mpclmul -mavx2 -mbmi -mbmi2 test.c -lcrypto -o test"
+same = "sha256sum scripts/faest/test"
+test.own = "cd scripts/faest && ulimit -t 150 && ./test 7 > short.new"
+test.saved = "cd scripts/faest && cmp short.new short.out"
+test.sanitize = "cd scripts/faest && gcc -w -ftrivial-auto-var-init=zero -O2 -fsanitize=address,undefined -fno-sanitize=pointer-overflow,alignment,null,object-size -fno-sanitize-recover=all -maes -mpclmul -mavx2 -mbmi -mbmi2 test.c -lcrypto -o sanitized && ulimit -t 100 && ./sanitized 9999"
+skip = " test_key: |s->top\\) FOR|s->fault| record: .* in (int f|if \\(f)|hash_message: == -> [<>]="  # code for tests, and an order of function addresses
+repeat = false
+hand."no first S-box constraint" = ["scripts/faest/relations.h", "require_zero(c, add(mul(x[1], y[0])", "(void)(c, add(mul(x[1], y[0])"]
+hand."no second S-box constraint" = ["scripts/faest/relations.h", "require_zero(c, add(mul(x[0], y[1])", "(void)(c, add(mul(x[0], y[1])"]
+hand."no round constraint" = ["scripts/faest/relations.h", "require_zero(c, add(x, sbox_backward", "(void)(c, add(x, sbox_backward"]
+hand."no low bits of k, FAEST" = ["scripts/faest/relations.h", "require_zero(c, mul(k[0].b[0], k[0].b[1]));\n  if", "(void)(c, mul(k[0].b[0], k[0].b[1]));\n  if"]
+hand."no low bits of k, two calls" = ["scripts/faest/relations.h", "key);\n  require_zero(c, mul(k[0].b[0], k[0].b[1])), raise", "key);\n  (void)(c, mul(k[0].b[0], k[0].b[1])), raise"]
+hand."no low bits of k, three calls" = ["scripts/faest/relations.h", "16);\n  require_zero(c, mul(k[0].b[0], k[0].b[1])), raise", "16);\n  (void)(c, mul(k[0].b[0], k[0].b[1])), raise"]
+hand."no low bits of k, variant" = ["scripts/faest/relations.h", "require_zero(c, mul(k[0].b[i]", "(void)(c, mul(k[0].b[i]"]
+hand."no low bits of J, variant" = ["scripts/faest/relations.h", "require_zero(c, mul(J[0].b[i]", "(void)(c, mul(J[0].b[i]"]
+hand."no bit constraint" = ["scripts/faest/voleith.h", "require_zero(&c, mul(", "(void)(&c, mul("]
+hand."inner call not checked, two calls" = ["scripts/faest/relations.h", "finish_f(em, c, &inner, X), finish_f(em, c, &outer, y)", "finish_f(em, c, &outer, y)"]
+hand."outer call not checked, two calls" = ["scripts/faest/relations.h", "finish_f(em, c, &inner, X), finish_f(em, c, &outer, y)", "finish_f(em, c, &inner, X)"]
+hand."inner call not checked, three calls" = ["scripts/faest/relations.h", "finish_f(em, c, &inner, X), check_aes(c, rJ, X, y);", "check_aes(c, rJ, X, y);"]
+hand."inner call not checked, variant" = ["scripts/faest/relations.h", "raise_degree(c), finish_f(0, c, &f, X)", "raise_degree(c)"]
+hand."outer calls not checked, variant" = ["scripts/faest/relations.h", "key + 16 * b), finish_f(1, c, &f, y)", "key + 16 * b)"]
+hand."no product with h" = ["scripts/faest/relations.h", ", add_product(y, load(key + 32 + 16 * b), X)", ""]
+hand."second hash of the constraints dropped" = ["scripts/faest/voleith.h", "add(mul(c.h0, load(chall2)), mul(c.h1, load(chall2 + 16)))", "mul(c.h0, load(chall2))"]
+hand."first hash of the constraints dropped" = ["scripts/faest/voleith.h", "add(mul(c.h0, load(chall2)), mul(c.h1, load(chall2 + 16)))", "mul(c.h1, load(chall2 + 16))"]
+hand."message not hashed" = ["scripts/faest/voleith.h", "{key, s->rel->key_len}, msg)", "{key, s->rel->key_len})"]
+hand."key not hashed" = ["scripts/faest/voleith.h", "{key, s->rel->key_len}, msg)", "msg)"]
+hand."constraints not evaluated by the verifier" = ["scripts/faest/voleith.h", "add(evaluate(s, key, chall2, sig + s->d_at, delta), rest)", "rest"]
+hand."VOLE hash not masked" = ["scripts/faest/voleith.h", "add(add(mul(load(key + 16 * j), y[0]), y[j + 1]), x[n + j])", "add(mul(load(key + 16 * j), y[0]), y[j + 1])"]
+hand."randomness not hashed" = ["scripts/faest/voleith.h", "{mu, 32}, {rho, 16});", "{mu, 32});"]
+
+[faest-portable]
+mutate = ["scripts/faest/primitives.h"]
+files = ["scripts/faest/primitives.h", "scripts/faest/relations.h", "scripts/faest/voleith.h", "scripts/faest/test.c", "scripts/faest/crt.py"]
+build = "cd scripts/faest && (ls crt-8-16.bin || python3 crt.py 11 7 17 8 13 10 19 3 17 12 16 1 16 16 8 16) && gcc -w -O1 -DPORTABLE test.c -lcrypto -o test"
+same = "sha256sum scripts/faest/test"
+test.own = "cd scripts/faest && ulimit -t 120 && ./test 509"
+test.sanitize = "cd scripts/faest && gcc -w -ftrivial-auto-var-init=zero -O2 -fsanitize=address,undefined -fno-sanitize=pointer-overflow,alignment,null,object-size -fno-sanitize-recover=all -DPORTABLE test.c -lcrypto -o sanitized && ulimit -t 300 && ./sanitized 9999"
+repeat = false
+
+[hashsig]
+mutate = ["scripts/frontier/hashsig.cpp"]
+files = ["scripts/frontier/hashsig.cpp", "scripts/frontier/hashsig_test.py", "scripts/frontier/hashsig_test.out", "scripts/shrincs/shrincs.py", "scripts/shrincs/reference.py"]
+build = "cd scripts/frontier && g++ -w -O1 $([ $(uname -m) = x86_64 ] && echo -mavx2 || echo -D__AVX2__) hashsig.cpp -o hashsig"
+same = "sha256sum scripts/frontier/hashsig"
+test.own = "cd scripts/frontier && ulimit -t 30 && python3 hashsig_test.py ./hashsig > short.new"
+test.saved = "cd scripts/frontier && tail -n 15 hashsig_test.out | cmp - short.new"
+test.sanitize = "cd scripts/frontier && g++ -w -ftrivial-auto-var-init=zero -O2 -fsanitize=address,undefined -fno-sanitize=pointer-overflow,alignment,null,object-size -fno-sanitize-recover=all $([ $(uname -m) = x86_64 ] && echo -mavx2 || echo -D__AVX2__) hashsig.cpp -o sanitized && ulimit -t 100 && python3 hashsig_test.py ./sanitized"
+items = "(?!(now|enter|charge|spent|best_ms|main)$).*"  # not the timing and the tests
+repeat = false
+
+[p521]
+mutate = ["scripts/validation/verify_time.c"]
+files = ["scripts/validation/verify_time.c", "scripts/schnorr/vectors.out"]
+build = "cd scripts/validation && gcc -w -O1 verify_time.c -lcrypto -lgmp -o verify_time"
+same = "sha256sum scripts/validation/verify_time"
+test.own = "cd scripts/validation && ulimit -t 40 && ./verify_time ../schnorr/vectors.out"
+test.sanitize = "cd scripts/validation && gcc -w -ftrivial-auto-var-init=zero -O2 -fsanitize=address,undefined -fno-sanitize=pointer-overflow,alignment,null,object-size -fno-sanitize-recover=all verify_time.c -lcrypto -lgmp -o sanitized && ulimit -t 150 && ./sanitized ../schnorr/vectors.out"
+items = "|MASK|LIMBS|ONE|sub|fold|mul|sqr|lin|to_integer|from_integer|is_odd|is_zero|equal|dbl|add|normalize|decode_negated|odd_multiples|bit|recode|enum|combine|tagged_hash|challenge|parse_point|parse|plain|find_scale|half_size|batch|batch_of|ROTR|compress|set_up_sha256|main"
+# Left out: the tests, the timing, all of main but the tables of G, and buffers that OpenSSL fills out of the sanitizers' sight.
+skip = 'c : (?!.* in (typedef|static (point|uint32_t)))|main: (?!.*(g_table|&base|j < 2))|in byte (hash|empty)\[|< 32; i\+\+\) assert'
+repeat = false

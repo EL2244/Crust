@@ -1,0 +1,137 @@
+[one-proof-block]
+folder = "systems/one-proof-design/steps"
+file = "systems/one-proof-design/steps/step.c"
+function = '''static long validate(const u8 *l, long n, const u8 *b, long z)'''
+bytes = "b"
+length = "z"
+call = '''validate(l, n, data, size)'''
+# Under these three checks, GCC compiles (u ? a : b)[i] to read another entry.
+build = '''export MORE_C=-fno-sanitize=shift,integer-divide-by-zero,signed-integer-overflow W=$PWD/work; mkdir -p $W && sh ../cell/proofs.sh build $W && sh ../cell/proofs.sh make $W 128 0 16 $W/all && touch $W/large.batch && bash ../run.sh $W setup && cd $W && PYTHONPATH=..:$PYTHONPATH python3 -c "from options import *; s = open('small.batch', 'rb').read(); open('items', 'wb').write(s[:96]); open('block', 'wb').write(close(Provers(), [('small', [s])], s[:96]))"'''
+run = '''cd work && ulimit -s 65536 && echo v items block | ../bin/step block.fm block.check block.pads'''
+fixed = true
+
+[one-proof-items]
+folder = "systems/one-proof-design/steps"
+file = "systems/one-proof-design/steps/step.c"
+function = '''static long validate(const u8 *l, long n, const u8 *b, long z)'''
+bytes = "l"
+length = "n"
+call = '''validate(data, size, b, z)'''
+# Under these three checks, GCC compiles (u ? a : b)[i] to read another entry.
+build = '''export MORE_C=-fno-sanitize=shift,integer-divide-by-zero,signed-integer-overflow W=$PWD/work; mkdir -p $W && sh ../cell/proofs.sh build $W && sh ../cell/proofs.sh make $W 128 0 16 $W/all && touch $W/large.batch && bash ../run.sh $W setup && cd $W && PYTHONPATH=..:$PYTHONPATH python3 -c "from options import *; s = open('small.batch', 'rb').read(); open('items', 'wb').write(s[:96]); open('block', 'wb').write(close(Provers(), [('small', [s])], s[:96]))"'''
+run = '''cd work && ulimit -s 65536 && echo v items block | ../bin/step block.fm block.check block.pads'''
+
+[masked-seal]
+folder = "recursion/masked-wallet-aggregation"
+file = "shared/masked-seal/seal.c"
+function = '''static int seal_verify(const Image *I, const List *L, const u8 *b, size_t n)'''
+bytes = "b"
+length = "n"
+call = '''seal_verify(I, L, data, size)'''
+build = '''bash circuit/real.sh build/real 16 && cd build/real && gcc -O3 -march=native -fopenmp -fno-strict-aliasing -I../../../../shared/binary-kernels ../../../../shared/masked-seal/main.c -o seal && mkdir -p g && python3 ../../circuit/pack.py image records g 15 table && for l in list list-marked; do ./seal admit image g/$l g/records g/witness && ./seal prove image g/$l g/witness g/$l.seal || exit; done'''
+run = '''cd build/real && ./seal verify image g/list g/list.seal'''
+
+[masked-seal-list]
+folder = "recursion/masked-wallet-aggregation"
+file = "shared/masked-seal/seal.c"
+function = '''static int seal_verify(const Image *I, const List *L, const u8 *b, size_t n)'''
+bytes = "(const u8 *)L->e - 8"
+length = "8 + 32 * (ITEMS * (size_t)L->nc + L->nt)"
+call = '''List list; if (read_list((Image *)I, &list, data, size)) seal_verify(I, &list, b, n)'''
+build = '''bash circuit/real.sh build/real 16 && cd build/real && gcc -O3 -march=native -fopenmp -fno-strict-aliasing -I../../../../shared/binary-kernels ../../../../shared/masked-seal/main.c -o seal && mkdir -p g && python3 ../../circuit/pack.py image records g 15 table && for l in list list-marked; do ./seal admit image g/$l g/records g/witness && ./seal prove image g/$l g/witness g/$l.seal || exit; done'''
+run = '''cd build/real && ./seal verify image g/list g/list.seal'''
+
+[masked-seal-marked-list]
+folder = "recursion/masked-wallet-aggregation"
+file = "shared/masked-seal/seal.c"
+function = '''static int seal_verify(const Image *I, const List *L, const u8 *b, size_t n)'''
+bytes = "(const u8 *)L->e - 8"
+length = "8 + 32 * (ITEMS * (size_t)L->nc + L->nt)"
+call = '''List list; if (read_list((Image *)I, &list, data, size)) seal_verify(I, &list, b, n)'''
+build = '''bash circuit/real.sh build/real 16 && cd build/real && gcc -O3 -march=native -fopenmp -fno-strict-aliasing -I../../../../shared/binary-kernels ../../../../shared/masked-seal/main.c -o seal && mkdir -p g && python3 ../../circuit/pack.py image records g 15 table && for l in list list-marked; do ./seal admit image g/$l g/records g/witness && ./seal prove image g/$l g/witness g/$l.seal || exit; done'''
+run = '''cd build/real && ./seal verify image g/list-marked g/list-marked.seal'''
+
+[masked-seal-admission]
+folder = "recursion/masked-wallet-aggregation"
+file = "shared/masked-seal/longform.c"
+function = '''static int admit(const Image *I, const List *L, u32 i, const u8 *rv, const u8 *rs, u64 *W)'''
+bytes = "rv"
+length = "I->V.rl + I->S.rl"
+call = '''admit(I, L, i, data, data + I->V.rl, W)'''
+build = '''bash circuit/real.sh build/real 16 && cd build/real && gcc -O3 -march=native -fopenmp -fno-strict-aliasing -I../../../../shared/binary-kernels ../../../../shared/masked-seal/main.c -o seal && mkdir -p g && python3 ../../circuit/pack.py image records g 15 table && for l in list list-marked; do ./seal admit image g/$l g/records g/witness && ./seal prove image g/$l g/witness g/$l.seal || exit; done'''
+run = '''cd build/real && OMP_NUM_THREADS=1 ./seal admit image g/list g/records $FUZZ_WORK/witness'''
+fixed = true
+
+[flat-block-base]
+folder = "shared/keccak-block-proof"
+file = "shared/keccak-block-proof/verify.cpp"
+function = '''bool verify(const LevelList& levels, const List& list, const u8* proof, size_t n, u8* last)'''
+bytes = "proof"
+length = "n"
+call = '''verify(levels, list, data, size, last)'''
+build = '''sh build.sh base out && bash ../flat-releases/releases.sh base 128 8 out/128 && out/program 17 out/128/program'''
+run = '''ulimit -s 262144; out/block base-16 -- out/128/program out/128/records 8'''
+
+[flat-block-cube]
+folder = "shared/keccak-block-proof"
+file = "shared/keccak-block-proof/verify.cpp"
+function = '''bool verify(const LevelList& levels, const List& list, const u8* proof, size_t n, u8* last)'''
+bytes = "proof"
+length = "n"
+call = '''verify(levels, list, data, size, last)'''
+build = '''sh build.sh base out && bash ../flat-releases/releases.sh base 128 8 out/128 && out/program 17 out/128/program'''
+run = '''ulimit -s 262144; out/block cube-16 -- out/128/program out/128/records 8'''
+
+[flat-block-mult]
+folder = "shared/keccak-block-proof"
+file = "shared/keccak-block-proof/verify.cpp"
+function = '''bool verify(const LevelList& levels, const List& list, const u8* proof, size_t n, u8* last)'''
+bytes = "proof"
+length = "n"
+call = '''verify(levels, list, data, size, last)'''
+build = '''sh build.sh base out && bash ../flat-releases/releases.sh base 128 8 out/128 && out/program 17 out/128/program'''
+run = '''ulimit -s 262144; out/block mult-16 -- out/128/program out/128/records 8'''
+
+[flat-payment-body]
+folder = "systems/flat-ledger-theorems/payment-proof"
+file = "systems/flat-ledger-theorems/payment-proof/prover.cpp"
+function = '''static int check(const Stm*st,const u8*stub,const u8*B)'''
+bytes = "B"
+length = "BSZ + 64"
+call = '''check(st, stub, data)'''
+build = '''sh build.sh demo 128 && mkdir -p build/d && FORM=1 python3 instance.py 128 build/d/k 5 128 1 1 1 0 40'''
+run = '''ulimit -s 262144; build/demo128 1 build/d/k.stm build/d/k.wit'''
+fixed = true
+with = "shared/keccak-block-proof"
+
+[flat-payment-stub]
+folder = "systems/flat-ledger-theorems/payment-proof"
+file = "systems/flat-ledger-theorems/payment-proof/prover.cpp"
+function = '''static int check(const Stm*st,const u8*stub,const u8*B)'''
+bytes = "stub"
+length = "6 * WD"
+call = '''check(st, data, B)'''
+build = '''sh build.sh demo 128 && mkdir -p build/d && FORM=1 python3 instance.py 128 build/d/k 5 128 1 1 1 0 40'''
+run = '''ulimit -s 262144; build/demo128 1 build/d/k.stm build/d/k.wit'''
+fixed = true
+with = "shared/keccak-block-proof"
+
+[flat-payment-form]
+folder = "shared/keccak-block-proof"
+file = "systems/flat-ledger-theorems/payment-proof/abi.h"
+function = '''static int mkstm(Stm*s,const u8*pid,const u8*f,size_t n,const u8*rt,const u8*R,u32 nR,u32 E,u32 lag,u32 life)'''
+bytes = "f"
+length = "n"
+call = '''mkstm(s, pid, data, size, rt, R, nR, E, lag, life)'''
+build = '''sh build.sh base out && bash ../flat-releases/releases.sh base 128 8 out/128 && out/program 17 out/128/program'''
+run = '''FORM=1 python3 ../../systems/flat-ledger-theorems/payment-proof/instance.py 128 $FUZZ_WORK/k 5 128 1 1 1 0 40 && out/128/release $FUZZ_WORK/k'''
+
+[flat-record-form]
+folder = "shared/keccak-block-proof"
+file = "systems/flat-ledger-theorems/block-proof/derive.c"
+function = '''int rec_make(const void*st_,const void*form,long nf,const u8*stub,Rec*r)'''
+bytes = "form"
+length = "nf"
+call = '''rec_form(st_, data, size); rec_make(st_, data, size, stub, r)'''
+build = '''sh build.sh base out && bash ../flat-releases/releases.sh base 128 8 out/128 && out/program 17 out/128/program'''
+run = '''ulimit -s 262144; out/block base-16 -- out/128/program out/128/records 8'''

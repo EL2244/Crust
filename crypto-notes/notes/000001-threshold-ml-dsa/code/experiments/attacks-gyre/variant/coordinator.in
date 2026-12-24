@@ -1,0 +1,30 @@
+
+impl Coordinator {
+    /// V2: the quorum for statements of this kind.
+    fn need(&self, kind: u8) -> usize {
+        crate::member::quorum(&self.task, self.shape.listed.len(), kind)
+    }
+
+    /// V2: the count for the statements that members make at this stage.
+    fn need_now(&self) -> usize {
+        match self.stage {
+            Stage::EchoView => self.need(ON_VIEW),
+            Stage::EchoUse => self.need(ON_USE),
+            Stage::Votes => self.need(ON_VOTE),
+            _ if self.strict() => 2 * self.shape.f + 1,
+            _ => self.task.committee.t,
+        }
+    }
+
+    /// V2: whether a quorum of the batch is above T.
+    fn strict(&self) -> bool {
+        self.need(ON_VIEW).max(self.need(ON_USE)) > self.task.committee.t
+    }
+
+    /// V1: an answer without its tags.
+    fn bare<'a>(&self, bytes: &'a [u8]) -> &'a [u8] {
+        let tags = 32 * (self.members.len() - 1);
+        let tagged = (bytes[0] == TAGS || bytes[0] == SHARES) && bytes.len() > tags;
+        if @link-tags && tagged { &bytes[..bytes.len() - tags] } else { bytes }
+    }
+}

@@ -1,0 +1,7 @@
+use auth::*; use prover::circuit::*; use std::time::Instant;
+fn main() { let sh = Shape::parse("10,49,1,1,8,0,256,6,10,57,19,4,10,32,16");
+    for k in 0..4 { let mut c = Cx::new(Mode::Setup, &sh); let (x, a) = (c.cd(&[1; 4]), c.ck(1)); match k { 0 | 3 => { auth_rows(&mut c, 2 - k / 3, &AuthWit::default(), &x, &a, &a, &a, &a); } 1 => { cert_in(&mut c, &CertWit::default(), &x, &a, &a); } _ => authp_in(&mut c, &x, &x, &blank_sig(LE)) } println!("{} {:?}", ["auth_in", "cert_in", "authp_in", "one row"][k], c.n); }
+    let show = |n: &str, t: Instant, s: &dyn Signer| { let g = t.elapsed().as_secs_f64(); let (t, mut v) = (Instant::now(), vec![0; 3]); for i in 0..32 { let w = s.sign(&msg(&[i; 4], 0, 0)); assert!(auth_ok(&w, &s.pol(), &[i; 4], 0, 0, 0, 0)); for (a, b) in v.iter_mut().zip(s.hashes().sign) { *a += b; } }
+        println!("{n}: gen {:?} in {g:.3} s; sign mean {:?}, {:.2} ms", s.hashes().gen, v.iter().map(|x| x / 32).collect::<Vec<_>>(), t.elapsed().as_secs_f64() * 1e3 / 32.); };
+    for (n, fw) in [("once", ONCE), ("test", TEST), ("wallet", WALLET)] { for m in [SignMode::R, SignMode::C] { let t = Instant::now(); let s = Single::new([1; 4], 0, fw, m); show(&format!("{n} cache {} B", s.key.cache_bytes()), t, &s); }
+        let t = Instant::now(); show("chain", t, &Single::chain([1; 4], 0, fw, SignMode::R)); let t = Instant::now(); show("2-of-3", t, &TwoOfThree::new(fw, 1)); let mut e = Exposed::new([1; 4], 0, fw, [2; 4], 9); e.sign(0, &[1; 4]); println!("exposed (cert key, batch of 81) {:?}", e.hashes); } }

@@ -1,0 +1,73 @@
+import Glaze.Game.Statement.HonestPool
+import Glaze.Game.Quantum.At228.Statement.Extract
+import Glaze.Game.Statement.Controls
+import Glaze.Game.Statement.HonestWhole
+
+/-! # Glaze with its pool and its argument: the honest run, at 228 bits
+
+Each declaration is the one of the same name in `Glaze/Game/Statement/HonestWhole`, at the parameters for 228 bits that `At228/Main` lists. All other names are those of that file, and its remarks on the model, on what stays ideal and on cost hold here. -/
+namespace Glaze.Game.At228.Job
+export Glaze.Game.Job (M id)
+end Glaze.Game.At228.Job
+noncomputable section
+namespace Glaze.Game.At228
+open Common hiding Vec
+open Common.Threshold Common.KeyOnly Function Classical JointTest
+open Finset hiding image
+variable {Γ : Setting} (J : Job Γ)
+
+/-- The acts of the coordinator over the board, with the openings of the last round. -/
+def opened : (x : Act (scheme₂ Γ)) → (Party Γ.ρ → Option Opening) → Prog (Act (scheme₃ Γ)) Act.Ans (x.Ans × (Party Γ.ρ → Option Opening))
+  | .oracle (.inl x), m => (·, m) <$> call (Q := Act (scheme₃ Γ)) (.oracle (.inl x))
+  | .oracle (.inr z), m => (·, m) <$> call (Q := Act (scheme₃ Γ)) (.oracle (.inr (.inl z)))
+  | .net x, m => if h : x matches .make .. | .take .. then (·, m) <$> call (Q := Act (scheme₃ Γ)) (.net ⟨x, h⟩) else pure ((), m)
+  | .round x, m => (fun y => (fun i => (y i).map (·.1), fun i => (y i).bind (·.2))) <$>
+      call (Q := Act (scheme₃ Γ)) (.round (x.map id (·, m)))
+/-- The honest network. -/
+def Job.network₃ (last : Party Γ.ρ) : Adversary (scheme₃ Γ) (Option Sig) :=
+  carrying J.S fun pub => Prod.fst <$> (J.lead₂ (step := step₂) pub last).run.serve opened fun _ => none
+
+/-- **The verifier accepts what Combine returns**, on random oracles and on each fixed table. -/
+def Correct₃ : Prop := ∀ (Γ : Setting) Qa Qs Qr C (J : Job Γ) last,
+  let P E := (model₃ Γ Qa Qs Qr).adv E C (returns J.M fun ok _ => ¬ ok) (Job.network₃ J last) = 0
+  P (world₃ Γ).env ∧ ∀ g, P (.fixed g)
+/-- **The three coordinators are correct for all replies.** -/
+def AnyReplies : Prop := ∀ (Γ : Setting) (J : Job Γ) last, Accepted J (fun pub => (J.lead pub).run) ∧
+  Accepted J (fun pub => (J.lead₂ (step := step₂) pub last).run) ∧
+  Accepted J fun pub => Prod.fst <$> (J.lead₂ (step := step₂) pub last).run.serve opened fun _ => none
+/-- **The honest run is the plain experiment**, up to `2⁻³⁶⁹` for each member and block. -/
+def Runs₃ : Prop := ∀ (Γ : Setting) Qa Qs Qr C (J : Job Γ) last, Γ.ρ ∈ rows → Γ.R.Tame → J.Fits Qa Qs → Γ.ρ.T ≤ Qr → last ∈ J.S → last ∉ C →
+  statDist ((world₃ Γ).env.law ((fun r => (r.2.log.pub.1, r.1)) <$> (model₃ Γ Qa Qs Qr).play C (Job.network₃ J last)))
+    ((world Γ).env.law J.plain) ≤ Γ.ρ.T * J.B * 2⁻¹ ^ 369
+/-- The chance of a valid signature under a key that meets `P`. -/
+def Job.signs₃ (Qa Qs Qr : ℕ) (C : Finset (Party Γ.ρ)) (last : Party Γ.ρ) (P : Public → Prop := fun _ => True) : ℝ :=
+  (model₃ Γ Qa Qs Qr).adv (world₃ Γ).env C (returns J.M fun ok k => ok ∧ P k) (Job.network₃ J last)
+/-- **The whole protocol signs**, with the printed rotation, each sound dealer and all rules, under each good key. -/
+def Signs₃ : Prop := ∀ (Γ : Setting) Qa Qs Qr C (J : Job Γ) last r, Γ.ρ ∈ rows → Γ.R = .spec → Γ.Δ.Sound r → J.Fits Qa Qs → 0 < J.B →
+  Γ.ρ.T ≤ Qr → last ∈ J.S → last ∉ C → ∀ a : Rho × Mat, Smoothing.Even (2⁻¹ ^ 110) (√32 * 1183) 1183 a.2 →
+  ∀ d ∈ (given (deal Γ.ρ) Γ.Δ.pass).support, 0 < Job.signs₃ J Qa Qs Qr C last (· = (a, image a.2 d.secret))
+
+/-! ## Control: no check of the approval -/
+/-- The state of a party that takes `M` as approved in the run. -/
+def approving (run : ℕ) (M : Bytes) (s : (scheme₃ Γ).State) : (scheme₃ Γ).State :=
+  (((s.1.1.1, { s.1.1.2.1 with approved := update s.1.1.2.1.approved run (some M) }, s.1.1.2.2), s.1.2), s.2)
+/-- The scheme in which each input names a message, and a party takes it as approved. -/
+abbrev lax₃ (Γ : Setting) : Scheme (types Γ) (Bytes ⊕ (Ora Γ ⊕ Ora₂ Γ) ⊕ Ora₃ Γ) (Hashes₃ Γ) :=
+  { scheme₃ Γ with
+    In := (scheme₃ Γ).In × Bytes
+    step i run x u s := match x with
+      | .inl t => (scheme₃ Γ).step i run (.inl t) u s
+      | .inr (x, M) => (scheme₃ Γ).step i run (.inr x) u (approving run M s) }
+/-- The honest coordinator, which now skips the approval and names the message itself. -/
+def Job.unasked₃ (last : Party Γ.ρ) : Adversary (lax₃ Γ) (Option Sig) := carrying J.S fun pub =>
+  (Prod.fst <$> (J.lead₂ (step := step₂) pub last).run.serve opened fun _ => none).via fun
+    | .oracle x => call (Q := Act (lax₃ Γ)) (.oracle x)
+    | .net x => call (Q := Act (lax₃ Γ)) (.net x)
+    | .round (.inl _) => pure fun _ => some (.inner .done, none)
+    | .round (.inr x) => call (Q := Act (lax₃ Γ)) (.round (.inr (x, J.M)))
+/-- **The approval must be checked.** Without the check, the network forges at least as often as the honest network signs. -/
+def LaxForged₃ : Prop := ∀ (Γ : Setting) Qa Qs Qr C (J : Job Γ) last, J.Fits Qa Qs → Γ.ρ.T ≤ Qr → #C < Γ.ρ.T →
+  let M : Model (lax₃ Γ) := .static fun c => c.T - 1
+  Job.signs₃ J Qa Qs Qr C last ≤ M.adv (world₃ Γ).env C (M.unapproved 0) (forging J.M (Job.unasked₃ J last))
+
+end Glaze.Game.At228

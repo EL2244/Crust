@@ -1,0 +1,47 @@
+\section{Obstacles}\label{sec:barriers}
+
+We now go through the four differences from Schnorr signatures. The one concerning 128-bit fields is a matter of lengths, and the other three obstruct constructions in which AES and SHAKE are used as black boxes. Non-black-box techniques win back part of what these obstacles exclude, though not cheaply. Evaluating these functions in a multiparty computation (MPC) lets several parties share a key or a seed tree, and a succinct proof makes batch verification possible.
+
+\subsection{Key derivation and aggregation}\label{sec:keys}
+
+Anyone who has a Schnorr public key can derive from it a second public key with a secret key that only the owner is able to compute. Examples are the public derivation of wallet addresses, the Taproot tweak and the MuSig joint key. The secret of an ordinary FAEST key must be chosen first: in the ideal cipher model, finding a secret for a given $(x,y)$ that has not been computed before takes work comparable to key search.
+
+\begin{proposition}\label{prop:key-first}
+Treat AES as an ideal cipher that receives at most $2^{127}$ queries in total, and let $\pk=(x,y)$ be fixed at some moment. With probability at most $2Q/2^{128}$, some query among the next $Q$, in either direction, is both new and an evaluation $\s{AES}_x(k)=y+k$. If several keys have the same $x$, the bound is multiplied by the number of keys.
+\end{proposition}
+\begin{proof}
+A new query under the key $x$ has at least $2^{127}$ equally likely answers, and for at most one of them do the query's input and output sum to $y$.
+\end{proof}
+
+By the proposition, a key that a public algorithm outputs is of one of three kinds: the algorithm knows its secret, its secret will not be found, or an owner computed it earlier. This means that a watch-only wallet needs a list of its addresses, and that a key no single party knows requires one AES evaluation in MPC. The proposition concerns schemes in which some party learns $k$. For other schemes it is only a heuristic, since FAEST proves statements about the AES circuit and hence does not exist in the ideal cipher model. Hash-based signatures meet the same obstacle~\cite{ep:2025/2203}.
+
+A new verifier removes the obstacle for derivation and tweaks, but not for joint keys. Key-blinding schemes let anyone encrypt a public key under a key derived from that public key and a label, and have the owner prove both encryptions~\cite{ep:2021/963,ep:2024/945}. Note 000011~\cite{note000011} implements and analyses NAEST, one such design built on FAEST's proof system.
+
+\subsection{Shared nonces, blinding and batch verification}\label{sec:nonces}
+
+A Schnorr nonce can be assembled by summing the contributions of different parties. FAEST allows the parties to supply different subtrees, but if a party knows a leaf that ends up hidden, it can compute the key from the signature. This forces threshold signers who want an ordinary signature to expand much of the tree in MPC~\cite{ep:2023/1381,potluck}. Trees cannot be blinded by a user either, which is why a signer recognises any tree it has expanded. We know of no cheap way to obtain blind signatures on arbitrary messages for the unmodified verifier.
+
+Schnorr signatures admit batch verification that costs less than verifying them separately. In FAEST, batching does not save any of the AES work in the trees, in a sense that we now make precise. Each participant in a ledger must agree with the specified verifier, even for signatures that the owner of the key has crafted. If a verifier with this property treats the tree's cipher as a black box, it can skip hardly any of the cipher calls in the tree of an honest signature. The claim writes $F$ for the one-way function of the public key.
+
+\begin{claim}\label{claim:batch}
+Model the cipher used in the tree as an oracle, though not $F$, and count calls made in either direction. Consider any verifier that handles an arbitrary batch together with arbitrary untrusted helpers (parties supplying it with data beyond the signatures). Suppose that, for signatures and help made by anyone, it accepts what the specified verifier rejects with probability at most $\varepsilon$, and that it rejects honest signatures with honest help with probability at most $\varepsilon$. Pick a position in the tree. For an honest signature, the event that the specified verifier makes a given cipher call at that position and this verifier does not has probability at most $2\varepsilon$, plus a negligible term.
+\end{claim}
+\begin{proof}[Sketch]
+Have the signer and the helpers follow their algorithms, except that the answer at that call is replaced by a random one. Every block that the specified verifier computes flows into one of its hashes, so the specified verifier rejects. To a verifier that skips the call, the run looks honest.
+\end{proof}
+
+Because the trees of honest signatures are keyed independently, no cipher call is common to two of them, and a batch cannot share any of this work. The claim says nothing about hashing or field arithmetic. It does not apply either to a verifier whose only task is to reject forgeries, because such a verifier can take the leaves from a helper.
+
+\subsection{Binding of 128-bit fields}\label{sec:short}
+
+Several fields of FAEST are 128 bits long, including the halves $x$ and $y$ of the public key, the salt $\ivp$ and the last challenge. Such a length is adequate against a forger who has to hit one given value, and none of the collisions below affects the unforgeability of FAEST. Many constructions for Schnorr signatures, though, must be secure against the signer, for whom a collision is enough.
+\begin{itemize}
+\item The creator of a key can equip it with two secret keys using about $2^{64}$ work (compare~\cite{ep:2025/113}).
+\item A hash stored in $x$ or in $\ivp$ ceases to bind its author at $2^{64}$ work.
+\item A signer of \FP can find two messages with the same admissible challenge after approximately $2^{69}$ hashes (\texttt{potluck/scripts/attacks.py}). The cost is above $2^{64}$ since only about one challenge in 645 is admissible.
+\end{itemize}
+These collisions weaken the naive versions of the constructions in Sections~\ref{sec:votes}, \ref{sec:taproot} and~\ref{sec:contract}, and in those sections a large part of the design is aimed at lengthening the binding value.
+
+\subsection{Key agreement}
+
+Stealth addresses, and encryption to a future signature when a nonce is published, both come from the fact that a Schnorr key is also a Diffie--Hellman key. Each of them implies key agreement, and key agreement cannot be built in a black-box way from symmetric primitives~\cite{IR89}. Practical systems add a key encapsulation mechanism, but even that leaves ordinary keys without stealth addresses, because by Proposition~\ref{prop:key-first} the sender would know the secret key. A new verifier and key encapsulation make them possible~\cite{note000011}.

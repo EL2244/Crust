@@ -1,0 +1,59 @@
+
+/// V2 and V4: the quorum for statements of this kind, on a list of m members.
+pub fn quorum(task: &Task, m: usize, kind: u8) -> usize {
+    let (t, f, copies) = (task.committee.t, task.committee.f, #copies#);
+    let half = t.max((m + f + copies) / 2 + 1);
+    let (set, formed) = match kind {
+        ON_VIEW if task.kind == Kind::Reshare => (0, t),
+        ON_VIEW => (#lock-quorum#, if @sealed { half } else { t.max(m + copies - f) }),
+        ON_USE => (#use-quorum#, half),
+        _ => (#vote-quorum#, half),
+    };
+    if set > 0 { set } else { formed }
+}
+
+impl Member {
+    fn need(&self, kind: u8) -> usize {
+        quorum(&self.task, self.shape.listed.len(), kind)
+    }
+
+    /// V4: the least size of a seal set, or 0 for a request that names none.
+    fn seal_need(&self, last: bool) -> usize {
+        if @sealed && self.task.kind == Kind::Sign && !last { self.need(ON_VIEW) } else { 0 }
+    }
+
+    /// V1: a replay holds no link, and takes each quorum as met.
+    fn replayed(&self) -> bool {
+        @link-tags && self.hello.is_empty()
+    }
+
+    /// V1: the keys of tags, but for pairs whose batch key came under a spare key.
+    fn keys_from_links(&mut self, dealers: &[u32], body: &[u8], starts: &[usize]) {
+        let (me, session) = (self.links.me, self.shape.session);
+        for (k, &other) in dealers.iter().enumerate().filter(|x| *x.1 != me && !self.hello.is_empty()) {
+            if !objected(&self.shape, other, me) && !self.missing.contains(&other) {
+                let ciphertext = &body[starts[k]..starts[k] + KEM_BYTES];
+                let secret = crate::ext::decapsulate(&hash::link_kem_seed(&self.link), ciphertext).unwrap();
+                self.links.sending[k] = hash::link_tag_key(&secret, ciphertext, &session, other, me);
+            }
+            if !objected(&self.shape, me, other) && !self.answered_to.contains(&other) {
+                let key = self.task.committee.link_key(other);
+                let (ciphertext, secret) = crate::transport::link_to(&self.link, key).unwrap();
+                self.links.checking[k] = hash::link_tag_key(&secret, &ciphertext, &session, me, other);
+            }
+        }
+    }
+
+    /// V1: once it has answered an objection, a member tests the tags of its maker by the rule of the base.
+    fn back_to_batch_keys(&mut self, codes: &[u32]) {
+        let (me, session) = (self.links.me, self.shape.session);
+        for by in codes.iter().filter(|&&code| code % 256 == me).map(|&code| code / 256) {
+            self.answered_to.push(by);
+            let at = place(&self.links.members, by);
+            if at < self.links.members.len() {
+                let key = hash::dealt_key(&self.seed, &session, me, by);
+                self.links.checking[at] = hash::tag_key(&key, &session, me, by);
+            }
+        }
+    }
+}

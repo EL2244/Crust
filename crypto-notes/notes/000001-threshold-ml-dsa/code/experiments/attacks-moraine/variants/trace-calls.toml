@@ -1,0 +1,79 @@
+shared = "counters on the calls of the outer hash, in the build for x86-64"
+package = "attacks-moraine"
+test = "trace_calls"
+features = ""
+
+[[lay]]
+from = "plays/trace_calls.rs"
+to = "experiments/attacks-moraine/tests/trace_calls.rs"
+
+[[both]]
+file = "aggregate/hash/src/lib.rs"
+old = '''extern crate alloc;'''
+new = '''
+extern crate alloc;
+/// Counters: compressions of open calls, rounds, and compressions for rounds, for the name and for trees.
+pub mod probe {
+    use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static COUNTS: [AtomicUsize; 5] = [const { AtomicUsize::new(0) }; 5];
+    pub(crate) fn add(i: usize, n: usize) -> usize {
+        COUNTS[i].fetch_add(n, Relaxed)
+    }
+    /// The counts since the last call.
+    pub fn take() -> [usize; 5] {
+        core::array::from_fn(|i| COUNTS[i].swap(0, Relaxed))
+    }
+}'''
+
+[[both]]
+file = "aggregate/hash/src/calls.rs"
+old = '''        if self.words % 16 == 0 {'''
+new = '''
+        if self.words % 16 == 0 {
+            crate::probe::add(0, 1);'''
+
+[[both]]
+file = "aggregate/hash/src/calls.rs"
+old = '''        if at > 13 {'''
+new = '''
+        crate::probe::add(0, 1 + usize::from(at > 13));
+        if at > 13 {'''
+
+[[both]]
+file = "aggregate/hash/src/calls.rs"
+old = '''    digest(f, strings.statement_start(), counted_head(words.len(), 0, class), words)'''
+new = '''
+    let before = crate::probe::add(0, 0);
+    let key = digest(f, strings.statement_start(), counted_head(words.len(), 0, class), words);
+    crate::probe::add(3, crate::probe::add(0, 0) - before);
+    key'''
+
+[[both]]
+file = "aggregate/hash/src/calls.rs"
+old = '''    f.compress(&mut h, &first_block(label, key));'''
+new = '''
+    crate::probe::add(3, 1);
+    f.compress(&mut h, &first_block(label, key));'''
+
+[[both]]
+file = "aggregate/hash/src/calls.rs"
+old = '''            self.last = self.closed(0);'''
+new = '''
+            let before = crate::probe::add(0, 0);
+            self.last = self.closed(0);
+            crate::probe::add(1, 1);
+            crate::probe::add(2, crate::probe::add(0, 0) - before + 1);'''
+
+[[both]]
+file = "aggregate/hash/src/calls.rs"
+old = '''        self.read += 1;'''
+new = '''
+        crate::probe::add(2, usize::from(self.read % CHAIN == 0));
+        self.read += 1;'''
+
+[[both]]
+file = "aggregate/hash/src/calls.rs"
+old = '''    let left = words + 1 - at;'''
+new = '''
+    let left = words + 1 - at;
+    crate::probe::add(4, at / 16 + 1 + usize::from(left > 13));'''

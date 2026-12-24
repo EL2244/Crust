@@ -1,0 +1,191 @@
+[reference]
+mutate = ["code/reference/curves.py", "code/reference/derive.py", "code/reference/fourth_root.py", "code/reference/baselines.py", "code/reference/isogeny.py", "code/reference/maps.py"]
+files = ["code/reference", "!code/reference/README.md", "!code/reference/against_lean.py", "!vectors/README.md", "code/c/constants.h", "vectors", "../000014-standards/vectors/Rfc9380/appendix.txt", "../000014-standards/vectors/Rfc9380/go.vec", "../000014-standards/vectors/Rfc9380/rust.vec"]
+test = { check = "python3 code/reference/check.py" }
+env = { PYTHONDONTWRITEBYTECODE = "1" }
+repeat = false
+
+[maps]
+mutate = ["code/c/derive.c", "code/c/fourth_root.c", "code/c/rfc9380.c", "code/c/others.c", "code/c/curve.h", "code/c/powers.inc", "code/c/maps.c", "code/c/maps.inc", "code/c/field.h"]
+files = ["code/c", "!code/c/ct/*", "!code/c/test/symbol.*", "!code/c/test/slow.txt", "!code/c/test/guard.c", "!code/c/test/fuzz.c",
+  "code/reference", "!code/reference/check.py", "!code/reference/against_lean.py",
+  "vectors", "results/counts.txt",
+  "../000014-standards/vectors/Rfc9380/appendix.txt", "../000014-standards/vectors/Rfc9380/go.vec", "../000014-standards/vectors/Rfc9380/rust.vec",
+]
+build = "make -s -C code/c BACKEND=adx CHECK=1 CFLAGS=\"$SMALL\" OUT=build/m programs build/m/count"
+same = "cd code/c/build/m && sha256sum field* run384 run521 count"
+test = { maps = "make -s -C code/c BACKEND=adx CHECK=1 CFLAGS=\"$SMALL\" OUT=build/m test", counts = "code/c/build/m/count | diff - results/counts.txt" }
+env = { SMALL = "-O0 -fsanitize=address,bounds -fno-sanitize-recover=all -Werror=incompatible-pointer-types", ASAN_OPTIONS = "detect_stack_use_after_return=0:detect_leaks=0" }
+stop = "^wrong|^too large|^no case"
+skip = '(NEED|GIVE|APART|COUNT|CHOSEN|NONZERO)\(|in (static |INLINE |void |typedef |extern |long )|#pragma'
+repeat = false
+
+[binding]
+mutate = ["code/c/runs.c", "code/c/library.h", "code/c/powers.h"]
+files = ["code/c", "!code/c/ct/*", "!code/c/test/symbol.*", "!code/c/test/slow.txt", "!code/c/test/guard.c", "!code/c/test/fuzz.c",
+  "code/reference", "!code/reference/check.py", "!code/reference/against_lean.py",
+  "vectors", "results/counts.txt",
+  "../000014-standards/vectors/Rfc9380/appendix.txt", "../000014-standards/vectors/Rfc9380/go.vec", "../000014-standards/vectors/Rfc9380/rust.vec",
+]
+build = "code/c/test/all.sh programs cc $SMALL"
+same = "cd code/c/build && sha256sum cc-*/field384 cc-*/field521 cc-*/run384 cc-*/run521"
+test = { all = "code/c/test/all.sh test cc $SMALL" }
+env = { JOBS = "1", BUILDS = "checked", SMALL = "-O0 -fsanitize=address,bounds -fno-sanitize-recover=all -Werror=incompatible-pointer-types", ASAN_OPTIONS = "detect_stack_use_after_return=0:detect_leaks=0" }
+stop = "wrong: |too large: |no case: "
+repeat = false
+
+[field]
+mutate = ["code/c/field/*.[chS]"]
+draw = 30
+always = 'h2g384_|h2g521_(sqrn2|mul2)|SAVE|RELOAD|RESTORE|COPY|SPLIT|MERGE|ROW|FOLD|PLUS_GAP|PICK|: take\(|: (adc|sbb|sbc|adox)[a-z]* .*-> (nothing|add|sub|adox|adcx)\b'
+files = ["code/c", "!code/c/ct/*", "!code/c/test/symbol.*", "!code/c/test/slow.txt", "!code/c/test/guard.c", "!code/c/test/fuzz.c",
+  "code/reference", "!code/reference/check.py", "!code/reference/against_lean.py",
+  "vectors", "results/counts.txt",
+  "../000014-standards/vectors/Rfc9380/appendix.txt", "../000014-standards/vectors/Rfc9380/go.vec", "../000014-standards/vectors/Rfc9380/rust.vec",
+]
+build = "code/c/test/all.sh programs cc $SMALL"
+same = "cd code/c/build && sha256sum cc-*/field384 cc-*/field521 cc-*/run384 cc-*/run521"
+test = { all = "code/c/test/all.sh test cc $SMALL" }
+env = { JOBS = "1", BUILDS = "checked", SMALL = "-O1 -fsanitize=address,bounds -fno-sanitize-recover=all -Werror=incompatible-pointer-types", ASAN_OPTIONS = "detect_stack_use_after_return=0:detect_leaks=0" }
+stop = "wrong: |too large: |no case: "
+repeat = false
+
+[guard]
+mutate = ["code/c/guard.c", "code/c/dit.h", "code/c/words.h"]
+files = ["code/c", "code/listing.sh", "!code/c/ct/*", "!code/c/test/symbol.*", "!code/c/test/slow.txt", "code/reference", "!code/reference/check.py", "!code/reference/against_lean.py",
+  "vectors", "results/counts.txt",
+  "../000014-standards/vectors/Rfc9380/appendix.txt", "../000014-standards/vectors/Rfc9380/go.vec", "../000014-standards/vectors/Rfc9380/rust.vec",
+]
+build = "code/c/test/all.sh programs cc -O2"
+same = "cd code/c/build && sha256sum cc-*/guard cc-*/field384 cc-*/field521 cc-*/run384 cc-*/run521 cc-*/*.o"
+test = { all = "code/c/test/all.sh test cc -O2", listing = "code/listing.sh code/c/build/cc-*-plain" }
+own = { listing = ["code/listing.sh"] }
+env = { JOBS = "1", BUILDS = "plain" }
+repeat = false
+
+[guard.hand]
+'no fence on entry' = ['code/c/guard.c', 'ldmxcsr %1; lfence', 'ldmxcsr %1']
+'no fence on exit' = ['code/c/guard.c', 'lfence; ldmxcsr %0', 'ldmxcsr %0']
+'register 31 kept' = ['code/c/guard.c', '29,30,31;', '29,30;']
+'mask register 7 kept' = ['code/c/guard.c', '5,6,7; kxorq', '5,6; kxorq']
+'registers kept by the compiler' = ['code/c/guard.c', ', zero_call_used_regs("all")', '']
+'only used registers cleared' = ['code/c/guard.c', 'regs("all")', 'regs("used")']
+'output address not held' = ['code/c/maps.c', 'take(out);', '']
+'second address not held' = ['code/c/runs.c', 'take(b);', '']
+'no barrier in copy_bytes' = ['code/c/maps.c', '__asm__("" : : : "memory");', '']
+
+[flatten]
+mutate = ["lean/Gen/flatten.py"]
+files = ["lean/Gen/flatten.py", "lean/Gen/linked.c", "lean/Gen/linked.sh", "lean/Gen/include", "lean/Gen/p384.c", "lean/Gen/p521.c",
+  "lean/Gen/p384Lanes.c", "lean/Gen/p521Lanes.c", "lean/Gen/p384Runs.c", "lean/Gen/p521Runs.c", "code/c", "!code/c/ct/*", "code/reference", "vectors", "../000014-standards/vectors/Rfc9380/appendix.txt", "../000014-standards/vectors/Rfc9380/go.vec", "../000014-standards/vectors/Rfc9380/rust.vec"]
+build = "make -s -C code/c OUT=build/flat-portable build/flat-portable/libderive.a build/cases/384.txt build/cases/521.txt"
+test = { runs = "lean/Gen/linked.sh runs", texts = "lean/Gen/linked.sh texts", refusals = "lean/Gen/linked.sh refusals" }
+env = { PYTHONDONTWRITEBYTECODE = "1", SHARE = "20" }
+repeat = false
+
+[symbol]
+mutate = ["code/c/symbol.c"]
+files = ["code/c/symbol.c", "code/c/symbol.h", "code/c/words.h", "code/c/test/symbol.c", "code/c/test/symbol.py", "code/c/test/slow.txt", "../000002-fast-p521-p384/proofs/NistP/Inversion/CountBelow.lean"]
+build = "cd code/c && cc -O2 -std=c99 -o native test/symbol.c && cc -O2 -std=c99 -DSYMBOL_PORTABLE -o portable test/symbol.c && cc -O1 -std=c99 -fsanitize=undefined -fno-sanitize-recover=all -DSYMBOL_PORTABLE -o bounds test/symbol.c && if grep -qw avx512vl /proc/cpuinfo; then cc -O2 -std=c99 -mavx2 -DSYMBOL_LANES -o lanes test/symbol.c; else cp native lanes; fi"
+same = "cd code/c && sha256sum native portable bounds lanes"
+test = { native = "cd code/c && python3 test/symbol.py check ./native", portable = "cd code/c && python3 test/symbol.py check ./portable", bounds = "cd code/c && python3 test/symbol.py check ./bounds", lanes = "cd code/c && python3 test/symbol.py check ./lanes" }
+env = { PYTHONDONTWRITEBYTECODE = "1", SHARE = "40" }
+repeat = false
+
+[symbol.hand]
+'asm: delete mov %[c], %[z]' = ['code/c/symbol.c', 'mov    %[c], %[z]', 'nop']
+'asm: delete lea 1(%[c]), %[i]' = ['code/c/symbol.c', 'lea    1(%[c]), %[i]', 'nop']
+'asm: lea 1(%[c]), %[i]: lea    1 to lea    2' = ['code/c/symbol.c', 'lea    1(%[c]), %[i]', 'lea    2(%[c]), %[i]']
+'asm: delete xor %[a], %[t]' = ['code/c/symbol.c', 'xor    %[a], %[t]', 'nop']
+'asm: xor %[a], %[t]: xor to or' = ['code/c/symbol.c', 'xor    %[a], %[t]', 'or     %[a], %[t]']
+'asm: delete sar $63, %[z]' = ['code/c/symbol.c', 'sar    $63, %[z]', 'nop']
+'asm: sar $63, %[z]: $63 to $62' = ['code/c/symbol.c', 'sar    $63, %[z]', 'sar    $62, %[z]']
+'asm: sar $63, %[z]: sar to shr' = ['code/c/symbol.c', 'sar    $63, %[z]', 'shr    $63, %[z]']
+'asm: delete mov %[a], %[p]' = ['code/c/symbol.c', 'mov    %[a], %[p]', 'nop']
+'asm: delete xor %[z], %[p]' = ['code/c/symbol.c', 'xor    %[z], %[p]', 'nop']
+'asm: xor %[z], %[p]: xor to or' = ['code/c/symbol.c', 'xor    %[z], %[p]', 'or     %[z], %[p]']
+'asm: delete neg %[c]' = ['code/c/symbol.c', 'neg    %[c]', 'nop']
+'asm: neg %[c]: neg to not' = ['code/c/symbol.c', 'neg    %[c]', 'not    %[c]']
+'asm: delete sar %[g]' = ['code/c/symbol.c', 'sar    %[g]', 'nop']
+'asm: sar %[g]: sar to shr' = ['code/c/symbol.c', 'sar    %[g]', 'shr    %[g]']
+'asm: delete mov %[a], %[o]' = ['code/c/symbol.c', 'mov    %[a], %[o]', 'nop']
+'asm: delete cmovnc %[zero], %[p]' = ['code/c/symbol.c', 'cmovnc %[zero], %[p]', 'nop']
+'asm: cmovnc %[zero], %[p]: cmovnc to cmovc' = ['code/c/symbol.c', 'cmovnc %[zero], %[p]', 'cmovc  %[zero], %[p]']
+'asm: delete sbb $0, %[z]' = ['code/c/symbol.c', 'sbb    $0, %[z]', 'nop']
+'asm: sbb $0, %[z]: sbb to adc' = ['code/c/symbol.c', 'sbb    $0, %[z]', 'adc    $0, %[z]']
+'asm: sbb $0, %[z]: sbb to sub' = ['code/c/symbol.c', 'sbb    $0, %[z]', 'sub    $0, %[z]']
+'asm: sbb $0, %[z]: $0 to $1' = ['code/c/symbol.c', 'sbb    $0, %[z]', 'sbb    $1, %[z]']
+'asm: delete cmovnc %[i], %[c]' = ['code/c/symbol.c', 'cmovnc %[i], %[c]', 'nop']
+'asm: cmovnc %[i], %[c]: cmovnc to cmovc' = ['code/c/symbol.c', 'cmovnc %[i], %[c]', 'cmovc  %[i], %[c]']
+'asm: delete cmovc %[g], %[a]' = ['code/c/symbol.c', 'cmovc  %[g], %[a]', 'nop']
+'asm: cmovc %[g], %[a]: cmovc to cmovnc' = ['code/c/symbol.c', 'cmovc  %[g], %[a]', 'cmovnc %[g], %[a]']
+'asm: delete sub %[p], %[g]' = ['code/c/symbol.c', 'sub    %[p], %[g]', 'nop']
+'asm: sub %[p], %[g]: sub to add' = ['code/c/symbol.c', 'sub    %[p], %[g]', 'add    %[p], %[g]']
+'asm: delete or %[a], %[o]' = ['code/c/symbol.c', 'or     %[a], %[o]', 'nop']
+'asm: or %[a], %[o]: or to and' = ['code/c/symbol.c', 'or     %[a], %[o]', 'and    %[a], %[o]']
+'asm: delete xor %[o], %[s]' = ['code/c/symbol.c', 'xor    %[o], %[s]', 'nop']
+'asm: xor %[o], %[s]: xor to or' = ['code/c/symbol.c', 'xor    %[o], %[s]', 'or     %[o], %[s]']
+'asm: delete tst %[g], 1' = ['code/c/symbol.c', 'tst    %[g], 1', 'nop']
+'asm: tst %[g], 1: ], 1 to ], 2' = ['code/c/symbol.c', 'tst    %[g], 1', 'tst    %[g], 2']
+'asm: delete eor %[p], %[a], %[c], asr 63' = ['code/c/symbol.c', 'eor    %[p], %[a], %[c], asr 63', 'nop']
+'asm: eor %[p], %[a], %[c], asr 63: asr 63 to lsr 63' = ['code/c/symbol.c', 'eor    %[p], %[a], %[c], asr 63', 'eor    %[p], %[a], %[c], lsr 63']
+'asm: eor %[p], %[a], %[c], asr 63: asr 63 to asr 62' = ['code/c/symbol.c', 'eor    %[p], %[a], %[c], asr 63', 'eor    %[p], %[a], %[c], asr 62']
+'asm: eor %[p], %[a], %[c], asr 63: eor to orr' = ['code/c/symbol.c', 'eor    %[p], %[a], %[c], asr 63', 'orr    %[p], %[a], %[c], asr 63']
+'asm: delete csel %[p], %[p], xzr, ne' = ['code/c/symbol.c', 'csel   %[p], %[p], xzr, ne', 'nop']
+'asm: csel %[p], %[p], xzr, ne: , ne to , eq' = ['code/c/symbol.c', 'csel   %[p], %[p], xzr, ne', 'csel   %[p], %[p], xzr, eq']
+'asm: delete asr %[h], %[g], 1' = ['code/c/symbol.c', 'asr    %[h], %[g], 1', 'nop']
+'asm: asr %[h], %[g], 1: asr to lsr' = ['code/c/symbol.c', 'asr    %[h], %[g], 1', 'lsr    %[h], %[g], 1']
+'asm: asr %[h], %[g], 1: ], 1 to ], 2' = ['code/c/symbol.c', 'asr    %[h], %[g], 1', 'asr    %[h], %[g], 2']
+'asm: delete add %[i], %[c], 1' = ['code/c/symbol.c', 'add    %[i], %[c], 1', 'nop']
+'asm: add %[i], %[c], 1: add to sub' = ['code/c/symbol.c', 'add    %[i], %[c], 1', 'sub    %[i], %[c], 1']
+'asm: add %[i], %[c], 1: ], 1 to ], 2' = ['code/c/symbol.c', 'add    %[i], %[c], 1', 'add    %[i], %[c], 2']
+'asm: delete ccmp %[c], 0, 8, ne' = ['code/c/symbol.c', 'ccmp   %[c], 0, 8, ne', 'nop']
+'asm: ccmp %[c], 0, 8, ne: , ne to , eq' = ['code/c/symbol.c', 'ccmp   %[c], 0, 8, ne', 'ccmp   %[c], 0, 8, eq']
+'asm: ccmp %[c], 0, 8, ne: 0, 8 to 0, 0' = ['code/c/symbol.c', 'ccmp   %[c], 0, 8, ne', 'ccmp   %[c], 0, 0, ne']
+'asm: ccmp %[c], 0, 8, ne: 0, 8 to 1, 8' = ['code/c/symbol.c', 'ccmp   %[c], 0, 8, ne', 'ccmp   %[c], 1, 8, ne']
+'asm: delete csel %[n], %[h], %[a], ge' = ['code/c/symbol.c', 'csel   %[n], %[h], %[a], ge', 'nop']
+'asm: csel %[n], %[h], %[a], ge: , ge to , lt' = ['code/c/symbol.c', 'csel   %[n], %[h], %[a], ge', 'csel   %[n], %[h], %[a], lt']
+'asm: csel %[n], %[h], %[a], ge: , ge to , pl' = ['code/c/symbol.c', 'csel   %[n], %[h], %[a], ge', 'csel   %[n], %[h], %[a], pl']
+'asm: csel %[n], %[h], %[a], ge: , ge to , gt' = ['code/c/symbol.c', 'csel   %[n], %[h], %[a], ge', 'csel   %[n], %[h], %[a], gt']
+'asm: delete eor %[t], %[t], %[a]' = ['code/c/symbol.c', 'eor    %[t], %[t], %[a]', 'nop']
+'asm: eor %[t], %[t], %[a]: eor to orr' = ['code/c/symbol.c', 'eor    %[t], %[t], %[a]', 'orr    %[t], %[t], %[a]']
+'asm: delete sub %[g], %[h], %[p]' = ['code/c/symbol.c', 'sub    %[g], %[h], %[p]', 'nop']
+'asm: sub %[g], %[h], %[p]: sub to add' = ['code/c/symbol.c', 'sub    %[g], %[h], %[p]', 'add    %[g], %[h], %[p]']
+'asm: delete csneg %[c], %[i], %[c], lt' = ['code/c/symbol.c', 'csneg  %[c], %[i], %[c], lt', 'nop']
+'asm: csneg %[c], %[i], %[c], lt: , lt to , ge' = ['code/c/symbol.c', 'csneg  %[c], %[i], %[c], lt', 'csneg  %[c], %[i], %[c], ge']
+'asm: csneg %[c], %[i], %[c], lt: , lt to , le' = ['code/c/symbol.c', 'csneg  %[c], %[i], %[c], lt', 'csneg  %[c], %[i], %[c], le']
+'asm: csneg %[c], %[i], %[c], lt: csneg to csinv' = ['code/c/symbol.c', 'csneg  %[c], %[i], %[c], lt', 'csinv  %[c], %[i], %[c], lt']
+'asm: delete orr %[i], %[a], %[n]' = ['code/c/symbol.c', 'orr    %[i], %[a], %[n]', 'nop']
+'asm: orr %[i], %[a], %[n]: orr to and' = ['code/c/symbol.c', 'orr    %[i], %[a], %[n]', 'and    %[i], %[a], %[n]']
+'asm: delete eor %[s], %[s], %[i]' = ['code/c/symbol.c', 'eor    %[s], %[s], %[i]', 'nop']
+'asm: eor %[s], %[s], %[i]: eor to orr' = ['code/c/symbol.c', 'eor    %[s], %[s], %[i]', 'orr    %[s], %[s], %[i]']
+'lanes: delete vpandq %[one], %[g], %[o]' = ['code/c/symbol.c', 'vpandq     %[one], %[g], %[o]', 'nop']
+'lanes: vpandq %[one], %[g], %[o]: vpandq to vporq' = ['code/c/symbol.c', 'vpandq     %[one], %[g], %[o]', 'vporq      %[one], %[g], %[o]']
+'lanes: delete vpsraq $63, %[c], %[z]' = ['code/c/symbol.c', 'vpsraq     $63, %[c], %[z]', 'nop']
+'lanes: vpsraq $63, %[c], %[z]: $63 to $62' = ['code/c/symbol.c', 'vpsraq     $63, %[c], %[z]', 'vpsraq     $62, %[c], %[z]']
+'lanes: vpsraq $63, %[c], %[z]: vpsraq to vpsrlq' = ['code/c/symbol.c', 'vpsraq     $63, %[c], %[z]', 'vpsrlq     $63, %[c], %[z]']
+'lanes: delete vpsubq %[o], %[zero], %[o]' = ['code/c/symbol.c', 'vpsubq     %[o], %[zero], %[o]', 'nop']
+'lanes: vpsubq %[o], %[zero], %[o]: vpsubq to vpaddq' = ['code/c/symbol.c', 'vpsubq     %[o], %[zero], %[o]', 'vpaddq     %[o], %[zero], %[o]']
+'lanes: delete vpsraq $1, %[g], %[g]' = ['code/c/symbol.c', 'vpsraq     $1, %[g], %[g]', 'nop']
+'lanes: vpsraq $1, %[g], %[g]: $1, to $2,' = ['code/c/symbol.c', 'vpsraq     $1, %[g], %[g]', 'vpsraq     $2, %[g], %[g]']
+'lanes: vpsraq $1, %[g], %[g]: vpsraq to vpsrlq' = ['code/c/symbol.c', 'vpsraq     $1, %[g], %[g]', 'vpsrlq     $1, %[g], %[g]']
+'lanes: delete vpandn %[o], %[z], %[b]' = ['code/c/symbol.c', 'vpandn     %[o], %[z], %[b]', 'nop']
+'lanes: vpandn %[o], %[z], %[b]: vpandn to vpandq' = ['code/c/symbol.c', 'vpandn     %[o], %[z], %[b]', 'vpandq     %[o], %[z], %[b]']
+'lanes: delete vpternlogq $0x60, %[a], %[z], %[o]' = ['code/c/symbol.c', 'vpternlogq $0x60, %[a], %[z], %[o]', 'nop']
+'lanes: vpternlogq $0x60, %[a], %[z], %[o]: 0x60 to 0x68' = ['code/c/symbol.c', 'vpternlogq $0x60, %[a], %[z], %[o]', 'vpternlogq $0x68, %[a], %[z], %[o]']
+'lanes: vpternlogq $0x60, %[a], %[z], %[o]: 0x60 to 0x40' = ['code/c/symbol.c', 'vpternlogq $0x60, %[a], %[z], %[o]', 'vpternlogq $0x40, %[a], %[z], %[o]']
+'lanes: delete vpxorq %[b], %[c], %[c]' = ['code/c/symbol.c', 'vpxorq     %[b], %[c], %[c]', 'nop']
+'lanes: vpxorq %[b], %[c], %[c]: vpxorq to vporq' = ['code/c/symbol.c', 'vpxorq     %[b], %[c], %[c]', 'vporq      %[b], %[c], %[c]']
+'lanes: delete vpternlogq $0xca, %[a], %[g], %[b]' = ['code/c/symbol.c', 'vpternlogq $0xca, %[a], %[g], %[b]', 'nop']
+'lanes: vpternlogq $0xca, %[a], %[g], %[b]: 0xca to 0xac' = ['code/c/symbol.c', 'vpternlogq $0xca, %[a], %[g], %[b]', 'vpternlogq $0xac, %[a], %[g], %[b]']
+'lanes: vpternlogq $0xca, %[a], %[g], %[b]: 0xca to 0xc8' = ['code/c/symbol.c', 'vpternlogq $0xca, %[a], %[g], %[b]', 'vpternlogq $0xc8, %[a], %[g], %[b]']
+'lanes: delete vpsubq %[o], %[g], %[g]' = ['code/c/symbol.c', 'vpsubq     %[o], %[g], %[g]', 'nop']
+'lanes: vpsubq %[o], %[g], %[g]: vpsubq to vpaddq' = ['code/c/symbol.c', 'vpsubq     %[o], %[g], %[g]', 'vpaddq     %[o], %[g], %[g]']
+'lanes: delete vpsubq %[ones], %[c], %[c]' = ['code/c/symbol.c', 'vpsubq     %[ones], %[c], %[c]', 'nop']
+'lanes: vpsubq %[ones], %[c], %[c]: vpsubq to vpaddq' = ['code/c/symbol.c', 'vpsubq     %[ones], %[c], %[c]', 'vpaddq     %[ones], %[c], %[c]']
+'lanes: delete vpxorq %[a], %[t], %[t]' = ['code/c/symbol.c', 'vpxorq     %[a], %[t], %[t]', 'nop']
+'lanes: vpxorq %[a], %[t], %[t]: vpxorq to vporq' = ['code/c/symbol.c', 'vpxorq     %[a], %[t], %[t]', 'vporq      %[a], %[t], %[t]']
+'lanes: delete vpternlogq $0x1e, %[a], %[b], %[s]' = ['code/c/symbol.c', 'vpternlogq $0x1e, %[a], %[b], %[s]', 'nop']
+'lanes: vpternlogq $0x1e, %[a], %[b], %[s]: 0x1e to 0x16' = ['code/c/symbol.c', 'vpternlogq $0x1e, %[a], %[b], %[s]', 'vpternlogq $0x16, %[a], %[b], %[s]']
+'lanes: vpternlogq $0x1e, %[a], %[b], %[s]: 0x1e to 0x78' = ['code/c/symbol.c', 'vpternlogq $0x1e, %[a], %[b], %[s]', 'vpternlogq $0x78, %[a], %[b], %[s]']
+'fold: xor to or' = ['code/c/symbol.c', 'xor %1, %0', 'or %1, %0']

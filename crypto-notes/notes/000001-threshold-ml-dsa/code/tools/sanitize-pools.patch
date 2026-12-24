@@ -1,0 +1,77 @@
+--- a/aggregate/prove/src/boolean/commit.rs
++++ b/aggregate/prove/src/boolean/commit.rs
+@@ -69,9 +69,7 @@
+ fn with_scratch<T>(words: usize, tabs: usize, f: impl FnOnce(*mut u64, &mut [Vec<ntt::Pat>]) -> T) -> T {
+     SCRATCH.with(|s| {
+         let s = &mut *s.borrow_mut();
+-        if s.0.len() < words {
+-            s.0 = Buf::zeroed(words.next_multiple_of(1 << 18));
+-        }
++        s.0 = Buf::pooled(words);
+         if s.1.len() < tabs {
+             s.1.resize(tabs, Vec::new());
+         }
+--- a/aggregate/prove/src/lattice/dense/kernels.rs
++++ b/aggregate/prove/src/lattice/dense/kernels.rs
+@@ -179,14 +179,11 @@
+ /// Calls f with room for n byte tables, kept by the thread, which starts at a boundary of 2 MiB so that one
+ /// huge page holds 256 tables.
+ pub(super) fn with_tabs<R>(n: usize, f: impl FnOnce(*mut BTab) -> R) -> R {
+-    let b = BT
+-        .take()
+-        .filter(|b| b.len() >= 128 * (n + 256))
+-        .unwrap_or_else(|| Buf::zeroed(128 * (n.next_multiple_of(256) + 256)));
++    let b = Buf::pooled(128 * n);
+     // Buf::ptr is writable, and it is moved to the boundary with its provenance kept; a pointer from the
+     // slice would be read-only.
+     let p = b.ptr();
+-    let r = f(p.with_addr(p.addr().next_multiple_of(2 << 20)) as *mut BTab);
++    let r = f(p as *mut BTab);
+     BT.set(Some(b));
+     r
+ }
+--- a/aggregate/prove/src/outer/keccak_layers/pools.rs
++++ b/aggregate/prove/src/outer/keccak_layers/pools.rs
+@@ -42,7 +42,6 @@
+ /// Hands a buffer of take_raw back; a pool keeps its 16 longest.
+ pub fn give_raw<T>(pool: &Mutex<Vec<Vec<T>>>, v: Vec<T>) {
+     let mut p = pool.lock().unwrap();
+-    p.push(v);
+     if p.len() > 16 {
+         let i = (0..p.len()).min_by_key(|&i| p[i].len()).unwrap();
+         p.swap_remove(i);
+@@ -51,7 +50,7 @@
+ /// Hands a buffer of take back.
+ pub fn give<T>(pool: &Mutex<Vec<Vec<T>>>, v: Vec<T>) {
+     let mut p = pool.lock().unwrap();
+-    if p.len() < 256 {
++    if false {
+         p.push(v)
+     }
+ }
+--- a/aggregate/prove/src/outer/merkle.rs
++++ b/aggregate/prove/src/outer/merkle.rs
+@@ -105,9 +105,7 @@
+ /// Per-thread working memory; f must not start parallel work.
+ fn scratch(n: usize, f: impl FnOnce(&mut [K8])) {
+     S.with_borrow_mut(|s| {
+-        if s.len() < n {
+-            s.resize(n, K8::zero())
+-        }
++        *s = vec![K8::zero(); n];
+         f(&mut s[..n])
+     })
+ }
+--- a/aggregate/verify/src/fast/plan.rs
++++ b/aggregate/verify/src/fast/plan.rs
+@@ -580,6 +580,10 @@
+             at = unsafe { at.add(n) };
+             q as *mut u64
+         });
++        #[cfg(not(miri))]
++        let mut parts = size.map(|n| alloc::vec![Line([UNWRITTEN; 8]); n]);
++        #[cfg(not(miri))]
++        let s = parts.each_mut().map(|part| part.as_mut_ptr() as *mut u64);
+         // SAFETY: level 3 has the instructions that module wide enables, level 2 those of narrow
+         // (cpu::decide), and planned() promises those of quarter; the plan is bounded (Plan::with returns no
+         // other), p has vars() coordinates, and s holds the parts that sizes() names.

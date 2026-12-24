@@ -1,0 +1,188 @@
+# The sponge and the UC functionality.
+
+## sp-calls-perm | fails | calls of the permutation cost nothing
+@ Spec/Sponge/Model.lean
+- def calls : PermQ (R × C) ⊕ M → ℕ := Sum.elim (fun _ => 1)
++ def calls : PermQ (R × C) ⊕ M → ℕ := Sum.elim (fun _ => 0)
+! needed: cost_hat is false; free calls find a capacity collision and separate the worlds.
+
+## sp-calls-hash | fails | a hash costs one call, whatever its length
+@ Spec/Sponge/Model.lean
+- fun m => (S.pad m).length\n
++ fun m => 1 + 0 * (S.pad m).length\n
+! needed: cost_hat is false; for huge l two zero messages a multiple of the permutation's order apart collide.
+
+## sp-long | fails | messages of any length
+@ Spec/Sponge/Model.lean
+- if l < (S.pad m).length then 1 else 0
++ if l < (S.pad m).length then 0 else 0
+! needed: wp_hat is false; the simulator stops at l blocks, so a longer message hashed both ways separates the worlds.
+
+## sp-sim-no-oracle | fails | simulator never asks the oracle
+@ Spec/Sponge/Model.lean
+- (S.unpad p).elim (Comp.coin (PMF.uniformOfFintype R)) Comp.ask
++ (S.unpad p).elim (Comp.coin (PMF.uniformOfFintype R)) fun _ => Comp.coin (PMF.uniformOfFintype R)
+! needed: step_le is false; one block hashed both ways differs.
+
+## sp-sim-depth | fails | simulator extends paths of any depth
+@* 
+- n.cap = x.2 ∧ n.path.length < l
++ n.cap = x.2 ∧ (n.path.length < l ∨ True)
+! proof-only: spy_weight charges l blocks per call in reads; indifferentiability should hold without the depth limit (not repaired).
+
+## sp-sim-inv-forgets | fails | simulator does not record inverse calls
+@ Spec/Sponge/Model.lean
+- | none => (fun x => (x, { t with pairs := (x, y) :: t.pairs })) <$>
++ | none => (fun x => (x, { t with pairs := t.pairs })) <$>
+! needed: step_le is false; an inverse call followed by the forward call disagrees.
+
+## sp-hash-first | fails | hash absorbs the first block only
+@ Spec/Sponge/Model.lean
+- (S.absorb f (S.pad m)).1
++ (S.absorb f ((S.pad m).take 1)).1
+! needed: the function is no longer SHAKE256 and ignores later blocks.
+
+## sp-no-capacity | fails | capacity reset before each block
+@ Spec/Sponge/Model.lean
+- f (S.xor s.1 b, s.2)) S.iv
++ f (S.xor s.1 b, S.iv.2)) S.iv
+! needed: the function is no longer SHAKE256; Inv.node is false.
+
+## sp-inverse-fwd | fails | the inverse call answers forwards
+@ Spec/Sponge/Model.lean
+- | .inv y => π.symm y
++ | .inv y => π y
+! needed: step_le is false; the simulator answers as an inverse, the changed model does not.
+
+## sp-suffix | fails | SHA-3 suffix instead of SHAKE's
+@ Spec/Sponge/Shake.lean
+- Fips202.pad 136 0x1f m
++ Fips202.pad 136 0x06 m
+! needed: the function is no longer SHAKE256 (first half of sponge).
+
+## sp-slack-513 | fails | slack halved
+@ Spec/Sponge/Claims.lean
+- N ^ 2 / 2 ^ 512
++ N ^ 2 / 2 ^ 513
+! proof-only: the proof gives N^2/2^512; the known bound N(N+1)/2^513 is about half of it.
+
+## sp-slack-zero | fails | no slack
+@ Spec/Sponge/Claims.lean
+- N ^ 2 / 2 ^ 512
++ 0 * N ^ 2 / 2 ^ 512
+! needed: slack_eq is false; capacity collisions occur.
+
+## sp-keccaks-56 | fails | price of a server call halved
+@* Spec/Sponge/Claims.lean
+- => 2 ^ 57
++ => 2 ^ 56
+! proof-only: exactPrice_le counts just over 2^56 blocks for the lazy parties; the loss is far below the T^2 terms.
+
+## sp-cli-price | fails | client calls are free
+@ Spec/Sponge/Claims.lean
+- + 2 ^ 57 * (c q).length) N
++ + 0 * 2 ^ 57 * (c q).length) N
+! proof-only: accounting of honest calls; their share of the slack is far below the T^2 terms of the bound.
+
+## sp-label-price | fails | labels are hashed for free
+@ Spec/Sponge/Claims.lean
+- 2 ^ 57 + label.length / 136
++ 2 ^ 57 + 0 * label.length / 136
+! needed: exactPrice_le is false; for huge l two labels give one seed, so corrupting one key forges under the other.
+
+## sp-label-long | fails | labels of any length
+@ Spec/Sponge/Claims.lean
+- if l < label.length / 136 + 2 then 1 else 0
++ if l < label.length / 136 + 2 then 0 else 0
+! proof-only: the simulator covers l blocks only; no attack known, since the master secret precedes the label.
+
+## sp-last-test | fails | last test of the forgery is free
+@* Spec/Sponge/Claims.lean
+- slack (N + 2 ^ 22)
++ slack (N + 0 * 2 ^ 22)
+! proof-only: accounting of the final test; far below the T^2 terms.
+
+## sp-two-slack | fails | one slack for two worlds
+@* Spec/Sponge/Claims.lean
+- + 2 * slack N
++ + 1 * slack N
+! proof-only: triangle inequality over two worlds; not tight.
+
+## sp-live-long | fails | chooser hashes any length
+@ Spec/Sponge/Live.lean
+- A.Cost S.calls q ∧ A.Cost (S.long l) 0
++ A.Cost S.calls q ∧ (A.Cost (S.long l) 0 ∨ True)
+! proof-only: the simulator covers l blocks only; no way known to make an honest run fail with longer messages.
+
+## uc-grant-less | fails | one ticket fewer per request
+@ Spec/Uc/Functionality.lean
+- if (j, t) = (i, tag) then n else 0 }\n\n/-- A session's
++ if (j, t) = (i, tag) then n - 1 else 0 }\n\n/-- A session's
+! needed: grant_eq is false; a client that reads all outputs of its request exhausts the simulator's tickets.
+
+## uc-spend-corrupt | fails | corrupt keys need tickets
+@ Spec/Uc/Functionality.lean
+- if i ∈ f.corrupt then some f
++ if i ∈ f.corrupt ∧ False then some f
+! proof-only: after compromise the simulator could read the unlocked points instead of buying them; not repaired.
+
+## uc-grant-more | weaker | a repeated request gives tickets (looser)
+@ Spec/Uc/Functionality.lean
+- if f.served pre i tag (pre req) || (
++ if (f.served pre i tag (pre req) && false) || (
+! unstated: Notes counts tickets with the same grant, so ideal_excess passes; only copies break elsewhere, and reading and the pin guard the clause
+? repeat_no_ticket
+
+## uc-q-g | fails | foreign hashes are free
+@ Spec/Uc/QClaims.lean
+- n.hash + g + 2 ^ 43
++ n.hash + 0 * g + 2 ^ 43
+! proof-only: foreign hashes touch no string of the suite; the proof counts them in T.
+
+## uc-locked-corrupt | fails | functions stay locked after compromise
+@ Spec/Uc/Functionality.lean
+- | (.own i, _) => i ∉ f.corrupt
++ | (.own i, _) => i ∉ f.corrupt.take 0
+! needed: Rel.peek is false; after compromise the environment evaluates freely and the simulator cannot.
+
+## uc-settle-pay | fails | served sessions pay too
+@ Spec/Uc/Functionality.lean
+- if f.served pre i s.tag (pre s.req) then f else
++ if f.served pre i s.tag (pre s.req) && false then f else
+! needed: settle_some is false; an honest session gives no tickets, so its Finalize would be refused.
+
+## uc-unlocked | weaker | nothing is locked (looser)
+@ Spec/Uc/Functionality.lean
+- | (.own i, _) => i ∉ f.corrupt
++ | (.own i, _) => i ∉ List.range (i + 1) ++ f.corrupt
+~ Proof/Math/Uc/QIdealInner.lean
+- (fun l => l ((h.corrupt_iff _).2 c))
++ (fun l => l (List.mem_append_right _ ((h.corrupt_iff _).2 c)))
+! needed: a looser functionality passes both simulation theorems; asks_access fails.
+? locked_blank
+
+## uc-honest-forced | weaker | simulator may refuse honest responses (looser)
+@ Spec/Uc/Functionality.lean
+- resp) ∈ f.answers\n
++ resp) ∈ f.answers.take 0\n
+! needed: a looser functionality, so the simulation theorems say less; honest_settles is false.
+? honest_settles
+
+## uc-lim | fails | ideal clients have no error limit
+@ Spec/Uc/Functionality.lean
+- if lim ≤ f.rejected then
++ if lim ≤ f.rejected ∧ False then
+! needed: after lim errors real clients refuse an honest response and ideal ones must accept it.
+
+## uc-once | fails | ideal session may finish twice
+@ Spec/Uc/Functionality.lean
+- { s with isOpen := false }
++ { s with isOpen := s.isOpen }
+! needed: a second delivery of the honest response is refused in the real world and forced in the ideal one.
+
+## uc-free-all | fails | every string counts as foreign
+@ Spec/Uc/Sylvanite.lean
+- ≠ 0x5301 * 2 ^ 8 + C.id
++ ≠ 0x5301 * 2 ^ 8 + C.id ∨ True
+! needed: tagged is false; the environment reads H2 unseen and compares it with a direct evaluation.
+

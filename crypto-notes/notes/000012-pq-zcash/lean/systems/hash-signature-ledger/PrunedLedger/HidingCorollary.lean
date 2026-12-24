@@ -1,0 +1,37 @@
+import PrunedLedger.HidingBound
+import Ledger.ToyRuns
+/-! The paired game -/
+namespace PrunedLedger.LedgerResults
+open Hide
+theorem paired_game {P : Params} {S : Scheme Nat} {U N Q Z0 Z1 : Nat} (hP : P.Ok) (hS : S.Correct) (hN : 0 < N) (A : Adv2 U)
+    (b0 : Bounded N Q Z0 (ideal (play P S (A.side P false)) .init) fun _ => none)
+    (c0 : Counted N Q (ideal (play P S (A.side P false)) .init) fun _ => none)
+    (b1 : Bounded N Q Z1 (ideal (play P S (A.side P true)) .init) fun _ => none)
+    (c1 : Counted N Q (ideal (play P S (A.side P true)) .init) fun _ => none) : ∃ s₀, ∀ s, s₀ ⊆ s →
+    |Ex N s (fun ω => if gameR P S (envR S ω) (A.side P false) ⟨[], [], []⟩ ⟨[], []⟩ then 1 else 0)
+      - Ex N s (fun ω => if gameR P S (envR S ω) (A.side P true) ⟨[], [], []⟩ ⟨[], []⟩ then 1 else 0)|
+      ≤ 2 * Q * (Z0 + Z1) / N := PrunedLedger.paired_game hP hS hN A b0 c0 b1 c1
+
+/-- Paired moves that differ in account, payees, values, caps, inputs and kinds, z used twice; a stop would output false. -/
+def pairs : Adv2 2 :=
+  .move (.address fun s => if s then (1, 7) else (0, 0)) fun _ =>
+  .move (.plan fun s => if s then (1, ⟨[], [(.addr 1 3, 7), (.addr 1 1, 30)], .addr 0 2, 3, 2, -40, 77, [4], 9, [9]⟩, .chosen 5)
+    else (0, ⟨[], [(.addr 0 1, 30), (.addr 0 0, 5)], .addr 0 2, 5, 3, -40, 77, [4], 8, [9]⟩, .fresh 0)) fun _ =>
+  .move (.release 0 [] 0 1) fun
+  | .form Y _ =>
+    .move (.opn 0 (some fun s => s.toNat) 0) fun _ =>
+    .move (.credit fun s => if s then (1, 3, .out 0 0, [[Y]]) else (0, 2, .change 0 1, [[], [Y]])) fun
+    | .words [1] =>
+      .move (.list (fun s => if s then (1, 3, .out 0 0) else (0, 1, .out 0 0)) 5) fun _ =>
+      .move (.plan fun s => if s then (1, ⟨[(3, .out 0 0), (1, .out 0 1)], [], .word 8, 37, 2, 0, 0, [], 9, []⟩, .chosen 5)
+        else (0, ⟨[(1, .out 0 0)], [(.addr 1 0, 20)], .addr 0 2, 10, 3, 0, 0, [], 8, []⟩, .fresh 0)) fun _ =>
+      .move (.release 1 [[Y]] 1 2) fun
+      | .form Y' _ => .move (.credit fun s => if s then (1, 1, .out 0 1, [[Y], [Y']]) else (0, 1, .out 0 0, [[Y], [Y']])) fun
+        | .words [0] => .out true
+        | _ => .out false
+      | _ => .out false
+    | _ => .out false
+  | _ => .out false
+theorem paired_game_run : ∀ s, gameR ToySizeRuns.P ToySizeRuns.S (envR ToySizeRuns.S fun | .atom i => 1000 + i | .call t a => ToySizeRuns.H t a)
+    (pairs.side ToySizeRuns.P s) ⟨[], [], []⟩ ⟨[], []⟩ = true := by decide +kernel
+end PrunedLedger.LedgerResults

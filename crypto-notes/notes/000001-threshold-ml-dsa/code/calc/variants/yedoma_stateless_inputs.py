@@ -1,0 +1,104 @@
+"""Yedoma with no state on its tables of inputs (proofs/exact-stateless.md, Tables A to E): the moves marked 2 in Table 3.
+
+Run: python3 yedoma_stateless_inputs.py        (up to fifteen minutes)
+Four holders take messages, read their own stores only and make the tests of the tables, on real seeds and points, with one leader and one slot. The dealer, its links and the signatures on reports are ideal, and the network answers at once or never.
+Holder 1 is corrupt. It coordinates, or it stands beside an honest coordinator, which runs one session at a time. Some plays add a corrupt second dealer, whom the holders expect for other keys.
+The adversary reads its own stores and the answers. The judges, and the search for messages and sessions that suit a play, read true values. Some plays in step 7 also take c, c t0 and the places in doubt from there, which the answers show.
+Runs with no rule dropped stand in yedoma_stateless_runs.py. Plays run at a small size (one polynomial of degree 64 in each part, and a verifier of the toy) with the same program, on fewer slots, lines and digits. Counts of views, sessions and messages are for this size.
+A second signature is valid and comes beside the standard's. A stall is no signature in 20 turns of the coordinator, and stops with no end are ten stops, where the bound is one.
+Words after the command pick the rules whose names hold them, and print each play under all rules and with the rule dropped.
+The numbers before each play are rows of the tables. A star marks a move of which only the first step is played. A line with "no play found" says only that the plays of its row fail.
+"""
+import sys
+
+from _yedoma_stateless_more import *
+
+done = []
+def check(text, good): done.append(bool(good)); print("ok  " if good else "FAIL", text, flush=True)
+
+TABLE = [
+    ("each sharing apart", "2: one store gives s1, if the sharings of s1 and s2 repeat their coefficients", [one_store]), ("form of the profile", "3: a store for another form", [other_form]), ("three f plus one", "3: among three, a pass on a false view", [on_false(by_all(lambda o, v, s, mine: [mine(line(s, v, other(s, v), 1))] + true(s, v, [other(s, v)])), N=3)]),
+    ("expected dealer", "4: a store from a stranger", [stranger_deal]), ("dealer from the link", "4: a false deal bars the true one", [barred(dealer=1)]), ("terms of the deal", "5: a store on other terms", [other_terms]),
+    ("kid formed", "6: a false deal bars the true one", [barred(kid=1)]), ("kid formed, one store for a kid", "6: a false deal replaces a store, and no signature comes", [replaced]), ("one store for a kid", "6, 8: a stall, after a late retry of the true deal", [dealt_again]),
+    ("a key for cookies for each store, kid in tags and cookies", "8, 30: with approvals under two kid on one public key, a second signature under one of them", [from_kid(True)]),
+    ("authentic reports", "10: a key of the adversary is taken", [taken(lambda w, t: (foe_key(w).pk, [signed(w, false_report(w, t, j)) for j in w.all]))]), ("all N reports", "10: the same", [taken(lambda w, t: (foe_key(w).pk, [signed(w, false_report(w, t))]))]),
+    ("each report once", "10: the same", [taken(lambda w, t: (foe_key(w).pk, [signed(w, false_report(w, t))] * 4))]), ("tr in reports", "10: the same", [taken(lambda w, t: (foe_key(w).pk, rep(w, w.kid, t.question)))]),
+    ("dealer in reports", "10: the same", [taken(by_second)]), ("one kid in reports, dealer in reports", "10: a key is taken on reports for two stores", [taken(mixed)]), ("profile in reports", "10: a key on another profile is taken", [taken(smaller)]), ("fresh question", "10: a key that a holder no longer stores is taken", [taken(dropped)]),
+    ("kid in an approval", "13: a signature on the approval for another key", [approved_elsewhere("kid")]), ("version in an approval", "13: a second signature", [approved_elsewhere("version")]),
+    ("sender, tag of a request", "14, 15: work for a stranger", [strangers]), ("tag of a request", "15: work on the count of another member", [unsigned]),
+    ("approval", "17: the commitment opens with no approval", [top_shows(TWO)]), ("each message approved", "17: the same, beside an approved message", [top_shows(TWO, approve=(OTHER,), first_=OTHER)]), ("mu formed", "17: the same, under the approval of another message", [top_shows(TWO, approve=(OTHER,), named=OTHER)]),
+    ("first byte", "17: a signature on an approved string with the first byte 1", [outside(b"\1" + TWO[1:])]), ("context", "17: the same, in a context that the profile lacks", [outside(formatted(b"x", b"other"))]), ("O1", "18: the commitment of an attempt far ahead", [top_shows(TWO, 5, (TWO,))]), ("attempts under 256", "18: the commitment of an attempt below 0", [top_shows(TWO, -5, (TWO,))]),
+    ("attempts in g0", "22: the difference of two nonces", [two_sessions((TWO, 0), (TWO, 1))]), ("messages in g0", "22: the same", [two_sessions((TWO, 0), (OTHER, 0))]), ("gate in g0", "22: the sum of the bits of a leader for two pages", [inputs("gate", ((0,), (0, 0)), ((0,), (0, 1)))]),
+    ("number in g0", "22: a void session repeats", [void_again]), ("sources read g0", "22: the difference of two nonces", [two_sessions((TWO, 0), (TWO, 1))]), ("fixed lines read mu", "26: s1 from two signatures", [one_nonce]),
+    ("tie of a chain", "23: all differences of neighbours in the nonce", [lent_chain]), ("no view from an earlier request", "23, 32: a second signature", [no_view]), ("form of replies", "25: differences of neighbours in the nonce", [new_line]),
+    ("low digits of kept lines only", "26: a second signature", [low_digit]), ("digits of a gate at h > 0 only", "26: a signature that is not the standard's; a stall", [wrapped, chief(M=formatted(b"g944"), gain="stall")]), ("version in labels", "26, 63: with approvals under two versions, the low part of an attempt that is counted out, under a second mask from other pages", [two_versions]),
+    ("order of lines", "26: a second signature", [layouts]), ("no fact from a void", "26, 42: a second signature", [void_fact]), ("round of a check", "27: the row of a near place", [early_check]), ("kind of a check", "27: sums of points under no zero, and s2 from 17 views", [raw("test")]),
+    ("test of a cookie", "30: the row of a near place", [any_cookie]), ("digest in a cookie", "30: the same", [old_cookie]), ("kind in a cookie, step in a cookie, vector of a test", "30, 38: the same, on an acceptance", [accept_for_pass("test 2")]),
+    ("kind in a cookie, step of a test, vector of a test", "30, 38: the same", [accept_for_pass("check C")]),
+    ("version in tags and cookies", "30, 58: with approvals under two versions, a second signature under one of them", [from_version(True)]), ("f + 1 tags", "31: the row of a near place", [one_tag]), ("distinct tags", "31: the same", [same_tag]), ("ends in a tag", "31, 39: a pass on a false view", [on_false(mirror)]),
+    ("memory under digests", "32: the row of a near place", [remembered]), ("memory apart for each version", "32: with approvals under two versions, a second signature under one of them", [from_version(False)]),
+    ("memory apart for each kid", "32: the same, under two kid on one public key", [from_kid(False)]), ("dealer in the list", "34, 51: a holder off the list deals; it accounts as a dealer *", [off_list("deal"), off_list("own")]),
+    ("inputs read the digest", "34: the sum of the bits of a leader for two nonces", [inputs("y", ((0,), None), ((1,), None))]), ("nu reads the digest", "34: s1 from nine sessions and one signature", [one_nu]),
+    ("check A before a round", "35: digit 19 of the nonce", [no_A]), ("test 2 before a round", "35: all differences of neighbours in the nonce", [no_2]), ("check B before a round", "35: a near place", [no_B]), ("check C before a round", "35: the row of a near place", [no_C]),
+    ("check D before a round", "35: marks on shifted values, and from them the value at a near place", [marks]), ("Mark is kept", "35: the same", [marks]), ("masks read the view", "35: coefficients of (c - c')s2", [two_challenges]), ("zeros read the view", "35: one zero on all views, and s2 from 18 of them", [one_zero]),
+    ("earlier checks before a check", "37: all differences of neighbours in the nonce", [unpassed]), ("the zero of a check", "37: sums of points under no zero, and s2 from 17 views", [raw("all")]), ("the zero of a check reads g(n)", "37: two sums under one zero, and s2 from 17 views", [raw("all", True)]),
+    ("the blind B", "37: rows of an honest leader on eight changed messages, and s1 with one signature", [blind]), ("the factor Lambda", "37: a pass on a false view", [on_false(known_error)]), ("the blinds Bv", "37: the same", [on_false(read_W)]), ("a blind for each v", "37: the same", [on_false(one_blind)]),
+    ("Bv reads the digest after E2", "37: the same", [on_false(early_blind)]), ("pads", "37: the same", [on_false(unpad(False))]), ("pads read the last digest", "37: the same", [on_false(unpad(True))]),
+    ("passes before a test", "38: digit 19 of a line", [tested_digit]), ("vector of a test", "38: a part of a near place", [tested_theta]),
+    ("all N - 1 tags", "39: a pass on a false view", [on_false(two_of_three)]), ("degree by all", "39: the same", [on_false(as_sent)]), ("form of points", "39: the same", [on_false(empty)]), ("tags in a test", "39, 41, 66: the same; a second signature", [on_false(made_up), open_free, low_free]),
+    ("senders of a test", "39, 41, 66: the same", [on_false(thrice), open_twice, low_twice]), ("each ring", "40: a pass on a false view", [on_false(plain_ends)]), ("value 0", "40, 41, 66: the same; a second signature", [on_false(plain_ends), open_true, low_true]),
+    ("2f entries", "40: stops with no end", [chief(LIES[17], gain="stops")]), ("own point", "41, 66: a second signature", [open_other, low_other]), ("2f points in a test", "41, 66: the same", [open_one, low_one]),
+    ("digest in the tag of a test", "41, 66: in step 7, the response of an attempt that is counted out", [own_points]),
+    ("facts on known tests", "42: a second signature, by marks and by lines", [false_fact(("marks", "w"), first), false_fact("h", few)]), ("gate after check B", "42: a second signature", [false_gate]), ("tags on what it knows", "44: the row of a near place", [asked_tags(False)]),
+    ("cookie on g0 under approvals only", "43: an account by a party that never approved *", [unapproved]), ("cookie on g0 for an account", "45: the same *", [unapproved]),
+    ("elements under this check", "47: all differences of neighbours in the nonce", [crossed]), ("elements once", "47: an account on one element twice *", [named_twice]),
+    ("passes that an element needs", "46: a part of a near place, from a tag", [guessed]), ("masks of a prover", "46: linear forms of the key, and s2 from three accounts", [bare_x]), ("another holder, tag of the prover", "48, 50: all differences of neighbours in the nonce", [held(2, 2)]),
+    ("last digest of an account, own last digest in sm", "48, 50: the same", [held(1, 2, "views")]), ("form of a summary", "49: linear forms of the places of slots, and each index iota from two summaries", [long_x]), ("the mask omega", "49: all differences of neighbours in the nonce", [held(1, 2)]), ("omega reads sm", "49: the same", [held(1, 2, "pairs")]), ("tag of the prover", "50: the same", [held(2, 3)]),
+    ("own points of a dealer", "51: an honest leader is never cleared", [chief(lie("add 23", 5), mute("prove", "row", "hold"), order=(3, 1, 2, 4), gain="owes")]),
+    ("dealer of an account", "52: points on the row of a dealer off the list *", [off_list("row")]), ("tag of the dealer", "53: rows of an honest leader on eight changed messages, and s1 with one signature", [held_rows(False)]), ("whole message in the tag of a dealer", "53: the same", [held_rows(True)]), ("digest in the tag of a dealer", "53: its row on a message of another session *", [other_view]),
+    ("kind in a fact", "58: the low part of an attempt that is counted out", [twice("kind")]), ("mu in a fact", "55, 58: a second signature", [lent(from_message)]), ("number in a fact", "58: the same", [from_number]), ("digest in a fact", "56, 58: s2", [other_top]),
+    ("tags on known facts", "59: a second signature", [vouched]), ("approval in steps 7 and 8", "60: the response after approvals have lapsed", [ahead("none")]), ("approval covers step 8", "60: the response ahead of its approval", [ahead("")]),
+    ("mu formed in steps 7 and 8", "60: the same", [ahead("mu")]), ("O2 passed", "61: V of a refused attempt", [not_passed]), ("O2 earlier attempts", "61: a second signature", [later]), ("O3 number of the gate", "62: the low part of an attempt that is counted out", [twice("n")]),
+    ("O3 pages in order", "62: the low part under a second mask", [other_page]), ("form of V, ranges of the count", "65, 68: a second signature", [count_on(lambda w, V: {}, lambda w, V: V + Q)]), ("reply in the weights of a test", "38: the same", [kernel]),
+    ("test on all places in doubt", "65: the same, on places in another order; on no place, the response of an attempt that is counted out", [swapped_band, no_places]), ("form of V, ranges of the count", "65, 67: the low part at a place in doubt", [raised_V]),
+    ("mu in the digest of a test", "65: a second signature", [lent_V]), ("a in the digest of a test, n in the digest of a test", "65: the same", [lent_step]), ("Band on an accepted V", "67: the low part at chosen places", [band(TWO, wide)]), ("Band if undecided", "67: the low part at a place in doubt", [band(DOUBT)]), ("places in doubt", "67: the whole low part", [band(BAND, places=1)]),
+    ("counted out on accepted values", "68: a second signature", [count_on(lambda w, V: dict(V=high(w, V)))]), ("counted out over the bound", "68: the same", [count_on(lambda w, V: {})]), ("w1 under the digest", "68: the same", [count_on(other_w1, M=EDGE)]),
+    ("bound from the version", "68: the same", [count_on(lambda w, V: dict(omega=0))]), ("Release on accepted values", "68, 69: the response of an attempt that is counted out", [released(True)]), ("Release under the bound", "69: the same", [released(False)]),
+    ("a new free number", "71: a void session repeats", [void_again]), ("tag of an answer", "73: an honest party is named", [chief(tamper=swap, order=(3, 2, 4, 1), gain="named")]), ("a name for another form", "74: a stall, on a dealing of another form that ends the debt", [chief(lie("list", how=lambda m: m | dict(tree=m["tree"][:1])), gain="stall")]),
+    ("words name nobody", "75: an honest party is named", [chief(approve=(1, 2, 3), gain="named")]), ("asks again after a word", "75: a stall at a late approval", [chief(approve=(2, 3), late=(4,), order=(2, 3, 4), gain="stall")]), ("free parties in lists", "76: stops with no end", [chief(lie("number", "y"), mute("own"), gain="stops")]), ("free parties in replies", "77: the same", [chief(lie("fetch", "w"), mute("prove"), gain="stops")]),
+    ("own Wv", "79, 80: a stall, where its report as a holder does not count either", [chief(join(toward(2), toward(3)), mute("tags"), gain="stall")]), ("f + 1 reports", "80: stops with no end", [chief(say("report", lambda a: a["out"] is True), gain="stops")]), ("reports on the open check", "80: the same", [chief(lie("fetch", "w"), gain="stops")]), ("decoding on 2f + 1", "82: an honest party is named", [chief(lie("h"), gain="named")]), ("Verify", "82: a stand-in leaves for a triple that has no encoding", [chief(lie("z"), gain="false")]),
+    ("account of the dealer", "83: stops with no end", [chief(lie("number", "y"), gain="stops")]), ("elements that were used", "83: a liar is cleared, and stops have no end", [chief(lie("fetch", "w", owns=False), gain="stops")]), ("f + 1 reports to name", "84: an honest party is named", [chief(join(lie("fetch", "w"), say("report", lambda a: isinstance(a["out"], dict) and set(a["out"]) <= set(RING))), order=(3, 2, 1, 4), gain="named")]),
+    ("the value 0 in an account", "84: a liar is cleared, and stops have no end", [chief(lie("fetch", "w"), gain="stops"), chief(lie("number", "y"), gain="stops")]), ("back to the last check", "the coordinator: stops with no end", [chief(lie("fetch", "w"), gain="stops")]), ("one by one after a timer", "the coordinator: a stall", [chief(more=((OTHER, (2,)),), gain="stall")]), ("no message waits for another", "the coordinator: a stall", [chief(more=((OTHER, (1, 2)),), order=(1, 2, 3, 4), gain="stall")]),
+    ("a debt ends with its session", "76: a stall after a late approval and one lie", [chief(lie("add 23", 5), lambda j, b: False, approve=(1, 2, 3), late=(4,), soon=True, order=(4, 2, 1, 3), gain="stall"), chief(approve=(2, 3), late=(4,), soon=True, order=(4, 1, 2, 3), calm=True, tries=9, gain="stall")]),
+    ("a debt counts for its set only", "76, 84: a stall after one lie", [chief(lie("fetch", "w"), more=((OTHER, (1, 2, 3)),), order=(4, 2, 1, 3), tries=12, gain="stall")]),
+    ("a fact stands at 2f + 1 cookies", "81: a stall", [chief(fresh=slow_facts, gain="stall")]), ("reports and points add up", "84: a liar is not named", [chief(join(lie("fetch", "w"), one_bad_tag), out=(1,), gain="free")]),
+    ("context of the seed", "87: a second seed", [seeds("context")]), ("pure form of the seed, first byte", "17, 87: the same", [seeds("pure")]), ("strict decoder", "87: the same", [seeds("bytes")]),
+]
+IDLE = [
+    ("a key for cookies for each store", "8: a key of its own, alone", [from_kid(True)]), ("kid in tags and cookies", "30: kid in a cookie, alone", [from_kid(True)]), ("one kid in reports", "10: one kid, alone", [taken(mixed)]),
+    ("sender", "14: a holder as sender, alone", [strangers]), ("each mu once", "17: each mu once", [odd(dict(msgs=[(TWO, (0,), (0, 0)), (TWO, (1,), (0, 1))]))]),
+    ("attempts once", "18: each once", [odd(dict(msgs=[(TWO, (0, 0), (0, 0))]))]), ("cap", "18: the cap", [odd(dict(msgs=[(OTHER, (0, 1, 2), None), (TWO, (0, 1, 2), (0, 0))]))]), ("gate under 256", "19: under 256", [odd(dict(msgs=[(TWO, (0,), (256, 0))]))]),
+    ("kappa", "21", [odd(dict(kappa=3))]), ("width of the free number", "22: the width", [odd(dict(number=b"x"))]), ("list in g0", "22: the list", [odd(dict(number=bytes(8)), dict(number=bytes(8), list=(3,)))]),
+    ("width of n", "28: the width", [on_false(lambda w, o, S: give(o, S, x) if (x := chain_(o, S, bytes(9))) else None)]), ("n in g(n)", "28: the number", [chief(toward(2))]), ("kind in g(n)", "28: the kind", [on_false(as_sent)]), ("a new number for a check", "71: for a check", [chief(toward(2))]),
+    ("kind in a cookie, step in a cookie, step of a test", "30, 38: kind and steps", [accept_for_pass("test 2"), accept_for_pass("check C"), handed(other_step)]), ("tags of others, receivers are others", "31, 44: others", [asked_tags(True)]),
+    ("kid in labels", "labels: kid, on stores that share no seed", [from_kid(False)]), ("kappa of a round", "36", [odd({}, kappa=2)]),
+    ("Lambda reads the digest", "37: the label of Lambda", [on_false(read_W)]), ("pads read their ends", "37: the ends of a pad", [on_false(unpad(False))]), ("g(n) in a tag", "39: g(n)", [on_false(old_values)]),
+    ("step in the tag of a test", "41: the step", [old_points]),
+    ("another holder", "48: another holder, alone", [held(2, 2)]), ("last digest of an account", "48: alone", [held(1, 2, "views")]), ("own last digest in sm", "50: alone", [held(1, 2, "views")]),
+    ("form of values", "56: the form", [lambda n: other_top(n, 16)]), ("a in the digest of a test", "65: a, alone", [lent_step]), ("n in the digest of a test", "65: n, alone", [lent_step]),
+    ("form of V", "65: the form, alone", [count_on(lambda w, V: {}, lambda w, V: V + Q), raised_V]), ("ranges of the count", "67, 68: the ranges, alone", [count_on(lambda w, V: {}, lambda w, V: V + Q), raised_V]), ("pure form of the seed", "87: the pure form, alone", [seeds("pure")]),
+]
+if __name__ == "__main__":
+    only = sys.argv[1:]
+    if only:
+        import time
+        for rules, text, plays in TABLE + IDLE:
+            if any(x in rules for x in only) or only == ["all"]:
+                t = time.time()
+                try: out = [[bool(x(net_of(0, d))) for x in plays] for d in ((), rules.split(", "))]
+                except Exception as e: import traceback; out = traceback.format_exc()[-700:]
+                print(rules, out, round(time.time() - t, 1), flush=True)
+        sys.exit()
+    named = lambda rows: [(rules, f"{text} (left out: {rules})", plays) for rules, text, plays in rows]
+    controls(lambda text, good: check(text.replace("honest runs end well", "under all rules the runs beside an honest coordinator end well"), good), named(TABLE), named(IDLE), [x.well for row in TABLE for x in row[2] if hasattr(x, "well")], net_of)
+    print(f"{len(TABLE)} rows with {sum(len(x[2]) for x in TABLE)} plays, {len(IDLE)} idle rows; {sum(done)} of {len(done)} checks hold"); sys.exit(not all(done))

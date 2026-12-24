@@ -1,0 +1,12 @@
+import MoulinBinary.Bin.MoulinX64Data
+import MoulinBinary.Src
+import MoulinBinary.BinKit
+/-! The check of some functions. -/
+namespace Threshold.Processor.MoulinX64
+open Small
+open Lang
+
+def keys35 : List Nat := [1962231975549726319993, 1768846452, 116957955518324, 1962232542871738218085, 456867015539, 29941275452269939, 116957939463276, 116958090066037, 448445445235, 29941296876053605, 29941223861612132, 7664971961716598131, 116958173688692, 456867670885, 7664963174379251047, 1962231995340868250725, 116958005650535, 29941219750668660]
+theorem fns35 : keys35.all (data.fnOk data.wide srcMoulin) = true := by decide +kernel
+
+end Threshold.Processor.MoulinX64

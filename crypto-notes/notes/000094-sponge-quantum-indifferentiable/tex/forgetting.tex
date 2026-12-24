@@ -1,0 +1,61 @@
+\section{A simulator that forgets}\label{sec:forget}
+The idea does not depend on padding, so we work with bare sequences of blocks, called \emph{paths}. A path leads from the initial value $s_\eps$ to a state, and its hash is the outer part of that state.
+
+A classical simulator keeps a log of the queries it has answered. The entries that can be reached from the initial value form a tree, whose vertices correspond to the paths explored so far. When a forward query has the same inner part as a vertex, the distinguisher is extending that path by a block. The simulator follows the tree back to recover the blocks and asks the oracle for the hash of the longer path. It answers the distinguisher with that hash and a fresh inner part.
+
+\subsection{A log can be detected}
+A distinguisher has two ways to hash the path $m_1m_2$ in Figure~\ref{fig:sponge}. It can either make one hash query or walk through the permutation in three queries:
+\begin{enumerate}
+\item Compute $s_1=\varphi(s_\eps\xor m_1)$.
+\item Compute the hash $y$, which is the outer part of $s_2=\varphi(s_1\xor m_2)$.\footnote{A quantum query XORs its answer into a register. To receive only the outer part, put the remaining qubits in uniform superposition, which an XOR leaves unchanged.}
+\item Erase $s_1$ by repeating the first query, which XORs it into its register a second time.
+\end{enumerate}
+In the real world both ways end with the distinguisher holding only $y$. That means it can use a qubit in the state $(\ket0+\ket1)/\sqrt2$ to choose between them, and the qubit will come back unchanged.
+
+In the ideal world the hash query bypasses the simulator completely. If the walk leaves a trace in the simulator's memory, then that memory shows which way was taken. This has the effect of measuring the qubit, something the distinguisher can notice. The simulator must therefore have forgotten everything after the third query, even though it needs to recognize $s_1$ in the second.
+
+\subsection{A database that can forget}
+Zhandry's \emph{compressed oracle} \cite{Zha19} is the right sort of memory for this. Instead of sampling a random function, give each input a register prepared in the uniform superposition of all outputs. From the distinguisher's point of view there is no difference. A query copies an output, which entangles its register with the distinguisher. If every trace of the output is later erased, in phases as well as in registers, then its register returns to the uniform superposition.
+
+We describe a register as \emph{empty} when it is in the uniform superposition. After $t$ queries, the registers are in a superposition of configurations that each have at most $t$ nonempty registers. To \emph{compress} is to store only these, as the entries of a small \emph{database}. It resembles a log, except that an entry disappears when nothing else depends on its value.
+
+Carolan \cite{Car26} constructed a compressed oracle for a permutation with inverse queries. Kim \cite{Kim26}, and Carolan and Majenz \cite{CM26}, later showed that the uniform superposition of all permutations, after $t$ queries, can be rewritten exactly in terms of Carolan's databases. These results enable both worlds to keep their randomness in databases, out of the distinguisher's reach. We will have shown that the worlds look alike if we can transform the state of one into the state of the other by acting only on the databases.
+
+\subsection{The state that is written twice}\label{sec:hidden}
+To do that, we would naturally try to translate each real database into an ideal one. The attempt fails on the distinguisher above, which computes $s_1$, computes the hash $y$ from it, and erases $s_1$. The simulator must be empty after these steps, so the ideal world has a single entry, the oracle's value at $m_1m_2$. Up to normalization and small terms, its state is
+\[\sum_y\ket y\ot\ket{m_1m_2\mapsto y}.\]
+The real world has two entries. Using $g$ for the inner part of $s_2$, we can express its state as
+\[\sum_y\ket y\ot\sum_{s_1,\,g}\ket{s_\eps\xor m_1\mapsto s_1,\ \ s_1\xor m_2\mapsto(y,g)}.\]
+The distinguisher has erased $s_1$, but the first entry has not disappeared. The database itself stores another copy of $s_1$, as part of the input of the second entry.
+
+Thus one ideal database represents a superposition of a very large number of real ones, and no one-to-one translation of databases can match the two states. Guo and Guo \cite[Section~4.2]{GG26} found this example and showed that it obstructs Zhandry's proof for Merkle--Damg{\aa}rd.
+
+\subsection{File each state under its path}\label{sec:why-sponge}
+The second copy of $s_1$ is there only because the database is indexed by inputs of the permutation. The same information can be indexed by paths:
+\[m_1\mapsto s_1,\qquad m_1m_2\mapsto(y,g).\]
+Under this indexing, $s_1$ is written once. The sum over $s_1$ is the uniform superposition in the register of $m_1$, so that register is empty. The sum over $g$ likewise empties the inner part of the register of $m_1m_2$. The database shrinks to $m_1m_2\mapsto y$, the state of the ideal world.
+
+We can index by paths in any database that has no inner collision (see Figure~\ref{fig:tree}). We take the tree that grows from the initial value and move each of its states to the register of that state's path. The entries off the tree are set aside. Different paths end at different inputs of the permutation and therefore have almost independent states. To a very good approximation, then, the result is a random oracle on paths, with outputs of $r+c$ bits. The outer parts go to the oracle of the ideal world. The inner parts, along with the entries off the tree, become the simulator's memory.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small,>=Stealth,st/.style={draw,circle,minimum size=7mm,inner sep=0pt}]
+\node[st] (s0) at (0,1.2) {$s_\eps$};\node[st] (s1) at (1.9,2) {$s_1$};\node[st] (s2) at (3.8,2) {$s_2$};\node[st] (s3) at (1.9,0.5) {$s_3$};
+\draw[->] (s0)--(s1);\draw[->] (s1)--(s2);\draw[->] (s0)--(s3);
+\node at (0.8,1.9) {$m_1$};\node at (2.85,2.27) {$m_2$};\node at (0.8,0.55) {$m_3$};
+\node[st] (x) at (1.9,-0.6) {$x$};\node[st] (w) at (3.8,-0.6) {$w$};\draw[->] (x)--(w);
+\node at (1.9,2.95) {real database};
+\draw[->,thick] (4.9,0.8)--(6.2,0.8);
+\node at (8.3,2.95) {register};\node at (12,2.95) {content};
+\foreach \y/\a/\b in {2.2/{path $m_1$}/{$s_1$, compressed},1.5/{path $m_1m_2$}/{$s_2$, compressed},0.8/{path $m_3$}/{$s_3$, compressed},0.1/{every other path}/{nothing recorded},-0.6/{private permutation}/{the entry $(x,w)$}}{
+\draw (6.6,\y-0.35) rectangle (10.2,\y+0.35);\draw (10.2,\y-0.35) rectangle (13.8,\y+0.35);\node at (8.4,\y) {\a};\node at (12,\y) {\b};}
+\end{tikzpicture}
+\caption{Filing a database by paths. An arrow labeled $m$ is an entry whose input is the state at its tail with the block $m$ added. On the left $s_1$ occurs in two entries. On the right it occurs once, so a uniform superposition over $s_1$ compresses to an empty register while $s_2$ stays recorded.}\label{fig:tree}
+\end{figure}
+
+All this dictates the design of the simulator. It keeps a compressed oracle that gives each path an inner part, and a private compressed permutation. On a query, it searches for a path whose inner part matches the query's.
+\begin{itemize}
+\item If a forward query has the inner part of the path $p$, then it extends $p$ by a block $m$, the XOR of the two outer parts. The answer is the state of the longer path. As a starting point, $p$ may be the empty path, whose state is the initial value.
+\item If an inverse query is the state of a nonempty path $p$, the answer is the state of the path one block shorter, XORed with the last block of $p$.
+\item Any other query goes to the private permutation.
+\end{itemize}
+The simulator finishes by erasing its working registers. It never follows the tree back, because the register it finds has the complete path as its address. So it can forget a state and still recognize the states that came after it.

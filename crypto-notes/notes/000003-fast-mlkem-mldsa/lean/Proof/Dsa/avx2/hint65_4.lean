@@ -1,0 +1,13 @@
+import Proof.Routine.Same
+import Proof.Code.dsa_avx2
+import Proof.Lanes.Command
+import Proof.Lanes.Total
+import Proof.Dsa.Claims.Terms
+import Proof.Dsa.avx2.hint65_0.Fn
+namespace PQ.Dsa.avx2
+open Spec.Dsa Lanes Isa
+routine hint65_4 Code.dsa_avx2 "fastpq_dsa_hint65_avx2" (hint (x86 8).target 64 mldsa65 6400).sig
+same_fn hint65_0.fn hint65_4.fn
+theorem hint65_4.means (h0 : (hintClaim (x86 8) mldsa65).Met hint65_0.fn) : Means Code.dsa_avx2 "fastpq_dsa_hint65_avx2" (hint (x86 8).target 64 mldsa65 6400).total :=
+  hint65_4.routine (F := noCalls) (Meaning.total_of (pre_of_plain (by decide +kernel) _) (hint_done (by decide +kernel) (hint65_4.fn.same ▸ h0 : (hintClaim (x86 8) mldsa65).Met hint65_4.fn)))
+end PQ.Dsa.avx2

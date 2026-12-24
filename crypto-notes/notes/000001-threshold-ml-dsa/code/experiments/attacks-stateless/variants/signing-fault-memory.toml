@@ -1,0 +1,37 @@
+rule = "no fault: one bit flips in a piece of the key that a party holds decoded"
+package = "attacks-stateless"
+test = "signing-stores"
+filter = "--include-ignored flip_in_memory"
+
+[[edit]]
+file = "nunatak-stateless/src/party.rs"
+old = '''let req = Request::decode(request)?;'''
+new = '''
+if let Some(at) = crate::strike(|_| true) {
+                self.keys.pieces[0][at >> 5] ^= 1 << (at & 31);
+            }
+            let req = Request::decode(request)?;'''
+
+[[edit]]
+file = "nunatak-stateless/src/lib.rs"
+old = "pub mod adder;"
+new = '''
+pub static FAULT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub fn strike(here: impl Fn(usize) -> bool) -> Option<usize> {
+    use core::sync::atomic::Ordering::SeqCst;
+    let value = FAULT.load(SeqCst);
+    let at = (value & !(1 << 63)) as usize;
+    if at == 0 || !here(at - 1) {
+        return None;
+    }
+    if value >> 63 == 0 {
+        FAULT.store(0, SeqCst);
+    }
+    Some(at - 1)
+}
+pub mod adder;'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = "let _ = value;"
+new = "nunatak_stateless::FAULT.store(value, core::sync::atomic::Ordering::SeqCst);"

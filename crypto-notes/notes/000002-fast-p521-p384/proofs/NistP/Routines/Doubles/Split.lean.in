@@ -1,0 +1,30 @@
+import NistP.Formulas.Shipped.LanesCombTree
+import NistP.Cores.P384Avx2.SolveSound
+import NistP.Spec.Params
+/-! # The tree of the comb with a line for each product -/
+namespace NistP.Routines.Doubles
+open NistP.Formulas NistP.Arith
+
+def rename (at' : List Nat) : Expr → Expr
+  | .var i => .var (at'.getD i 0)
+  | .const c => .const c
+  | .add a b => .add (rename at' a) (rename at' b)
+  | .sub a b => .sub (rename at' a) (rename at' b)
+  | .neg a => .neg (rename at' a)
+  | .smul c a => .smul c (rename at' a)
+  | .mul a b => .mul (rename at' a) (rename at' b)
+  | .sq a => .sq (rename at' a)
+
+def split (s : Slp) : Slp :=
+  let r := s.lines.foldl (init := (List.range s.nIn, [])) fun (at', l) e => match rename at' e with
+    | .add (.mul a b) (.mul c d) => (at' ++ [s.nIn + l.length + 1], l ++ [.mul c d, .add (.mul a b) (.var (s.nIn + l.length))])
+    | e => (at' ++ [s.nIn + l.length], l ++ [e])
+  ⟨s.nIn, r.2, s.outs.map (r.1.getD · 0)⟩
+
+def splitTree : Slp := split lanes_comb_tree.prog
+def splitHints : EquivHints := Cores.Boxes.matchLines params384.p splitTree lanes_comb_tree.prog.chain
+
+theorem split_eval (x : List (ZMod params384.p)) (h : x.length = 32) : splitTree.eval x = lanes_comb_tree.prog.chain.eval x :=
+  slpEquiv_sound (h := splitHints) (by native_decide) (ZMod.natCast_self _) x h
+
+end NistP.Routines.Doubles

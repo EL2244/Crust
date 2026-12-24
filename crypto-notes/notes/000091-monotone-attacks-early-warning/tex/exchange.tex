@@ -1,0 +1,87 @@
+\section{The key exchange}\label{sec:exchange}
+
+\subsection{Specification}
+
+An attempt of the exchange is one run of a key-encapsulation mechanism (KEM).
+
+The three parameters of the scheme besides $q$, $k$ and $t$ are the number $J=15$ of error vectors of each party, a prime $M=757$, and a degree bound $K=16$. The encapsulated secret $P$ is chosen from the $M^K>2^{153}$ polynomials over $\FF_M$ of degree less than $K$. We regard the values of $P$ as elements of $\FF_q$ by identifying them with integers in $\{0,\dots,M-1\}$.
+
+The algorithms of the scheme (Figure~\ref{monotone-attacks-early-warning:fig:scheme}) have access to two random oracles. The oracle $\oG$ defines a matrix $\oG(\mathit{seed})\in\FF_q^{k\times k}$ entrywise, mapping a 256-bit seed and a pair of indices to an element of $\FF_q$. The oracle $\oF$ outputs a 512-bit tag and a 256-bit key. Error vectors are written as their two halves of length $k$, and $i$ and $j$ range over $\{0,\dots,J-1\}$. 
+
+\begin{figure}[htbp]
+\centering
+\fbox{\begin{minipage}{.95\linewidth}
+\smallskip
+\textbf{Key generation.} Choose a uniform seed and put $A=\oG(\mathit{seed})$. For each $i$ sample $(s_i,s_i')\sim\chi_t$ and compute
+\[ b_i=As_i+s_i'. \]
+The public key is $\pk=(\mathit{seed},(b_i)_i)$, and the secret key is $(s_i)_i$.
+
+\medskip
+\textbf{Encapsulation.} Choose $P$ uniformly. For each $j$ sample $(w_j,w_j')\sim\chi_t$, and compute
+\[ c_j=A\tp w_j+w_j',\qquad y_{ij}=\ip{w_j}{b_i}+P(iJ+j). \]
+Put $\ct_0=((c_j)_j,(y_{ij})_{i,j})$ and $(\mathit{tag},\mathit{key})=\oF(\pk,\ct_0,P)$. Output the ciphertext $\ct=(\ct_0,\mathit{tag})$ and $\mathit{key}$.
+
+\medskip
+\textbf{Decapsulation.} Compute $z_{ij}=y_{ij}-\ip{s_i}{c_j}$, and erase the entries that do not lie in $\{0,\dots,M-1\}$. Let $N$ entries remain. Use the Berlekamp--Welch algorithm~\cite{WB86,GS92} to find the polynomial $P'$ of degree less than $K$ with $P'(iJ+j)\ne z_{ij}$ for at most $(N-K)/2$ of them. If $P'$ exists and $\oF(\pk,\ct_0,P')$ has the received tag, output its key. Otherwise output $\bot$.
+\smallskip
+\end{minipage}}
+\caption{The passively secure KEM over $\FF_q$.}\label{monotone-attacks-early-warning:fig:scheme}
+\end{figure}
+
+\paragraph{Correctness.}
+In Figure~\ref{monotone-attacks-early-warning:fig:scheme},
+\begin{equation}\label{monotone-attacks-early-warning:eq:noise}
+z_{ij}=P(iJ+j)+\ip{w_j}{s_i'}-\ip{s_i}{w_j'} .
+\end{equation}
+With probability about $\exp(-t^2/n)\approx0.105$, the two inner products are both taken between vectors with disjoint supports, in which case they vanish. It follows that around 24 of the 225 entries are correct. The others are spread over $\FF_q$, and on average all but two or three of them are erased. The recipient recovers $P$ if and only if the correct entries outnumber the incorrect entries by at least $K$ after the erasures. The Reed--Solomon code is public, and correctness is its only purpose.
+
+\begin{proposition}\label{monotone-attacks-early-warning:prop:failure}
+Decapsulation of an honest ciphertext recovers $P$ with probability at least $0.863$. It accepts a polynomial other than $P$ with probability at most $2^{-512}$.
+\end{proposition}
+
+The second statement holds because the tag of another polynomial is uniform. Section~\ref{monotone-attacks-early-warning:app:failure} proves the first statement by comparing the entries $z_{ij}$, which are not independent, with independent entries.
+
+\paragraph{The key exchange.}
+The KEM is used with ephemeral keys over an authenticated channel. An \emph{attempt} consists of a public key, a ciphertext, and one bit with which the recipient reports whether decapsulation returned a key. After a failure, both parties restart with fresh randomness, including a new seed. They give up after 100 attempts, which happens with probability below $2^{-286}$. The scheme is not secure against chosen ciphertexts.
+
+\paragraph{Sizes.}
+Counting two bytes per element of $\FF_q$, we have $2Jk+32=983\,072$ bytes in a public key and $2Jk+2J^2+64=983\,554$ bytes in a ciphertext. The expected number of attempts is at most $1.16$. Correctness requires that $n$ be of order $t^2$, and therefore the sizes grow quadratically with the number of errors.
+
+\subsection{The failure probability}\label{monotone-attacks-early-warning:app:failure}
+
+\begin{proof}[Proof of the first statement of Proposition~\ref{monotone-attacks-early-warning:prop:failure}]
+Fix $P$. Put $e_i=(s_i,s_i')$ and $f_j=(-w_j',w_j)$. These vectors are independent with distribution $\chi_t$, and by~\eqref{monotone-attacks-early-warning:eq:noise} the noise in $z_{ij}$ is $\ip{e_i}{f_j}$.
+
+The \emph{type} of an entry is \emph{correct}, \emph{incorrect} (but not erased), or \emph{erased}. These correspond to a partition of the values of the noise into $\{0\}$ and two sets of sizes $M-1$ and $q-M$, which depend on $i$ and $j$. Whether the recipient recovers $P$ depends only on the array of types. Put
+\[ \eta(m)=(1-m/n)^t,\qquad p_m=\eta(m)+(1-\eta(m))/q . \]
+Then $\eta(m)$ is the probability that $t$ errors avoid $m$ given positions, and $p_m=\Pr[\ip{e_i}{f}=0]$ for any $f$ of weight $m$. Let $p$ be the mean of $p_m$ over the weight $m$ of a sample of $\chi_t$. Let $\nu$ be the distribution on types with probabilities
+\[ p,\qquad(1-p)\,\frac{M-1}{q-1},\qquad(1-p)\,\frac{q-M}{q-1}. \]
+We bound the divergence $\Delta$ of the array of types from an array of independent samples of $\nu$.
+
+\step{Step 1: a second moment.}
+Given $\mathbf e=(e_i)_i$, the $J$ columns of the array are independent. Let $\mu_{\mathbf e,j}$ be the conditional distribution of column $j$. By convexity of the divergence and Jensen's inequality,
+\[
+\Delta\le\sum_j\E_{\mathbf e}\KL(\mu_{\mathbf e,j}\,\|\,\nu^{J})\le\sum_j\lg\E_{\mathbf e}\sum_{x}\frac{\mu_{\mathbf e,j}(x)^2}{\nu^{J}(x)}=\sum_j\lg\E_{f,f'}\prod_i\gamma_{ij}(f,f').
+\]
+Here $f$ and $f'$ are independent samples of $\chi_t$, and
+\[ \gamma_{ij}(f,f')=\sum_{\text{types }\tau}\frac{\Pr_{e_i}[\ip{e_i}{f}\text{ and }\ip{e_i}{f'}\text{ both give type $\tau$ at $(i,j)$}]}{\nu(\tau)} . \]
+
+\step{Step 2: one factor.}
+Let $f$ and $f'$ have weights $m$ and $m'$, and let their supports share $o$ positions. Given the positions of the errors of $e_i$, the pair $(\ip{e_i}{f},\ip{e_i}{f'})$ is uniform on a subspace $V\subseteq\FF_q^2$. We have $V=0$ with probability $\zeta=\eta(m+m'-o)$. If $V$ is a line other than the two axes, then the errors avoid the symmetric difference of the supports but not their union. This has probability
+\[ \xi=\eta(m+m'-2o)-\zeta . \]
+Hence $V$ is a line with probability at most $\eta(m)+\eta(m')-2\zeta+\xi$, and both inner products vanish with probability at most
+\[ \zeta'=\zeta+\frac{\eta(m)+\eta(m')-2\zeta+\xi}{q}+\frac1{q^2}. \]
+
+Replace $f'$ by $\lambda f'$ for a uniform $\lambda\in\FF_q^*$, which does not change its distribution. Given that both inner products are nonzero, they are then independent and uniform on $\FF_q^*$. So the mean of $\gamma_{ij}(f,\lambda f')$ over $\lambda$ is
+\[ \frac{\Pr[\text{both are zero}]}{p}+\frac{\Pr[\text{both are nonzero}]}{1-p}\le\bar\gamma:=\frac{\zeta'}{p}+\frac{1-p_m-p_{m'}+\zeta'}{1-p}. \]
+Only the lines $V$ other than the axes contribute a term that depends on $\lambda$. Given such a line, the two nonzero types contribute at least 0 and at most twice their mean, which is $(1-1/q)/(1-p)$. Therefore
+\[ 0\le\gamma_{ij}(f,\lambda f')\le\bar\gamma+\delta_{ij}(\lambda),\qquad\E_\lambda\delta_{ij}=0,\qquad|\delta_{ij}|\le\bar\delta:=\xi/(1-p). \]
+
+\step{Step 3: the product.}
+By the inequality of arithmetic and geometric means, and the convexity of $x\mapsto|x|^J$,
+\[ \E_\lambda\prod_i\gamma_{ij}\le\frac1J\sum_i\E_\lambda|\bar\gamma+\delta_{ij}|^J\le\frac{|\bar\gamma+\bar\delta|^J+|\bar\gamma-\bar\delta|^J}{2}. \]
+The right side depends only on $(m,m',o)$. The weights $m$ and $m'$ are independent, and given them $o$ is hypergeometric. Evaluating the sum gives $\Delta\le0.0042$.
+
+\step{Step 4: conclusion.}
+For independent samples of $\nu$, the probability that the correct entries outnumber the incorrect ones by less than $K$ is a trinomial sum, and is at most $0.1121$. By the data-processing inequality, the divergence between the two indicators of failure is at most $\Delta$. The divergence of a Bernoulli variable with mean at least $0.137$ from one with mean at most $0.1121$ exceeds $0.0042$. So the failure probability is below $0.137$.
+\end{proof}

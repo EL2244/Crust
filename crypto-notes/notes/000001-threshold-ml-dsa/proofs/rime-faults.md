@@ -1,0 +1,78 @@
+# Rime: a test against passing faults that never refuses an honest signer
+
+This page defines a test that protects Rime's signer from memory faults. If no value is wrong, the test passes. Assuming the MSIS instance of ML-DSA and the collision resistance of H, no wrong value leaves under a fault that Premise F admits, and a forger gains only the verdicts. It is layered on [Rime's proof](rime.md) and [the fault model](../security/randomness-faults.md#the-fault-model).
+
+A signer can lose its key to one wrong value in its memory. Without the checks on the nonce, a wiped nonce makes the key recoverable when $`T - 1`$ signers are corrupt (first row of Table 2 below). [Table D in Rime's proof](rime.md#9-inputs-under-copies-and-at-the-host) offers an optional test against such faults: it bounds the response scaled by $`L`$ and checks its image against one saved earlier. Where the correct response passes that test too, the error in any input that gets through it must be a solution of MSIS at $`2LB`$. This value is larger than the bound in [Table 2](rime.md#2-assumptions) on 121 of the 152 rows the test is meant for, and larger than $`q/2`$ on 51, with 3 of 5 among those 51.<sup>[computed](../code/calc/variants/rime_faults.py)</sup> The test of Table D also turns away an honest response about once in $`2^{18.6}`$.<sup>[computed](../code/calc/security/attacks-rime-fault-test.py)</sup> The refusal looks at an unmasked response, so it lies beyond the reach of the theorems.
+
+The test proposed here checks the inputs separately: for the nonce, a digest made at Commit and checked before the replies of Commit, Sign and Respond; for the share, a range and an image; for the response, a second product. No check is approximate, and so a signer whose values are all correct is never refused. If no fault occurs, all the theorems of Rime on the parameter sets of §1, classical and quantum alike, hold as before (Theorem 1). Under Premise F, a fault that gets through all the checks does one of two things (Theorem 2). Either it leaves each reply correct, or it amounts to a collision of H or a solution of MSIS within the bounds of Rime's proof or of its set for ML-DSA-87. The overhead is purely local computation (§4). On ML-DSA-65, each attempt needs 13.3 kB of hashing, once for the digest and once more in each test. The test also brings in a product by $`\mathbf{A}`$, a call of SampleInBall, and products for the share and the responses. The test changes no byte of any message. The specification and the implementation leave the test out, and §3 has a toy that runs it on the Python reference.
+
+## 1. The test
+
+It serves parameter sets 1 and 2 of [the specification](../specs/rime.md#3-parameters), and 3 to 8, 11 and 12 of [its variants](../specs/rime-variants.md), as Table D does. Table 1 replaces the rows of Table D from Commit to the reply, and Premise F replaces its last row. The rows on set-up, Recover and a failure stand, and *formed again* has its meaning there. Memory holds a coefficient of a nonce in a *word* of 4 bytes, and the digest reads whole words.
+
+```text
+guard_j = H("guard", [tk, j, words of ybar_j, pack(hi_j, 10)])
+```
+
+**Table 1.** The test. It runs once in Sign and once in Respond, after all calls of Accept and all responses of the step and before the masks. It reads each attempt that Accept read or that has a response. The row on the nonce also runs at the end of Commit, on all $`K`$ attempts, before a byte of the reply is stored or leaves.
+
+| Step | What comes in | Read as | Source and test |
+|-|-|-|-|
+| Commit | guard_j | formed | H takes in the nonce before the image is formed, and then the cells, before step 5 pads them; a secret of the state |
+| test | $`\mathbf{A}`$, ssid, tk, $`j`$ | formed | as Commit and Reveal read them; the state keeps ssid, tk and the strings ctilde until Respond |
+| | $`L`$, lb, $`c_j`$, $`\hat{\mathbf{t}}`$ | formed again | as in Table D; it refuses unless $`L`$ and each $`c_j`$ that Accept or the product read equal these as integers, and the strings hash to the kept lb |
+| | nonce | tested | the value in the state, which Accept and the product read; it forms image and cells again, and refuses unless the digest is guard_j |
+| | share $`\hat{\mathbf{s}}`$ | tested | each copy in integers that Accept or the product read or, with estimates, from which the step formed the residual, kept until the test; it refuses unless 4 divides $`\hat{\mathbf{s}}_2`$, each coefficient lies in $`[-2^{18}, 2^{18})`$, and $`\mathbf{A}\hat{\mathbf{s}}_1 + \hat{\mathbf{s}}_2/4 = \hat{\mathbf{t}} \bmod q`$ |
+| | response $`\mathbf{z}`$ | tested | the value, reduced mod $`q`$, to which step 16 then adds the masks, from a product that Accept did not read; it refuses unless each coefficient lies in $`[0, q)`$ and $`L\mathbf{z} = L\mathbf{y}_j + c_j\hat{\mathbf{s}}_1 \bmod q`$, with the product formed again |
+| | verdict | formed | one bit; all rows run, in constant time |
+| reply | none | formed | no byte, flags included, is stored or leaves before the verdict |
+
+Where Accept or the product makes a form of its own of $`c_j`$ or of the share, the test reads the integers from which this form is made.
+
+**Premise F.** As in Table D, one fault strikes one value of those that the steps of a state read, by any function of the memory and of the adversary's view. The value is a *working value*, or only the test reads it. The working values are a nonce after H has taken it in, an image or cell that Commit forms before H takes in the cells, a string ctilde after step 13, what step 16 forms before the masks, and $`c_j`$, $`\tau`$, $`L`$, a piece, its code, a weight $`L/\lvert S \setminus U \rvert`$ or the share as Accept, the product or the forming of the residual reads it. The fault does not strike between the start of a test and the reply of its step, and the value stays wrong until each step that reads it has ended. Sample and Load run on right values. A value that outlasts the state and stays wrong counts as the one fault of each later state, and it must be of one of the two kinds there too.
+
+## 2. The theorems
+
+**Theorem 1 (no fault).** With no wrong value the test passes. So all theorems on these parameter sets, classical and quantum, hold unchanged for parties with and without it.<sup>proof</sup>
+
+*Proof.* The digest, lb, $`c_j`$, $`L`$ and $`\mathbf{z}`$ are computed twice from equal inputs. Step 16 reduces $`\mathbf{z}`$, which gives its range, and Scale gives the factor 4. By (V8) each held piece has its listed image, so the share has the image $`\hat{\mathbf{t}}`$. With no estimates line 1 of KeyCheck has passed on this share in (V9), with nb at most 11. With estimates the range of Sample and the weights keep it under $`2^{17.8}`$.<sup>[computed](../code/calc/variants/rime_faults.py)</sup> No message reads the added calls of H, so a game may leave them out. ∎
+
+**Theorem 2 (wrong values).** Under Premise F let a reply leave. Then on each attempt that the test read, nonce, challenge, $`L`$ and share in memory are right as integers, Commit padded the true cells of this nonce, and the reply, of Commit, Reveal, Sign or Respond, is that of the step with no fault. Else two inputs of H under guard or challenges share their 64 bytes, or the error of the share solves MSIS inside the bounds of [Table 2 of Rime's proof](rime.md#2-assumptions), or of [the set for ML-DSA-87](rime-variants.md#2-the-ml-dsa-87-parameter-set).<sup>proof</sup>
+
+*Proof.* If the struck value is no working value, nothing is to show. Otherwise guard_j is as Commit formed it, and all that the test forms again is right. A wrong nonce changes the input under guard. So do a wrong image or cell, unless the cells that H took in are those of the true image. A wrong string changes the input of lb. A wrong $`c_j`$, $`\tau`$ or $`L`$ meets a comparison of integers. A wrong piece, code, weight or share gives a share $`\hat{\mathbf{s}} + \pmb{\delta}`$. If it passes, 4 divides $`\pmb{\delta}_2`$, and $`\mathbf{A}\pmb{\delta}_1 + \pmb{\delta}_2/4 = 0 \bmod q`$ with $`\lVert \pmb{\delta}_1 \rVert_\infty \lt 2^{19}`$ and $`\lVert \pmb{\delta}_2/4 \rVert_\infty \lt 2^{17}`$, since the true share passes too. So $`\pmb{\delta} = 0`$, or it is a solution. A value that is right at the test was right when Accept read it, which gives the flags. The row on $`\mathbf{z}`$ gives the responses, as $`L`$ is a unit mod $`q`$. At Commit the working values are nonce, image and cells. The struck value stays wrong until the step ends, so the test there hashes a wrong nonce, or true cells against a digest of wrong ones. It passes only if the cells that H took in are the true ones, or at a collision. Offer and Reveal read no working value, and a later fault moves neither the padded cells nor sd and its pad. ∎
+
+**Theorem 3 (forgery under faults).** Add the faults of Premise F to a game on these parameter sets. Each fault is a program on the memory and the view, whose calls count in $`Q_h`$, and it shows only as a refusal of its step. Let $`n_f`$ tests run on struck states, and let at most $`r`$ of them refuse. Then a win has chance at most $`P\beta + Q_h^22^{-513} + G(Q_h2^{-256} + \mathsf{Adv}_{\rm MSIS})`$, for the bound $`\beta`$ of that game, its outer factor $`G`$ on the lattice terms and $`P = \sum_{j \le r}\binom{n_f}{j} \le \min(2^{n_f}, (n_f + 1)^r)`$. For quantum queries the calls count in $`n`$, the term for collisions is $`\varepsilon_{\rm col}`$ with guard among the marks, and MSIS enters as in the strong form.<sup>proof</sup>
+
+*Proof.* Stop at the two events of Theorem 2. A solution of MSIS lies under a certified key, hence over a numbered view: guess it, plant $`\mathbf{A}`$, play on real secrets and run the fault. Now each step sends its true reply or refuses. Fix a pattern $`p`$ of verdicts. The adversary $`\mathcal{A}_p`$ passes a request on where $`p`$ says pass. Where it says refuse, it passes nothing on, leaves the states of this process unused and starts another process. On the event that the true pattern is $`p`$ the views and wins agree, and $`\mathcal{A}_p`$ plays the game with no fault, on messages alone. Sum over $`p`$. ∎
+
+## 3. What each rule is for
+
+For each rule listed in Table 2 there is a fault that passes once the rule is dropped. [A toy](../code/calc/variants/rime_faults.py) runs the test on the [Python reference](../code/rime/reference), in the masked forms, in two parts: before and after step 16. Honest sessions on six rows, with $`L`$ from 1 to 12, sign with no refusal. In the fault experiments one honest signer runs against $`T - 1`$ corrupt ones, at 2 of 3 and at 3 of 5, and one value is made wrong in each session.
+
+**Table 2.** Each fault was refused under all rules, and worked with the rule of its row dropped.<sup>[measured](../code/calc/variants/rime_faults.py)</sup>
+
+| Rule dropped | Fault | What left |
+|-|-|-|
+| the digest; the test in Respond; $`\mathbf{z}`$ again | the nonce is wiped; the same; the sum skips the nonce | the key |
+| the test in Commit | an image or a nonce is set inside Commit so that its cells spell the second part of the hidden piece, and Reveal opens them | the piece, in 6 plays of 6 ([measured](../code/calc/variants/rime_fault_commit.py)) |
+| the digest | the second part of a nonce is wiped | a refused attempt |
+| whole words; the nonce before the image | a coefficient gains $`64q`$ before Accept; the same inside Commit, after the image | a refused attempt |
+| the cells in the digest | the image skips the second part | a response with only the rounding of cells over $`c\mathbf{s}_2^{(i)}`$ |
+| the range of the share | it gains a multiple of $`q`$ that is small mod $`2^{64}`$ | a refused attempt |
+| the range of $`\mathbf{z}`$ | it loses $`256q`$, and the sum with a mask wraps in its word | a wrong response |
+| 4 divides; the two $`L`$; $`c_j`$ of Accept | each coefficient gains 3; $`L`$ gains $`q`$; $`c_j`$ is wiped | a refused attempt |
+| the test on all attempts, before flags leave | a second part or a piece is wiped before Accept, the piece also with estimates (3 of 5) | a flag on a wrong value |
+| the image of the share; listed images | a piece is wiped | a wrong response |
+| weights, sets, $`L`$, $`\tau`$, $`c_j`$ or lb again | the faults of [Table 7](rime.md#9-inputs-under-copies-and-at-the-host) | a wrong response |
+
+## 4. Cost and limits
+
+On ML-DSA-65, Commit hashes 13.3 kB twice for each attempt and Sign once (99 Keccak permutations each, on top of the 320 in Sample). Commit computes a second product by $`\mathbf{A}`$ before the message, and Sign also computes a product by $`\mathbf{A}`$ and calls SampleInBall once. Respond repeats the work of Sign for four attempts at most. Sign and Respond each bring one hash of the $`K`$ strings, the sum $`\hat{\mathbf{t}}`$ and a product by $`\mathbf{A}`$ for each copy of the share, and a response brings a product by $`c_j`$. A state keeps 64 bytes for each nonce, while Table D keeps 4,416. ML-DSA-87 has 18.1 kB, 133, 448 and 5,888 in their place.<sup>[computed](../code/calc/variants/rime_faults.py)</sup>
+
+A refusal can only be caused by a fault, and Theorem 3 caps what each refusal leaks at $`\log_2(n_f + 1)`$ bits. To bound $`r`$ the host keeps a record [as for (V27)](../specs/rime-variants.md#4-keys-from-seeds-and-repair), one for all processes of the party. It writes the record before a step that runs the test, refuses such a step while the record stands, and removes it after a pass, or after a refusal before the test by a check that reads no working value, such as (V15). After a refusal only a person clears it, so $`r`$ is at most one more than the number of clearings. Nothing bounds $`n_f`$. A verdict reports whether the fault altered a value, and that outcome can be one bit of a secret. A step ended early by a fault carries the same information. A stuck bit behaves this way (Table 7, last row). The same behaviour can also arise from a pair of faults that would each be refused singly. Flipping bit $`b`$ of a coefficient of the share and subtracting $`2^b`$ from it cancel exactly when the bit is 0, and each verdict gave the bit.<sup>[measured](../code/calc/variants/rime_faults.py)</sup> Without that record nothing counts failures, and the share is recovered with one session per bit. If a signer skips the test, [Proposition 7 (c) on faults](stateless-rules.md#3-faults) bounds forgery at $`N = T`$ under wrong challenges named in advance.
+
+A fault that is reversed after Accept can leave wrong flags behind, because by the time the test runs, the values it reads are correct. A cell that is struck after H has taken it in and before it is padded gets opened at Reveal.
+
+Two faults can agree with each other, the way a wiped piece and its wiped listed image do. So the rule of Table D on a new process after a failure continues to apply. A first fault that no test examines, or that widens a row, triggers no refusal, and a later fault gets through after it.
+
+Table D is followed by a list of what its test does not read. That list is also accurate for the test here, minus the image and cells up to the digest, and the flags on a wrong nonce, challenge or share. These are consequently left outside the test: the sampler, a nonce before H takes it in, $`\mathbf{A}`$ as Commit and the test both read it, keys and calls of $`F`$, the picks before step 13, the inner values of Accept (estimates and their weights, residual, its product and own forms, coins, tables), the flags that are kept for Respond, the numbered checks, masks, the test itself, and tables or code that the test and the product share.

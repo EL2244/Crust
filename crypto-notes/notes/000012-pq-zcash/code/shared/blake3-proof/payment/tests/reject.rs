@@ -1,0 +1,33 @@
+//! Altered witnesses, transactions and blocks are refused by the named check; open parts balance only together.
+use payment::{wallet::*, leaf::*, ledger::*, schedule::*, tx::*}; use auth::{Signer, Single}; use base::*; use prover::field::F;
+struct W { p: Params, ch: Chain, s: Single, r: Rng, coins: Vec<Coin> }
+impl W { fn new() -> W { let p = Params::short(4, [3, 2, 4, 6, 5]); let mut r = Rng::new(1); let s = Single::new(r.dg(), 0, auth::TEST, auth::SignMode::C); let mut w = W { ch: Chain::new(&p, &[]), p, s, r, coins: vec![] };
+        for i in 0..14 { let mut c = w.fresh(0); let b = w.block(if i < 2 { vec![(c.note.cm(), [0; 16], 900_000)] } else { vec![] }); w.ch.apply(&Ideal, &b).unwrap(); if i < 2 { c.pos = w.ch.find(&c.note.cm())[0]; w.coins.push(c); } } w }
+    fn fresh(&mut self, v: u64) -> Coin { let (nk, pol) = (self.r.dg(), self.s.pol()); Coin { note: Note { a: 0, v, rcm: self.r.dg(), pk: pk(&nk, &pol) }, nk, pol, ..Default::default() } }
+    fn block(&self, mints: Vec<(Dg, Hdr, u64)>) -> Block { Block { txs: vec![Tx { expiry: self.ch.tip() as u32 + 1, mints, ..Default::default() }.encode(&self.p)], ..Default::default() } }
+    /// part i spends coin i into outputs of the given values
+    fn plan(&mut self, i: usize, v: [u64; 2], rho: Option<[u64; 3]>) -> Plan { let mut ins = slots(&self.ch, &self.coins[i], true, 1, &mut Log::default()).unwrap(); assert_eq!(ins.len(), 1); ins.push(InW::default());
+        Plan { ins, outs: v.map(|v| (OutW { note: self.fresh(v).note, ..Default::default() }, [1; 16])).to_vec(), base: 2, k: 3, level: 1, rho, lo: i as u16, hi: i as u16, theta: self.r.dg(), pol: self.s.pol(), ctx: self.ch.anchor(), ..Default::default() } }
+    fn tx(&self, pl: &[Plan]) -> (Tx, Vec<Wit>) { let p = &self.p; let mut tx = Tx { expiry: p.expiry(self.ch.tip() / p.e + 1), parts: pl.iter().map(|q| q.part(p)).collect(), ..Default::default() };
+        for (i, q) in pl.iter().enumerate() { q.seal(p, &mut tx, i); } let w = pl.iter().enumerate().map(|(i, q)| q.wit(p, &tx, i, self.s.sign(&q.msg(p, &tx)))).collect(); (tx, w) }
+    fn with(&self, tx: &Tx, w: &[Wit]) -> Block { let mut b = self.block(vec![]); b.txs.push(tx.encode(&self.p)); b.evidence.push(((0..w.len() as u32).collect(), w.iter().flat_map(|w| Ideal::prove(&self.p, w).unwrap()).collect())); b } }
+#[test] fn witnesses() { let mut w = W::new(); let pl = w.plan(0, [600_000, 300_000], None); let good = w.tx(&[pl.clone()]).1.remove(0); assert!(Ideal::prove(&w.p, &good).is_ok()); let u = good.ins[0].look.iter().position(|l| l.used == 1).unwrap();
+    let bad = |name: &str, f: &dyn Fn(&mut Wit)| { let mut x = good.clone(); f(&mut x); let e = Ideal::prove(&w.p, &x).unwrap_err(); assert!(e.contains(&name), "{name}: {e:?}"); };
+    bad("in.real.bit", &|x| x.ins[0].real = 2); bad("in.spend.real", &|x| x.ins[0].real = 0); bad("in.incl", &|x| x.ins[0].nk[0] ^= 1); bad("in.incl", &|x| x.ins[0].pos.amt += 1); bad("in.incl", &|x| x.ins[0].inc[0].1[0][0] ^= 1);
+    bad("in.pol", &|x| x.ins[0].pol[0] ^= 1); bad("in.mint.v0", &|x| x.ins[0].note.v = 1); bad("in.amt.range", &|x| x.ins[0].pos.amt = VMAX); bad("in.src.onehot", &|x| (x.ins[0].tree, x.ins[0].prev) = (1, 1));
+    bad("in.cover.root", &|x| x.ins[0].recs[u].b += 1); bad("look.cover", &|x| x.ins[0].cover = 0); bad("look.root", &|x| x.ins[0].look[u].w.path[0].1[0][0] ^= 1); bad("look.lo", &|x| x.ins[0].look[u].w.gap += 1); bad("in.frontier", &|x| x.ins[0].look.clear());
+    bad("entry.id", &|x| x.x[XH] ^= 1); bad("entry.id", &|x| x.x[XH + 10] ^= 1); bad("entry.labels", &|x| x.x[XH + 4] ^= 1); bad("out.cm", &|x| x.outs[1].note.pk[0] ^= 1); bad("out.range", &|x| x.outs[1].note.v = VMAX);
+    bad("out.fee.asset", &|x| x.outs[0].note.a = 1); bad("out.asset", &|x| x.outs[1].note.a = 1); bad("out.ck.mode", &|x| x.outs[1].is_ck = 1); bad("link.in.off", &|x| x.link[0].u[0] += 1); bad("cap.monotone", &|x| x.cap[LADDER - 1] = 0);
+    bad("ladder", &|x| x.theta[0] ^= 1); bad("ladder", &|x| x.cap = unary(4)); bad("range.hi", &|x| x.x[4] = 1); bad("class", &|x| x.x[1] = 4); bad("balance.0", &|x| x.x[7] = 1); bad("sim.preimage", &|x| x.sim = Some(([0; 8], Z)));
+    // the only failing check, so the witness passes once it is deleted
+    for (name, v) in [("balance.0", [600_000, 300_001]), ("cap.covered", [5_999, 894_001])] { let q = w.plan(0, v, None); let x = w.tx(&[q]).1.remove(0); assert_eq!(Ideal::prove(&w.p, &x), Err(vec![name])); assert!(without(&[name], || Ideal::prove(&w.p, &x)).is_ok()); } }
+#[test] fn blocks() { let mut w = W::new(); let pl = w.plan(0, [600_000, 300_000], None); let (tx, wit) = w.tx(&[pl]); let good = w.with(&tx, &wit);
+    let bad = |name: &'static str, f: &dyn Fn(&mut Tx, &mut Block)| { let (mut x, mut b) = (tx.clone(), good.clone()); f(&mut x, &mut b); b.txs[1] = x.encode(&w.p); assert_eq!(w.ch.clone().apply(&Ideal, &b), Err(name)); };
+    bad("block.stamp", &|x, _| x.parts[0].outs[1].0[0] ^= 1); bad("block.stamp", &|x, _| x.parts[0].outs[1].1[0] ^= 1); bad("block.stamp", &|x, _| x.parts[0].memo.push(0)); bad("block.stamp", &|x, _| x.parts[0].base += 1); bad("block.stamp", &|x, _| x.parts[0].public += 1);
+    bad("block.stamp", &|x, _| x.parts[0].level += 1); bad("block.stamp", &|x, _| x.parts[0].entries[0].id[0] ^= 1); bad("block.covered", &|_, b| b.evidence.clear()); bad("window.block", &|x, b| b.txs.push(x.encode(&w.p)));
+    bad("tx.mint.coinbase", &|x, _| x.mints.push((Z, [0; 16], 1))); bad("tx.expiry.grid", &|x, _| x.expiry -= 1); bad("tx.expiry.lead", &|x, _| x.expiry += 2 * w.p.e as u32); bad("part.anchor.age", &|x, _| x.parts[0].anchor -= 3); bad("part.anchor.past", &|x, _| x.parts[0].anchor += 1);
+    bad("part.link.last", &|x, _| x.parts[0].link = Some(Z)); bad("part.shape", &|x, _| { x.parts[0].outs.pop(); }); bad("tx.fee", &|x, _| x.parts[0].base = 0); bad("tx.fee.ladder", &|x, _| x.xout.push((Z, 1, 0))); bad("x.input", &|x, _| (x.xin, x.xprev, x.xauth) = (vec![(Z, 1, 0)], vec![Z], vec![Z]));
+    bad("block.claim", &|x, b| b.txs[0] = w.block(vec![(Z, [0; 16], w.p.subsidy + x.parts[0].fee() - x.burn(&w.p) + 1)]).txs.remove(0));
+    w.ch.apply(&Ideal, &good).unwrap(); assert_eq!(w.ch.clone().apply(&Ideal, &w.with(&tx, &wit)), Err("window.chain")); }
+#[test] fn open_parts() { let mut w = W::new(); let m = F([3, 5, 7]); for (d, want) in [(0, Ok(())), (1, Err("tx.bus"))] { let pl = [w.plan(0, [600_000, 100_000], Some(m.0)), w.plan(1, [600_000, 500_000 + d], Some(m.inv().0))]; let (tx, wit) = w.tx(&pl);
+    assert_eq!(w.ch.clone().apply(&Ideal, &w.with(&tx, &wit)), want); let mut x = wit[0].clone(); *x.x.last_mut().unwrap() ^= 1; assert_eq!(Ideal::prove(&w.p, &x), Err(vec!["bus.z"])); } }

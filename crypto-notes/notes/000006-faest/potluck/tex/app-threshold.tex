@@ -1,0 +1,313 @@
+\section{Proofs for the threshold protocol}\label{app:threshold}
+
+In this appendix we prove \cref{thm:tsuf} and the extensions that \cref{sec:threshold} lists. Central to it is \cref{thm:uc}, a simulation theorem from which it follows that under single use an adversary receives from \proto nothing that it could not obtain from a single signer with presignatures. After the PRF has been replaced by random functions, and as long as neither the key check nor a MAC is defeated, what $t-1$ corrupt parties and the coordinator see beyond $\pk$ and $\pub$ is uniform subject to a few linear relations. These relations involve the corrupt parties' values, $\pub$, the digest $\mu$, the QuickSilver coefficients $a$ and the nodes opened by the signature, and nothing else. A short argument derives \cref{thm:tsuf} from this. \Cref{app:threshold-statements} collects the main statements, \cref{app:threshold-model} gives the model that they use, with $\Fabb$ and the environment, and \cref{app:reshare,app:unmodified} discuss resharing and direct signing. \Cref{tab:lean} names those results that have a counterpart in Lean. The proofs of \cref{thm:uc} and of resharing are on paper.
+
+We work throughout with an ideal functionality $\Fabb$ and ideal channels. If either is replaced by a protocol, that protocol must UC-realise it, and for a post-quantum result it must do so against quantum adversaries~\cite{Unr10}. The bounds increase by the protocol's error over all runs. For the protocols of \cref{sec:mpc} this error includes the advantage against their streams (\cref{ass:ctr}). Because a stream repeats no block, the distinguishing bounds of \cref{thm:uc,prop:distribution} also gain the additive term of \cref{app:mpc-e2e}, about $2^{-45}$ for three parties and $2^{32}$ EM-128f presignatures in batches of at most $2^{10}$.
+
+\subsection{Statements}\label{app:threshold-statements}
+
+\paragraph{Simulation.} $\Fsig$, the ideal functionality in \cref{fig:fsig}, keeps the key and executes the single signer's algorithms. A signer does not submit a request unless its caller has approved it. The functionality does not release a signature until every honest member of some quorum has requested it, and if the approved requests violate single use it promises nothing. The adversary acts as coordinator, and signatures are delivered to it. An honest coordinator is a special case of this, the coordinator having no secret.
+
+\begin{figure}[ht]
+\begin{protocolbox}
+\textbf{Functionality $\Fsig$.} Each $\sid$ names its signers $S$, a set of at least $t$ key holders. The adversary learns every input of an honest signer.
+\begin{description}[nosep,leftmargin=1.6em,font=\normalfont\itshape,itemsep=2pt]
+\item[Key.] Run $\KeyGen$ and give $\pk$ to the adversary, who decides whether each party receives $\pk$, and when. If the key has an owner, answer each request $(\msg,\rho)$ from the owner with $\Sign$.
+\item[Presign.] The first time an honest signer holding $\pk$ starts session $\sid$, run $\PreSign$ on uniform $(r,\ivp)$ and hand $\pub$ to the adversary. The adversary may mark as \emph{ready} any signer that has started $\sid$.
+\item[Approve.] A ready signer $i$ may submit any pairs $(Q,\msg)$ with $i\in Q\subseteq S$ and $|Q|\ge t$. Once all honest members of some such $Q$ have submitted pairs $(Q,\msg)$ whose messages share one digest $\mu$, the session is \emph{approved for} $\mu$; give $a$ to the adversary.
+\item[Release.] The adversary may mark ready signers of an approved session as \emph{done}. When $t$ signers are done or corrupt, the session is \emph{released}; hand the adversary the output of $\Finish$ on the digest for which the session was first approved.
+\item[Misuse.] If a session is approved for two digests, give the adversary its whole tree, and with it the key.
+\end{description}
+\end{protocolbox}
+\caption{Ideal threshold signing. A signer receives the mark ready once it has finished presigning and the mark done once it has answered Round~2, and it is informed of both.}\label{fig:fsig}
+\end{figure}
+
+\begin{theorem}\label{thm:uc}
+Given $\Fabb$ and ideal secure channels, \proto UC-realises $\Fsig$ against at most $t-1$ static corruptions, for any hash functions and any cipher. The simulator is classical. For fixed $n$, its running time is linear in $\qp$ plus the total length of the messages it receives, where each approved session costs the hashes for $\ch_2$ and one search for the counter (at most $2^{32}$ hashes). The advantage of a classical or quantum environment is at most
+\[\eps_{\mathsf{thr}}=\adv{prf}(\Dd)+\frac{3\qp+\qreq}{2^\secp}.\]
+The algorithm $\Dd$ runs the experiment once, and $\adv{prf}$ is its advantage in distinguishing $\PRF$ under at most $n\qp+\binom n2$ independent $2\secp$-bit keys from independent random functions.
+\end{theorem}
+
+\paragraph{Adaptive corruptions.} Because no public value commits a party to its key share, and the values that any $t-1$ parties hold are uniform subject to linear equations, the simulator is free to sample a party's state at the moment that party is corrupted. The catch is that the party's short keys need to expand to the pads and masks that were simulated earlier. We achieve this by programming the PRF, which is also how~\cite{ep:2024/1033} proceeds.
+
+\begin{theorem}\label{thm:adaptive}
+Let $\PRF$ be an independent programmable random oracle, to which the adversary makes $q$ classical queries. Then \cref{thm:uc,thm:tsuf} hold against at most $t-1$ adaptive corruptions, without erasures, with $\adv{prf}(\Dd)$ replaced by $q/2^{2\secp}$.
+\end{theorem}
+
+Our instantiation of $\PRF$ is SHAKE under a separate domain, and the parties evaluate it locally and never inside $\Fabb$. The theorem presupposes adaptively secure realisations of $\Fabb$ and of the channels, but the realisations of \cref{sec:mpc} come with a claim of static security only. To reach unforgeability of the implemented protocol against adaptive corruptions, we fall back on guessing the corrupted set (\cref{cor:guess}), losing a factor $\sum_{f<t}\binom{n^+}f$, with $n^+$ the number of key holders and helpers. The factor equals~4 for 2-of-3 with no helpers, although it grows exponentially.
+
+\paragraph{Distribution of signatures.} An honest group runs the single signer's algorithms and departs from a single signer in one point, the generation of $(r,\ivp)$.
+
+\begin{proposition}\label{prop:distribution}
+Let all parties be honest and each signature use a new session, and let the messages, the choice of sessions and any aborts depend on the sessions only through the signatures that have already been output. Then the coordinator assembles $\Finish(\PreSign(k,\pk;r,\ivp),\mu)$ for uniform $(r,\ivp)$. Let $\Hh_3$ and $\Hh_7$ be random oracles, and consider a distinguisher that knows $k$, makes $q$ classical queries to them, and is shown nothing beyond $\qs$ signatures on messages of its choice, at most $q_{\mathsf{rep}}$ of them for any one digest. Its advantage in distinguishing these signatures from those of a single signer with uniform $\rho\in\bits^\secp$ is at most $q_{\mathsf{rep}}(q+\qs)/2^\secp$.
+\end{proposition}
+
+It follows that an honest group is indistinguishable from a single randomised signer for a classical observer whose view is limited to signatures. For quantum queries the bound is $2q\sqrt{q_{\mathsf{rep}}/2^\secp}+\qs q_{\mathsf{rep}}/2^\secp$. To see this, take $\rho$ and $s$ in order from tables drawn at the outset with $q_{\mathsf{rep}}$ entries per digest, as in the proof of \cref{thm:qrom-full}, and apply one-way to hiding~\cite[Thm.~3]{ep:2018/904} to the points that the tables name. This is close to tight: given $q_{\mathsf{rep}}$ signatures of a single signer on one message, an observer that knows $k$ finds the $\rho$ of one of them by quantum search, with about $\sqrt{2^\secp/q_{\mathsf{rep}}}$ queries.
+
+Someone who observes the messages of a session can link the session's signature to the quorum. Corrupt participants have no say in $(r,\ivp)$. They are nonetheless able to select among presignatures, choose the message after seeing $\pub$ and suppress signatures, and so to bias or mark the signatures that appear. The forger of \cref{def:pre} is equally capable of all this.
+
+\paragraph{Variants of \cref{thm:tsuf}.} If single use is ensured by the callers only up to some failure probability, that probability is added to the bounds, and \cref{cor:rules} states two rules that guarantee single use whenever honest signers keep their records. Key generation can be aborted by an adversary that has seen $\pk$, and the bounds pick up a factor equal to the number of attempts (\cref{cor:retry}). \Cref{thm:uc,thm:tsuf} also apply, given static corruptions, single use and two more terms in the bounds, to refreshing the shares and to changing the holders or the threshold (\cref{prop:reshare}). The conditions are that every sharing, old and aborted ones included, names the true $\pk$ and $\vid$ and contains fewer corrupt members than its threshold, and that the old pool is erased, with single use in force for it until the erasure. A machine that belongs to two sharings counts as two parties only if it first erases its entire old state and uses new, forward-secret channels (\cref{app:reshare}).
+
+\paragraph{Relation to the standard notions.} Bellare, Tessaro and Zhu~\cite{ep:2022/833} define their hierarchy for schemes that have one signing round and local preprocessing. It contains nothing corresponding to single use, and we can relate our notions to it by analogy only. In TS-UF-4, the highest existential level, a message is regarded as signed only if every honest member of the named quorum answered the same request. FROST in its original form achieves this level if every signer signs its nonce commitments, and \proto also authenticates its presigning. \Cref{def:tsuf} is our analogue of TS-UF-4, with a signer giving its consent through its answer in Round~1. Note~000001 extends the levels to several rounds and orders the readings of consent~\cite[\path{specs/definitions.md}]{note1}. In its terms ours is level~4 under single use, with consent read after the caller's approval and before the last message. If $|S|>t$, this consent is irrevocable, for any $t$ signers can finish the signature. If we instead let a signer's \emph{last} message be its consent, the result is the analogue of the weaker TS-UF-2, where the honest parties that answered one request need only number $t$ together with the corrupt ones, or of TS-UF-4 when $|S|=t$, and a factor $\qp+1$ is lost (\cref{prop:round2}). Our strong notion, like that of Navot and Tessaro~\cite{ep:2024/1947}, counts signatures, but it counts them against sessions with a complete request. Contrary to TS-SUF-4, it does not associate each signature with one request, and we make no claim of TS-SUF-4.
+
+\paragraph{Structure of the proofs.} The proof of \cref{thm:uc}, after the PRF has been replaced, has two statistical steps. In \cref{lem:keycheck}, key generation and presigning give way to an intermediate functionality that holds the key, and with that the key shares are gone. \Cref{lem:online} simulates the two signing rounds. Both lemmas are proved against adaptive corruptions, so the proof of \cref{thm:adaptive} uses them as well.
+
+\subsection{Model}\label{app:threshold-model}
+
+We use straight-line simulation, in the style of universal composability with the dummy adversary~\cite{ep:2000/067}. One \emph{environment} $\Zz$ provides the inputs of the honest parties, reads their outputs, plays the corrupt parties and the coordinator, delivers all messages of the signing rounds, and outputs a bit when it stops. In the ideal world, the inputs and outputs of honest parties go to a functionality, and everything else goes to a simulator.
+
+A party is \emph{honest} if it has not yet been corrupted. Correspondingly, a request is \emph{complete} at a given point of an execution if every member of its quorum that is honest at that point has answered it. A request that has become complete stays complete, and at the end of the execution this definition agrees with \cref{def:single}. Parties are corrupted only by $\Zz$, which then learns all past inputs, coins and messages of the corrupted party. Every functionality is informed of the corruption, passes the party's inputs and the outputs computed for it to the adversary, and re-evaluates its conditions on the honest parties.
+
+Let $1\le t\le n<2^\secp$, and let party $i$ hold the Shamir shares at the $i$-th of $n$ fixed, distinct, non-zero points of $\KK$. Honest parties agree on which party each identity refers to, and every identifier, including those for key generation and resharing, lists its members in order, naming each by its identity and not by a placeholder.
+The convention cannot be dropped. If honest parties disagree about who holds which place, a corrupt party can stand between them as a man in the middle and read their channel, which voids the proofs and puts the key at risk. An honest majority in each of their lists does not prevent this (\cref{sec:deploy}).
+
+\paragraph{The arithmetic black box.} A \emph{program} takes inputs from some members of a committee, draws uniform coins and runs in stages. Each stage is a Boolean circuit on the inputs, the coins and the wires of earlier stages, and opens some of its wires to the committee. The next circuit, or the decision to stop, is a public function of all values opened until then. The last stage may also deliver private outputs to individual members. The functionality $\Fabb$ of \cref{fig:box} evaluates such a program with abort.
+
+$\Fabb$ offers only weak guarantees. The adversary gets the opened values of every stage at once, including when the whole committee is honest, and there is no fairness and no agreement on aborting. Still, to realise $\Fabb$, a protocol is required to fix every input before the first opening and to check each value before opening it. During presigning, the public function between stages evaluates $\Hh_0$, $\Hh_1$, $\Hh_2^1$, $\Hh_2^2$ and $\Hh_4$. The circuits contain only AES or Rijndael, $\Hh_5$ and field arithmetic.
+
+\begin{figure}[ht]
+\begin{protocolbox}
+\textbf{Functionality $\Fabb$.} Each identifier names a committee and a program, and has its own instance. Instances use independent coins.
+\begin{enumerate}[nosep,leftmargin=1.6em]
+\item An honest member may \emph{join} once, and in doing so provides its input if the program takes one from it. The adversary is told who has joined.
+\item When at least one honest member has joined, and so has every honest member that has an input, the adversary may supply the inputs of the corrupt members; it may do so only once. $\Fabb$ then runs the program and sends the adversary the opened values and the private outputs of the corrupt members.
+\item The adversary decides whether and when each honest member that has joined receives the opened values and its private output, or receives $\bot$.
+\end{enumerate}
+\end{protocolbox}
+\caption{The arithmetic black box. The adversary can halt a computation for some parties or for all of them. However, it has no way to change the result or to make an abort depend on a secret.}\label{fig:box}
+\end{figure}
+
+\paragraph{Key generation and import.} The key holders, the helpers, the threshold, the permitted committees and the identifier of \emph{one} sharing are fixed parameters. One instance of $\Fabb$ makes that sharing, and it either generates or imports the key. \emph{Dealing} $k$ means drawing $\xi\getsr\KK$, computing $\theta=\xi^3+\xi k$, sharing $k$, $\xi$ and $\theta$ with three independent uniform polynomials of degree at most $t-1$, and sending each key holder its shares privately.
+
+Distributed key generation is the following program, run by a fixed committee that contains all key holders and helpers. It draws $k$ and opens the product of its first two bits, repeating this until the product is $0$, as $\KeyGen$ requires. If 64 draws are rejected, which has probability $2^{-128}$, it stops without a key. Otherwise it draws $x$, opens $\pk=(x,F_x(k))$ and deals $k$. An owner who has run $\KeyGen$ \emph{imports} a key by joining this committee and inputting $(k,\pk)$ to a program that opens $\pk$ and deals $k$. The view is the same if the owner deals $k$ locally over ideal secure channels. The owner is a separate party and is never corrupted.
+
+Each pair of key holders also agrees on $K_{ij}$ over an ideal secure channel. The key is uniform if both holders are honest, and the adversary chooses it if either is corrupt. An owner that deals $k$ locally may draw and send the pair keys as well, as the code does. The proofs cover this, since the owner is never corrupted and makes no use of these keys, and a uniform key is one of the adversary's choices. The pair keys then count among the values that the owner dealt. A key holder ignores every request until it has its shares and pair keys, and it outputs $\pk$ when it has them. Along with its shares, it stores $\pk$, $\vid$ and an identifier of the sharing, and it never takes these values from a request. A helper stores the same three public values.
+
+\paragraph{Sessions and batches.} One instance of $\Fabb$ produces a \emph{batch} of sessions. Its identifier $\mathsf{id}$ consists of the sharing, a permitted committee, a set $S$ of at least $t$ key holders in that committee, the size of the batch (at least one), the options of \cref{app:threshold-opt}, and a nonce. Each position $j$ in the batch has one session, $\sid=(\mathsf{id},j)$. Hashed identifiers or random nonces add the probability of a collision to every bound, and a hashed identifier should have $2\secp$ bits. A hash does not show $S$ or the options. A signer then stores them with its seed, or checks them against the hash, since a false $S$ in a request defeats rule~(c) of \cref{prop:single} and a false option changes what Round~2 releases. Each member either refuses an $\mathsf{id}$ that it has seen before, or contributes to the nonce so that no such $\mathsf{id}$ occurs. A list of the contributions serves as such a nonce if each member checks that its own fresh one is in it. Their sum does not, since a corrupt member that sends last can choose it. We write $\qp$ for a bound on the number of sessions that at least one honest signer starts.
+
+A party derives the program from $\mathsf{id}$ and its stored $\pk$. The program takes the key shares once, with one key check, and draws a separate $(r,\ivp)$ for each session. Members of the committee outside $S$ have no input and keep no secret. A signer may use one seed for a whole batch, since every input of $\PRF$ contains $\sid$.
+
+\paragraph{Signers and callers.} Signer $i$ takes two kinds of input: an $\mathsf{id}$, which starts all the sessions of that batch, and a request for Round~1 that its caller has approved, whose quorum must satisfy $i\in Q\subseteq S$ and $|Q|\ge t$. Parties and functionalities ignore any input that is malformed or premature, and any repeated $\mathsf{id}$. Requests for Round~2, and prompts to start key generation or to join a committee from outside $S$, are network messages. A signer outputs \emph{ready} at step P5, and \emph{done} when it first passes the check of Round~2. When no counter is admissible, the signer sends an empty list of pads.
+
+A signer answers every well-formed request. The callers are part of the environment, which can withhold any request in either round.
+The proofs accordingly cover any policy that ignores a signer's secrets. They also cover a signer who has erased a seed and stopped answering for it.
+
+\paragraph{The uncompressed protocol.} Inputs of $\PRF$ are encoded injectively and include a tag that distinguishes its two uses. A signer's \emph{session values} are $X_i=(\delta_i,\beta_i,s_i,(\pad_{i,\alpha})_\alpha)$, and the term of the pair $\{i,j\}$ in $y_i$ is its \emph{mask} for that request. In the \emph{uncompressed} protocol, a signer draws $X_i$ uniformly and stores it. A pair that is honest when it makes its key takes its masks from a random function, and the environment gains access to this function if it corrupts either party. Other pairs use $\PRF$.
+
+\subsection{Key generation and presigning}
+
+The key shares influence the execution through the key check and in no other way. Incorrect shares either leave the interpolated triple intact or make the check fail, except with probability $3/2^\secp$, and when the check fails the value it opens is uniform.
+The functionality $\Fpre$ of \cref{fig:fpre} holds the key itself and replaces $\Fabb$ in key generation and in steps P2--P4. Throughout this subsection, a signer gives the $X_i$ of a batch together, as one input. The signer outputs $\pub$ and the values opened in step P4, or nothing if the program stops or aborts. Seeds and pair keys belong to the calling protocol.
+
+\begin{figure}[ht]
+\begin{protocolbox}
+\textbf{Functionality $\Fpre$.} It handles the key in the same way as $\Fsig$ (\cref{fig:fsig}). For each $\sid$, with signer set $S$:
+\begin{enumerate}[nosep,leftmargin=1.6em]
+\item An honest $i\in S$ that has $\pk$ may submit $X_i$ once, and $(\sid,i)$ is reported to the adversary. On the first submission, draw $(r,\ivp)$ uniformly, run $\PreSign$ on it and hand $\pub$ to the adversary.
+\item When every honest member of $S$ has submitted, the adversary may supply $X_c$ for the corrupt $c\in S$, and it may do so only once. In reply it receives all $\hat s_i$ and $\hat k_{i,\alpha}$, computed as in step P4 with uniform polynomials of degree less than $t$.
+\item From this point on, it is up to the adversary whether and when each honest $i\in S$ receives these values and $\pub$.
+\end{enumerate}
+\end{protocolbox}
+\caption{The ideal presigning functionality.}\label{fig:fpre}
+\end{figure}
+
+\begin{lemma}\label{lem:keycheck}
+Key generation or import, followed by presigning, realises $\Fpre$ from $\Fabb$ against $t-1$ adaptive corruptions. Even an unbounded environment has advantage at most $3\qp/2^\secp$. Opening $\ivp$ before the key check does not change this, and neither does the order of the openings that come after the check.
+\end{lemma}
+
+\begin{proof}
+\emph{What the check opens.} Interpolation is linear, so when $\Fabb$ runs a presigning program it computes $(k+e_k,\xi+e_\xi,\theta+e_\theta)$. The error $e=(e_k,e_\xi,e_\theta)$ is the image, under a fixed linear map, of the differences between the shares that corrupt key holders input and their true shares. With these errors, and in characteristic two, step P2 opens $\omega\cdot\varphi(\xi)$, where
+\[\varphi(Z)=e_\xi Z^2+(e_\xi^2+e_k)\,Z+\bigl(e_\xi^3+e_\xi(k+e_k)+e_\theta\bigr).\]
+If $e=0$, the opened value is zero and the program proceeds with the true key. If $e\ne0$, no value of $k$ makes $\varphi$ the zero polynomial: for $e_\xi\ne0$ its degree is two, and for $e_\xi=0$ it equals $e_kZ+e_\theta$.
+
+\emph{A changed $\Fabb$.} We change $\Fabb$ so that, whenever $e\ne0$, it opens a uniform $\omega'\in\KK$ and stops. We call such a run \emph{bad} if $\varphi(\xi)=0$ or $\omega'=0$. When $\varphi(\xi)\ne0$, the real value $\omega\cdot\varphi(\xi)$ is also uniform, and so the two experiments are identical up to the first bad run. In the changed experiment, $\xi$ and $\theta$ reach the environment only through the shares of at most $t-1$ parties. Even when those parties are chosen adaptively, their shares are uniform and independent of $(k,\xi,\theta)$. Therefore $\xi$ is independent of $k$ and of all the errors, no matter how many runs have failed, and each run is bad with probability at most $3/2^\secp$. At most $\qp$ runs occur, as every run has an honest signer's input.
+
+\emph{The simulator} reproduces the changed experiment perfectly. It gets $\pk$ from $\Fpre$, and it draws the rejected attempts of key generation on its own, because they are independent of the accepted key. If all 64 are rejected, it lets no party receive $\pk$. For every key holder that is corrupt or becomes so, it draws uniform shares and shows them after the key has been dealt. When a signer is newly corrupted, the simulator obtains that signer's $X_i$ from $\Fpre$. By the time the environment runs a presigning instance, every honest signer has submitted its $X_i$. The simulator then holds $\pub$ for each session in the batch, and it computes $e$ from the corrupt inputs. If $e\ne0$, it shows a uniform $\omega'$, and also each $\ivp$ if these are opened early. If $e=0$, it hands the corrupt $X_c$ to $\Fpre$ and shows $0$, $\pub$ and the answer. It forwards the environment's delivery decisions. Each instance determines its sessions and runs once, and no two instances share a session, so step~2 of $\Fpre$ is needed at most once for each $\sid$.
+\end{proof}
+
+Once all inputs are fixed, the last part of the lemma lets an implementation open $\ivp$ first and defer the key check, because computing on an incorrect key poses no risk while nothing that depends on it is opened. Nothing else is opened until the parties have seen that the check gives $0$; in particular, $\pub$ is not opened together with the check.
+
+\subsection{The signing rounds}
+
+Our aim is to show that, unless a MAC is forged, the masks of Round~1 and the MAC of Round~2 release no information that $\Fsig$ does not release. The values opened in step P4 of the uncompressed protocol are uniform, and the adversary, who also sees the pads of the corrupt signers, ends up with fewer than $t$ shares of the ticket and of every node. The honest answers in Round~1 are uniform until every honest member has answered the same request, since honest members of a quorum share masks that are independent across requests. Once every honest member has answered, the masks cancel, and the adversary learns $a$ and, for each honest signer, a MAC that is valid for this digest. The pads sent in Round~2 add shares of the revealed nodes and of no other node.
+
+\begin{lemma}\label{lem:online}
+The uncompressed protocol realises $\Fsig$ from $\Fpre$ and ideal secure channels against $t-1$ adaptive corruptions. No environment, even an unbounded one, has advantage more than $\qreq/2^\secp$.
+\end{lemma}
+
+\begin{proof}
+We first replace the MAC check by an ideal rule. All that the environment sees of a session is then affine in uniform coins. We determine the linear relations that this view satisfies, and find that they involve only what $\Fsig$ reveals.
+
+\emph{The ideal rule.} As in $\Fsig$, a session is \emph{approved for} $\mu$ if it has a complete request with digest $\mu$, \emph{released} if moreover $t$ signers are done or corrupt, and \emph{misused} if it is approved for two digests. A corruption can bring about each of these states, but none of them is ever undone. Let $\G$ be the real experiment with one change. As long as a session is not misused, an honest $i$ accepts $(a',m')$ for a digest $\mu'$ in Round~2 if and only if the session is approved for $\mu'$ and $(a',m')$ are the true entries $(a,m_i)$ of $\tk(\mu')$. Until a misuse, then, all honest signers that send pads send them for the same set $R=\Rev(\ch_3)$, the one that $\Finish$ opens on the approved digest. We set $R=\emptyset$ if $\Finish$ fails.
+
+\emph{The view of a session.} We look at any moment of $\G$ after step~2 of $\Fpre$ and before a misuse, and let $\Hon$ be the set of honest signers. Apart from $\pub$, the environment has seen
+\begin{enumerate}[nosep,label=(\roman*)]
+\item for each $c\in S\setminus\Hon$, the values $X_c$ that $\Fpre$ used and the masks of the pairs that contain $c$;
+\item all $\hat s_i$ and $\hat k_{i,\alpha}$;
+\item $(\pad_{i,\alpha})_{\alpha\in R}$ for the honest signers that are done;
+\item the answers $y_i$ of honest signers in Round~1.
+\end{enumerate}
+Part (i) determines any messages that $c$ sent while it was honest, and its correct answer $y_c$ to any request. For every complete request $(\sid,Q,\mu)$ the environment can thus compute
+\[W^Q=\sum_{i\in Q}\bigl(y_i+l_{i,Q}\,\hat s_i(\mu)\bigr)=\tk(\mu),\]
+because each mask occurs twice. The view and the honest MAC keys therefore satisfy the following relations.
+\begin{enumerate}[nosep,label=(R\arabic*),leftmargin=2.8em]
+\item If the session is approved for $\mu$, all $W^Q$ are equal to one vector $(a,(W_j)_{j\in S})$, in which $W_c=\beta_c+\ip{\delta_c}{(a,\mu)}$ for each corrupt $c$.
+\item In that case also $W_i=\beta_i+\ip{\delta_i}{(a,\mu)}$ for each honest $i$.
+\item If the session is released, then for each $\alpha\in R$ the values $\hat k_{i,\alpha}+\pad_{i,\alpha}$ of the signers that are done or corrupt lie on a polynomial of degree less than $t$ with constant term $k_\alpha$.
+\end{enumerate}
+
+\emph{There are no other relations.} Fix the presignature, part (i), the honest MAC keys, and who has answered what. Let the sharing polynomials, the honest pads and the masks of honest pairs be uniform. In part (ii), their pads make the entries of honest signers uniform and independent of the polynomials. The entries of corrupt signers are uniform because fewer than $t$ Shamir shares are uniform. Given part (ii), part (iii) amounts to further shares of the nodes in $R$, which are uniform subject to (R3).
+
+For part (iv), also fix the polynomials and pads. Different requests have independent masks. Within a request, the set $Q\cap\Hon$ is not empty because $|Q|\ge t$; let $h$ be any member of it. The mask of $\{i,h\}$ occurs only in $y_i$ and $y_h$, so the answers of the honest members other than $h$ are uniform and independent. If the request is not complete, we let $h$ be a member that has not answered, so that all that was seen is uniform. If it is complete, the remaining answer $y_h$ is determined by $W^Q=\tk(\mu)$.
+
+Now let the honest MAC keys vary too. Each $\beta_i$ occurs in one equation of (R2) and in no other relation. As a result, the possible views are exactly the solutions of (R1) and (R3), and the MAC keys consistent with a view are exactly those that satisfy (R2).
+
+\emph{Adaptivity.} By the \emph{coins} of a session we mean its sharing polynomials, the $X_i$ of the signers that were honest at step~2, and the masks that come from random functions. We condition on the key, on all presignatures and on the history up to the present moment. The ideal rule compares $(a',m')$ with $(a,W_i)$, so the view determines its outcomes, and the environment's choices depend on the coins only through the view. Hence the coins are uniform on the affine space of values consistent with the view, independently of other sessions. It follows that the next item shown to the environment is uniform among the values that extend the view to a possible one, and that an honest MAC key is uniform subject to (R2).
+
+\emph{The simulator.} It plays the agreement on pair keys, records the keys that the environment chooses, and delays a party's $\pk$ until that party has its pair keys. It computes the masks under the environment's keys with $\PRF$, and samples any other mask in part (i) on first use, unless it is fixed below. It forwards $\pk$, $\pub$ and the environment's decisions on delivery. If a signer is corrupted before step~2 of $\Fpre$, it shows a uniform $X_i$. At step~2 it records the corrupt $X_c$ and shows uniform values for part (ii). In Round~2 it applies the ideal rule, and marks the signer done in $\Fsig$ if the rule accepts. A repeated request gets the same answer.
+
+New values are needed whenever there is a new answer in either round, and whenever a signer is corrupted. For a corruption of $c$ these are $X_c$ and the masks between $c$ and the honest signers, for every request that \emph{any} signer has answered. The simulator first lets $\Fsig$ process the event. It then draws the new values uniformly subject to (R1) and (R3) for the new state of the session and, for a corruption, to agreement with the messages that the signer has sent. The simulator knows this linear system. It receives $a$ when the session becomes approved, computes $R$ from $\pub$, $a$ and $\mu$, and receives $(k_\alpha)_{\alpha\in R}$ in the signature when the session becomes released. If the event is a misuse, it receives $a$ and the whole tree. It then draws the session's coins uniformly among those consistent with the view before the event, and from that point on runs the real protocol for that session, marking signers done as they pass. By the paragraph on adaptivity, the ideal world is distributed exactly as $\G$.
+
+\emph{Its running time.} No elimination is needed, because each equation has its own unknown. When the session is first approved, the simulator draws the honest entries $W_i$, and (R1) then fixes each answer that completes a request. When $c$ is corrupted, (R1) fixes $\beta_c$ if the session was already approved, and (R3) or an earlier answer fixes pads. Each request that $c$ has answered, or that has just become complete, fixes the mask between $c$ and one honest member. At a misuse, the simulator draws the MAC keys, then the polynomials, which fix the pads, and then the masks that are in use. For fixed $n$ its work is therefore linear in $\qp$ plus the total length of the messages and queries that it receives.
+
+\emph{The cost of the ideal rule.} The real check accepts every attempt that the rule accepts, so the real experiment is identical to $\G$ until the rule rejects an attempt with $m'=\beta_i+\ip{\delta_i}{(a',\mu')}$. We bound the probability of such a rejection in $\G$, where a rejection reveals nothing. If the session is not approved, $\beta_i$ is uniform given $\delta_i$ and the history, so the equation holds with probability $2^{-\secp}$. If it is approved for $\mu$, the equation reads $m'+W_i=\ip{\delta_i}{(a'+a,\mu'+\mu)}$ with $\delta_i$ uniform. For a rejected attempt this is false if $(a',\mu')=(a,\mu)$, and holds with probability $2^{-\secp}$ otherwise. There are at most $\qreq$ attempts.
+\end{proof}
+
+\subsection{Proofs of \texorpdfstring{\cref{thm:uc,thm:adaptive}}{the simulation theorems}}
+
+Static corruptions make the step from the uncompressed to the real protocol a reduction to the security of $\PRF$. Under adaptive corruptions the simulator programs $\PRF$.
+
+\begin{proof}[Proof of \cref{thm:uc}]
+With static corruptions, the seeds of honest signers and the keys of honest pairs are used only as keys of $\PRF$, on inputs that encode the session and the position or request injectively. The distinguisher $\Dd$ runs the real experiment with a signing key that it generates itself, and replaces each of these keys by an instance of its oracle, which is either $\PRF$ under a uniform key or a random function. When the oracle is a random function, $\Dd$ is running the uncompressed protocol. The rest follows from \cref{lem:keycheck}, with the honest parties' signing code as part of the environment, and then from \cref{lem:online}, with the first simulator as part of the environment.
+
+The two lemmas hold for unbounded environments and for every choice of the hash functions and the cipher. For that reason they hold on average over random functions, and they still do if the environment is given the whole tables of those functions. A quantum environment that sends and receives only classical messages induces, for each transcript, a distribution on its next message, which makes it a special case of an unbounded classical one. Note~000012 states this step as the one-run lift~\cite[Ch.~12]{note12}, and note~000001 calls that unbounded classical environment the adversary's shadow~\cite[\path{ideas/methods/quantum.md}]{note1}. $\Dd$ runs $\Zz$ once and does not rewind it, and it queries its instances only classically.
+\end{proof}
+
+\begin{proof}[Proof of \cref{thm:adaptive}]
+The simulator runs the simulators of \cref{lem:keycheck,lem:online} and answers queries to $\PRF$ by lazy sampling. When party $i$ is corrupted, it obtains $X_i$ for each session that $i$ has started, and access to the masks of each pair $\{i,j\}$ that was honest until then. It draws the seeds and the keys of those pairs, and programs $\PRF$ so that they expand to the values just obtained.
+
+Now place the same wrapper around the real uncompressed protocol, and regard all these keys as drawn at the start. The resulting experiment is identical to the real protocol until the environment queries $\PRF$ with the right key on an input that names a signer or a pair that is still honest. In the wrapped experiment, such a key is independent of everything the environment has seen. Honest calls under a key of the environment's choosing name a pair that is never programmed. An input names one seed or one pair, so the event has probability at most $q/2^{2\secp}$. The proof of \cref{thm:tsuf} below allows for adaptive corruptions.
+\end{proof}
+
+\subsection{Proof of \texorpdfstring{\cref{thm:tsuf}}{unforgeability}}
+
+If single use holds and no collision of digests occurs, the oracles of \cref{def:pre} suffice to simulate $\Fsig$, so a forger against the protocol can be made into a forger against the single signer.
+
+\begin{proof}
+Whether $\A$ wins is determined by its output, by the set of corrupted parties, and by the inputs and outputs of the honest parties. Each game is thus an environment, and running it with $\Fsig$ and the simulator changes the probability that $\A$ wins by at most $\eps_{\mathsf{thr}}$. The algorithm $\Cc$ runs this ideal game with a key that it generates, and outputs a collision if two different messages given to honest signers have the same digest. Suppose that this does not happen and that $\A$ wins. A complete request stays complete, so no session is ever misused. The sessions approved by the end are exactly those that count in \cref{def:tsuf}, each for one message.
+
+The forger $\B$ runs $\A$ and the simulator, plays $\Fsig$ with its oracles, and gives up at a misuse. It uses $\OSign$ to answer the owner's requests and $\OPre$ to start a session. On the first approval of a session, it calls $\OFin$ on the message of the complete request. It passes $a$ on at once, and passes on the signature when the session is released; the simulator reads $\ch_3$ and $\ctr$ from it. The simulation is perfect, and $\OSign$ and $\OFin$ together are called $N(\msg)$ times on a message $\msg$. If $N(\msg^*)=0$, a valid signature on $\msg^*$ wins the existential game of \cref{def:pre}. Among $N(\msg^*)+1$ distinct valid signatures on $\msg^*$, at least one was returned by none of these calls, and $\B'$, which is $\B$ in every other respect, wins the strong game with it.
+\end{proof}
+
+\paragraph{Consent in Round 2.} If a message is regarded as signed only after enough signers have answered Round~2, the reduction must guess the session to which the forgery refers, and \cref{prop:round2} loses a factor $\qp+1$. In the example after \cref{thm:e2e} this factor raises the single signer's term from $2^{-43.2}$ to $2^{-11.2}$. At $\secp=128$ it cuts the entries 51 of \cref{tab:qrom-tight} to 41 for $2^{20}$ presignatures and to 35 for $2^{32}$; in the latter case the reduction itself needs more than $2^{35}$ calls to search for counters. With $\qp=2^{64}$ no bound remains at $\secp=128$, and the term $\qp^2/2^{129}$ that the proposition adds for the strong notion is $1/2$ at every level.
+
+\begin{proposition}[Counting Round 2]\label{prop:round2}
+Let $N(\msg)$ count a session only if, in addition, at least $t$ of its signers are corrupt or have answered Round~2 on $\msg$. Then \cref{thm:tsuf} holds with $\adv{pre-euf}$ and $\adv{pre-suf}$ multiplied by $\qp+1$, and with the probability that two of $\qp$ presignatures have the same $\pub$ added to the bound on $\adv{ts-suf}$. That probability is at most $\qp^2/2^{129}$, for every $\secp$.
+\end{proposition}
+
+\begin{proof}
+The environment carries the messages of Round~2, so it can still decide whether $\A$ wins. In the ideal game without collisions, the ideal rule of \cref{lem:online} now makes the released sessions the ones that count, and $\A$ may win on a message $\msg^*$ for which some session was approved but none was released. To prepare for this, $\B$ guesses $g\in\{0,\dots,\qp\}$ uniformly. The value $g$ stands for the position, in the order of approval, of the first session approved for $\msg^*$, and $g=0$ means that no session is approved for $\msg^*$. At the $g$-th approval it learns its guess $\msg$ of the target. For this and all later sessions approved for $\msg$, it calls $\OFin$ on $\msg\cat0$ instead. The call returns the right $a$, since $a$ does not depend on the message, and until the session is released the simulator needs nothing more. If such a session is released, $\B$ gives up. Until then the simulation is perfect and independent of $g$. If $\A$ wins and $g$ is right, $\B$ does not give up and never submits $\msg^*$.
+
+For the strong notion, suppose that no two sessions have the same $\pub$. (The bound on the probability of a repeat comes from the 128-bit $\ivp$ in $\pub$. Since $\pub$ also contains the leaf commitments, we expect the true probability to be near $\qp^2/2^{\secp+129}$.) One of $\A$'s signatures on $\msg^*$ comes from neither the owner nor a session released for $\msg^*$. A signature and its message determine $\pub$, so this signature is the withheld signature of at most one session approved for $\msg^*$. $\B'$ guesses which session this is, or that there is no such session, handles that one session as above, and outputs a signature of $\A$ that no oracle returned for $\msg^*$.
+\end{proof}
+
+\paragraph{Query complexity.} When the hash functions are oracles, $\B$ makes the queries of $\A$, one query to $\Hlbl$, and at most $\qreq$ queries to $\Hh_2^0$. For \cref{thm:tsuf} no further queries are needed, because $\ch_3$ and $\ctr$ are contained in the signature. For \cref{prop:round2}, each session that $\B$ finishes on $\msg\cat0$ adds $\tau+3$ queries for $\ch_2$ and a search for the counter. The search makes $1/\padm$ queries on average, where $\padm$ is the fraction of admissible challenges, and at most $2^{32}$. When $\Fabb$ is replaced by a protocol, $\A$ includes that protocol's simulator, whose evaluations of the public function between stages make up to $\tau+5$ queries per session.
+
+\subsection{Proof of \texorpdfstring{\cref{prop:distribution}}{the distribution of signatures}}
+
+\begin{proof}
+When the parties are honest, the key check opens $0$. Every mask and every pad occurs twice in the coordinator's sums, and so the coordinator interpolates $\tk(\mu)$ and the nodes from their Shamir shares. All MAC checks then pass, and the coordinator assembles the output of $\Finish$.
+
+A single signer computes the same function of $(r,\ivp)$. It derives these values by setting $(r,s)=\Hh_3(\vid\cat k\cat\mu\cat\rho)$ and $\ivp=\Hh_7(s\cat\mu)$. For each signature in the threshold experiment, draw uniform values $\rho$ and $s$, which the experiment does not otherwise use. The two experiments are identical unless the distinguisher queries $\Hh_3$ or $\Hh_7$ at one of the resulting inputs, or two signatures have the same input. A query names one digest, so it hits with probability at most $q_{\mathsf{rep}}/2^\secp$. At most $\qs q_{\mathsf{rep}}/2$ pairs of signatures have equal digests, and each such pair collides with probability at most $2^{-\secp}+2^{-2\secp}$.
+\end{proof}
+
+\subsection{Sufficient conditions for single use}\label{app:single}
+
+Honest parties do not know the set of corrupt parties, yet whether a request is complete depends on that set. The rules of \cref{sec:deploy} can nonetheless be followed without knowing it.
+In this subsection, a party is honest if it is never corrupted. The first digest that a signer's caller approves for a session is the signer's \emph{record} for that session. A signer \emph{keeps its record} if its caller writes the record atomically and durably before the answer is sent, never loses it, and approves no other digest for that session. A caller may leave out of the record a request that the signer refuses.
+
+\begin{proposition}\label{prop:single}
+Let fewer than $t$ parties ever be corrupted. Single use holds if, in each session, the requests that honest signers answer in Round~1
+\begin{enumerate}[nosep,label=\textup{(\alph*)}]
+\item all have the same digest; or
+\item all have the same quorum, and honest signers keep their records; or
+\item all have $2|Q|\ge|S|+t$, and honest signers keep their records.
+\end{enumerate}
+More generally, if $f$ signers are corrupt and at most $b$ honest ones lose their records, then it is enough for any two of these requests to have the same digest, or to have quorums with more than $f+b$ members in common.
+\end{proposition}
+
+\begin{proof}
+Let $Q$ and $Q'$ be the quorums of two complete requests of one session. An honest signer answered each of them, because a quorum has at least $t$ members. If $|Q\cap Q'|>f+b$, the two quorums share an honest member that has kept its record. That member answered both requests, so they carry the same digest. In case (b) we have $|Q\cap Q'|=|Q|\ge t>f$, and in case (c) we have $|Q\cap Q'|\ge|Q|+|Q'|-|S|\ge t$.
+\end{proof}
+
+\begin{corollary}\label{cor:rules}
+Let honest signers keep their records, and let their callers either all approve only the quorum that a fixed public function assigns to $\sid$, or all approve only quorums with $2|Q|\ge|S|+t$. Then \cref{thm:tsuf} holds for an adversary that may send the callers any requests it chooses and need not respect single use.
+\end{corollary}
+\begin{proof}
+The callers use no secrets, so they can be absorbed into the adversary. By \cref{prop:single}, this combined adversary never violates single use.
+\end{proof}
+
+For quorums of at least $T$ among $n_h=|S|$ signers, the last clause of \cref{prop:single} holds if $2T-n_h>f+b$. Note~000010 proves this count for one-time values in general and shows that it is exact for its protocol, which uses no trusted log~\cite[\S6.7]{note10}. There our signers are the holders, our quorum is the set $W$, and $e$ resettable parties take the place of the $b$ signers that lose their records.
+
+\paragraph{Changing the rule.} Each session may have a rule of its own, but all its signers must follow that one rule, and it may not change before the session's seeds have been erased. Were it allowed to change, a corrupt party~1 in a 2-of-4 group could first use the quorum $\{1,2\}$ under (b) and afterwards $\{1,3,4\}$ under (c). Note too that a request that looks failed may be complete, since the members that gave no answer may be corrupt. For this reason, after a timeout a session cannot be given a new message under (a) or a new quorum under (b).
+
+\paragraph{Rollback.} Consider a signer that loses its records when it is restored from a backup, and assume that every session keeps its rule and its agreed digest or quorum. Under (a) the loss does no damage. Under (b) and (c), the condition that fewer than $t$ signers are ever restored or corrupted is sufficient, but with $t-1$ signers corrupt, one restore can let the adversary learn the key. In addition, a restore loses the signer's list of identifiers seen so far. Masks repeat whenever an identifier does; a signer liable to be restored therefore has to contribute newly sampled randomness to every identifier. We leave out of the model rollbacks that repeat any coins, and damage to the stored $\ch_2$ (\cref{app:rules}).
+
+\paragraph{Robustness.} Let the coordinator be honest, hold the opened values and have reliable authenticated channels to the honest signers, whose callers approve its requests and have approved no other digest for the session. If a quorum of honest, ready signers answers both rounds for $\msg$, the output of $\Finish$ can be computed from their answers, as in the proof of \cref{prop:distribution}. Earlier failed attempts on the same message do not prevent this, because the signers change no state and their records hold the same digest.
+
+Yet the coordinator has no means of identifying the signers whose answers in Round~1 were incorrect, and it may need to go through every quorum that the rule permits. In Round~2 the unmasked shares of a node form a Reed--Solomon codeword of dimension $t$, so from $t+2e$ answers it could correct up to $e$ incorrect ones and name their senders; the code does not do this. If fewer than $t$ parties are corrupt, rule (c) tolerates $\lfloor(|S|-t)/2\rfloor$ signers (zero for 2-of-3) that are absent, are not ready or answer incorrectly, and rule (b) tolerates none of these signers in the agreed quorum. Rule (a) tolerates $|S|-t$ after the message is agreed, although, if the signers reach that agreement among themselves, it tolerates no more absences than rule (c) (\cref{app:sets}). Signing does not provide fairness: after a failed attempt, the adversary may already hold the signature. Nor does presigning guarantee output.
+
+\subsection{Optimisations}\label{app:threshold-opt}
+
+The options in the next lemma lower the cost of presigning and the size of the pool, and none of them adds a term to any bound.
+
+\begin{lemma}\label{lem:variants}
+\Cref{thm:uc,thm:adaptive}, their consequences and \cref{prop:distribution} hold when any of the following options are in use, as long as $\sid$ names them.
+\begin{enumerate}[nosep,label=\textup{O\arabic*.},leftmargin=2.4em]
+\item The functionality $\Fabb$ chooses each sharing in step P4 so that its first $t-1$ masked shares are zero.
+\item The functionality $\Fabb$ draws a fresh uniform $p\in\KK^7$ for the session, and also opens $a+p$.
+\item In place of the nodes, $\Fabb$ shares their \emph{sketch}, defined below, under pads $\pad_i$ of the same length, and signer $i$ sends $\mathsf{Pick}_{\ch_3}(\pad_i)$ in Round~2.
+\end{enumerate}
+If O3 is used, the simulator also computes $\iv$ and expands the revealed nodes of each signature.
+\end{lemma}
+
+With option O1, $t-1$ of the masked shares of each sharing need not be stored.
+
+\paragraph{Early multiplication.} Option O2 lets $\Fabb$ finish its multiplications while $\ch_2$ is still unknown. The value $a$ depends linearly, for each fixed $\ch_2$, on secrets that can be precomputed. If $\Fabb$ additionally computes $\ip{\delta_j}{(p,0)}$ early and keeps it secret, the entire ticket is, given $a+p$, linear in secrets of this kind.
+
+\paragraph{The compact form.} After $\ch_2$ is known, the coordinator can store the leaf commitments of each repetition as their sum alone: it can recompute all but the hidden one from the revealed nodes. Option O3, the \emph{compact} form (\texttt{-{}-nodes sketch} in the code), cuts its storage further. The point is that a signature hides at most $\tau$ nodes at each height. A few sums per height can therefore replace the nodes at that height. When a single leaf is hidden ($\tau=1$) these are the two sums per level from which the receiver rebuilds a punctured tree in silent OT~\cite{ep:2019/1159,ep:2019/1084}, a method that Boyle et al.\ describe as inspired by the key setup of Doerner and shelat~\cite{ep:2017/827}; Half-Tree~\cite{ep:2022/1431} needs one sum per level for correlated trees. SLAMP-FSS~\cite{ep:2024/1394} treats several points of one tree by linear systems, level by level, for points fixed when the keys are made; here the challenge picks them afterwards.
+
+Node $\alpha$ has children $2\alpha+1$ and $2\alpha+2$. The \emph{hidden} nodes are the hidden leaves and their ancestors, and $\Rev(\ch_3)$ consists of the children of hidden nodes that are not hidden themselves. We sort the inner nodes into \emph{layers} by height, the height of a node being its greatest distance to a leaf below it. Since no node in a layer $J$ is an ancestor of another, at most $\min(|J|,\tau)$ nodes of $J$ are hidden. We assign to each inner node $\alpha$ a public point $z_\alpha\in\KK$, with distinct points within each layer. The sketch is the vector whose entries are the sums
+\[\textstyle\sum_{\alpha\in J}z_\alpha^j\,k_{2\alpha+e}\qquad\text{for each layer $J$, each $e\in\{1,2\}$ and }0\le j<\min(|J|,\tau).\]
+For EM-128f it has 272 entries, compared to 4606 nodes.
+
+The linear map $\mathsf{Pick}_{\ch_3}$ has one output per revealed node $2\nu+e$, so the answers are the same size as without O3. If $J$ is the layer of $\nu$, define $\psi(Z)=\prod(Z+z_\alpha)$, with the product over the hidden $\alpha\in J\setminus\{\nu\}$. The output for $2\nu+e$ is the linear combination of the entries $(J,e,j)$ of the argument whose weights are the coefficients of $\psi$. When the argument is the sketch, this output equals
+\begin{equation}\label{eq:sketch}
+\textstyle\psi(z_\nu)\,k_{2\nu+e}+\sum_{\alpha\in J\text{ not hidden}}\psi(z_\alpha)\,k_{2\alpha+e}.
+\end{equation}
+
+\begin{proof}[Proof of \cref{lem:variants}]
+We begin with O3. By linearity, the coordinator interpolates \eqref{eq:sketch} for every revealed node. Since $\psi(z_\nu)\ne0$, and each node in the sum descends from a revealed node recovered in a higher layer, the coordinator recovers the revealed nodes from the root down, expanding them as it goes. As for security, what step P4 opens plays no role in \cref{lem:keycheck}. In \cref{lem:online}, only one map $\mathsf{Pick}_{\ch_3}$ is used up to the first misuse. Its outputs are linearly independent, because the polynomials $\psi$ of one layer are non-zero multiples of a Lagrange basis. We extend them to a system of coordinates. A change of coordinates keeps uniform pads and sharings independent and uniform, so the proof goes through with these outputs playing the role of the nodes in $R$. The values \eqref{eq:sketch} involve only nodes that are not hidden, so the simulator computes them from the signature.
+
+For O1, we start from the masked shares of a uniform sharing and add the polynomial of degree less than $t$ that vanishes at $0$ and agrees with the first $t-1$ of them. The sum is the unique sharing of the required form. Since no signer uses the masked shares, the simulator can apply this public function to what it shows. For O2, the value $a+p$ is uniform and independent of all inputs and all other outputs.
+\end{proof}
+
+\subsection{Retries and statically secure MPC}\label{app:threshold-ext}
+
+Repeated attempts at key generation, and adaptive adversaries against a realisation of $\Fabb$ that is only statically secure, are handled by guessing arguments.
+
+\begin{corollary}[Retries]\label{cor:retry}
+Suppose that honest parties take part in up to $N_{\mathsf{kg}}$ instances of key generation, each with its own sharing of an independent key. Let the adversary win if it wins the game of \cref{def:tsuf} for at least one of them, with only that sharing's sessions counted. The bounds of \cref{thm:tsuf} then hold with an extra factor of $N_{\mathsf{kg}}$. (For repeated imports of one key, see \cref{prop:reshare}.)
+\end{corollary}
+\begin{proof}
+Guess the attempt, and run the other attempts honestly as part of the adversary. Each session names its sharing, so the attempts share no state.
+\end{proof}
+
+\begin{corollary}[Guessing the corruptions]\label{cor:guess}
+Consider one sharing, with any protocols implementing $\Fabb$ and the channels, and let $n^+$ be the number of key holders and helpers. Every adaptive adversary in a game of \cref{def:tsuf} has a static counterpart. The static adversary also does the work of up to $t-1$ honest parties, and its advantage is smaller by at most a factor of $\sum_{f<t}\binom{n^+}f$.
+\end{corollary}
+\begin{proof}
+At the start, corrupt a uniformly chosen set of fewer than $t$ parties. Run each of them honestly until the adaptive adversary corrupts it, and give up if the adaptive adversary corrupts a party outside the set. Up to that point the simulation is perfect and independent of the guess. If the guess turns out to be exactly the final set of corrupted parties, the winning conditions agree.
+\end{proof}
+
+\input{app-reshare}

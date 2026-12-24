@@ -1,0 +1,24 @@
+import NistP.Routines.A64.Base384.Table
+import NistP.Cores.A64P384.Base
+/-! # The look-ups -/
+set_option exponentiation.threshold 600
+set_option maxRecDepth 8000
+namespace NistP.Routines.A64.Base384
+open Isa Isa.Core Isa.X86 Isa.Sym NistP.Word Isa.Word NistP.Arith NistP.Cores NistP.Cores.A64P384 NistP.Cores.P384Adx
+
+def bytes : Fn := (flatten (pickTable (fun i => 65 ≤ i && i < 69) table 0) 1 flat.bytes).getD default
+
+theorem bytes_ok : bytesOk bytes = true := by native_decide
+
+def reader : Nat → Fn | 0 => read0 | 1 => read1 | 2 => read2 | _ => read3
+
+theorem reads {i f} (e : table[i]? = some (some f)) (x) : calls.fn i x = f.eval calls x := (implements i f e x).1
+
+theorem selects : largeForm.Selects Models.P384Adx.largeTables calls (rowsFn 78 59) :=
+  rows_sound (g := reader)
+    (fun x => (implements _ flat.bytes rfl x).1.trans (flatten_sound (d := 1) (implements.inlines fun i => 65 ≤ i && i < 69) (by native_decide) x).symm) bytes_ok
+    (fun s h => by interval_cases s; exacts [reads (i := 59) (f := read0) rfl, reads (i := 60) (f := read1) rfl, reads (i := 61) (f := read2) rfl, reads (i := 62) (f := read3) rfl])
+    fun s h neg => match s, h, neg with
+      | 0, _, false => plus0 | 0, _, true => minus0 | 1, _, false => plus1 | 1, _, true => minus1 | 2, _, false => plus2 | 2, _, true => minus2 | 3, _, false => plus3 | 3, _, true => minus3
+
+end NistP.Routines.A64.Base384

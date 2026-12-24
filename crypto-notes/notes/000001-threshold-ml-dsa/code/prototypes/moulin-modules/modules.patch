@@ -1,0 +1,3719 @@
+--- a/moulin/block/Cargo.toml
++++ b/moulin/block/Cargo.toml
+@@ -9,6 +9,8 @@
+ [features]
+ # The plain engine and a small suite with no security claim, for tests.
+ insecure-engine = ["moulin-unaided/insecure-engine", "moulin-mpc/insecure-engine"]
++# The engine over modules, a prototype, and the layout with one triple of copies.
++modules = ["moulin-mpc/modules"]
+ # Known answers for tests/vectors.rs and for builds from the text alone.
+ vectors = ["insecure-engine", "moulin-mpc/testing", "dep:sha3"]
+ 
+@@ -32,6 +34,10 @@
+ [lints]
+ workspace = true
+ 
++[[example]]
++name = "modules"
++required-features = ["modules"]
++
+ [[bench]]
+ name = "rows"
+ harness = false
+--- a/moulin/block/examples/modules.rs
++++ b/moulin/block/examples/modules.rs
+@@ -0,0 +1,272 @@
++//! Runs one kind of session on the ring or on a row of the engine over modules, and prints bytes, memory and
++//! signatures. The words are a row (ring, 5, 3, 2 or 4), a kind (key, move, 4, 32, small or block), T and N, and then
++//! runs=R, first=F for the first seed, lie=K, and times for processor time before the message. Rows and kinds with commas run in turn.
++//! It exits with 1 if a lie passes, or if an honest session ends in a way that chance does not explain.
++#![allow(unsafe_code)]
++#[path = "../tests/common/mod.rs"]
++mod common;
++
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::cell::{Cell, RefCell};
++use std::rc::Rc;
++use std::sync::Mutex;
++
++use common::unaided::lies::{MOD_P, add};
++use common::unaided::{
++    self, Ended, Group, Outcome, Ready, Sent, Slot, carry, last_signers, lucky, numbers, results,
++};
++use harness::seed::Seeds;
++use harness::{Meter, Phase, meter};
++use moulin_block::suite::{OneTriple, Ten};
++use moulin_block::{BLOCKS, Block, Eighteen, Suite, Tables};
++use moulin_mpc::engine::modules::{Five, Four, Modules, Three, Two, expanding, plant};
++use moulin_unaided::engine::long::{self, Serves};
++use moulin_unaided::engine::{Engine, Lattice, Plain};
++use moulin_unaided::{Abort, Batch, Coordinator, Crs, Party, Prepare, Prepared, Session};
++
++thread_local! {
++    static HELD: Cell<(isize, isize)> = const { Cell::new((0, 0)) };
++}
++
++fn count(bytes: isize) {
++    let _ = HELD.try_with(|held| held.set((held.get().0 + bytes, held.get().1.max(held.get().0 + bytes))));
++}
++
++struct Counting;
++
++unsafe impl GlobalAlloc for Counting {
++    unsafe fn alloc(&self, room: Layout) -> *mut u8 {
++        count(room.size() as isize);
++        unsafe { System.alloc(room) }
++    }
++
++    unsafe fn alloc_zeroed(&self, room: Layout) -> *mut u8 {
++        count(room.size() as isize);
++        unsafe { System.alloc_zeroed(room) }
++    }
++
++    unsafe fn realloc(&self, block: *mut u8, room: Layout, size: usize) -> *mut u8 {
++        count(size as isize - room.size() as isize);
++        unsafe { System.realloc(block, room, size) }
++    }
++
++    unsafe fn dealloc(&self, block: *mut u8, room: Layout) {
++        count(-(room.size() as isize));
++        unsafe { System.dealloc(block, room) }
++    }
++}
++
++#[global_allocator]
++static COUNTING: Counting = Counting;
++
++/// The most that a party held between rounds and within a call, with the reply that it read and its message.
++static MOST: Mutex<[isize; 2]> = Mutex::new([0; 2]);
++
++fn counted(held: &mut isize, incoming: &[u8], call: impl FnOnce() -> Sent) -> Sent {
++    HELD.set((*held, *held));
++    let sent = call();
++    let (after, peak) = HELD.get();
++    *held = after - sent.iter().flatten().map(|message| message.capacity() as isize).sum::<isize>();
++    let mut most = MOST.lock().unwrap();
++    *most = [most[0].max(*held), most[1].max(peak + incoming.len() as isize)];
++    sent
++}
++
++fn ready<S: Session<AtParty = Prepared, AtCoordinator = Prepared, Context: Sync> + Send>(
++    meter: &mut Meter,
++    group: &Group,
++    context: &S::Context,
++    opened: Result<(Coordinator<S>, Vec<u8>), Abort>,
++    party: impl Fn(usize, &[u8]) -> Result<(Party<S>, Vec<u8>), Abort> + Sync,
++) -> Result<Ready, Ended> {
++    let ((coordinator, task), signers) = (opened.map_err(Ended::Coordinator)?, last_signers(group));
++    let (numbers, mut slots) =
++        (numbers(group, &signers), Vec::from_iter(signers.iter().map(|_| (Slot::empty(), 0))));
++    let start = |place: usize, (slot, held): &mut (Slot<S>, isize), task: &[u8]| {
++        counted(held, task, || slot.begin(party(signers[place] as usize - 1, task)))
++    };
++    let step = |_, (slot, held): &mut (Slot<S>, isize), m: &[u8]| counted(held, m, || slot.step(context, m));
++    let done = carry(meter, coordinator, context, &task, &numbers, &mut slots, start, step)?;
++    let signers = results(slots.into_iter().map(|slot| slot.0).collect())?;
++    Ok(Ready { coordinator: done, signers, numbers, sharing: group.shares[0].key_file() })
++}
++
++fn ahead<T>(tables: impl FnOnce() -> T) -> (T, (isize, f64)) {
++    let (before, (tables, seconds)) = (HELD.get().0, meter::thread_time(tables));
++    (tables, (HELD.get().0 - before, seconds))
++}
++
++fn batch<E: Engine + Send>(
++    meter: &mut Meter,
++    crs: fn() -> Crs,
++    group: &Group,
++    size: u8,
++    seeds: Seeds,
++) -> Run {
++    let (signers, (key, committee)) = (last_signers(group), (&group.key, &group.committee));
++    let (crs, string) = ahead(|| {
++        let mut crs = crs();
++        crs.prepare_batch(committee, key, &signers, size).map(|()| crs).unwrap()
++    });
++    let opened = meter.coordinator(|| Batch::<E>::coordinator(committee, key, &signers, size));
++    let party = |i, task: &[u8]| {
++        Batch::party(&crs, &group.identities[i], &group.shares[i], task, seeds.get("batch", i, 0))
++    };
++    (string, ready(meter, group, &crs, opened, party).map(Some))
++}
++
++fn block<E: Serves + Send, S: Suite>(
++    meter: &mut Meter,
++    crs: fn() -> Crs,
++    group: &Group,
++    seeds: Seeds,
++) -> Run {
++    let (signers, (key, committee)) = (last_signers(group), (&group.key, &group.committee));
++    let (tables, string) = ahead(|| {
++        let mut tables = Tables::<S>::new(crs());
++        tables.prepare(committee, key, &signers).map(|()| tables).unwrap()
++    });
++    let opened = meter.coordinator(|| Block::<E, S>::coordinator(&tables, committee, key, &signers));
++    let party = |i, task: &[u8]| {
++        Block::party(&tables, &group.identities[i], &group.shares[i], task, seeds.get("block", i, 0))
++    };
++    (string, ready(meter, group, &tables, opened, party).map(Some))
++}
++
++/// The bytes and seconds of the public tables ahead of the session, and its end.
++type Run = ((isize, f64), Result<Option<Ready>, Ended>);
++
++fn session<K: Engine + Send, E: Serves + Send, S: Suite>(
++    crs: fn() -> Crs,
++    kind: &str,
++    (t, n): (usize, usize),
++    seed: u64,
++    lie: usize,
++) -> Option<[f64; 5]> {
++    let (seeds, set) = (Seeds::Run(seed), if ["small", "block"].contains(&kind) { BLOCKS } else { 0 });
++    let keyed = |k| unaided::keygen::<Plain>(&mut Meter::new(n), &mut Crs::bare(), (t, n), set, seeds, k);
++    let (group, mut meter, rounds) =
++        (lucky(keyed).unwrap(), Meter::new(2 * n).with_long_steps(), Rc::new(RefCell::new(Vec::new())));
++    let (kept, liar) = (rounds.clone(), if kind == "key" { 1 } else { n - t + 1 });
++    meter.tamper(move |hop, mut message| {
++        if lie == 7 && hop.from_party && hop.party == liar && hop.step == 4 {
++            add(&mut message, 0, MOD_P, 0, 1);
++        }
++        let mut rounds = kept.borrow_mut();
++        if hop.phase != Phase::Online {
++            let step = hop.step - (!hop.from_party && hop.step > 0) as usize;
++            let len = rounds.len().max(step + 1);
++            rounds.resize(len, [0; 2]);
++            rounds[step][!hop.from_party as usize] =
++                message.len().max(rounds[step][!hop.from_party as usize]);
++        }
++        Some(message)
++    });
++    plant(lie);
++    expanding();
++    *MOST.lock().unwrap() = [0; 2];
++    let phase = match kind {
++        "key" => Phase::Keygen,
++        "move" => Phase::Reshare,
++        _ => Phase::Offline,
++    };
++    meter.begin(phase);
++    let (string, end) = match kind {
++        "key" => {
++            ((0, 0.0), unaided::keygen::<K>(&mut meter, &mut crs(), (t, n), set, seeds, 100).map(|_| None))
++        }
++        "move" => (
++            (0, 0.0),
++            unaided::reshare::<K>(&mut meter, &mut crs(), &group, &last_signers(&group), (t, n), seeds, 0)
++                .map(|_| None),
++        ),
++        "small" => block::<E, Ten>(&mut meter, crs, &group, seeds),
++        "block" => block::<E, S>(&mut meter, crs, &group, seeds),
++        size => batch::<K>(&mut meter, crs, &group, size.parse().expect("a kind of session"), seeds),
++    };
++    let (tally, most) = (meter.of(phase), *MOST.lock().unwrap());
++    let old = || (0..n).filter(|&i| tally.cpu[i] > 0.0);
++    let mean = |of: &dyn Fn(usize) -> f64| old().map(of).sum::<f64>() / old().count() as f64;
++    let (sent, received) = (tally.sent.iter().max().unwrap(), tally.received.iter().max().unwrap());
++    let busiest = tally.cpu.iter().copied().fold(0.0, f64::max);
++    let each = expanding() / if kind == "key" { n } else { t } as f64;
++    let seconds = [mean(&|i| tally.cpu[i]) + string.1, string.1, each, busiest, tally.coordinator_cpu];
++    print!(
++        "seed {seed}: sent {sent} B, received {received} B, {:.0} in the mean; ",
++        mean(&|i| tally.received[i] as f64)
++    );
++    if phase == Phase::Offline {
++        let [held, peak, tables] = [most[0], most[1], string.0].map(|bytes| bytes / 1_000_000);
++        print!("held {held} MB, {peak} at the peak, beside {tables} of tables; ");
++    }
++    let (passed, explained) = (end.is_ok(), end.as_ref().err().is_none_or(Ended::by_chance));
++    match end {
++        Err(ended) => println!("ended: {ended:?}"),
++        Ok(None) => println!("passed"),
++        Ok(Some(mut ready)) => {
++            let mut outcome = Outcome::new(&group);
++            for number in ready.coordinator.left() {
++                let signed = unaided::sign(&mut meter, &mut ready, &[number], &outcome.message()).unwrap();
++                outcome.tried(&mut meter, signed);
++            }
++            println!(
++                "passed, and {} of {} attempts that were not void signed",
++                outcome.signatures.len(),
++                outcome.attempts
++            );
++        }
++    }
++    println!("  most bytes sent and received by round: {:?}", rounds.borrow());
++    if if lie > 0 { passed } else { !explained } {
++        std::process::exit(1);
++    }
++    passed.then_some(seconds)
++}
++
++fn run(row: &str, kind: &str, size: (usize, usize), seed: u64, lie: usize) -> Option<[f64; 5]> {
++    match row {
++        "ring" => session::<Lattice, long::Lattice, Eighteen>(Crs::new, kind, size, seed, lie),
++        "5" => session::<Modules<Five>, Modules<Five>, Ten>(Crs::bare, kind, size, seed, lie),
++        "3" => session::<Modules<Three>, Modules<Three>, OneTriple>(Crs::bare, kind, size, seed, lie),
++        "2" => session::<Modules<Two>, Modules<Two>, OneTriple>(Crs::bare, kind, size, seed, lie),
++        "4" => session::<Modules<Four>, Modules<Four>, OneTriple>(Crs::bare, kind, size, seed, lie),
++        _ => panic!("the rows are ring, 5, 3, 2 and 4"),
++    }
++}
++
++fn main() {
++    let words = Vec::from_iter(std::env::args().skip(1));
++    let number = |name: &str, or| words.iter().find_map(|w| w.strip_prefix(name)?.parse().ok()).unwrap_or(or);
++    let (size, first) = ((words[2].parse().unwrap(), words[3].parse().unwrap()), number("first=", 0));
++    let cells =
++        Vec::from_iter(words[1].split(',').flat_map(|kind| words[0].split(',').map(move |row| (row, kind))));
++    let (mut timed, names) = (
++        vec![Vec::new(); cells.len()],
++        "mean party with its tables, tables, expansion at each use, busiest party, coordinator",
++    );
++    println!("== {}", words.join(" "));
++    for seed in first..first + number("runs=", 1) {
++        for (&(row, kind), timed) in cells.iter().zip(&mut timed) {
++            if cells.len() > 1 {
++                println!("{row} {kind}");
++            }
++            let seconds = run(row, kind, size, seed, number("lie=", 0) as usize);
++            if let (Some(seconds), true) = (seconds, words.contains(&"times".to_string())) {
++                println!("  seconds of {names}: {seconds:.2?}");
++                timed.push(seconds);
++            }
++        }
++    }
++    for (&(row, kind), timed) in cells.iter().zip(&timed).filter(|(_, timed)| timed.len() > 1) {
++        let sorted = |i: usize| {
++            let mut all = Vec::from_iter(timed.iter().map(|seconds| seconds[i]));
++            all.sort_by(f64::total_cmp);
++            all
++        };
++        let medians =
++            [0, 1, 2, 3, 4].map(sorted).map(|all| (all[(all.len() - 1) / 2] + all[all.len() / 2]) / 2.0);
++        let (runs, first) = (timed.len(), sorted(0));
++        print!("{row} {kind}: medians of {runs} runs that passed, {names}: {medians:.2?}");
++        println!("; the first from {:.2} to {:.2}", first[0], first[runs - 1]);
++    }
++}
+--- a/moulin/block/src/suite.rs
++++ b/moulin/block/src/suite.rs
+@@ -60,6 +60,19 @@
+     const STACKS: usize = 6;
+ }
+ 
++/// The same nonces with one triple of copies for all 21 stacks, the layout of rows 1 to 4.
++#[cfg(feature = "modules")]
++pub struct OneTriple;
++
++#[cfg(feature = "modules")]
++impl sealed::Sealed for OneTriple {}
++
++#[cfg(feature = "modules")]
++impl Suite for OneTriple {
++    const PROFILE: Profile = D18;
++    const STACKS: usize = 21;
++}
++
+ /// Ten attempts on a small grid with about the same variance, for tests. No theorem covers its nonces.
+ #[cfg(any(test, feature = "insecure-engine"))]
+ pub struct Ten;
+--- a/moulin/mpc/Cargo.toml
++++ b/moulin/mpc/Cargo.toml
+@@ -16,6 +16,8 @@
+ testing = []
+ # Known answers for tests/vectors.rs and for builds from the text alone.
+ vectors = ["testing", "dep:sha3", "dep:num-bigint"]
++# The engine over modules, a prototype.
++modules = []
+ 
+ [dependencies]
+ ct.workspace = true
+--- a/moulin/mpc/src/crs.rs
++++ b/moulin/mpc/src/crs.rs
+@@ -25,6 +25,8 @@
+     pub(crate) cm: Residues,
+     pub(crate) ae: Residues,
+     keys: Vec<Wiped<Keys>>,
++    /// Whether the engine expands its own string, so that nothing is held here.
++    bare: bool,
+ }
+ 
+ impl Crs {
+@@ -38,11 +40,22 @@
+             cm: expand(Modulus::Q1, N, "cm", None, 0, 1, 1),
+             ae: expand(Modulus::Q3, ESCROW, "ae", None, 0, RANK, RANK),
+             keys: Vec::new(),
++            bare: false,
+         }
+     }
+ 
++    /// The string of an engine that expands each matrix at its use.
++    pub fn bare() -> Self {
++        let none = Residues::empty;
++        let (a, keys) = (Vec::new(), Vec::new());
++        Self { a, ka: none(), ca: none(), cb: none(), cm: none(), ae: none(), keys, bare: true }
++    }
++
+     /// Expands what a session on this seed, these signers and this layout reads.
+     pub fn expand_for(&mut self, seed: Option<Digest>, signers: &[u8], layout: &Layout) {
++        if self.bare {
++            return;
++        }
+         self.expand_ciphertexts(layout);
+         for i in 0..signers.len() {
+             self.expand_keys(seed, signers[i] as u16);
+@@ -75,7 +88,7 @@
+         for i in 0..signers.len() {
+             holds &= self.find(seed, signers[i] as u16) < self.keys.len();
+         }
+-        holds
++        holds || self.bare
+     }
+ 
+     /// The position of a party's elements, or the count of positions if they are missing.
+--- a/moulin/mpc/src/engine/mod.rs
++++ b/moulin/mpc/src/engine/mod.rs
+@@ -21,6 +21,8 @@
+ mod sizes;
+ 
+ mod lattice;
++#[cfg(feature = "modules")]
++pub mod modules;
+ mod multiply;
+ mod openings;
+ pub(crate) mod params;
+@@ -84,6 +86,8 @@
+     pub trait Serves: Engine {}
+ 
+     impl Serves for Lattice {}
++    #[cfg(feature = "modules")]
++    impl<R: super::modules::Row> Serves for super::modules::Modules<R> {}
+     #[cfg(any(test, feature = "insecure-engine"))]
+     impl Serves for super::Plain {}
+ }
+@@ -99,6 +103,8 @@
+ }
+ 
+ impl sealed::Sealed for Lattice {}
++#[cfg(feature = "modules")]
++impl<R: modules::Row> sealed::Sealed for modules::Modules<R> {}
+ #[cfg(feature = "carries")]
+ impl sealed::Sealed for Carried {}
+ #[cfg(any(test, feature = "insecure-engine"))]
+@@ -141,14 +147,19 @@
+ impl KeyPad {
+     /// The pad that adds nothing.
+     pub fn zero() -> Self {
+-        Self(Residues::zero(Modulus::Q2, N))
++        Self::of(N)
++    }
++
++    /// The same for this many values.
++    pub fn of(len: usize) -> Self {
++        Self(Residues::zero(Modulus::Q2, len))
+     }
+ 
+     /// Adds the uniform values of a stream, prime by prime, or takes them away.
+     pub fn add(&mut self, stream: &mut Stream, negated: bool) {
+         for g in Modulus::Q2.first()..Modulus::Q2.end() {
+             let row = self.0.row_mut(g);
+-            for i in 0..N {
++            for i in 0..row.len() {
+                 let x = PRIMES[g].draw(stream);
+                 row[i] = if negated { PRIMES[g].sub(row[i], x) } else { PRIMES[g].add(row[i], x) };
+             }
+@@ -163,6 +174,9 @@
+     #[cfg(feature = "carries")]
+     const CARRIES: bool = false;
+ 
++    /// The values of the joint key's pad.
++    const PAD: usize = N;
++
+     /// The fields of a step. The signers send them all.
+     fn fields(step: Step, layout: &Layout, parties: usize) -> Vec<Field>;
+ 
+--- a/moulin/mpc/src/engine/modules/check.rs
++++ b/moulin/mpc/src/engine/modules/check.rs
+@@ -0,0 +1,375 @@
++//! The final check: the first message, the answer, and the tests E5 to E7.
++use std::collections::BTreeMap;
++
++use super::super::params::{Interval, LINK_MODULI, LINKS_EACH, RESPONSE_BOUND, THETA};
++use super::super::sample::interval;
++use super::claims::{PRIMES_OF_CLAIMS, Paired, Singles, sub_singles, test_own};
++use super::lanes::Room;
++use super::maps::{key_terms, unpack};
++use super::product::gather;
++use super::*;
++
++/// A^T x has at most 166 + 20 + 14 bits.
++const PRIMES_OF_SAMPLES: usize = count_for(200);
++
++/// The 36 claims from the links of the three groups and the opening claims, each plus its entry of Cm.
++fn claims_of(s: &Sizes, links: &[Residues], openings: &Residues, cm: &Residues) -> Vec<Residues> {
++    let claim = |c: usize| {
++        let mut claim = cm.slice(claim_modulus(c), s.masked() + BASE * c, BASE);
++        let (from, at) =
++            if c < LINKS { (&links[c / LINKS_EACH], c % LINKS_EACH) } else { (openings, c - LINKS) };
++        claim.add(&from.slice(claim.modulus, BASE * at, BASE));
++        claim
++    };
++    (0..CLAIMS).map(claim).collect()
++}
++
++fn read_claims(landed: &Landed, at: usize) -> Vec<Residues> {
++    (0..CLAIMS).map(|c| Residues::read(claim_modulus(c), BASE, landed.common(at + c))).collect()
++}
++
++/// A^T x for all pieces of one ciphertext.
++fn samples(pass: &Pass, unit: &Unit) -> Residues {
++    let (d, back, undo) =
++        (pass.s.d, Back::new(PRIMES_OF_SAMPLES, pass.s.d, 1), Lift::new(Modulus::Q1).undo(1));
++    let (mut out, mut digits) = (Residues::zero(Modulus::Q1, N), sheets((PRIMES_OF_SAMPLES + 1) * d));
++    for group in 0..pass.groups() {
++        (0..PRIMES_OF_SAMPLES * d)
++            .for_each(|at| digits[at] = pass.rows(unit, at / d, at % d, group)[pass.s.k1 + 1]);
++        back.digits(&mut digits);
++        for g in 0..4 {
++            back.residues(
++                &digits,
++                g,
++                &back.toward(g, undo[g]),
++                LANES,
++                &mut out.row_mut(g)[LANES * d * group..],
++            );
++        }
++    }
++    out
++}
++
++/// Hands on values that come in any order by rising number.
++#[derive(Default)]
++struct InOrder {
++    next: usize,
++    early: BTreeMap<usize, Residues>,
++}
++
++impl InOrder {
++    fn put(&mut self, k: usize, value: Residues, mut take: impl FnMut(usize, &Residues)) {
++        self.early.insert(k, value);
++        while let Some(value) = self.early.remove(&self.next) {
++            take(self.next, &value);
++            self.next += 1;
++        }
++    }
++}
++
++/// Turns the terms of one form into those of input number input of the claims.
++fn again(
++    back: &Back,
++    factors: &[Vec<u64>],
++    d: usize,
++    terms: &mut [lanes::Row],
++    input: usize,
++    out: &mut [lanes::Row],
++) {
++    let groups = N / d / LANES;
++    for (group, digits) in terms.chunks_exact_mut((back.count + 1) * d).enumerate() {
++        back.digits(digits);
++        for e in 0..PRIMES_OF_CLAIMS {
++            back.values(
++                digits,
++                e,
++                &factors[e],
++                &mut out[d * (groups * (PRIMES_OF_CLAIMS * input + e) + group)..][..d],
++            );
++        }
++    }
++}
++
++/// List k on values and on what three fields hold beyond their maps.
++fn assembled(s: &Sizes, k: usize, x: &Values, beyond: &Fields) -> Residues {
++    let (runs, mut at) = (runs(s, k), 0);
++    let mut out = Residues::zero(Modulus::Q2, runs.iter().map(|run| run.2).sum());
++    for (of, start, len) in runs {
++        let part = match of {
++            0..3 => Residues::of(Modulus::Q2, &[&x.x, &x.uk, &x.wk][of][start..start + len]),
++            _ => [&beyond.ka, &beyond.kb, &beyond.uc][of - 3].slice(Modulus::Q2, start, len),
++        };
++        (0..3).for_each(|g| out.row_mut(g)[at..at + len].copy_from_slice(part.row(g)));
++        at += len;
++    }
++    out
++}
++
++/// A response mask + ch v, and all ones if a value passes the bound.
++fn response(ch: &Challenge, secret: &[i64], mask: &[i64], degree: usize) -> (Short, u64) {
++    let (mut z, mut outside) = (ch.times(secret, degree), 0);
++    for i in 0..z.len() {
++        z[i] = z[i].wrapping_add(mask[i]);
++        outside |= I192::from_i64(z[i]).above(RESPONSE_BOUND);
++    }
++    (z, outside)
++}
++
++fn write_response(z: &[i64]) -> Vec<u8> {
++    let (values, mut out) =
++        (Vec::from_iter(z.iter().map(|x| x.wrapping_add(1 << MASK_BITS) as u64)), Vec::new());
++    ct::open_slice(&values);
++    Vector::integers(z.len(), RESPONSE_BITS).write_words(&mut out, &values);
++    out
++}
++
++fn read_response(form: Vector, bytes: &[u8], parties: usize) -> (Short, bool) {
++    let (bound, offset) = (RESPONSE_BOUND.low_i64() * parties as i64, (parties as i64) << MASK_BITS);
++    let z = Vec::from_iter(form.read_words(bytes)[..form.count].iter().map(|&x| x as i64 - offset));
++    let holds = z.iter().all(|x| x.abs() <= bound);
++    (Secret::new(z), holds)
++}
++
++fn plus(first: &Residues, beyond: &Residues) -> Residues {
++    let mut sum = first.clone();
++    sum.add(beyond);
++    sum
++}
++
++fn negated(x: &[i64]) -> Short {
++    less(Secret::new(vec![0; x.len()]), x)
++}
++
++impl<R: Row> Modules<R> {
++    /// The links of the groups modulo Q2 and Q3, on the own values if asked and on x with the fields beyond their maps.
++    fn link(&self, links: &Links, own: bool, x: &Values, beyond: &Fields) -> [Vec<Residues>; 2] {
++        let (s, last, inputs, q3) = (R::SIZES, own as usize, 1 + own as usize, Modulus::Q3);
++        let start = |pass: &mut lists::Pass, k: usize| {
++            links.start(pass, k);
++            if own {
++                pass.add(0, &self.committed, ROWS * k);
++            }
++            pass.add(last, &beyond.cm, ROWS * k);
++        };
++        let run = |pass: &mut lists::Pass, mine: &dyn Fn() -> Residues, other: &Residues| {
++            if own { pass.run(s.d, &[&mine(), other]) } else { pass.run(s.d, &[other]) }
++        };
++        let (mut second, mut third) = (links.pass(1, inputs), links.pass(2, inputs));
++        for k in 1..s.lists() - 1 {
++            start(&mut second, k);
++            run(&mut second, &|| Residues::of(LINK_MODULI[1], &self.list(k)), &assembled(s, k, x, beyond));
++        }
++        start(&mut third, s.lists() - 1);
++        for place in 0..x.rk.len() {
++            if x.rk[place].is_empty() {
++                third.skip(2 * s.k3 * s.d);
++            } else {
++                run(&mut third, &|| Residues::of(q3, &self.own.rk[place]), &Residues::of(q3, &x.rk[place]));
++                run(&mut third, &|| Residues::of(q3, &self.errors[0]), &beyond.ua[place]);
++            }
++        }
++        run(&mut third, &|| Residues::of(q3, &self.errors[1]), &beyond.ub);
++        [second.finish(), third.finish()]
++    }
++
++    pub(super) fn first_move(
++        &mut self,
++        toss: &Coin,
++        program: &Program,
++        draws: &Draws,
++    ) -> Result<Data, Abort> {
++        let (s, d, mut links, place) = (R::SIZES, R::SIZES.d, due(self.links.take())?, self.setting.place);
++        let (layout, parties, len) = (&self.setting.layout, self.setting.parties.len() as u64, Self::PAD);
++        links.weigh(toss);
++        let (lanes, mut weights) = Lanes::new(s, toss, program, self.ct.len());
++        (self.masks, self.error_masks) = draw(s, &self.setting, draws, true);
++        let hidden = |i: usize| {
++            let iv =
++                interval(draws, ["lk", "fk"][i], 1, Interval { size: s.half[i], margin: I192::ZERO }, len);
++            let mut mask = narrow(draws, ["lk", "fk"][i], 2, s.tail[i], len);
++            (0..len).for_each(|at| mask[at] = mask[at].wrapping_add(iv[at].low_i64()));
++            (iv, mask)
++        };
++        let ((iv_lk, lk), (iv_fk, fk)) = (hidden(0), hidden(1));
++        (self.intervals, self.masks.lk) = ([iv_lk, iv_fk], lk);
++        let primes = primes_of_forms(s, s.half[0].add(s.tail[0].top()).add(s.opened[0].mul_u64(parties)));
++        let masked = form_of(s, primes, &negated(&self.masks.lk), true, false);
++        let forms = vec![masked, form_of(s, primes, &self.ms, false, true)];
++        let x = vector_of(s, primes, &self.masks.x);
++        let pass = Pass { s, ct: &self.ct, x, forms, phases: (&self.phases, PRIMES_OF_CLAIMS) };
++        let (back, lift, groups) = (Back::new(primes, d, 2), Lift::new(Modulus::Q1), pass.groups());
++        let (factors, mut first, mut order) =
++            (back.again(PRIMES_OF_CLAIMS), links.pass(0, 2), InOrder::default());
++        let (mut paired, mut singles, formed) = (Paired::new(d, 4), Singles::new(s), &mut self.formed);
++        let (mut inputs, mut raw) = (sheets(4 * PRIMES_OF_CLAIMS * groups * d), Room::new([0; LANES], 4 * d));
++        let beyond = Fields::negated_maps(s, &self.setting, &self.masks);
++        links.start(&mut first, 0);
++        first.add(0, &self.committed, 0);
++        first.add(1, &beyond.cm, 0);
++        let on_first = |unit: &Unit| {
++            for l in 0..weights.len() {
++                let lw = core::mem::take(&mut weights[l][unit.k]);
++                if !lw.is_empty() {
++                    singles.add(&pass, unit, l, &lw);
++                }
++            }
++            let mut minus = Residues::zero(Modulus::Q1, N);
++            minus.sub(&samples(&pass, unit));
++            order.put(unit.k, minus, |k, minus| {
++                first.run(d, &[&Residues::of(Modulus::Q1, &pass.phases.0[N * k..N * (k + 1)]), minus])
++            });
++        };
++        pass.run(layout, &|p| lanes.weighs(p), true, on_first, |p, units, mut terms| {
++            (0..2).for_each(|f| again(&back, &factors, d, terms[f], f, &mut inputs));
++            let own = core::mem::replace(&mut formed[p], Residues::empty());
++            for group in 0..groups {
++                gather(&own, d, |l| Some(d * (LANES * group + l)), &mut raw);
++                for e in 0..PRIMES_OF_CLAIMS {
++                    let at = |input: usize| d * (groups * (PRIMES_OF_CLAIMS * input + e) + group);
++                    lift.values(e, &raw, &mut inputs[at(2)..at(2) + d]);
++                    phase_products(&pass, units, group, e, &mut inputs[at(3)..at(3) + d]);
++                }
++            }
++            paired.add(&lanes, p, &inputs);
++        });
++        check(Abort::OwnTerms, self.lie > 0 || test_own(s, &self.iv, &paired.constants(3)).is_ok())?;
++        let ((maps, mut public), mut own, mut moved, dp) =
++            (singles.finish(s), paired.part(2, 1), paired.part(0, 2), paired.part(1, 2));
++        if place == 0 {
++            own.sub(&dp);
++        }
++        for (g, c) in (0..4 * public.len).map(|e| (e % 4, e / 4)) {
++            public.row_mut(g)[c] = PRIMES[g].add(public.row(g)[c], dp.row(g)[BASE * c]);
++        }
++        if self.lie == 9 {
++            own.add_integers(&Vec::from_iter((0..own.len).map(|at| (at == 0) as i64)));
++        }
++        sub_singles(&mut own, &maps, d, &self.own.x[..s.k1 * d], SMALL_BITS);
++        sub_singles(&mut moved, &maps, d, &self.masks.x[..s.k1 * d], MASK_BITS);
++        let (first, [second, third]) = (first.finish(), self.link(&links, true, &self.masks, &beyond));
++        let side = |i: usize| [first[i].clone(), second[i].clone(), third[i].clone()];
++        let mut data =
++            Vec::from_iter(claims_of(s, &side(0), &own, &self.committed).iter().map(Residues::write));
++        let masks = &self.error_masks;
++        data.extend([sent(&beyond.ua[place], &masks[0]).write(), sent(&beyond.ub, &masks[1]).write()]);
++        data.push(cut(&sent(&beyond.uc, &masks[4]), PACK_CUTS[1]).0);
++        data.extend([sent(&beyond.ca, &masks[2]).write(), sent(&beyond.cb, &masks[3]).write()]);
++        data.push(cut(&key_step(s, crate::held!(&self.sums), &self.masks, &fk), s.cuts[1]).0);
++        data.extend(claims_of(s, &side(1), &moved, &beyond.cm).iter().map(Residues::write));
++        (self.links, self.lanes, self.phases, self.formed) =
++            (Some(links), Some((lanes, maps, public)), Short::default(), Vec::new());
++        Ok(data)
++    }
++
++    pub(super) fn answer(&mut self, landed: &Landed, at: usize, toss: &Coin) -> Result<Data, Abort> {
++        let (s, d, ch, place, len) =
++            (R::SIZES, R::SIZES.d, Challenge::new(toss), self.setting.place, lengths(R::SIZES));
++        let at_cut = |i: usize, k| uncut(k, landed.forms(at + CLAIMS + i)[0], landed.common(at + CLAIMS + i));
++        let read = |i: usize, len| Residues::read(Modulus::Q3, len, landed.common(at + CLAIMS + i));
++        self.claims = read_claims(landed, at);
++        self.moves = read_listed(s, landed, at + CLAIMS);
++        self.moves.extend([
++            read(1, len[1]),
++            at_cut(2, PACK_CUTS[1]),
++            read(3, len[2]),
++            read(4, len[3]),
++            at_cut(5, s.cuts[1]),
++        ]);
++        self.claim_moves = read_claims(landed, at + CLAIMS + 6);
++        let (own, masks, mut outside) = (&self.own, &self.masks, 0);
++        for i in 0..2 {
++            let shift = ch.times(&self.terms[i], d);
++            for (a, b) in (0..s.k1).flat_map(|a| (a..s.k1).map(move |b| (a, b))) {
++                let margin = s.margins[if i == 1 { 2 } else { (a != b) as usize }];
++                let (range, at) = (Interval { size: s.half[i], margin }, d * s.entry(a, b));
++                (at..at + d).for_each(|j| {
++                    outside |= range.outside(self.intervals[i][j].sub(I192::from_i64(shift[j])))
++                });
++            }
++        }
++        let ((rk, first), (ck, second)) =
++            (response(&ch, &own.rk[place], &masks.rk[place], d), response(&ch, &own.ck, &masks.ck, d));
++        outside |= first | second | response(&ch, &own.cn, &masks.cn, BASE).1;
++        for (v, mask) in [(&own.x, &masks.x), (&own.uk, &masks.uk), (&own.wk, &masks.wk)] {
++            outside |= response(&ch, v, mask, d).1;
++        }
++        for i in 0..5 {
++            outside |= response(&ch, &self.errors[i], &self.error_masks[i], if i == 3 { BASE } else { d }).1;
++        }
++        check(Abort::OwnResponse, self.lie > 0 || ct::open(core::hint::black_box(outside)) == 0)?;
++        self.challenge = Some(ch);
++        Ok(vec![write_response(&rk), write_response(&ck)])
++    }
++
++    /// E5 on the six relations. It gives all responses, and ch times the fields less their maps on these.
++    fn relations(&self, ch: &Challenge, landed: &Landed, at: usize) -> Result<(Values, Fields), Abort> {
++        let (s, parties, form) = (R::SIZES, self.setting.parties.len(), landed.forms(at + 1)[0]);
++        let (mut z, sums, moves) = (Values::default(), crate::held!(&self.sums), &self.moves[parties..]);
++        let (ck, mut holds) = read_response(form, landed.common(at + 1), parties);
++        for place in 0..parties {
++            let (rk, short) =
++                read_response(Vector::integers(s.k3 * s.d, RESPONSE_BITS), landed.entry(at, place), 1);
++            z.rk.push(rk);
++            holds &= short;
++        }
++        check(Abort::Response, holds)?;
++        (z.ck, z.bits) = (ck, form.bits - 1);
++        let (mut beyond, bound) = (sums.times(s.d, ch), RESPONSE_BOUND.mul_u64(parties as u64));
++        beyond.sub_open_terms(s, &self.setting, &z);
++        for place in 0..parties {
++            holds &= split(&plus(&self.moves[place], &beyond.ua[place]), THETA, I192::ZERO, RESPONSE_BOUND).1;
++        }
++        let (wk, ub) = split(&plus(&moves[0], &beyond.ub), THETA, bound, bound);
++        check(Abort::Response, holds && ub)?;
++        z.wk = Secret::new(wk);
++        beyond.sub_second_level(s, &z);
++        let (x, uk, uc) = unpack(s, &plus(&moves[1], &beyond.uc), parties, bound.low_i128());
++        let (_, ca) = split(&plus(&moves[2], &beyond.ca), THETA, I192::ZERO, bound);
++        let (cn, cb) = split(&plus(&moves[3], &beyond.cb), THETA, bound, bound);
++        check(Abort::Response, uc && ca && cb)?;
++        (z.x, z.uk, z.cn) = (x, uk, Secret::new(cn));
++        let mut ko = ch.times_residues(&self.ko, s.d);
++        ko.sub(&key_terms(s, &sums.ka, &sums.kb, &z));
++        let [key, error] = s.answered.map(|bound| bound.mul_u64(parties as u64));
++        let (lk, holds) = split(&plus(&moves[4], &ko), UPSILON, key, error);
++        check(Abort::Response, holds)?;
++        z.lk = Secret::new(lk);
++        beyond.sub_gap_terms(s, &z);
++        Ok((z, beyond))
++    }
++
++    pub(super) fn last(mut self, landed: &Landed, at: usize) -> Result<(), Abort> {
++        let (s, d, parties) = (R::SIZES, R::SIZES.d, self.setting.parties.len());
++        let (links, (lanes, maps, public), ch) =
++            (due(self.links.take())?, due(self.lanes.take())?, due(self.challenge.take())?);
++        let (z, beyond) = self.relations(&ch, landed, at)?;
++        let primes = primes_of_forms(s, s.answered[0].mul_u64(parties as u64));
++        let (forms, x) = (vec![form_of(s, primes, &negated(&z.lk), true, false)], vector_of(s, primes, &z.x));
++        let pass = Pass { s, ct: &self.ct, x, forms, phases: (&[], 0) };
++        let (back, mut first, mut order) = (Back::new(primes, d, 2), links.pass(0, 1), InOrder::default());
++        let (factors, mut paired) = (back.again(PRIMES_OF_CLAIMS), Paired::new(d, 1));
++        let mut inputs = sheets(PRIMES_OF_CLAIMS * pass.groups() * d);
++        links.start(&mut first, 0);
++        first.add(0, &beyond.cm, 0);
++        let on_first = |unit: &Unit| {
++            let (mut phase, ct) = (Residues::zero(Modulus::Q1, N), ch.times_residues(&pass.ct[unit.k], d));
++            (1..4).for_each(|g| phase.row_mut(g).copy_from_slice(ct.row(g)));
++            phase.sub(&samples(&pass, unit));
++            order.put(unit.k, phase, |_, phase| first.run(d, &[phase]));
++        };
++        pass.run(&self.setting.layout, &|p| lanes.weighs(p), true, on_first, |p, _, mut terms| {
++            again(&back, &factors, d, terms[0], 0, &mut inputs);
++            paired.add(&lanes, p, &inputs);
++        });
++        let (mut opened, [second, third]) = (paired.part(0, 2), self.link(&links, false, &z, &beyond));
++        sub_singles(&mut opened, &maps, d, &z.x[..s.k1 * d], z.bits);
++        let linked = [first.finish().remove(0), second[0].clone(), third[0].clone()];
++        let (due, mut holds) = (claims_of(s, &linked, &opened, &beyond.cm), true);
++        for c in 0..CLAIMS {
++            holds &= plus(&ch.times_residues(&self.claims[c], BASE), &self.claim_moves[c]).same(&due[c]);
++        }
++        check(Abort::Claim, holds)?;
++        links.test(&self.claims)?;
++        lanes.test(&public, &self.claims[LINKS..], parties)
++    }
++}
+--- a/moulin/mpc/src/engine/modules/claims.rs
++++ b/moulin/mpc/src/engine/modules/claims.rs
+@@ -0,0 +1,252 @@
++//! The 24 opening claims (E3, E7). A claim sums digits times the terms of each cut pair, and lane weights times
++//! samples. No map is stored for the pairs, so each input passes over them.
++use super::super::openings::weigh;
++use super::super::params::{DIGITS, Interval, LANES as CHECKS, OPENING_BOUND, OPENING_INTERVAL, RADIX};
++use super::super::sample::Big;
++use super::lanes::{Back, LANES, Lift, Room, Row, Sheets, add_dots, count_for, prime, sheets};
++use super::pairs::{Pass, Unit};
++use super::sizes::Sizes;
++use crate::error::{Abort, check};
++use crate::field::Fp;
++use crate::program::Program;
++use crate::ring::{BASE, FIELD, Factor, I192, Modulus, N, PRIMES, Residues, from_piece_slots};
++use crate::secret::Secret;
++use crate::toss::Coin;
++
++pub const OPENINGS: usize = CHECKS * DIGITS;
++/// A term lies below 2^197 and a digit below 2^4.5, and at most 728 N products are summed.
++pub const PRIMES_OF_CLAIMS: usize = count_for(197 + 29);
++/// Weights below 2^43 meet entries below 2^166 on at most 648 N places.
++const PRIMES_OF_SINGLES: usize = count_for(166 + 43 + 24);
++
++fn joined(x: &[I192]) -> Fp {
++    x.iter().rev().fold(Fp::ZERO, |sum, &x| sum * Fp::reduce(RADIX as u64) + Fp::reduce(FIELD.of_big(x)))
++}
++
++fn digits(x: i64) -> [i8; DIGITS] {
++    let (mut rest, mut out) = ((x + RADIX.pow(DIGITS as u32) / 2) as u64, [0; DIGITS]);
++    for k in 0..DIGITS {
++        out[k] = (rest % RADIX as u64) as i8 - (RADIX / 2) as i8;
++        rest /= RADIX as u64;
++    }
++    out
++}
++
++/// E3.
++pub fn test_own(s: &Sizes, iv: &[I192], own: &[I192]) -> Result<(), Abort> {
++    let (range, mut outside) = (Interval { size: OPENING_INTERVAL.size, margin: s.lane_margin }, 0);
++    (0..OPENINGS).for_each(|c| outside |= range.outside(iv[c].add(own[c])));
++    check(Abort::OwnTerms, ct::open(core::hint::black_box(outside)) == 0)
++}
++
++/// The digits of each lane's weights by pair, empty where all weights are 0, and the weighted sums of opened values.
++pub struct Lanes {
++    digits: Vec<Vec<Vec<[i8; DIGITS]>>>,
++    totals: Vec<Fp>,
++}
++
++impl Lanes {
++    /// The lanes of toss 2, and their weights on each ciphertext.
++    pub fn new(s: &Sizes, toss: &Coin, program: &Program, ciphertexts: usize) -> (Self, Vec<Vec<Vec<i64>>>) {
++        let (mut lanes, mut singles) = (Self { digits: Vec::new(), totals: Vec::new() }, Vec::new());
++        for l in 0..CHECKS {
++            let (weights, total) = weigh(toss, program, l);
++            let element = |block: &[Fp]| {
++                if block.iter().any(|&w| w != Fp::ZERO) {
++                    from_piece_slots(block, s.d).to_vec()
++                } else {
++                    Vec::new()
++                }
++            };
++            let (own, paired) = weights.split_at(N * ciphertexts);
++            singles.push(own.chunks(N).map(element).collect());
++            lanes
++                .digits
++                .push(paired.chunks(N).map(|b| element(b).into_iter().map(digits).collect()).collect());
++            lanes.totals.push(total);
++        }
++        (lanes, singles)
++    }
++
++    pub fn weighs(&self, p: usize) -> bool {
++        self.digits.iter().any(|lane| !lane[p].is_empty())
++    }
++
++    /// E7 on the public sides and the summed claims.
++    pub fn test(&self, public: &Residues, claims: &[Residues], parties: usize) -> Result<(), Abort> {
++        let (bound, mut terms, mut holds) = (OPENING_BOUND.mul_u64(parties as u64), public.clone(), true);
++        for (g, c) in (0..4 * OPENINGS).map(|e| (e / OPENINGS, e % OPENINGS)) {
++            terms.row_mut(g)[c] = PRIMES[g].add(public.row(g)[c], claims[c].row(g)[0]);
++        }
++        for l in 0..CHECKS {
++            let lane = Vec::from_iter((0..DIGITS).map(|k| terms.centred(DIGITS * l + k)));
++            holds &= lane.iter().all(|x| x.above(bound) == 0) && joined(&lane) == self.totals[l];
++        }
++        check(Abort::Openings, holds)
++    }
++}
++
++/// The sums of digits times terms, by input, claim, prime and point, in four words each.
++pub struct Paired {
++    d: usize,
++    inputs: usize,
++    sums: Room<[u64; 4]>,
++}
++
++impl Paired {
++    pub fn new(d: usize, inputs: usize) -> Self {
++        Self { d, inputs, sums: Room::new([0; 4], inputs * OPENINGS * PRIMES_OF_CLAIMS * d) }
++    }
++
++    /// Adds pair p. The terms come by input, prime and group, one sheet each.
++    pub fn add(&mut self, lanes: &Lanes, p: usize, terms: &[Row]) {
++        let (d, groups, mut sheet) = (self.d, N / self.d / LANES, sheets(self.d));
++        let (mut across, mut open) = (vec![[0i8; LANES]; groups * d], Room::new([0u64; 4], self.inputs * d));
++        for c in (0..OPENINGS).filter(|c| !lanes.digits[c / DIGITS][p].is_empty()) {
++            let digits = &lanes.digits[c / DIGITS][p];
++            for (piece, element) in digits.chunks_exact(d).enumerate() {
++                let to = &mut across[d * (piece / LANES)..d * (piece / LANES + 1)];
++                (0..d).for_each(|i| to[i][piece % LANES] = element[i][c % DIGITS]);
++            }
++            for e in 0..PRIMES_OF_CLAIMS {
++                let prime = prime(e);
++                open.fill([0; 4]);
++                for group in 0..groups {
++                    for (row, digits) in sheet.iter_mut().zip(&across[d * group..]) {
++                        (0..LANES).for_each(|l| row[l] = prime.p.wrapping_add(digits[l] as i32 as u32));
++                    }
++                    prime.forward(&mut sheet);
++                    for input in 0..self.inputs {
++                        let terms = &terms[d * (groups * (PRIMES_OF_CLAIMS * input + e) + group)..][..d];
++                        add_dots(&mut open[d * input..d * (input + 1)], terms, |i| &sheet[i]);
++                    }
++                }
++                for input in 0..self.inputs {
++                    let to = &mut self.sums[d * (PRIMES_OF_CLAIMS * (OPENINGS * input + c) + e)..][..d];
++                    for (to, from) in to.as_flattened_mut().iter_mut().zip(open[d * input..].as_flattened()) {
++                        *to = to.wrapping_add(prime.fold(*from));
++                    }
++                }
++            }
++        }
++    }
++
++    /// The digits of sixteen claims from number first on.
++    fn back(&self, back: &Back, input: usize, first: usize) -> Sheets {
++        let mut out = sheets((PRIMES_OF_CLAIMS + 1) * self.d);
++        for (c, at) in (first..OPENINGS.min(first + LANES))
++            .flat_map(|c| (0..PRIMES_OF_CLAIMS * self.d).map(move |at| (c, at)))
++        {
++            let (prime, four) =
++                (prime(at / self.d), self.sums[PRIMES_OF_CLAIMS * self.d * (OPENINGS * input + c) + at]);
++            out[at][c - first] =
++                prime.reduce(four.iter().fold(0u64, |sum, &x| sum.wrapping_add(prime.fold(x))));
++        }
++        back.digits(&mut out);
++        out
++    }
++
++    /// Part 0 of each claim's sum on one input, whose terms are products of this many lifted factors.
++    pub fn part(&self, input: usize, lifted: u64) -> Residues {
++        let (back, undo) = (Back::new(PRIMES_OF_CLAIMS, self.d, 1), Lift::new(Modulus::Q1).undo(lifted));
++        let mut whole = Residues::zero(Modulus::Q1, OPENINGS * self.d);
++        for first in [0, LANES] {
++            let digits = self.back(&back, input, first);
++            for g in 0..4 {
++                let (lanes, to) = (LANES.min(OPENINGS - first), &mut whole.row_mut(g)[self.d * first..]);
++                back.residues(&digits, g, &back.toward(g, undo[g]), lanes, to);
++            }
++        }
++        first_parts(&whole, self.d)
++    }
++
++    /// The constant terms over the integers, for terms that went through one reduction.
++    pub fn constants(&self, input: usize) -> Big {
++        let back = Back::new(PRIMES_OF_CLAIMS, self.d, 2);
++        let both = [self.back(&back, input, 0), self.back(&back, input, LANES)];
++        Secret::new(Vec::from_iter((0..OPENINGS).map(|c| back.constant(&both[c / LANES], c % LANES))))
++    }
++}
++
++fn first_parts(x: &Residues, d: usize) -> Residues {
++    let mut out = Residues::zero(Modulus::Q1, x.len / d * BASE);
++    for g in 0..4 {
++        (0..out.len).for_each(|at| out.row_mut(g)[at] = x.row(g)[d / BASE * at]);
++    }
++    out
++}
++
++/// The sums of lw A by lane, prime, point and entry, and the constant terms of lw ct by lane and prime.
++pub struct Singles {
++    sums: Vec<u64>,
++    constants: [i128; 4 * CHECKS],
++}
++
++impl Singles {
++    pub fn new(s: &Sizes) -> Self {
++        Self { sums: vec![0; CHECKS * PRIMES_OF_SINGLES * s.d * s.k1], constants: [0; 4 * CHECKS] }
++    }
++
++    /// Adds the weights of lane l on one ciphertext.
++    pub fn add(&mut self, pass: &Pass, unit: &Unit, l: usize, lw: &[i64]) {
++        let (d, k, groups, mut open) = (pass.s.d, pass.s.k1, pass.groups(), vec![[0; 4]; pass.s.k1]);
++        let (mut across, mut values) = (vec![[0i64; LANES]; groups * d], sheets(groups * d));
++        (0..N).for_each(|at| across[at / d / LANES * d + at % d][at / d % LANES] = lw[at]);
++        for c in 0..PRIMES_OF_SINGLES {
++            let prime = prime(c);
++            across
++                .chunks_exact(d)
++                .zip(values.chunks_exact_mut(d))
++                .for_each(|(x, out)| prime.of_integers(x, out));
++            for i in 0..d {
++                let to = &mut self.sums[k * (d * (PRIMES_OF_SINGLES * l + c) + i)..][..k];
++                open.fill([0; 4]);
++                for group in 0..groups {
++                    add_dots(&mut open, pass.rows(unit, c, i, group), |_| &values[d * group + i]);
++                }
++                for (to, four) in to.iter_mut().zip(&open) {
++                    let sum = four[0].wrapping_add(four[1]).wrapping_add(four[2]).wrapping_add(four[3]);
++                    *to = to.wrapping_add(prime.fold(sum));
++                }
++            }
++        }
++        for g in 1..4 {
++            for (lw, ct) in lw.chunks_exact(d).zip(pass.ct[unit.k].row(g).chunks_exact(d)) {
++                let turned = (1..d)
++                    .fold(0i128, |sum, i| sum.wrapping_add((lw[i] as i128).wrapping_mul(ct[d - i] as i128)));
++                self.constants[4 * l + g] += lw[0] as i128 * ct[0] as i128 - turned;
++            }
++        }
++    }
++
++    /// The vector of each lane, and the constant terms at the first digit of each lane.
++    pub fn finish(self, s: &Sizes) -> (Residues, Residues) {
++        let (d, k, back, undo) =
++            (s.d, s.k1, Back::new(PRIMES_OF_SINGLES, s.d, 1), Lift::new(Modulus::Q1).undo(1));
++        let (mut maps, mut public) =
++            (Residues::zero(Modulus::Q1, CHECKS * k * d), Residues::zero(Modulus::Q1, OPENINGS));
++        for (l, first) in (0..CHECKS).flat_map(|l| (0..k).step_by(LANES).map(move |first| (l, first))) {
++            let (mut digits, lanes) = (sheets((PRIMES_OF_SINGLES + 1) * d), LANES.min(k - first));
++            for (at, j) in (0..PRIMES_OF_SINGLES * d * lanes).map(|e| (e / lanes, e % lanes)) {
++                digits[at][j] =
++                    prime(at / d).reduce(self.sums[k * (PRIMES_OF_SINGLES * d * l + at) + first + j]);
++            }
++            back.digits(&mut digits);
++            for g in 0..4 {
++                let to = &mut maps.row_mut(g)[d * (k * l + first)..];
++                back.residues(&digits, g, &back.toward(g, undo[g]), lanes, to);
++                public.row_mut(g)[DIGITS * l] = PRIMES[g].of_wide(self.constants[4 * l + g]);
++            }
++        }
++        (maps, public)
++    }
++}
++
++/// Takes part 0 of each lane's vector times x from the claim on the first digit.
++pub fn sub_singles(claims: &mut Residues, maps: &Residues, d: usize, x: &[i64], bits: u32) {
++    let terms = first_parts(&maps.times(&Factor::new(d, x, bits)), d);
++    for (g, at) in (0..4 * CHECKS * BASE).map(|e| (e / (CHECKS * BASE), e % (CHECKS * BASE))) {
++        let to = &mut claims.row_mut(g)[BASE * DIGITS * (at / BASE) + at % BASE];
++        *to = PRIMES[g].sub(*to, terms.row(g)[at]);
++    }
++}
+--- a/moulin/mpc/src/engine/modules/lanes.rs
++++ b/moulin/mpc/src/engine/modules/lanes.rs
+@@ -0,0 +1,521 @@
++//! Products over the integers, modulo primes just below 2^29, on sixteen elements side by side. A sheet holds one value
++//! of each of sixteen elements in a row, and one row for each coefficient or point. No step branches on a value.
++use core::ops::{Deref, DerefMut, Range};
++use std::sync::OnceLock;
++
++use crate::ring::{I192, Modulus, PRIMES};
++use crate::secret::Secret;
++
++pub const LANES: usize = 16;
++pub type Row = [u32; LANES];
++pub type Wide = [u64; LANES];
++/// Four factors, each four times in a row, as the products read them.
++pub type Splat = [[u64; 4]; 4];
++
++const LOW: u64 = 0xffff_ffff;
++/// The primes, each 1 mod 2,048, with a root of order 2,048.
++const PAIRS: [(u32, u32); 15] = [
++    (536_856_577, 127_625_803),
++    (536_823_809, 409_179_150),
++    (536_819_713, 376_630_763),
++    (536_813_569, 398_599_913),
++    (536_774_657, 383_312_828),
++    (536_752_129, 479_324_553),
++    (536_743_937, 198_882_301),
++    (536_719_361, 170_208_887),
++    (536_702_977, 255_011_270),
++    (536_690_689, 477_427_350),
++    (536_651_777, 113_944_813),
++    (536_647_681, 298_478_820),
++    (536_641_537, 140_442_609),
++    (536_639_489, 10_561_815),
++    (536_616_961, 239_213_632),
++];
++
++/// The count of primes for results of size below 2^bits. Their product M passes 2^(bits + 1.9), and results are exact up
++/// to the size 3M/8.
++pub const fn count_for(bits: u32) -> usize {
++    let count = (bits as usize + 30) / 29;
++    assert!(count <= PAIRS.len(), "the primes hold the result");
++    count
++}
++
++/// A list of rows that is overwritten when it is dropped.
++pub struct Room<T: Copy>(Vec<T>, T);
++
++impl<T: Copy> Room<T> {
++    pub fn new(zero: T, len: usize) -> Self {
++        Self(vec![zero; len], zero)
++    }
++}
++
++impl<T: Copy> Deref for Room<T> {
++    type Target = [T];
++    fn deref(&self) -> &[T] {
++        &self.0
++    }
++}
++
++impl<T: Copy> DerefMut for Room<T> {
++    fn deref_mut(&mut self) -> &mut [T] {
++        &mut self.0
++    }
++}
++
++impl<T: Copy> Drop for Room<T> {
++    fn drop(&mut self) {
++        self.0.fill(self.1);
++        zeroize::optimization_barrier(&self.0[..]);
++    }
++}
++
++/// Rows that each fill one line of the cache.
++pub struct Sheets {
++    words: Secret<Vec<u32>>,
++    rows: Range<usize>,
++}
++
++impl Deref for Sheets {
++    type Target = [Row];
++    fn deref(&self) -> &[Row] {
++        self.words[self.rows.clone()].as_chunks().0
++    }
++}
++
++impl DerefMut for Sheets {
++    fn deref_mut(&mut self) -> &mut [Row] {
++        self.words[self.rows.clone()].as_chunks_mut().0
++    }
++}
++
++pub fn sheets(rows: usize) -> Sheets {
++    let words = Secret::new(vec![0; LANES * (rows + 1)]);
++    let start = words.as_ptr().addr().wrapping_neg() % 64 / 4;
++    Sheets { words, rows: start..start + LANES * rows }
++}
++
++fn times(a: u64, b: u64, m: u64) -> u64 {
++    (a as u128 * b as u128 % m as u128) as u64
++}
++
++fn power(x: u64, e: u64, m: u64) -> u64 {
++    (0..64)
++        .rev()
++        .fold(1, |y, bit| if e >> bit & 1 == 1 { times(times(y, y, m), x, m) } else { times(y, y, m) })
++}
++
++fn quotient(w: u32, p: u32) -> u32 {
++    (((w as u64) << 32) / p as u64) as u32
++}
++
++/// The product of the low halves of two words.
++#[inline(always)]
++pub fn mul(a: u64, b: u64) -> u64 {
++    (a & LOW).wrapping_mul(b & LOW)
++}
++
++/// One prime with its constants: minus its inverse and 2^32 modulo it, and the roots in the order of the transform.
++pub struct Prime {
++    pub p: u32,
++    inverse: u64,
++    word: u64,
++    roots: Vec<(u32, u32)>,
++}
++
++pub fn prime(c: usize) -> &'static Prime {
++    static ALL: OnceLock<Vec<Prime>> = OnceLock::new();
++    &ALL.get_or_init(|| PAIRS.iter().map(|&(p, psi)| Prime::new(p, psi)).collect())[c]
++}
++
++/// x w mod p or that plus p, for a fixed w below p with its quotient.
++#[inline(always)]
++fn by(x: u32, (w, q): (u32, u32), p: u32) -> u32 {
++    let high = ((x as u64).wrapping_mul(q as u64) >> 32) as u32;
++    x.wrapping_mul(w).wrapping_sub(high.wrapping_mul(p))
++}
++
++#[inline(always)]
++fn less(x: u32, m: u32) -> u32 {
++    x.min(x.wrapping_sub(m))
++}
++
++impl Prime {
++    fn new(p: u32, psi: u32) -> Self {
++        let (mut roots, mut x, mut inverse) = (vec![(0, 0); 1_024], 1, p);
++        for e in 0..1_024u32 {
++            roots[(e.reverse_bits() >> 22) as usize] = (x as u32, quotient(x as u32, p));
++            x = times(x, psi as u64, p as u64);
++        }
++        assert!(x == p as u64 - 1, "the root has order 2,048");
++        for _ in 0..4 {
++            inverse = inverse.wrapping_mul(2u32.wrapping_sub(p.wrapping_mul(inverse)));
++        }
++        Self { p, inverse: inverse.wrapping_neg() as u64, word: (1 << 32) % p as u64, roots }
++    }
++
++    /// A number below 2^53.5 with the residue of x.
++    #[inline(always)]
++    pub fn fold(&self, x: u64) -> u64 {
++        mul(x >> 32, self.word).wrapping_add(x & LOW)
++    }
++
++    /// x/2^32 mod p, below p + x/2^32, for x below 2^63.
++    #[inline(always)]
++    pub fn shrink(&self, x: u64) -> u64 {
++        x.wrapping_add(mul(mul(x, self.inverse), self.p as u64)) >> 32
++    }
++
++    /// x/2^32 mod p, in [0, p).
++    #[inline(always)]
++    pub fn reduce(&self, x: u64) -> u32 {
++        less(self.shrink(self.fold(x)) as u32, self.p)
++    }
++
++    /// From coefficients below 4p to values below p.
++    pub fn forward(&self, a: &mut [Row]) {
++        let (d, p) = (a.len(), self.p);
++        let (mut len, mut k) = (d / 2, 1);
++        while len >= 1 {
++            for block in a.chunks_exact_mut(2 * len) {
++                let (w, (low, high)) = (self.roots[k], block.split_at_mut(len));
++                k += 1;
++                for (x, y) in low.iter_mut().zip(high) {
++                    for l in 0..LANES {
++                        let (t, u) = (by(y[l], w, p), less(x[l], 2 * p));
++                        x[l] = u.wrapping_add(t);
++                        y[l] = u.wrapping_add(2 * p).wrapping_sub(t);
++                    }
++                }
++            }
++            len /= 2;
++        }
++        for row in a {
++            for l in 0..LANES {
++                row[l] = less(less(row[l], 2 * p), p);
++            }
++        }
++    }
++
++    /// From values below 2p to the coefficients times d times a factor, below p.
++    fn backward(&self, a: &mut [Row], factor: (u32, u32)) {
++        let (d, p) = (a.len(), self.p);
++        let mut len = 1;
++        while len < d {
++            // The inverse of the root at place m + i, for m blocks, is minus the root at place 2m - 1 - i.
++            let mut k = d / len;
++            for block in a.chunks_exact_mut(2 * len) {
++                k -= 1;
++                let (w, (low, high)) = (self.roots[k], block.split_at_mut(len));
++                for (x, y) in low.iter_mut().zip(high) {
++                    for l in 0..LANES {
++                        let (sum, rest) =
++                            (x[l].wrapping_add(y[l]), y[l].wrapping_add(2 * p).wrapping_sub(x[l]));
++                        x[l] = less(sum, 2 * p);
++                        y[l] = by(rest, w, p);
++                    }
++                }
++            }
++            len *= 2;
++        }
++        for row in a {
++            for l in 0..LANES {
++                row[l] = less(by(row[l], factor, p), p);
++            }
++        }
++    }
++
++    /// The values of integers of size below 2^62.
++    pub fn of_integers(&self, x: &[[i64; LANES]], out: &mut [Row]) {
++        let p = self.p as u64;
++        let (low, high, offset) = (self.word, times(self.word, self.word, p), p - power(2, 94, p));
++        for (x, out) in x.iter().zip(out.iter_mut()) {
++            for l in 0..LANES {
++                let u = (x[l] as u64).wrapping_add(1 << 62);
++                let sum = mul(u, low).wrapping_add(mul(u >> 32, high)).wrapping_add(offset);
++                out[l] = self.shrink(sum) as u32;
++            }
++        }
++        self.forward(out);
++    }
++}
++
++/// The sums of products of four rows of factors with eight lanes, over at most 64 terms below p^2.
++#[inline(always)]
++pub fn four_rows(y: &[Splat], x: &[Row], at: usize) -> [[u64; 8]; 4] {
++    let (mut sums, count) = ([[0u64; 8]; 4], y.len().min(x.len()));
++    assert!(at <= 8 && count <= 64, "the sums fit a word");
++    for b in 0..count {
++        // The barrier keeps the compiler from spreading this loop over vectors, in place of the lanes.
++        core::hint::black_box(());
++        let (y, x) = (&y[b], &x[b][at..at + 8]);
++        for r in 0..4 {
++            for l in 0..8 {
++                sums[r][l] = sums[r][l].wrapping_add(mul(x[l] as u64, y[r][l % 4]));
++            }
++        }
++    }
++    sums
++}
++
++/// The same over 2^32 modulo a prime, below 2^29.01.
++#[inline(never)]
++pub fn four_reduced(prime: &Prime, y: &[Splat], x: &[Row], at: usize) -> [[u64; 8]; 4] {
++    let mut sums = four_rows(y, x, at);
++    for x in sums.as_flattened_mut() {
++        *x = prime.shrink(prime.fold(*x));
++    }
++    sums
++}
++
++/// Adds the products of four such rows with eight lanes of four rows.
++#[inline(never)]
++pub fn add_four(sum: &mut Wide, t: &[[u64; 8]; 4], z: &[Row], at: usize) {
++    let (sum, z) =
++        (&mut sum[at..at + 8], [&z[0][at..at + 8], &z[1][at..at + 8], &z[2][at..at + 8], &z[3][at..at + 8]]);
++    let mut out = [0u64; 8];
++    for l in 0..8 {
++        let first = mul(t[0][l], z[0][l] as u64).wrapping_add(mul(t[1][l], z[1][l] as u64));
++        let second = mul(t[2][l], z[2][l] as u64).wrapping_add(mul(t[3][l], z[3][l] as u64));
++        out[l] = sum[l].wrapping_add(first).wrapping_add(second);
++    }
++    sum.copy_from_slice(&out);
++}
++
++/// Adds the products of row i with the row y(i), lane by lane, to four words.
++pub fn add_dots<'a>(sums: &mut [[u64; 4]], rows: &[Row], y: impl Fn(usize) -> &'a Row) {
++    for (i, (sum, x)) in sums.iter_mut().zip(rows).enumerate() {
++        core::hint::black_box(());
++        let (y, mut out) = (y(i), *sum);
++        for four in 0..4 {
++            for l in 0..4 {
++                out[l] = out[l].wrapping_add(mul(x[4 * four + l] as u64, y[4 * four + l] as u64));
++            }
++        }
++        *sum = out;
++    }
++}
++
++/// Adds each row times its own factor.
++pub fn add_times(sums: &mut [Wide], rows: &[Row], factor: impl Fn(usize) -> u32) {
++    for (i, (sum, row)) in sums.iter_mut().zip(rows).enumerate() {
++        let (y, mut out) = (factor(i) as u64, *sum);
++        for l in 0..LANES {
++            out[l] = out[l].wrapping_add(mul(row[l] as u64, y));
++        }
++        *sum = out;
++    }
++}
++
++/// The sums of products of one row of factors with all lanes, over at most 64 terms.
++#[inline(never)]
++pub fn one_row(y: &[u32], x: &[Row]) -> Wide {
++    let (mut sums, count) = ([0u64; LANES], y.len().min(x.len()));
++    assert!(count <= 64, "the sums fit a word");
++    for b in 0..count {
++        core::hint::black_box(());
++        for l in 0..LANES {
++            sums[l] = sums[l].wrapping_add(mul(x[b][l] as u64, y[b] as u64));
++        }
++    }
++    sums
++}
++
++/// Residues modulo a modulus Q, read as the integer that sums x_g Q/p_g. It lies below 4Q and is x_g times the cofactor
++/// m_g = Q/p_g modulo p_g, which Back takes out again.
++pub struct Lift {
++    modulus: Modulus,
++    factors: Vec<[u64; 8]>,
++}
++
++fn cofactor(modulus: Modulus, skip: usize, m: u64) -> u64 {
++    (modulus.first()..modulus.end()).filter(|&g| g != skip).fold(1, |x, g| times(x, PRIMES[g].value % m, m))
++}
++
++impl Lift {
++    pub fn new(modulus: Modulus) -> Self {
++        let mut factors = vec![[0; 8]; PAIRS.len()];
++        for c in 0..PAIRS.len() {
++            let (p, word) = (prime(c).p as u64, prime(c).word);
++            for g in modulus.first()..modulus.end() {
++                factors[c][2 * g] = times(cofactor(modulus, g, p), word, p);
++                factors[c][2 * g + 1] = times(factors[c][2 * g], word, p);
++            }
++        }
++        Self { modulus, factors }
++    }
++
++    pub fn bits(modulus: Modulus) -> u32 {
++        modulus.value().bits() + 2
++    }
++
++    /// The values modulo prime c of the residues in raw, which holds row i of prime g at place 4 i + g.
++    pub fn values(&self, c: usize, raw: &[Wide], out: &mut [Row]) {
++        match self.modulus {
++            Modulus::Q1 => self.among::<0, 4>(c, raw, out),
++            Modulus::Q2 => self.among::<0, 3>(c, raw, out),
++            _ => self.among::<1, 3>(c, raw, out),
++        }
++    }
++
++    fn among<const FIRST: usize, const END: usize>(&self, c: usize, raw: &[Wide], out: &mut [Row]) {
++        assert!((self.modulus.first(), self.modulus.end()) == (FIRST, END), "the modulus is one of three");
++        let (prime, f) = (prime(c), self.factors[c]);
++        for (x, out) in raw.as_chunks::<4>().0.iter().zip(out.iter_mut()) {
++            for l in 0..LANES {
++                let mut sum = 0u64;
++                for g in FIRST..END {
++                    sum = sum
++                        .wrapping_add(mul(x[g][l], f[2 * g]))
++                        .wrapping_add(mul(x[g][l] >> 32, f[2 * g + 1]));
++                }
++                out[l] = prime.shrink(prime.fold(sum)) as u32;
++            }
++        }
++        prime.forward(out);
++    }
++
++    /// The inverse of m_g to this power, modulo each prime of the modulus.
++    pub fn undo(&self, exponent: u64) -> [u64; 4] {
++        let mut out = [0; 4];
++        for g in self.modulus.first()..self.modulus.end() {
++            let p = PRIMES[g].value;
++            out[g] = power(power(cofactor(self.modulus, g, p), p - 2, p), exponent, p);
++        }
++        out
++    }
++}
++
++/// The way back from values modulo the first primes. With M their product, an integer x is the sum of y_c M/p_c less
++/// k M, where k is the sum of y_c/p_c, rounded.
++pub struct Back {
++    pub count: usize,
++    d: usize,
++    factors: Vec<(u32, u32)>,
++    reciprocals: Vec<u64>,
++}
++
++impl Back {
++    /// For values that went through this many reductions, each of which left a factor 2^-32.
++    pub fn new(count: usize, d: usize, reductions: u64) -> Self {
++        let (mut factors, mut reciprocals) = (Vec::new(), Vec::new());
++        for c in 0..count {
++            let p = prime(c).p as u64;
++            let whole = times(Self::part(count, c, p), d as u64, p);
++            let factor = times(power(whole, p - 2, p), power(2, 32 * reductions, p), p) as u32;
++            factors.push((factor, quotient(factor, p as u32)));
++            reciprocals.push((1 << 59) / p);
++        }
++        Self { count, d, factors, reciprocals }
++    }
++
++    /// M/p_c mod m, and -M mod m for c = count.
++    fn part(count: usize, c: usize, m: u64) -> u64 {
++        let x = (0..count).filter(|&e| e != c).fold(1, |x, e| times(x, prime(e).p as u64 % m, m));
++        if c == count { (m - x) % m } else { x }
++    }
++
++    /// Turns the sheets of all primes, one after another, into the digits y_c, and writes k on one more sheet.
++    pub fn digits(&self, a: &mut [Row]) {
++        let (y, k) = a[..self.d * (self.count + 1)].split_at_mut(self.d * self.count);
++        for c in 0..self.count {
++            prime(c).backward(&mut y[self.d * c..self.d * (c + 1)], self.factors[c]);
++        }
++        for i in 0..self.d {
++            let mut sum = [1u64 << 58; LANES];
++            for c in 0..self.count {
++                let (row, reciprocal) = (&y[self.d * c + i], self.reciprocals[c]);
++                for l in 0..LANES {
++                    sum[l] = sum[l].wrapping_add(mul(row[l] as u64, reciprocal));
++                }
++            }
++            for l in 0..LANES {
++                k[i][l] = (sum[l] >> 59) as u32;
++            }
++        }
++    }
++
++    /// The sums over all digits of row i times one list of factors.
++    #[inline(always)]
++    fn weighed(&self, digits: &[Row], i: usize, factors: &[u64]) -> Wide {
++        let mut sum = [0u64; LANES];
++        for c in 0..self.count + 1 {
++            core::hint::black_box(());
++            let row = &digits[self.d * c + i];
++            for l in 0..LANES {
++                sum[l] = sum[l].wrapping_add(mul(row[l] as u64, factors[c]));
++            }
++        }
++        sum
++    }
++
++    /// The factors that give x times scale modulo prime g of Q1, in two limbs of 25 bits.
++    pub fn toward(&self, g: usize, scale: u64) -> [Vec<u64>; 2] {
++        let p = PRIMES[g];
++        let whole = Vec::from_iter(
++            (0..=self.count).map(|c| p.grow(p.mul(Self::part(self.count, c, p.value), scale))),
++        );
++        [whole.iter().map(|x| x & ((1 << 25) - 1)).collect(), whole.iter().map(|x| x >> 25).collect()]
++    }
++
++    /// Writes coefficient i of lane l modulo prime g at the place d l + i, for the first lanes.
++    pub fn residues(&self, digits: &[Row], g: usize, factors: &[Vec<u64>; 2], lanes: usize, out: &mut [u64]) {
++        for i in 0..self.d {
++            let (low, high) = (self.weighed(digits, i, &factors[0]), self.weighed(digits, i, &factors[1]));
++            for l in 0..lanes {
++                let sum = (low[l] as i128).wrapping_add((high[l] as i128) << 25);
++                out[self.d * l + i] = PRIMES[g].shrink(sum);
++            }
++        }
++    }
++
++    /// M/p_c and -M modulo 2^192.
++    fn exact(&self) -> Vec<I192> {
++        let part =
++            |c| (0..self.count).filter(|&e| e != c).fold(I192::ONE, |x, e| x.mul_u64(prime(e).p as u64));
++        Vec::from_iter((0..=self.count).map(|c| if c == self.count { part(c).negate() } else { part(c) }))
++    }
++
++    /// The same as integers of size below 2^127, for at most seven primes.
++    pub fn integers(&self, digits: &[Row], out: &mut [i128]) {
++        assert!(self.count < 8, "the sums fit a word");
++        let exact = self.exact();
++        let limbs = [0, 1, 2, 3].map(|j| Vec::from_iter(exact.iter().map(|x| x.shr(32 * j).0[0] & LOW)));
++        for i in 0..self.d {
++            let sums = [0, 1, 2, 3].map(|j| self.weighed(digits, i, &limbs[j]));
++            for l in 0..LANES {
++                let low = (sums[0][l] as u128).wrapping_add((sums[1][l] as u128) << 32);
++                let high = ((sums[2][l] as u128) << 64).wrapping_add((sums[3][l] as u128) << 96);
++                out[self.d * l + i] = low.wrapping_add(high) as i128;
++            }
++        }
++    }
++
++    /// The constant term of lane l, of size below 2^191.
++    pub fn constant(&self, digits: &[Row], l: usize) -> I192 {
++        let exact = self.exact();
++        (0..=self.count).fold(I192::ZERO, |x, c| x.add(exact[c].mul_u64(digits[self.d * c][l] as u64)))
++    }
++
++    /// For each of the first primes, the factors that give an integer below 2^197 with the residue of x mod Q1.
++    pub fn again(&self, count: usize) -> Vec<Vec<u64>> {
++        let part = |c| Modulus::Q1.value_of([0, 1, 2, 3].map(|g| Self::part(self.count, c, PRIMES[g].value)));
++        let parts = Vec::from_iter((0..=self.count).map(part));
++        let rest = |x: &I192, p: u64| {
++            x.0.iter().rev().fold(0, |r, &w| (((r as u128) << 64 | w as u128) % p as u128) as u64)
++        };
++        let factor = |e: usize, x| times(rest(x, prime(e).p as u64), prime(e).word, prime(e).p as u64);
++        Vec::from_iter((0..count).map(|e| parts.iter().map(|x| factor(e, x)).collect()))
++    }
++
++    /// The values of this integer modulo prime e.
++    pub fn values(&self, digits: &[Row], e: usize, factors: &[u64], out: &mut [Row]) {
++        let prime = prime(e);
++        for i in 0..self.d {
++            let sum = self.weighed(digits, i, factors);
++            for l in 0..LANES {
++                out[i][l] = prime.shrink(sum[l]) as u32;
++            }
++        }
++        prime.forward(out);
++    }
++}
+--- a/moulin/mpc/src/engine/modules/lists.rs
++++ b/moulin/mpc/src/engine/modules/lists.rs
+@@ -0,0 +1,358 @@
++//! The projections of all lists (E2), and the twelve linking claims (E6). The reading of a matrix is that of project.rs,
++//! on spans of any length.
++use super::super::params::{LINK_MODULI, LINKS, LINKS_EACH, ROWS};
++use super::sizes::Sizes;
++use crate::error::{Abort, check};
++use crate::hash::{Four, Words};
++use crate::ring::{BASE, Evals, I192, N, PRIMES, Residues, Sums};
++use crate::secret::Secret;
++use crate::toss::Coin;
++use crate::wire::{Vector, read_long, write_long};
++
++const GROUPS: usize = ROWS / 4;
++const CODES: usize = 81;
++const BLOCK: usize = 16;
++
++/// The matrix of list k, counted from 0, read span by span.
++struct Matrix {
++    streams: Vec<Four>,
++    codes: Vec<[[u8; BLOCK]; GROUPS]>,
++}
++
++impl Matrix {
++    fn new(toss: &Coin, k: usize) -> Self {
++        let four = |group: usize| Four::new([0, 1, 2, 3].map(|r| toss.stream(k + 1, 4 * group + r)));
++        Self { streams: (0..GROUPS).map(four).collect(), codes: Vec::new() }
++    }
++
++    fn next_span(&mut self, len: usize) {
++        self.codes.resize(len / BLOCK, [[0; BLOCK]; GROUPS]);
++        for group in 0..GROUPS {
++            for pair in 0..self.codes.len() / 2 {
++                let codes = codes_of(self.streams[group].four());
++                for c in 0..BLOCK {
++                    self.codes[2 * pair][group][c] = (codes[c % 4] >> (8 * (c / 4))) as u8;
++                    self.codes[2 * pair + 1][group][c] = (codes[c % 4] >> (32 + 8 * (c / 4))) as u8;
++                }
++            }
++        }
++    }
++
++    fn skip(&mut self, len: usize) {
++        (0..len).step_by(N).for_each(|at| self.next_span(N.min(len - at)));
++    }
++}
++
++fn codes_of(words: [u64; 4]) -> [u64; 4] {
++    let mut codes = [0u64; 4];
++    for s in 0..4 {
++        for k in 0..4 {
++            let word = words[3 - k] >> (2 * s);
++            let first = word & 0x0101_0101_0101_0101;
++            codes[s] = codes[s].wrapping_mul(3).wrapping_add(first).wrapping_add(first & word >> 1);
++        }
++    }
++    codes
++}
++
++fn entry(code: usize, row: usize) -> i64 {
++    let digit = code / [1, 3, 9, 27][row] % 3;
++    if digit == 2 { -1 } else { digit as i64 }
++}
++
++/// The wire form of projection k at one party.
++pub fn form(s: &Sizes, k: usize) -> Vector {
++    Vector::integers(ROWS, s.bits[s.kind(k)])
++}
++
++/// E2 on each list.
++fn short(s: &Sizes, projections: &[i128], parties: usize) -> bool {
++    let mut outside = 0;
++    for k in 0..s.lists() {
++        let mut squares = I192::ZERO;
++        for &x in &projections[ROWS * k..ROWS * (k + 1)] {
++            squares = squares.add(I192::from_i128(x).mul_i128(x));
++        }
++        outside |= s.pb[s.kind(k)].mul_u64((parties * parties) as u64).sub(squares).sign();
++    }
++    ct::open(outside) == 0
++}
++
++/// One matrix times a party's own list.
++pub struct Projector {
++    matrix: Matrix,
++    sums: Secret<Vec<i128>>,
++}
++
++impl Projector {
++    pub fn new(toss: &Coin, k: usize) -> Self {
++        Self { matrix: Matrix::new(toss, k), sums: Secret::new(vec![0; GROUPS * 256]) }
++    }
++
++    pub fn skip(&mut self, len: usize) {
++        self.matrix.skip(len);
++    }
++
++    pub fn add(&mut self, values: &[i64]) {
++        for span in values.chunks(N) {
++            self.matrix.next_span(span.len());
++            for group in 0..GROUPS {
++                let sums = &mut self.sums[256 * group..256 * (group + 1)];
++                for (codes, x) in self.matrix.codes.iter().zip(span.as_chunks::<BLOCK>().0) {
++                    let codes = codes[group];
++                    for c in 0..BLOCK {
++                        sums[codes[c] as usize] = sums[codes[c] as usize].wrapping_add(x[c] as i128);
++                    }
++                }
++            }
++        }
++    }
++
++    /// Adds the product to 256 masks.
++    pub fn finish(self, masks: &mut [i128]) {
++        for r in 0..ROWS {
++            for code in 0..CODES {
++                let term = self.sums[256 * (r / 4) + code].wrapping_mul(entry(code, r % 4) as i128);
++                masks[r] = masks[r].wrapping_add(term);
++            }
++        }
++    }
++}
++
++/// The fields of a party's projections, once they have passed its own check.
++pub fn write(s: &Sizes, projections: &[i128], tested: bool) -> Result<Vec<Vec<u8>>, Abort> {
++    check(Abort::OwnProjection, !tested || short(s, projections, 1))?;
++    let mut fields = Vec::new();
++    for k in 0..s.lists() {
++        let (bits, mut bytes) = (form(s, k).bits, Vec::new());
++        let shift = |&x: &i128| ct::open(x).wrapping_add(1 << (bits - 1)).clamp(0, (1 << bits) - 1) as u128;
++        write_long(
++            form(s, k),
++            &mut bytes,
++            &Vec::from_iter(projections[ROWS * k..ROWS * (k + 1)].iter().map(shift)),
++        );
++        fields.push(bytes);
++    }
++    Ok(fields)
++}
++
++/// Appends the sums of projection k over this many parties.
++pub fn read(s: &Sizes, k: usize, summed: Vector, bytes: &[u8], parties: usize, projections: &mut Vec<i128>) {
++    let offset = (parties as i128) << (form(s, k).bits - 1);
++    projections.extend(read_long(summed, bytes).into_iter().map(|x| x as i128 - offset));
++}
++
++type Weights = [i64; 4 * LINKS_EACH];
++
++/// Toss 1 and the summed projections, and then the weights bw of toss 2.
++pub struct Links {
++    toss: Coin,
++    projections: Vec<i128>,
++    /// The first list of each group of four claims, and the end.
++    starts: [usize; 4],
++    bw: Vec<Residues>,
++}
++
++impl Links {
++    pub fn new(s: &Sizes, toss: Coin, projections: Vec<i128>, parties: usize) -> Result<Self, Abort> {
++        check(Abort::Projection, short(s, &projections, parties))?;
++        Ok(Self { toss, projections, starts: [0, 1, s.lists() - 1, s.lists()], bw: Vec::new() })
++    }
++
++    /// Draws the weights of each link from toss 2, list after list.
++    pub fn weigh(&mut self, toss: &Coin) {
++        for c in 0..LINKS {
++            let (i, modulus) = (c / LINKS_EACH, LINK_MODULI[c / LINKS_EACH]);
++            let mut weights = Residues::zero(modulus, ROWS * (self.starts[i + 1] - self.starts[i]));
++            for g in modulus.first()..modulus.end() {
++                let mut stream = toss.stream(c, g);
++                weights.row_mut(g).iter_mut().for_each(|w| *w = PRIMES[g].draw(&mut stream));
++            }
++            self.bw.push(weights);
++        }
++    }
++
++    /// A pass over the lists of group i for this many inputs.
++    pub fn pass(&self, i: usize, inputs: usize) -> Pass {
++        let done = vec![Residues::zero(LINK_MODULI[i], LINKS_EACH * BASE); inputs];
++        Pass {
++            i,
++            matrix: None,
++            table: Vec::new(),
++            weights: Vec::new(),
++            d: BASE,
++            span: 0,
++            sums: Vec::new(),
++            passed: 0,
++            done,
++        }
++    }
++
++    /// Moves a pass to list k. Its first span is the mask ym.
++    pub fn start(&self, pass: &mut Pass, k: usize) {
++        let (i, modulus, mut rows) = (pass.i, LINK_MODULI[pass.i], vec![[0; 4 * LINKS_EACH]; ROWS]);
++        for (c, g) in (0..LINKS_EACH * modulus.count()).map(|e| (e % LINKS_EACH, e / LINKS_EACH)) {
++            let row = &self.bw[LINKS_EACH * i + c].row(modulus.first() + g)[ROWS * (k - self.starts[i])..];
++            (0..ROWS).for_each(|r| rows[r][LINKS_EACH * g + c] = row[r] as i64);
++        }
++        pass.table.clear();
++        for at in 0..GROUPS * CODES {
++            let mut sum = [0; 4 * LINKS_EACH];
++            for row in 0..4 {
++                for l in 0..4 * LINKS_EACH {
++                    sum[l] += entry(at % CODES, row) * rows[4 * (at / CODES) + row][l];
++                }
++            }
++            pass.table.push(sum);
++        }
++        pass.matrix = Some(Matrix::new(&self.toss, k));
++        pass.set(BASE, &rows);
++    }
++
++    /// E6.
++    pub fn test(&self, claims: &[Residues]) -> Result<(), Abort> {
++        let mut holds = true;
++        for c in 0..LINKS {
++            let (modulus, at) = (self.bw[c].modulus, ROWS * self.starts[c / LINKS_EACH]);
++            for g in modulus.first()..modulus.end() {
++                let (prime, weights, mut sum) = (PRIMES[g], self.bw[c].row(g), 0);
++                for r in 0..weights.len() {
++                    sum = prime.add(sum, prime.mul(weights[r], prime.of_wide(self.projections[at + r])));
++                }
++                holds &= sum == claims[c].row(g)[0];
++            }
++        }
++        check(Abort::Link, holds)
++    }
++}
++
++/// A coefficient of a lift sums one product of two residues below 2^49 for each value, so 2^22 values fit these bits.
++const LIFT_BITS: u32 = 120;
++const MOST_PASSED: usize = 1 << 22;
++
++/// The four links of one group on several inputs, which come span by span.
++pub struct Pass {
++    i: usize,
++    matrix: Option<Matrix>,
++    table: Vec<Weights>,
++    weights: Vec<Evals>,
++    d: usize,
++    span: usize,
++    sums: Vec<Sums>,
++    passed: usize,
++    done: Vec<Residues>,
++}
++
++/// Coefficient c of part p of a span stands at the place width c + p, as in one element of the span's length.
++fn across(at: usize, d: usize) -> (usize, usize) {
++    let (log, w) = (d.ilog2(), (d / BASE).ilog2());
++    ((at & (d - 1)) >> w, (at >> log << w) + (at & ((1 << w) - 1)))
++}
++
++impl Pass {
++    fn close(&mut self) {
++        let modulus = LINK_MODULI[self.i];
++        while let Some(sum) = self.sums.pop() {
++            let (input, g) =
++                (self.sums.len() / modulus.count(), modulus.first() + self.sums.len() % modulus.count());
++            let mut part = vec![0; LINKS_EACH * BASE];
++            sum.residues(PRIMES[g], &mut part);
++            let row = self.done[input].row_mut(g);
++            (0..part.len()).for_each(|at| row[at] = PRIMES[g].add(row[at], part[at]));
++        }
++        self.passed = 0;
++    }
++
++    /// For weights w on a span of elements of degree d, the factors w_0 - sum of w_c Y^(128 - c) of all parts.
++    fn set(&mut self, d: usize, weights: &[Weights]) {
++        let (modulus, len) = (LINK_MODULI[self.i], weights.len());
++        if self.passed + len > MOST_PASSED {
++            self.close();
++        }
++        while self.sums.len() < self.done.len() * modulus.count() {
++            self.sums.push(Sums::zero(BASE, LIFT_BITS, LINKS_EACH * BASE));
++        }
++        (self.d, self.span, self.passed) = (d, len, self.passed + len);
++        self.weights.clear();
++        for g in 0..modulus.count() {
++            let (prime, mut factors) = (PRIMES[modulus.first() + g], vec![0; LINKS_EACH * len]);
++            for at in 0..len {
++                let (c, part) = across(at, d);
++                let (to, sign) = if c == 0 { (part, 1) } else { (len / BASE * (BASE - c) + part, -1) };
++                for link in 0..LINKS_EACH {
++                    factors[len * link + to] =
++                        sign * prime.centre(prime.of(weights[at][LINKS_EACH * g + link]));
++                }
++            }
++            self.weights.push(Evals::of_parts(len, LIFT_BITS, &factors));
++        }
++    }
++
++    pub fn skip(&mut self, len: usize) {
++        self.matrix.as_mut().expect("a list has started").skip(len);
++    }
++
++    /// Moves to the next span, of this many values in elements of degree d.
++    fn next_span(&mut self, d: usize, len: usize) {
++        let (matrix, mut weights) =
++            (self.matrix.as_mut().expect("a list has started"), vec![[0; 4 * LINKS_EACH]; len]);
++        matrix.next_span(len);
++        for first in (0..matrix.codes.len()).step_by(32) {
++            for eighth in 0..GROUPS / 8 {
++                let table = &self.table[8 * CODES * eighth..8 * CODES * (eighth + 1)];
++                for b in first..matrix.codes.len().min(first + 32) {
++                    add_entries(
++                        &mut weights[BLOCK * b..BLOCK * (b + 1)],
++                        table,
++                        &matrix.codes[b],
++                        8 * eighth,
++                    );
++                }
++            }
++        }
++        self.set(d, &weights);
++    }
++
++    /// Adds one input's values on the current span, which start at this place.
++    pub fn add(&mut self, input: usize, values: &Residues, start: usize) {
++        let (modulus, len) = (LINK_MODULI[self.i], self.span);
++        for g in 0..modulus.count() {
++            let (centred, mut moved) =
++                (values.centred_row(modulus.first() + g, start, len), Secret::new(vec![0; len]));
++            for at in 0..len {
++                let (c, part) = across(at, self.d);
++                moved[len / BASE * c + part] = centred[at];
++            }
++            let x = Evals::of_parts(len, LIFT_BITS, &moved);
++            self.sums[modulus.count() * input + g].add_inner(&self.weights[g], &x);
++        }
++    }
++
++    /// Passes the next values of the list, on all inputs.
++    pub fn run(&mut self, d: usize, inputs: &[&Residues]) {
++        for start in (0..inputs[0].len).step_by(N) {
++            self.next_span(d, N.min(inputs[0].len - start));
++            (0..inputs.len()).for_each(|input| self.add(input, inputs[input], start));
++        }
++    }
++
++    /// The four claims of each input.
++    pub fn finish(mut self) -> Vec<Residues> {
++        self.close();
++        self.done
++    }
++}
++
++#[inline(always)]
++fn add_entries(weights: &mut [Weights], table: &[Weights], codes: &[[u8; BLOCK]; GROUPS], first: usize) {
++    for c in 0..BLOCK {
++        let mut sum = weights[c];
++        for k in 0..8 {
++            let term = &table[CODES * k + codes[first + k][c] as usize];
++            for l in 0..4 * LINKS_EACH {
++                sum[l] = sum[l].wrapping_add(term[l]);
++            }
++        }
++        weights[c] = sum;
++    }
++}
+--- a/moulin/mpc/src/engine/modules/maps.rs
++++ b/moulin/mpc/src/engine/modules/maps.rs
+@@ -0,0 +1,298 @@
++//! The fields of the upload and the joint key as maps of a party's secrets.
++use super::super::Setting;
++use super::super::params::THETA;
++use super::super::relations::Challenge;
++use super::super::sample::Short;
++use super::lanes::LANES;
++use super::product::{Small, count, gather, put, times};
++use super::sizes::{PACK_BASE, PACK_ERROR, PACK_GAP, Sizes, UPSILON};
++use super::string::Matrix;
++use crate::ring::{BASE, I192, Modulus, Residues};
++use crate::secret::Secret;
++use crate::wire::{Vector, read_long, write_long};
++
++/// What the maps act on: a party's secrets, its masks, or the responses. x holds sk and then tk, row by row.
++#[derive(Default)]
++pub struct Values {
++    pub x: Short,
++    pub uk: Short,
++    pub wk: Short,
++    pub rk: Vec<Short>,
++    pub ck: Short,
++    pub cn: Short,
++    pub lk: Short,
++    /// Each value but those of lk is at most 2^bits in size.
++    pub bits: u32,
++}
++
++pub struct Fields {
++    pub ua: Vec<Residues>,
++    pub ka: Residues,
++    pub kb: Residues,
++    pub ub: Residues,
++    pub uc: Residues,
++    pub ca: Residues,
++    pub cb: Residues,
++    pub cm: Residues,
++}
++
++/// A matrix of the string times each row of y. The sum for row r of the matrix and row a of y is entry place(r, a).
++fn string_times(
++    s: &Sizes,
++    mut m: Matrix,
++    rows: usize,
++    y: &Small,
++    place: impl Fn(usize, usize) -> usize,
++) -> Residues {
++    let (modulus, mut out) = (m.modulus, Residues::zero(m.modulus, rows * y.rows * s.d));
++    let take = |r, a, sums: &Residues| {
++        (0..LANES.min(rows - r)).for_each(|l| put(sums, l, s.d, &mut out, s.d * place(r + l, a)))
++    };
++    times(modulus, rows, |r, b, raw| m.fill(r, b, raw), y, |_| 0..y.rows, take);
++    out
++}
++
++/// One list of elements as a matrix of one row.
++fn list(s: &Sizes, modulus: Modulus, bits: u32, x: &[i64]) -> Small {
++    Small::new(s.d, count(modulus, bits, x.len()), (1, x.len() / s.d), x, |_, b| s.d * b)
++}
++
++/// The first parts of a list of elements.
++fn low(s: &Sizes, x: &Residues) -> Residues {
++    let (mut out, w) = (Residues::zero(x.modulus, s.low()), s.d / BASE);
++    for g in x.modulus.first()..x.modulus.end() {
++        let (from, to) = (x.row(g), out.row_mut(g));
++        for i in 0..s.low() {
++            let part = i / BASE;
++            to[i] = from[s.d * (part / w) + w * (i % BASE) + part % w];
++        }
++    }
++    out
++}
++
++fn gapped(modulus: Modulus, gap: I192, values: &[i64]) -> Residues {
++    let mut out = Residues::of(modulus, values);
++    out.scale(gap);
++    out
++}
++
++/// The gap times pack_3(X, uk).
++fn pack(s: &Sizes, x: &Values) -> Residues {
++    let (d, mut packed) = (s.d, Secret::new(vec![0i128; s.uc() * s.d]));
++    for m in 0..s.packed() {
++        let weight = [1, PACK_BASE, PACK_BASE * PACK_BASE][m % 3];
++        let from = if d * m < x.x.len() { &x.x[d * m..] } else { &x.uk[d * m - x.x.len()..] };
++        for i in 0..d {
++            let to = &mut packed[d * (m / 3) + i];
++            *to = to.wrapping_add(weight.wrapping_mul(from[i] as i128));
++        }
++    }
++    let mut out = Residues::of_wide(Modulus::Q2, &packed);
++    out.scale(I192::from_i128(PACK_GAP));
++    out
++}
++
++/// E5 on Uc: the responses for X and uk, and whether they, the error and the unused places keep their bounds.
++pub fn unpack(s: &Sizes, sum: &Residues, parties: usize, bound: i128) -> (Short, Short, bool) {
++    let (d, mut all, mut holds) = (s.d, vec![0; 3 * sum.len], true);
++    for i in 0..sum.len {
++        let value = sum.centred(i).low_i128();
++        let mut rest = (value + PACK_GAP / 2).div_euclid(PACK_GAP);
++        holds &= (value - rest * PACK_GAP).abs() <= PACK_ERROR * parties as i128;
++        for k in 0..3 {
++            let next = if k < 2 { (rest + PACK_BASE / 2).div_euclid(PACK_BASE) } else { 0 };
++            let (digit, m) = (rest - next * PACK_BASE, 3 * (i / d) + k);
++            holds &= digit.abs() <= if m < s.packed() { bound } else { 0 };
++            (all[d * m + i % d], rest) = (digit as i64, next);
++        }
++    }
++    let cut = (s.k2 + 1) * s.k1 * d;
++    (Secret::new(all[..cut].to_vec()), Secret::new(all[cut..d * s.packed()].to_vec()), holds)
++}
++
++/// X with its rows and columns exchanged, and uk, for products modulo this modulus.
++fn factors(s: &Sizes, modulus: Modulus, x: &Values) -> (Small, Small) {
++    let count = count(modulus, x.bits, s.d * (s.k2 + 1));
++    let turned = Small::new(s.d, count, (s.k1, s.k2 + 1), &x.x, |a, b| s.d * (s.k1 * b + a));
++    (turned, Small::new(s.d, count, (s.k1, s.k2), &x.uk, |a, b| s.d * (s.k2 * a + b)))
++}
++
++/// The triangle of Kb X + uk Ka.
++pub fn key_terms(s: &Sizes, ka: &Residues, kb: &Residues, x: &Values) -> Residues {
++    let (d, k, modulus) = (s.d, s.k1, ka.modulus);
++    let ((turned, uk), zero) = (factors(s, modulus, x), Residues::zero(modulus, d * s.triangle()));
++    let (mut first, mut second) = (zero.clone(), zero);
++    let fill =
++        |r, b, raw: &mut _| gather(kb, d, |l| (r + l < k).then_some(d * ((s.k2 + 1) * (r + l) + b)), raw);
++    let take = |r, a: usize, sums: &Residues| {
++        (0..LANES).filter(|l| r + l <= a).for_each(|l| put(sums, l, d, &mut first, d * s.entry(r + l, a)))
++    };
++    times(modulus, k, fill, &turned, |r| r..k, take);
++    let fill = |r, b, raw: &mut _| gather(ka, d, |l| (r + l < k).then_some(d * (k * b + r + l)), raw);
++    let take = |r, a, sums: &Residues| {
++        let kept = |l: &usize| a <= r + l && r + l < k;
++        (0..LANES).filter(kept).for_each(|l| put(sums, l, d, &mut second, d * s.entry(a, r + l)))
++    };
++    times(modulus, k, fill, &uk, |r| 0..k.min(r + LANES), take);
++    first.add(&second);
++    first
++}
++
++fn integers(x: &Residues) -> Short {
++    Secret::new(Vec::from_iter((0..x.len).map(|i| x.centred(i).low_i64())))
++}
++
++/// os and on, on a party's own values.
++pub fn own_terms(s: &Sizes, x: &Values, e0: &[i64], e1: &[i64]) -> (Short, Short) {
++    let (d, k, q) = (s.d, s.k1, Modulus::Q3);
++    let (sk, mut os) = (Residues::of(q, &x.x[..k * d]), Residues::zero(q, d * s.triangle()));
++    let column = Small::new(d, count(q, x.bits, d), (k, 1), &x.x, |a, _| d * a);
++    let take = |r, a: usize, sums: &Residues| {
++        (0..LANES).filter(|l| r + l <= a).for_each(|l| put(sums, l, d, &mut os, d * s.entry(r + l, a)))
++    };
++    times(
++        q,
++        k,
++        |r, _, raw| gather(&sk, d, |l| (r + l < k).then_some(d * (r + l)), raw),
++        &column,
++        |r| r..k,
++        take,
++    );
++    (integers(&os), integers(&key_terms(s, &Residues::of(q, e0), &Residues::of(q, e1), x)))
++}
++
++/// The map of Ko plus its error.
++pub fn key_step(s: &Sizes, sums: &Fields, x: &Values, fk: &[i64]) -> Residues {
++    let mut step = key_terms(s, &sums.ka, &sums.kb, x);
++    step.add(&gapped(Modulus::Q2, UPSILON, &x.lk));
++    step.add_integers(fk);
++    step
++}
++
++impl Fields {
++    /// Fields of zeros, with Ua at the places where x has rk.
++    pub fn zero(s: &Sizes, x: &Values) -> Self {
++        Self {
++            ua: x.rk.iter().map(|rk| Residues::zero(Modulus::Q3, rk.len())).collect(),
++            ka: Residues::zero(Modulus::Q2, s.k2 * s.k1 * s.d),
++            kb: Residues::zero(Modulus::Q2, s.k1 * (s.k2 + 1) * s.d),
++            ub: Residues::zero(Modulus::Q3, 2 * s.k2 * s.d),
++            uc: Residues::zero(Modulus::Q2, s.uc() * s.d),
++            ca: Residues::zero(Modulus::Q3, s.k1 * s.d),
++            cb: Residues::zero(Modulus::Q3, s.low()),
++            cm: Residues::zero(Modulus::Q1, s.low()),
++        }
++    }
++
++    /// Takes away the terms of the maps in rk and ck.
++    pub fn sub_open_terms(&mut self, s: &Sizes, setting: &Setting, x: &Values) {
++        let matrix = |name, modulus, rows| Matrix::new(name, s.digit, None, modulus, 0, rows, s.d);
++        let held = Vec::from_iter((0..x.rk.len()).filter(|&j| !x.rk[j].is_empty()));
++        let (mut all, len) = (Short::default(), s.k3 * s.d);
++        for &j in &held {
++            all.extend_from_slice(&x.rk[j]);
++            let first = 128 * (setting.parties[j] as usize - 1);
++            let v = Matrix::new("w", s.digit, setting.seed, Modulus::Q3, first, 2 * s.k2, s.d);
++            self.ub.sub(&string_times(s, v, 2 * s.k2, &list(s, Modulus::Q3, x.bits, &x.rk[j]), |r, _| r));
++        }
++        let rk = Small::new(s.d, count(Modulus::Q3, x.bits, len), (held.len(), s.k3), &all, |a, b| {
++            len * a + s.d * b
++        });
++        let ua = string_times(s, matrix("ae", Modulus::Q3, s.k3), s.k3, &rk, |r, a| s.k3 * a + r);
++        (0..held.len()).for_each(|a| self.ua[held[a]].sub(&ua.slice(Modulus::Q3, len * a, len)));
++        let (rows, ck) = (s.low_rows(), list(s, Modulus::Q3, x.bits, &x.ck));
++        self.ca.sub(&string_times(s, matrix("ca", Modulus::Q3, s.k1), s.k1, &ck, |r, _| r));
++        self.cb.sub(&low(s, &string_times(s, matrix("cb", Modulus::Q3, rows), rows, &ck, |r, _| r)));
++        let ck = list(s, Modulus::Q1, x.bits, &x.ck);
++        self.cm.sub(&low(s, &string_times(s, matrix("cm", Modulus::Q1, rows), rows, &ck, |r, _| r)));
++    }
++
++    /// Takes away the terms in wk.
++    pub fn sub_second_level(&mut self, s: &Sizes, x: &Values) {
++        let (count, rows) = (count(Modulus::Q2, x.bits, s.k2 * s.d), s.uc() / 2);
++        let wk = Small::new(s.d, count, (2, s.k2), &x.wk, |a, b| s.d * (2 * b + a));
++        let v = Matrix::new("vp", s.digit, None, Modulus::Q2, 0, rows, s.d);
++        self.uc.sub(&string_times(s, v, rows, &wk, |r, a| 2 * r + a));
++        self.ub.sub(&gapped(Modulus::Q3, THETA, &x.wk));
++    }
++
++    /// Takes away the terms in X, uk and cn.
++    pub fn sub_gap_terms(&mut self, s: &Sizes, x: &Values) {
++        let (d, k, q, (turned, uk)) = (s.d, s.k2 + 1, Modulus::Q2, factors(s, Modulus::Q2, x));
++        let (mut matrix, mut ka) =
++            (Matrix::new("ka", s.digit, None, q, 0, s.k2, d), Residues::zero(q, s.k2 * k * d));
++        let mut terms = Residues::zero(q, self.ka.len);
++        let fill = |r: usize, b, raw: &mut [[u64; LANES]]| {
++            matrix.fill(r, b, raw);
++            for (g, l) in (0..3 * LANES).map(|e| (e / LANES, e % LANES)).filter(|(_, l)| r + l < s.k2) {
++                (0..d).for_each(|i| ka.row_mut(g)[d * (k * (r + l) + b) + i] = raw[4 * i + g][l]);
++            }
++        };
++        let take = |r, a, sums: &Residues| {
++            (0..LANES.min(s.k2 - r)).for_each(|l| put(sums, l, d, &mut terms, d * (s.k1 * (r + l) + a)))
++        };
++        times(q, s.k2, fill, &turned, |_| 0..s.k1, take);
++        self.ka.sub(&terms);
++        let (mut terms, mut sk) = (Residues::zero(q, self.kb.len), Secret::new(vec![0; self.kb.len]));
++        let fill = |r, b, raw: &mut _| gather(&ka, d, |l| (r + l < k).then_some(d * (k * b + r + l)), raw);
++        let take = |r, a, sums: &Residues| {
++            (0..LANES.min(k - r)).for_each(|l| put(sums, l, d, &mut terms, d * (k * a + r + l)))
++        };
++        times(q, k, fill, &uk, |_| 0..s.k1, take);
++        self.kb.add(&terms);
++        (0..s.k1).for_each(|a| sk[d * k * a..d * (k * a + 1)].copy_from_slice(&x.x[d * a..d * (a + 1)]));
++        self.kb.sub(&gapped(q, UPSILON, &sk));
++        self.uc.sub(&pack(s, x));
++        self.cb.sub(&gapped(Modulus::Q3, THETA, &x.cn));
++        self.cm.sub(&Residues::of(Modulus::Q1, &x.cn));
++    }
++
++    /// Minus the maps on x.
++    pub fn negated_maps(s: &Sizes, setting: &Setting, x: &Values) -> Self {
++        let mut out = Self::zero(s, x);
++        out.sub_open_terms(s, setting, x);
++        out.sub_second_level(s, x);
++        out.sub_gap_terms(s, x);
++        out
++    }
++
++    /// The challenge times each field.
++    pub fn times(&self, d: usize, ch: &Challenge) -> Self {
++        Self {
++            ua: self.ua.iter().map(|ua| ch.times_residues(ua, d)).collect(),
++            ka: ch.times_residues(&self.ka, d),
++            kb: ch.times_residues(&self.kb, d),
++            ub: ch.times_residues(&self.ub, d),
++            uc: ch.times_residues(&self.uc, d),
++            ca: ch.times_residues(&self.ca, d),
++            cb: ch.times_residues(&self.cb, BASE),
++            cm: ch.times_residues(&self.cm, BASE),
++        }
++    }
++}
++
++/// The wire form of values mod Q2 without their k low bits.
++pub fn cut_form(count: usize, k: u32) -> Vector {
++    Vector::integers(count, 118 - k)
++}
++
++/// The bytes of values in [0, Q2) over 2^k and rounded, and what the rounding added to each.
++pub fn cut(x: &Residues, k: u32) -> (Vec<u8>, Short) {
++    let (mut values, mut added, mut out) = (vec![0; x.len], Secret::new(vec![0; x.len]), Vec::new());
++    for i in 0..x.len {
++        let whole = x.lift(i);
++        values[i] = whole.rounded(k).low_i128() as u128;
++        added[i] = whole.rounded(k).shl(k).sub(whole).low_i64();
++    }
++    ct::open_slice(&values);
++    write_long(cut_form(x.len, k), &mut out, &values);
++    (out, added)
++}
++
++/// 2^k times a sum of such fields, mod Q2.
++pub fn uncut(k: u32, summed: Vector, bytes: &[u8]) -> Residues {
++    let values = Vec::from_iter(read_long(summed, bytes).into_iter().map(|x| x as i128));
++    let mut x = Residues::of_wide(Modulus::Q2, &values);
++    x.scale(I192::pow2(k));
++    x
++}
+--- a/moulin/mpc/src/engine/modules/mod.rs
++++ b/moulin/mpc/src/engine/modules/mod.rs
+@@ -0,0 +1,330 @@
++//! The engine over modules (proofs/moulin-engine-modules.md, sections 1 to 3): a party's state, the fields of each step,
++//! and the steps up to the products. check.rs holds the final check.
++use core::marker::PhantomData;
++use core::sync::atomic::{AtomicUsize, Ordering};
++
++use super::multiply::{form, top_bits};
++use super::openings::masks;
++use super::params::{CLAIMS, LINKS, NOISE, PRODUCT_MASK, RESPONSE_BITS, ROWS, claim_modulus, product_bits};
++use super::relations::{Challenge, split};
++use super::sample::{Big, Draws, Long, Short, narrow, residues, residues_of, small, uniform, wide};
++use super::{Data, Engine, KeyPad, Setting, Step, products_field};
++use crate::channel::Landed;
++use crate::crs::Crs;
++use crate::error::{Abort, check, due};
++use crate::field::{Fp, P};
++use crate::layout::Layout;
++use crate::program::Program;
++use crate::ring::{BASE, FIELD, I192, Modulus, N, PRIMES, Residues, from_piece_slots, piece_slots};
++use crate::secret::Secret;
++use crate::toss::Coin;
++use crate::wire::{Field, Route, Vector};
++
++mod check;
++mod claims;
++mod lanes;
++mod lists;
++mod maps;
++mod pairs;
++mod product;
++mod sizes;
++mod steps;
++mod string;
++
++pub use string::expanding;
++
++use claims::Lanes;
++use lanes::{Back, LANES, Lift, count_for, mul, prime, sheets};
++use lists::{Links, Projector};
++use maps::{Fields, Values, cut, cut_form, key_step, own_terms, uncut};
++use pairs::{Form, Pass, Unit};
++use product::{Small, count, put, times};
++use sizes::{PACK_CUTS, Sizes, UPSILON};
++
++/// A row of sizes and constants as a type.
++pub trait Row {
++    #[doc(hidden)]
++    const SIZES: &'static Sizes;
++}
++
++macro_rules! rows {
++    ($($name:ident $sizes:ident $text:literal),*) => {$(
++        #[doc = $text]
++        pub struct $name;
++        impl Row for $name {
++            const SIZES: &'static Sizes = &sizes::$sizes;
++        }
++    )*};
++}
++rows!(Five FIVE "Rank 64 at degree 256, for batches of up to 32 attempts.", Three THREE "The same for blocks.",
++      Two TWO "Rank 16 at degree 1,024.", Four FOUR "The ranks 52 and 38 at degree 256.");
++
++static PLANT: AtomicUsize = AtomicUsize::new(0);
++
++/// Makes the party at place 1 tell lie number k in all later sessions. The number 0 ends the lies.
++pub fn plant(k: usize) {
++    PLANT.store(k, Ordering::Relaxed);
++}
++
++const SMALL_BITS: u32 = 6;
++const MASK_BITS: u32 = RESPONSE_BITS - 1;
++/// The constants of lattice.rs and multiply.rs: 1/p_0 modulo the other primes, -Q1 mod P and 1/P mod Q1.
++const OVER_FIRST: I192 = I192([0xdb95_1cf4_80e7_35c8, 0x3_dd82_9907_5e90, 0]);
++const MINUS_Q: u64 = 13_444_305_554_346;
++const OVER_P: I192 = I192([0x1896_fe2a_2f89_83b3, 0xf93f_0b42_955f_1808, 0xf_c6ae_4059]);
++/// A product of two phases sums at most 1,024 terms below 2^104.
++const PRIMES_OF_PHASES: usize = count_for(114);
++
++/// The engine at one party.
++pub struct Modules<R> {
++    row: PhantomData<fn() -> R>,
++    setting: Setting,
++    lie: usize,
++    /// The secrets of the upload: the values of the maps, e_2 to e_6, e_0, e_1, e_6 with its cut, the phases, ym, what Cm
++    /// commits to, and the interval masks iv.
++    own: Values,
++    errors: [Short; 5],
++    e0: Short,
++    e1: Short,
++    e6: Short,
++    phases: Short,
++    ym: Long,
++    committed: Residues,
++    iv: Big,
++    /// os and on, with the interval masks that hide them, and the masks of the final check.
++    terms: [Short; 2],
++    intervals: [Big; 2],
++    masks: Values,
++    error_masks: [Short; 5],
++    /// What the replies gave. A ciphertext is held modulo primes 1 to 3, since it is 0 modulo prime 0.
++    sums: Option<Fields>,
++    ct: Vec<Residues>,
++    ko: Residues,
++    ms: Vec<i64>,
++    /// What Multiply formed for each pair before its masks.
++    formed: Vec<Residues>,
++    toss: Option<Coin>,
++    links: Option<Links>,
++    /// The lanes, their vectors on sk, and the constant terms of the public sides.
++    lanes: Option<(Lanes, Residues, Residues)>,
++    challenge: Option<Challenge>,
++    claims: Vec<Residues>,
++    moves: Vec<Residues>,
++    claim_moves: Vec<Residues>,
++}
++
++/// The lengths of Ua, Ub, Ca, Cb and Uc, which are those of e_2 to e_6.
++fn lengths(s: &Sizes) -> [usize; 5] {
++    [s.k3 * s.d, 2 * s.k2 * s.d, s.k1 * s.d, s.low(), s.uc() * s.d]
++}
++
++/// All values of the maps but lk, and e_2 to e_6, or their masks.
++fn draw(s: &Sizes, setting: &Setting, draws: &Draws, masks: bool) -> (Values, [Short; 5]) {
++    let vector = |name, count| {
++        if masks { narrow(draws, name, 1, super::params::MASK, count) } else { small(draws, name, 0, count) }
++    };
++    let (mut x, len) = (Values::default(), lengths(s));
++    let rk = |place| if place == setting.place { vector("rk", len[0]) } else { Short::default() };
++    x.rk = (0..setting.parties.len()).map(rk).collect();
++    x.x = vector("sk", len[2]);
++    x.x.extend_from_slice(&vector("tk", s.k2 * len[2]));
++    (x.uk, x.wk, x.ck, x.cn) =
++        (vector("uk", s.k2 * len[2]), vector("wk", len[1]), vector("ck", len[2]), vector("cn", len[3]));
++    x.bits = if masks { MASK_BITS } else { SMALL_BITS };
++    (x, [0, 1, 2, 3, 4].map(|i| vector(["e2", "e3", "e4", "e5", "e6"][i], len[i])))
++}
++
++/// What Cm commits to: ym, and then gm with the constant terms 0 for linking claims and lm for opening claims.
++fn committed(s: &Sizes, draws: &Draws, ym: &[i128], lm: &[I192]) -> Residues {
++    let (mut out, gm) =
++        (Residues::zero(Modulus::Q1, s.low()), residues(draws, "gm", 0, Modulus::Q1, CLAIMS * BASE));
++    for g in 0..4 {
++        let (masks, claims) = out.row_mut(g).split_at_mut(s.masked());
++        (0..ym.len()).for_each(|i| masks[i] = PRIMES[g].of_wide(ym[i]));
++        claims.copy_from_slice(gm.row(g));
++        (0..CLAIMS)
++            .for_each(|c| claims[BASE * c] = if c < LINKS { 0 } else { PRIMES[g].of_big(lm[c - LINKS]) });
++    }
++    out
++}
++
++/// A map plus its error, from minus the map.
++fn sent(negated: &Residues, error: &[i64]) -> Residues {
++    let mut field = Residues::of(negated.modulus, error);
++    field.sub(negated);
++    field
++}
++
++/// The phase of ciphertext k and the bytes of the ciphertext over prime 0, from its samples.
++fn encrypt(s: &Sizes, draws: &Draws, mut sample: Residues, k: usize) -> (Short, Vec<u8>) {
++    let (mut phase, first) = (narrow(draws, "nz", k, NOISE, N), PRIMES[0]);
++    for i in 0..N {
++        phase[i] = phase[i].wrapping_sub(first.centre(first.add(first.of(phase[i]), sample.row(0)[i])));
++    }
++    sample.add_integers(&phase);
++    let mut rest = sample.slice(Modulus::Rest, 0, N);
++    rest.scale(OVER_FIRST);
++    (phase, (0..s.pieces()).flat_map(|piece| rest.slice(Modulus::Rest, s.d * piece, s.d).write()).collect())
++}
++
++fn less(mut x: Short, y: &[i64]) -> Short {
++    (0..x.len()).for_each(|i| x[i] = x[i].wrapping_sub(y[i]));
++    x
++}
++
++/// The form of a triangle, and a pass whose primes hold the terms of triangles below 2^bits.
++fn form_of(s: &Sizes, count: usize, y: &[i64], crossed: bool, public: bool) -> Form {
++    let y = Small::new(s.d, count, (1, s.triangle()), y, |_, b| s.d * b).squared(s.k1, |a, b| s.entry(a, b));
++    Form { y, crossed, public }
++}
++
++fn primes_of_forms(s: &Sizes, bound: I192) -> usize {
++    count_for(2 * Lift::bits(Modulus::Q1) + 2 * (s.k1 * s.d).next_power_of_two().ilog2() + bound.bits() + 1)
++}
++
++fn vector_of(s: &Sizes, count: usize, x: &[i64]) -> Small {
++    Small::new(s.d, count, (1, s.k1), x, |_, b| s.d * b)
++}
++
++/// Writes the products of the phases of two units modulo the first primes, over 2^32, for one group.
++fn phase_products(pass: &Pass, units: [&Unit; 2], group: usize, c: usize, out: &mut [lanes::Row]) {
++    let (prime, at) = (prime(c), pass.s.k1 + 2);
++    for i in 0..pass.s.d {
++        let (x, y) = (&pass.rows(units[0], c, i, group)[at], &pass.rows(units[1], c, i, group)[at]);
++        (0..LANES).for_each(|l| out[i][l] = prime.reduce(mul(x[l] as u64, y[l] as u64)));
++    }
++}
++
++fn summed(modulus: Modulus, count: usize) -> Field {
++    Field::new(Route::Summed, &modulus.vectors(count))
++}
++
++fn read_listed(s: &Sizes, landed: &Landed, at: usize) -> Vec<Residues> {
++    (0..landed.senders(at))
++        .map(|place| Residues::read(Modulus::Q3, s.k3 * s.d, landed.entry(at, place)))
++        .collect()
++}
++
++/// The runs of list k from 1 to the last but one, counted from 0: the source, a start and a length. The sources are X,
++/// uk, wk and then what Ka, Kb and Uc hold beyond their maps.
++fn runs(s: &Sizes, k: usize) -> Vec<(usize, usize, usize)> {
++    let (d, blocks) = (s.d, s.blocks());
++    let first = s.width * ((k + blocks - 3 % blocks) % blocks);
++    let width = s.width.min(s.k1 - first);
++    match s.kind(k) {
++        1 => vec![(0, 0, s.k1 * d)],
++        2 => vec![(2, 0, 2 * s.k2 * d)],
++        3 if k < 3 + blocks => {
++            let tk = (0..s.k2).map(|r| (0, d * (s.k1 * (r + 1) + first), width * d));
++            tk.chain((0..s.k2).map(|r| (3, d * (s.k1 * r + first), width * d))).collect()
++        }
++        3 => {
++            vec![(1, d * s.k2 * first, width * s.k2 * d), (4, d * (s.k2 + 1) * first, width * (s.k2 + 1) * d)]
++        }
++        _ => vec![(5, 0, s.uc() * d)],
++    }
++}
++
++impl<R: Row> Modules<R> {
++    /// The party's own list k.
++    fn list(&self, k: usize) -> Short {
++        let (sources, mut out) =
++            ([&self.own.x, &self.own.uk, &self.own.wk, &self.e0, &self.e1, &self.e6], Short::default());
++        runs(R::SIZES, k)
++            .into_iter()
++            .for_each(|(of, start, len)| out.extend_from_slice(&sources[of][start..start + len]));
++        out
++    }
++
++    /// The party's projections, plus ym.
++    fn projections(&self, toss: &Coin) -> Long {
++        let (s, mut out, place) = (R::SIZES, self.ym.clone(), self.setting.place);
++        for k in 0..s.lists() {
++            let mut projector = Projector::new(toss, k);
++            if k == 0 {
++                projector.add(&self.phases);
++            } else if k + 1 < s.lists() {
++                let mut list = self.list(k);
++                if self.lie == 2 && k == 3 {
++                    list[0] -= 300;
++                }
++                if self.lie == 10 && k + 3 == s.lists() {
++                    *list.last_mut().unwrap() -= 300;
++                }
++                projector.add(&list);
++            } else {
++                projector.skip(2 * s.k3 * s.d * place);
++                projector.add(&self.own.rk[place]);
++                projector.add(&self.errors[0]);
++                projector.skip(2 * s.k3 * s.d * (self.setting.parties.len() - 1 - place));
++                projector.add(&self.errors[1]);
++            }
++            projector.finish(&mut out[ROWS * k..ROWS * (k + 1)]);
++        }
++        out
++    }
++
++    /// A party's field of products, and its shares, the slots of -hm. It keeps what it formed for each pair.
++    fn products(&mut self, draws: &Draws) -> (Vec<u8>, Secret<Vec<Fp>>) {
++        let (s, d, layout, parties) =
++            (R::SIZES, R::SIZES.d, &self.setting.layout, self.setting.parties.len());
++        let bound = s.key[0].top().add(I192::pow2(32)).add(s.opened[0].mul_u64(parties as u64));
++        let (primes, first) = (primes_of_forms(s, bound), self.setting.place == 0);
++        let w = less(Secret::new(if first { self.ms.clone() } else { vec![0; self.ms.len()] }), &self.own.lk);
++        let forms = vec![form_of(s, primes, &w, true, first)];
++        let x = vector_of(s, primes, &self.own.x);
++        let pass = Pass { s, ct: &self.ct, x, forms, phases: (&self.phases, PRIMES_OF_PHASES) };
++        let (back, exact, form) = (Back::new(primes, d, 2), Back::new(PRIMES_OF_PHASES, d, 1), form(parties));
++        let (undo, minus_d) = (Lift::new(Modulus::Q1).undo(2), Fp::reduce(P - d as u64));
++        let toward = Vec::from_iter((0..4).map(|g| back.toward(g, undo[g])));
++        let (mut field, mut shares) =
++            (vec![0; form.len() * layout.pairs()], Secret::new(vec![Fp::ZERO; N * layout.pairs()]));
++        let (mut formed, mut own) = (vec![Residues::empty(); layout.pairs()], Secret::new(vec![0i128; N]));
++        let (mut room, lie) = (sheets((PRIMES_OF_PHASES + 1) * d), self.lie);
++        pass.run(
++            layout,
++            &|_| true,
++            false,
++            |_| (),
++            |p, units, mut terms| {
++                let mut x = Residues::zero(Modulus::Q1, N);
++                for (group, digits) in terms[0].chunks_exact_mut((primes + 1) * d).enumerate() {
++                    back.digits(digits);
++                    (0..4).for_each(|g| {
++                        back.residues(digits, g, &toward[g], LANES, &mut x.row_mut(g)[LANES * d * group..])
++                    });
++                    (0..PRIMES_OF_PHASES)
++                        .for_each(|c| phase_products(&pass, units, group, c, &mut room[d * c..d * (c + 1)]));
++                    exact.digits(&mut room);
++                    exact.integers(&room, &mut own[LANES * d * group..]);
++                }
++                formed[p] = x.clone();
++                let (mut hw, start) = (uniform(draws, "hm", p, N), layout.products().start + N * p);
++                layout
++                    .opened_in(p)
++                    .iter()
++                    .for_each(|range| hw[range.start - start..range.end - start].fill(Fp::ZERO));
++                (0..N).for_each(|i| shares[N * p + i] = hw[i] * minus_d);
++                if lie == 6 && p + 1 == layout.pairs() {
++                    hw[0] = hw[0] + Fp::ONE;
++                }
++                let ((pm, pm_mod_p), hm) =
++                    (residues_of(draws, "pm", p, PRODUCT_MASK, N), from_piece_slots(&hw, d));
++                let (mut rest, mut sent, mut bytes) = (Secret::new(vec![0i128; N]), vec![0; N], Vec::new());
++                for i in 0..N {
++                    let target = FIELD.add(FIELD.of_wide(own[i]), FIELD.raise(hm[i]));
++                    rest[i] = (FIELD.centre(FIELD.sub(target, pm_mod_p[i])) as i128).wrapping_sub(own[i]);
++                }
++                x.add(&pm);
++                x.add(&Residues::of_wide(Modulus::Q1, &rest));
++                x.scale(OVER_P);
++                (0..N).for_each(|i| sent[i] = top_bits(x.lift(i), form.bits));
++                ct::open_slice(&sent);
++                form.write_words(&mut bytes, &sent);
++                field[form.len() * p..form.len() * (p + 1)].copy_from_slice(&bytes);
++            },
++        );
++        self.formed = formed;
++        (field, shares)
++    }
++}
+--- a/moulin/mpc/src/engine/modules/pairs.rs
++++ b/moulin/mpc/src/engine/modules/pairs.rs
+@@ -0,0 +1,248 @@
++//! One pass over the samples. It expands the vectors A of a ciphertext, transforms them, and forms for each cut pair
++//! A^T y A' - ct A'^T x - ct' A^T x, or A^T y A' + ct ct'. The matrix y meets one ciphertext of each pair, the centre.
++use super::lanes::{
++    LANES, Lift, Room, Row, Sheets, Splat, add_four, four_reduced, mul, one_row, prime, sheets,
++};
++use super::product::{Small, gather};
++use super::sizes::Sizes;
++use super::string::Matrix;
++use crate::layout::Layout;
++use crate::ring::{Modulus, N, Residues};
++
++/// The ciphertexts that are held at once, and the pairs that one turn of a centre serves.
++const HELD: usize = 7;
++const PARTNERS: usize = 5;
++
++/// A centre with its pairs and their other ciphertexts. A square alone takes half the work.
++struct Job {
++    centre: usize,
++    pairs: Vec<(usize, usize)>,
++}
++
++/// The jobs by rising centre. Each ciphertext comes in one of them if all are asked for.
++fn jobs(layout: &Layout, active: &dyn Fn(usize) -> bool, all: bool) -> Vec<Job> {
++    let (count, pairs) = (layout.ciphertexts(), Vec::from_iter((0..layout.pairs()).filter(|&p| active(p))));
++    let (mut rank, mut centre, mut met) = (vec![0; count], vec![false; count], vec![Vec::new(); count]);
++    for &p in &pairs {
++        let [a, b] = layout.pair(p);
++        rank[a] += if a == b { 1 } else { 2 };
++        rank[b] += if a == b { 0 } else { 2 };
++    }
++    let mut seen = vec![!all; count];
++    for &p in &pairs {
++        let [a, b] = layout.pair(p);
++        if a != b && !centre[a] && !centre[b] {
++            centre[if rank[a] > rank[b] { a } else { b }] = true;
++        }
++        let (at, other) = if centre[b] { (b, a) } else { (a, b) };
++        met[at].push((p, other));
++        (seen[a], seen[b]) = (true, true);
++    }
++    let mut jobs = Vec::new();
++    for k in 0..count {
++        met[k].sort_by_key(|&(_, other)| other);
++        jobs.extend(met[k].chunks(PARTNERS).map(|pairs| Job { centre: k, pairs: pairs.to_vec() }));
++        if !seen[k] {
++            jobs.push(Job { centre: k, pairs: Vec::new() });
++        }
++    }
++    jobs
++}
++
++/// One form: the symmetric matrix y, and whether the pair's other terms are those in x or the product ct ct'.
++pub struct Form {
++    pub y: Small,
++    pub crossed: bool,
++    pub public: bool,
++}
++
++/// The values of one ciphertext. For each prime, point and group of sixteen pieces there are rows for the entries of A,
++/// and then for ct, A^T x over 2^32 and the party's phases.
++pub struct Unit {
++    pub k: usize,
++    values: Sheets,
++}
++
++pub struct Pass<'a> {
++    pub s: &'a Sizes,
++    pub ct: &'a [Residues],
++    pub x: Small,
++    pub forms: Vec<Form>,
++    /// The party's phases, with the count of primes for their products.
++    pub phases: (&'a [i64], usize),
++}
++
++impl Pass<'_> {
++    pub fn count(&self) -> usize {
++        self.x.count
++    }
++
++    pub fn groups(&self) -> usize {
++        self.s.pieces() / LANES
++    }
++
++    /// The rows of a unit at point i modulo prime c, for one group.
++    pub fn rows<'u>(&self, unit: &'u Unit, c: usize, i: usize, group: usize) -> &'u [Row] {
++        let (len, at) = (self.s.k1 + 3, self.groups() * (self.s.d * c + i) + group);
++        &unit.values[len * at..len * (at + 1)]
++    }
++
++    fn fill(&self, unit: &mut Unit, k: usize) {
++        let (s, d, len, groups, lift) =
++            (self.s, self.s.d, self.s.k1 + 3, self.groups(), Lift::new(Modulus::Q1));
++        let mut matrix = Matrix::new("ct", s.digit, None, Modulus::Q1, s.pieces() * k, s.pieces(), d);
++        let (mut raw, mut four) = (vec![[0; LANES]; 16 * d], sheets(4 * d));
++        let (mut phases, mut keyed) =
++            (Room::new([0i64; LANES], d), Room::new([0u64; LANES], self.count() * d));
++        let values = &mut unit.values[..];
++        unit.k = k;
++        for group in 0..groups {
++            let at = |c: usize, i: usize| len * (groups * (d * c + i) + group);
++            // Four entries go at once, so that their rows are written side by side.
++            for b in (0..s.k1).step_by(4) {
++                raw.chunks_exact_mut(4 * d)
++                    .enumerate()
++                    .for_each(|(e, raw)| matrix.fill(LANES * group, b + e, raw));
++                for c in 0..self.count() {
++                    raw.chunks_exact(4 * d)
++                        .zip(four.chunks_exact_mut(d))
++                        .for_each(|(raw, out)| lift.values(c, raw, out));
++                    for i in 0..d {
++                        let rows = [four[i], four[d + i], four[2 * d + i], four[3 * d + i]];
++                        let (part, sum) =
++                            (one_row(&self.x.row(c, i, 0)[b..b + 4], &rows), &mut keyed[d * c + i]);
++                        values[at(c, i) + b..][..4].copy_from_slice(&rows);
++                        (0..LANES).for_each(|l| sum[l] = sum[l].wrapping_add(part[l]));
++                    }
++                }
++            }
++            (0..d).for_each(|i| raw[4 * i] = [0; LANES]);
++            gather(&self.ct[k], d, |l| Some(d * (LANES * group + l)), &mut raw);
++            if self.phases.1 > 0 {
++                let from = &self.phases.0[N * k + d * LANES * group..];
++                (0..LANES * d).for_each(|e| phases[e % d][e / d] = from[e]);
++            }
++            for c in 0..self.count() {
++                let (prime, (ct, own)) = (prime(c), four.split_at_mut(d));
++                lift.values(c, &raw[..4 * d], ct);
++                if c < self.phases.1 {
++                    prime.of_integers(&phases, &mut own[..d]);
++                }
++                for i in 0..d {
++                    let (to, sum) =
++                        (&mut values[at(c, i) + s.k1..][..3], core::mem::take(&mut keyed[d * c + i]));
++                    (to[0], to[1], to[2]) = (ct[i], sum.map(|x| prime.reduce(x)), own[i]);
++                }
++            }
++        }
++    }
++
++    /// The forms of one job. Those of pair q and form f start at the sheet (count + 1) groups (pairs f + q).
++    fn work<'u>(&self, centre: &'u Unit, others: &[&'u Unit], out: &mut [Row]) {
++        let (k, d, groups, count) = (self.s.k1, self.s.d, self.groups(), self.count());
++        let half = others.len() == 1 && others[0].k == centre.k;
++        let (mut splat, mut sums) = (Room::new([[0; 4]; 4], k), Room::new([0u64; LANES], PARTNERS * groups));
++        for (f, c, i) in (0..self.forms.len() * count * d)
++            .map(|e| (e / d % self.forms.len(), e / d / self.forms.len(), e % d))
++        {
++            let (form, prime) = (&self.forms[f], prime(c));
++            sums.fill([0; LANES]);
++            let (len, start) = (k + 3, (k + 3) * groups * (d * c + i));
++            let rows =
++                |unit: &'u Unit, group: usize| &unit.values[start + len * group..start + len * (group + 1)];
++            for a in (0..k).step_by(4) {
++                let from = if half { a } else { 0 };
++                form.y.splat(c, i, a, from..k, &mut splat);
++                if half {
++                    halve(&mut splat[..4], prime.p as u64);
++                }
++                for group in 0..groups {
++                    let x = &rows(centre, group)[from..k];
++                    for at in [0, 8] {
++                        let t = four_reduced(prime, &splat[..k - from], x, at);
++                        for q in 0..others.len() {
++                            add_four(
++                                &mut sums[groups * q + group],
++                                &t,
++                                &rows(others[q], group)[a..a + 4],
++                                at,
++                            );
++                        }
++                    }
++                }
++                if a == 28 {
++                    sums.iter_mut().flatten().for_each(|x| *x = prime.fold(*x));
++                }
++            }
++            let (p, crossed, public) = (prime.p, form.crossed as u64, form.public as u64);
++            for (q, group) in (0..others.len() * groups).map(|e| (e / groups, e % groups)) {
++                let (x, z) = (&rows(centre, group)[k..], &rows(others[q], group)[k..]);
++                let to = &mut out[d * ((count + 1) * (groups * (others.len() * f + q) + group) + c) + i];
++                for l in 0..LANES {
++                    let (ct, other) = (p.wrapping_sub(x[0][l]) as u64, p.wrapping_sub(z[0][l]) as u64);
++                    let cross = mul(ct, z[1][l] as u64).wrapping_add(mul(other, x[1][l] as u64));
++                    let both = mul(x[0][l] as u64, prime.shrink(z[0][l] as u64));
++                    let sum = (prime.fold(sums[groups * q + group][l]) << half as u32)
++                        .wrapping_add(cross & crossed.wrapping_neg())
++                        .wrapping_add(both & public.wrapping_neg());
++                    to[l] = prime.reduce(sum);
++                }
++            }
++        }
++    }
++
++    /// Runs all jobs. first gets each ciphertext when it first comes. pair gets each pair with both units and, for each
++    /// form, the sheets of its groups: the values modulo each prime over 2^64, and one free sheet.
++    pub fn run(
++        &self,
++        layout: &Layout,
++        active: &dyn Fn(usize) -> bool,
++        all: bool,
++        mut first: impl FnMut(&Unit),
++        mut pair: impl FnMut(usize, [&Unit; 2], Vec<&mut [Row]>),
++    ) {
++        let (jobs, size) = (jobs(layout, active, all), (self.count() + 1) * self.groups() * self.s.d);
++        let needs = |job: &Job, k: usize| job.centre == k || job.pairs.iter().any(|&(_, other)| other == k);
++        let (mut units, mut seen) = (Vec::<Unit>::new(), vec![false; layout.ciphertexts()]);
++        let mut out = sheets(size * PARTNERS * self.forms.len());
++        for (j, job) in jobs.iter().enumerate() {
++            let mut wanted = Vec::from_iter(job.pairs.iter().map(|&(_, other)| other).chain([job.centre]));
++            wanted.sort();
++            for k in wanted {
++                if units.iter().all(|unit| unit.k != k) {
++                    // The unit that is needed last, or never again, gives way.
++                    let next = |unit: &Unit| {
++                        jobs[j..].iter().position(|job| needs(job, unit.k)).unwrap_or(jobs.len())
++                    };
++                    let last = (0..units.len()).max_by_key(|&u| next(&units[u]));
++                    let at = match last {
++                        Some(u) if units.len() == HELD || next(&units[u]) == jobs.len() => u,
++                        _ => {
++                            let rows = self.count() * self.s.d * self.groups() * (self.s.k1 + 3);
++                            units.push(Unit { k, values: sheets(rows) });
++                            units.len() - 1
++                        }
++                    };
++                    self.fill(&mut units[at], k);
++                    if !core::mem::replace(&mut seen[k], true) {
++                        first(&units[at]);
++                    }
++                }
++            }
++            let unit = |k: usize| units.iter().find(|unit| unit.k == k).expect("the unit is held");
++            let others = Vec::from_iter(job.pairs.iter().map(|&(_, other)| unit(other)));
++            if !others.is_empty() {
++                self.work(unit(job.centre), &others, &mut out);
++            }
++            for q in 0..others.len() {
++                let sheets = out.chunks_exact_mut(size).skip(q).step_by(others.len()).take(self.forms.len());
++                pair(job.pairs[q].0, [unit(job.centre), others[q]], sheets.collect());
++            }
++        }
++    }
++}
++
++/// Halves the entries of a block on the diagonal, modulo an odd number.
++fn halve(block: &mut [Splat], p: u64) {
++    block.iter_mut().flatten().flatten().for_each(|y| *y = y.wrapping_add(p & (*y & 1).wrapping_neg()) >> 1);
++}
+--- a/moulin/mpc/src/engine/modules/product.rs
++++ b/moulin/mpc/src/engine/modules/product.rs
+@@ -0,0 +1,178 @@
++//! Products of a matrix of residues, sixteen rows at a time, with lists of elements that have integer coefficients.
++use core::ops::Range;
++
++use super::lanes::{
++    Back, LANES, Lift, Room, Row, Splat, Wide, add_times, count_for, four_reduced, one_row, prime, sheets,
++};
++use crate::ring::{Modulus, Residues};
++use crate::secret::Secret;
++
++/// A matrix of elements with integer coefficients, by its values: for each prime and point, all entries row by row.
++pub struct Small {
++    pub rows: usize,
++    pub columns: usize,
++    pub count: usize,
++    d: usize,
++    stride: usize,
++    values: Secret<Vec<u32>>,
++}
++
++impl Small {
++    /// Entry (a, b) has the coefficients from place(a, b) on, of size below 2^62.
++    pub fn new(
++        d: usize,
++        count: usize,
++        (rows, columns): (usize, usize),
++        x: &[i64],
++        place: impl Fn(usize, usize) -> usize,
++    ) -> Self {
++        let stride = (rows * columns).next_multiple_of(LANES);
++        let (mut values, mut sheet) = (Secret::new(vec![0; count * d * stride]), sheets(d));
++        let mut across = Room::new([0i64; LANES], d);
++        for first in (0..rows * columns).step_by(LANES) {
++            for l in 0..LANES.min(rows * columns - first) {
++                let at = place((first + l) / columns, (first + l) % columns);
++                (0..d).for_each(|i| across[i][l] = x[at + i]);
++            }
++            for c in 0..count {
++                prime(c).of_integers(&across, &mut sheet);
++                for i in 0..d {
++                    let at = stride * (d * c + i) + first;
++                    values[at..at + LANES].copy_from_slice(&sheet[i]);
++                }
++            }
++        }
++        Self { rows, columns, count, d, stride, values }
++    }
++
++    /// The symmetric matrix whose upper triangle is this list, where entry gives the place of (a, b) with a <= b.
++    pub fn squared(&self, k: usize, entry: impl Fn(usize, usize) -> usize) -> Self {
++        let stride = (k * k).next_multiple_of(LANES);
++        let mut values = Secret::new(vec![0; self.count * self.d * stride]);
++        let from = Vec::from_iter((0..k * k).map(|ab| entry((ab / k).min(ab % k), (ab / k).max(ab % k))));
++        for ci in 0..self.count * self.d {
++            let (x, out) = (&self.values[self.stride * ci..], &mut values[stride * ci..stride * ci + k * k]);
++            (0..k * k).for_each(|ab| out[ab] = x[from[ab]]);
++        }
++        Self { rows: k, columns: k, count: self.count, d: self.d, stride, values }
++    }
++
++    /// The values of row a at point i modulo prime c.
++    pub fn row(&self, c: usize, i: usize, a: usize) -> &[u32] {
++        let at = self.stride * (self.d * c + i) + self.columns * a;
++        &self.values[at..at + self.columns]
++    }
++
++    /// Rows a to a + 3 at these columns, as the products read them.
++    pub fn splat(&self, c: usize, i: usize, a: usize, columns: Range<usize>, out: &mut [Splat]) {
++        let rows = [0, 1, 2, 3].map(|r| &self.row(c, i, a + r)[columns.clone()]);
++        for (b, out) in out[..columns.len()].iter_mut().enumerate() {
++            *out = rows.map(|row| [row[b] as u64; 4]);
++        }
++    }
++}
++
++/// Writes sixteen entries of residues, where place gives the first coefficient of the entry in a lane, if it has one.
++pub fn gather(x: &Residues, d: usize, place: impl Fn(usize) -> Option<usize>, raw: &mut [Wide]) {
++    for g in x.modulus.first()..x.modulus.end() {
++        for l in 0..LANES {
++            match place(l) {
++                Some(at) => x.row(g)[at..at + d].iter().enumerate().for_each(|(i, &v)| raw[4 * i + g][l] = v),
++                None => (0..d).for_each(|i| raw[4 * i + g][l] = 0),
++            }
++        }
++    }
++}
++
++/// The count of primes for sums of this many products of residues with integers below 2^bits.
++pub fn count(modulus: Modulus, bits: u32, terms: usize) -> usize {
++    count_for(Lift::bits(modulus) + bits + terms.next_power_of_two().ilog2())
++}
++
++/// At most this many columns are summed at once, in at most three turns.
++const TERMS: usize = 64;
++
++/// The sums over b of entry (r, b) of a matrix times entry (a, b) of y. fill writes column b of sixteen rows from r on,
++/// wanted names the rows of y that these meet, and take gets the sixteen sums for one r and a.
++pub fn times(
++    modulus: Modulus,
++    rows: usize,
++    mut fill: impl FnMut(usize, usize, &mut [Wide]),
++    y: &Small,
++    wanted: impl Fn(usize) -> Range<usize>,
++    mut take: impl FnMut(usize, usize, &Residues),
++) {
++    let (d, k, count, lift) = (y.d, y.columns, y.count, Lift::new(modulus));
++    assert!(k <= 3 * TERMS, "the sums stay below four times a prime");
++    let (back, undo) = (Back::new(count, d, 1), lift.undo(1));
++    let toward = Vec::from_iter((0..4).map(|g| back.toward(g, undo[g])));
++    let (mut raw, mut sheet) = (Room::new([0; LANES], 4 * d), sheets(d));
++    let (mut x, mut sums) = (sheets(count * d * k), sheets((count + 1) * d * y.rows));
++    let (mut splat, mut out) = (Room::new([[0; 4]; 4], TERMS), Residues::zero(modulus, LANES * d));
++    // With one or two rows in y each entry is summed as it comes, and else all entries of a point meet first.
++    let (few, mut open) = (y.rows <= 2 && k <= TERMS, Room::new([0u64; LANES], 2 * count * d));
++    for r in (0..rows).step_by(LANES) {
++        let wanted = wanted(r);
++        for b in 0..k {
++            fill(r, b, &mut raw);
++            for c in 0..count {
++                lift.values(c, &raw, &mut sheet);
++                if few {
++                    for a in wanted.clone() {
++                        add_times(&mut open[d * (count * a + c)..][..d], &sheet, |i| y.row(c, i, a)[b]);
++                    }
++                } else {
++                    (0..d).for_each(|i| x[k * (d * c + i) + b] = sheet[i]);
++                }
++            }
++        }
++        for (a, ci) in wanted.clone().filter(|_| few).flat_map(|a| (0..count * d).map(move |ci| (a, ci))) {
++            let (prime, sum) = (prime(ci / d), core::mem::take(&mut open[count * d * a + ci]));
++            sums[(count + 1) * d * a + ci] = sum.map(|x| prime.reduce(x));
++        }
++        for ci in 0..if few { 0 } else { count * d } {
++            let (c, i, mut a) = (ci / d, ci % d, wanted.start);
++            let (prime, x) = (prime(c), &x[k * ci..k * (ci + 1)]);
++            while a < wanted.end {
++                let (four, mut sum) = (a + 4 <= wanted.end, [[0u32; LANES]; 4]);
++                for b in (0..k).step_by(TERMS) {
++                    let end = k.min(b + TERMS);
++                    if four {
++                        y.splat(c, i, a, b..end, &mut splat);
++                        for at in [0, 8] {
++                            let part = four_reduced(prime, &splat[..end - b], &x[b..end], at);
++                            for e in 0..4 {
++                                (0..8).for_each(|l| {
++                                    sum[e][at + l] = sum[e][at + l].wrapping_add(part[e][l] as u32)
++                                });
++                            }
++                        }
++                    } else {
++                        let part = one_row(&y.row(c, i, a)[b..end], &x[b..end]);
++                        (0..LANES).for_each(|l| sum[0][l] = sum[0][l].wrapping_add(prime.reduce(part[l])));
++                    }
++                }
++                for e in 0..if four { 4 } else { 1 } {
++                    let to: &mut Row = &mut sums[(count + 1) * d * (a + e) + ci];
++                    (0..LANES).for_each(|l| to[l] = sum[e][l].min(sum[e][l].wrapping_sub(2 * prime.p)));
++                }
++                a += if four { 4 } else { 1 };
++            }
++        }
++        for a in wanted {
++            let digits = &mut sums[(count + 1) * d * a..(count + 1) * d * (a + 1)];
++            back.digits(digits);
++            for g in modulus.first()..modulus.end() {
++                back.residues(digits, g, &toward[g], LANES.min(rows - r), out.row_mut(g));
++            }
++            take(r, a, &out);
++        }
++    }
++}
++
++/// Copies the element in lane l of such sums to a place.
++pub fn put(from: &Residues, l: usize, d: usize, to: &mut Residues, at: usize) {
++    for g in to.modulus.first()..to.modulus.end() {
++        to.row_mut(g)[at..at + d].copy_from_slice(&from.row(g)[d * l..d * (l + 1)]);
++    }
++}
+--- a/moulin/mpc/src/engine/modules/sizes.rs
++++ b/moulin/mpc/src/engine/modules/sizes.rs
+@@ -0,0 +1,166 @@
++//! The sizes and constants of each row: Tables 1 and 2 of proofs/moulin-engine-modules.md, and Table 4 on blocks.
++use super::super::params::{CLAIMS, Chain, PROJECTION_MASKS, ROWS};
++use crate::ring::{BASE, I192, N};
++
++/// The degree, the ranks at Q1, Q2 and Q3, and the constants that move. Lists come in six kinds: the phases, sk, wk,
++/// a block, e6 with its cut, and the first escrow.
++pub struct Sizes {
++    pub d: usize,
++    pub k1: usize,
++    pub k2: usize,
++    pub k3: usize,
++    pub width: usize,
++    pub digit: u8,
++    pub caps: [usize; 2],
++    pub ym: [Chain; 6],
++    pub pb: [I192; 6],
++    pub bits: [u32; 6],
++    /// kd and kd', the tails dr, the half-widths of iv, and the bounds of E1 and of E5, each for lk and then for fk.
++    pub key: [Chain; 2],
++    pub tail: [Chain; 2],
++    pub half: [I192; 2],
++    pub opened: [I192; 2],
++    pub answered: [I192; 2],
++    /// The margins of E4 on the diagonal of os, on its other entries and on on.
++    pub margins: [I192; 3],
++    pub cuts: [u32; 2],
++    pub lane_margin: I192,
++}
++
++const fn times(x: u64, k: u32) -> I192 {
++    I192::pow2(k).mul_u64(x)
++}
++
++/// The extra weight is half of k times the last one, rounded down.
++const fn halves(draws: usize, k: u64) -> Chain {
++    Chain { draws, extra: Chain::times(draws, k).extra.shr(1) }
++}
++
++pub const UPSILON: I192 = times(23, 56);
++pub const PACK_BASE: i128 = 7 << 25;
++pub const PACK_GAP: i128 = 3 << 33;
++pub const PACK_ERROR: i128 = 17 << 15;
++pub const PACK_CUTS: [u32; 2] = [14, 19];
++
++/// Batches of up to 32 attempts, the high digit 5.
++pub const FIVE: Sizes = Sizes {
++    d: 256,
++    k1: 64,
++    k2: 64,
++    k3: 24,
++    width: 8,
++    digit: 3,
++    caps: [176, 192],
++    ym: [
++        PROJECTION_MASKS[0],
++        halves(5, 3),
++        Chain::times(5, 2),
++        Chain::plain(6),
++        halves(6, 3),
++        PROJECTION_MASKS[2],
++    ],
++    pb: [times(17, 127), times(13, 36), times(5, 38), times(3, 42), times(7, 49), times(3, 42)],
++    bits: [67, 21, 22, 23, 27, 23],
++    key: [Chain::times(12, 1), Chain::times(13, 1)],
++    tail: [Chain::plain(14), Chain::plain(15)],
++    half: [times(3, 47), times(7, 48)],
++    opened: [times(27, 33), times(11, 39)],
++    answered: [times(25, 44), times(17, 47)],
++    margins: [times(5, 15), times(5, 14), times(9, 15)],
++    cuts: [43, 48],
++    lane_margin: times(1, 132),
++};
++
++const fn with<T: Copy>(mut list: [T; 6], at: usize, value: T) -> [T; 6] {
++    list[at] = value;
++    list
++}
++
++pub const THREE: Sizes = Sizes {
++    caps: [648, 728],
++    ym: with(FIVE.ym, 0, Chain { draws: 22, extra: I192::from_i64(187_917_426_909_946_968) }),
++    pb: with(FIVE.pb, 0, times(1, 133)),
++    bits: with(FIVE.bits, 0, 68),
++    lane_margin: times(1, 134),
++    ..FIVE
++};
++
++pub const FOUR: Sizes = Sizes { k1: 52, k2: 38, digit: 4, ..THREE };
++
++pub const TWO: Sizes = Sizes {
++    d: 1_024,
++    k1: 16,
++    k2: 16,
++    k3: 6,
++    width: 4,
++    digit: 2,
++    ym: with(THREE.ym, 4, Chain::plain(6)),
++    pb: with(THREE.pb, 4, times(7, 47)),
++    bits: with(THREE.bits, 4, 26),
++    key: [halves(12, 5), Chain::times(13, 2)],
++    tail: [halves(14, 3), Chain::times(15, 1)],
++    half: [times(1, 47), times(1, 49)],
++    opened: [times(13, 35), times(21, 39)],
++    answered: [times(9, 44), times(11, 47)],
++    margins: [times(11, 14), times(3, 15), times(9, 15)],
++    cuts: [44, 50],
++    lane_margin: times(1, 136),
++    ..THREE
++};
++
++impl Sizes {
++    pub const fn pieces(&self) -> usize {
++        N / self.d
++    }
++
++    /// The elements of a triangle, and the place of entry (a, b) with a <= b.
++    pub const fn triangle(&self) -> usize {
++        self.k1 * (self.k1 + 1) / 2
++    }
++
++    pub const fn entry(&self, a: usize, b: usize) -> usize {
++        self.k1 * a + b - a * (a + 1) / 2
++    }
++
++    /// The entries of X and uk, and the elements of Uc.
++    pub const fn packed(&self) -> usize {
++        self.k1 * (2 * self.k2 + 1)
++    }
++
++    pub const fn uc(&self) -> usize {
++        2 * self.packed().div_ceil(6)
++    }
++
++    /// The blocks of each kind, and all lists.
++    pub const fn blocks(&self) -> usize {
++        self.k1.div_ceil(self.width)
++    }
++
++    pub const fn lists(&self) -> usize {
++        5 + 2 * self.blocks()
++    }
++
++    /// The kind of list k, counted from 0.
++    pub const fn kind(&self, k: usize) -> usize {
++        if k < 3 {
++            k
++        } else if k + 2 < self.lists() {
++            3
++        } else {
++            k + 6 - self.lists()
++        }
++    }
++
++    /// The values that the masks ym take in Cm, all its values, and the rows of cb and cm.
++    pub const fn masked(&self) -> usize {
++        ROWS * self.lists()
++    }
++
++    pub const fn low(&self) -> usize {
++        self.masked() + BASE * CLAIMS
++    }
++
++    pub const fn low_rows(&self) -> usize {
++        self.low().div_ceil(self.d)
++    }
++}
+--- a/moulin/mpc/src/engine/modules/steps.rs
++++ b/moulin/mpc/src/engine/modules/steps.rs
+@@ -0,0 +1,225 @@
++//! The fields of each step, and the steps from upload to check.
++use super::*;
++
++fn push_claims(fields: &mut Vec<Field>) {
++    fields.extend((0..CLAIMS).map(|c| summed(claim_modulus(c), BASE)));
++}
++
++impl<R: Row> Engine for Modules<R> {
++    const PAD: usize = R::SIZES.triangle() * R::SIZES.d;
++
++    fn fields(step: Step, layout: &Layout, parties: usize) -> Vec<Field> {
++        let (s, len, q2, q3) = (R::SIZES, lengths(R::SIZES), Modulus::Q2, Modulus::Q3);
++        let (listed, mut fields) = (Field::new(Route::Listed, &q3.vectors(len[0])), Vec::new());
++        let wide = |form: Vector| Field::new(Route::Summed, &[form]);
++        match step {
++            Step::Upload => {
++                fields.push(listed);
++                // The fields of the samples of one ciphertext stand in a row, so they travel as one.
++                let samples = Field::new(Route::Summed, &Modulus::Rest.vectors(s.d).repeat(s.pieces()));
++                fields.extend((0..layout.ciphertexts()).map(|_| samples.clone()));
++                fields.extend([
++                    summed(q2, s.k2 * len[2]),
++                    summed(q2, (s.k2 + 1) * len[2]),
++                    summed(q3, len[1]),
++                ]);
++                fields.extend([wide(cut_form(len[4], PACK_CUTS[0])), summed(q3, len[2]), summed(q3, len[3])]);
++                fields.push(summed(Modulus::Q1, len[3]));
++            }
++            Step::JointKey => fields.push(wide(cut_form(Self::PAD, s.cuts[0]))),
++            Step::Multiply => {
++                fields.push(products_field(layout, parties, form(parties)));
++                fields.extend((0..s.lists()).map(|k| wide(lists::form(s, k))));
++            }
++            Step::Commit => {
++                push_claims(&mut fields);
++                fields.extend([listed, summed(q3, len[1]), wide(cut_form(len[4], PACK_CUTS[1]))]);
++                fields.extend([summed(q3, len[2]), summed(q3, len[3]), wide(cut_form(Self::PAD, s.cuts[1]))]);
++                push_claims(&mut fields);
++            }
++            Step::Respond => {
++                fields.push(Field::new(Route::Listed, &[Vector::integers(len[0], RESPONSE_BITS)]));
++                fields.push(wide(Vector::integers(len[2], RESPONSE_BITS)));
++            }
++        }
++        fields
++    }
++
++    fn upload(_: &Crs, setting: Setting, draws: Draws) -> (Self, Data, Secret<Vec<Fp>>) {
++        let (s, place, total) = (R::SIZES, setting.place, setting.layout.ciphertexts());
++        assert!(total <= s.caps[0] && setting.layout.pairs() <= s.caps[1], "the layout keeps its caps");
++        let lie = if place == 1 { PLANT.load(Ordering::Relaxed) } else { 0 };
++        let ((mut own, mut errors), len, mut ym) =
++            (draw(s, &setting, &draws, false), lengths(s), Long::default());
++        if lie == 1 || lie == 2 {
++            own.x[len[2]] += [1 << 24, 300][lie - 1];
++            own.bits = 25;
++        }
++        let (e0, mut e1) =
++            (small(&draws, "e0", 0, s.k2 * len[2]), small(&draws, "e1", 0, (s.k2 + 1) * len[2]));
++        match lie {
++            10 => *e1.last_mut().unwrap() += 300,
++            11 => errors[2][0] += 1 << 20,
++            _ => {}
++        }
++        (0..s.lists()).for_each(|k| ym.extend_from_slice(&wide(&draws, "ym", k, s.ym[s.kind(k)], ROWS)));
++        let (iv, lm) = masks(&draws);
++        let (committed, negated) = (committed(s, &draws, &ym, &lm), Fields::negated_maps(s, &setting, &own));
++        let mut data = vec![sent(&negated.ua[place], &errors[0]).write()];
++        let (mut phases, mut shares) =
++            (Secret::new(Vec::with_capacity(N * total)), Secret::new(Vec::with_capacity(N * total)));
++        let (rows, sk) = (s.pieces() * total, vector_of(s, count(Modulus::Q1, SMALL_BITS, len[2]), &own.x));
++        let (mut a, mut sample) = (
++            string::Matrix::new("ct", s.digit, None, Modulus::Q1, 0, rows, s.d),
++            Residues::zero(Modulus::Q1, N),
++        );
++        let take = |r: usize, _, sums: &Residues| {
++            let at = s.d * (r % s.pieces());
++            (0..4).for_each(|g| sample.row_mut(g)[at..at + sums.len].copy_from_slice(sums.row(g)));
++            if at + sums.len == N {
++                let (phase, bytes) = encrypt(s, &draws, sample.clone(), r / s.pieces());
++                data.push(bytes);
++                shares.extend_from_slice(&piece_slots(&phase, s.d));
++                phases.extend_from_slice(&phase);
++            }
++        };
++        times(Modulus::Q1, rows, |r, b, raw| a.fill(r, b, raw), &sk, |_| 0..1, take);
++        let mut uc = sent(&negated.uc, &errors[4]);
++        if lie == 5 || lie == 8 {
++            let mut other = vec![0; uc.len];
++            other[if lie == 5 { 0 } else { uc.len - 1 }] = sizes::PACK_GAP as i64;
++            uc.add_integers(&other);
++        }
++        let (uc, mut e6) = cut(&uc, PACK_CUTS[0]);
++        (0..e6.len()).for_each(|i| e6[i] = e6[i].wrapping_add(errors[4][i]));
++        data.extend([sent(&negated.ka, &e0).write(), sent(&negated.kb, &e1).write()]);
++        data.extend([sent(&negated.ub, &errors[1]).write(), uc, sent(&negated.ca, &errors[2]).write()]);
++        let mut cm = committed.clone();
++        cm.sub(&negated.cm);
++        data.extend([sent(&negated.cb, &errors[3]).write(), cm.write()]);
++        let engine = Self {
++            row: PhantomData,
++            setting,
++            lie,
++            own,
++            errors,
++            e0,
++            e1,
++            e6,
++            phases,
++            ym,
++            committed,
++            iv,
++            terms: Default::default(),
++            intervals: Default::default(),
++            masks: Values::default(),
++            error_masks: Default::default(),
++            sums: None,
++            ct: Vec::new(),
++            ko: Residues::empty(),
++            ms: Vec::new(),
++            formed: Vec::new(),
++            toss: None,
++            links: None,
++            lanes: None,
++            challenge: None,
++            claims: Vec::new(),
++            moves: Vec::new(),
++            claim_moves: Vec::new(),
++        };
++        (engine, data, shares)
++    }
++
++    fn joint_key(&mut self, landed: &Landed, at: usize, draws: Draws, pad: &KeyPad) -> Data {
++        let (s, total, len) = (R::SIZES, self.setting.layout.ciphertexts(), lengths(R::SIZES));
++        for k in 0..total {
++            let (bytes, mut ct) = (landed.common(at + 1 + k), Residues::zero(Modulus::Rest, N));
++            for (piece, bytes) in bytes.chunks(bytes.len() / s.pieces()).enumerate() {
++                put(&Residues::read(Modulus::Rest, s.d, bytes), 0, s.d, &mut ct, s.d * piece);
++            }
++            ct.scale(I192::from_i64(PRIMES[0].value as i64));
++            self.ct.push(ct);
++        }
++        let read = |i: usize, modulus, len| Residues::read(modulus, len, landed.common(at + total + i));
++        let sums = Fields {
++            ua: read_listed(s, landed, at),
++            ka: read(1, Modulus::Q2, s.k2 * len[2]),
++            kb: read(2, Modulus::Q2, (s.k2 + 1) * len[2]),
++            ub: read(3, Modulus::Q3, len[1]),
++            uc: uncut(PACK_CUTS[0], landed.forms(at + total + 4)[0], landed.common(at + total + 4)),
++            ca: read(5, Modulus::Q3, len[2]),
++            cb: read(6, Modulus::Q3, len[3]),
++            cm: read(7, Modulus::Q1, len[3]),
++        };
++        let (os, on) = own_terms(s, &self.own, &self.e0, &self.e1);
++        self.own.lk = less(narrow(&draws, "lk", 0, s.key[0], Self::PAD), &os);
++        let mut fk = less(narrow(&draws, "fk", 0, s.key[1], Self::PAD), &on);
++        if self.lie == 3 || self.lie == 4 {
++            fk[300] += [UPSILON.low_i64(), 1 << 58][self.lie - 3];
++        }
++        let mut ko = key_step(s, &sums, &self.own, &fk);
++        ko.add(&pad.0);
++        (self.sums, self.terms) = (Some(sums), [os, on]);
++        vec![cut(&ko, s.cuts[0]).0]
++    }
++
++    fn multiply(
++        &mut self,
++        _: &Crs,
++        landed: &Landed,
++        at: usize,
++        toss: &Coin,
++        draws: Draws,
++    ) -> Result<(Data, Secret<Vec<Fp>>), Abort> {
++        let (s, parties) = (R::SIZES, self.setting.parties.len() as u64);
++        self.ko = uncut(s.cuts[0], landed.forms(at)[0], landed.common(at));
++        let (ms, holds) =
++            split(&self.ko, UPSILON, s.opened[0].mul_u64(parties), s.opened[1].mul_u64(parties));
++        check(Abort::JointKey, holds || self.lie > 0)?;
++        self.ms = ms;
++        let mut projections = lists::write(s, &self.projections(toss), self.lie == 0)?;
++        let (products, shares) = self.products(&draws);
++        let mut data = vec![products];
++        data.append(&mut projections);
++        (self.toss, self.ym) = (Some(toss.clone()), Long::default());
++        Ok((data, shares))
++    }
++
++    fn slots(parties: usize, sums: &[u64]) -> Vec<Fp> {
++        let (b, mut out) = (product_bits(parties), Vec::with_capacity(sums.len()));
++        for pair in sums.chunks(N) {
++            let rounded = |&x: &u64| ((P as u128 * x as u128 + (1 << (b - 1))) >> b) as u64;
++            let element = Vec::from_iter(pair.iter().map(|x| FIELD.mul(rounded(x), MINUS_Q) as i64));
++            out.extend_from_slice(&piece_slots(&element, R::SIZES.d));
++        }
++        out
++    }
++
++    fn projected(&mut self, landed: &Landed, at: usize) -> Result<(), Abort> {
++        let (s, parties, mut projections) = (R::SIZES, self.setting.parties.len(), Vec::new());
++        for k in 0..s.lists() {
++            lists::read(
++                s,
++                k,
++                landed.forms(at + 1 + k)[0],
++                landed.common(at + 1 + k),
++                parties,
++                &mut projections,
++            );
++        }
++        self.links = Some(Links::new(s, due(self.toss.take())?, projections, parties)?);
++        Ok(())
++    }
++
++    fn commit(&mut self, _: &Crs, toss: &Coin, program: &Program, draws: Draws) -> Result<Data, Abort> {
++        self.first_move(toss, program, &draws)
++    }
++
++    fn respond(&mut self, landed: &Landed, at: usize, toss: &Coin) -> Result<Data, Abort> {
++        self.answer(landed, at, toss)
++    }
++
++    fn check(self, _: &Crs, landed: &Landed, at: usize) -> Result<(), Abort> {
++        self.last(landed, at)
++    }
++}
+--- a/moulin/mpc/src/engine/modules/string.rs
++++ b/moulin/mpc/src/engine/modules/string.rs
+@@ -0,0 +1,195 @@
++//! The reference string, expanded at each use. It gives the values of crs::stream, four streams side by side, and keeps
++//! the state of G after its label. All values here are public.
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::time::Instant;
++
++use moulin_core::labels::PREFIX;
++
++use super::lanes::{LANES, Wide};
++use crate::crs::stream;
++use crate::hash::Digest;
++use crate::labels::CRS;
++use crate::ring::{Modulus, PRIMES};
++
++type State = [[u64; 4]; 25];
++
++const TURNS: [u32; 25] =
++    [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14];
++
++const CONSTANTS: [u64; 24] = {
++    let (mut constants, mut register, mut i) = ([0; 24], 1u8, 0);
++    while i < 7 * 24 {
++        constants[i / 7] |= (register as u64 & 1) << ((1 << (i % 7)) - 1);
++        (register, i) = ((register << 1) ^ ((register >> 7) * 0x71), i + 1);
++    }
++    constants
++};
++
++macro_rules! five {
++    ($x:ident => $e:expr) => {
++        five!($x => $e; 0 1 2 3 4)
++    };
++    ($x:ident => $e:expr; $($value:literal)*) => {
++        [$({ let $x = $value; $e }),*]
++    };
++}
++
++#[inline(always)]
++fn round(a: &State, next: &mut State, constant: u64) {
++    for l in 0..4 {
++        let c = five!(x => a[x][l] ^ a[x + 5][l] ^ a[x + 10][l] ^ a[x + 15][l] ^ a[x + 20][l]);
++        let d = five!(x => c[(x + 4) % 5] ^ c[(x + 1) % 5].rotate_left(1));
++        five!(y => {
++            let from = five!(x => (x + 3 * y) % 5 + 5 * x);
++            let b = five!(x => (a[from[x]][l] ^ d[from[x] % 5]).rotate_left(TURNS[from[x]]));
++            five!(x => next[x + 5 * y][l] = b[x] ^ !b[(x + 1) % 5] & b[(x + 2) % 5]);
++        });
++        next[0][l] ^= constant;
++    }
++}
++
++#[inline(never)]
++fn permute(a: &mut State) {
++    let mut between = [[0; 4]; 25];
++    for i in 0..12 {
++        round(a, &mut between, CONSTANTS[2 * i]);
++        round(&between, a, CONSTANTS[2 * i + 1]);
++    }
++}
++
++fn absorb(state: &mut State, lane: usize, bytes: &[u8]) {
++    for (at, &byte) in bytes.iter().enumerate() {
++        state[at / 8][lane] ^= (byte as u64) << (8 * (at % 8));
++    }
++}
++
++/// The state of cSHAKE256 after the block that holds the label.
++fn labelled() -> &'static State {
++    static STATE: OnceLock<State> = OnceLock::new();
++    STATE.get_or_init(|| {
++        let (mut state, length) = ([[0; 4]; 25], 8 * (PREFIX.len() + CRS.len()) as u8);
++        let block = [&[1, 136, 1, 0, 1, length], PREFIX, CRS.as_bytes()].concat();
++        (0..4).for_each(|lane| absorb(&mut state, lane, &block));
++        permute(&mut state);
++        state
++    })
++}
++
++static SPENT: AtomicU64 = AtomicU64::new(0);
++
++/// The seconds that all parties have spent on expanding matrices since the last call.
++pub fn expanding() -> f64 {
++    SPENT.swap(0, Ordering::Relaxed) as f64 / 1e9
++}
++
++/// One matrix of the string, whose row r has the number first + r.
++pub struct Matrix {
++    name: String,
++    seed: Option<Digest>,
++    pub modulus: Modulus,
++    first: usize,
++    rows: usize,
++    d: usize,
++    words: Vec<[u64; 4]>,
++}
++
++impl Matrix {
++    pub fn new(
++        name: &str,
++        digit: u8,
++        seed: Option<Digest>,
++        modulus: Modulus,
++        first: usize,
++        rows: usize,
++        d: usize,
++    ) -> Self {
++        let words = vec![[0; 4]; (7 * d).div_ceil(136) * 17 + 1];
++        Self { name: format!("{name}{digit}"), seed, modulus, first, rows, d, words }
++    }
++
++    /// The state after the input of four entries of column b, from row r on.
++    fn start(&self, r: usize, b: usize, g: usize) -> State {
++        let (mut state, mut input) = (*labelled(), Vec::with_capacity(96));
++        input.extend([1, 8 * self.name.len() as u8]);
++        input.extend(self.name.as_bytes());
++        if let Some(seed) = &self.seed {
++            input.extend([2, 2, 0]);
++            input.extend(seed);
++        }
++        let at = input.len() + 2;
++        for number in [0, b, g] {
++            input.extend([1, 16, number as u8, (number >> 8) as u8]);
++        }
++        input.push(0x04);
++        for lane in 0..4 {
++            let number = u16::try_from(self.first + r + lane).unwrap_or(0);
++            input[at..at + 2].copy_from_slice(&number.to_le_bytes());
++            absorb(&mut state, lane, &input);
++            state[16][lane] ^= 0x80 << 56;
++        }
++        state
++    }
++
++    /// Writes the entries of column b in sixteen rows from row r on: coefficient i modulo prime g at place 4 i + g.
++    /// Rows past the last are 0.
++    pub fn fill(&mut self, r: usize, b: usize, raw: &mut [Wide]) {
++        assert!(self.first + self.rows <= 1 << 16 && b < 1 << 16, "the numbers have two bytes");
++        let began = Instant::now();
++        for g in self.modulus.first()..self.modulus.end() {
++            let (prime, width) = (PRIMES[g], PRIMES[g].bits.div_ceil(8) as usize * 8);
++            let mask = u64::MAX >> (64 - prime.bits);
++            for four in 0..LANES / 4 {
++                let (row, mut fits) = (r + 4 * four, u64::MAX);
++                if row >= self.rows {
++                    (0..self.d).for_each(|i| raw[4 * i + g][4 * four..4 * four + 4].fill(0));
++                    continue;
++                }
++                let mut state = self.start(row, b, g);
++                for block in 0..(width * self.d).div_ceil(8 * 136) {
++                    permute(&mut state);
++                    self.words[17 * block..17 * (block + 1)].copy_from_slice(&state[..17]);
++                }
++                for i in 0..self.d {
++                    let (k, s) = (width * i / 64, (width * i % 64) as u32);
++                    let (low, high, out) =
++                        (self.words[k], self.words[k + 1], &mut raw[4 * i + g][4 * four..4 * four + 4]);
++                    for l in 0..4 {
++                        out[l] = (low[l] >> s | high[l] << 1 << (63 - s)) & mask;
++                        fits &= out[l].wrapping_sub(prime.value);
++                    }
++                }
++                for l in 0..4 {
++                    if row + l >= self.rows {
++                        (0..self.d).for_each(|i| raw[4 * i + g][4 * four + l] = 0);
++                    } else if fits >> 63 == 0 {
++                        // A candidate was refused, so the values come one by one.
++                        let mut slow = stream(&self.name, self.seed, self.first + row + l, b, g);
++                        (0..self.d).for_each(|i| raw[4 * i + g][4 * four + l] = prime.draw(&mut slow));
++                    }
++                }
++            }
++        }
++        SPENT.fetch_add(began.elapsed().as_nanos() as u64, Ordering::Relaxed);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn entries_are_those_of_the_streams() {
++        for (seed, d) in [(None, 256), (Some([7; 64]), 1_024)] {
++            let (mut matrix, mut raw) =
++                (Matrix::new("ct", 3, seed, Modulus::Q1, 300, 18, d), vec![[1; LANES]; 4 * d]);
++            matrix.fill(16, 5, &mut raw);
++            for g in 0..4 {
++                let mut slow = stream("ct3", seed, 317, 5, g);
++                assert!(
++                    (0..d).all(|i| raw[4 * i + g][1] == PRIMES[g].draw(&mut slow) && raw[4 * i + g][2] == 0)
++                );
++            }
++        }
++    }
++}
+--- a/moulin/mpc/src/engine/sample.rs
++++ b/moulin/mpc/src/engine/sample.rs
+@@ -229,7 +229,8 @@
+ /// Interval masks, uniform on [-size, size).
+ pub fn interval(draws: &Draws, name: &str, number: usize, interval: Interval, count: usize) -> Big {
+     let (mut stream, range) = (draws.first(name, number), interval.size.shl(1));
+-    let (length, mask) = ((range.bits() as usize + 7) / 8, I192::pow2(range.bits()).sub(I192::ONE));
++    let bits = range.sub(I192::ONE).bits();
++    let (length, mask) = ((bits as usize + 7) / 8, I192::pow2(bits).sub(I192::ONE));
+     let (mut bytes, mut out) = (Secret::new([0u8; 24]), Secret::new(Vec::with_capacity(count)));
+     let mut room = TRIES;
+     while out.len() < count {
+--- a/moulin/mpc/src/pads.rs
++++ b/moulin/mpc/src/pads.rs
+@@ -15,9 +15,9 @@
+ }
+ 
+ /// The pad on the engine's key step, mod each prime of its modulus.
+-pub fn key_pad(channel: &Channel) -> KeyPad {
++pub fn key_pad(channel: &Channel, len: usize) -> KeyPad {
+     let (mut pad, input) =
+-        (KeyPad::zero(), [channel.round().to_le_bytes().to_vec(), channel.digest.to_vec()]);
++        (KeyPad::of(len), [channel.round().to_le_bytes().to_vec(), channel.digest.to_vec()]);
+     for other in 0..channel.parties.signers.len() {
+         if other != channel.place {
+             add_key_pad(&mut pad, channel, other, &input);
+--- a/moulin/mpc/src/prep.rs
++++ b/moulin/mpc/src/prep.rs
+@@ -118,7 +118,12 @@
+         at: usize,
+     ) -> Result<Data, Abort> {
+         let (mut engine, mut data) = (unboxed!(due(self.engine.take())?), vec![self.tosses.opening(1)]);
+-        data.append(&mut engine.joint_key(landed, at, coins.engine(channel.round())?, &key_pad(channel)));
++        data.append(&mut engine.joint_key(
++            landed,
++            at,
++            coins.engine(channel.round())?,
++            &key_pad(channel, E::PAD),
++        ));
+         self.engine = Some(Wiped::new(engine));
+         Ok(data)
+     }
+--- a/moulin/mpc/src/ring/mod.rs
++++ b/moulin/mpc/src/ring/mod.rs
+@@ -3,12 +3,16 @@
+ mod evals;
+ mod int192;
+ mod ntt;
++#[cfg(feature = "modules")]
++mod pieces;
+ mod prime;
+ mod residues;
+ mod slot;
+ 
+ pub use evals::{AUX, Evals, Sums, wide};
+ pub use int192::I192;
++#[cfg(feature = "modules")]
++pub use pieces::{from_piece_slots, piece_slots};
+ pub use prime::{FIELD, Modulus, PRIMES, Prime, TRIES, product};
+ pub use residues::{Factor, Residues};
+ pub use slot::{from_slots, slots};
+--- a/moulin/mpc/src/ring/pieces.rs
++++ b/moulin/mpc/src/ring/pieces.rs
+@@ -0,0 +1,42 @@
++//! The slots of a list of elements of a smaller degree d, whose root is 7^((P - 1)/2d).
++use super::FIELD;
++use super::ntt::{Ntt, less};
++use super::slot::ZETA;
++use crate::field::{Fp, P};
++use crate::secret::Secret;
++
++#[allow(long_running_const_eval)]
++static PIECES: Ntt = Ntt::new(P, ZETA);
++
++fn reversed(i: usize, d: usize) -> usize {
++    i.reverse_bits() >> (usize::BITS - d.ilog2())
++}
++
++/// The slots of each element in turn.
++pub fn piece_slots(x: &[i64], d: usize) -> Secret<Vec<Fp>> {
++    let (width, mut values) = (x.len() / d, Secret::new(vec![0; x.len()]));
++    for at in 0..x.len() {
++        values[width * (at % d) + at / d] = FIELD.of(x[at]);
++    }
++    PIECES.forward(&mut values, d);
++    let mut slots = Secret::new(vec![Fp::ZERO; x.len()]);
++    for at in 0..x.len() {
++        slots[d * (at % width) + reversed(at / width, d)] = Fp::reduce(values[at]);
++    }
++    slots
++}
++
++/// The elements whose slots are d times these, with coefficients centred mod P.
++pub fn from_piece_slots(slots: &[Fp], d: usize) -> Secret<Vec<i64>> {
++    let (mut values, mut x) = (Secret::new(vec![0; d]), Secret::new(vec![0; slots.len()]));
++    for e in 0..slots.len() / d {
++        for i in 0..d {
++            values[i] = slots[d * e + reversed(i, d)].value();
++        }
++        PIECES.backward(&mut values);
++        for i in 0..d {
++            x[d * e + i] = FIELD.centre(less(values[i], P));
++        }
++    }
++    x
++}

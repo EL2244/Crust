@@ -1,0 +1,53 @@
+\section{A list that Alice cannot sort}\label{sec:list}
+
+\subsection{The helper}
+
+Alice and Bob choose secret keys $a$ and $b$, then exchange much shorter public keys $\pka$ and $\pkb$. By a \emph{session} we mean the pair $\sigma=(\pka,\pkb)$. From $a$ and $\pkb$, the helper computes for Alice a list of \emph{blocks} $x_1,\dots,x_n$. Each block $x_j$ comes with a much shorter \emph{password} $p_j$.
+
+The session determines both a set $S$ of indices, whose blocks we call \emph{safe}, and the passwords of those blocks. Computing these from the public keys may be hard or easy; the helper makes no promise either way. The other blocks are \emph{unsafe} and take their passwords from Alice's secret key. These passwords are uniformly random even given the session, Bob's secret key and all the blocks. Alice is not told $S$.
+
+From $b$ and $\pka$, Bob learns a few safe indices and their passwords. If he can get the blocks at these indices, he can compute a \emph{reply} $m$ from which Alice recovers $b$.
+
+The helper makes one promise of hardness, in the form of a game. A challenger plays both parties and shows Eve the session and the reply. She has one guess at the password of each block and receives the block if she is right. The promise is that she cannot go on to find $b$.
+
+All this brings the parties within one step of a shared secret. The missing step is to get the blocks from Alice to Bob. Nothing is promised if Alice publishes the whole list, or if Bob announces which indices he needs. We shall see an implementation in which either would expose $b$.
+
+\subsection{Encryption does the sorting}
+
+The challenger releases each block to anyone with the right password. Encrypting the blocks has the same effect without a challenger. Let $G$ be a pseudorandom generator, built from the one-way function~\cite{HILL99}, that stretches a password to the length of a block. Alice sends
+\[
+c_j=x_j\oplus G(p_j)\qquad\text{for every }j.
+\]
+Bob opens the blocks he needs and sends his reply. Eve may be able to open all the safe blocks, but the unsafe ones are encrypted under truly random keys (see Figure~\ref{fig:protocol}). Alice has published at most the safe part of her list without knowing which part it is. The one-way function is used nowhere else.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small,>=Stealth,
+  cell/.style={draw,minimum width=.9cm,minimum height=.6cm,inner sep=0pt},
+  lab/.style={anchor=east,inner sep=0pt}]
+\node[draw,minimum width=1.5cm,minimum height=2.3cm] at (-3.4,2.45) {Alice};
+\node[draw,minimum width=1.5cm,minimum height=2.3cm] at (6.9,2.45) {Bob};
+\draw[<-] (-2.55,3.05) -- node[above] {$\pkb$} (6.05,3.05);
+\draw[->] (-2.55,2.3) -- node[above] {$\pka$, and $x_j\oplus G(p_j)$ for all $j$} (6.05,2.3);
+\draw[<-] (-2.55,1.55) -- node[above] {the reply $m$, computed from $x_3$ and $x_7$} (6.05,1.55);
+\node[lab] at (.2,.4) {Alice's list};
+\foreach \j in {1,4,6,8} \node[cell] at (.9*\j,.4) {$x_{\j}$};
+\foreach \j in {2,3,5,7} \node[cell,fill=black!15] at (.9*\j,.4) {$x_{\j}$};
+\node[lab] at (.2,-.45) {Bob opens};
+\foreach \j in {1,2,4,5,6,8} \node[cell,draw=black!35] at (.9*\j,-.45) {};
+\foreach \j in {3,7} \node[cell,fill=black!15] at (.9*\j,-.45) {$x_{\j}$};
+\node[lab] at (.2,-1.3) {Eve opens at most};
+\foreach \j in {1,4,6,8} \node[cell,draw=black!35] at (.9*\j,-1.3) {};
+\foreach \j in {2,3,5,7} \node[cell,fill=black!15] at (.9*\j,-1.3) {$x_{\j}$};
+\end{tikzpicture}
+\caption{The three messages. The safe blocks are shaded, but Alice cannot see the shading. She recovers Bob's secret key from his reply.}\label{fig:protocol}
+\end{figure}
+
+\subsection{Making Eve supply the passwords}
+
+The protocol needs one more feature before we can prove it secure. In playing the helper's game, a reduction must show Eve all the ciphertexts. It can use random strings for the unsafe blocks, but this fails for the safe blocks, because Eve may know their passwords. The reduction needs the blocks themselves, and the challenger will not release them until it is given the passwords. We solve this by making the shared key depend on one of the passwords, picked at random. Then, if Eve finds the key, we can run her repeatedly until she has told us all of them.
+
+In more detail, the safe passwords of a session go into a square \emph{table} of $n$ cells, with $\bot$ at the unsafe indices. The helper gives each party a glimpse of the table by showing one random row to Alice and one random column to Bob. If they announce which row and which column, they both know the cell where the two cross. In the full protocol they run a \emph{side session} solely for this, with new keys and no ciphertexts. Their shared key consists of that cell together with Bob's secret key $b$ from the main session.
+
+Consider what happens if Eve finds the shared key with probability at least $1-1/(10n)$. Blocks are not needed in a side session, so the reduction can pass off the challenger's session as one. It can also announce a row and column of its choice. It does this once for each of the $n$ cells, generating a main session itself, and with probability at least $9/10$ Eve gets every cell right. Now that the reduction has all the safe passwords, it collects the safe blocks from the challenger. It encrypts these and fills the other places with random strings. Then it runs Eve once more, with the challenger's session as the main one. The reduction wins the game if she still finds $b$. If she fails, she has detected the random strings and thereby broken the generator. Eve might succeed only occasionally, and to deal with that possibility we repeat the protocol in parallel and apply hardness amplification~\cite{CHS05}.
+
+The proof shows the real purpose of the one-way function. If Alice could call Eve, she would find the safe blocks herself and send them in the clear. A construction, unlike a reduction, cannot call the adversary, but encryption lets Alice leave the sorting to the reduction.

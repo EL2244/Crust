@@ -1,0 +1,74 @@
+\section{Encodings and implementation}\label{sec:bytes}
+
+Let us specify the encodings and hash inputs of Construction~\ref{kem-from-constant-noise-lpn:con:kem}. One choice is left open. If several different messages among the candidates have the correct tag, $\Decaps$ may either use any one of them or reject. (The list usually contains the same message many times.)
+
+\subsection{Encodings and hash inputs}
+
+Integers are little-endian, with $[i]$ denoting the encoding of~$i$ in eight bytes. We number bits, bytes, rows and columns from~$0$. In a byte string, bit~$i$ is bit $i\bmod8$ of byte $\lfloor i/8\rfloor$. Matrices are encoded row by row. Thus a row of $A$ or $\Sigma$ occupies $504$ bytes, and entry $(i,r)$ of the matrix to be compressed is its bit $64i+r$. The \emph{label} is the eight-byte ASCII string \texttt{constLPN}. The public key and the ciphertext are
+\[
+\pk=\text{label}\cat\seedA\cat u_0\cat\cdots\cat u_{L-1},\qquad
+\ct=\salt\cat\tau\cat r_0\cat r_1\cat y,
+\]
+with lengths of $8+32+504L$ and $32+48+48+24+7\,718\,684$ bytes, respectively. A public key of another length or with another label is rejected by $\Encaps$. Likewise, $\Decaps$ rejects a ciphertext of another length.
+
+All uses of the hash functions are shown in Table~\ref{kem-from-constant-noise-lpn:tab:hashes}. Two different uses of one function have inputs that either differ in length or contain different constants at the same position. It follows that these uses cannot share an input. Every input other than~$\pk$ fits in one block after padding.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}lrl@{}}
+\toprule
+input&bytes&output\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{SHAKE256}}\\
+$\seedA\cat[0]\cat[i]$&$48$&$504$ bytes: row $i$ of $A$\\
+$\seedx\cat[10]\cat[j]$&$80$&the stream for the set $x_j$\\
+$\sigma\cat\sd\cat[3]\cat[r]$&$80$&$504$ bytes: column $r$ of $S$\\
+$\sigma\cat\sd\cat[5]\cat[i]$&$80$&$136$ bytes of the coins of the compression\\
+$\xi\cat[2^{32}i+j]\cat b_{j-1}$&$128$&$136$ bytes: block $B_j$ of chain $i$ of $\xi$\\
+$h\cat z\cat[0]$&$104$&$52$ bytes: $\salt$, then $20$ bytes that determine $m$\\
+$\sk\cat\text{label}\cat\mathit{sizes}$&$120$&$96$ bytes: $\seedx$, then $\seedA$\\
+$\pk$&$10\,450\,984$&$32$ bytes: $h$\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{SHAKE128}}\\
+$\sigma\cat[2]\cat[i]$ and $\sigma\cat[8]\cat[i]$&$48$&$168$ bytes of the public string of the compression\\
+$r_0\cat[2^{32}g+i]$&$56$&$168$ bytes for block $g$ of the inner code\\
+\bottomrule
+\end{tabular}
+\caption{The hash inputs. Here $z$ denotes the $64$ fresh random bytes of $\Encaps$, and $\mathit{sizes}=[k]\cat[n]\cat[w]\cat[P]\cat[128]\cat[7\,718\,684]$. Section~\ref{sec:compression} gives the order in which the compression reads its bytes.}\label{kem-from-constant-noise-lpn:tab:hashes}
+\end{table}
+
+Three of the outputs are read as sequences of four-byte integers.
+
+\step{The secret sets.} The stream for~$x_j$ is the ordinary output of SHAKE256 on its one input, as long as needed. We read integers from it, discard those that are at least $3130n$ (the largest multiple of~$n$ below~$2^{32}$), and reduce the others modulo~$n$. The first $w$ distinct residues form~$x_j$. If the stream is uniform, then the result is a uniform set of $w$ rows and the probability that more than two hash blocks are required is below $2^{-400}$.
+
+\step{The message.} An integer below $2^{10}$ stands for the element of $\F[X]/(X^{10}+X^3+1)$ whose coefficient of~$X^i$ is bit~$i$ of the integer. Denote by $c_0,\dots,c_4$ the integers encoded in the $20$ bytes that follow the salt. We set $t_g=c_g\bmod2^{20}$ for $g\le4$ and define $t_5$ as the bitwise sum of $t_0,\dots,t_4$. Let $\varphi$ be the polynomial of degree at most~$2$ over this field whose value $\varphi(g)$ is given by bits $20$ to~$29$ of~$c_g$ for $g=0,1,2$. The symbols of the message are
+\[
+v_g=2^{20}\varphi(g)+t_g\qquad(0\le g\le5).
+\]
+The Reed--Solomon code of Section~\ref{kem-from-constant-noise-lpn:sec:scheme} consists of the words $(\varphi(0),\dots,\varphi(5))$ for all $\varphi$ of degree at most~$2$. When the bytes are uniform, the message is a uniform element of~$\cM$. In~$\xi$, the message is encoded as the six four-byte integers $v_0,\dots,v_5$.
+
+\step{The inner code.} For block~$g$, we concatenate the $168$-byte outputs for $i=0,\dots,5266$. For $0\le j<P$ and $0\le r<64$, the vector $\ell_{gP+j,r}$ consists of bits $0$ to~$29$ of the integer with index $64j+r$ in this string.
+
+\subsection{Requirements on implementations}\label{kem-from-constant-noise-lpn:sec:implrules}
+
+The theorems assume that the attacker sees only the outputs of the algorithms. They do not cover timing, other side channels or faults. At a minimum, an implementation must respect the rules below.
+\begin{enumerate}
+\item The recipient computes $\pk$ and $h$ from~$\sk$, while the sender computes $h$ from~$\pk$. If the recipient re-encrypts under a stored public key, it can leak its secret sets to an attacker that replaces this key.
+\item $\Decaps$ does not reveal the reason for a rejection. By learning whether some candidate had the tag~$\tau$, an attacker can obtain a parity of a secret set from each query. Consequently, if no candidate has this tag, $\Decaps$ should encrypt the zero message before rejecting. The addresses of the rows it adds are the secret sets and must likewise be hidden.
+\item The branches and addresses of $\Compress$ and of the decoder do not depend on the input matrix, the coins, the noise or the scores. The elimination in Construction~\ref{kem-from-constant-noise-lpn:con:compress} must be arranged accordingly.
+\item No matrix $MS+C_\ell(m)$ is published in two different compressed forms, since two noisy copies of it can reveal~$S$. In particular, a fault must not alter a repeated encryption. Any change to the compression, including its tree and the order of its coins, requires a new label. Note that $S$ depends on the label through~$h$.
+\end{enumerate}
+
+\subsection{Our implementation and a test vector}\label{sec:implementation}
+
+The Rust code for the scheme is in \file{code/implementation}. Its processor time with AVX-512 is about $0.3$ seconds for $\Gen$, $11$ seconds for $\Encaps$ and $30$ seconds for $\Decaps$.
+
+Let $\sk$ and $z$ be the first $64$ bytes of SHAKE256 on $[1]\cat[0]\cat[0]\cat[0]\cat[d]\cat[0]$, for $d=8$ and $d=9$ respectively. The table below shows the first $32$ bytes of SHAKE256 on the resulting public key, ciphertext and shared key.
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+$\pk$&\texttt{0963c1520ffd4f598d770dfae2469fa19db32df9a94fc746cd779d5837fdf078}\\
+$\ct$&\texttt{cadb1e769602526ab41b32f43fd032d474c4b8227f9a1efd6c39cbe8872101f9}\\
+$K$&\texttt{362991d7f3e13e357b70fbeb840172aa961f7502a8818e9d160d7b0a8850b8ef}
+\end{tabular}
+\end{center}
+The implementation produces these values and recovers~$K$ from~$\ct$. A short C program without a decoder, found in \file{code/checks}, produces the same three values.

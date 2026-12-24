@@ -1,0 +1,59 @@
+\section{From a deck to a cipher}\label{sec:assembly}
+
+The weak PRF is computed from long random vectors. Inside a cipher we have only a block of the attacker's choosing, and there are no blank wires to write anything else on.
+
+\subsection{Random vectors with nowhere to keep them}\label{sec:streams}
+
+We are looking for a circuit that shuffles a deck by a pseudorandom function of some other wires, called the \emph{address}. The circuit will have to work on those wires, and we have no way to make it restore them. We can settle for less and have it permute their values, because a random table is still a random table when we consult it at a permuted address.
+
+Suppose a circuit $\Omega_k$ does all this for short addresses. The construction can begin with $\Omega_0$, which is a plain shuffle and has no address. Let $x$ be the initial value of all the wires of $\Omega_k$, address and deck included. By the time the circuit finishes, the first wire of its deck carries a random-looking function of $x$. If the circuit runs again under new round keys, that wire will carry another, independent function of $x$. As we keep rerunning it, these wires produce a \emph{stream} of random bits $\alpha_1(x),\alpha_2(x),\dots$, one at a time. We have at last put the independent round keys to good use.
+
+In Figure~\ref{fig:node} we have two of these sets of wires, with initial values $x$ on the left and $x'$ on the right, plus a new deck. The weak PRF will take its key from the left stream and its input from the right stream. The two advance together, and after each step one gate adds the product of their bits to the first wire of the new deck. Over $N$ steps this cuts the deck by the inner product of two vectors, neither of which is ever stored. A shuffle of the deck follows, and the process continues. We have now outlined the circuit $\Omega_{k+1}$, whose address $(x,x')$ is about twice as long.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,box/.style={draw,fill=white,minimum width=0.8cm,minimum height=0.65cm,inner sep=1pt}]
+\foreach \y/\l in {2.4/left wires,1.2/right wires,0/new deck}{\draw[thick] (0,\y)--(12.4,\y);\node[anchor=east] at (-0.1,\y) {\l};\node at (12.8,\y) {$\cdots$};}
+\foreach \x in {0.7,2.3,4.5,7.2,9.4}{
+ \node[box] at (\x,2.4) {$\Omega_k$};\node[box] at (\x,1.2) {$\Omega_k$};
+ \draw (\x+0.8,2.4)--(\x+0.8,-0.15);\fill (\x+0.8,2.4) circle (2pt) (\x+0.8,1.2) circle (2pt);\draw (\x+0.8,0) circle (0.15);}
+\foreach \x in {3.63,8.53}{\foreach \y in {0,1.2,2.4}{\node[fill=white,inner sep=1pt] at (\x,\y) {$\cdots$};}}
+\node[box,fill=blue!15] at (6.15,0) {$c_1$};\node[box,fill=blue!15] at (11.05,0) {$c_2$};
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}] (1.3,-0.4)--(5.5,-0.4);\node at (3.4,-0.9) {adds an inner product};
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}] (7.8,-0.4)--(10.4,-0.4);\node at (9.1,-0.9) {adds another};
+\end{tikzpicture}
+\caption{The circuit $\Omega_{k+1}$ in outline (Construction~\ref{spn-prp-from-lpn:tree:con:omega} has the exact steps). Each line is a set of wires, each box has its own keys, and $c_1,c_2,\dots$ are shuffles. The left and right wires are permuted again and again, and never restored.}\label{fig:node}
+\end{figure}
+
+The final orders of the new deck can be viewed as a table, with rows indexed by $x$ and columns indexed by $x'$. Each row has its own random key, and each column has its own random input. An entry is the weak PRF of its row's key at its column's input, so we may go down the table and replace each successive row by a random one. The attacker's freedom to choose which entries to see never makes an input any less random. We are doubling the input of a pseudorandom function by Naor and Reingold's technique~\cite{NR99}, and we are doing it in place.
+
+Our circuit is not an exact match for the weak PRF. In that function the shuffles are new and random for every input, whereas in the circuit they are fixed by the round keys. Luckily, a long run of fixed shuffles with random cuts between them is itself an almost uniform shuffle, and each column gets a new one. The proof can then treat each of these runs as one shuffle and appeal to LPN only for the single cuts between runs. We postpone two other differences to Section~\ref{spn-prp-from-lpn:tree:sec:wreath}: each cut comes with its own secret vector, and the sixteen values of $x$ that differ only in the deck have dependent streams.
+
+\subsection{Keeping the size polynomial}\label{sec:scales}
+
+In this recursion there are roughly $N$ calls from each level to the one below. The levels with addresses of up to $\lg N$ bits are cheaper, because they have so few columns that the parities are truly independent even with shorter vectors. For constant $j$ and an address of $2^j\lg N$ bits, the whole circuit comes to $N^{j+O(1)}$ gates.
+
+The cipher will be secure until two queries share an address, so some constant $j$ will protect it against $N^c$ queries. But one cipher has to be secure for every $c$. This prompts us to include a circuit for each $j$ (compare~\cite[Corollary~1.2]{BH12} and~\cite{DS15}) and to lower the LPN dimension of the $j$th circuit to $N^{1/j}$. A fixed polynomial then bounds its size up to $j=\sqrt{\lg N}$, where we stop. For each attacker of polynomial size, there is a constant $j$ such that the addresses are long enough and LPN in dimension $N^{1/j}$ is still too hard. Ding, Jain and Komargodski use a related idea to turn weak PRFs into strong ones without losing depth~\cite[Section~2]{DJK26b}. They shrink the security parameter from level to level of a single tree, and their proof uses the assumption only down to a level that depends on the attacker. Here it shrinks from one circuit to the next, and what it saves is size.
+
+All these circuits run in sequence. The address of each is a hash of the same wires $P$, and each shuffles every deck of the same wires $Q$, so we need only one good shuffle among them. The result is called $\Sub(P;Q)$. It scrambles $Q$ by a pseudorandom function of $P$ while merely permuting the values of $P$.
+
+\subsection{The same round every time}\label{sec:belt}
+
+The wiring of an SPN cannot change from one round to the next, so in our design the gates stand still and the data moves (Figure~\ref{fig:belt}). The block is divided into many \emph{registers}, arranged in a cycle, and the bit permutation moves every register one place along. The first gate of $\Sub$ goes on an S-box with access to two places of the cycle, the second gate goes one place further on, and the rest continue the pattern. As a pair of registers travels past these S-boxes, the gates act on it in order. A new pair sets out in every round.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=0.68cm,y=0.5cm,font=\small,>=Stealth]
+\foreach \i in {0,...,3}{\fill[blue!15] (\i,0) rectangle (\i+0.8,2);\fill[orange!30] (\i+4,0) rectangle (\i+4.8,2);
+ \draw (\i+0.4,2) .. controls (\i+1.2,3.5) and (\i+3.6,3.5) .. (\i+4.4,2);}
+\foreach \i in {0,...,16}{\draw (\i,0) rectangle (\i+0.8,2);}
+\foreach \i in {1,...,4}{\node at (\i-0.6,1) {$\i$};\node at (\i+3.4,1) {$\i$};}
+\node at (3.9,3.75) {one S-box for each gate of $\Sub$};
+\node at (12.5,2.7) {other gates, within single registers};
+\node at (1.9,-0.55) {acting as $P$};\node at (5.9,-0.55) {acting as $Q$};
+\draw[->] (16.8,1) -- (17.6,1) -- (17.6,-1.3) -- (-0.8,-1.3) -- (-0.8,1) -- (0,1);
+\end{tikzpicture}
+\caption{One round, drawn as if $\Sub$ had four gates. Each box holds a register, and gate $i$ acts on three wires of the two registers marked $i$. Then every register moves one place to the right.}\label{fig:belt}
+\end{figure}
+
+A gate uses three wires of its two registers and must not disturb the rest, yet every wire has to go through some S-box. The spare fourth wire is there to resolve this conflict. We make the cycle long enough for many more S-boxes and route each idle wire through one of them as its fourth bit. The gates of these S-boxes act within single registers elsewhere on the cycle. They keep different values of a register different, and beyond that we will not care what they do.
+
+The upshot is that in each lap, every register scrambles the one a fixed distance ahead of it. The distance is coprime to the length of the cycle, so these steps link all the registers in one chain. In other words, we have a Feistel network with many branches, and our analysis of it is modeled on the work of Naor and Reingold~\cite{NR99lr}. The early laps spread any difference between two plaintexts to every register, and the late laps do the same for ciphertexts. So in a lap between them, every query uses new addresses and every register is replaced by a fresh random value.

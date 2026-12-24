@@ -1,0 +1,24 @@
+import { figure } from "./kit.mjs";
+export default figure({ alt: "Two pad vectors at a right angle have the right Gram matrix however they are turned. Free pads turn toward the cheater's latent, and a triangular factor fixes them." }, (f) => {
+  const cy = 168, R = 92, a = -0.92, g = 118;
+  const panel = (cx, title) => { f.head(cx, 22, title, { anchor: "middle" }); f.circle(cx, cy, R, { stroke: "ink3", sw: 1.2, dash: "4 4" }); f.circle(cx, cy, 2.5, { fill: "ink" }); };
+  const at = (cx, r, t) => [cx + r * Math.cos(t), cy + r * Math.sin(t)];
+  const latent = (cx) => { const p = at(cx, g, a); f.line([cx, cy], p, { stroke: "ink2", sw: 1.2, dash: "2 3" }); f.circle(p[0], p[1], 6, { fill: "ink", stroke: "bg", sw: 1.5, layer: "top" }); f.text(p[0] + 12, p[1] - 2, "latent", { size: 15, weight: 600 }); return p; };
+  panel(150, "free pads turn after the coin");
+  f.arrow([150, cy], at(150, R, 0), { color: "ink3", sw: 1.4, dash: true });
+  f.arrow([150, cy], at(150, R, Math.PI / 2), { color: "ink3", sw: 1.4, dash: true });
+  latent(150);
+  f.arrow([150, cy], at(150, R, a), { tone: "secret", sw: 3 });
+  f.arrow([150, cy], at(150, R, a + Math.PI / 2), { tone: "secret", sw: 3 });
+  f.text(158, 100, "pad 1", { anchor: "end", tone: "secret", size: 15, weight: 600, halo: true });
+  f.text(232, 240, "pad 2", { anchor: "start", tone: "secret", size: 15, weight: 600, halo: true });
+  f.note(150, 292, "score 1 takes the whole length", { anchor: "middle" });
+  panel(480, "a triangular factor fixes them");
+  const p = latent(480);
+  f.arrow([480, cy], at(480, R, 0), { tone: "secret", sw: 3 });
+  f.arrow([480, cy], at(480, R, Math.PI / 2), { tone: "secret", sw: 3 });
+  f.line([p[0], p[1] + 6], [p[0], cy], { stroke: "ink2", sw: 1.2, dash: "2 3" });
+  f.text(540, cy + 20, "pad 1", { anchor: "middle", tone: "secret", size: 15, weight: 600, halo: true });
+  f.text(470, cy + 62, "pad 2", { anchor: "end", tone: "secret", size: 15, weight: 600, halo: true });
+  f.note(480, 292, "each score is a random projection", { anchor: "middle" });
+});

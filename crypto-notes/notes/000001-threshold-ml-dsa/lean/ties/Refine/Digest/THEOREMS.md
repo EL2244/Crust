@@ -1,0 +1,19 @@
+# Theorems of this folder
+
+Design or topic: Ties from Rust to the models.
+
+Each row links the theorem and the definition that its claim names, if the theorem does not state the claim in place. A link shows the shortest end of the name that no other row of its table shares. The sentences cite theorems by their full names, which the file TOPS.txt of each table lists, and a namespace can differ from the path of its folder. The last column counts the lines of definitions that the statement reaches.
+
+## Main results
+
+| Theorem | Claim | What it says | Lines to read |
+|-|-|-|-|
+| [`refines`](Main.lean#L12) | [`Claim`](Statement.lean#L166) | With SampleInBall stopped at 256 bytes and each entry of ExpandA at 336 candidates, in the code and in the model, each public call of the crate aggregate-digest but the accessor KeyMatrix::entries, which has a claim of its own, and the derived KeyMatrix::clone, which has none, returns the value that the model defines, and no incoming bytes make it panic; unpack gives the model's value on digits in range under a key of 1,952 bytes, and refuses all other inputs; the claim on stream holds for any function in the place of SHA-512, and takes the call of SHA-512 to return. | 6401 |
+| [`entry`](Main.lean#L14) | [`EntryAt`](Statement/Entry.lean#L12) | KeyMatrix::entries returns the 36 entries of the model's matrix, each in its place. | 36 |
+| [`games`](Main.lean#L15) | [`Games`](Statement/Games.lean#L180) | With SHA-512 as a random oracle, the digest scheme made of the crate's calls binds and hides under Module-LWE at its own parameters, so the bounds on aggregates hold with the code in the forger and the inner game; for one proof that shows the digest, the verifier also refuses each key that the crate mldsa does not expand; the reductions draw the table of 2^64 streams whole. | 6007 |
+| [`onDemand`](Main.lean#L16) | [`OnDemand`](Statement/OnDemand.lean#L63) | With SHA-512 as a random oracle, the bounds on aggregates with the crate's digest hold against classical adversaries that read the table by calls, for forms that read only the streams that a submission names, with reductions that make each stream at its first read; for one proof that shows the digest (its verifier also refuses each key that the crate mldsa does not expand), t reads and at most 4,096 named addresses, a forger programs at most t + 4,096 streams and a tester asks for at most 2 (t + 4,096) Module-LWE samples; salts are drawn whole, so they must be short. | 6105 |
+| [`signature_run`](Witness.lean#L119) |  | A valid signature exists, and the code packs, sums, rounds, decodes and unpacks to itself each signature that the verifier accepts within the bounds of the crate mldsa on its loops. | 5388 |
+| [`opens_honest`](Witness.lean#L79) |  | Digits in range, at up to 4,096 addresses that each have a matrix, open the digest that the code computes from them, by the code's own test. | 2177 |
+| [`shown_run`](Witness.lean#L170) |  | The premises of the bound for one proof that shows the digest can be met, with an admitted pair and a true statement. | 5749 |
+| [`shown_control`](Witness.lean#L283) |  | Control on the verifier, under a relation that no statement meets: if the verifier accepts every proof, an adversary that makes no call wins the game on the crate's values with at least 1 - 2^-240 times the chance that key generation returns within the bounds of the crate mldsa on its loops, a chance that is shown only to be above zero, so the bound passes what a guess of the seed gives only if that chance is taken as large; if the verifier refuses every proof, no adversary wins. | 5765 |
+| [`raw`](MainRaw.lean#L7) | [`Raw`](Statement/Raw.lean#L21) | With one uniform function on inputs of 144 bytes in the place of SHA-512, the bytes that matrix::stream returns at the 2^64 addresses form a uniform table, which is the table that the games draw. | 2226 |

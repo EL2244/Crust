@@ -1,0 +1,64 @@
+\section{From the hybrid to one component}\label{sec:combiner}
+Let us fill in the details of the argument from Section~\ref{sec:joining}. Twice it appeals to the fact that Eve cannot find a hash input she knows nothing about. Classically, a union bound over her queries proves this. The following lemma, in which $Z$ plays the role of the number of queries, is our substitute for that bound.
+
+\begin{lemma}[{reprogramming; Lemma~\xref{shannonkem-from-random-codes:lem:vtwohidden}}]\label{lem:hidden}
+Fix Eve's input and stateless deterministic oracles $O$. Let $O'$ be randomly chosen oracles of the same kind, and suppose that each fixed query is answered differently by $O$ and $O'$ with probability at most~$p$.
+\begin{enumerate}[label=\textup{(\alph*)},nosep]
+\item Her acceptance probabilities with $O$ and with $O'$ differ by at most $Zp/2$.
+\item With $O'$, she makes a classical query on which they differ with probability at most $Zp/2$.
+\end{enumerate}
+\end{lemma}
+
+The lemma counts queries only and does not restrict the computation between them. Thus hash values that are fixed and common to both oracles can be treated as part of the algorithm and are not counted when it reads them.
+
+\subsection{Second ciphertexts}
+The components are alike in how they use the hash function. Each has an \emph{encryption domain} (17 in \SK, 49 in the LWE component) and a \emph{derivation domain} (20 and~52). A salt and a message select a stream of the encryption domain (in \SK{} with the help of a hash chain in another domain). The 320 bits at the start of the stream are the pre-key, and only the bits after them affect the ciphertext. The component key is the first $\kappa$ bits of a stream in the derivation domain. The input for that stream contains the pre-key, or $\zeta$ if the ciphertext is rejected. A decapsulation reads one stream from each of the two domains.
+
+A \emph{second ciphertext} for a challenge, in the component $\KEM_j$, is a string that differs from the challenge's part $\ct_j$ and decapsulates to the key encapsulated in that part. Let $\varepsilon=2^{-\kappa}+2^{-320}$.
+
+\begin{lemma}\label{lem:second}
+In either game, the probability that a decapsulation query contains a second ciphertext is at most $(Z/2+J)J\varepsilon$.
+\end{lemma}
+\begin{proof}
+Call the first 320 bits of a stream in the encryption domain of $\KEM_j$, or the first $\kappa$ bits of a stream in its derivation domain, the \emph{head} of the input. Fix every random choice of the game except the heads. This determines the key pairs, the challenges and all validity bits. Then draw the heads of the inputs that the $J$ encapsulations use, which determines Eve's input. Except with probability $J^2\varepsilon$, different inputs among these have different heads, and no pre-key of a challenge is~$\zeta$. Fix heads for which this holds.
+
+Call any other input \emph{marked} if it has the same head as one of these inputs. We claim that decapsulating a second ciphertext for challenge $c$ reads a marked input. If its derivation input is not marked, it is that of~$c$. It then contains the pre-key of $c$ and not~$\zeta$, so the ciphertext was accepted, and is the encryption of a salt and a message with that pre-key. These are not the salt and the message of~$c$, since the ciphertexts differ. So their input in the encryption domain is marked.
+
+Let $O$ be the hash function and the decapsulation oracle when the remaining heads are drawn conditioned on no input being marked. To get $O'$, mark each input independently with its probability and redraw the marked heads accordingly, and answer with an error symbol if decapsulating the part $\ct_j$ reads a marked input. The hash function of $O'$ is uniform. A fixed query is answered differently only if it reads, under~$O$, an input that becomes marked, and this has probability at most $J\varepsilon$. By Lemma~\ref{lem:hidden}(b), Eve receives an error symbol with probability at most $ZJ\varepsilon/2$.
+\end{proof}
+
+\subsection{The cost of running the other component}
+The reduction runs $\KEM_j$ itself. We will be generous in counting this work.
+
+\begin{lemma}\label{lem:costs}
+A program of cost $2^{44}$ computes the key pair of either component, with its key hash and its matrix or decoding table. Given these, an encapsulation or a decapsulation of $\KEM_j$ costs at most $\tau_j-2^{33}$, where $\tau_1=2^{45}$ and $\tau_2=2^{37}$.
+\end{lemma}
+\begin{proof}
+Modulo 8191, negating a residue complements its bits and doubling rotates them. So $2^8$ gates multiply a residue by an entry of a secret vector and add the product to a sum. A decapsulation of $\KEM_2$, which includes an encryption, has $16n(n+\ell_A)+mn$ such terms, and they cost less than $2^{36.7}$. The 16 sorting networks and the hashing add less than~$2^{33}$. The key pair takes $\ell_An^2$ terms and at most $77n$ blocks for the matrix, and costs less than~$2^{38}$.
+
+For \SK, Lemma~\xref{shannonkem-from-random-codes:lem:circuits} bounds the public key and its hash by $2^{43}$. The decoding table has fewer than $2^{15}$ entries, each of cost below~$2^{27}$. By the same lemma an encryption and the digest cost less than $2^{40.5}$. The rest of a decapsulation is dominated by two loops of the message decoder (Algorithm~\xref{shannonkem-from-random-codes:alg:kdec}). The first visits $2^{24}$ pairs of symbols in each of at most 20 blocks, and adds six stored distances for each, at a cost below~$2^{13}$. The second tries fewer than $2^{21}$ patterns. For each it interpolates a polynomial through at most 13 points and evaluates it at 20 or fewer, with fewer than $2^{12}$ field operations of $2^{11}$ gates each. The two loops cost less than $2^{42}+2^{44}$, and the inner products, masks, distances and sorting less than~$2^{40}$.
+\end{proof}
+
+\subsection{The reduction}
+\begin{theorem}\label{thm:combiner}
+For every attacker on \EK{} with $T<2^{300}$ there is an attacker $\mathcal B$ on $\KEM_i$ with
+\[\Adv\le2\,\Adv(\mathcal B)+2J\delta_i+(2Z+3J)J\varepsilon.\]
+It has the same $g$, $D$, $Q$, $\Nd$ and~$J$, and classical cost at most $1.01\,T+\tau_j(\Nd+J)+2^{50}$. If Eve is a classical program, so is~$\mathcal B$.
+\end{theorem}
+\begin{proof}
+Write an input of domain~27 as $(K_i,y)$, where $y$ consists of $K_j$ and~$\aux$. An index $c$ marks the values for challenge~$c$.
+
+\step{Step 1: two attackers.}For $b=0,1$, the attacker $\mathcal B_b$ receives a public key and $J$ challenges of $\KEM_i$, with strings $K_{i,c}$ that are either their keys or uniform. It adds a key pair and $J$ encapsulations of~$\KEM_j$, and runs Eve. (If key generation fails, it outputs~$0$, as the game does.) As the shared keys it gives her the hashes of the inputs $(K_{i,c},y_c)$ if $b=0$, and uniform strings if $b=1$. It passes on her hash queries and outputs her bit.
+
+If she asks it to decapsulate a challenge, it answers zero. For any other ciphertext it decapsulates $\ct_j$ itself, and it needs $K_i$ and the validity bit of $\ct_i$ to finish. The query is \emph{mixed} if $\ct_i$ is part of a challenge. If it is not, $\mathcal B_b$ asks its own oracle. If it is, let $c$ be the first such challenge. Then $\mathcal B_b$ uses $K_{i,c}$ and the bit~$1$, except that it answers zero if $K_j=K_{j,c}$.
+
+\step{Step 2: real keys.}If the $K_{i,c}$ are the real keys, then $\mathcal B_0$ stages Eve's real game and $\mathcal B_1$ her random game, with two exceptions. A challenge may fail to decrypt in $\KEM_i$, which has probability at most $J\delta_i$. Or a mixed query may have $K_j=K_{j,c}$. Since the query is not challenge~$c$, it then contains a second ciphertext, and Lemma~\ref{lem:second} applies.
+
+\step{Step 3: uniform strings.}Now let the $K_{i,c}$ be uniform. They are distinct except with probability $J^2/2^{\kappa+1}$. For each challenge take a random function $\psi_c$, and let $\mathcal B_b$ read $\psi_c(y)$ wherever it used $K_{i,c}$ to hash $(K_{i,c},y)$. Let $O$ be an independent random function on domain~27, and let $O'$ be $O$ with the value $\psi_c(y)$ at $(K_{i,c},y)$, for all $c$ and all~$y$.
+
+With $O'$ we obtain the run of $\mathcal B_b$. The $K_{i,c}$ now occur only in $O'$, so a fixed query is changed with probability at most $J/2^\kappa$, and each query of Eve leads to at most one query in domain~27. By Lemma~\ref{lem:hidden}(a), passing to $O$ changes the acceptance probability by at most $ZJ/2^{\kappa+1}$. With $O$, the runs of $\mathcal B_0$ and $\mathcal B_1$ have the same distribution. Indeed, a mixed query reads $\psi_c$ only at some $y\ne y_c$, so the strings $\psi_c(y_c)$ that $\mathcal B_0$ hands to Eve are independent of everything else.
+
+Adding up, $\Adv$ is at most $\Adv(\mathcal B_0)+\Adv(\mathcal B_1)$ plus the stated terms. Let $\mathcal B$ be the better of the two, with its best coins built in.
+
+\step{Step 4: the cost.}Eve's own steps, gates and hash queries are unchanged. For a challenge or a decapsulation query, $\mathcal B$ runs $\KEM_j$ once. It also computes $\aux$ and the final hash, stores or looks up the challenges in a memory, and may call its oracle, which together cost less than~$2^{33}$. So Lemma~\ref{lem:costs} gives $\tau_j$ for each. In a classical program these steps take the place of the query, and $\mathcal B$ computes both possible answers and selects one. In an interleaved program they form a subroutine. Jumping to it, with a return address of about 300 bits, and copying its argument cost less than 1.01 times as much as the query did, so the bound also holds for the description.
+\end{proof}

@@ -1,0 +1,14 @@
+// bridge from the batch prover to the node's commitment and transcript; net and branch (from the input file reg.txt) are domain separators in the format digest
+#include "interface.h"
+#include "programs.h"
+#include "formats.h"
+int CH,KQ,Gg,Ga[2]={1},GnEu,GnU,GLN,GNH,GCL,C0,C1,H0,H1,GNL=1,kb_ch; u8*pool_; size_t poolz; F kb_u[2][2048],kb_s[2][2048]; static V*PI; static int CL_; static Wt w[NW]; extern F pc_xi[6],pc_s32[32]; extern const F*pc_s;
+static void eqt(const F*r,int n,F*o){o[0]=F1; for(int t=0;t<n;t++)for(int i=(1<<t)-1;i>=0;i--){F x=fm(o[i],r[t]); o[2*i]=fx(o[i],x); o[2*i+1]=x;}}
+void kb_init(int LN,int npub,int nt,int cl,const char*sh,const u8*dg,const char*out,const char*pg){f_init(); static Fm f; f.rank=g_rank=1; f.g=Gg=LN-3; f.gx=4; f.nl=1; f.nU=GnU=nt; f.neu=CL_=cl; f.ns=(long)npub/2<<LN; long KB=(long)nt<<Gg; for(GLN=8;KB>2L<<GLN;)GLN++; CH=KB+(1<<GLN-3)-1>>GLN-3; KQ=KB+(1<<GLN-5)-1>>GLN-5; pc_init(GLN,f.gx,sh,0); pc_hdr(f.h);
+ struct{char n[32]; u64 net,br; int h[80],q[16]; u8 d[64];}b={"pq/proof/node/fmt-k",reg1("net"),reg1("branch")}; memcpy(b.h,f.h,320); memcpy(b.q,&f,64); memcpy(b.d,dg,64); b3(f.fd,32,&b,sizeof b); memcpy(g_fd,f.fd,32); strncpy(f.sh,pg,127); FILE*g=fopen(out,"wb"); fwrite(&f,sizeof f,1,g); fclose(g);
+ setenv("KEEP","1",0); pc_init(GLN,f.gx,sh,1); for(int i=0;i<NW;i++)w[i].top=calloc(16,64); poolz=poolz+4095&-4096L; pool_=big(poolz); PI=big(INBYTES(GLN)); pc_pool(); printf("pcs LN %d CH %d KQ %d bits %.2f buffer %.2f GB\n",GLN,CH,KQ,pc_bits,poolz/1e9);}
+void kb_commit(Tr*t,const V*IN){for(long g=0;g<1<<Gg;g++)for(int u=0;u<GnU;u++){V*d=BLK(PI,u,g); const V*s=IN+(g*GnU+u)*1600; for(int h=0;h<64;h++)for(int i=0;i<25;i++)_mm512_stream_si512(d+32*h+i,s[25*h+i]);} _mm_sfence(); pc_commit(t,PI);}
+void kb_open(Tr*t,const void*a1,const void*a2,int lc){static F S[2][2048],e[128]; F mu=tr_ch(t,0),m[2],r[11],*s=kb_s[0]; for(int k=0;k<2;k++){const F*q=k?a2:a1; memcpy(w[k].rl,q,16*Gg); eqt(q+Gg,lc,w[k].top); memcpy(w[k].in,q+24,8192); memset(kb_u[k]+1600,0,7168);} memset(w[1].top+CL_,0,16*(64-CL_)); for(int i=0;i<1600;i++)kb_u[1][i]=fm(kb_u[1][i],mu); memcpy(S,kb_s,sizeof S);
+ for(int i=0;i<11;i++){int hf=1024>>i; m[0]=m[1]=F0; for(int k=0;k<2;k++)for(int j=0;j<hf;j++)m[0]^=fm(kb_u[k][j],S[k][j]),m[1]^=fm(kb_u[k][j]^kb_u[k][j+hf],S[k][j]^S[k][j+hf]); tr_send(t,m,2); r[i]=tr_ch(t,1); for(int k=0;k<2;k++)for(int j=0;j<hf;j++)kb_u[k][j]^=fm(r[i],kb_u[k][j]^kb_u[k][j+hf]),S[k][j]^=fm(r[i],S[k][j]^S[k][j+hf]);}
+ m[0]=S[0][0];m[1]=S[1][0]; if(kb_ch==2)m[0]^=kb_u[1][0],m[1]^=kb_u[0][0]; tr_send(t,m,2); F nu=tr_ch(t,0); for(int i=0;i<1600;i++)s[i]^=fm(nu,kb_s[1][i]); for(int i=0;i<CL_;i++)w[1].top[i]=fm(nu,w[1].top[i]);
+ F q[6]={r[0],r[1],r[2],r[5],r[6],r[7]}; for(int i=0;i<6;i++)pc_xi[i]=q[5-i]; eqt(q,6,e); pc_s=s; for(int c=0;c<32;c++){F x=F0; for(int g=0;g<64;g++)x^=fm(e[g],s[64*(g/8*4+c/8)+g%8*8+c%8]); pc_s32[c]=x;} tr_send(t,pc_s32,32); pc_open(t,PI,w);}

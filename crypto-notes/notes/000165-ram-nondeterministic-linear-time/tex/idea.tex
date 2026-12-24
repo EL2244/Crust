@@ -1,0 +1,70 @@
+\section{How to certify a computation without listing it}\label{ram-nondeterministic-linear-time:sec:overview}
+
+Break the $t$ steps into $A$ \emph{blocks} of equal length, where $A$ will be large but less than $\log t$. The certificate states the values in the machine's registers at the start of each block. Ideally, a test would rerun one block and confirm that it ends with the registers stated for the next.
+
+The test cannot do this unless it has the contents of the memory cells that the block touches. A cell untouched by earlier blocks still has its initial content. For any other cell, the test needs the value left by the last block to touch it. The value and its address make up a \emph{record}, which we regard as sent from that earlier block to the present one. The earlier block is the record's \emph{writer} and the present block is its \emph{reader}. A block that only looks at a cell counts as writing the same value back. Thanks to this convention, a record has just one reader, and no block sends or receives more than $t/A$ records.
+
+A record can reach the test in two straightforward ways. The certificate can list it, or the test can recompute it by rerunning its writer. On a Turing machine we can manage with these two. The movement of data along tapes is so orderly that a short list leaves each block depending, even indirectly, on only a small fraction of the others~\cite{PPST83}.
+
+Listing and recomputing are inadequate for a machine with random access. The early blocks might fill a large array that the late blocks read in a scrambled order, so that every writer sends about equally to every reader. A test that reran a small fraction of the writers would recover only that fraction of the records it needs. The certificate would have to list the others, for every reader, and would be $\Theta(t)$ words long.
+
+\subsection{Use the leftovers}\label{ram-nondeterministic-linear-time:sec:two}
+
+The test in that example wasted most of its results. It computed all the records that its writers send, but used only the few addressed to the block being checked. We will put the leftovers to work.
+
+First the test must know whom each record is for. The answer depends on the future of the computation, so it goes into the certificate, as a \emph{tag} for each step. The tag identifies the reader of the record that the step leaves behind, if there is one. With fewer than $\log t$ blocks to choose from, a tag has at most about $\log\log t$ bits. Packed many to a word, all $t$ tags occupy only $O(t\log\log t/\log t)$ words. The records fill whole words and cannot be packed this way.
+
+Let us temporarily restrict ourselves to a computation with two \emph{phases}, where every record is written in the first and read in the second, in any pattern. Then a writer can be rerun without any records. Give each block a random \emph{label} and bundle the records into \emph{messages} according to these labels. The message $r\to s$ consists of all the records whose writer has label $r$ and whose reader has label $s$. We make one test responsible for rerunning all the readers with label $s$, a task for which it needs the messages $r\to s$ for every $r$.
+
+The idea is easiest to see with two labels, as in Figure~\ref{fig:two}. The test for $0$ reruns the writers labelled $0$. It lacks the message $1\to0$ but has $0\to1$ left over. The test for $1$ is in the opposite position, so both tests can recover what they lack from the XOR of these two messages. Storing it takes half as much space as listing them.
+
+\input{fig-two}
+
+Labels with three letters save more space. The test for \lab{CAT} reruns every writer whose label has \lab{C} first, \lab{A} second or \lab{T} third. It lacks the messages from labels that differ from \lab{CAT} in all three places, such as $\lab{DOG}\to\lab{CAT}$. Swap letters between these two labels in all possible ways, keeping each letter in its position. Figure~\ref{fig:three} shows the eight messages that result. The certificate includes their XOR. Any swap puts a letter of \lab{CAT} into the writer's label, so seven of the messages are among the test's leftovers. The test cancels these to isolate the one it is missing.
+
+\input{fig-three}
+
+Swapping letters in any other of the eight messages generates the same eight. So eight different tests can share this one XOR, and the missing messages of all the tests split into groups of the same sort. For an alphabet of 26 letters, a test reruns about a ninth of the writers. Listing what is missing would mean storing the other eight ninths of the records, but the XORs occupy the space of one ninth.
+
+The general scheme has labels of $k$ letters from an alphabet $\Gamma$. The fraction of the writers that a test reruns is at most about $k/|\Gamma|$, and the total length of the XORs is at most about $t/2^k$. We can make both arbitrarily small by choosing first $k$ and then $\Gamma$.
+
+An XOR is as long as its longest term, so this calculation assumes that the messages are close to equal in length. The purpose of choosing the labels at random is to balance these lengths. Since no block handles more records than it has steps, the lengths will even out well enough under any pattern of memory accesses, provided that the blocks greatly outnumber the messages. The certificate fixes one good choice of labels, and the tests themselves remain deterministic.
+
+\subsection{More phases}\label{sec:more}
+
+Next, suppose there are $a$ phases and every record goes from one phase to a later one. The writers that a test reruns will themselves need records. But they come in $k$ groups, such as those with \lab{C} first. That first letter can be considered a label in its own right, so the group to be rerun is the set of all readers with a given label. We face our original problem again, minus the last phase, since that phase sends no records.
+
+This sets up the recursion shown in Figure~\ref{fig:tree}. A letter used as a label must itself be spelled with $k$ letters from a smaller alphabet, and so on down. A block is now both a reader and a writer, with a label for each role at every inner node of the tree. Its reader label is one letter of the writer label it had at the node above, and a new writer label is chosen for it. At the leaves we are down to the first phase, which runs without records.
+
+\input{fig-tree}
+
+The nodes above the leaves all group the readers differently, so each needs its own set of XORs. All the tests share the same tree, since the XORs that serve the readers with \lab{C} first work equally well for any other first letter. With fewer than $k^a$ nodes in the tree, the total length of the XORs is at most about
+\[
+k^a\cdot\frac{t}{2^k}.
+\]
+This estimate is the main point. For a given number of phases, the recursion has a cost that is polynomial in $k$, against a saving that is exponential. At $k=2a^2$ the total is a tiny fraction of $t$. If even the smallest alphabet is large, the tests also run quickly, because each node reruns only the blocks with one label.
+
+The recursion does force us to use many blocks. A label at the root is spelled with $k^{a-1}$ letters of the smallest alphabet, so the number of labels is exponential in a quantity that is itself slightly more than exponential in $a$. Every pair of labels has a message, and there must be many more blocks than messages. Three exponentials are ample for this, so for $a$ phases we take the number of blocks to be
+\[
+A=2^{2^{2^a}}.
+\]
+
+\subsection{Finding the phases}
+
+A real computation is not handed to us in phases. We could cut it into $a$ equal phases, and those into a total of $A$ blocks, but some records would pass between two blocks of the same phase. Such records had better be rare, since the certificate lists them.
+
+We make them rare with a step taken from~\cite{PPST83}. If there are too many of them, we promote the blocks to phases and subdivide these into much smaller blocks (Figure~\ref{fig:phases}). Everything on the old list passes between phases in the new round and in all later rounds. Other values, which used to stay within a block, may have to be listed instead, but each pair of consecutive accesses to a cell is troublesome in at most one round. There are at most $t$ of these pairs, so if we go through $g$ rounds, one of the rounds will have at most $t/g$ records to list.
+
+\input{fig-phases}
+
+Even in the first round we want $a$ to be large and the XORs to be short, so we start with about $\logs t$ phases. The number of blocks rises by three exponentials from round to round, and we keep it below $\log t$ so that readers can be named cheaply. Under that cap we can fit $g=\Theta(\logs t)$ rounds, which is where we get the factor $\logs t$.
+
+\subsection{Catching a false certificate}\label{sec:catching}
+
+With an honest certificate, we can now \emph{replay} any block, using the recursion to rerun all the readers with its label. A replay recovers everything about any step of the block, so an honest certificate is a compressed \emph{transcript} of the computation. Written out, the transcript is a table with one row for each step, and we can quickly extract any one row from the certificate.
+
+A false certificate may lie about the tags, the XORs or anything else, and we do not try to check any of these. On a request for row $i$, we blindly follow the same procedure and stop it when the time is up. Either it fails and the certificate is caught, or it produces a row, the same row every time we ask. A certificate that is never caught this way describes some transcript. We care only whether that transcript is the true one, not how it was obtained, and we can find out by examining two rows at a time. Each of the verifier's actual tests runs two replays and compares a row from each.
+
+A row holds the registers before its step and, if the step reads a cell, the value found there. Checking the registers is easy: in the first row they must be the initial ones, and in every later row they must follow from the row before. The value ought to match what the last step to touch the cell left there, but a test that has two rows cannot see what happened between them. To compensate, a row that reads a cell also names that last step. The overhead is small, since we need only \emph{stamp} a cell with the time whenever it is touched and have each record carry its stamp. The initial memory counts as written at time $0$.
+
+One test pairs a row with the step it names, and checks that this step is an earlier one and left that value in that cell. Some other step may still have touched the cell in the meantime and made the value stale. This shows up when a test pairs the row with that other step and finds that the cell is the same and the stamp is too old. Thus a transcript in which every pair passes cannot have a first row with wrong registers or a wrong value, and its last row shows whether the machine accepts. The verifier has $t^2$ tests, but one word can name any of them, so there is no penalty for having that many.

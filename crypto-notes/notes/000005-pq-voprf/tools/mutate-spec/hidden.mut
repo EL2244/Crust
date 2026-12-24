@@ -1,0 +1,314 @@
+# The games of hidden: weaker forms with their controls, false forms, and a broken web server.
+
+## h-obl-names | weaker | names are the same in both worlds
+@ Spec/Passwords/HardenGame.lean
+- (.enrol · (pick b a) (pick b pw)
++ (.enrol · (pick b (a.1, a.1)) (pick b pw)
+@ Spec/Passwords/HardenGame.lean
+- (.verify · (pick b a) (pick b pw) (some r))
++ (.verify · (pick b (a.1, a.1)) (pick b pw) (some r))
+@ Spec/Passwords/HardenGame.lean
+- (.verify · (pick b a) (pick b pw) none)
++ (.verify · (pick b (a.1, a.1)) (pick b pw) none)
+? unknown_back
+
+## h-obl-key | weaker | data keys are the same in both worlds
+@ Spec/Passwords/HardenGame.lean
+- (pick b pw) (pick b secret))
++ (pick b pw) (pick b (secret.1, secret.1)))
+? Harden.tries
+
+## h-obl-tries | weaker | tried passwords are the same in both worlds
+@ Spec/Passwords/HardenGame.lean
+- if (pw.1 = e.1) ≠ (pw.2 = e.2) then
++ if (pw.1 = e.1) ≠ (pw.2 = e.2) ∨ pw.1 ≠ pw.2 then
+? Harden.tries
+
+## h-obl-verdict | weaker | the service sees no verdict
+@ Spec/Passwords/HardenGame.lean
+- (fun o => (o.1.map fun _ => (), match o.1, s.jobs[j]? with
++ (fun o => (.ok (), match o.1, s.jobs[j]? with
+? refusal_shows
+
+## h-bind-decoy-only | weaker | one record may stand for two passwords, names or keys
+@ Spec/Passwords/HardenGame.lean
+- l.record = l'.record ∧ l ≠ l'
++ l.record = l'.record ∧ l ≠ l' ∧ False
+? twice_opens
+
+## h-unveiled-drawn | weaker | the known decoy secret is drawn
+@ Spec/Passwords/HardenNames.lean
+- { oblivious shape b with init := pure { decoy := d } }
++ { oblivious shape b with init := if d = [] then pure { decoy := d } else (oblivious shape b).init }
+? rename_shows
+
+## h-renames-all | weaker | no unknown name may be tried under a known decoy secret
+@ Spec/Passwords/HardenNames.lean
+- if a.1 = a.2 then 0 else 1
++ if a.1 = a.2 then 1 else 1
+? PwBudgets.renames
+
+## h-cap-none | weaker | the cap on errors does not bind
+@ Spec/Passwords/LimitClaims.lean
+- finish := min R n.finish
++ finish := max (min R n.finish) n.finish
+? capped_le
+
+## h-leak-all | weaker | the leakage compares untried passwords
+@ Spec/Passwords/AccountInd.lean
+- same x y := x ∈ m.tried ∧
++ same x y := (x ∈ m.tried ∨ True) ∧
+? Wit.level
+
+## h-seen-mask | weaker | every door masks the verdict
+@ Spec/Passwords/AccountInd.lean
+- | .error e => if d = .quiet ∧ e ∈
++ | .error e => if (d = .quiet ∨ True) ∧ e ∈
+? master_loses
+
+## h-admit-told | weaker | hidden accounts enrol passwords in the clear only
+@ Spec/Passwords/AccountInd.lean
+- | .enrol r => r ∈ m.set ∧ ok l.notes.era
++ | .enrol r => (r ∈ m.set ∧ (r.isRight ∨ m.tried = .univ)) ∧ ok l.notes.era
+? marking_loses
+
+## h-probe-answers | weaker | answers on seeded names are refused
+@ Spec/Passwords/WebProbe.lean
+- !(ours w s e && d.get = .fails) &&
++ !(ours w s e && (d.get = .fails || true)) &&
+? heard
+
+## h-probe-opens | weaker | every answer is a pass
+@ Spec/Passwords/WebProbe.lean
+-   | .ok _ | .error (some .conflict) => true\n  | _ => false
++   | .ok _ | .error (some .conflict) => true\n  | _ => true
+? heard
+
+## h-probe-change | weaker | seeded names take no change
+@ Spec/Passwords/WebProbe.lean
+-   | .visit (.check a _) | .visit (.change a ..) => some a\n  | _ => none\ndef account
++   | .visit (.check a _) => some a\n  | _ => none\ndef account
+? curt_loses
+
+## h-probe-retired | weaker | seeded names are not tried under a newer key
+@ Spec/Passwords/WebProbe.lean
+- (s.ref c.key = some k ∨ k ∉ c.older.filterMap s.ref)
++ (s.ref c.key = some k ∨ k ∉ c.older.filterMap s.ref ∧ False)
+? visited
+
+## h-w-blind | weaker | a call against the service counts twice
+@ Spec/Passwords/Claims.lean
+- def Blind.weights : Weights Blind := ⟨fun _ => 0, fun _ => 0, fun _ => 1, fun _ => 1,
++ def Blind.weights : Weights Blind := ⟨fun _ => 0, fun _ => 0, fun _ => 1, fun _ => 2,
+? PwBudgets.blind
+
+## h-w-rogue | weaker | each call counts as a theft
+@ Spec/Passwords/Claims.lean
+- def Rogue.weights : Weights Rogue := ⟨fun _ => 0, fun _ => 0,
++ def Rogue.weights : Weights Rogue := ⟨fun _ => 0, fun _ => 1,
+? PwBudgets.rogue
+
+## h-w-account | weaker | a step counts 2^64
+@ Spec/Math/Passwords/AccountDefs.lean
+- | .step .. | .ask _ => 2 | _ => 0
++ | .step .. | .ask _ => 2 ^ 64 | _ => 0
+? PwBudgets.accounts
+
+## h-w-probe | weaker | a call counts 2^64
+@ Spec/Passwords/WebProbe.lean
+- ⟨fun _ => 0, fun _ => 0, fun _ => 1, fun _ => 1, 0, 1, 2, 4, false⟩
++ ⟨fun _ => 0, fun _ => 0, fun _ => 1, fun _ => 2 ^ 64, 0, 1, 2, 4, false⟩
+? PwBudgets.probe
+
+## h-bounds | weaker | no hash queries
+@ Spec/Passwords/Budget.lean
+- hash : Model.Hashes A b.hash
++ hash : Model.Hashes A (0 * b.hash)
+? PwBudgets.bounds
+
+## h-units | weaker | 2^39 errors more
+@ Spec/Passwords/LimitClaims.lean
+- u * k * allowance (r, r) t₀ t₁
++ u * k * allowance (r, r) t₀ t₁ + 2 ^ 39
+? errors_le
+
+## h-small-blind | weaker | replies are refused
+@ Spec/Code/Pw/HardenPlay.lean
+- def long (b : Bytes) : Prop := b.length < 2 ^ 23
++ def long (b : Bytes) : Prop := b.length < 2 ^ 3
+? PwBudgets.small
+
+## h-small-account | weaker | told passwords are refused
+@ Spec/Passwords/AccountCode.lean
+- | .tell _ u => u.length < 2 ^ 32
++ | .tell _ u => u.length < 2 ^ 0
+? PwBudgets.small
+
+## h-small-probe | weaker | seeds are refused
+@ Spec/Passwords/WebProbeCode.lean
+- | .seed .. => True
++ | .seed .. => False
+? PwBudgets.small
+
+## h-fits | weaker | T must be 2^256 times larger
+@ Spec/Forms/PasswordsNoted.lean
+- Uc.ucWork (n.told e) g.1 n.finish ≤ t)
++ 2 ^ 256 * Uc.ucWork (n.told e) g.1 n.finish ≤ t)
+? PwHidden.fits
+
+## h-admit-change | weaker | hidden accounts change no password
+@ Spec/Passwords/AccountInd.lean
+- r ∈ m.tried ∧ r' ∈ m.set ∧ new
++ r ∈ m.tried ∧ r' ∈ m.set ∧ (new ∧ m.since = 0)
+? change_loses
+
+## h-admit-quiet | weaker | no quiet checks
+@ Spec/Passwords/AccountInd.lean
+- (if d = .quiet then m.quiet else m.tried)
++ (if d = .quiet then m.quiet ∩ ∅ else m.tried)
+? noting_loses
+
+## f-admit-old | fails | a hidden account is checked on its old record
+@ Spec/Passwords/AccountInd.lean
+- (d = .moves → r ∈ m.set) ∧ new
++ (d = .moves → r ∈ m.set) ∧ (new ∨ True)
+
+## f-admit-move | fails | a hidden account moves under its old handle
+@ Spec/Passwords/AccountInd.lean
+- (l.notes.moves → m.since = 0 ∨ 2 ≤ l.notes.base)
++ (l.notes.moves → m.since = 0 ∨ 0 ≤ l.notes.base)
+
+## f-admit-answer | fails | a hidden account takes answers to old messages
+@ Spec/Passwords/AccountInd.lean
+- | .answer g .. => m.since ≤ g
++ | .answer g .. => m.since ≤ g ∨ True
+
+## f-leak-size | fails | the leakage omits which passwords are short
+@ Spec/Passwords/AccountInd.lean
+- (b.read r).map (·.length < 2 ^ 20)
++ (b.read r).map (·.length < 2 ^ 20 ∨ True)
+
+## f-leak-same | fails | the leakage omits equal passwords
+@ Spec/Passwords/AccountInd.lean
+- b.notes.next y ∧ b.read x = b.read y
++ b.notes.next y ∧ (b.read x = b.read y ∧ x = y)
+
+## f-leak-unknown | fails | the leakage forgets an earlier try
+@ Spec/Passwords/AccountInd.lean
+- unknown := n.unknown.map old
++ unknown := n.unknown.filter (N ≤ ·)
+
+## f-names-twice | fails | two accounts may have one name
+@ Spec/Passwords/AccountInd.lean
+- if x ∈ s.names ∨ 2 ^ 20 ≤ x.length
++ if x ∈ s.names ∧ False ∨ 2 ^ 20 ≤ x.length
+@ Spec/Passwords/AccountCode.lean
+- if x ∈ s.names ∨ 2 ^ 20 ≤ x.length
++ if x ∈ s.names ∧ False ∨ 2 ^ 20 ≤ x.length
+@ Spec/Math/Passwords/AccountDefs.lean
+- if a ∈ t.names ∨ 2 ^ 20 ≤ a.length
++ if a ∈ t.names ∧ False ∨ 2 ^ 20 ≤ a.length
+
+## f-quiet-shown | fails | a quiet check shows a denial
+@ Spec/Passwords/AccountInd.lean
+- e ∈ [some .denied, some .conflict, none]
++ e ∈ [some .conflict, some .conflict, none]
+
+## f-probe-fails | fails | answers while reads fail
+@ Spec/Passwords/WebProbe.lean
+- !(ours w s e && d.get = .fails) &&
++ !(ours w s e && (d.get = .fails && false)) &&
+
+## f-probe-odd | fails | empty reads
+@ Spec/Passwords/WebProbe.lean
+- e.tries.isSome ∧ d.get ≠ .odd
++ e.tries.isSome ∧ (d.get ≠ .odd ∨ True)
+
+## f-probe-older | fails | calls under an older live key
+@ Spec/Passwords/WebProbe.lean
+- (s.ref c.key = some k ∨ k ∉ c.older.filterMap s.ref)
++ (s.ref c.key = some k ∨ k ∉ c.older.filterMap s.ref ∨ True)
+
+## f-units-one | fails | one ledger's errors for all
+@ Spec/Passwords/LimitClaims.lean
+- u * k * allowance
++ min u 1 * k * allowance
+
+## f-ver-half | fails | half the error per try
+@ Spec/Forms/PasswordsNoted.lean
+- n.finish / 2 ^ κ.e
++ n.finish / 2 ^ (κ.e + 1)
+
+## f-front-refund | fails | a refused answer costs no unit
+@ Spec/Passwords/Limit.lean
+- if refused then L else
++ if refused ∧ False then L else
+
+## handle-fixed | fails | all records have one handle
+@ Spec/Passwords/Harden.lean
+- w.blank (← rand 32)
++ w.blank ((← rand 32).map (0 * ·))
+~ Proof/Math/Passwords/HardenOblDefs.lean
+- w.blank (← rand 32)
++ w.blank ((← rand 32).map (0 * ·))
+~ Proof/Math/Passwords/HardenOblStep.lean
+- exact go_T w (r := w.blank r) ⟨rfl, hr, ok⟩
++ exact go_T w (r := w.blank (r.map (0 * ·))) ⟨rfl, (List.length_map _).trans hr, ok⟩
+~ Proof/Math/Passwords/HardenRogueInv.lean
+- by simpa only [b, c] using d, c ▸ lh, by simpa [e₀] using e, c ▸ hv.1⟩
++ by simpa only [b, c] using d, c ▸ (List.length_map _).trans lh, by simpa [e₀] using e, c ▸ hv.1⟩
+~ Proof/Math/Passwords/WebTieBegin.lean
+- let n ← enrolment shape (w.blank r).kref\n      let o ← start shape w a (← input pw) (w.blank r) n
++ let n ← enrolment shape (w.blank (r.map (0 * ·))).kref\n      let o ← start shape w a (← input pw) (w.blank (r.map (0 * ·))) n
+~ Proof/Math/Passwords/WebTieBegin.lean
+- pure (e ▸ sets hw r n y)
++ pure (e ▸ sets hw ((List.length_map _).trans r) n y)
+! needed: Probe.Drawn becomes false; the proof on the code fails first
+
+## h-quota-debt | weaker | the seed's entry does not count
+@ Spec/Passwords/WebProbeQuota.lean
+- (if b then m.table k else
++ (if b || true then m.table k else
+? admitted
+
+## h-quota-wait | weaker | calls on a seeded name wait for ever
+@ Spec/Passwords/WebProbeQuota.lean
+- if wait && live e g.now then
++ if wait && (live e g.now || a.isSome) then
+? admitted
+
+## h-quota-live | weaker | an entry is live at the time it refills
+@ Spec/Passwords/WebProbeQuota.lean
+- now < max e.1 e.2
++ now ≤ max e.1 e.2
+? refilled_answers
+
+## h-quota-full | weaker | a full table refuses nobody
+@ Spec/Passwords/WebProbeQuota.lean
+- if g.full && !live old g.now then
++ if g.full && !live old g.now && false then
+? full_shows
+
+## h-quota-table | weaker | charges are not stored
+@ Spec/Passwords/WebProbeQuota.lean
+- Function.update m.table k new
++ Function.update m.table k (m.table k)
+? counts
+
+## h-quota-handle | weaker | one entry for all handles
+@ Spec/Passwords/WebProbeQuota.lean
+- msg.take 32
++ msg.take 0
+? counts
+
+## h-w-quota | weaker | a call counts 2^64
+@ Spec/Passwords/WebProbeQuota.lean
+- fun _ => 1, fun _ => 1, 0, 1, 2, 4
++ fun _ => 1, fun _ => 2 ^ 64, 0, 1, 2, 4
+? PwBudgets.gated
+
+## f-quota-wait | fails | no wait for the refill
+@ Spec/Code/Pw/WebProbeQuota.lean
+- quota rates true world
++ quota rates false world
+! needed: charge_shows and full_shows win without the wait

@@ -1,0 +1,125 @@
+\providecommand{\Ns}{N_{\mathsf s}}\providecommand{\tw}{\mathsf{tw}}\providecommand{\lab}{\mathsf{lab}}\providecommand{\nlc}{n_{\mathsf{lc}}}
+\providecommand{\Wcrt}{W_{\mathsf{crt}}}\providecommand{\Wtree}{W_{\mathsf{tree}}}\providecommand{\Wgate}{W_{\mathsf{gate}}}
+\section{Algorithms of \FP and assumptions}\label{app:scheme}
+
+\Cref{app:algorithms} completes \cref{fig:scheme}. It restates the specification~\cite[\S\S3--8]{faest-v3} in the notation of the proofs, incorporating the edits of \cref{sec:change}, and proves or cites the three lemmas that the proofs call on, concerning the tables, the linear hashes and the constraints. \Cref{app:assumptions} spells out the four assumptions of \cref{thm:rom}. We keep the specification's bit order, field representations and ordering of items within a string. The two families of parameter sets are named the \emph{AES sets} and the \emph{EM sets}, and $z[a,b)$ denotes the entries $a,\dots,b-1$ of a string or vector.
+
+\subsection{Algorithms}\label{app:algorithms}
+
+\paragraph{Parameters.} Repetition $i<\tau$ has $N_i=2^{d_i}$ leaves, where $d_0$ is the largest $d_i$ and $\sum_id_i=n_\Delta:=\secp-\wg$. There are $L=\sum_iN_i$ leaves, $\nm=10$ masks and $\nmu$ gates, and $\lh=\ell+10d_0$. For example, FAEST-EM-128f has $\tau=17$, $L=2304$, $\wg=8$, $\Topen=105$, $\ell=640$ and $\nmu=312$. All statements concern the twelve parameter sets of the specification, which have $11\le\tau\le33$, $d_i\ge7$, $6\le\wg\le12$, $L<2^{16}$, $\nmu\le704$, $\secp\le\ell\le2208$, and $C\le2537$ constraints. In all of them $\nmu$ is a multiple of~8, so $\mathbf c$ has no padding bits.
+
+\paragraph{Hash functions.} All hash functions are SHAKE with different domain bytes. As in the specification, this is SHAKE128 for $\secp=128$ and SHAKE256 otherwise, with the domain byte appended to the input. $\Hh_7$ and $\Hlbl$ follow the same rule, which keeps the inputs of different hash functions apart. Those of FAEST keep their bytes, and $\Hh_7$ and $\Hlbl$ take the unused values 7 and 12. (The companion paper~\cite{v3-proof} uses the name $\Hh_6$ for deriving a key from a seed.) The constant $\vid$ has two bytes: a 1 followed by the row number (from 1 to 12) of the parameter set in~\cite[Table~3.2]{faest-v3}. The output lengths in bits are
+\begin{center}\small
+\begin{tabular}{cccccccc}\toprule
+$\Hh_0$ & $\Hh_1,\Hh_2^0,\Hlbl$ & $\Hh_2^1$ & $\Hh_2^2$ & $\Hh_2^3$ & $\Hh_3$ & $\Hh_4,\Hh_7$ & $\Hh_5$\\\midrule
+$3\secp$ & $2\secp$ & $8\secp+64$ & $3\secp+64$ & $\secp$ & $3\secp$ & $128$ & $10$\\\bottomrule
+\end{tabular}
+\end{center}
+The signer's randomness $\rho$ has $\secp$ bits and is uniform, or zero for deterministic signing. The inputs of the three challenge hashes consist of fixed-length fields,
+\[z_1=\lbl\cat\com\cat\mathbf c\cat\ivp,\qquad z_2=\ch_1\cat\tilde u\cat\tilde V\cat d,\qquad z_3=\ch_2\cat a\cat\mu\cat\ctr,\]
+and $\ch_2\cat a\cat\mu$ is the \emph{prefix} of $z_3$. The inputs of $\Hh_3$, $\Hh_4$, $\Hh_5$ (with the gate number in 32 bits), $\Hh_7$ and $\Hlbl$ have fixed-length fields too. Public keys have a fixed length in each parameter set, so $\pk\cat\msg$ determines $\pk$ and $\msg$.
+
+\paragraph{Keys.} Let $E_k$ be AES with a $\secp$-bit key, and let $\K$ be the set of $\secp$-bit strings whose first two bits are not both~1. $\KeyGen$ draws $k\getsr\K$ and $x\getsr\X$ and sets $\pk=(x,F_x(k))$, where $F_x:\bits^\secp\to\Y$ is as follows. In the AES sets $\X=\bits^{128}$; for $\secp=128$, $F_x(k)=E_k(x)$ and $\Y=\X$; for larger $\secp$, $F_x(k)=E_k(x)\cat E_k(x\oplus1)$ and $\Y$ is the set of pairs of distinct blocks. In the EM sets $\X=\Y=\bits^\secp$ and $F_x(k)=\mathsf{Rijndael}_x(k)+k$. A key $k'$ is \emph{valid} for $\pk=(x,y)$ if $k'\in\K$ and $F_x(k')=y$.
+
+\paragraph{Seed tree.} Let $\iv\boxplus(\tw,j)$ add a tweak $\tw$ to the upper 32-bit word of $\iv$ and a counter $j$ to the lower word, each modulo $2^{32}$. $\PRG(k,\iv,\tw;m)$ is the first $m$ bits of $E_k(\iv\boxplus(\tw,0))\cat E_k(\iv\boxplus(\tw,1))\cat\cdots$. The bijection $\pi$ of the specification~\cite[Fig.~5.2]{faest-v3} sends $(i,j)$, $j<N_i$, to a leaf; the bound below on the fraction $\padm$ of admissible challenges is for this $\pi$. An inner node $\alpha\le L-2$ has tweak $\tw(\alpha)=\alpha$, and every leaf of repetition $i$ has tweak $L-1+i$. The keys are $k_0=r$ and $(k_{2\alpha+1},k_{2\alpha+2})=\PRG(k_\alpha,\iv,\alpha;2\secp)$. For a fixed $\iv$, different pairs $(\tw,j)$ of 32-bit values give different blocks $\iv\boxplus(\tw,j)$. As $L<2^{16}$ and $\tau\le33$, the tweaks of inner nodes and leaves and the tweaks $2^{31}-1$ and $2^{31}+i$ used below lie in four disjoint ranges.
+
+\paragraph{Leaf commitments.} A leaf key $k'$ of repetition $i$ gives a seed and a commitment of $\nlc\secp$ bits, $(\sd,\com)=\LC_{\iv,i}(k')$. In the EM sets $\nlc=2$, $\sd=k'$ and $\com=\PRG(k',\iv,L-1+i;2\secp)$. In the AES sets $\nlc=3$, $(\sd,x_1)=\PRG(k',\iv,L-1+i;4\secp)$ and $\com=\sd\cdot\uh+x_1$ in $\F_{2^{3\secp}}$, where $\uh=\Hh_0(\iv)$ and $\sd$ is padded with zeros. The values at leaf $\pi(i,j)$ are $(\sd_{i,j},\com_{i,j})$. The value hashed into $\ch_1$ is $\com=\Hh_1(h_0\cat\cdots\cat h_{\tau-1})$ with $h_i=\Hh_1(\com_{i,0}\cat\cdots\cat\com_{i,N_i-1})$. Since $\nlc N_i>2\tau$, the inputs of these two levels have different lengths.
+
+\paragraph{Openings.} Let $\Delta'$ be the first $n_\Delta$ bits of $\ch_3$, cut into blocks of $d_i$ bits $\delta_{i,b}$, and let $\Delta_i<N_i$ be block $i$ read as an integer. The leaves $\pi(i,\Delta_i)$ and their ancestors are \emph{hidden}, and all other leaves are \emph{opened}. The set $\Rev(\ch_3)$ of \emph{revealed} nodes consists of the children of hidden nodes that are not themselves hidden. The opening $\dec$ holds the commitments $\com_{i,\Delta_i}$ and the revealed keys, padded with zeros to $\Topen$ keys. $\Adm$ is the set of admissible challenges, and $\padm=|\Adm|/2^\secp$. In all parameter sets $\padm\ge2^{-20}$, by a count proved in Lean.
+
+\paragraph{Small VOLEs.} Each leaf has a string $R_{i,j}=\PRG(\sd_{i,j},\iv,2^{31}+i;\lh)\in\F_2^{\lh}$. Let $j_b$ be bit $b$ of $j$. For $b<d_i$ the signer computes $u_i=\sum_jR_{i,j}$ and $v_{i,b}=\sum_{j:j_b=1}R_{i,j}$, and the verifier computes $q_{i,b}=\sum_{j:j_b\ne\delta_{i,b}}R_{i,j}$. The hidden string $R_{i,\Delta_i}$ does not occur in $q_{i,b}$, and for every value of it,
+\begin{equation}\label{eq:small}q_{i,b}=v_{i,b}+\delta_{i,b}\,u_i.\end{equation}
+
+\paragraph{Tables.} The small VOLEs are combined into one over $\KK$ by the Chinese remainder theorem, and $\nmu$ garbled AND gates supply the part of the product that the residues do not determine. This uses fixed polynomials $M_i,M_{\mathsf{tree}}\in\F_2[x]$ and bit matrices $\Wcrt,\Wtree$ ($\secp\times n_\Delta$), $\Wgate$ ($\secp\times\nmu$), $\mathsf F$ ($\nmu\times\secp$) and $\mathsf G$ ($\nmu\times n_\Delta$). Bit strings and elements of $\KK$ are read as polynomials. Let $\Delta=\Wcrt\Delta'\in\KK$, and for gate $e$ let $f_e(z)=\mathsf F[e]\cdot z$ and $\gamma_e=\mathsf G[e]\cdot\Delta'$. The specification~\cite[\S6.2, App.~B]{faest-v3} requires that $\deg M_i=d_i$, that $M_{\mathsf{tree}}=\prod_iM_i$, and that for all $\Delta'$ and all $\bar u\in\KK$,
+\begin{gather}
+\Wcrt\Delta'\bmod M_i\ \text{ is block $i$ of }\Delta',\label{eq:crt}\\
+\bar u\Delta=\Wtree\bigl(\bar u\Delta\bmod M_i\bigr)_i+\Wgate\bigl(f_e(\bar u)\,\gamma_e\bigr)_e,\label{eq:mult}
+\end{gather}
+where the products taken modulo $M_i$ are products of polynomials. It also requires that the $M_i$ are irreducible, and we require that $\Wtree$ is injective; \cref{thm:rom} uses neither property. Our theorems hold for any tables with these properties.
+The specification does not print the tables but gives a procedure that generates them. It leaves open the representation over $\F_4$ and the choice among formulas of equal cost. Signatures depend on both, and there we follow the reference code~\cite{faest-ref}. The tables so generated have the required properties and are equal to those in that code.
+
+\paragraph{Gate labels and the combined VOLE.} Signer and verifier apply the same two $\F_2$-linear maps to an $\lh\times n_\Delta$ bit matrix $Y=[Y_0\cdots Y_{\tau-1}]$. The \emph{label} of gate $e$ is $\lab_e(Y)=(Y\,\mathsf G[e]^{\mathsf T})[0,\secp)$. Given also gate outputs $g_e\in\F_2^{10}$, the vector $\Lambda(Y,(g_e)_e)\in\KK^{\ell+10}$ has the entries $\Wcrt Y[p]$ for the rows $p<\ell$, followed by
+\[\textstyle\Wtree\bigl(\sum_{p<d_i}x^p\,Y_i[\ell+md_0+p]\bmod M_i\bigr)_i+\Wgate(g_e[m])_e\qquad\text{for }m<10.\]
+
+\paragraph{$\Commit(r,\iv)$.} Expand the tree and the strings of the leaves. Let $u=u_0[0,\ell)$ and $c_i=u+u_i[0,\ell)$, so $c_0=0$. Split $\uhi=\PRG(r,\iv,2^{31}-1;10\wg)$ into ten parts $\uhi^{(m)}$, and let $u_{\mathsf{low}}^{(m)}$ be the concatenation over $i$ of $u_i[\ell+md_0,\ell+md_0+d_i)$. The \emph{masks} are $\bar u_m=\Phi(u_{\mathsf{low}}^{(m)},\uhi^{(m)})$, where $\Phi(y,y')=\Wcrt y+M_{\mathsf{tree}}y'$. Let $Y^{\mathsf S}$ have the columns $v_{i,b}$. Gate $e$ has the two labels $L_e^0=\lab_e(Y^{\mathsf S})$ and $L_e^1=L_e^0+u[0,\secp)$, and
+\begin{equation}\label{eq:cmult}h_e^0=\Hh_5(\iv,e,L_e^0),\qquad h_e^1=\Hh_5(\iv,e,L_e^1),\qquad\cmul[e]=h_e^0+h_e^1+(f_e(\bar u_m))_{m<10}.\end{equation}
+The outputs are $\mathbf c=(c_1,\dots,c_{\tau-1},\cmul)$, $\mathbf u=(u,\bar u_0,\dots,\bar u_9)$ and $\mathbf v=(V,\bar v_0,\dots,\bar v_9)=\Lambda(Y^{\mathsf S},(h_e^0)_e)$.
+
+\paragraph{Reconstruction by the verifier.} Let $Y^{\mathsf V}$ have the columns $q_{i,b}+\delta_{i,b}(c_i\cat0\cdots0)$. The verifier computes one label $L'_e=\lab_e(Y^{\mathsf V})$ per gate, its hash $h'_e=\Hh_5(\iv,e,L'_e)$, and the \emph{response}
+\[\mathbf q=(Q,\bar q_0,\dots,\bar q_9)=\Lambda\bigl(Y^{\mathsf V},(h'_e+\gamma_e\cmul[e])_e\bigr)=:\Resp\bigl(\Delta',(\sd_{i,j})_{j\ne\Delta_i},\iv,\mathbf c\bigr).\]
+Neither $L'_e$ nor $Q$ depends on $\Hh_5$ or $\cmul$.
+
+\begin{lemma}\label{lem:tables}
+\textup{(a)} The map $\Delta'\mapsto\Delta$ is injective. \textup{(b)} $\Phi:\F_2^{n_\Delta}\times\F_2^{\wg}\to\KK$ is a bijection. \textup{(c)} For all values of the strings $R_{i,j}$, of $\uhi$, of $(h_e^0,h_e^1)_e$ and of $\Delta'$, we have $L'_e=L_e^{\gamma_e}$, and if $h'_e=h_e^{\gamma_e}$ for every $e$ then $\mathbf q=\mathbf v+\Delta\mathbf u$.
+\end{lemma}
+\begin{proof}
+Part (a) follows from \eqref{eq:crt}. For (b), the polynomial $\Phi(y,y')$ has degree below $\secp$, and its residue modulo $M_i$ is block $i$ of $y$. Hence $\Phi(y,y')=0$ forces $y=0$ and then $y'=0$, so $\Phi$ is injective, and the dimensions agree. For (c), by \eqref{eq:small} column $(i,b)$ of $Y^{\mathsf V}+Y^{\mathsf S}$ equals $\delta_{i,b}u$ on the first $\ell$ rows and $\delta_{i,b}u_i$ on the others. Hence $L'_e=L_e^0+\gamma_eu[0,\secp)$ and $Q+V=\Delta u$. In $\bar q_m+\bar v_m$, the $i$-th residue is the product of block $i$ of $u_{\mathsf{low}}^{(m)}$ and block $i$ of $\Delta'$, which is $\bar u_m\Delta\bmod M_i$, and the bit of gate $e$ is $(h_e^{\gamma_e}+\gamma_e\cmul[e]+h_e^0)[m]=\gamma_ef_e(\bar u_m)$. Finally, apply \eqref{eq:mult}.
+\end{proof}
+
+\paragraph{Linear hashes.} For a vector $z$ over $\KK$ let $P_z$ be the polynomial with coefficients $z$, leading coefficient first. The challenge $\ch_1$ consists of $r_0,\dots,r_3,s_0,\dots,s_3\in\KK$ and a 64-bit $s_4$. For $z\in\KK^{\ell+6}$ and $z'\in\KK^4$ it defines $\VH_{\ch_1}(z,z')=\bigl(r_jP_z(s_0)+P_z(s_{j+1})+z'_j\bigr)_{j<4}$. The map $\VH_{\ch_1}$ is $\KK$-linear, and the last four masks are added to its output. The challenge $\ch_2$ consists of $r_0,r_1,s_0\in\KK$ and a 64-bit $s_1$, and defines $\chi\in\KK^C$ by $\ip\chi z=r_0P_z(s_0)+r_1P_z(s_1)$.
+
+\begin{lemma}[{\cite[Lemmas~4.6 and~4.7]{faest-v3}}]\label{lem:hash}
+A fixed non-zero vector is mapped to zero by $\VH_{\ch_1}$ with probability at most $\eps_{\mathsf v}=(1+2^{-4})2^{-4\secp}$ over $\ch_1$, and by $\ip\chi\cdot$ with probability at most $\eps_{\mathsf{zk}}=(1+2^{-38})2^{-\secp}$ over $\ch_2$.
+\end{lemma}
+\begin{proof}
+If $z=0$ then $\VH_{\ch_1}(z,z')=z'\ne0$, so we may take $z\ne0$. If $P_z(s_0)\ne0$, the $r_j$ make the output uniform. Otherwise $P_z$ is not constant, and each of $s_0,\dots,s_4$ must be a root of a fixed non-zero polynomial of degree below $2^{12}$, an event of probability at most $2^{60}/2^{4\secp+64}$. Likewise $\ip\chi z$ is uniform unless $P_z(s_0)=P_z(s_1)=0$, which has probability at most $C^2/2^{\secp+64}$.
+\end{proof}
+
+\paragraph{Constraints.} The specification~\cite[\S7]{faest-v3} defines the witness $w=\Ext_x(k)\in\F_2^\ell$, with $w[0,\secp)=k$, and for each $\pk$ polynomials $G_1,\dots,G_C$ over $\KK$ in $\ell+1$ variables, homogeneous of degree~7.
+The next lemma collects three properties that our proofs use. The specification~\cite[\S7.2, Lemma~10.40]{faest-v3} gives an argument for them, and proofs appear in~\cite{v3-proof} and in our Lean development (\cref{sec:lean}).
+
+\begin{lemma}\label{lem:cs}
+\textup{(a)} For all $V,w\in\KK^\ell$, the polynomial $G_c(V+wX,X)$ has degree at most $7$, and its coefficient of $X^7$ is $G_c(w,1)$. \textup{(b)} If $k$ is valid for $\pk$ then $G_c(\Ext_x(k),1)=0$ for all $c$. \textup{(c)} If $w\in\KK^\ell$ and $G_c(w,1)=0$ for all $c$, then $w\in\F_2^\ell$ and $w[0,\secp)$ is valid for $\pk$.
+\end{lemma}
+
+\paragraph{$\mathsf{Prove}$ and $\Verify$.} The signer's QuickSilver coefficients $a_0,\dots,a_6$ are the coefficients of
+\begin{equation}\label{eq:poly}P(X)=\sum_c\chi_c\,G_c(V+wX,\,X)+\sum_{j=0}^5(\bar v_j+\bar u_jX)X^j.\end{equation}
+By \cref{lem:cs}(a) the coefficient of $X^7$ is $\sum_c\chi_cG_c(w,1)$, which vanishes for a valid witness. $\Verify$ rejects unless $\pk$ and $\sigma$ have exactly the right lengths, $\ch_3\in\Adm$, and the padding of $\dec$ is zero. It computes $\mu$, $\lbl$ and $\iv$, removes $\mu$ from $a_1\cat a_2$, and expands the revealed keys. These steps determine all $\com_{i,j}$, hence $\ch_1$, and the response $\mathbf q$. It then computes $\tilde V$, $\ch_2$ and $a_0$, in this order, using
+\begin{align}
+\tilde V&=\VH_{\ch_1}\mathbf q+\Delta\tilde u,\label{eq:vtilde}\\
+a_0&=\sum_c\chi_c\,G_c(Q+d\Delta,\,\Delta)+\sum_{j=0}^5\bar q_j\Delta^j+\sum_{j=1}^6a_j\Delta^j,\label{eq:a0}
+\end{align}
+and accepts if $\Hh_2^3(z_3)=\ch_3$. An honest signer's $\tilde V$ and $a_0$ satisfy these equations: since $\mathbf q=\mathbf v+\Delta\mathbf u$, the first two sums in \eqref{eq:a0} add up to $P(\Delta)$.
+
+\subsection{Assumptions}\label{app:assumptions}
+
+The ciphers are fixed and the reductions are explicit, so each assumption states that no efficient adversary with a large advantage can be exhibited, with precomputation counted as work~\cite{ep:2006/281}. The adversary in \cref{ass:tree,ass:inj,ass:spr} has access to random oracles $\Hh_0,\Hh_4$ and chooses the $2\secp$-bit string $\lbl$ itself, afresh in each call of $\textup{\textsc{Tree}}$ or $\textsc{New}$.
+The assumptions are phrased this way to cover FAEST, where $\mu$ occupies that position. For \FP it is enough that they hold for one string per key. The companion paper~\cite{v3-proof} numbers the four assumptions A0 ($\adv{ow}$), A2$^*$ ($\adv{tree}$), A3 ($\adv{inj}$) and A4 ($\adv{spr}$), with A1 being the $\adv{pk}$ of \cref{ass:pk}.
+
+\begin{assumption}[One-wayness]\label{ass:ow}
+$\adv{ow}(\Ii)$ is the probability that $\Ii(\pk)$ outputs a valid key when $\pk$ is generated by $\KeyGen$.
+\end{assumption}
+
+\begin{assumption}[Tree openings are pseudorandom]\label{ass:tree}
+The adversary $\B$ may call $\textup{\textsc{Tree}}(\lbl,\ch_3)$ with $\ch_3\in\Adm$. The real oracle samples $(r,\ivp)$, expands the tree under $\iv=\Hh_4(\ivp\cat\lbl)$, and returns $\ivp$, the revealed keys, $\uhi$, and, for each hidden leaf, its commitment $\com_{i,\Delta_i}$ and string $R_{i,\Delta_i}$. The ideal oracle answers with independent uniform strings. For $\eta\ge0$, the advantage of $\B$ is
+\[\adv{tree}_\eta(\B)=\max\bigl\{0,\ \Pr[\B^{\mathrm{real}}=1]-(1+\eta)\Pr[\B^{\mathrm{ideal}}=1]\bigr\}.\]
+\end{assumption}
+
+\begin{assumption}[Almost injective leaf commitments; EM sets only]\label{ass:inj}
+The adversary $\Cc$ outputs $(\ivp,\lbl)$ and at most $L$ pairs $(i,y)$, each with $i<\tau$. $\adv{inj}(\Cc)$ is the probability that at least one of these pairs admits two different keys $k'$ satisfying $\PRG(k',\iv,L-1+i;2\secp)=y$, where $\iv=\Hh_4(\ivp\cat\lbl)$.
+\end{assumption}
+
+\begin{assumption}[Second preimages; strong unforgeability only]\label{ass:spr}
+The adversary $\Dd$ may call $\textsc{New}(\lbl,\ch_3)$ with $\ch_3\in\Adm$. Each call returns a uniform $\ivp$ and uniform keys for the revealed nodes. With $\iv=\Hh_4(\ivp\cat\lbl)$, these determine a key $k_\alpha$ at every node that is not hidden. $\adv{spr}(\Dd)$ is the probability that $\Dd$ names a call, a node $\alpha$ that is not hidden in that call, and a key $k'\ne k_\alpha$ for which $\PRG(k',\iv,\tw(\alpha);2\secp)=\PRG(k_\alpha,\iv,\tw(\alpha);2\secp)$.
+\end{assumption}
+
+Without \cref{ass:ow} the scheme cannot be secure. \Cref{ass:tree} is a multi-instance assumption about AES in counter mode and is specific to the tree that FAEST uses. \Cref{prop:tree-icm} gives a proof for an ideal cipher, and Bui et al.~\cite{ep:2024/252} prove an analogous statement about another tree. The factor $1+\eta$ can only weaken the assumption. It is included because AES does not repeat an output block under one key. Where we fix a value for it, we take $\eta=2^{-10}$, with the exception of \cref{thm:qrom-tight}, which needs $\eta=0$.
+
+The almost-injectivity assumed in the specification~\cite[Def.~10.13]{faest-v3} implies \cref{ass:inj}, which is not efficiently falsifiable. \Cref{ass:inj} fails if a collision for some $\iv=\Hh_4(\ivp\cat\lbl)$ has been precomputed, a weakness it shares with collision resistance of an unkeyed hash function. A collision of this kind can be found with about $2^\secp$ cipher calls.
+
+\paragraph{Reduction to single-key security.} If AES is a pseudorandom permutation (PRP), existential unforgeability of the AES sets in the random oracle model follows, at a loss linear in the number of signatures.
+Let $\adv{prp}$ be the standard advantage against $E$ for a uniform key and forward queries. A call of $\textup{\textsc{Tree}}$ expands at most $\nu=\Topen+3\tau$ \emph{hidden keys}, namely the keys of the hidden nodes and, for the AES sets, the seeds of the hidden leaves.
+
+For an ideal cipher $\adv{prp}$ is about $q_E/2^\secp$ after $q_E$ cipher calls. A fixed cipher cannot be expected to meet this value below $2^{\secp/2}$ calls, because a test such as the first bit of $E_k(0)$ heuristically has a bias of about $2^{-\secp/2}$. The entries of \cref{tab:rom} lie above that number of calls. Both parts below also hold, with slightly different factors, for PRP advantages taken up to a factor $1+\eta'$ as in \cref{ass:tree}. Such a test is then worth only about $1/(4\eta'2^\secp)$. For $\eta=2^{-10}$, part~(a) needs $\eta'\approx\eta/(\nu\Ns)$, which makes this $2^8\nu\Ns/2^\secp$ before the loss $\nu\Ns$ of that part~\cite[\S\S3.3, 3.4 and~4.7]{v3-proof}.
+
+In substance, the proposition below appears in the specification~\cite[Lemmas~10.1 and~10.24, Cor.~10.10]{faest-v3}.
+
+\begin{proposition}\label{prop:prp}
+\textup{(a)} If $\B$ makes $\Ns\le2^{64}$ calls and $\eta\ge2^{-45}$, then $\adv{tree}_\eta(\B)\le(1+2^{-45})\,\nu\Ns\,\adv{prp}(\B')$, where $\B'$ runs the game of $\B$ once and makes at most $32$ queries.
+\textup{(b)} For the AES sets, $\adv{ow}(\Ii)\le1.34\,\bigl(\adv{prp}(\B_1)+\adv{prp}(\B_2)+2^{-\secp}\bigr)$, where $\B_1,\B_2$ run $\Ii$ once and make at most four queries.
+\end{proposition}
+\begin{proof}
+(a) We treat the calls in order, and within each call the hidden keys from the root downwards. As soon as the output of its parent is uniform, a hidden key is uniform and serves only to encrypt at most 32 distinct blocks. (For a hidden seed in the AES sets, this holds because $\sd\cdot\uh+x_1$ is then independent of $\sd$.) We first replace these encryptions by distinct random blocks, at a loss of one PRP advantage, and then by independent ones. Any $32$ distinct blocks are at most $e^{2^{-118}}$ times more likely under the first law than under the second, and every event inherits this bound. Since $\nu\Ns<2^{72.5}$, the product of these factors is less than $1+2^{-45}$. The adversary $\B'$ chooses one of the $\nu\Ns$ steps at random, with weight equal to the product of the factors that precede it.
+
+(b) Write $\eps$ for the probability that $\Ii$ finds a preimage of $F_x(k)$ for $k$ uniform in $\bits^\secp$, and $\eps'$ for the probability that it finds $k$ itself. Then $\adv{ow}(\Ii)\le\frac43\eps$. Let $\B_1$ obtain $y$ from its oracle, and let it accept if $\Ii(x,y)$ finds a preimage. Its acceptance probability is $\eps$ for AES and $\eps'2^\secp/|\Y|$ for a random permutation; the second value follows from $\eps'=2^{-\secp}\E_x\sum_y\Pr[\Ii(x,y)\text{ finds a preimage}]$. Let $\B_2$ do the same and also check the key found against its oracle on $\lceil\secp/128\rceil$ new blocks. For AES it accepts with probability at least $\eps'$, and for a random permutation with probability at most $1.001\cdot2^{-\secp}$. Finally $2^\secp/|\Y|<1.001$.
+\end{proof}

@@ -1,0 +1,72 @@
+\section{Entries that nothing else has used}\label{sec:fresh}
+
+\subsection{A message to someone who knows part of the key}\label{sec:game}
+
+The second ingredient is a secret that stays hidden when encrypted under itself. We publish two strings for each bit of the secret, one for $0$ and one for $1$. The string for the true value, called the \emph{label}, can be computed from the whole secret and a public message. The other string is uniform. Finding the secret from all this is the \emph{hint problem} of~\cite{note-pke-from-three-xors}, which is modeled on the hinting generators of Koppula and Waters~\cite{KW19}. We need it to be hard for at least one way of computing the labels.
+
+What if it is always easy? Then we will break the cipher. Out of our known plaintexts and ciphertexts we will build an instance whose secret reveals part of the key, and we will call the solver on it. The instance is tricky to build, since we do not know its secret.
+
+An imaginary \emph{receiver} is useful at this point. She knows the secret but not the rest of the key. We choose two random strings for each bit and write her a message. It must let her extract the string for the true value, and it must not tell her anything about the other one. The rule she follows to read the message defines the function that computes the labels.
+
+It is enough to handle the ones. Suppose we can send her a string that she can read if a given bit is~$1$ but not if it is~$0$. We can guess the number $w$ of ones. Saying that a bit is~$0$ is the same as saying that $w$ of the \emph{other} bits are~$1$. We rely on this equivalence when we send the bit's string for~$0$. We split the string into shares, any $w$ of which determine it, and one share goes under each of the other bits.
+
+\subsection{One question, in two rounds}\label{sec:question}
+
+A ciphertext is a string with exactly the right behavior. The receiver can compute it if she knows all the S-box entries the encryption visits. She cannot predict it if the encryption strays to even one \emph{fresh} entry, an entry that nothing else in the message depends on. We have the ciphertext whether she can compute it or not, and we do not need to know which case we are in.
+
+As an illustration, we limit the cipher to two rounds, so that each word of the ciphertext is the output of a second-round S-box. Our known plaintexts are so numerous that we can find one with any prescribed values in a few columns.
+
+Choose as the \emph{target} a second-round S-box that is fed by two different columns $c$ and $\nu$. Its table is the square of side $\sqrt N$ in Figure~\ref{fig:square}. The half from $c$ selects a line of the square, and the half from $\nu$ selects a position in that line. We draw up a short list of values for column $c$ of the plaintext. The listed values select some unknown subset of the lines. We show the receiver these lines by giving her the ciphertexts of \emph{reference} plaintexts that combine each listed value in column $c$ with many values in column $\nu$.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.36cm,y=-0.36cm,font=\small]
+\foreach \l in {2,7} \fill[blue!30] (0,\l) rectangle ++(12,1);
+\fill[black!45] (0,0) rectangle (1,12);
+\foreach \k in {1,...,11}{\draw[black!20] (\k,0) -- ++(0,12); \draw[black!20] (0,\k) -- ++(12,0);}
+\draw (0,0) rectangle (12,12);
+\foreach \p in {3,6,10} \fill (\p+0.5,2.5) circle (2.6pt);
+\foreach \p in {2,5,8} \fill (\p+0.5,10.5) circle (2.6pt);
+\node at (6,-1) {column $\nu$ selects the position};
+\node[align=right,anchor=east] at (-0.6,4) {column $c$\\ selects the line};
+\node[align=left,anchor=west] at (13.6,2.5) {answer yes: the masks come\\ from entries that she knows};
+\node[align=left,anchor=west] at (13.6,10.5) {answer no: the masks come\\ from fresh entries};
+\draw[flow] (13.5,2.5) -- (12.2,2.5);
+\draw[flow] (13.5,10.5) -- (12.2,10.5);
+\node[align=right,anchor=east] at (-1.6,10) {used by the pool\\ (Section~\ref{sec:deeper})};
+\draw[flow] (-1.5,10) -- (-0.1,10);
+\end{tikzpicture}
+\caption{The table of the target S-box. The receiver is shown the blue lines. The dots are the entries behind the masks of two questions.}\label{fig:square}
+\end{figure}
+
+Each bit of the secret is the answer to a \emph{question} about some other value $b$ of column $c$: does $b$ select one of the listed lines? We send a string under this bit using a plaintext with $b$ in column $c$ and one of the references' values in column $\nu$. The hash of its ciphertext is the mask we put on the string.
+
+We make sure the receiver can compute all of this ciphertext except one word. Any other S-box depends on only two columns, so a \emph{companion} plaintext that agrees with ours in just those two can show her its output.\footnote{One other S-box is fed by both $c$ and $\nu$, with the halves exchanged. Its companion changes column $\nu$ so that only the halves on the target's side are affected.} The remaining word is an entry of the target. She has learned that entry from a reference if the answer is yes. An answer of no means that the entry is probably fresh and the mask is as secure as a one-time pad. One entry hides only a few bits, but we can repeat this at many positions, since the answer is the same all along the line.
+
+\subsection{The answers determine the S-boxes}
+
+The half that column $c$ sends to the target is a sum, with one term from each of the column's S-boxes. We ask about $b$ many times and put a different value in one spare word of the column each time. As that word changes, the sum shifts by a fixed series of amounts, and the pattern of yes and no is a fingerprint of the sum. Through these fingerprints, the answers show which values of the column have equal sums. Each equality is a linear equation between entries of the first-round S-boxes. The equations from a few targets, combined with a few entries guessed outright, determine every entry we have asked about.
+
+We cannot ask about all the entries, because most of the target's table needs to be kept fresh and each question uses up part of it. The secret consequently reveals each S-box only on a sparse random set of inputs. By chance, many of our known plaintexts stay inside these sets anyway, and the receiver can follow those through the first round.
+
+\subsection{Deeper rounds, and why the words are split}\label{sec:deeper}
+
+We can ask the same questions about round~$2$ of a longer cipher only if we have plaintexts that enter round~$2$ with prescribed columns. The receiver learns enough about round~$1$ from the first answers that she could pick these plaintexts out. We cannot pick them out ourselves, and we must not let her look through all our ciphertexts, since some of them are to be masks.
+
+We solve both problems by sending her a garbled circuit~\cite{Yao86} with a large \emph{pool} of our plaintexts and ciphertexts hidden inside. It reads the answers for round~$1$, selects the plaintexts, and outputs the message for round~$2$. When she runs it, she has to give it one input key for each answer. The input keys are the strings we sent her in round~$1$, so she can run it on the true answers but not on anything else. Another circuit does the same for round~$3$, and so on.
+
+As described, the argument is circular. The garbling hides the pool only if the false input keys are hidden, and we hide those keys with fresh entries of the targets. There are far more than $N$ ciphertexts in the pool, and collectively they depend on every entry of every S-box. So nothing is fresh until the pool is hidden, and the pool is not hidden until something is fresh.
+
+The halves are designed to remove this circularity. We restrict the pool to plaintexts that have one fixed value in column $\nu$. No matter how many of these we take, they all use the same position in each line of the target and leave the rest of the square untouched. Meanwhile column $c$ can still vary. If the words were whole, as in AES, column $c$ alone would feed the target. Every column we ask about would have to be fixed, and we would have no pool.
+
+Three fixed columns can between them act as $\nu$ for all the others. We fix them in round~$1$. Each circuit fixes them in its own round and then passes the pool, encrypted, to the next circuit. Our known plaintexts have $\theta D$ columns' worth of freedom, and all this fixing takes away about $3r$ columns' worth. Once again, width makes up for rounds.
+
+\subsection{Closing the loop}\label{sec:loop}
+
+In a longer cipher, the output of the target can no longer be seen in the ciphertext. To recompute a mask, one has to decrypt references and companions back to the target's round, put their words together, and encrypt again. These operations look up entries of all the later S-boxes. The entries can be learned from further selected plaintexts, working back from the last round, but again only on sparse sets. Owing to this restriction, only a small fraction of the masks can be recomputed even when the answer is yes. They are the masks of the \emph{covered} plaintexts, the plaintexts whose later rounds stay inside these sets.
+
+When the answer is no, there is also a small fraction of masks we cannot rely on, because some other plaintext uses their entries by coincidence. We ask far fewer questions in each round than in the next, to keep this fraction much smaller than the first. Then we share the string among all its masks and set the threshold between the two fractions.
+
+Only the last circuit has all the information needed to recompute the masks, yet the receiver must already have them to run the first. The hint problem gives us some freedom here: we decide what the secret contains, and she always starts out knowing it. We use that freedom to put both the answers and the covered masks of the yes answers into the secret. With these she runs the circuits in order. The last one recomputes the whole secret, masks included, and outputs the true string for each of its bits. No fresh entry is read during this computation, so the false strings stay hidden.
+
+The instance is now complete. The solver returns its secret, from which we learn the S-boxes of the first $r-1$ rounds on sparse sets. We then know enough to find several unused plaintexts that enter one S-box of the last round with the same input. Their ciphertexts agree in that word, which would not be the case under a random permutation.

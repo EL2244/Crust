@@ -1,0 +1,9 @@
+# Figures for quantum extraction from a tower of proofs
+
+These scripts evaluate the bounds of [the quantum tower theorem](../../../notes/quantum-proofs/tower-quantum-theorem.md). They need only Python 3, and each `NAME.out` is the output of `NAME.py`. Section 2 of the page defines four classes of machine by their memory: X, with recording oracles built in; AM, with an associative quantum memory; QRAM, with quantum RAM; and plain, with gates alone.
+
+`work.py` counts the classical work, in units of one hash call or $2^{13}$ gates: what honest parties spend to prove a part and merge its proof (Section 1), and what the reduction spends to extract one item (Section 4). It takes the proof shapes from [the scripts for one layer](../one-layer-fold-quantum), and the extractor's steps and the sizes of the circuits from [the classical cost model](../../recursion/tower-theorem/costs.py). At P2 and wide PD, the wider profiles in the page's first table, the sizes of the circuits are scaled from those at P1.
+
+`bounds.py` implements the two-budget bounds of Lemmas 3 and 3C. It prints the classical load and what it costs under one budget and under two, the bits for supply integrity in class X, the bits lost at larger classical loads (Section 3), and the textbook gate counts of Section 2.
+
+`figures.py` builds on it for Sections 4 to 6. It prints the table of Section 6, and the bits gained if the levels of the tower share one budget of queries (Hypothesis IH-split of Section 2) or lost if each heuristic step needs more work. It also prints the bounds of Theorem 5 for the classes AM, QRAM and plain, the gate counts of Lemma 6, and what the caps of Section 1 allow. Last come the bound at small $T$, with and without the sharper cross term of Section 4, the cost of a union bound over events, the loss when the other budgets grow too, and the bound with QRAM for smaller errors in Lemma 6.

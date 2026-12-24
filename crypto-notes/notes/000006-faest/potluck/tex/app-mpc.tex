@@ -1,0 +1,195 @@
+\providecommand{\qreq}{q_{\mathsf r}}
+\providecommand{\PL}{\mathsf L}\providecommand{\PR}{\mathsf R}\providecommand{\hsh}{\mathsf h}
+\section{Protocols for the arithmetic black box}\label{app:mpc}
+
+The two protocols of \cref{sec:mpc} are specified in this appendix and proved secure. In both, a program is executed as a sequence of instructions on secret wires (\cref{app:mpc-listing}), and products are verified by a check common to the two (\cref{app:mpc-check}). They differ in the sharing, which is replicated for three parties (\cref{app:mpc-rep3}) and of Shamir type for larger committees (\cref{app:mpc-shamir}), and in the tests that go with it. Both theorems and the end-to-end bounds built on them (\cref{app:mpc-e2e}, \cref{cor:e2e-shamir}) have counterparts proved in Lean (\cref{app:lean}). \Cref{app:mpc-code} connects the Rust code with the printed protocols.
+
+Throughout, $\KK=\F_{2^{128}}$, a field that has $\F_4$ and $\F_{16}$ as subfields. Nothing in the protocols is specific to FAEST. In this appendix, letters such as $x,y,a,r,u,v$ stand for wires and values of the computation.
+
+\paragraph{Model.} We use the model of \cref{app:threshold-model}, with static corruptions. Each instance of $\Fabb$ has its own secure channel between each pair of members. The adversary learns the length of a message between honest members and may hold it back indefinitely, but it cannot read, alter or reorder the message. The protocols do not use broadcast. A member halts and never resumes if it receives a malformed message or if one of its tests fails. A message is malformed if its length differs from the one that the protocol, its settings and the listing (\cref{app:mpc-listing}) fix for it, and each value sent for a product is read as an element of the field of that product.
+
+\paragraph{Identifiers.} The identifier of an instance lists its members in order, as the model requires, and names each by the identity that the channels authenticate. Each member appends to the identifier a name that fixes the protocol, its settings and the listing (defined below), in an encoding that determines both parts, and sends this \emph{extended identifier} to the other members. It does not start on any instruction until all of them have sent it the same one. At that point all honest members have joined with the same listing, and their inputs are fixed. Agreement on the program alone would not suffice: if two listings for it were in use, one honest party could reveal as a random challenge the bits that the other uses as a pad.
+
+\subsection{The circuit and its listings}\label{app:mpc-listing}
+
+\paragraph{The presigning circuit.} \Cref{tab:circuit} gives counts of the non-linear operations. Blocks encrypted under one key differ only in a counter and a tweak, with the result that most of the S-boxes in their first two rounds are common to them. The non-linear part of an S-box is an inversion in the tower $\F_4\subset\F_{16}\subset\F_{256}$~\cite{Can05}. It uses four layers of products with $4+2+4+8=18$ output bits. The 624 calls of $\Hh_5$, two for each gate and one Keccak permutation each, run in parallel. Before $\ch_2$ is known, three layers of products in $\KK$ compute the coefficients of the constraint polynomials. The factors have their leading coefficients in the subfield $\F_{256}$, and the code interpolates a product of degree $d$ from its leading coefficient and its values at $d$ points, at a cost of $d+\frac18$ products in $\KK$. Eight leading coefficients share one product through a reverse multiplication-friendly embedding~\cite{ep:2018/429}: with $g$ of degree 16 over $\F_{256}$, they are packed as $P(g)$ for the polynomial $P$ of degree below 8 that takes these values at eight fixed points of $\F_{256}$, and $P(g)P'(g)$ determines $PP'$, of degree below 16, whose values at these points are the eight products. The key check is postponed and the products of the ticket are prepared early; \cref{lem:keycheck,lem:variants} allow both. With this ordering, nothing but $\ivp$ is opened before the last product; if memory allows, a single check can cover all products.
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+Parameter set & Leaves & S-boxes & S-box layers & Keccak ANDs & Products in $\KK$\\\midrule
+EM-128f & 2\,304 & 3.4\,M & 130 & 22\,M & 5.2\,k\\
+128f & 2\,304 & 5.0\,M & 140 & 22\,M & 5.3\,k\\
+EM-128s & 22\,528 & 33\,M & 160 & 22\,M & 5.2\,k\\
+128s & 22\,528 & 49\,M & 170 & 22\,M & 5.3\,k\\\bottomrule
+\end{tabular}
+\caption{Non-linear work per presignature, counted by \texttt{tests/costs.rs} in the crate \texttt{tf-cli}.}\label{tab:circuit}
+\end{table}
+
+\paragraph{Listings.} To execute a program, the members follow a \emph{listing}, a sequence of instructions on secret \emph{wires} that may branch on opened values. The instructions are the following.
+\begin{itemize}[nosep]
+\item \emph{Input} takes a value from one member. The inputs precede every other instruction.
+\item \emph{Coin} and \emph{mask} draw uniform bits. The coins are those of the program, and the masks are used as described below.
+\item \emph{Linear} applies a public affine map over $\F_2$.
+\item \emph{Product} sets $z=xy$ in $\F_2$, $\F_4$, $\F_{16}$ or $\KK$.
+\item \emph{Masked product} publishes $m=xy+a+\rho$ in one of these fields. Here $x,y,a$ are wires, and $\rho$ is a mask that is uniform in that field and belongs to this masked product alone. A masked product counts as a product whose result is $z=m+a+\rho$, but it creates no wire.
+\item \emph{Check} verifies every product made after the previous check.
+\item \emph{Open} reveals a value to all members or, in the last stage, to one member. Every product before it has already been checked.
+\end{itemize}
+Consecutive products, none of which uses the result of another, may form a \emph{layer} and take one round together. The messages of that round may hold the products in any order on which the members agree. A mask may be an input to other instructions before the listing reaches its masked product. Functions of masks are prepared in this way, and the following conditions make it safe.
+
+\begin{definition}\label{def:listing}
+A listing is \emph{valid} for a program if all its branches end with an opening and it meets the conditions below.
+\begin{enumerate}[nosep,label=(L\arabic*),leftmargin=2.8em]
+\item If a mask has a path to the wires $x,y,a$ of a masked product, then the mask belongs to an earlier masked product. Paths go from the operands of an ordinary product to its result. They also pass through every coefficient of a linear instruction that is non-zero for some published values.
+\item Published values influence nothing except the coefficients and constants of later linear instructions. Every other aspect of the next instruction is determined by the values opened to all members before it.
+\item Suppose that all products are correct. Then, for any values of the masks, the listing opens the same values to the same members as the program does on the same inputs and coins. The listing also ends when the program ends.
+\end{enumerate}
+\end{definition}
+
+Our programs (key generation, import, resharing, presigning and direct signing) each end with an opening, so any listing that has no masks and computes one of them is valid.
+
+\paragraph{Masked wires.} Wires that carry a public masked value appear in~\cite{ep:2019/080,ep:2019/429,ep:2020/1225}. Here masks cut the number of rounds but add traffic. If $x=m+r$ and $x'=m'+r'$ with $m,m'$ public and $r,r'$ masks drawn at the start, then $xx'=mm'+mr'+m'r+rr'$. After $rr'$ has been prepared, the product is affine in secrets already shared by the members, and no round is needed for it. The extra traffic is due to this preparation and to the publication of $m$ and $m'$. It is lowest in the narrow layers close to the root of the tree. In the case of EM-128f, masks can bring the 550 rounds of products down to 121 and approximately double the traffic.
+
+Three gadgets use masks. Between the rounds of a gadget, a value is represented as $m+r$, where $m$ is public and $r$ is a fixed linear function of masks already used and of wires that entered the gadget. This lets the members compute all the $r$ at the start. In each gadget, conditions (L2) and (L3) follow from the identities that we give, and (L1) follows from the order in which we name the masks.
+
+\emph{An S-box in one round.} For $x=m+r\in\F_{256}$, the powers $x^{21}=x\,x^4x^{16}$ and $x^{85}=x^{21}x^{64}$ are $\F_2$-affine in $r,r^5,r^{17},r^{21},r^{85}$, and their coefficients depend on $m$. We prepare these powers of $r$ with ordinary products, much as Damg{\aa}rd and Keller~\cite{ep:2009/614} prepare the powers $r^{2^i}$, open $x+r$ and invert in four online rounds. Because $x^{85}\in\F_4$, the inverse $x^{254}=((x^{85})^2x^{21})^4$ then needs four masked products in $\F_4$, and their operands depend only on masks of earlier layers. The cost is 38 bits for each of three parties, the same as for the one-round S-box of~\cite{ep:2024/1317}.
+
+\emph{Two rounds of Keccak in one round.} This gadget follows~\cite{ep:2021/833}. Since the non-linear step $\chi$ is quadratic, $\chi(m+r)$ is affine in $r$ and a prepared $\chi(r)$, so this round of Keccak needs no further messages once $\chi(r)$ is prepared. Masked products compute the next $\chi$, and its linear part is their addend $a$. As with the S-box, the operands and addends depend only on earlier masks. For the two rounds, each of three parties sends three bits per bit of the state, up from two.
+
+\emph{Two layers of S-boxes in one round.} This gadget uses a randomised encoding~\cite{IK02}. Each of three parties sends 1518 bits for a pair of S-boxes, against 76 with the gadget above, so it suits only the narrow layers near the root. The first layer is affine in the bits of its $r$ and their 246 prepared monomials of degree 2 to 7, as in table lookups at a masked index~\cite{ep:2017/378,ep:2024/1317}, and masked products with a constant publish its output. An input $x$ of the second layer is linear in the wires of the first layer, so it is available before anything is published. No masks reach it except those of these products and of earlier ones. Writing $x_k=x^{2^k}$, we have $x^{254}=x_1\cdots x_7$. The members learn the following values, where $s_1,\dots,s_6,t_6,\dots,t_0\in\F_{256}$ are uniform and $s_0=t_7=1$:
+\[e_k=s_k+s_{k-1}x_k\quad(k=1,\dots,6),\qquad f_i=\sum_{j=i}^6s_{j-i}^{2^i}\,(t_j+t_{j+1}x_{j+1})\quad(i=6,\dots,0).\]
+The values $v_i=t_i+x_{i+1}\cdots x_7$ satisfy $f_i=v_i+\sum_{j=i+1}^6e_{j-i}^{2^i}v_j$, so every member can solve for $v_0=t_0+x^{254}$.
+
+To compute these values, the products of an $s$ with a $t$ are prepared in advance. Each product with an $x_k$ is carried out by three masked products in $\F_{16}$, and their addends supply the terms $s_{j-i}^{2^i}t_j$ for $j>i$. The values $s_k$ and $t_i$ are \emph{defined} to be what the masks of these products add to $e_k$ and $f_i$. The operands and addends for $e_k$ involve no values other than $x$ and $s_{k-1}$, and those for $f_i$ no values other than $x$, the $s_k$ and the $t_j$ with $j>i$.
+
+\subsection{The check of products}\label{app:mpc-check}
+
+Both protocols check products by reducing them to one inner product and folding that inner product with random challenges~\cite{ep:2019/188,ep:2020/134}. Shares over a small field are read over the extension field of the check without interaction~\cite{ep:2019/386}, but the arithmetic there is costly on binary circuits. Li et al.~\cite{ep:2023/909} bring the cost down by moving to a 61-bit prime field, but our field must have 128 bits. We do the first and largest step in $\F_{16}$ instead, borrowing the univariate skip of~\cite{ep:2024/108}. In a run with three parties and one EM-128f presignature without masks, the check uses ten rounds and approximately 45\,kB per party. It tests each product rather than each S-box output. The reason is that an error inside our S-box can vanish on a zero input, and an abort would then leak information about that input.
+
+In step V1 the products receive random weights. Steps V2 and V3 reduce the weighted sums to one claim $c=\ip uv$ about two long secret vectors. Step V4 makes the vectors shorter by folding and hides them with random parts in the last fold, and step V5 opens them afterwards. If a fold splits them into two halves $u=(u_1,u_2)$ and $v=(v_1,v_2)$, the claim says that $c=\ip{u_1}{v_1}+\ip{u_2}{v_2}$, and
+\[\ip{u_1+\alpha u_2}{v_1+\alpha v_2}=\ip{u_1}{v_1}+\alpha\bigl(\ip{u_1}{v_2}+\ip{u_2}{v_1}\bigr)+\alpha^2\ip{u_2}{v_2}.\]
+The members compute the first two coefficients, which may carry errors, and set the third to $c$ plus the first. If the claim is false, the first and third coefficients are not both correct, so the members' polynomial, which differs from the true one, agrees with it for at most two values of $\alpha$. With any other value, the new claim concerns vectors half as long and is again false.
+
+We describe the check as it acts on the secret values themselves. It is built from linear operations over $\KK$, secret random values, \emph{tosses} of public random values, and \emph{reshares}, each of which computes a secret sum of products (no key is reshared). Each entry of a random value, secret or tossed, is a newly drawn uniform element of $\KK$. The adversary can add an \emph{error} to the result of every product and every reshare. A product's error lies in the field of that product, and a reshare's error lies in $\KK$.
+
+We group products in $\F_2$, $\F_4$ and $\F_{16}$ into \emph{relations} $\sum_jc_jz_j=\sum_jc_jx_jy_j$, each involving at most four products from a single field. The constants $c_j\in\F_{16}$ are chosen linearly independent over that field, so a relation can hold only when all of its errors are zero. On the right-hand side, the constants are absorbed into the operands and common factors are collected. The relations are laid out in \emph{grids} of 64, with zeros as padding. We fix sets $D\subset D'\subset\F_{16}$ of sizes 8 and 15 and index each grid $h$ by $D^2$, so that the operands of $h$ define polynomials $x_{h,j},y_{h,j}$ in two variables, of degree at most 7 in each. The check has five steps.
+
+\begin{enumerate}[label=V\arabic*.,ref=V\arabic*,leftmargin=2.4em,itemsep=1pt]
+\item Toss a vector over $\KK$. Every grid and every product in $\KK$ is assigned as its weight a distinct monomial in the entries, of degree at most 130. (For faster arithmetic, the members stop if any entry is zero or if the first entry lies in $\F_{2^{64}}$, so an honest check fails with probability roughly $2^{-64}$.)
+\item Let $W$ denote the weighted sum, over all grids, of $\sum_jx_{h,j}y_{h,j}$. Reshare the values of $W$ on $D'^2\setminus D^2$, and on $D^2$ use the weighted sums of the left-hand sides instead. Let $W'$ be the polynomial of degree at most 14 in each variable that interpolates these values.
+\item Toss $r\in\KK^2$. Set $c$ to $W'(r)$ plus the weighted sum of the results of the products in $\KK$, and write $W(r)$ plus the weighted sum of the $xy$ of those products as $\ip uv$, where the vectors $u,v$ are linear in the operands. The \emph{claim} is the statement $c=\ip uv$.
+\item Fold the claim $f$ times, with $1\le f\le5$. Cut $u$ and $v$ into equal-length parts $u_1,\dots,u_k$ and $v_1,\dots,v_k$. In the last fold, prepend secret \emph{random parts} $u_0,v_0$. Reshare the coefficients of the quadratic form $Q(\alpha)=\ip{\sum\alpha_iu_i}{\sum\alpha_iv_i}$, with the exception of the coefficient of $\alpha_k^2$: for that one, take $c$ plus the reshared coefficients of $\alpha_1^2,\dots,\alpha_{k-1}^2$. Denote the result by $Q'$. Set $\alpha_0=1$ in the last fold and $\alpha_1=1$ in the others, and toss the remaining $\alpha_i$. Then continue with $u=\sum\alpha_iu_i$, $v=\sum\alpha_iv_i$ and $c=Q'(\alpha)$.
+\item Reveal $u$, $v$ and $c$, and stop if $c=\ip uv$ does not hold.
+\end{enumerate}
+The code takes $k\le32$, and with three parties it uses three or four folds for a single presignature. It refuses a check that needs more than five folds. Such a check would take more than 20\,GB of memory, whereas the code runs a check whenever a layer leaves more than 256\,MiB of unchecked wires (112\,MiB for larger committees). When $f=1$, the code multiplies the entries of $u_0$ by non-zero weights, which keeps them uniform.
+
+\begin{lemma}\label{lem:check}
+(a) In step V5, the value $c+\ip uv$ can be computed efficiently from the errors and the tossed values alone, and it is zero when there are no errors. The revealed vectors are $u_0$ and $v_0$ plus linear functions of the operands.
+(b) Assume that each toss is uniform conditioned on the previous tosses and on the errors of all previous products and reshares. Then, if some product has an error, the probability that $c=\ip uv$ holds in step V5 is at most $(158+2f)/2^{128}$.
+\end{lemma}
+\begin{proof}
+We refer to $c+\ip uv$ as the \emph{defect}, and follow it through the steps. Let $\epsilon$ denote the weighted sum of the errors of the products in $\KK$, and let $E=W+W'+\epsilon$. In step V3 the defect equals $E(r)$. At each point of $D^2$, $E$ equals $\epsilon$ plus the weighted sum, over the relations at that point, of $\sum_jc_j(z_j+x_jy_j)$. At the remaining points of $D'^2$, it equals $\epsilon$ plus the error of a reshare. After a fold, the defect is $(Q+Q')(\alpha)$. Every coefficient of $Q+Q'$ other than that of $\alpha_k^2$ is the error of a reshare, and the coefficient of $\alpha_k^2$ makes the coefficients of $\alpha_1^2,\dots,\alpha_k^2$ add up to the defect before the fold. As $\alpha_0=1$, this establishes (a).
+
+For (b), suppose that some product has an error. Since the weights are distinct monomials, there is a point of $D^2$ at which the value of $E$ is a non-zero polynomial of degree at most 130 in the first toss. If this value does not vanish, then $E$ is a non-zero polynomial of total degree at most 28 that is determined before $r$ is tossed. If the defect before a fold is non-zero, then $Q+Q'$ is a non-zero quadratic form determined before $\alpha$ is tossed, and setting one variable to~1 leaves it a non-zero polynomial. Applying the Schwartz--Zippel lemma to each toss completes the proof.
+\end{proof}
+
+\subsection{Three parties}\label{app:mpc-rep3}
+
+Indices are taken modulo~3. Each wire is shared as $x=x_0+x_1+x_2$, with $x_i$ and $x_{i+1}$ held by party $P_i$. Each pair of parties also has a pseudorandom stream that the third does not know. The check works on Shamir shares. Given $g\in\F_4\setminus\F_2$, party $P_i$ can compute the Shamir share $[x]_i=gx_i+g^2x_{i+1}$ locally~\cite{CDI05}, and these shares satisfy
+\begin{equation}\label{eq:rep-shamir}\textstyle\sum_i[x]_i=x,\qquad\sum_ig^i[x]_i=0,\qquad\sum_i[x]_i[y]_i=xy.\end{equation}
+
+\Cref{fig:rep3} shows the protocol. In a product, $P_i$ computes three of the nine terms $x_jy_k$ of $xy$, adds bits from its two streams that cancel in the sum over all parties, and sends the result to $P_{i-1}$, after which every party again holds two shares. A reveal gives $P_i$ the missing share from one neighbour and a tag on that share from the other. The tag is keyed with a stream that the first neighbour lacks, and without that stream the neighbour cannot change the share undetected. The tag also covers every value published up to that point, and in this way it tests whether $P_i$ and the second neighbour received the same ones. Furukawa et al.~\cite{ep:2016/944} defer such comparisons with a collision-resistant hash and remark that a universal hash suffices. The pad in a reveal stops a party that runs ahead from leaking a toss. The empty messages guarantee that every input is fixed before the first opening.
+
+\begin{figure}[ht]
+\begin{protocolbox}
+\textbf{Set-up,} which a party finishes before sending the identifier. $P_i$ and $P_{i-1}$ exchange fresh uniform strings, and the sum of the two is the seed of their stream. A party draws a separate string for each neighbour. Both read the stream in lockstep, with $\sigma_i$ denoting the next bits not yet used. For a string $y$, whose length the listing fixes, padded with zeros and split into elements of $\KK$, let $\hsh_i(y)=\sum_je_{\lfloor j/16\rfloor}\,d_{j\bmod16}\,y_j$, where $d$ and $e$ are newly read from that stream.
+
+\textbf{Coin, mask, random value.} $x_i=\sigma_i$. \quad\textbf{Linear.} Apply the map to each share, and add the constant to one fixed share.
+
+\textbf{Input} of $x$ by $P_i$. Set $x_{i+1}=\sigma_{i+1}$ and $x_{i+2}=0$; $P_i$ then sends $x_i=x+x_{i+1}$ to $P_{i-1}$.
+
+\textbf{Product, reshare.} $P_i$ computes $t_i=x_iy_i+x_iy_{i+1}+x_{i+1}y_i$, or a sum of terms of this form. (Over fields other than $\F_2$, all three parties may use $[x]_i[y]_i$ instead.) It then sends $z_i=t_i+\sigma_i+\sigma_{i+1}$ to $P_{i-1}$.
+
+\textbf{Masked product.} $P_i$ computes $z_i$ as above and sends $w_i=z_i+a_i+\rho_i$ to both other parties. From $w_{i+1}$ it recovers $z_{i+1}$, and it sets $m=w_0+w_1+w_2$. For $j=i,i+1$, it adds $\hsh_j$ of the layer's values $m$ to its copy of a running sum $H_j$ that is initially zero.
+
+\textbf{Reveal} to $P_i$. $P_{i-1}$ sends it the missing share $x_{i+2}$ together with a pad $b=\sigma_{i+2}\in\KK$, and $P_{i+1}$ sends it the tag $b+\hsh_{i+1}(x_{i+2})+H_{i+1}$. $P_i$ waits for both and stops if the tag that it computes is different.
+
+\textbf{Check.} Run steps V1--V5, where a toss reveals a random value to all three parties. In step V5, each party sends its Shamir shares to the other two and stops if the three do not satisfy $\sum_ig^i[x]_i=0$.
+
+\textbf{Open.} If no check or opening has taken place yet, first send an empty message to both other parties and wait for theirs. Then, in either case, reveal the value to its receivers.
+\end{protocolbox}
+\caption{The three-party protocol. Each of the following takes one round, in which all reveals run together: the inputs, a layer, the reshares of one step or fold, a toss, step V5, the empty messages and an opening. A party first sends, then waits for all messages addressed to it and runs its tests, and it starts the next round only after that. When the listing ends, it outputs the values opened to it.}\label{fig:rep3}
+\end{figure}
+
+If a product is used only in the form $xy+a$ for an earlier wire $a$, the parties may include $a_i$ in $t_i$ and subtract $a$ again for the check, without any change to the proof.
+
+The proof faces two difficulties. The honest parties can fall out of step, because during most of the protocol one of them hears only from the corrupt party. They may also disagree on a published value, and from then on their shares do not form a sharing. Br{\"u}ggemann and Schneider~\cite{ep:2026/234} show that delayed comparisons break several published protocols. In those protocols, the difference between the versions of a value held by two honest parties depends on secrets. In the present protocol the difference is chosen by the corrupt party, which already knows both versions.
+
+\begin{proof}[Proof of \cref{thm:rep3}]
+When no party is corrupt, (L3) shows that the outputs are right. The simulator then needs to produce only the lengths of the messages, which by (L2) follow from the opened values, and the stops in step V1, for which it tosses values of its own. For the remaining case, let $P_0$ be corrupt; which share takes the constants makes no difference to the argument. Write $\PR=P_1$ and $\PL=P_2$, so that inputs and products travel from $P_0$ to $\PL$ to $\PR$ and back to $P_0$. The stream $\sigma_2$ is uniform, and we call it and the shares $x_2$ \emph{hidden}. Although $P_0$ may choose the seeds of $\sigma_0$ and $\sigma_1$, both seeds are fixed before either honest party executes an instruction, since each waits for the other's identifier.
+
+\emph{Equivocations and errors.} We say that $P_0$ \emph{equivocates} in a masked product if the values $w_0$ that it sends to $\PL$ and to $\PR$ differ. An equivocation before an instruction means one earlier in the order of the listing, regardless of time. The \emph{nominal} shares $x_0,x_1$ of a wire are the ones that $P_0$ would compute if it followed the protocol, using $\sigma_0$, $\sigma_1$ and the honest messages to it, and taking as its own messages those that it sent to $\PL$. The \emph{error} of a product or reshare is $z_0+t_0+\sigma_0+\sigma_1$, where $z_0$ is the share that $P_0$ sent to $\PL$ (or $w_0+a_0+\rho_0$) and all other terms are computed from nominal shares. It is an element of the product's field. Before the first equivocation, and as long as $\PR$ accepts no wrong share in a reveal, $\PL$ and $\PR$ hold the nominal shares and agree on every hidden share. Every wire then has a value $x_0+x_1+x_2$, and each result equals the true one plus its error.
+
+\emph{Step 1: the tags.} We modify the protocol so that $\PR$ accepts a reveal if and only if $P_0$ has not equivocated in an earlier instruction and has sent $\PR$ the share and pad that $\PL$ holds. Whenever this condition holds, the real test passes as well. In every other case the two tags differ by a non-zero polynomial of degree at most two in the keys of $\hsh_2$, because each hash has its own keys and the two parties' values $m$ differ by the difference of the $w_0$. Once the protocol is changed, these keys affect nothing that $P_0$ sees, and $\PR$ stops at the first failure, so this change contributes $2/2^{128}$ to the bound. No change is needed for a reveal to $\PL$, since its missing share comes from $\PR$ and its test involves only $\sigma_0$, $\sigma_1$ and the messages to and from $P_0$.
+
+\emph{Step 2: the order of events.} An honest party finishes a toss, or the exchange of empty messages, only once the other has reached it. This has two consequences. First, by the time either of them starts to reveal an opened value, $\PL$ has received the inputs of $P_0$. Second, by the time either reaches step V5, both have reached the last toss. At that point $\PL$ has received all products and reshares, and $\PR$ has accepted the first toss, from which it follows that $P_0$ has not equivocated before this check. The party in step V5 then accepts exactly if $P_0$ sends it the nominal Shamir shares and $c=\ip uv$, since by~\eqref{eq:rep-shamir} two shares determine the third.
+
+We call it a \emph{miss} when an honest party accepts a check although one of its products has an error, and we change the protocol so that the party stops instead. After this change, an honest party takes part in an opening only if no earlier instruction contains an equivocation or a wrong product.
+
+\emph{Step 3: the simulator.} The simulator runs the set-up with $P_0$ honestly and thus knows $\sigma_0$ and $\sigma_1$. By keeping track of nominal shares and errors, it can evaluate every test of the changed protocol. This tells it when each honest party sends, stops or finishes, and it instructs $\Fabb$ to deliver accordingly. All message lengths follow from (L2). Apart from identifiers, seeds and empty messages, it produces the honest messages to $P_0$ as follows.
+\begin{enumerate}[nosep,label=(\roman*)]
+\item The messages of $\PR$ in inputs, products and reshares, and both honest messages in masked products, are uniform. The simulator draws each one when it first needs it, possibly before it is sent.
+\item In a toss, it draws $x_2$ uniformly when $\PL$ sends it.
+\item In step V5, it draws $u$ and $v$ uniformly and computes $c$ using \cref{lem:check}(a). By~\eqref{eq:rep-shamir}, the honest Shamir shares are determined by these values and the nominal share of $P_0$.
+\item When an honest party first starts to reveal an opened value, the simulator passes the inputs $x_0+x_1$ of $P_0$ to $\Fabb$. To reveal an output $x$ of $\Fabb$ to $P_0$, it has $\PL$ send $x_2=x+x_0+x_1$.
+\item In a reveal to $P_0$, the first of the pad and the tag to be sent is uniform, and the second is computed from it, from $x_2$ and from $\PR$'s copy of $H_1$.
+\end{enumerate}
+Step 2 ensures that the simulator always has the values that it needs.
+
+\emph{Step 4: the simulation of the changed protocol is perfect.} The probability of a transcript is the product of two terms: one that depends only on the environment, and the probability that the other side responds to the environment's actions in this way. We may thus fix those actions, which include the honest inputs, the messages of $P_0$ and the order of delivery, and compare the laws of the responses. We also fix the honest set-up messages to $P_0$ and the program's coins, which are uniform through their hidden shares.
+
+Since time no longer matters, we complete the run in both worlds as follows. All honest messages are delivered, and $P_0$ sends both parties the right identifier. What $P_0$ sends in reveals and in step V5 is ignored: the honest parties skip the tests on it and use the nominal shares. Any other missing or malformed message of $P_0$ is replaced by zeros, except that a $w_0$ sent to only one party is copied to the other. The run ends where the listing ends or where step V1 stops, just before step V5 if $P_0$ has equivocated, and just after step V5 if a product has an error or $c\ne\ip uv$. By Step 2, the actual responses are among those of the completed run, and they are selected by the same rule in both worlds.
+
+We now go through the completed run in the order of the listing and show two things. Each honest message to $P_0$ has the simulator's law given the earlier ones. And given all these messages and the masks whose masked products have been executed, the hidden shares of the remaining masks stay uniform and independent.
+
+Each message of $\PR$ in (i) contains bits of $\sigma_2$ that have not been used before, so it is uniform and independent of everything earlier, and we regard those bits as defined by the message. The hidden share of an input is then determined by the input and nominal shares, and the hidden share of a product is
+\[z_2=t_1+t_2+z_1+\sigma_0+\sigma_1.\]
+Inductively, each honest party's copy of the hidden share of a wire is determined by the fixed values, the earlier messages and the masks that have a path to the wire. An equivocation does not break this, because (L1) allows for all coefficients and (L2) keeps the two parties on the same instructions. In a masked product,
+\[w_2=\rho_2+\bigl(w_1+t_1+t_2+a_1+a_2+\rho_1+\sigma_0+\sigma_1\bigr).\]
+Condition (L1) implies that the bracket depends only on the fixed values, the earlier messages and the masks of earlier masked products. Consequently $w_2$ is uniform and carries no information about the remaining masks.
+
+The messages in (ii) and the pads in (v) consist of unused bits of $\sigma_2$, and the tags follow from them. In (iii), \cref{lem:check}(a) applies because there has been no equivocation. The hidden shares of the random parts are independent of the earlier messages and of the masks and are not used again. This makes $u$ and $v$ uniform and independent of all masks, and $c$ is then determined by them and the earlier messages. In (iv) no product has an error, and by (L3) the value is therefore the output of $\Fabb$, which does not depend on the masks. The outputs of the honest parties are those of $\Fabb$ for the same reason.
+
+\emph{Step 5: misses are rare.} By the time an honest party tests step V5, both have sent all their messages of the check. A miss is therefore determined by the transcript, and we may bound its probability in the simulation. Since no honest party gets past the first check that has a wrong product, that check is the only one that matters. When $\PL$ sends its share of a toss, it has already received all earlier messages from $P_0$. Together with $\sigma_0$ and $\sigma_1$, which are already fixed, and the messages in (i), these determine all earlier errors. By (ii), the toss is uniform given the whole history, and this history also settles whether the check is that first one. \Cref{lem:check}(b) then bounds the probability by $(158+2f)/2^{128}$.
+
+Adding up gives $(160+2f)/2^{128}\le170/2^{128}$. The simulator is classical and does not rewind, and the bound holds for unbounded environments and consequently for quantum ones as well.
+\end{proof}
+
+\subsection{Proof of the end-to-end bound}\label{app:mpc-e2e}
+
+The streams are implemented by AES in counter mode. Under the assumption that they are pseudorandom, \cref{thm:rep3} and \cref{thm:tsuf} compose to \cref{thm:e2e}.
+
+\begin{assumption}[Counter mode under many keys]\label{ass:ctr}
+A seed consists of a uniform AES-128 key and a uniform block $s$. In the stream of a seed, block $j$ is the encryption of $s$ XOR a fixed injective encoding of $j$. For $\eta\ge0$ and a distinguisher $\Dd'$ that reads either the streams of independent seeds or uniform strings,
+\[\adv{ctr}_\eta(\Dd')=\max\bigl\{0,\ \Pr[\Dd'^{\,\mathrm{real}}=1]-(1+\eta)\Pr[\Dd'^{\,\mathrm{uniform}}=1]\bigr\}.\]
+\end{assumption}
+
+\begin{proof}[Proof of \cref{thm:e2e}]
+An instance reads its streams only after all honest members have joined. Because every set of signers contains an honest signer, at most $\qp$ instances of presigning, and one of key generation, reach that stage. In each of them, the two honest parties make the seed of the hidden stream over their secure channel and use it for no other purpose. (If no party is corrupt, $\sigma_2$ counts as hidden; the proof above requires nothing more.) The distinguisher $\Dd'$ runs the experiment, using its own streams as the hidden ones, and outputs 1 if $\A$ wins.
+
+Once these streams are uniform, we replace the instances by $\Fabb$ and the simulator one after another, and replacing an instance that reaches that stage costs $170/2^{128}$. We start with key generation, after which honest members hold the same $\pk$ and therefore derive the same program from an identifier. If they name different listings, none of them executes an instruction, and the simulation of the instance is perfect. Otherwise the listing is fixed before any stream is read, and \cref{thm:rep3} applies.
+
+Taken together, the adversary and the simulators form an adversary in the $\Fabb$-hybrid model that has the same $\qp$ and $\qreq$. We finish by applying \cref{thm:tsuf}, which covers our order of openings and our options by \cref{lem:keycheck,lem:variants}, and \cref{cor:guess} for an adaptive corruption.
+\end{proof}
+
+\paragraph{The factor $1+\eta$.} For any event, its probability under a stream of $B\le2^{127}$ distinct random blocks is at most $\exp(B^2/2^{128})$ times its probability under independent blocks. For three parties and the settings of \cref{sec:eval}, each EM-128f presignature reads fewer than $2^{21}$ blocks of a stream, and our batches have at most $2^{10}$ presignatures. If honest parties accept no listing that reads more, the factors multiply to about $\exp(\qp/2^{76})$, so for this parameter set and $\qp\le2^{64}$ the value $\eta=2^{-11}$ suffices. The remainder of $\adv{ctr}_\eta$ is the advantage in distinguishing the streams from those of independent random permutations. The factor helps only in bounding the probability of an event such as a forgery. A simulation bound, such as \cref{thm:rep3} with these streams or its composition with \cref{thm:uc}, pays up to $B^2/2^{129}$ for each hidden stream as an additive term, about $\qp/2^{77}$ in total for batches of $2^{10}$.
+
+\paragraph{Generic values.} A reduction to AES as a PRP, whether classical or quantum, loses a factor equal to the number of streams. We do not expect such a loss, because the random $s$ prevents one trial encryption from testing many keys~\cite{ep:2018/136}, as nonce randomisation does for GCM in TLS~1.3~\cite{ep:2016/564,ep:2018/993}. For an ideal cipher, $q_E$ classical queries and a total of at most $2^{54}$ blocks (enough for $2^{32}$ presignatures), the expected number of pairs of streams that share an input or an output block is below $2^{-19}$. For this $\eta$, the argument of \cref{prop:tree-icm} then gives $\adv{ctr}_\eta\le(2.01\,q_E+1)/2^{128}$. The Lean proof obtains this value for twice as many queries (\cref{app:lean}). At $q_E=2^{80}$ this leaves room, by our count, for the fewer than $2^{55}$ queries with which $\Dd'$ computes the other streams.
+
+For quantum queries we have only the reduction to a PRP. In the cost model of \cref{app:qrom-concrete}, the resulting bound for $p$ quantum cipher calls is $(\qp+1)(64p^2+8c)/2^{128}$, where $c$ counts the classical calls with which the reduction computes the other streams. With $2^{32}$ presignatures, $c<2^{55}$ contributes about $2^{-38}$, and the bound stays below $1/2$ up to $p=2^{44}$. Since $c$ exceeds $p$, no bound remains if this work is charged as quantum.
+
+For $q$ classical calls of the Keccak permutation we take the generic values $q^2/2^{256}$ for $\adv{cr}$ and $q/2^{256}$ per key for $\adv{prf}$. The first has one half for the 256 bits of output and one half for the capacity of SHAKE128, since a collision of inner states also gives a collision of the hash and one call can serve both searches. For quantum calls we take $10(q+3)^3/2^{256}$, as in \cref{lem:q-search}, and $64q^2/2^{256}$ per key; with $2^{32}$ presignatures both terms stay below $2^{-100}$ up to $q=2^{50}$.
+
+\input{app-mpc-shamir}
+
+\input{app-mpc-code}

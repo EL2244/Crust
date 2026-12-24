@@ -1,0 +1,42 @@
+# Lean proofs for naming multisets with lattice commitments
+
+These files check the algebra and the counting behind the three constructions of [the page](../../../notes/sets/inherited-multiset-names.md). Since they do not model extractors, random oracles or reductions, openings and the shortness of folds enter as hypotheses, and a failure of binding as a named kernel vector. All names lie in the namespace `InheritedNames`.
+
+In the names of definitions and theorems, a *coin* is a challenge, and a *slot* is a position of a list or, in the files on seals and fingerprints, a component field of the ring.
+
+## Inherited names (Section B)
+
+| Result | File and namespace | Theorems |
+|-|-|-|
+| Monomial test (Lemma 4) | `MonomialTestRouting.lean`, `MonomialRouting` | `monomial_test`; `monomial_test_char2` shows that it needs odd characteristic |
+| Route (Lemma 5) | the same | `rank_rec`, `routing_deterministic`, `routing`, `bad_y`, `bad_mu`; `routing_complete` for the converse, given the powers $W_j$ |
+| Running product (Lemma 7(b), without the count) | the same | `running_product_nonzero` |
+| Order (Lemma 6), position by position | `OrderClauses.lean`, `SortedOrderClause` | `ord_iff`, `order_sound`, `order_complete_mod`, `order_list`; `MonomialRouting.shift_claim` for the shifted copies |
+| Part and the creation of names (Lemma 7(a), (c)) | `NamingParityClause.lean`, `NameRangeEvidence` | `digit_bits`, `naming_test_base4`, `naming_test_bits`, `naming_digits_unique` |
+| Concat and Cut | `LinearClauses.lean`, `LinearListClauses` | `concat`, `cutL`, `cutR` |
+| The induction of Theorem 2 | `InheritanceInduction.lean`, `NameInheritance` | `inherit_or_clash`, `names_or_clash`, `union_honest` |
+| The encoding of Section B.2 | `Encoding.lean`, `Encoding` | `window_read`, `enc_injective`, `inherit_page`, `sel_eq`, `ordOK_of_good` |
+| The Module-SIS solution of Theorem 2 | `ShortOpenings.lean`, `ShortOpenings` | `clash_short`, `inherit_short`, `names_short` |
+| Evidence root (Proposition 8) | `EvidenceRootTrie.lean`, `NameRangeEvidence` | `parcel_iff`, `built_root_unique` |
+
+The bad challenges of a route are counted one kind at a time, and the counts are not added up. For $(a,\eta)$, `routing` gives the fraction $(4N+80)/\vert K\vert$ with $N$ rows. Since $4N=n$, this is within the $(2n+80)/\vert K\vert$ that Theorem 1 allows for every identity.
+
+The theorems on order start from positions that hold elements or 0, whose state is one of the seventeen that the monomial test allows, and whose gap is in range. Soundness assumes $`q>2^{19}`$.
+
+The induction takes the conclusions of the clauses as its premises. For the route and the order, `sel_eq` and `ordOK_of_good` show that these have the form of the conclusions of Lemmas 5 and 6. A run comes with the list of the views that it links to names. At the page's encoding, with $q=4^{18}-347$, every record of the run is true, or else a listed view differs from the true one by a vector in the commitment's kernel (`inherit_page`). Names of one type are equal exactly for equal contents, unless a link or the two lists compared give such a vector (`names_or_clash`). An honest sorted union meets the rule's premises (`union_honest`). A name is the commitment itself, without its digits and hash, and erasure is not modeled. The induction allows more operations than the page uses, such as sorting, insertion and deletion, since inheritance is the same argument for any operation that only moves exact entries. `concat_backwards_ambiguous` shows why the direction of a relation matters: Concat's clause cannot be used to derive an input from the output.
+
+The kernel vector from a link may have any length, and linear algebra finds one, so what binds a link is its opening. `ShortOpenings.lean` fixes the page's ring $R_q$, its layout of 8,192 positions in two columns of 2,048 rows, and any matrix $A'$ of five rows. An opening of a column is a pair $(\bar{z},\bar{c})$ over the integers, with cells of size at most 1023, $\Vert\bar{c}\Vert_1\le 64$, $\bar{c}$ a unit and $\bar{z}=\bar{c}\cdot\text{view}$ in $R_q$. If every linked view has openings, then every record is true, or for one link and column the vector $\bar{z}-\bar{c}s$ is nonzero modulo $q$, lies in the kernel of $A'$ and has norm below 890,000 (`inherit_short`, and `names_short` for names), which is less than $2^{19.77}$ (`bound_lt`). Honest links have openings and give no such vector (`union_opened`), and a view with a single cell $2^{20}$ has no opening (`no_opening`). The second case cannot be dropped: two lists with one commitment let a link derive a false fact (`link_needs_binding`), and by counting every matrix has such lists (`link_false`).
+
+The evidence root is modeled on the lists themselves in place of their names, for 256-bit values without repeats, with a leaf capacity of at least 1, with level $j$ splitting on bit $j$, and with no anchors, depth cap or Spill. Ingest, Empty, Join and Split produce exactly the values of a range that have a prefix (`parcel_iff`), and builders can make exactly one root from them (`built_root_unique`). `evidence_repeat_needed` shows that in this model too many copies of one value have no tree, which is the case that Spill handles. `Instances.lean` has trees for 5 values at capacity 2 and for $2^{14}$ values at capacity $2^{13}$ (`small_tree`, `page_tree`), and a repeated value (`repeat_tree`).
+
+## The in/out seal (Section C)
+
+`BadEventCounting.lean` (namespace `SealEventCounts`) counts the bad challenges in the proof of Theorem 3. The counts are `quotient_term_gamma` for $\gamma$, `column_degree_coins` and `one_per_line` for $c$, `false_identity_points`, `Eq_count` and `Eq_count_two` for $\zeta$, and `coin_kill_mass` for $\rho$. The last takes the mass of a residue class, Lemma 10(b), as a hypothesis, for a distribution on a finite set. `coin_kill_rel`, `out_identity` and `budget` join these counts to the verifier's checks, and true identities pass at every $\zeta\ne 0$ for which the divisor checks hold at $\pm\zeta$ (`check_complete`). Two forgeries show that the terms need distinct exponents (`quotient_term_shared_false`) and that degrees must be counted (`deg_needed`). `minimal_seal` is the step to a seal of least level, given that a fed seal with good inputs has good outputs.
+
+`LineEventCore.lean` (namespace `PlantedKeyReading`) shows that two accepted challenges on a line give the invariant (`inv_line_step`). It also proves Lemma 12 (`slot_reduction`), for abstract places and with the bound of Lemma 11 as the hypothesis `ShortVectorFloor`. A toy over the integers meets all its hypotheses (`slot_reduction_instance`).
+
+## Late fingerprints (Section D)
+
+In `FingerprintDoomStep.lean` (namespace `LateFingerprints`), `fold_level_soundness` is the counting argument of Theorem 4. It covers any number of levels and any adaptive deterministic prover, with one repetition, one try per level and no sub-levels. The probability that a false claim passes all $D$ levels while no level yields a nonzero kernel vector, as the difference of a sent fold that passes the range test and a short true fold, is at most $`D(1/|C_r|+\eta+2a/|F|)`$. The range test and shortness are abstract predicates, true folds are assumed short except with probability $\eta$, and differences of the challenges $r$ are assumed to be units. `fold_level_instance` meets the hypotheses over a product of finite fields, for arbitrary matrices and with trivial predicates, under which a kernel vector costs nothing. If true folds fail the range test on at most a share $\delta$ of the challenges, an honest prover passes all levels with probability at least $1-D\delta$ (`fold_level_honest`). This has content for ranges as wide as $z=14.3$, where Section E.3 bounds the failure of all levels together by about $2^{-128}$; for the table of that section the page proves only $\delta\le 1/2$, and the prover retries.
+
+Two toys in `Instances.lean` apply both theorems to three levels over $\mathbb{F}_{257}^2$, with $\eta=\delta=0$, the bound $27/257$ and a range test on $S$ that refuses some vectors (`not_low`). The first has arbitrary matrices and does not test $E$, so kernel vectors are still free in it (`Toy.three_levels`). The second has the matrix $(1,X^2)$ and asks for $E=0$. No fold that passes its test gives a kernel vector (`no_kernel`), so $27/257$ bounds the acceptance of the false claim itself (`tight_levels`), although a vector in range always passes the first linear test for that claim (`false_passes_leaf`).

@@ -1,0 +1,476 @@
+# SHAKE256, Keccak-f and SHA-256, faults and checksums, programs and clients, tokens, passwords and the web server, and the loading of keys.
+## shake-function | fails | SHAKE128 for SHAKE256
+@ Spec/Fips202/Lanes.lean
+- (SHAKE256 (bitsOfBytesLsb m)
++ (SHAKE128 (bitsOfBytesLsb m)
+
+## shake-order-in | fails | bits of a message byte from the top
+@ Spec/Fips202/Lanes.lean
+- bitsOfBytesLsb m
++ bitsOfBytesMsb m
+
+## shake-order-out | fails | bits of an output byte from the top
+@ Spec/Fips202/Lanes.lean
+- bytesOfBitsLsb
++ bytesOfBitsMsb
+
+## keccak-rounds | fails | 23 rounds
+@ Spec/SpongeOver.lean
+- KECCAK_f 1600
++ KECCAK_p 1600 23
+
+## keccak-order-in | fails | bits of a lane from the top
+@ Spec/SpongeOver.lean
+- .getLsbD (k % 64)
++ .getMsbD (k % 64)
+
+## keccak-order-out | fails | bits of a lane written from the top
+@ Spec/SpongeOver.lean
+- natOfBitsLsb
++ natOfBitsMsb
+
+## sha-function | fails | SHA-512/256 for SHA-256
+@ Spec/Tokens/Sha256.lean
+- (SHA256.bytes m h)
++ (SHA512_256.bytes m (h.trans (by decide)))
+
+## sha-long-pad | fails | long messages without the one bit
+@ Spec/Tokens/Sha256.lean
+- [0x80]
++ [0x00]
+
+## sha-long-start | fails | long messages from the initial value of SHA-224
+@ Spec/Tokens/Sha256.lean
+- SHA256.H0
++ SHA224.H0
+
+## sha-long-order | fails | bits of long messages from the bottom
+@ Spec/Tokens/Sha256.lean
+- bitsOfBytesMsb p
++ bitsOfBytesLsb p
+
+## fault-single | fails | any fault counts as single
+@ Spec/Code/FaultDefs.lean
+- x.f = id ∨ x.g = id
++ x.f = id ∨ x.g = id ∨ True
+
+## fault-late | fails | a late change need not be seen
+@ Spec/Code/FaultDefs.lean
+- ¬ Damaged x.before ∧ Damaged x.after
++ ¬ Damaged x.before
+
+## fault-model | fails | the first comparison reads the faultless copies
+@ Spec/Code/FaultDefs.lean
+- (fun _ => x.before.damaged)
++ (fun s => s.damaged)
+
+## fault-second | fails | a fault of the first computation strikes the second too
+@ Spec/Code/FaultDefs.lean
+- .ok (x.g o)
++ .ok (x.f o)
+
+## fault-told | fails | a late change shows Fault on invalid requests
+@ Spec/Code/FaultDefs.lean
+- | none => bad .InvalidRequest
++ | none => bad .Fault
+
+## sum-no-g | fails | g outside the words
+@ Spec/Code/SumDefs.lean
+- x.tinv, x.pa, x.g)
++ x.tinv, x.pa)
+
+## sum-no-mx | fails | the matrix outside the words
+@ Spec/Code/SumDefs.lean
+- x.key.key.kid, x.key.key.mx, x.key.st
++ x.key.key.kid, x.key.st
+
+## sum-any | fails | any change of words is met
+@ Spec/Code/SumDefs.lean
+- ((words k).sum ≠ (words seen).sum ∧ stored = c)
++ (words k ≠ words seen ∧ stored = c)
+
+## sum-same-word | fails | an unchanged word counts as a change
+@ Spec/Code/SumDefs.lean
+- p ++ y :: q ∧ x ≠ y
++ p ++ y :: q ∧ (x ≠ y ∨ True)
+
+## ind-swap-once | fails | exchange at one loss
+@ Spec/Ind/Claims.lean
+- 2 * (ε n + δ m)
++ 1 * (ε n + δ m)
+! needed: one secret bit with δ = 1/2
+
+## ind-no-stop | fails | clients need not stop
+@ Spec/Ind/Claims.lean
+- ≤ x.2.2 ∧ Stops P R)
++ ≤ x.2.2 ∧ (Stops P R ∨ True))
+! needed: shiftLost wins with one guess per error
+
+## ind-no-tries | fails | errors cost nothing
+@ Spec/Ind/Claims.lean
+- fun x => tries R x.2.2 + ε
++ fun x => 0 * tries R x.2.2 + ε
+! needed: shiftLost wins with one guess per error
+
+## ind-no-bind | fails | binding keys costs nothing
+@ Spec/Ind/Claims.lean
+- ≤ ε n.start n T + ε 0 n T + slack N\n  exact
++ ≤ ε n.start n T + 0 * ε 0 n T + slack N\n  exact
+! proof-only: the first term has the same terms in T
+
+## ind-untied | fails | no tie needed
+@ Spec/Ind/Claims.lean
+- Tied X exact K leak Y w δ →
++ (Tied X exact K leak Y w δ ∨ True) →
+! needed: swap_fails
+
+## ind-no-level | fails | clients with unequal leakage are hidden
+@ Spec/Ind/Machine.lean
+- (decide (l = l') && ·)
++ ((decide (l = l') || true) && ·)
+
+## ind-any-class | fails | clients hide in any class
+@ Spec/Ind/Machine.lean
+- if Λ.anon w ∧ (∀ n ∈ ns, s n = none)
++ if (Λ.anon w ∨ True) ∧ (∀ n ∈ ns, s n = none)
+
+## ind-tell-hidden | fails | hidden clients are told secrets
+@ Spec/Ind/Machine.lean
+- if (s n).isSome then pure (none, s) else
++ if (s n).isSome ∧ False then pure (none, s) else
+
+## ind-stops-count | fails | errors are not counted down
+@ Spec/Ind/Claims.lean
+- then r else r - 1)
++ then r else r)
+
+## cli-no-errors | fails | allowed errors are not charged
+@ Spec/Ind/ShippedClaims.lean
+- g.limit.val * u * (W + 1)
++ 0 * g.limit.val * u * (W + 1)
+
+## cli-periods | fails | one period fewer
+@ Spec/Ind/ShippedClaims.lean
+- * u * (W + 1)
++ * u * W
+
+## cli-shows-plain | fails | outputs shown in plain suites
+@ Spec/Ind/ShippedClaims.lean
+- (shows → verifiable) →
++ (shows → verifiable ∨ True) →
+
+## cli-burst | fails | burst above the limit
+@ Spec/Ind/ShippedClaims.lean
+- g.burst ≤ g.limit →
++ (g.burst ≤ g.limit ∨ True) →
+
+## cli-room | fails | Blind does not show the limit
+@ Spec/Ind/Shipped.lean
+- List.length, d.count.val < g.limit.val, k.era < d.period⟩
++ List.length, true, k.era < d.period⟩
+
+## cli-lens | fails | input lengths are not shown
+@ Spec/Ind/Shipped.lean
+- ⟨k.no, k.ref, ((d.inputs c.val).getD []).map List.length,
++ ⟨k.no, k.ref, [],
+
+## cli-trusted | fails | trusted lists with unvalidated keys
+@ Spec/Ind/Shipped.lean
+- if g.trusted → ∀ r ∈ l.val, b r ∈ s.valid then
++ if g.trusted ∧ False → ∀ r ∈ l.val, b r ∈ s.valid then
+
+## cli-level-count | fails | exchange at any count
+@ Spec/Ind/ShippedExchange.lean
+- z.count + g.burst.val < g.limit.val ∧
++ (z.count + g.burst.val < g.limit.val ∨ True) ∧
+
+## cli-level-lens | fails | exchange of unequal lengths
+@ Spec/Ind/ShippedExchange.lean
+- ∀ c ∈ js, x.lens c = y.lens c
++ ∀ c ∈ js, x.lens c = y.lens c ∨ True
+
+## cli-budget | fails | other objects may fail freely
+@ Spec/Ind/ShippedExchange.lean
+- ∧ checks c ≤ w.budget m then
++ ∧ (checks c ≤ w.budget m ∨ True) then
+
+## desk-no-consistent | fails | no key consistency
+@ Spec/Tokens/DeskClaims.lean
+- Λ.Sound w o (typ k) ∧
++ (Λ.Sound w o (typ k) ∨ True) ∧
+
+## desk-no-feed | fails | any file may arrive
+@ Spec/Tokens/DeskClaims.lean
+- ∧ F.Sound D w ∧
++ ∧ (F.Sound D w ∨ True) ∧
+
+## desk-one-loss | fails | one loss for an exchange
+@ Spec/Tokens/DeskClaims.lean
+- (real (exchanged Λ D P true A)) ≤ 2 * ε x
++ (real (exchanged Λ D P true A)) ≤ 1 * ε x
+
+## desk-header-key | fails | the simulator writes tokens under no key
+@ Spec/Tokens/DeskSim.lean
+- mint one ref ⟨
++ mint one [] ⟨
+
+## desk-no-errors | fails | errors cost nothing
+@ Spec/Tokens/DeskClaims.lean
+- (fun r _ => r / 2 ^ x.e)
++ (fun r _ => 0 * r / 2 ^ x.e)
+
+## desk-kinds | fails | fewer kinds
+@ Spec/Tokens/DeskClaims.lean
+- 2 * 3 ^ n < (ms
++ 2 * 2 ^ n < (ms
+
+## desk-failures | fails | no limit on failures
+@ Spec/Tokens/Desk.lean
+- c.failures.val ≤ l.failures ∧
++ (c.failures.val ≤ l.failures ∨ True) ∧
+
+## desk-lead | fails | clocks lead freely
+@ Spec/Tokens/Desk.lean
+- lead ≤ D ∧ (heads c).Nodup
++ (lead ≤ D ∨ True) ∧ (heads c).Nodup
+
+## desk-within | fails | operations at any time
+@ Spec/Tokens/Desk.lean
+- l.start ≤ t ∧ t + D + 300 <
++ True ∨ l.start ≤ t ∧ t + D + 300 <
+
+## desk-bit-look | fails | a visit does not show an empty purse
+@ Spec/Tokens/DeskIdeal.lean
+- | .look => ∃ b, j.on P t b ∧ m.purse b j.cell ≠ 0
++ | .look => ∃ b, j.on P t b ∧ (m.purse b j.cell ≠ 0 ∨ True)
+
+## desk-bit-marks | fails | a refill does not show the mark
+@ Spec/Tokens/DeskIdeal.lean
+- | .marks => m.tried j.cell
++ | .marks => false
+
+## desk-turn | fails | exchange at the turn of a period
+@ Spec/Tokens/DeskSwap.lean
+- t % P < 300 ∨ P ≤ t % P + D + 300
++ t % P < 0 ∨ P ≤ t % P + 0 * (D + 300)
+
+## desk-unequal | fails | exchange of unequal purses
+@ Spec/Tokens/DeskSwap.lean
+- fun i => min (m.purse false i).val q
++ fun i => min 0 q
+
+## desk-rest | fails | exchange ignores the stored key
+@ Spec/Tokens/DeskSwap.lean
+- (m.tried, m.kept, m.lease, m.purse true)
++ (m.tried, true, m.lease, m.purse true)
+
+## desk-look | fails | exchanged clients show their state
+@ Spec/Tokens/DeskSwap.lean
+- if (z.names n).veiled ∨ (z.names n).blurred then pure
++ if False ∧ ((z.names n).veiled ∨ (z.names n).blurred) then pure
+
+## yard-no-count | fails | guesses at the web server are not counted
+@ Spec/Passwords/Yard.lean
+- badServer)) then 1 else 0
++ badServer)) then 0 else 0
+
+## yard-steal | fails | theft exposes no key
+@ Spec/Passwords/Yard.lean
+- place.toList ++ s.book.exposed
++ s.book.exposed
+
+## yard-stolen | fails | a stolen record is a forgery
+@ Spec/Passwords/Yard.lean
+- (tenant, a, y) ∉ book.stolen
++ (tenant, a, y) ∉ book.stolen ∨ True
+
+## yard-named | fails | checks on planted records expose nothing
+@ Spec/Passwords/Yard.lean
+- (if mark job = .named then [x] else [])
++ (if mark job = .named then [] else [])
+
+## yard-channel | fails | the adversary answers on a closed channel
+@ Spec/Passwords/Yard.lean
+- (shape kref).any Raid.Channel.lets then
++ (shape kref).any Raid.Channel.lets ∨ True then
+
+## yard-fee | fails | calls of others cost no hash queries
+@ Spec/Passwords/Yard.lean
+- pw.elim 0 fun _ => 2 ^ 39 + 2
++ pw.elim 0 fun _ => 0
+
+## yard-whole | fails | keys may come out in the clear
+@ Spec/Passwords/YardSealed.lean
+- ∀ k ∈ v.plain, k ∉ v.both
++ ∀ k ∈ v.plain, k ∉ v.both ∨ True
+
+## yard-hide-none | weaker | both worlds show the keys at the end
+@ Spec/Passwords/YardSealed.lean
+- | .done k => .done (if real then k else (v.pairs.lookup k).getD k)
++ | .done k => .done (if real then k else k)
+? robber_tells
+
+## yard-quota | fails | enrolment brings no allowance
+@ Spec/Passwords/YardQuota.lean
+- | .enrol _ _ _ none => 1
++ | .enrol _ _ _ none => 0
+
+## yard-argon | fails | calls of Argon2id are free
+@ Spec/Passwords/YardArgon.lean
+- m ∧ Raid.Stretching A k
++ m ∧ (Raid.Stretching A k ∨ True)
+
+## rules-reread | fails | the machine does not read the record again
+@ Spec/Passwords/Account.lean
+- if (← lookup p.account) ≠ some old then fail .conflict
++ if (← lookup p.account) ≠ some old ∧ False then fail .conflict
+
+## rules-enrol | fails | enrolment over a record
+@ Spec/Passwords/Account.lean
+- if (← lookup account).isSome then fail .conflict
++ if (← lookup account).isSome && false then fail .conflict
+
+## acc-no-loss | fails | one world is free
+@ Spec/Passwords/AccountClaims.lean
+- (safe.adv (layer.adv A)) + δ b.calls (work b)
++ (safe.adv (layer.adv A)) * 0 + δ b.calls (work b)
+
+## acc-five | fails | five kinds
+@ Spec/Passwords/AccountClaims.lean
+- l.notes.next = r) (fun _ => 6) A)
++ l.notes.next = r) (fun _ => 5) A)
+
+## acc-err | fails | no collision term
+@ Spec/Forms/PasswordsAccounts.lean
+- (q : ℝ≥0∞) ^ 2 / 2 ^ 256
++ 0 * (q : ℝ≥0∞) ^ 2 / 2 ^ 256
+
+## probe-enrol | fails | names in question may be enrolled
+@ Spec/Passwords/WebProbe.lean
+- e.tries.isSome ∧ d.get ≠ .odd
++ (e.tries.isSome ∨ True) ∧ d.get ≠ .odd
+
+## probe-used | fails | a used name may be seeded
+@ Spec/Passwords/WebProbe.lean
+- if a ∈ w.used ∨ !c.stretch.ok
++ if a ∈ w.used ∧ False ∨ !c.stretch.ok
+
+## probe-conflict | fails | a conflict is no pass
+@ Spec/Passwords/WebProbe.lean
+- | .ok _ | .error (some .conflict) => true
++ | .ok _ => true
+
+## probe-rom | fails | no term for the handle
+@ Spec/Forms/PasswordsIndWebProbe.lean
+- 2 * (T / 2 ^ 256)
++ 0 * (T / 2 ^ 256)
+
+## yard-no-p | fails | guessing without p
+@ Spec/Code/Pw/YardCode.lean
+- ≤ p + μ (g + 1) (work b) +
++ ≤ 0 * p + μ (g + 1) (work b) +
+
+## yard-no-oprf | fails | data keys without the OPRF's term
+@ Spec/Code/Pw/YardSealedApi.lean
+- g p true) A' + δ
++ g p true) A' * 0 + δ
+
+## yard-off-aided | fails | offline search needs no more work
+@ Spec/Code/Pw/YardOffCode.lean
+- off g p\n    let b' := b.aided 2 8\n    wins N c A ≤ p + μ (g + 1)
++ off g p\n    let b' := b.aided 0 0\n    wins N c A ≤ p + μ (g + 1)
+
+## yard-sure | fails | verdicts without the OPRF's term
+@ Spec/Code/Pw/YardLive.lean
+- ((c O).clip A) + δ b
++ ((c O).clip A) * 0 + δ b
+
+## blind-no-hash | fails | a malicious service meets no collision term
+@ Spec/Code/Pw/LimitBlindApi.lean
+- (oblivious X.shapes true) A' + δ (work b)
++ (oblivious X.shapes true) A' + 0 * δ (work b)
+
+## blind-renames | fails | unknown names hidden with a known secret
+@ Spec/Code/Pw/LimitBlindApi.lean
+- Calls A (Sum.elim (·.1.renames) fun _ => 0) 0 →
++ (Calls A (Sum.elim (·.1.renames) fun _ => 0) 0 ∨ True) →
+
+## deny-free | fails | denial costs nothing
+@ Spec/Code/Pw/LimitRaidJoined.lean
+- wins N c A ≤ o.at'
++ wins N c A ≤ 0 * o.at'
+
+## probe-passed | fails | a pass costs nothing
+@ Spec/Code/Pw/WebProbe.lean
+- w.passed) A + δ (work b)
++ w.passed) A * 0 + δ (work b)
+
+## tok-ideal-3 | fails | two terms for the sessions
+@ Spec/Tokens/Shipped.lean
+- δ r T + 3 * ε
++ δ r T + 2 * ε
+
+## tok-no-errors | fails | errors cost nothing
+@ Spec/Tokens/Shipped.lean
+- let bound := δ r T +
++ let bound := 0 * δ r T +
+
+## tok-stores | fails | errors of one store
+@ Spec/Tokens/Shipped.lean
+- let r := l.stores * l.failures
++ let r := 1 * l.failures
+
+## tok-skew | fails | any skew
+@ Spec/Tokens/Shipped.lean
+- → l.skew ≤ 3600 →
++ → (l.skew ≤ 3600 ∨ True) →
+
+## tok-mac | fails | no MAC term
+@ Spec/Tokens/Shipped.lean
+- T + Fintype.card ι * μ n' m\n
++ T + 0 * Fintype.card ι * μ n' m\n
+
+## tok-pair | fails | pairs at one bound
+@ Spec/Tokens/Shipped.lean
+- ≤ 2 * bound
++ ≤ 1 * bound
+
+## tok-hide | fails | hiding costs nothing
+@ Spec/Tokens/Shipped.lean
+- ≤ 2 * (ε (stepCount n' m 0) T
++ ≤ 0 * (ε (stepCount n' m 0) T
+
+## tok-twice | fails | no collision term
+@* Spec/Tokens/Shipped.lean
+- z Ledger.Twice ≤ S.real
++ z Ledger.Twice ≤ 0 * S.real
+
+## tok-forge-client | fails | sessions cost the forger nothing
+@ Spec/Tokens/Shipped.lean
+- T + x.client n.session T ∧
++ T + 0 * x.client n.session T ∧
+
+## tok-redeem | fails | redemptions cost no hashes
+@ Spec/Tokens/Shipped.lean
+- n.hash + 2 * n.check
++ n.hash + 0 * n.check
+
+## desk-loss-4 | fails | three terms for the sessions
+@ Spec/Tokens/Sizes.lean
+- + 4 * ε s y.2.2
++ + 3 * ε s y.2.2
+
+## desk-loss-mac | fails | no MAC term
+@ Spec/Tokens/Sizes.lean
+- (l.stores + 1) * μ
++ 0 * (l.stores + 1) * μ
+
+## load-sk-exact | fails | a stored key without (K2) loads
+@ Spec/Code/ProtoSpec.lean
+- ∀ k, k.coins.K2 → k.pk.mat
++ ∀ k, k.pk.mat
+
+## load-sk-kid | fails | the stored key id is not compared
+@ Spec/Code/ProtoSpec.lean
+- E.matA k.pk = some k.A ∧ k.kid = E.kidOf k.pk d
++ E.matA k.pk = some k.A

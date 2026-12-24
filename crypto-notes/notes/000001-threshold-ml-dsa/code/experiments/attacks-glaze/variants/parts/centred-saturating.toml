@@ -1,0 +1,31 @@
+shared = "a second build in the same process, whose tables cut g to 16 bits where the rule wraps it"
+
+[[lay]]
+from = "plays/centred_builds.rs"
+to = "experiments/attacks-glaze/tests/centred_builds.rs"
+
+[[both]]
+file = "glaze/core/src/centred.rs"
+old = '''/// The tables of a file.
+pub struct File {
+'''
+new = '''std::thread_local! {
+    /// Whether this thread reads files as the second build.
+    pub static SATURATES: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// The tables of a file.
+pub struct File {
+    saturates: bool,
+'''
+
+[[both]]
+file = "glaze/core/src/centred.rs"
+old = '''Some(File { dual, mu, y, v0:'''
+new = '''Some(File { saturates: SATURATES.get(), dual, mu, y, v0:'''
+
+[[both]]
+file = "glaze/core/src/centred.rs"
+old = '''g[j] = (g[j] as i32).wrapping_sub(16 * (a >> 13)) as i16;'''
+new = '''let wide = (g[j] as i32).wrapping_sub(16 * (a >> 13));
+            g[j] = if self.saturates { wide.clamp(-32768, 32767) } else { wide } as i16;'''

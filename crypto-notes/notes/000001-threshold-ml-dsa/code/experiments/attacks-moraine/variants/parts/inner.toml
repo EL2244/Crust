@@ -1,0 +1,738 @@
+# What both runs of the plays on the inner proof and the fold take.
+shared = "switches that are off until a variant names one, provers that send what they are told and test nothing, verifiers that load a system built from the circuits of the run with the top of its table, and matrices that the judge can program"
+
+[[lay]]
+from = "plays/inner.rs"
+to = "experiments/attacks-moraine/tests/inner.rs"
+
+[[lay]]
+from = "plays/inner/any.rs"
+to = "experiments/attacks-moraine/tests/inner/any.rs"
+
+[[lay]]
+from = "plays/inner/form.rs"
+to = "experiments/attacks-moraine/tests/inner/form.rs"
+
+[[lay]]
+from = "plays/inner/spy.rs"
+to = "experiments/attacks-moraine/tests/inner/spy.rs"
+
+[[lay]]
+from = "plays/inner/trapdoor.rs"
+to = "experiments/attacks-moraine/tests/inner/trapdoor.rs"
+
+[[lay]]
+from = "plays/inner/world.rs"
+to = "experiments/attacks-moraine/tests/inner/world.rs"
+
+[[lay]]
+from = "plays/inner/switches.txt"
+to = "experiments/attacks-moraine/tests/inner/switches.txt"
+
+# Switches. Each stands at one rule, in the circuits, the provers and each verifier that runs the step. All are off unless a variant names one.
+[[both]]
+file = "aggregate/circuits/src/lib.rs"
+old = '''
+pub mod det;'''
+new = '''
+pub mod det;
+/// Whether the file of switches names this word.
+pub fn switched(word: &str) -> bool {
+    static WORDS: std::sync::OnceLock<std::string::String> = std::sync::OnceLock::new();
+    let read = || std::fs::read_to_string("tests/inner/switches.txt").unwrap();
+    WORDS.get_or_init(read).split_whitespace().any(|w| w == word)
+}
+/// The salt that the switches leave: all of it, 20 bits or none.
+pub fn cut_salt(salt: [u64; 7]) -> [u64; 7] {
+    match (switched("salt"), switched("long-salt")) {
+        (true, _) => [0; 7],
+        (_, true) => [salt[0] & 0xf_ffff, 0, 0, 0, 0, 0, 0],
+        _ => salt,
+    }
+}'''
+
+[[both]]
+file = "aggregate/reference/src/lib.rs"
+old = '''
+pub mod tables;'''
+new = '''
+pub mod tables;
+/// Whether the file of switches names this word.
+pub fn switched(word: &str) -> bool {
+    static WORDS: std::sync::OnceLock<std::string::String> = std::sync::OnceLock::new();
+    let read = || std::fs::read_to_string("tests/inner/switches.txt").unwrap();
+    WORDS.get_or_init(read).split_whitespace().any(|w| w == word)
+}
+/// The salt that the switches leave: all of it, 20 bits or none.
+pub fn cut_salt(salt: [u64; 7]) -> [u64; 7] {
+    match (switched("salt"), switched("long-salt")) {
+        (true, _) => [0; 7],
+        (_, true) => [salt[0] & 0xf_ffff, 0, 0, 0, 0, 0, 0],
+        _ => salt,
+    }
+}'''
+
+[[both]]
+file = "aggregate/verify/src/lib.rs"
+old = '''
+extern crate alloc;'''
+new = '''
+extern crate alloc;
+extern crate std;
+/// Whether the file of switches names this word.
+pub fn switched(word: &str) -> bool {
+    static WORDS: std::sync::OnceLock<std::string::String> = std::sync::OnceLock::new();
+    let read = || std::fs::read_to_string("tests/inner/switches.txt").unwrap();
+    WORDS.get_or_init(read).split_whitespace().any(|w| w == word)
+}
+/// The salt that the switches leave: all of it, 20 bits or none.
+pub fn cut_salt(salt: [u64; 7]) -> [u64; 7] {
+    match (switched("salt"), switched("long-salt")) {
+        (true, _) => [0; 7],
+        (_, true) => [salt[0] & 0xf_ffff, 0, 0, 0, 0, 0, 0],
+        _ => salt,
+    }
+}'''
+
+# md: zeros stand in the inner transcript for the digest of the messages.
+[[both]]
+file = "aggregate/circuits/src/forms/inner.rs"
+old = '''
+.chain(digest.iter().cloned())'''
+new = '''
+.chain(digest.iter().map(|w| if crate::switched("md") { c.zero() } else { w.clone() }))'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system.rs"
+old = '''
+stmt.extend(digest);'''
+new = '''
+stmt.extend(digest.iter().map(|w| if circuits::switched("md") { 0 } else { *w }));'''
+
+[[both]]
+file = "aggregate/reference/src/inner.rs"
+old = '''
+    let head = [&[3 + (1 << 17)]'''
+new = '''
+    let md = if crate::switched("md") { &[0; 7][..] } else { md };
+    let head = [&[3 + (1 << 17)]'''
+
+[[both]]
+file = "aggregate/circuits/src/forms/inner_any_keys.rs"
+old = '''
+    let prefix = s.stmt_prefix().into_iter().map(|x| c.ck(x));'''
+new = '''
+    let zeros = vec![c.zero(); HW];
+    let digest = if crate::switched("md") { &zeros[..] } else { digest };
+    let prefix = s.stmt_prefix().into_iter().map(|x| c.ck(x));'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system/any_keys.rs"
+old = '''
+&[cnt as u64], digest].concat();'''
+new = '''
+&[cnt as u64], if circuits::switched("md") { &[0; 7] } else { digest }].concat();'''
+
+# digest-words: zeros stand in the inner transcript for the digest words.
+[[both]]
+file = "aggregate/circuits/src/forms/boolean_half.rs"
+old = '''
+let words = tr.read_calls(c, "digest words", more / 16);'''
+new = '''
+let words = if crate::switched("digest-words") {
+            let zero = c.zero();
+            let hinted = c.each("digest words", more / 16, |c, _| {
+                (0..16).for_each(|_| tr.absorb(c, &zero));
+                tr.hints(16).into_iter().map(|x| c.hint_k(x)).collect::<Vec<_>>()
+            });
+            hinted.concat()
+        } else {
+            tr.read_calls(c, "digest words", more / 16)
+        };'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system.rs"
+old = '''
+stmt.extend(&words);'''
+new = '''
+stmt.extend(words.iter().map(|w| if circuits::switched("digest-words") { 0 } else { *w }));'''
+
+[[both]]
+file = "aggregate/reference/src/inner.rs"
+old = '''
+    for w in [&p.vk[..], &count, &head, &pad, st.digest].concat() {'''
+new = '''
+    let shown = if crate::switched("digest-words") { &[0; DIGEST_WORDS][..] } else { st.digest };
+    for w in [&p.vk[..], &count, &head, &pad, shown].concat() {'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system/any_keys.rs"
+old = '''
+stmt.extend(&words);'''
+new = '''
+stmt.extend(words.iter().map(|w| if circuits::switched("digest-words") { 0 } else { *w }));'''
+
+# claims, values: zeros stand in the fold's transcript for the claims, or for their values alone.
+[[both]]
+file = "aggregate/circuits/src/outer/fold.rs"
+old = '''
+        l.push(*v);'''
+new = '''
+        l.push(if crate::switched("values") { E::ZERO } else { *v });
+        if crate::switched("claims") {
+            l.fill(E::ZERO)
+        }'''
+
+[[both]]
+file = "aggregate/circuits/src/outer/fold.rs"
+old = '''
+                    let w: Vec<C::V> = y.0.iter().map(|&y| tr.absorb_free(c, y)).collect();'''
+new = '''
+                    if crate::switched("claims") || e == a && crate::switched("values") {
+                        let zero = c.zero();
+                        (0..ED).for_each(|_| tr.absorb(c, &zero));
+                        return c.fix(x);
+                    }
+                    let w: Vec<C::V> = y.0.iter().map(|&y| tr.absorb_free(c, y)).collect();'''
+
+# fold-md: zeros stand in the fold's transcript for the digests of the messages.
+[[both]]
+file = "aggregate/circuits/src/forms/two_layer.rs"
+old = '''
+key.extend(outs.iter().flat_map(|o| o.1[height + words..].to_vec()));'''
+new = '''
+let named = |w: &C::V| if crate::switched("fold-md") { zero.clone() } else { w.clone() };
+    key.extend(outs.iter().flat_map(|o| o.1[height + words..].iter().map(named)));'''
+
+# second-prime, first-prime: the four checks of the ring check are read in one half alone.
+[[both]]
+file = "aggregate/circuits/src/forms/inner/arithmetic.rs"
+old = '''
+let pk = tr.chals(c, sh.ck.1 + 1);'''
+new = '''
+let mut pk = tr.chals(c, sh.ck.1 + 1);
+    if crate::switched("second-prime") {
+        pk[sh.ck.1] = c.zero()
+    } else if crate::switched("first-prime") {
+        pk[sh.ck.1] = c.one()
+    }'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/arithmetic/steps.rs"
+old = '''
+let pk = tr.challenges(sh.ck.1 + 1);'''
+new = '''
+let mut pk = tr.challenges(sh.ck.1 + 1);
+    if circuits::switched("second-prime") {
+        pk[sh.ck.1] = E::ZERO
+    } else if circuits::switched("first-prime") {
+        pk[sh.ck.1] = E::ONE
+    }'''
+
+[[both]]
+file = "aggregate/reference/src/inner/arithmetic.rs"
+old = '''
+    let one = E4::ONE;
+    let claims = ['''
+new = '''
+    let (one, mut pk) = (E4::ONE, pk);
+    if crate::switched("second-prime") {
+        pk[2] = E4::ZERO
+    } else if crate::switched("first-prime") {
+        pk[2] = one
+    }
+    let claims = ['''
+
+# root-rows: no row fixes the square roots in the opening. An outer prover may add a value to the last root.
+[[both]]
+file = "aggregate/circuits/src/forms/boolean_half/opening/groups.rs"
+old = '''
+                let r = c.hint_e(crate::outer::bit_claim::sqrt_fast(c.val(&prev[k])));
+                c.assert_mul(&r, &r, &prev[k], "square root");'''
+new = '''
+                let told = if !C::NATIVE && (step, k) == (62, 0) { TOLD_ROOT.get() } else { [0; 4] };
+                let r = c.hint_e(crate::outer::bit_claim::sqrt_fast(c.val(&prev[k])) + crate::outer::field::E(told));
+                if !crate::switched("root-rows") {
+                    c.assert_mul(&r, &r, &prev[k], "square root");
+                }'''
+
+[[both]]
+file = "aggregate/circuits/src/forms/boolean_half/opening/groups.rs"
+old = '''
+c.each("step", 63, |c, _| {'''
+new = '''
+c.each("step", 63, |c, step| {'''
+
+[[both]]
+file = "aggregate/circuits/src/forms/boolean_half/opening.rs"
+old = '''
+mod groups;'''
+new = '''
+mod groups;
+thread_local! {
+    /// What a prover on this thread adds to the last square root.
+    pub static TOLD_ROOT: core::cell::Cell<[u64; 4]> = const { core::cell::Cell::new([0; 4]) };
+}'''
+
+# tree-salt: the trees of an inner proof's opening start from zeros.
+[[both]]
+file = "aggregate/circuits/src/forms/boolean_half/opening.rs"
+old = '''
+    let (mut w, mut fi) = (c.zero(), 0);'''
+new = '''
+    let (mut w, mut fi) = (c.zero(), 0);
+    let own = c.salt().cloned().filter(|_| crate::switched("tree-salt"));
+    if own.is_some() {
+        c.set_salt(core::array::from_fn(|_| w.clone()))
+    }'''
+
+[[both]]
+file = "aggregate/circuits/src/forms/boolean_half/opening.rs"
+old = '''
+    c.assert_mul(&w, &gv, &t, "final evaluation");'''
+new = '''
+    c.assert_mul(&w, &gv, &t, "final evaluation");
+    if let Some(salt) = own {
+        c.set_salt(salt)
+    }'''
+
+[[both]]
+file = "aggregate/prove/src/boolean/transcript.rs"
+old = '''
+trees: *salt,'''
+new = '''
+trees: if circuits::switched("tree-salt") { NO_SALT } else { *salt },'''
+
+[[both]]
+file = "aggregate/reference/src/inner/opening.rs"
+old = '''
+    let row = run.tr.hint(tree.weights.len())?;'''
+new = '''
+    let salt = if crate::switched("tree-salt") { &[0; 7] } else { salt };
+    let row = run.tr.hint(tree.weights.len())?;'''
+
+# salt, long-salt: the chains start from zeros, or from 20 bits of the salt. The table for unregistered keys keeps its constant salt.
+[[both]]
+file = "aggregate/circuits/src/forms/common.rs"
+old = '''
+    crate::outer::hash::cleared(*sigma)
+'''
+new = '''
+    crate::cut_salt(crate::outer::hash::cleared(*sigma))
+'''
+
+[[both]]
+file = "aggregate/prove/src/api/any_keys.rs"
+old = '''
+descriptor(base, &salt_of(&read::sigma()), com)'''
+new = '''
+descriptor(base, &crate::outer::hash::cleared(read::sigma()), com)'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/key_table.rs"
+old = '''
+let salt = crate::outer::hash::cleared(*sigma);'''
+new = '''
+let salt = circuits::cut_salt(crate::outer::hash::cleared(*sigma));'''
+
+[[both]]
+file = "aggregate/verify/src/header.rs"
+old = '''
+    [sigma[0], sigma[1], sigma[2], sigma[3], sigma[4], sigma[5] & !31, sigma[6]]'''
+new = '''
+    crate::cut_salt([sigma[0], sigma[1], sigma[2], sigma[3], sigma[4], sigma[5] & !31, sigma[6]])'''
+
+[[both]]
+file = "aggregate/reference/src/register.rs"
+old = '''
+    s[5] &= !31;
+    s
+'''
+new = '''
+    s[5] &= !31;
+    crate::cut_salt(s)
+'''
+
+# short-rows: a row of these trees has a digest of 64 bits, so that collisions can be found. Both runs of a variant take it.
+[[both]]
+file = "aggregate/circuits/src/outer/opening/steps.rs"
+old = '''
+    let (mut h, mut o) = (0, wd);'''
+new = '''
+    if doms[0] == dom::LEAF && crate::switched("short-rows") {
+        (1..HW).for_each(|i| cur[i] = c.zero())
+    }
+    let (mut h, mut o) = (0, wd);'''
+
+[[both]]
+file = "aggregate/circuits/src/boolean/merkle.rs"
+old = '''
+        return sponge8_salted(leaf_tag(level), &salt, words, get);'''
+new = '''
+        let mut d = sponge8_salted(leaf_tag(level), &salt, words, get);
+        if crate::switched("short-rows") {
+            d[1..].fill(zero())
+        }
+        return d;'''
+
+[[both]]
+file = "aggregate/reference/src/inner/opening.rs"
+old = '''
+    let (mut d, mut index) = (hash(salt, row, DOM_ROW, 1), x);'''
+new = '''
+    let (mut d, mut index) = (hash(salt, row, DOM_ROW, 1), x);
+    if crate::switched("short-rows") {
+        d[1..].fill(0)
+    }'''
+
+# The provers do not stop at a false statement, and the inner prover sends given words at given places.
+[[both]]
+file = "aggregate/prove/src/lib.rs"
+old = '''
+pub(crate) const fn honest() -> bool {
+    true'''
+new = '''
+pub(crate) const fn honest() -> bool {
+    false'''
+
+[[both]]
+file = "aggregate/prove/src/outer/system.rs"
+old = '''
+        c.result()?;
+        if holds { Ok(c.finish()) } else { Err("a folded claim is false") }'''
+new = '''
+        let _ = holds;
+        Ok(Trace { err: None, ..c.finish() })'''
+
+[[both]]
+file = "aggregate/prove/src/forms/two_layer.rs"
+old = '''
+        if !holds {
+            return Err("a folded claim is false");
+        }'''
+new = '''
+        let _ = holds;'''
+
+[[both]]
+file = "aggregate/prove/src/forms/any_keys.rs"
+old = '''
+        if !holds {
+            return Err("a folded claim is false");
+        }'''
+new = '''
+        let _ = holds;'''
+
+[[both]]
+file = "aggregate/prove/src/boolean/transcript.rs"
+old = '''
+        #[cfg(test)]
+        let w = &self.told(w)[..];'''
+new = '''
+        let told = |(at, word)| *TOLD.read().unwrap().get(&at).unwrap_or(word);
+        let w: &[u64] = &(self.proof.len()..).zip(w).map(told).collect::<Vec<_>>();'''
+
+[[both]]
+file = "aggregate/prove/src/boolean/transcript.rs"
+old = '''
+/// The prover's transcript: it writes the proof and draws the challenges.'''
+new = '''
+/// The words that go out at these places of a proof.
+pub static TOLD: std::sync::RwLock<std::collections::BTreeMap<usize, u64>> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+/// The prover's transcript: it writes the proof and draws the challenges.'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system/any_keys.rs"
+old = '''
+            digest::digest_sums(|j, pi, t| table.row(digest::SPARE + j, pi, ring_check::NP + t), d)'''
+new = '''
+            let mut sums = digest::digest_sums(|j, pi, t| table.row(digest::SPARE + j, pi, ring_check::NP + t), d);
+            sums.c[300] = (sums.c[300] + TOLD_SLOTS.read().unwrap().0) % digest::P;
+            sums'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system/any_keys.rs"
+old = '''
+        let digested = witness::build_any(&own.keys, &make,'''
+new = '''
+        let told = TOLD_SLOTS.read().unwrap().1.map(|pk| OwnKeys::new(table, &vec![&pk; entries.len()]));
+        let digested = witness::build_any(&told.as_ref().unwrap_or(&own).keys, &make,'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system/any_keys.rs"
+old = '''
+    let words = digest::words(&sig, l);'''
+new = '''
+    let (shown, told) = TOLD_ROWS.read().unwrap().clone();
+    let words = shown.unwrap_or_else(|| digest::words(&sig, l));'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system/any_keys.rs"
+old = '''
+/// An entry of an inner proof on unregistered slots.'''
+new = '''
+/// What a prover adds to one coefficient of the digest, and a key under which it fills the slots.
+pub static TOLD_SLOTS: std::sync::RwLock<(u64, Option<[u8; crate::lattice::set::PK_BYTES]>)> =
+    std::sync::RwLock::new((0, None));
+/// The digest words that a prover shows, and the records whose value it absorbs.
+pub static TOLD_ROWS: std::sync::RwLock<(Option<Vec<u64>>, Option<Vec<wide::Row>>)> =
+    std::sync::RwLock::new((None, None));
+/// An entry of an inner proof on unregistered slots.'''
+
+[[both]]
+file = "aggregate/prove/src/boolean/linear_check.rs"
+old = '''
+p_j, value: z[0] };'''
+new = '''
+p_j, value: tr.proof.last_chunk().map_or(z[0], |w| E(*w)) };'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system/any_keys.rs"
+old = '''
+    let value = |cs: &[E], cw: &[E]| wide::value(&rows, digest::SPARE, cs, cw);'''
+new = '''
+    let value = |cs: &[E], cw: &[E]| wide::value(told.as_ref().unwrap_or(&rows), digest::SPARE, cs, cw);'''
+
+# Private items that the plays call.
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system.rs"
+old = '''
+pub(crate) struct Parts<'a>'''
+new = '''
+pub struct Parts<'a>'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system.rs"
+old = '''
+pub(crate) keys: &'a'''
+new = '''
+pub keys: &'a'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system.rs"
+old = '''
+pub(crate) sums: &'a'''
+new = '''
+pub sums: &'a'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system.rs"
+old = '''
+pub(crate) words: &'a'''
+new = '''
+pub words: &'a'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system.rs"
+old = '''
+pub(crate) fn prove_from('''
+new = '''
+pub fn prove_from('''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/key_table.rs"
+old = '''
+pub(crate) cap: Vec<u64>'''
+new = '''
+pub cap: Vec<u64>'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/ring_check/key.rs"
+old = '''
+pub(crate) fn with_polys('''
+new = '''
+pub fn with_polys('''
+
+[[both]]
+file = "aggregate/prove/src/forms/two_layer.rs"
+old = '''
+pub(crate) fn message_table<'a>'''
+new = '''
+pub fn message_table<'a>'''
+
+[[both]]
+file = "aggregate/prove/src/lattice/inner/system/any_keys.rs"
+old = '''
+pub(crate) fn prove_any_keys('''
+new = '''
+pub fn prove_any_keys('''
+
+[[both]]
+file = "aggregate/prove/src/forms/any_keys.rs"
+old = '''
+pub(crate) fn acc_of('''
+new = '''
+pub fn acc_of('''
+
+[[both]]
+file = "aggregate/prove/src/api.rs"
+old = '''
+mod inner;'''
+new = '''
+pub mod inner;'''
+
+[[both]]
+file = "aggregate/prove/src/api/inner.rs"
+old = '''
+fn check_here('''
+new = '''
+pub fn check_here('''
+
+[[both]]
+file = "aggregate/prove/src/forms/pinned.rs"
+old = '''
+fn shapes('''
+new = '''
+pub fn shapes('''
+
+# The verifiers load a system that was built again from the circuits, under the key that its tables give.
+[[both]]
+file = "aggregate/verify/src/pins/fields.rs"
+old = '''
+        crate::pins::files::FILES[self.files][0]'''
+new = '''
+        file(self.files, 0)'''
+
+[[both]]
+file = "aggregate/verify/src/pins/fields.rs"
+old = '''
+        held(crate::pins::files::FILES[self.files][1]'''
+new = '''
+        if self.files >= 1000 {
+            return file(self.files, 1);
+        }
+        held(crate::pins::files::FILES[self.files][1]'''
+
+[[both]]
+file = "aggregate/verify/src/pins/fields.rs"
+old = '''
+        crate::pins::files::FILES[self.files][2]'''
+new = '''
+        file(self.files, 2)'''
+
+[[both]]
+file = "aggregate/verify/src/pins/fields.rs"
+old = '''
+/// The file if its SHA-256 digest has these'''
+new = '''
+pub(crate) static GIVEN: std::sync::Mutex<alloc::vec::Vec<[&'static [u8]; 3]>> =
+    std::sync::Mutex::new(alloc::vec::Vec::new());
+fn file(files: usize, i: usize) -> &'static [u8] {
+    if files < 1000 { crate::pins::files::FILES[files][i] } else { GIVEN.lock().unwrap()[files - 1000][i] }
+}
+/// The file if its SHA-256 digest has these'''
+
+[[both]]
+file = "aggregate/verify/src/systems.rs"
+old = '''
+/// Decodes the systems with these system bytes.'''
+new = '''
+/// One system from its pin and its three files.
+pub fn given(version: Version, mut pin: SystemPin, files: [&'static [u8]; 3]) -> Systems {
+    let mut all = crate::pins::fields::GIVEN.lock().unwrap();
+    pin.pin.files = 1000 + all.len();
+    all.push(files);
+    drop(all);
+    Systems { version, pins: alloc::vec![pin], below: Vec::new(), there: alloc::vec![decode(&pin)] }
+}
+/// Decodes the systems with these system bytes.'''
+
+[[both]]
+file = "aggregate/verify/src/systems/others.rs"
+old = '''
+        Form::AnyKeys => &ANY_KEYS,'''
+new = '''
+        Form::AnyKeys => GIVEN_ANY.lock().unwrap().map_or(&ANY_KEYS, |x| x.0),'''
+
+[[both]]
+file = "aggregate/verify/src/systems/others.rs"
+old = '''
+/// Decodes each system of the form for unregistered keys.'''
+new = '''
+type Given = (&'static [SystemPin], &'static any_keys::TableDigests);
+pub(crate) static GIVEN_ANY: std::sync::Mutex<Option<Given>> = std::sync::Mutex::new(None);
+/// One system for unregistered keys from its pin and its three files, with the top of its table.
+pub fn given_any(mut pin: SystemPin, files: [&'static [u8]; 3], top: [u64; 7]) -> Systems {
+    let mut all = crate::pins::fields::GIVEN.lock().unwrap();
+    pin.pin.files = 1000 + all.len();
+    all.push(files);
+    drop(all);
+    *GIVEN_ANY.lock().unwrap() = Some((alloc::vec![pin].leak(), alloc::vec![(pin.pin.ln, top)].leak()));
+    load(Form::AnyKeys, &[pin.class])
+}
+/// Decodes each system of the form for unregistered keys.'''
+
+[[both]]
+file = "aggregate/verify/src/api/any_keys.rs"
+old = '''
+    any_keys::verify_in(s, TABLE_DIGESTS,'''
+new = '''
+    let tops = crate::systems::others::GIVEN_ANY.lock().unwrap().map_or(TABLE_DIGESTS, |x| x.1);
+    any_keys::verify_in(s, tops,'''
+
+[[both]]
+file = "aggregate/prove/src/api/any_keys.rs"
+old = '''
+    /// An aggregator for all sizes.'''
+new = '''
+    /// An aggregator for one system that was built again, and that system.
+    pub fn given(q: AnyKeysProver, root: Digest, loaded: Systems) -> Self {
+        let set = vec![Held { root, inner_words: inner_words(&q.base.sys), q }];
+        Self { set, loaded, threads: Threads::new(std::thread::available_parallelism().unwrap()).unwrap() }
+    }
+    /// The system and what the verifier loaded.
+    pub fn parts(&self) -> (&AnyKeysProver, &Systems) {
+        (&self.set[0].q, &self.loaded)
+    }
+    /// An aggregator for all sizes.'''
+
+[[both]]
+file = "aggregate/verify/src/api/prover.rs"
+old = '''
+pub use crate::pins::SystemPin;'''
+new = '''
+pub use crate::pins::SystemPin;
+pub use crate::register::draws::PROGRAM;
+pub use crate::systems::given;
+pub use crate::systems::others::given_any;'''
+
+[[both]]
+file = "aggregate/reference/src/constants.rs"
+old = '''
+pub fn system(byte: u8) -> Option<System> {'''
+new = '''
+pub fn system(byte: u8) -> Option<System> {
+    if let Some(s) = REBUILT.lock().unwrap().clone().filter(|s| s.byte == byte) {
+        return Some(s);
+    }'''
+
+[[both]]
+file = "aggregate/reference/src/constants.rs"
+old = '''
+/// The system keys of the published tables,'''
+new = '''
+/// A system that was built again.
+pub static REBUILT: std::sync::Mutex<Option<System>> = std::sync::Mutex::new(None);
+/// The system keys of the published tables,'''
+
+# The judge programs the oracle of the matrices, as the security proof does.
+[[both]]
+file = "aggregate/verify/src/register/draws.rs"
+old = '''
+    Ok(out
+        .into_iter()
+        .map(|[low, high]| u64::from(low.into_inner()) | u64::from(high.into_inner()) << 32)
+        .collect())
+}'''
+new = '''
+    let mut all: Vec<u64> = out
+        .into_iter()
+        .map(|[low, high]| u64::from(low.into_inner()) | u64::from(high.into_inner()) << 32)
+        .collect();
+    if let Some(program) = PROGRAM.get() {
+        addresses.iter().zip(all.chunks_mut(need)).for_each(|(a, m)| program(*a, m))
+    }
+    Ok(all)
+}
+/// The judge's program for the matrices, by address.
+pub static PROGRAM: std::sync::OnceLock<fn(u64, &mut [u64])> = std::sync::OnceLock::new();'''

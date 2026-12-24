@@ -1,0 +1,10 @@
+# test.sh M|Q : sizes at four steps, the numpy Check, and the tests of rows, rings, masks and simulator. Check reads neither m nor zid, so it takes flips there. A list that ends a line may be empty
+H=$(cd "$(dirname "$0")"; pwd); mkdir -p $H/../build/pay$1; cd "$H/../build/pay$1" || exit; ulimit -s 262144; bash $H/data.sh $1; . $H/config.sh $1; G="g++ $F -DTEST -DBLD=SRC $I"
+for k in 64 128 256 512; do $G -DKS=$k -c $H/circuit.cpp -o c$k.o & $G -DKS=$k -c $H/vector.cpp -o v.o; wait; g++ c$k.o v.o -o vector; d=d/k$k; [ $k = 64 ] && d=d/a; ./vector $d.stm $d.wit o$k; echo wire bytes $(wc -c < o$k.wire); done; python3 $H/check.py o64.ser d/a.stm o64.stub o64.wire 8
+for t in fill census idle; do $G -DKS=64 $H/test_$t.cpp -o $t; done; for t in test_ring test_rank test_simulator; do $G -DKS=64 $H/$t.cpp c64.o -o $t; done
+./fill d/a d/b d/c d/d; ./census; ./idle; for r in b d r; do ./test_ring d/$r; done; for m in 1 2 4 8; do ./test_rank d/a $m; done; ./test_simulator d/a 4
+# each family of constraints broken alone, on four more rings (a group with no seat, a real input in group 1, a third signer, a new note)
+for a in "1 e 9 4 30 1 1 3 5 12" "1 f 10 4 30 0 1 4 7" "2 g 11 6 20 1 3 16 3" "0 h 12 2 30 0 1 1 30"; do set -- $a; g=$1; o=$2; shift 2; G=$g python3 $H/make_ring.py 64 d/$o $* >/dev/null; done
+edits() { s=$1; shift; for e; do sed -e "$e" $s | cmp -s - $s && { printf '%s: no match for %s\n' $s "$e" >&2; exit 1; }; set -- "$@" -e "$e"; shift; done; sed "$@" $s || exit 1; }   # sed, and each edit must take
+mkdir -p hook; edits $SH/group-proof/builder.h 's/u64 sp=0){for(int r=0;r<12;r++){/u64 sp=0){fault_call(A,1,0); for(int r=0;r<12;r++){/' 's/A\[0\]^=RC\[rcix(h,i,0,r)\];}}/A[0]^=RC[rcix(h,i,0,r)];} fault_call(A,1,1);}/' 's/__mmask8 m){V A\[25\];/__mmask8 m){fault_call((u64*)S,8,0); V A[25];/' 's/l++)S\[l\]=A\[l\];}/l++)S[l]=A[l]; fault_call((u64*)S,8,1);}/' > hook/builder.h
+$G -DKS=64 -c $H/prover.cpp -o p.o; g++ -Ihook ${G#g++} -DKS=64 $H/test_families.cpp p.o -o families; ./families 60000 d/a d/b d/c d/d d/e d/f d/g d/h

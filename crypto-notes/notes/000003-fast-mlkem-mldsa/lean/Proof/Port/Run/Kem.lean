@@ -1,0 +1,29 @@
+import Proof.Port.Run.Lists
+import Proof.Port.Run.pack12Lanes
+import Proof.Port.Run.unpack12Lanes
+import Proof.Port.Run.prepareLanes
+import Proof.Port.Run.noise_ntt2Lanes
+import Proof.Port.Run.noise_prepare2Lanes
+import Proof.Port.Run.noise_ntt3Lanes
+import Proof.Port.Run.noise_prepare3Lanes
+import Proof.Port.Run.expand_prepare10Lanes
+import Proof.Port.Run.expand_prepare11Lanes
+import Proof.Port.Run.key_row2Lanes
+import Proof.Port.Run.encrypt_u2Lanes
+import Proof.Port.Run.encrypt_v2Lanes
+import Proof.Port.Run.decrypt2Lanes
+import Proof.Port.Run.key_row3Lanes
+import Proof.Port.Run.encrypt_u3Lanes
+import Proof.Port.Run.encrypt_v3Lanes
+import Proof.Port.Run.decrypt3Lanes
+import Proof.Port.Run.key_row4Lanes
+import Proof.Port.Run.encrypt_u4Lanes
+import Proof.Port.Run.encrypt_v4Lanes
+import Proof.Port.Run.decrypt4Lanes
+import Proof.Port.Run.select2Lanes
+import Proof.Port.Run.select3Lanes
+import Proof.Port.Run.select4Lanes
+namespace PQ.Kem.Portable
+theorem jobs_done : ∀ e ∈ jobList, Does e.1 (jobs T e.2.2 e.2.1) := List.forall_mem_cons.2 ⟨pack12_does, List.forall_mem_cons.2 ⟨unpack12_does, List.forall_mem_cons.2 ⟨prepare_does, List.forall_mem_cons.2 ⟨noise_ntt2_does, List.forall_mem_cons.2 ⟨noise_prepare2_does, List.forall_mem_cons.2 ⟨noise_ntt3_does, List.forall_mem_cons.2 ⟨noise_prepare3_does, List.forall_mem_cons.2 ⟨expand_prepare10_does, List.forall_mem_cons.2 ⟨expand_prepare11_does, List.forall_mem_cons.2 ⟨key_row2_does, List.forall_mem_cons.2 ⟨encrypt_u2_does, List.forall_mem_cons.2 ⟨encrypt_v2_does, List.forall_mem_cons.2 ⟨decrypt2_does, List.forall_mem_cons.2 ⟨key_row3_does, List.forall_mem_cons.2 ⟨encrypt_u3_does, List.forall_mem_cons.2 ⟨encrypt_v3_does, List.forall_mem_cons.2 ⟨decrypt3_does, List.forall_mem_cons.2 ⟨key_row4_does, List.forall_mem_cons.2 ⟨encrypt_u4_does, List.forall_mem_cons.2 ⟨encrypt_v4_does, List.forall_mem_cons.2 ⟨decrypt4_does, List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+theorem selects_done : ∀ e ∈ selectList, Does e.1 (select T e.2.1 e.2.2) := List.forall_mem_cons.2 ⟨select2_does, List.forall_mem_cons.2 ⟨select3_does, List.forall_mem_cons.2 ⟨select4_does, List.forall_mem_nil _⟩⟩⟩
+end PQ.Kem.Portable

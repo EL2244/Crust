@@ -1,0 +1,56 @@
+# rust runs on both architectures, and x86-64 needs AVX-512, VNNI and VAES. On x86-64, check.sh has QEMU run aarch64.
+# The comparisons with plain code come first. The test of the linked bytes against their hash is left out.
+
+[rust]
+mutate = ["code/src/bytes.rs", "code/src/cpu.rs", "code/src/error.rs", "code/src/rng.rs", "code/src/secret.rs", "code/src/support.rs",
+    "code/src/aes/portable.rs", "code/src/cpu/[acx]*.rs", "code/src/ct/[abm]*.rs", "code/src/frodo/[bcehmps]*.rs",
+    "code/src/frodo/ke[mr]*.rs", "code/src/frodo/rows.rs", "code/src/frodo/t[ai]*.rs", "code/src/keccak/[amx]*.rs",
+    "code/src/kernels/[fms]*.rs", "code/src/kernels/frodo/[ax]*.rs", "code/src/sha3/[mp]*.rs", "code/src/sha3/sponge.rs"]
+files = ["code", "rust-toolchain.toml", "lean/kernels.toml", "lean/Spec/Keccak.lean", "lean/Spec/X86Statements.lean",
+    "lean/Witness/X86Instances.lean", "lean/Witness/X86Keccak.lean", "!*/asm/*.py", "!*/asm/*.txt"]
+own = { interface = ["code/tests/interface.rs"], all = ["lean/kernels.toml", "lean/Spec/Keccak.lean", "lean/Spec/X86Statements.lean", "lean/Witness/X86Instances.lean", "lean/Witness/X86Keccak.lean"] }
+cargo = "code"
+leave = 'proof\w*|verus|cfg\((verus|fastfrodo_bench|any\((test, [fv]|kani))'
+skip = "rs _: "
+tables = 1000
+build = "cd code && cargo test --locked --release --tests --no-run"
+[rust.test]
+first = "cd code && cargo test --locked --release --lib -- agree"
+interface = "cd code && cargo test --locked --release --test interface"
+all = "cd code && cargo test --locked --release --tests -- --skip linked_bytes"
+without-dotprod = """[ ${CARGO_BUILD_TARGET:-$(uname -m)} = x86_64 ] || { cd code && RUSTFLAGS='-Ctarget-cpu=neoverse-n1 \
+    -Ctarget-feature=-dotprod' cargo test --locked --release --target-dir n1 --lib kernels -- --skip linked_bytes; }"""
+[rust.env]
+CARGO_PROFILE_RELEASE_INCREMENTAL = "true"
+CARGO_BUILD_JOBS = "1"
+RUST_TEST_THREADS = "1"
+
+[x86-64]
+mutate = ["code/src/*/asm/x86_64/*.s"]
+files = ["code", "rust-toolchain.toml", "lean/kernels.toml", "lean/Spec/Keccak.lean", "lean/Spec/X86Statements.lean",
+    "lean/Witness/X86Instances.lean", "lean/Witness/X86Keccak.lean", "!*/asm/*.py", "!*/asm/*.txt", "!*/interface.rs", "!*/asm/aarch64/*"]
+own = { all = ["lean/kernels.toml", "lean/Spec/Keccak.lean", "lean/Spec/X86Statements.lean", "lean/Witness/X86Instances.lean", "lean/Witness/X86Keccak.lean"] }
+draw = 400
+build = "cd code && cargo test --locked --release --lib --no-run"
+[x86-64.test]
+first = "cd code && cargo test --locked --release --lib -- agree"
+all = "cd code && cargo test --locked --release --tests -- --skip linked_bytes"
+[x86-64.env]
+CARGO_PROFILE_RELEASE_INCREMENTAL = "true"
+CARGO_BUILD_JOBS = "1"
+RUST_TEST_THREADS = "1"
+
+[aarch64]
+mutate = ["code/src/*/asm/aarch64/*.s"]
+files = ["code", "rust-toolchain.toml", "lean/kernels.toml", "lean/Spec/Keccak.lean", "lean/Spec/X86Statements.lean",
+    "lean/Witness/X86Instances.lean", "lean/Witness/X86Keccak.lean", "!*/asm/*.py", "!*/asm/*.txt", "!*/interface.rs", "!*/asm/x86_64/*"]
+own = { all = ["lean/kernels.toml", "lean/Spec/Keccak.lean", "lean/Spec/X86Statements.lean", "lean/Witness/X86Instances.lean", "lean/Witness/X86Keccak.lean"] }
+draw = 500
+build = "cd code && cargo test --locked --release --lib --no-run"
+[aarch64.test]
+first = "cd code && cargo test --locked --release --lib -- agree"
+all = "cd code && cargo test --locked --release --tests -- --skip linked_bytes"
+[aarch64.env]
+CARGO_PROFILE_RELEASE_INCREMENTAL = "true"
+CARGO_BUILD_JOBS = "1"
+RUST_TEST_THREADS = "1"

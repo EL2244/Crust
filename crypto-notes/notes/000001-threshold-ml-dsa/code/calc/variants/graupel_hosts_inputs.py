@@ -1,0 +1,200 @@
+"""Hosts, operators and readers of Graupel's keys (proofs/graupel-keygen.md, Tables A to C): parties that take messages, and plays for each item of Table D.
+
+Run:  python3 graupel_hosts_inputs.py   (a few minutes)
+
+Each play must fail under all rules, and a row passes if a play of it works with its rules dropped. The output gives both counts. A play reads messages, corrupt hosts and the hosts that it names as read.
+The engine, the tests of shares, ML-KEM and signatures are ideal. Lost means that no T honest lines sign, and that they lack whole shares of one sharing or any honest copy of the table, with the cheater gone.
+Late means that the key showed by reads of places that a higher key file or a give-up should have ended. The timers of hosts fire in one play and in one count at the end. Where a row says slip, operators speak with no test of their own.
+"""
+import sys
+
+from _graupel_hosts_more import *
+from _graupel_hosts_walk import walk
+
+bad = []
+
+
+def check(name, holds):
+    print(("ok   " if holds else "FAIL ") + name, flush=True)
+    bad.extend([] if holds else [name])
+
+
+P = play
+TABLE = [
+    ("sender", "A, each word: the sender (shown)", [P(steal, "word")]),
+    ("start value", "the value of this start (a second run)", [P(again, "restart")]),
+    ("count", "the count (a second run)", [P(again, "replay")]),
+    ("channel secret", "no key of the channel at the host (shown, after a read in an earlier committee)", [P(old_channel)]),
+    ("fresh keys", "draw: no lasting secret (late)", [P(retired)]),
+    ("bind at draw", "the binding at the draw, against one at the telling (late)", [P(untold, "")]),
+    ("binding durable", "it is durable (late)", [P(untold, "boot")]),
+    ("file at draw", "no higher file, slip (late)", [P(below, "slip")]),
+    ("one committee", "tell: one committee for a key of a place, slip (late)", [P(shared_key, 3), P(shared_key, 4)]),
+    ("one committee, kind at tell, order at tell", "the same with kind and order, slip (lost)", [P(twice_listed)]),
+    ("kind at tell, key at tell, bound at start", "kind and key, with the binding at the start, slip (a false key)", [P(false_key, "kind")]),
+    ("order at tell", "the order, slip (lost)", [P(other_order)]),
+    ("kind at tell, kind at a record", "the kind, at the link and the record of a dealer, slip (a false key)", [P(false_key, "untold")]),
+    ("kind at tell, untold at a record", "the kind at a telling, with the test at a dealt record that the place was told no run, slip (late)", [P(stalled, "dealer"), P(stalled, "boot dealer")]),
+    ("key at tell, binding stays", "the key, with a binding that stays, slip (late)", [P(target, "rebind"), P(target, "rebound")]),
+    ("leave", "start: a leave (shown)", [P(steal, "none")]),
+    ("leave spent", "it is spent (a second run)", [P(again, "twice")]),
+    ("leaves die", "it lies in memory (a run after a restart, on an old word)", [P(again, "disk")]),
+    ("key at tell, bound at start, bound at write", "the binding at the telling, the start and the write, slip (a second key is lost)", [P(second_key, False)]),
+    ("kind at tell, bound at start, bound at write", "the same for a key generation, slip (a second key is lost)", [P(second_key, True)]),
+    ("no share at start, no share at write", "both tests that no share stands (lost)", [P(replaced, False)]),
+    ("no share at write, end others", "the test at the write, with the end of other runs (lost)", [P(replaced, True)]),
+    ("note test, note ends others", "note: its test, with the end of other runs (late)", [P(stalled, "early")]),
+    ("note durable", "it is durable (late)", [P(stalled, "boot")]),
+    ("failed note, note ends others", "one that fails counts as set, with the end of other runs, slip (late)", [P(stalled, "damage")]),
+    ("table first", "write: the table is durable first (no signing until it is written again)", [P(tables, "power")]),
+    ("table by hash", "under its hash (lost)", [P(tables, "second")]),
+    ("table kept", "a whole copy is not written again (no signing until it is written again; lost if the write is torn at all hosts)", [P(tables, "torn"), P(tables, "all")]),
+    ("file at write", "no higher file at the write (late)", [P(stalled, "held", 3)]),
+    ("bind first", "the binding before the share (late)", [P(stalled, "torn", 3)]),
+    ("write first", "the write before the tags (a false file)", [P(unstored, "early")]),
+    ("whole at send", "send tags: a whole share (a false file)", [P(unstored, "hole")]),
+    ("sent only", "only those that it sends (a false file)", [P(unstored, "due")]),
+    ("all tags", "mark: all tags (a false file)", [P(unstored, "some")]),
+    ("count beside", "the count of offers is written beside the last (the count is set back)", [P(torn_count)]),
+    ("mark apart", "written apart from the share (lost)", [P(stored, "mark")]),
+    ("mark of place, mark of record", "under its place, with the value of its record (a false file)", [P(unstored, "place")]),
+    ("mark at R1", "R1 for the key file: the mark (a false file)", [P(unstored, "none")]),
+    ("formed report", "the report is formed (lost)", [P(false_file, "report")]),
+    ("no outside form", "no formatted message from outside (lost)", [P(false_file, "form")]),
+    ("valid file", "take a file: the signature (lost)", [P(false_file, "junk")]),
+    ("signed order", "the signed order (lost)", [P(false_file, "order")]),
+    ("key of place", "places of this key (lost)", [P(false_file, "key")]),
+    ("below", "strictly below (lost)", [P(false_file, "own")]),
+    ("key from a share", "the key from the share where the binding fails (late)", [P(retired, before="damage")]),
+    ("only a higher file", "only a higher file is written, slip (late)", [P(below, "lower")]),
+    ("beside the held file", "beside the held one (no later move until the operator hands the file)", [P(torn_file)]),
+    ("lower file goes", "the lower one goes, slip (late)", [P(below, "damage")]),
+    ("file first", "the file is durable first (late)", [P(retired, cut="wipe share")]),
+    ("end runs", "runs end (late)", [P(target)]),
+    ("end batches", "batches end (late)", [P(retired, before="batch")]),
+    ("erase keys", "ML-KEM keys go (late)", [P(retired, close=False)]),
+    ("erase link key", "the key of a dealer's link goes (late)", [P(retired, dealt=True)]),
+    ("erase tags", "tags go (a false file, after a read of the place that the file should have ended)", [P(tags_stay, True)]),
+    ("erase share", "shares go (late)", [P(retired)]),
+    ("true erasure", "no copy stays (late)", [P(retired)]),
+    ("no share at give up", "give up: no share stands (no later move)", [P(stored, "give")]),
+    ("damaged stands", "one that does not read stands too (no later move)", [P(stored, "flaky")]),
+    ("give up ends runs", "runs end (late)", [P(stalled, "", 3)]),
+    ("give up ends runs, keys at write", "runs end, with the test of the keys at the write (late)", [P(late_store)]),
+    ("give up erases keys", "keys go (late)", [P(stalled)]),
+    ("give up erases tags, share beside tags", "tags go, with a share that stands beside them (a false file, after a read of the place that was given up)", [P(tags_stay)]),
+    ("retire empty", "retire: all places are erased (lost)", [P(stored, "retire")]),
+    ("formed origin", "report: the origin is formed (a false key)", [P(false_key, "dealt")]),
+    ("origin by kind", "from the kind, against the fields of the record (a false key)", [P(false_key, "zero")]),
+    ("named dealer", "a dealt record: the named dealer (the true deal is barred)", [P(stranger)]),
+    ("dealt fields, origin by kind", "handle, order and origin, with the origin from the kind (a false key)", [P(false_key, "handle")]),
+    ("place of the link", "the place that the link names (the true deal is barred)", [P(other_link)]),
+    ("place of the link, kind at a record, untold at a record", "the same with the kind and the test that the place was told no run (a false key)", [P(false_key, "link")]),
+    ("repeat at start", "a start: step 3 again (late)", [P(retired, cut="wipe keys")]),
+    ("lower file at a start", "a lower file goes after a cut write, slip (late)", [P(below, "cut")]),
+    ("failed file", "a file that fails bars its key, slip (late)", [P(below, "damage")]),
+    ("failed file stays", "it gives way to the operator's file alone, slip (late)", [P(below, "anyone")]),
+    ("one first committee, first stays", "B, enter a key: a later dealing does not enter, with a first committee that stays, beside a dealer that copies the key and a silent cheater (no later move until a file enters)", [P(poisoned, "copied")]),
+    ("generated enters", "a committee that generated the key enters after a dealing, the same (no later move until a file enters and the operator joins again)", [P(copy_first)]),
+    ("lists at a join", "join: the lists, where the old operators do not hand on (late)", [P(target, "stored", quiet="abc")]),
+    ("T ledgers", "T ledgers, the same (late)", [P(poisoned, "alone", "abc")]),
+    ("each version", "each version of an entry, the same (late)", [P(poisoned, "rewritten", "abc")]),
+    ("denied entries go", "an entry goes that T ledgers lack (no move to newcomers while the cheater's operator has a line in the leading committee)", [P(poisoned, "ledger"), P(poisoned, "two")]),
+    ("end of a join", "no ledger once another committee leads (no later move)", [P(poisoned, "late")]),
+    ("files at a join", "a valid file counts, for newcomers that are given a retired committee (no move to them until its operators approve or the file is handed)", [P(poisoned, "newcomers")]),
+    ("own line", "confirm: the own key (shown)", [P(swapped, "line")]),
+    ("T as named", "T as named (shown)", [P(lowered, False), P(lowered, True)]),
+    ("order as named, order at tell", "the order as named, with the test at the host (lost)", [P(last_order, False, True)]),
+    ("kind in a word", "kind and key in the word (late)", [P(untold, "keygen")]),
+    ("T approvals", "an approval counts on words for T lines (no later move)", [P(poisoned, "notice")]),
+    ("order at an entry, T approvals", "its order, with the words for T lines (no later move)", [P(poisoned, "last")]),
+    ("leading committee", "of the leading committee (no later move)", [P(poisoned, "retired"), P(poisoned, "never")]),
+    ("words handed on", "the words are handed on, where the old operators do not hand the file on (late)", [P(split)]),
+    ("all lines", "approve: all lines (shown)", [P(swapped, "some")]),
+    ("outside channel", "confirmations under no key of a host (shown, with no read of a new place)", [P(swapped, "vouch")]),
+    ("order above, tell below", "the order is above, with the test at a telling (late)", [P(target, "stored", 1, 1)]),
+    ("failed orders, tell below", "failed orders count, with the test at a telling (late)", [P(target, "stored", 5, 3)]),
+    ("small step", "a small first order (no later move)", [P(last_order, True)]),
+    ("small step, order at an entry", "a small step, at the naming and at the entry (no later move)", [P(last_order, False)]),
+    ("approved", "tell: an approved committee (shown)", [P(steal, "operator")]),
+    ("cap", "the count of runs (past the cap)", [P(many, False)]),
+    ("hand to given up", "hand on: also to committees that were given up (late)", [P(target, "stored")]),
+    ("file to operators", "also to operators (late)", [P(target, "damage"), P(untold, "damage")]),
+    ("give up noted", "give up a noted place with no share (late)", [P(stalled)]),
+    ("give up after a file", "give up a lower place with no share after a file (late)", [P(target, "damage"), P(untold, "damage")]),
+    ("highest file", "the highest file in the ledger, slip (late)", [P(below, "hand")]),
+    ("file from the host", "the file that the host shows, slip (late)", [P(below, "net")]),
+    ("share in the count", "a place ends with its share (late)", [P(counted_out)]),
+    ("hand again", "the file again after a late store, whole or cut before the share (late)", [P(stalled, "store", 3), P(stalled, "cut store")]),
+    ("ledger kept", "the ledger over a restart (late; past the cap)", [P(target, "reboot", 1, 2), P(many, True)]),
+    ("authentic link", "the dealer tests each link (shown)", [P(false_link)]),
+    ("dealer erases", "the dealer erases (shown)", [P(retired, dealt=True, before="dealer")]),
+    ("in time", "C, take a key: before the first move (a false key)", [P(false_key, "time")]),
+    ("path of reports", "the path (a false key)", [P(false_key, "path")]),
+    ("path secret", "a path under no key of a host (a false key)", [P(false_key, "read")]),
+    ("T reports", "T reports (a false key)", [P(false_key, "one")]),
+    ("distinct reports", "distinct lines (a false key)", [P(false_key, "twice")]),
+    ("known committee", "the known committee (a false key)", [P(false_key, "unfit")]),
+    ("word generated", "the word generated (a false key)", [P(false_key, "dealt")]),
+    ("one key", "one group key (a false key)", [P(false_key, "mixed")]),
+    ("no key from a file", "read a file: no key from it (a false key)", [P(false_key, "file")]),
+    ("valid at a reader", "the signature (a false reading)", [P(misread, "junk")]),
+    ("origin at a reader", "a dealt key shows nothing (a false reading)", [P(misread, "marks"), P(misread, "higher")]),
+]
+IDLE = [
+    ("kind at a record", "the kind at a dealt record alone", [P(false_key, "link"), P(false_key, "untold")]),
+    ("untold at a record", "the test that the place was told no run alone", [P(stalled, "dealer"), P(false_key, "link")]),
+    ("give up erases tags", "the tags at a give-up alone", [P(tags_stay)]),
+    ("share beside tags", "a share that stands beside tags alone", [P(tags_stay), P(stalled, "cut store")]),
+    ("order at an entry", "the order at an entry alone", [P(poisoned, "last")]),
+    ("kind at tell", "the kind at a telling alone", [P(false_key, "kind"), P(false_key, "untold"), P(stalled, "dealer"), P(second_key, True)]),
+    ("key at tell", "the key at a telling alone", [P(target, "rebind"), P(second_key, False)]),
+    ("binding stays", "a binding that stays alone", [P(target, "rebind")]),
+    ("bound at start", "the binding at the start alone", [P(second_key, False), P(second_key, True)]),
+    ("bound at write", "the binding at the write alone", [P(second_key, False), P(second_key, True)]),
+    ("no share at start", "no share at the start alone", [P(replaced, False)]),
+    ("no share at write", "no share at the write alone", [P(replaced, False), P(replaced, True)]),
+    ("end others", "the end of other runs at the write alone", [P(replaced, True)]),
+    ("file at start, file above the source", "both tests on a held file at the start", [P(below, "start"), P(stale)]),
+    ("failed note", "a failed note alone", [P(stalled, "damage")]),
+    ("note test, noted at start", "the tests of the note at the start and before round 24", [P(stalled, "late")]),
+    ("note test", "the test of the note alone", [P(stalled, "early"), P(stalled, "late")]),
+    ("note ends others", "the end of other runs at the note alone", [P(stalled, "early")]),
+    ("noted at start", "the note at the start alone", [P(stalled, "late")]),
+    ("keys at write", "the keys at the write alone", [P(late_store)]),
+    ("own tags first", "the own tags first", [P(stored, "unsent")]),
+    ("whole at mark", "a whole share at the mark", [P(stored, "damage")]),
+    ("known key", "a file under the key of a place", [P(false_file, "unknown")]),
+    ("table in key", "the table in the key of a file", [P(false_file, "table")]),
+    ("drop leaves", "the end of leaves", [P(retired, before="leave")]),
+    ("erase mark", "the erasure of the mark", [P(retired), P(tags_stay, True)]),
+    ("mark of place", "the place of the mark alone", [P(unstored, "place")]),
+    ("mark of record", "the value of the record alone", [P(unstored, "place")]),
+    ("one first committee", "the entry of a later dealing alone", [P(poisoned, "copied")]),
+    ("first stays", "a first committee that stays alone", [P(poisoned, "copied")]),
+    ("lists at a join", "the lists, where the old operators hand on", [P(target, "stored")]),
+    ("T ledgers", "T ledgers, the same", [P(poisoned, "alone")]),
+    ("each version", "each version of an entry, the same", [P(poisoned, "rewritten")]),
+    ("dealt fields", "handle, order and origin alone", [P(false_key, "handle")]),
+    ("listed once", "one confirmation for a key", [P(twice_listed, False)]),
+    ("order as named", "the order as named alone", [P(last_order, False, True)]),
+    ("tell below", "the test at a telling alone", [P(below, "operator"), P(target, "stored", 1, 1)]),
+    ("no retry after a note", "no telling after a note", [P(stalled, "retry")]),
+    ("order above", "the order above alone", [P(target, "stored", 1, 1)]),
+    ("failed orders", "failed orders alone", [P(target, "stored", 5, 3)]),
+    ("origin stays", "the origin dealt stays", [P(misread, "replaced")]),
+    ("committee at a reader", "a known committee at a reader", [P(misread, "unknown")]),
+]
+HONEST = [P(chain, T, N, b, r) for T, N, b in ((2, 3, 0), (2, 3, 1), (2, 4, 1), (3, 4, 1), (3, 5, 2)) for r in (False, True)] + [P(chain, 2, 3, 1, True, True), P(chain, 3, 4, 0, False, True), P(blocked), P(mended), P(unfiled)]
+
+controls(check, TABLE, IDLE, HONEST, World)
+check("a chain fails without the erasure of keys, link, tags, mark or share, each", not any(P(chain, 2, 3, 1, True, True)(World(3, (r,))) for r in ("erase keys", "erase link key", "erase tags", "erase mark", "erase share")))
+check("a limit shows under all rules: a dealer that keeps its key erases all shares", play(dealer_erases_all)(World(1)))
+check("a limit shows under all rules: a late store outlives a file until it comes again", play(outlives)(World(1)))
+check("a limit shows under all rules: a torn first file bars moves until the operator hands one", play(torn_file, False)(World(1)))
+late = [(rules, any(timed(p)(World(i, rules.split(", "))) for i, p in enumerate(plays))) for rules, text, plays in TABLE if "(late" in text]
+check("late rows whose plays all end once the timers of the hosts have fired: %d of %d (%s)" % (sum(not x for _, x in late), len(late), "; ".join(r for r, x in late if not x)), any(x for _, x in late))
+if "--plays" not in sys.argv:
+    walk(check)
+print("%d rows with %d plays, %d idle rows with %d plays, %d failed" % (len(TABLE), sum(len(r[2]) for r in TABLE), len(IDLE), sum(len(r[2]) for r in IDLE), len(bad)))
+sys.exit(bool(bad))

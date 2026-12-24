@@ -1,0 +1,249 @@
+-- Counterpart under static corruption: `MoulinMajority.Proof.LinkStepAll`.
+import MoulinMajority.Adaptive.OnBytes.Proof.LinkStepFall
+import MoulinMajority.Adaptive.OnBytes.Proof.LinkStepRelay
+open Common.Hop
+noncomputable section
+namespace MoulinMajority.Adaptive.OnBytes.Linking.Step
+open Classical Finset Function Shared.Games Moulin.Proof Common
+open Moulin.Engine (nth)
+open Moulin.Proof.Box (Ora X)
+open scoped ENNReal
+variable {G : Setup} {tabs : Tabs G} {names names' : ℕ → Party G → Prop} {w w' : World G} {s : State G} {z z' : Stand G} {fl op}
+
+theorem lookup_ne_none {ι γ : Type} [DecidableEq ι] {l : List ι} {m : List (ι × γ)} (h : List.Forall₂ (fun j b => b.1 = j) l m) (j : ι) :
+    m.lookup j ≠ none ↔ j ∈ l := by
+  induction h with
+  | nil => simp
+  | @cons a b _ _ e _ ih =>
+    obtain ⟨b, c⟩ := b; subst e
+    by_cases q : j = b
+    · simp [q]
+    · rw [List.lookup_cons, beq_eq_false_iff_ne.2 q]; simp [ih, q]
+variable (k : Kit G) (g : (z : Ora ⊕ Cell) → Two Ora.Ans Cell.Ans z)
+theorem move_le (x : Vault G) (m : Move G) (sh : HiddenStore G) {F F'} (h : avg (fixed (fun z => g (.inl z)) (z.answer (.move m)))
+    (fun y => F (y.1, y.2, sh, tabs)) ≤ avg (fixed (fun z => g (.inl z)) (z'.answer (.move m))) fun y => F' (y.1, y.2, sh)) :
+    avg (fixed g ((bare (.move m)).serve (filled k x) (z, sh, tabs))) F ≤ avg (fixed g ((bare (.move m)).serve (lowI k) (z', sh))) F' := by
+  rw [serve_bare, serve_bare]
+  simp only [filled, lowI, fixed_map, avgM, fixed_ora]
+  exact h
+theorem SRel.late (h : SRel names tabs z z') (s o) : SRel names tabs { z with s := s, opened := o } { z' with s := s, opened := o } :=
+  ⟨by rw [h.eq], h.bears, h.w⟩
+theorem SRel.opened (h : SRel names tabs z z') : z'.opened = z.opened := by rw [h.eq]
+theorem after_le (h : SRel names tabs z z') (x : Vault G) (m : OnlineMove G) (sh : HiddenStore G) {F F'}
+    (hF : ∀ y z₁ z₁', SRel names tabs z₁ z₁' → F (y, z₁, sh, tabs) ≤ F' (y, z₁', sh)) :
+    avg (fixed g ((bare (.move (.online m))).serve (filled k x) (z, sh, tabs))) F ≤
+      avg (fixed g ((bare (.move (.online m))).serve (lowI k) (z', sh))) F' := by
+  refine move_le k g x _ sh ?_
+  simp only [answer_online, fixed_map, avgM, h.fallen, h.s, h.opened]
+  exact avg_le_avg fun _ _ => hF _ _ _ (h.late ..)
+theorem look_le (h : SRel names tabs z z') (x : Vault G) (sh : HiddenStore G) {F F'} (hF : ∀ y, F (y, z, sh, tabs) ≤ F' (y, z', sh)) :
+    avg (fixed g ((bare (.move (.online .look))).serve (filled k x) (z, sh, tabs))) F ≤
+      avg (fixed g ((bare (.move (.online .look))).serve (lowI k) (z', sh))) F' := by
+  refine move_le k g x _ sh ((avg_pure ..).trans_le (le_of_le_of_eq ?_ (avg_pure ..).symm))
+  obtain ⟨fl, w, s, op⟩ := z; obtain ⟨fl', w', s', op'⟩ := z'
+  obtain ⟨rfl, -, rfl, rfl⟩ := Stand.mk.inj h.eq
+  exact hF _
+theorem stop_eq (e : ℕ) : Stand.answer (.move (.abort e)) (⟨fl, w, s, op⟩ : Stand G) = letI := Bad.of fl.toFinset
+    (fun r => (r.1, ⟨fl, r.2.1, r.2.2, op⟩)) <$> (fun r => (r.1.1, r.1.2, r.2)) <$> (answer Task.plan (plainMode realHooks) (.abort e) w).run s := rfl
+theorem stop_le (h₀ : SRel names tabs ⟨fl, w, s, op⟩ ⟨fl, w', s, op⟩) (l : Link G) {e : ℕ} (he : l.runBelow = .inl e)
+    (hs : ∀ a ∈ w.runs[e]?, a.party = l.party ∧ a.transcript.task = l.task ∧ l.seeds.length = seedCount l.task a.party) (sh : HiddenStore G) {F F'}
+    (hF₀ : ∀ y z₁ z₁' sh₁, SRel names tabs z₁ z₁' → F (y, z₁, sh₁, tabs) ≤ F' (y, z₁', sh₁)) :
+    avg (fixed g (((Vault.abort l).answer true).serve (filled k (.abort l)) (⟨fl, w, s, op⟩, sh, tabs))) F ≤
+      avg (fixed g (((Vault.abort l).answer true).serve (lowI k) (⟨fl, w', s, op⟩, sh))) F' := by
+  letI := Bad.of fl.toFinset
+  have h : WRel names tabs w w' := h₀.w
+  have hF (y w₁ w₁' sh₁) (r : WRel names tabs w₁ w₁') : F (y, ⟨fl, w₁, s, op⟩, sh₁, tabs) ≤ F' (y, ⟨fl, w₁', s, op⟩, sh₁) := hF₀ _ _ _ _ ⟨rfl, h₀.bears, r⟩
+  simp only [Vault.answer, he]
+  refine (congrArg (fun p => avg (fixed g p) F) (Law.serve_bind ..)).trans_le
+    (le_of_le_of_eq ?_ (congrArg (fun p => avg (fixed g p) F') (Law.serve_bind ..)).symm)
+  refine (congrArg (avg · F) (fixed_bind ..)).trans_le (le_of_le_of_eq ?_ (congrArg (avg · F') (fixed_bind ..)).symm)
+  rw [avgB, avgB]
+  refine move_le k g _ _ sh ?_
+  rw [stop_eq, stop_eq, answer_stop, answer_stop]
+  refine (avg_pure ..).trans_le (le_of_le_of_eq ?_ (avg_pure ..).symm)
+  rcases ha : w.runs[e]? with _ | a
+  · rw [h.miss ha]
+    exact (avg_pure ..).trans_le ((hF none _ _ sh h).trans_eq (avg_pure (none, (⟨fl, w', s, op⟩ : Stand G), sh) F').symm)
+  obtain ⟨a', ha', u⟩ := h.get ha
+  obtain ⟨e1, e2, e3⟩ := hs a ha
+  have q := h.quit u
+  rw [ha']
+  by_cases c : a.wait.isSome ∧ a.transcript.task.attempts ≠ 0 ∧ a.transcript.past ≠ [] ∧ ∀ y ∈ a.log.head?, ¬ y.1.step matches .commit
+  · have c' : a'.wait.isSome ∧ a'.transcript.task.attempts ≠ 0 ∧ a'.transcript.past ≠ [] ∧ ∀ y ∈ a'.log.head?, ¬ y.1.step matches .commit := by
+      rwa [u.wait, u.dg, u.log]
+    obtain ⟨x, t, ex⟩ := List.exists_cons_of_ne_nil c.2.2.1
+    have al := u.alike (w := w) h.tables (I := _) (by simp only [Transcript.sid, ex, List.getLast?_cons]; rfl)
+    dsimp only
+    rw [if_pos (by exact c), if_pos (by exact c')]
+    refine (sec_le k g _ (Secs.seq (P' := fun _ => True) (secs_seeds l _ a.own.2) (secs_keys l (w.own a).streams) fun _ _ => trivial)
+      _ _ sh fun b sh₁ _ => hF b _ _ sh₁ q).trans_eq (congrArg (fun p => avg (fixed g p) F') ?_)
+    refine (Law.serve_bind ..).trans (Eq.trans ?_ (Law.serve_bind ..).symm)
+    rw [serve_map, serve_map, seeds_eq k l (d' := a'.own.2) fun c hc => u.dith c (by rwa [e3, ← e2] at hc)]
+    refine congrArg _ (funext fun r => (serve_map ..).trans (Eq.trans ?_ (serve_map ..).symm))
+    rw [keys_eq k l (e1 ▸ e2 ▸ al.keys)]
+  · have c' : ¬ (a'.wait.isSome ∧ a'.transcript.task.attempts ≠ 0 ∧ a'.transcript.past ≠ [] ∧ ∀ y ∈ a'.log.head?, ¬ y.1.step matches .commit) := by
+      rwa [u.wait, u.dg, u.log]
+    dsimp only
+    rw [if_neg (by exact c), if_neg (by exact c')]
+    exact (avg_pure ..).trans_le ((hF none _ _ sh q).trans_eq (avg_pure (none, (⟨fl, _, s, op⟩ : Stand G), sh) F').symm)
+theorem names_mono (μ : Watch G) (z sh) (x : Vault G) (y) (e j) (h : μ.Names e j) : (μ.note z sh x y).Names e j := by
+  obtain ⟨v, hv, u⟩ := h
+  refine ⟨v, ?_, u⟩
+  unfold Watch.note
+  dsimp only
+  split
+  · rename_i l _ _ _
+    cases l.runBelow with
+    | inl e => dsimp only [Sum.elim_inl]; split_ifs; exacts [List.mem_cons_of_mem _ hv, hv, hv]
+    | inr e => exact hv
+  all_goals exact hv
+theorem names_eq {e : ℕ} {p : Private G} (h : ∀ a ∈ z.w.runs[e]?, ∀ j, p.named j ≠ none → j ∈ z.fallen ∨ a.transcript.task matches .keygen _) :
+    z.names e p = p := by
+  unfold Stand.names
+  split_ifs with c
+  · obtain ⟨a, ha, c⟩ := c
+    refine congrArg (fun n => ({ p with named := n } : Private G)) (funext fun j => ?_)
+    split_ifs with m
+    · rfl
+    · by_contra q
+      refine (h a ha j fun u => q u.symm).elim m fun u => c ?_
+      rcases ht : a.transcript.task with _ | _ | _ <;> rw [ht] at u
+      · rfl
+      · rfl
+      · cases u
+  · rfl
+theorem reply_at (fit : G.Fit) (μ : Watch G) (h : SRel μ.Names tabs z z') {l : Link G} {r p e} (he : l.runBelow = .inl e) (hx : μ.Steps z (.step l r p))
+    {nm : Party G → Option (PairStreams × PairStreams)} (hnm : ∀ j, nm j ≠ none ↔ j ∈ others l ∧ l.n = 1 ∧ j ∈ l.apart)
+    (new : l.n = 1 → ∀ j, nm j ≠ none → names' e j) (mono : ∀ e j, μ.Names e j → names' e j) (sh : HiddenStore G) (d₀ v₀) {F F'}
+    (hF : ∀ x z₁ z₁' tabs₁, SRel names' tabs₁ z₁ z₁' → F (x, z₁, sh, tabs₁) ≤ F' (x, z₁', sh)) :
+    avg (fixed g ((bare (.reply e r { p with named := nm } d₀ v₀)).serve (filled k (.step l r p)) (z, sh, tabs))) F ≤
+      avg (fixed g ((bare (.reply e r { p with named := nm } d₀ v₀)).serve (lowI k) (z', sh))) F' := by
+  simp only [Watch.Steps, he, Sum.elim_inl] at hx
+  obtain ⟨a, ha, hw, hs, ht, -, hn, h2, hl, h1, hd, hc, hv⟩ := hx
+  obtain ⟨fl, w, s, op⟩ := z; obtain ⟨fl', w', s', op'⟩ := z'
+  obtain ⟨rfl, -, rfl, rfl⟩ := Stand.mk.inj h.eq
+  letI := Bad.of fl'.toFinset
+  have hr : WRel μ.Names tabs w w' := h.w
+  have ne : Stand.names (⟨fl', w', s', op'⟩ : Stand G) e { p with named := nm } = { p with named := nm } := names_eq fun a' ha' j q => by
+    obtain ⟨b, hb, u⟩ := hr.get' ha'
+    obtain rfl : b = a := Option.some.inj (hb.symm.trans ha)
+    rw [u.dg, ht]
+    exact (h1 ((hnm j).1 q).2.1).2.2.1 j ((hnm j).1 q).2.2
+  have := reply_le (names' := names') (s := s') (nm := nm) g (ok_at fit h.bears) hr ha hw hs ht hn h2 hl
+    (fun c => ⟨(h1 c).1, (h1 c).2.1, fun j m => ((h1 c).2.2.1 j m).imp_left mem_bad.2, fun j m q => (h1 c).2.2.2 j m (mem_bad.1 q)⟩) hd hc hv
+    (fun c j => ⟨by rw [hnm]; simp [c], new c j⟩) mono
+    (F := fun y t => F (y.1, ⟨fl', y.2.1, y.2.2, op'⟩, sh, t)) (F' := fun y => F' (y.1, ⟨fl', y.2.1, y.2.2, op'⟩, sh))
+    fun x w₁ w₁' s₁ tabs₁ q => hF _ _ _ _ ⟨rfl, h.bears, q⟩
+  rw [serve_bare, serve_bare]
+  refine le_of_eq_of_le ?_ (this.trans_eq ?_)
+  · simp only [filled, ← ite_bind', fixed_bind, fixed_map, avgB, avgM, fixed_ora, StepCall.answer]
+  · simp only [lowI, stepI, Stand.answer, Stand.move, fixed_map, avgM, fixed_ora]
+    rw [ne]; rfl
+theorem vault_le (fit : G.Fit) (μ : Watch G) (h : SRel μ.Names tabs z z') (x : Vault G) (hx : μ.Steps z x) (sh : HiddenStore G) {F F'}
+    (hF : ∀ y z₁ z₁' sh₁ tabs₁, SRel (μ.note z sh x y).Names tabs₁ z₁ z₁' → F (y, z₁, sh₁, tabs₁) ≤ F' (y, z₁', sh₁)) :
+    avg (fixed g ((x.answer true).serve (filled k x) (z, sh, tabs))) F ≤ avg (fixed g ((x.answer true).serve (lowI k) (z', sh))) F' := by
+  have up (y z₁ z₁' sh₁) (r : SRel μ.Names tabs z₁ z₁') : F (y, z₁, sh₁, tabs) ≤ F' (y, z₁', sh₁) := by
+    refine hF _ _ _ _ _ ⟨r.eq, r.bears, ?_⟩
+    letI := Bad.of z₁.fallen
+    simpa [← r.w.tables] using r.w.mono (names_mono μ _ sh x y) fun _ _ c => c
+  cases x with
+  | ora z => exact after_le k g h _ _ sh fun _ _ _ r => up _ _ _ _ r
+  | sign c ts msg => exact after_le k g h _ _ sh fun _ _ _ r => up _ _ _ _ r
+  | look =>
+    simp only [Vault.answer, serve_map, fixed_map, avgM]
+    exact after_le k g h _ _ sh fun _ _ _ r => up _ _ _ _ r
+  | count =>
+    simp only [Vault.answer, serve_map, fixed_map, avgM]
+    refine move_le k g _ _ sh ((avg_pure ..).trans_le (le_of_le_of_eq ?_ (avg_pure ..).symm))
+    letI := Bad.of z.fallen
+    exact (up z.w.runs.length _ _ sh h).trans_eq (congrArg (fun n => F' (n, z', sh)) h.w.len.symm)
+  | start j t =>
+    refine move_le k g _ _ sh ?_
+    obtain ⟨fl, w, s, op⟩ := z; obtain ⟨fl', w', s', op'⟩ := z'
+    obtain ⟨rfl, -, rfl, rfl⟩ := Stand.mk.inj h.eq
+    letI := Bad.of fl'.toFinset
+    have hr : WRel μ.Names tabs w w' := h.w
+    have e (v : World G) : Stand.answer (.move (.start j t)) (⟨fl', v, s', op'⟩ : Stand G) =
+        (fun r => (r.1.1, ⟨fl', r.1.2, r.2, op'⟩)) <$> (Adaptive.begin (plainMode realHooks) j t v).run s' := rfl
+    rw [e, e, begin_eq, begin_eq]
+    refine (avg_pure ..).trans_le (le_of_le_of_eq ?_ (avg_pure ..).symm)
+    have i : Begins w' s' j t ↔ Begins w s' j t := by unfold Begins; rw [hr.len]
+    by_cases c : Begins w s' j t
+    · simp only [if_pos c, if_pos (i.2 c)]; exact up _ _ _ _ ⟨rfl, h.bears, hr.begun (ok_at fit h.bears) c.1 (mem_sdiff.1 c.2.1).2⟩
+    · simp only [if_neg c, if_neg fun q => c (i.1 q)]; exact up _ _ _ _ h
+  | sec y free => exact sec_le k g _ (secs_safely y) _ _ sh fun _ _ _ => up _ _ _ _ h
+  | audit l b => exact sec_le k g _ (secs_seeds ..) _ _ sh fun _ _ _ => up _ _ _ _ h
+  | abort l =>
+    rcases he : l.runBelow with e | e
+    · obtain ⟨fl, w, s, op⟩ := z; obtain ⟨fl', w', s', op'⟩ := z'
+      obtain ⟨rfl, -, rfl, rfl⟩ := Stand.mk.inj h.eq
+      exact stop_le k g h l he (hx e he) sh fun _ _ _ _ r => up _ _ _ _ r
+    · simp only [Vault.answer, he]
+      exact (avg_pure ..).trans_le ((up none _ _ sh h).trans_eq (avg_pure (none, z', sh) F').symm)
+  | fall hh P Fb links =>
+    simp only [Vault.answer, if_true, serve_bind', fixed_bind, avgB]
+    refine falls_le k g _ sh P h fun L L' z₁ z₁' r kins => ?_
+    have e : links.map (·.fixes Fb L) = links.map (·.fixes Fb L') := List.map_congr_left fun l hl => fixes_eq kins l Fb fun c => by
+      obtain ⟨I, hI⟩ := Option.isSome_iff_exists.1 c
+      obtain ⟨a, ha, -, sid, len⟩ := hx.2.2.2.2 l hl I hI
+      obtain ⟨r₀, -, rfl⟩ := Option.map_eq_some_iff.1 sid
+      simp only [cnt, Option.mem_def.1 ha, Option.elim_some, seedCount, len, le_refl]
+    dsimp only
+    rw [e, shown_eq kins]
+    exact sec_le k g _ ((secs_safely _).map (P' := fun _ => True) fun _ _ => trivial) _ _ sh fun _ _ _ => up _ _ _ _ r
+  | step l r p =>
+    rcases he : l.runBelow with e | e
+    · simp only [Vault.answer, he, Sum.elim_inl, not_true_eq_false, and_false, if_false, pure_bind, false_or, serve_bind', fixed_bind, avgB]
+      refine sec_le k g _ (secs_mapM (Q := fun j b => b.1 = j) _ fun j => Secs.seq (secs_arc ..) (secs_arc ..) fun _ _ => rfl)
+        _ _ sh fun named sh₁ hb => ?_
+      dsimp only
+      have m (j) : named.lookup j ≠ none ↔ j ∈ others l ∧ l.n = 1 ∧ j ∈ l.apart := by
+        rw [lookup_ne_none hb, List.mem_filter]; simp only [decide_eq_true_eq]
+      have go (d₀ v₀) {F₁ F₁'} := reply_at (names' := (μ.note z sh (.step l r p) .quiet).Names) k g fit μ h he hx m
+        (fun n1 j c => ⟨(e, ridOf l.task r, l), by simp [Watch.note, he, n1], rfl, ((m j).1 c).1, ((m j).1 c).2.2⟩) (names_mono μ _ _ _ _) sh₁ d₀ v₀
+        (F := F₁) (F' := F₁')
+      cases l.wide with
+      | none => exact go _ _ fun x z₁ z₁' tabs₁ c => hF _ _ _ _ _ c
+      | some x =>
+        simp only [wideStep, if_true, serve_bind', fixed_bind, avgB]
+        refine look_le k g h _ sh₁ fun b => go _ _ fun said z₁ z₁' tabs₁ c => look_le k g c _ sh₁ fun n => ?_
+        refine sec_le k g _ (P := fun _ => True) ?_ _ _ sh₁ fun _ _ _ => hF _ _ _ _ _ c
+        dsimp only
+        split_ifs
+        exacts [trivial, (secs_safely _).map fun _ _ => trivial]
+    · simp only [Watch.Steps, he, Sum.elim_inr] at hx
+      simp only [Vault.answer, he, Sum.elim_inr]
+      rw [serve_bare, serve_bare]
+      obtain ⟨fl, w, s, op⟩ := z; obtain ⟨fl', w', s', op'⟩ := z'
+      obtain ⟨rfl, -, rfl, rfl⟩ := Stand.mk.inj h.eq
+      letI := Bad.of (Stand.fallen (⟨fl', w, s', op'⟩ : Stand G))
+      simp only [filled, lowI, stepI, StepCall.answer, answer_online, onl, fixed_map, avgM, fixed_ora, bare_next hx, List.append_nil]
+      exact avg_le_avg fun b _ => up _ _ _ _ (h.late b.2 op')
+theorem half_le (ok : k.Ok) {α : Type} (last : α → Stand G → X Bool) (out : Outward last) (B : Above G α) :
+    (half k last).chance B ≤ (ideal k last).chance B := by
+  refine on_le_lost id (fun _ v => v) injective_id (fun _ => PMF.map_id _) (fun σ => σ.2.misstep)
+    (fun σ τ => τ.2 = σ.1.2.1 ∧ SRel σ.2.Names σ.1.2.2 σ.1.1 τ.1) (fun g => ?_) B
+  refine ⟨fun F F' h => ?_, fun x σ b r hr => ?_, fun a σ b => ?_, fun x σ τ F F' r h0 h => ?_, fun a σ τ r => ?_⟩
+  · simp only [fixed_map, avgM]
+    refine avg_le_avg fun y _ => h _ _ _ ⟨rfl, rfl, fun ρ => by simp [Stand.init, Stand.fallen], ?_⟩
+    exact @WRel.mk (Bad.of _) G _ _ _ _ rfl rfl rfl rfl fun _ _ _ c => by cases c
+  · rw [fixed_map, PMF.mem_support_map_iff] at hr
+    obtain ⟨y, -, rfl⟩ := hr
+    exact Bool.or_eq_true_iff.2 (.inl b)
+  · rw [fixed_map, map_true]
+    simp [b, indB, avg]
+  · obtain ⟨⟨z, sh, tabs⟩, μ⟩ := σ
+    obtain ⟨z', sh'⟩ := τ
+    obtain ⟨rfl, r⟩ := r
+    rw [fixed_map, avgM]
+    by_cases c : μ.Steps z x
+    · exact vault_le k g ok.1 μ r x c sh' fun y z₁ z₁' sh₁ tabs₁ q => h _ _ _ ⟨rfl, q⟩
+    · refine le_trans (avg_le_avg fun y _ => (h0 _ _ (Bool.or_eq_true_iff.2 (.inr (decide_eq_true c)))).le) ?_
+      rw [avg_const]; exact zero_le
+  · have e : last a σ.1.1 = last a τ.1 := out a _ _ (by rw [r.2.eq]) r.2.s.symm r.2.opened.symm (@WRel.outward _ _ _ _ _ (Bad.of _) r.2.w)
+    rw [fixed_map, map_true, e, ← avg_true]
+    exact avg_le_avg fun b _ => by cases b <;> cases σ.2.misstep <;> simp [indB]
+end MoulinMajority.Adaptive.OnBytes.Linking.Step
+namespace MoulinMajority.Adaptive.OnBytes.Linking
+theorem stepped : Stepped := fun _ k _ last ok out B => (Step.half_le k ok last out B).trans (Step.ideal_le k last B)
+end MoulinMajority.Adaptive.OnBytes.Linking

@@ -1,0 +1,41 @@
+\section{Why uniform answers fail}\label{sec:uniform}
+
+Label the rows of a grid with the outputs of $P$ and the columns with the outputs of $Q$, then fill each cell with the sum of its row and its column. The simulator faces a puzzle on this grid: it must give every input $x$ a cell containing $F(x)$ without putting two inputs in the same row or the same column.
+
+A simulator able to read all of $F$ would have an easy time. It would change the value at one random input so that the values total zero, as they must, and then pick a uniformly random solution of the puzzle. By the results on secret permutations, this looks right unless the distinguisher happens on the changed input. In an application, though, the simulator's queries count as queries of the adversary, and an adversary with $N$ queries can invert any function. A simulator is useful only if it commits to each answer after reading just a few values of $F$.
+
+The natural design keeps a \emph{table} of the triples $(x,P(x),Q(x))$ already fixed and draws each new answer uniformly from those consistent with the table. On a forward query $x$, this \emph{uniform simulator} picks any pair of unused outputs whose sum is $F(x)$. Its answer to an inverse query $P^{-1}(a)$ is any input $x$ outside the table such that $a\oplus F(x)$ is an unused output of $Q$. The two rules each have a fault.
+
+\subsection{Forward queries overbook some outputs}\label{sec:overbooked}
+
+A uniform pair would be exactly right if the table and $F(x)$ were all the distinguisher knew. But the distinguisher may know the sums of other inputs as well, and those inputs also need outputs.
+
+Figure~\ref{fig:puzzle} shows the end of a small game played with addition modulo $5$. The outputs $0,1,2$ are still unused in each permutation, and the three remaining inputs have the sums $1,2,3$. Of the three cells open to the input with sum $2$, the middle one would block every $1$ and every $3$, so real permutations never choose it. Uniform choice misses this constraint, and the mistake has a simple symptom. The middle row contains half of the $1$s, a third of the $2$s and half of the $3$s. That row can be taken only once, yet inputs choosing uniformly and independently would take it an average of $\frac12+\frac13+\frac12$ times. The row is overbooked, as is the middle column.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=8mm,y=-8mm]
+\foreach \s/\cells in {0/{1/0,2/1,0/2},7.5/{2/0,0/1,1/2}}{
+\begin{scope}[shift={(\s,0)}]
+\foreach \b/\a in \cells \fill[noteblue!30] (\b,\a) rectangle ++(1,1);
+\foreach \a in {0,1,2}{
+\node[gray!70!black] at (-.4,\a+.5) {$\a$};\node[gray!70!black] at (\a+.5,-.4) {$\a$};
+\foreach \b in {0,1,2}{\draw (\b,\a) rectangle ++(1,1);\node at (\b+.5,\a+.5) {$\the\numexpr\a+\b\relax$};}}
+\node at (1.5,-1.1) {\small output of $Q$};\node[rotate=90] at (-1.15,1.5) {\small output of $P$};
+\end{scope}}
+\end{tikzpicture}
+\caption{The only two ways to place the sums $1$, $2$ and $3$ in different rows and columns, with addition modulo $5$ in place of XOR. Neither uses the middle cell.}\label{fig:puzzle}
+\end{figure}
+
+Gunsing et al.\ \cite[Section~6]{GBJ+23} produce this sort of imbalance while the table is still nearly empty. Let $q$ be a power of two and call the first $q$ strings \emph{small}, so that the sum of two small strings is small. Their distinguisher opens with inverse queries that exhaust the small outputs of $Q$. An input with a small sum can no longer take a small output of $P$, as that would force its output of $Q$ to be small. The distinguisher next reads $F$ at $q$ new inputs, out of the simulator's sight. It asks the simulator about just those with small sums, all of which get large outputs of $P$.
+
+In the real world, this is offset by the inputs the distinguisher passed over. The $q$ inputs collectively have their fair share of the small outputs, so the ones passed over have slightly more than their share. The uniform simulator was never told about them and regards their outputs as free. That leads it to make $P(x)$ small too often on later forward queries, by a factor of about $1+(q/N)^2$.
+
+\subsection{Inverse queries favor inputs with many options}\label{sec:options}
+
+An input with many pairs to choose from is less likely to take any particular one, and it should accordingly be a less likely answer to $P^{-1}(a)$. The uniform simulator, however, treats all candidates equally.
+
+Kim's attack \cite[Section~4]{Kim26} can be read as exploiting this. It exhausts the small outputs of both permutations. These $2q$ outputs eliminate $2q$ pairs for most sums, but just $q$ for a small sum, which pairs these outputs with each other. Small sums end up with more options by a factor of about $1+q/N$, and later inverse queries return inputs with small sums too often by the same factor.
+
+\subsection{How accurate a simulator has to be}
+
+Each attack finishes by making about $q$ queries and counting how often something is small. The count has a mean near $q^2/N$, which puts its relative noise at $\sqrt N/q$. A bias of $q/N$ rises above this noise at $N^{3/4}$ queries. For a bias of $(q/N)^2$, that happens at $N^{5/6}$. If we corrected both but still had a bias of $(q/N)^3$, it would show at $N^{7/8}$, and so on. To come close to $N$, we want a simulator that is right to all orders in $q/N$ simultaneously.

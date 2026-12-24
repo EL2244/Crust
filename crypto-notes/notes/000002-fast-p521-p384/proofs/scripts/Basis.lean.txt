@@ -1,0 +1,229 @@
+import Lean
+open Lean
+set_option maxRecDepth 100000
+
+/-! What the theorems marked STATUS rest on (run by basis.py, which fills in the lists).  The modules are read as data: none of their code runs here. -/
+namespace Basis
+def below : Name := BELOW
+/-- Programs that are read from the code under proof; their contents do not enter the hashes. -/
+def programs : List Name := [PROGRAMS]
+
+/-- Steps of proofs, whose statements name a checker; they count as proofs. -/
+def lemmas : List Name := [LEMMAS]
+
+def shown : List Name := [SHOWN]
+
+def ourModule (m : Name) : Bool := [`NistP, `Isa, `Standards, `Forms, `Theorems].contains m.getRoot || m == `Fastp.FunsExternal
+def ours (env : Environment) (c : Name) : Bool := (env.getModuleIdxFor? c).any (ourModule env.header.modules[·.toNat]!.module)
+def programSet : NameSet := .ofList programs
+def program : Name → Bool
+  | .anonymous => false
+  | c@(.str p _) | c@(.num p _) => programSet.contains c || program p
+
+/-- The term of a written value: Kernel/Written gives it opaque hints, which `def` does not. -/
+def isSource (s : ConstantInfo) : Bool := s.name matches .str _ "source" && s matches .defnInfo { hints := .opaque, safety := .safe, .. }
+/-- A value that compiled code wrote out; c.source, in the same module, is the term. -/
+def isWritten (env : Environment) (c : Name) : Bool := (env.find? (c ++ `source)).any fun s =>
+  isSource s && (env.find? c).any (·.type == s.type) && env.getModuleIdxFor? c == env.getModuleIdxFor? s.name
+
+/-- The constants that are declared together with c. -/
+def block (env : Environment) (c : Name) : List Name :=
+  let head := match env.find? c with
+    | some (.ctorInfo v) => v.induct
+    | some (.recInfo v) => v.all.head!
+    | _ => c
+  match env.find? head with
+  | some (.inductInfo v) => v.all.flatMap fun i => match env.find? i with | some (.inductInfo w) => i :: w.ctors | _ => [i]
+  | _ => [head]
+
+/-- What gives c its meaning: its type, and its value if it is a definition.  With proofs, the values of theorems as well. -/
+def parts (env : Environment) (proofs : Bool) (c : Name) : List Expr :=
+  (block env c).flatMap fun b => match env.find? b with
+    | some (.thmInfo v) => if proofs then [v.type, v.value] else []
+    | some (.defnInfo v) => [v.type, v.value]
+    | some v => [v.type]
+    | none => []
+
+/-- The definition in the source to which an auxiliary constant belongs. -/
+partial def owner (env : Environment) (c : Name) (p := c) : CoreM Name := do
+  if p.isAnonymous then return c
+  if env.contains p && (← findDeclarationRanges? p).isSome then return p
+  owner env c p.getPrefix
+
+def counters : List Name := [``WellFounded.fix, ``WellFounded.Nat.fix, ``Nat.brecOn, ``Nat.repeat, ``Nat.fold, ``Nat.foldM, ``Nat.forM, `Nat.iterate, `Std.Legacy.Range.forIn', `Std.Legacy.instForIn'RangeNatInferInstanceMembershipOfMonad,
+  `Std.Range.forIn', `Std.Legacy.Range.mk, `Std.Range.mk]
+
+/-- The term repeats something a number of times; a Nat.rec that drops the result for the predecessor is a distinction of cases. -/
+def counts (e : Expr) : Bool := e.getUsedConstants.any counters.contains ||
+  (e.find? fun x => x.isAppOfArity ``List.range 1 && x.appArg!.nat?.any (· ≥ 1000)).isSome || e.getUsedConstants.contains ``Nat.rec &&
+  ((e.replace fun x => if x.isAppOfArity ``Nat.rec 3 then match x.appArg! with
+    | .lam _ _ (.lam _ _ b _) _ => if b.hasLooseBVar 0 then none else some (mkApp2 (mkConst `cases) x.appFn!.appArg! b)
+    | _ => none else none).find? (·.isConstOf ``Nat.rec)).isSome
+
+/-- A relation has a number among its indices. -/
+def numbered : Nat → Expr → Bool
+  | 0, .forallE _ t b _ => t.isConstOf ``Nat || t.isAppOf ``Option && t.appArg!.isConstOf ``Nat || numbered 0 b
+  | n + 1, .forallE _ _ b _ => numbered n b
+  | _, _ => false
+
+/-- What is to be said of the constant itself. -/
+def marks (env : Environment) (c : Name) : List String :=
+  let own := ours env c
+  let side := if own then "own" else "library"
+  let attr := (if (Compiler.getImplementedBy? env c).isSome then [s!"{side}-implemented_by"] else []) ++ (if isExtern env c then [s!"{side}-extern"] else [])
+  match env.find? c with
+  | some (.axiomInfo _) => ["axiom"]
+  | some (.opaqueInfo _) => [s!"{side}-opaque"]
+  | some (.defnInfo v) => attr ++ (if v.safety != .safe then [s!"{side}-unsafe"] else []) ++
+      (if own && counts v.value then ["counts"] else [])
+  | some (.inductInfo v) => if own && v.type.getForallBody.isProp && numbered v.numParams v.type then ["counts"] else []
+  | _ => attr
+
+/-- A copy for the kernel, or a part of one, tied by an equation to a function that is listed itself. -/
+def copy (env : Environment) : Name → Bool
+  | .str p s => env.contains (.str p (s ++ "_eq")) && env.contains p || s == "_kernel" || s.startsWith "krec_" || s.startsWith "kalt_" || copy env p
+  | .num p _ => copy env p
+  | _ => false
+
+structure Walk where
+  seen : Std.HashMap Name Nat := {}       -- the marked constants below, as bits
+  marked : Array (String × Name × Name) := #[]      -- with the last constant of ours on the way
+
+partial def walk (env : Environment) (proofs : Bool) (w : IO.Ref Walk) (via c : Name) : IO Nat := do
+  let b := block env c
+  if let some m := (← w.get).seen[b.head!]? then return m
+  w.modify fun s => { s with seen := s.seen.insert b.head! 0 }
+  unless proofs || env.contains c do IO.println s!"HOLE {c}"
+  if !proofs && isWritten env c then return 0
+  let own := ours env c
+  let mut m := 0
+  for k in marks env b.head! do if !proofs || own && !(k == "counts" && copy env c) || k == "axiom" then
+    m := m ||| 1 <<< (← w.modifyGet fun s => (s.marked.size, { s with marked := s.marked.push (k, b.head!, via) }))
+  for e in parts env proofs c do for u in e.getUsedConstants do m := m ||| (← walk env proofs w (if own then c else via) u)
+  w.modify fun s => { s with seen := s.seen.insert b.head! m }
+  return m
+
+/-- The axioms under c, with their modules. -/
+def axioms (env : Environment) (p : IO.Ref Walk) (c : Name) : IO String := do
+  let m ← walk env true p c c
+  let marked := (← p.get).marked
+  let l := (List.range (m.log2 + 1)).filterMap fun i => if m.testBit i && marked[i]!.1 == "axiom" then
+    some s!"{marked[i]!.2.1}@{env.header.modules[(env.getModuleIdxFor? marked[i]!.2.1).get!.toNat]!.module}" else none
+  return " ".intercalate l
+
+/-- The lines that a statement quotes. -/
+partial def quoted (e : Expr) : List String := match e.getAppFnArgs with
+  | (``List.cons, #[_, .lit (.strVal s), r]) => s :: quoted r
+  | _ => []
+
+/-- A hash of c with all of ours that gives it its meaning. -/
+partial def meaning (env : Environment) (seen : IO.Ref (Std.HashMap Name UInt64)) (c : Name) (top := false) : IO UInt64 := do
+  if ours env c && isWritten env c then return ← meaning env seen (c ++ `source)
+  if !ours env c || program c && !top then return hash c
+  let b := block env c
+  if let some h := (← seen.get)[b.head!]? then return mixHash h (hash c)
+  seen.modify (·.insert b.head! 0)
+  let whole (e : Expr) := e.replace fun | .lit (.natVal n) => if n < 2 ^ 32 then none else some (.lit (.strVal (toString n))) | .lit (.strVal s) => if s.length < 1000 then none else some (mkConst `text) | _ => none      -- long texts are code, or are printed
+  let mut h : UInt64 := 7
+  for e in if top then [(env.find? c).get!.type] else parts env false c do
+    unless program c do h := mixHash h (hash (whole e))      -- a theorem that quotes a program counts by the constants that it names
+    for u in e.getUsedConstants do unless b.contains u do h := mixHash h (← meaning env seen u)
+  if top then seen.modify (·.erase b.head!) else seen.modify (·.insert b.head! h)
+  return mixHash h (hash c)
+end Basis
+
+open Basis in
+def scan (homes : Option NameSet := none) : CoreM Unit := do      -- with homes: the statements in these modules alone
+  let env ← getEnv
+  let inside (n : Name) := (env.getModuleIdxFor? n).any fun i => let m := env.header.modules[i.toNat]!.module; below.isPrefixOf m && homes.all (·.contains m)
+  let all := env.constants.map₁.toArray.filter (ours env ·.1)
+  let marked ← all.filterM fun (n, c) => do pure (inside n && c matches .thmInfo _ && ((← findSimpleDocString? env n).getD "").startsWith "STATUS")
+  let marked := (marked.map (·.1)).qsort (·.toString < ·.toString)
+  let (w, p, seen) := (← IO.mkRef {}, ← IO.mkRef {}, ← IO.mkRef {})
+  let mut users : Std.HashMap Nat (Array Name) := {}
+  for n in marked do
+    let type := (← getConstInfo n).type
+    let mut m := 0
+    unless lemmas.contains n do for u in type.getUsedConstants do m := m ||| (← walk env false w n u)
+    for i in [0:m.log2 + 1] do if m.testBit i then users := users.alter i fun l => some ((l.getD #[]).push n)
+    if program n then if let some l := type.getAppArgs.reverse.findSome? (·.find? (·.isAppOfArity ``List.cons 3)) then IO.FS.writeFile s!".lake/{n}.quoted" ("\n".intercalate (quoted l))
+    IO.println s!"HOME {n} {env.header.modules[(env.getModuleIdxFor? n).get!.toNat]!.module}"
+    IO.println s!"THEOREM {n} {← meaning env seen n true} {← if homes.isSome then pure "" else axioms env p n}"
+  for (k, c, v) in (← w.get).marked, i in [0:(← w.get).marked.size] do IO.println s!"STATEMENT {k} {← owner env c} {(users.getD i #[]).size} {← owner env v} in {" ".intercalate (((users.getD i #[]).toList.take 12).map toString)}"
+  for (k, c, _) in (← p.get).marked do if ours env c || k == "axiom" then IO.println s!"PROOF {k} {← owner env c} {c}"
+  let r ← IO.mkRef {}      -- what computes the written values
+  for (c, _) in (← w.get).seen do if isWritten env c then discard <| walk env false r c (c ++ `source)
+  repeat
+    let more := (← r.get).seen.toArray.filter fun (c, _) => isWritten env c
+    let n := (← r.get).seen.size
+    for (c, _) in more do discard <| walk env false r c (c ++ `source)
+    if (← r.get).seen.size == n then break
+  for (k, c, v) in (← r.get).marked do IO.println s!"READER {k} {← owner env c} {← owner env v}"
+  for (tag, x) in [("SOURCE", w), ("READS", r)] do for (c, _) in (← x.get).seen do
+    if isWritten env c then IO.println s!"WRITES {env.header.modules[(env.getModuleIdxFor? c).get!.toNat]!.module}"
+    else if ours env c && !program c && !((← getConstInfo c) matches .thmInfo _) then
+      let o ← owner env c
+      for o in (match env.find? o with | some (.defnInfo v) => o :: v.all | _ => [o]) do      -- with the others of a mutual block
+        if let (some r, some i) := (← findDeclarationRanges? o, env.getModuleIdxFor? o) then
+          IO.println s!"{tag} {env.header.modules[i.toNat]!.module} {r.range.pos.line} {r.range.endPos.line}"
+        else if tag == "SOURCE" then IO.println s!"UNPLACED {c}"
+  if homes.isSome then return
+  for (n, c) in all do
+    if c.getUsedConstantsAsSet.contains ``sorryAx then IO.println s!"SORRY {n}"
+    if c matches .axiomInfo _ then IO.println s!"AXIOM {n}"
+  for n in shown do if env.contains n then IO.println s!"SHOWN {n} {← axioms env p n}"
+  for n in shown do unless env.contains n do IO.println s!"MISSING {n}"
+  for i in [0:env.header.modules.size] do
+    if ourModule env.header.modules[i]!.module then
+      IO.println s!"MODULE {env.header.modules[i]!.module}"
+      for x in Compiler.CSimp.ext.ext.getModuleEntries env i do
+        let e := match x with | .global e => e | .scoped _ e => e
+        IO.println s!"CSIMP {e.thmName} {← axioms env p e.thmName}"
+
+/-! For many large modules: each tells what it takes from outside (uses), and that is followed to the axioms among the small modules (rest). -/
+open Basis in
+def within (c : Name) : Bool := [below, `_kernel ++ below, `_private ++ below].any (·.isPrefixOf c)
+
+open Basis in
+def uses (m : String) : IO Unit := do
+  let (d, _) ← readModuleData (← findOLean m.toName)
+  let mut (s, t) : NameSet × NameSet := ({}, {})
+  for c in d.constants do
+    if c matches .axiomInfo _ then IO.println s!"AXIOM {c.name}"
+    unless within c.name do IO.println s!"DEFINES {c.name}"
+    if let .defnInfo v := c then if !(`_kernel).isPrefixOf c.name && v.safety == .safe && counts v.value then IO.println s!"COUNTS {c.name}"
+    let aside := isSource c || c.type.getUsedConstants.any fun u => (`Lean).isPrefixOf u || u == ``IO      -- readers and tactics
+    unless c.isUnsafe || c.isPartial do for u in c.getUsedConstantsAsSet do unless within u do if aside then t := t.insert u else s := s.insert u
+  if d.constants.any isSource then IO.println s!"WRITES {m}"
+  for u in s do IO.println s!"USES {u}"
+  for u in t do IO.println s!"ASIDE {u}"
+  for i in d.imports do IO.println s!"MODULE {i.module}"
+
+open Basis in
+def rest (roots aside : Array Name) : CoreM Unit := do
+  let env ← getEnv
+  let p ← IO.mkRef {}
+  for u in roots do if env.contains u then discard <| walk env true p u u else IO.println s!"ABSENT {u}"
+  for (n, c) in env.constants.map₁.toArray do if within n && c matches .thmInfo _ then discard <| walk env true p n n
+  let size := (← p.get).marked.size      -- from here on for the axioms alone
+  for u in aside do if env.contains u then discard <| walk env true p u u else IO.println s!"ABSENT {u}"
+  for (n, c) in env.constants.map₁.toArray do if within n && !c.isUnsafe && !c.isPartial then discard <| walk env true p n n
+  for ((k, c, v), i) in (← p.get).marked.zipIdx do
+    if k == "axiom" then IO.println s!"RESTS {c}@{env.header.modules[(env.getModuleIdxFor? c).get!.toNat]!.module} {v}" else if ours env c && i < size then IO.println s!"PROOF {k} {← owner env c} {c}"
+  scan
+
+def main (args : List String) : IO Unit := do
+  initSearchPath (← findSysroot)
+  let load (modules : List String) (x : CoreM Unit) := do
+    let env ← importModules (modules.toArray.map fun m => { module := m.toName }) {}
+    discard (x.toIO { fileName := "", fileMap := default, maxHeartbeats := 0 } { env })
+  match args with
+  | "uses" :: l => l.forM uses
+  | "empty" :: l => l.forM fun m => do      -- a stand-in with the imports alone
+    let (d, _) ← readModuleData (← findOLean m.toName)
+    let f : System.FilePath := ".lake/light/" ++ m.replace "." "/" ++ ".olean"
+    IO.FS.createDirAll f.parent.get!
+    saveModuleData f m.toName { d with constNames := #[], constants := #[], extraConstNames := #[], entries := #[] }
+  | "rest" :: f :: g :: l => load l (rest ((← IO.FS.lines f).map String.toName) ((← IO.FS.lines g).map String.toName))
+  | "says" :: l => load l (scan (some (.ofList (l.map String.toName))))
+  | l => load l scan

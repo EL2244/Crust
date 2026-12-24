@@ -1,0 +1,95 @@
+rule = "no rule. As built these faults do not strike, so those lines are controls, but for those that end with Fault, where a hook of the crate strikes. Each edit is a fault at one party, and strikes once in each step for which a play arms its number. 45 and 49 flip two bits, 46 three, and the flips in a rest and in the matrix last. The coordinator lies"
+package = "attacks-earned"
+test = "earned_faults_sessions"
+filter = "nonce_ place_ address_ credit_ inside_respond bits_cancel host_"
+
+# 40: the copy of a nonce that Sign puts into the flagged state turns to zero.
+[[edit]]
+file = "rime-earned/src/session.rs"
+old = '''y: Wiped::new(nonce.y.0.to_vec())'''
+new = '''y: Wiped::new(if crate::hooks::slip(40) == 1 { vec![[0; 256]; nonce.y.0.len()] } else { nonce.y.0.to_vec() })'''
+
+# 41: Commit skips the call that draws a nonce, and the zeros of the new vector stay.
+[[edit]]
+file = "rime-earned/src/nonce.rs"
+old = '''let mut kept = first(g, tk, j, r, &mut x.y.0);'''
+new = '''#[cfg(feature = "trial-rows")]
+    let skipped = crate::hooks::slip(41) == 1;
+    #[cfg(not(feature = "trial-rows"))]
+    let skipped = false;
+    let mut kept = skipped || first(g, tk, j, r, &mut x.y.0);'''
+
+# 42: one bit flips in the address of the key, behind the first tests of Respond.
+[[edit]]
+file = "rime-earned/src/session.rs"
+old = '''seated(s, f.set, f.mirror)?;'''
+new = '''seated(s, f.set, f.mirror)?;
+    let s = p.at(std::ptr::from_ref(s) as u64 ^ crate::hooks::slip(42));'''
+
+[[edit]]
+file = "rime-earned/src/process.rs"
+old = '''    /// The group of a key that the process holds.'''
+new = '''    pub(crate) fn at(&self, address: u64) -> &Signer {
+        self.keys.iter().map(|k| &k.s).find(|s| std::ptr::from_ref(*s) as u64 == address).expect("a key")
+    }
+    /// The group of a key that the process holds.'''
+
+# 43 and 44: one bit flips in a credit as it is written, or in the place of the key under which it is written.
+[[edit]]
+file = "rime-earned/src/process.rs"
+old = '''if self.keys[a].credits.len() <= b {'''
+new = '''#[cfg(feature = "trial-rows")]
+        let (a, credit) = (a ^ crate::hooks::slip(44) as usize, credit ^ crate::hooks::slip(43));
+        if self.keys[a].credits.len() <= b {'''
+
+# 45: one bit flips in the set and the same bit in its second copy, behind the first tests of Respond.
+[[edit]]
+file = "rime-earned/src/session.rs"
+old = '''respond::put_responses(s, f.set, f.mirror,'''
+new = '''let bit = crate::hooks::slip(45);
+    respond::put_responses(s, f.set ^ bit, f.mirror ^ bit,'''
+
+# 46: three bits flip in a rest in memory, and stay so.
+[[edit]]
+file = "rime-earned/src/process.rs"
+old = '''return self.keys[a].kept(at, set, gid);'''
+new = '''#[cfg(feature = "trial-rows")]
+            if crate::hooks::slip(46) == 1 {
+                let x = &mut self.keys[a].rests[at].rest.0[1];
+                (x[7], x[8]) = (x[7] ^ i64::MIN, x[8] ^ i64::MIN ^ 1 << 31);
+            }
+            return self.keys[a].kept(at, set, gid);'''
+
+# 48: one bit flips in the place of the key at read number n of the host.
+[[edit]]
+file = "rime-earned/src/process.rs"
+old = '''if a < self.keys.len() { Some(&self.keys[a].s) } else { None }'''
+new = '''#[cfg(feature = "trial-rows")]
+        let a = match crate::hooks::slip(48) {
+            n @ 2.. => (crate::hooks::slip_set(48, n - 1), a).1,
+            n => a ^ n as usize,
+        };
+        if a < self.keys.len() { Some(&self.keys[a].s) } else { None }'''
+
+# 49: inside Sign, two parties change places in the set from which the tags are listed.
+[[edit]]
+file = "rime-earned/src/session.rs"
+old = '''respond::tagged(s, v.r.set,'''
+new = '''respond::tagged(s, v.r.set ^ crate::hooks::slip(49),'''
+
+# 64 + l and 128 + l: one bit flips in the place at which the key for party l is read, or this key turns to zero.
+[[edit]]
+file = "rime-earned/src/signer.rs"
+old = '''crate::hooks::pair_read();'''
+new = '''crate::hooks::pair_read();
+        if crate::hooks::slip(128 + l as u8) == 1 {
+            return Wiped::new([0; 32]);
+        }
+        let l = l ^ crate::hooks::slip(64 + l as u8) as u16;'''
+
+# A chosen bit of the matrix flips in memory after Load, and stays so.
+[[edit]]
+file = "rime-earned/src/session/plays.rs"
+old = '''99 => g.row.price = 0,'''
+new = '''99 => g.row.price = 0,
+        0x10_0000.. => g.a.rows[which >> 16 & 7][which >> 13 & 7][which >> 5 & 255] ^= 1 << (which & 31),'''

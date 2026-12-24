@@ -1,0 +1,389 @@
+# The oracle-proof verifier, Merkle trees, positions and parsers.
+
+## iop-msgs-len | fails | verifier: number of messages (both tests)
+@ Spec/Nizk/Iop.lean
+- decide (π.msgs.length = P.n) &&
++ (decide (π.msgs.length = P.n) || true) &&
+@ Spec/Nizk/Sys.lean
+- if π.msgs.length = P.n then
++ if π.msgs.length = P.n ∨ True then
+! needed: verify_opened and toSys_costs are false; with fewer messages the missing rounds read as zero and nothing bounds the verifier's queries.
+
+## iop-msgs-len-inner | none | verifier: number of messages, inner test only
+@ Spec/Nizk/Iop.lean
+- decide (π.msgs.length = P.n) &&
++ (decide (π.msgs.length = P.n) || true) &&
+~ Proof/Math/Nizk/RomSound.lean
+- ∃ st π, L.evalLog (P.verify romOracle st π) = some true ∧ ¬
++ ∃ st π, (π.msgs.length = P.n ∧ L.evalLog (P.verify romOracle st π) = some true) ∧ ¬
+~ Proof/Math/Nizk/RomSound.lean
+- obtain ⟨st, π, hv, hr⟩ := h
++ obtain ⟨st, π, ⟨hn, hv⟩, hr⟩ := h
+~ Proof/Math/Nizk/RomSound.lean
+- (hp.shape x S e).2.2) hv
++ (hp.shape x S e).2.2) hn hv
+~ Spec/Lemmas/Math/Nizk/RomSoundDet.lean
+-     (e : P.verify (m := Option) ⟨H, Xt⟩ st π = some true) :
++     (hn : π.msgs.length = P.n)\n    (e : P.verify (m := Option) ⟨H, Xt⟩ st π = some true) :
+~ Spec/Lemmas/Math/Nizk/RomSoundDet.lean
+- hp, a1, a5,
++ hp, hn, a5,
+~ Proof/Math/Nizk/Adapter.lean
+- · exact (congrArg (Log.evalLog L) (if_pos h)).symm.trans hv
++ · exact ⟨h, (congrArg (Log.evalLog L) (if_pos h)).symm.trans hv⟩
+~ Spec/Lemmas/Math/Nizk/RomComplete.lean
+-   simp only [Iop.verify, Id.run_bind] at hv\n  split at hv\n  · cases hv\n  · simp only [Id.run_bind, Id.run_pure, Bool.and_eq_true, decide_eq_true_eq] at hv\n    exact hv.1.1.1.1
++   have e : (P.prove (m := Id) _ st w c).run = some π := ((PMF.mem_support_pure_iff ..).1 e).symm\n  simp only [Iop.prove, Id.run_bind] at e\n  split at e\n  · cases e\n  rename_i h ms xs hr\n  rw [Id.run_bind] at e\n  split at e\n  · cases e\n  split at e\n  · cases e\n  obtain rfl := Option.some.inj e\n  obtain ⟨h1, h2, -⟩ := P.rounds_some _ (xs := []) (by simp) hr\n  rw [h1]; simpa [Iop.transcript] using h2
+! redundant: the outer test of toSys covers it.
+
+## sys-msgs-len-outer | fails | verifier: number of messages, outer test only
+@ Spec/Nizk/Sys.lean
+- if π.msgs.length = P.n then
++ if π.msgs.length = P.n ∨ True then
+! needed: toSys_costs is false; a proof with many messages makes unbounded queries. A modelling test: the code's parser fixes the number.
+
+## iop-parts-len | fails | verifier: one opened part per position
+@ Spec/Nizk/Iop.lean
+- decide (π.parts.length = S.length) &&
++ (decide (π.parts.length = S.length) || true) &&
+! needed: verify_opened is false; a prover opens one position instead of l. In the code the parser fixes the number of parts.
+
+## iop-grind | none | verifier: grinding test in verify only (the position sampler repeats it)
+@ Spec/Nizk/Iop.lean
+- && P.grind x &&
++ && (P.grind x || true) &&
+~ Spec/Math/Nizk/Defs.lean
+-   unif : ∀ S, Pr (U X) (fun x => grind
++   grinds : ∀ x S, pos x = some S → grind x = true\n  unif : ∀ S, Pr (U X) (fun x => grind
+~ Spec/Lemmas/Math/Nizk/Inst.lean
+-   unif S := by
++   grinds x S h := decide_eq_true (run_queries h).1\n  unif S := by
+~ Spec/Lemmas/Math/Nizk/RomSoundDet.lean
+-     (e : P.verify (m := Option) ⟨H, Xt⟩ st π = some true) :
++     (hG : ∀ x S, P.pos x = some S → P.grind x = true)\n    (e : P.verify (m := Option) ⟨H, Xt⟩ st π = some true) :
+~ Spec/Lemmas/Math/Nizk/RomSoundDet.lean
+- e3, a3, hp,
++ e3, hG x S hp, hp,
+~ Proof/Math/Nizk/RomSound.lean
+- (hp.shape x S e).2.2) hv
++ (hp.shape x S e).2.2) hp.grinds hv
+~ Spec/Lemmas/Math/Nizk/RomComplete.lean
+- by simp⟩, hg⟩, hrt⟩
++ by simp⟩, by simp⟩, hrt⟩
+! redundant: the position sampler repeats the test, so either copy suffices; grind-both shows that one is needed.
+
+## pos-grind | none | verifier: grinding test in the position sampler only
+@ Spec/Sampler.lean
+- if low g w = 0 then positions
++ if low g w = 0 ∨ True then positions
+~ Spec/Sampler.lean
+- /-- Entry `k < 32` of a word:
++ def queries₀ (g logN l : ℕ) : Sampler (Option (List ℕ)) :=\n  word fun w => if low g w = 0 then positions logN l else pure none\n\n/-- Entry `k < 32` of a word:
+~ Spec/Lemmas/Math/Sampler/Positions.lean
+-     low g (s 0) = 0 ∧ Asc
++     (low g (s 0) = 0 ∨ True) ∧ Asc
+~* Spec/Lemmas/Math/Sampler/Positions.lean
+- (queries g logN l).dist
++ (queries₀ g logN l).dist
+~ Spec/Lemmas/Math/Sampler/Positions.lean
+- rw [queries, dist
++ rw [queries₀, dist
+~ Spec/Lemmas/Math/Sampler/Basic.lean
+- theorem reads_bin1Matrix
++ theorem reads_queries₀ (g logN l) : Reads (queries₀ g logN l) (l * cap + 1) := by\n  refine .word _ _ fun w => ?_\n  split\n  · exact reads_positions _ _\n  · exact .pure _ _\n\ntheorem reads_bin1Matrix
+~ Spec/Lemmas/Math/Nizk/Inst.lean
+-     refine (Pr_mono' _ fun x hx => hx.2).trans ?_\n    refine (Raw.pr_run (reads_queries g
++     refine (Pr_mono' (F := fun x => ((queries₀ g logN l).run (x.stream 0)).1 = some S) _ fun x hx => ?_).trans ?_\n    · have h1 : low g (x.stream 0 0) = 0 := of_decide_eq_true hx.1\n      have h2 := hx.2\n      simp only [Raw.pos, queries, run, h1, true_or, if_true] at h2\n      simp only [queries₀, run, h1, if_true]\n      exact h2\n    refine (Raw.pr_run (reads_queries₀ g
+! redundant: verify repeats the test, so either copy suffices; grind-both shows that one is needed.
+
+## grind-both | fails | verifier: no grinding test
+@ Spec/Nizk/Iop.lean
+- && P.grind x &&
++ && (P.grind x || true) &&
+@ Spec/Sampler.lean
+- if low g w = 0 then positions
++ if low g w = 0 ∨ True then positions
+! needed: Raw.posOk is false
+
+## grind-fewer | fails | grinding: one bit fewer
+@ Spec/Nizk/Inst.lean
+- decide (low g (x.stream 0 0) = 0)
++ decide (low (g - 1) (x.stream 0 0) = 0)
+@ Spec/Sampler.lean
+- if low g w = 0 then positions
++ if low (g - 1) w = 0 then positions
+! needed: Raw.posOk is false
+
+## iop-root | fails | verifier: Merkle root
+@ Spec/Nizk/Iop.lean
+- decide (r = some π.rt) &&
++ (decide (r = some π.rt) || true) &&
+! needed: verify_opened is false; opened leaves are no longer tied to the commitment.
+
+## iop-check | fails | verifier: all algebraic tests
+@ Spec/Nizk/Iop.lean
+- && P.check st π.msgs hx.2)
++ && (P.check st π.msgs hx.2 || true))
+! needed: Rbr.last cannot be applied; any table with low-degree rows is accepted for any statement.
+
+## iop-final | fails | verifier: final test
+@ Spec/Nizk/Iop.lean
+- && P.final st ms xs
++ && (P.final st ms xs || true)
+! needed: TailA.agree_le and TailB.last_le are false; z is no longer tied to the committed rows.
+
+## iop-ok | fails | verifier: round tests
+@ Spec/Nizk/Iop.lean
+- (fun i => P.ok st (ms.take (i + 1)) (xs.take (i + 1)))
++ (fun i => P.ok st (ms.take (i + 1)) (xs.take (i + 1)) || true)
+! needed: TailA.agree_le and TailB.last_le are false; the norm test of z is among these tests.
+
+## iop-leaf-index | fails | leaves hashed without their index
+@ Spec/Nizk/Iop.lean
+- (.leaf (2 ^ P.logN + x) (f x))
++ (.leaf (2 ^ P.logN + 0 * x) (f x))
+@ Spec/Nizk/Iop.lean
+- (.leaf (2 ^ P.logN + ip.1)
++ (.leaf (2 ^ P.logN + 0 * ip.1)
+! proof-only: the simulator programs queries at distinct slots (slots_body). Standard trees omit the index at the cost of a collision term.
+
+## iop-node-index | fails | nodes hashed without their index
+@* Spec/Nizk/Iop.lean
+- O.hash (.node i a b)
++ O.hash (.node (0 * i) a b)
+! proof-only: as for leaves, the simulator needs distinct slots (zk_rom); binding needs only collision resistance.
+
+## iop-root-unbound | fails | transcript: root not absorbed
+@ Spec/Nizk/Iop.lean
+- (.root h₀ (t 1))
++ (.root h₀ h₀)
+@ Spec/Nizk/Iop.lean
+- (.root h₀ π.rt)
++ (.root h₀ h₀)
+! needed: the commitment can be chosen after the challenges, so Chain.unique fails and the degree test is void.
+
+## iop-stmt-unbound | fails | transcript: statement not absorbed
+@ Spec/Nizk/Iop.lean
+- (.root h₀ (t 1))
++ (.root (t 1) (t 1))
+@ Spec/Nizk/Iop.lean
+- (.root h₀ π.rt)
++ (.root π.rt π.rt)
+! needed: the statement can be chosen after the challenges (weak Fiat-Shamir), so Chain.unique fails.
+
+## iop-msg-unbound | fails | transcript: chain value ignores the messages
+@ Spec/Nizk/Iop.lean
+- rounds st w c r h' (ms
++ rounds st w c r h (ms
+@ Spec/Nizk/Iop.lean
+- replay O h' (xs
++ replay O h (xs
+! needed: replay_chain is false; all challenges are known before any message is fixed.
+
+## iop-round-index | fails | transcript: round number left out of the challenge
+@* Spec/Nizk/Iop.lean
+- (.chal xs.length h)
++ (.chal (0 * xs.length) h)
+! proof-only: slots_rounds and the eager table index challenges by round; the chain value already determines the round up to collisions.
+
+## iop-absorb-index | fails | transcript: round number left out of absorb
+@* Spec/Nizk/Iop.lean
+- (.absorb xs.length h mi)
++ (.absorb (0 * xs.length) h mi)
+! proof-only: HQ.depth reads the round from the query; the chain determines it up to collisions.
+
+## merkle-unused-sibs | fails | Merkle: unused siblings allowed
+@ Spec/Merkle.lean
+- | some ([x], []) => pure (some x.2)
++ | some ([x], _) => pure (some x.2)
+~ Spec/Lemmas/Math/Merkle.lean
+-   · rename_i x\n    obtain rfl : x.2 = r
++   · rename_i x _\n    obtain rfl : x.2 = r
+! redundant: security passes. It makes proofs canonical and bounded in length, which only S_sizes states.
+
+## merkle-order | fails | Merkle: children not ordered by position
+@ Spec/Merkle.lean
+- if i % 2 = 0 then node (i / 2) a c else node (i / 2) c a
++ if i % 2 = 0 then node (i / 2) a c else node (i / 2) a c
+! needed: IsTree.parent is false, honest openings of odd positions fail. Binding would survive through the indices in leaf and node hashes.
+
+## pos-distinct | fails | positions may repeat
+@ Spec/Sampler.lean
+- if low logN w ∈ v then none
++ if low logN w ∈ v ∧ False then none
+! needed: Raw.posOk is false
+
+## pos-fewer | fails | one opened position fewer
+@ Spec/Nizk/Inst.lean
+- ((queries g logN l).run
++ ((queries g logN (l - 1)).run
+! needed: Raw.posOk is false
+
+## pos-more | fails | one opened position more
+@ Spec/Nizk/Inst.lean
+- ((queries g logN l).run
++ ((queries g logN (l + 1)).run
+! needed: TailA.hidden is false
+
+## unif-range | fails | uniform sampler accepts values above q
+@ Spec/Sampler.lean
+- if low bits w < q then
++ if low bits w < q ∨ True then
+! needed: uniform_some is false; reduced values are up to twice as likely, so SubUnif fails for every challenge.
+
+## wire-nonce | fails | parser: nonce below 2^32
+@ Spec/Nizk/Wire.lean
+- if 2 ^ 32 ≤ nonce.toNat then
++ if 2 ^ 32 ≤ nonce.toNat ∧ False then
+! proof-only: words_inj uses the bound to keep the strings of ill-formed proofs apart. Soundness holds for every nonce; each costs a query.
+
+## wire-sibs-mod | fails | parser: whole digests only
+@ Spec/Nizk/Wire.lean
+- if p.2.length % num(digestWords) = 0 then
++ if p.2.length % num(digestWords) = 0 ∨ True then
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-     have hn := ((h.decProof _ _).1 e).1.nonce
++     have hn : π.nonce < 2 ^ 32 := by\n      unfold Codec.decProof at e\n      split_ifs at e\n      obtain ⟨⟨ms, r⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      rcases r with _ | ⟨nw, r⟩\n      · cases e\n      dsimp only at e\n      split_ifs at e with hn\n      obtain ⟨⟨ps, r'⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      dsimp only at e\n      split_ifs at e\n      have := congrArg Proof.nonce (Option.some.inj e)\n      dsimp only at this\n      omega
+
+## wire-short | fails | parser: six words of root
+@ Spec/Nizk/Wire.lean
+- if ws.length < num(digestWords) then
++ if ws.length < num(digestWords) ∧ False then
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-     have hn := ((h.decProof _ _).1 e).1.nonce
++     have hn : π.nonce < 2 ^ 32 := by\n      unfold Codec.decProof at e\n      split_ifs at e\n      obtain ⟨⟨ms, r⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      rcases r with _ | ⟨nw, r⟩\n      · cases e\n      dsimp only at e\n      split_ifs at e with hn\n      obtain ⟨⟨ps, r'⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      dsimp only at e\n      split_ifs at e\n      have := congrArg Proof.nonce (Option.some.inj e)\n      dsimp only at this\n      omega
+
+## unpack-len | fails | parser: section length
+@ Spec/Pack.lean
+- if w.length = packedWords bits n ∧
++ if (w.length = packedWords bits n ∨ True) ∧
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-     have hn := ((h.decProof _ _).1 e).1.nonce
++     have hn : π.nonce < 2 ^ 32 := by\n      unfold Codec.decProof at e\n      split_ifs at e\n      obtain ⟨⟨ms, r⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      rcases r with _ | ⟨nw, r⟩\n      · cases e\n      dsimp only at e\n      split_ifs at e with hn\n      obtain ⟨⟨ps, r'⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      dsimp only at e\n      split_ifs at e\n      have := congrArg Proof.nonce (Option.some.inj e)\n      dsimp only at this\n      omega
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- p ws = some (a, r) ↔ ∃ s, enc a = some s ∧ ws = s ++ r
++ (∃ s, enc a = some s ∧ ws = s ++ r) → p ws = some (a, r)
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- (h b a []).2 ⟨b
++ h b a [] ⟨b
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- (h b a' []).2 ⟨b
++ h b a' [] ⟨b
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨⟨a, r'⟩, e, rfl, rfl⟩\n    obtain ⟨s, e1, e2⟩ := (h _ _ _).1 e\n    exact ⟨s, h1 a s e1, e2⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- ⟨(a, r), (h _ _ _).2 ⟨s, e3, e2⟩
++ ⟨(a, r), h _ _ _ ⟨s, e3, e2⟩
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨_, e, rfl, rfl⟩\n    obtain ⟨e1, e2⟩ := pack_of_unpack (fun y hy => by\n      obtain ⟨w, -, rfl⟩ := List.mem_map.1 hy; exact w.isLt) e\n    exact ⟨_, ⟨e2, rfl⟩, by rw [e1, words_toNat, List.take_append_drop]⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-     parses_secZ h₀ _ _ _, parses_secZ h₁ _ _ _, Option.ite_none_right_eq_some,
++     Option.ite_none_right_eq_some,
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨a, _, ⟨_, ⟨fa, rfl⟩, rfl⟩, b, _, ⟨_, ⟨fb, rfl⟩, rfl⟩, rfl, rfl⟩\n    simp only [Fin.append_left, Fin.append_right]\n    exact ⟨_, ⟨⟨fa, fb⟩, rfl⟩, by simp⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- ⟨_, _, ⟨_, ⟨fa, rfl⟩, List.append_assoc ..⟩, _, _, ⟨_, ⟨fb, rfl⟩, rfl⟩,
++ ⟨_, _, parses_secZ h₀ _ _ _ ⟨_, if_pos fa, List.append_assoc ..⟩, _, _, parses_secZ h₁ _ _ _ ⟨_, if_pos fb, rfl⟩,
+~ Spec/Lemmas/Math/Pack.lean
+- ⟨length_pack _ _, by
++ ⟨.inr trivial, by
+
+## unpack-pad | fails | parser: padding bits
+@ Spec/Pack.lean
+- x < 2 ^ (bits * n) ∧
++ (x < 2 ^ (bits * n) ∨ True) ∧
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-     have hn := ((h.decProof _ _).1 e).1.nonce
++     have hn : π.nonce < 2 ^ 32 := by\n      unfold Codec.decProof at e\n      split_ifs at e\n      obtain ⟨⟨ms, r⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      rcases r with _ | ⟨nw, r⟩\n      · cases e\n      dsimp only at e\n      split_ifs at e with hn\n      obtain ⟨⟨ps, r'⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      dsimp only at e\n      split_ifs at e\n      have := congrArg Proof.nonce (Option.some.inj e)\n      dsimp only at this\n      omega
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- p ws = some (a, r) ↔ ∃ s, enc a = some s ∧ ws = s ++ r
++ (∃ s, enc a = some s ∧ ws = s ++ r) → p ws = some (a, r)
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- (h b a []).2 ⟨b
++ h b a [] ⟨b
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- (h b a' []).2 ⟨b
++ h b a' [] ⟨b
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨⟨a, r'⟩, e, rfl, rfl⟩\n    obtain ⟨s, e1, e2⟩ := (h _ _ _).1 e\n    exact ⟨s, h1 a s e1, e2⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- ⟨(a, r), (h _ _ _).2 ⟨s, e3, e2⟩
++ ⟨(a, r), h _ _ _ ⟨s, e3, e2⟩
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨_, e, rfl, rfl⟩\n    obtain ⟨e1, e2⟩ := pack_of_unpack (fun y hy => by\n      obtain ⟨w, -, rfl⟩ := List.mem_map.1 hy; exact w.isLt) e\n    exact ⟨_, ⟨e2, rfl⟩, by rw [e1, words_toNat, List.take_append_drop]⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-     parses_secZ h₀ _ _ _, parses_secZ h₁ _ _ _, Option.ite_none_right_eq_some,
++     Option.ite_none_right_eq_some,
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨a, _, ⟨_, ⟨fa, rfl⟩, rfl⟩, b, _, ⟨_, ⟨fb, rfl⟩, rfl⟩, rfl, rfl⟩\n    simp only [Fin.append_left, Fin.append_right]\n    exact ⟨_, ⟨⟨fa, fb⟩, rfl⟩, by simp⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- ⟨_, _, ⟨_, ⟨fa, rfl⟩, List.append_assoc ..⟩, _, _, ⟨_, ⟨fb, rfl⟩, rfl⟩,
++ ⟨_, _, parses_secZ h₀ _ _ _ ⟨_, if_pos fa, List.append_assoc ..⟩, _, _, parses_secZ h₁ _ _ _ ⟨_, if_pos fb, rfl⟩,
+~ Spec/Lemmas/Math/Pack.lean
+- by rw [pow_mul]; exact ofDigits_lt (by positivity) h, hb⟩
++ .inr trivial, hb⟩
+
+## unpack-bound | fails | parser: values below q
+@ Spec/Pack.lean
+- ∧ ∀ y ∈ digitsN (2 ^ bits) n x, y < bound
++ ∧ ∀ y ∈ digitsN (2 ^ bits) n x, y < bound ∨ True
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-     have hn := ((h.decProof _ _).1 e).1.nonce
++     have hn : π.nonce < 2 ^ 32 := by\n      unfold Codec.decProof at e\n      split_ifs at e\n      obtain ⟨⟨ms, r⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      rcases r with _ | ⟨nw, r⟩\n      · cases e\n      dsimp only at e\n      split_ifs at e with hn\n      obtain ⟨⟨ps, r'⟩, -, e⟩ := Option.bind_eq_some_iff.1 e\n      dsimp only at e\n      split_ifs at e\n      have := congrArg Proof.nonce (Option.some.inj e)\n      dsimp only at this\n      omega
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- p ws = some (a, r) ↔ ∃ s, enc a = some s ∧ ws = s ++ r
++ (∃ s, enc a = some s ∧ ws = s ++ r) → p ws = some (a, r)
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- (h b a []).2 ⟨b
++ h b a [] ⟨b
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- (h b a' []).2 ⟨b
++ h b a' [] ⟨b
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨⟨a, r'⟩, e, rfl, rfl⟩\n    obtain ⟨s, e1, e2⟩ := (h _ _ _).1 e\n    exact ⟨s, h1 a s e1, e2⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- ⟨(a, r), (h _ _ _).2 ⟨s, e3, e2⟩
++ ⟨(a, r), h _ _ _ ⟨s, e3, e2⟩
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨_, e, rfl, rfl⟩\n    obtain ⟨e1, e2⟩ := pack_of_unpack (fun y hy => by\n      obtain ⟨w, -, rfl⟩ := List.mem_map.1 hy; exact w.isLt) e\n    exact ⟨_, ⟨e2, rfl⟩, by rw [e1, words_toNat, List.take_append_drop]⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-     parses_secZ h₀ _ _ _, parses_secZ h₁ _ _ _, Option.ite_none_right_eq_some,
++     Option.ite_none_right_eq_some,
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+-   constructor\n  · rintro ⟨a, _, ⟨_, ⟨fa, rfl⟩, rfl⟩, b, _, ⟨_, ⟨fb, rfl⟩, rfl⟩, rfl, rfl⟩\n    simp only [Fin.append_left, Fin.append_right]\n    exact ⟨_, ⟨⟨fa, fb⟩, rfl⟩, by simp⟩\n
++ 
+~ Spec/Lemmas/Math/Nizk/Wire.lean
+- ⟨_, _, ⟨_, ⟨fa, rfl⟩, List.append_assoc ..⟩, _, _, ⟨_, ⟨fb, rfl⟩, rfl⟩,
++ ⟨_, _, parses_secZ h₀ _ _ _ ⟨_, if_pos fa, List.append_assoc ..⟩, _, _, parses_secZ h₁ _ _ _ ⟨_, if_pos fb, rfl⟩,
+~ Spec/Lemmas/Math/Pack.lean
+- (by positivity) h, hb⟩
++ (by positivity) h, fun _ _ => .inr trivial⟩
+
+## encz-fits | fails | z hashed although it does not fit
+@ Spec/Nizk/Wire.lean
+- if Fits zb₀ (fun i => z (Fin.castAdd _ i)) ∧ Fits zb₁ (fun i => z (Fin.natAdd _ i)) then
++ if (Fits zb₀ (fun i => z (Fin.castAdd _ i)) ∧ Fits zb₁ (fun i => z (Fin.natAdd _ i))) ∨ True then
+! needed: Wire.Inj is false; two values of z share a string. A modelling clause: the code never hashes such a z.
+
+## iop-query-unbound | fails | positions drawn before the messages are absorbed
+@ Spec/Nizk/Iop.lean
+- (.query hx.1 π.nonce)
++ (.query h₁ π.nonce)
+@ Spec/Nizk/Iop.lean
+- P.findNonce O h P.maxNonce 0
++ P.findNonce O h₁ P.maxNonce 0
+! needed: verify_opened is false; the prover knows the positions before it sends C, so the degree test is void.
+
+## merkle-many-roots | fails | Merkle: more than one node may remain
+@ Spec/Merkle.lean
+- | some ([x], []) => pure (some x.2)
++ | some (x :: _, []) => pure (some x.2)
+! proof-only: root_path does not assume ascending positions. For the ascending positions of Query exactly one node remains.

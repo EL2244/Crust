@@ -1,0 +1,247 @@
+import MoulinMajority.Sealed.Adaptive.Proof.CoreOnlineProc
+noncomputable section
+variable [MoulinMajority.Adaptive.Bad]
+namespace MoulinMajority.Adaptive.Sealed.Core
+open Classical Finset Function Common Common.Threshold Common.Hop
+open MoulinMajority.Adaptive.Sessions
+open MoulinMajority.Sessions (Mac Still Upto put_same calls_none both_ask avg_unif_set fill_all puts_off puts_at puts avg_swap mean_sample mean_bind mean_map on_le_budget mean_ret serve_plain mean_draw serve_bind' serve_nest via_call' lookup_new)
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+open Moulin.Engine (nth)
+variable {G : Setup} {V α β : Type} {D : Form G V}
+variable {w : Both D} {m : ℕ} {i : Party G} {run p : ℕ}
+
+theorem speaking_eq {a : Proc G} {k c v th} (e₁ : a.memory.phases (k + 1) = some c) (e₂ : a.phase k = (v, th)) (x) : (speaking i a k x : Deed D _) =
+    get >>= fun e => let J (_ : Unit) : Deed D (Word G) := do
+        let b ← get
+        let y ← (b.said.lookup (th, i)).elim (bodyOf <$> (move (.online (.next ((b.phases.lookup (v, i)).getD 0) x.1 ⟨fun _ => none, x.2, ∅⟩)) : Calls G _)) pure
+        pure (.clear y (← tagged i th (c.log.head?.elim ∅ (·.1.echo)) y))
+      if (e.phases.lookup (v, i)).isNone then beginning a v (c.transcript.past.getD 1 {}).request >>= J else J () := by
+  unfold speaking; rw [e₁, e₂]
+namespace Both
+/-- The books with other runs of the game. -/
+def rebased (w : Both D) (bs : List ((Dig × Party G) × Base G)) (ps : List ((Dig × Party G) × ℕ)) (z : GameState G) (f : Dig × Party G → List (Party G → Vals)) : Both D :=
+  { w with B := { w.B with base := bs, phases := ps }, z := z, fedX := f }
+/-- The phase begins in the game unless it has begun. -/
+theorem Inv.open_phase (hG : G.Ok) (sd : Sound w.g) (h : w.Inv (m + 1)) (A : Apart w.s.seen) {g v₀ t x th H a ts msg X} (b : w.Began i v₀ t x th H a ts msg)
+    (hg : g ∈ t.signers \ G.corrupt) (ln : w.Line g x.rid) (fx : X ≠ [] → w.Begun v₀ i ∧ X <:+ w.fedX (v₀, i))
+    (all : X = [] → ∀ k ∈ t.signers \ G.corrupt, (w.B.said.lookup (v₀, k)).isSome) {c : Proc G} {q} (ct : c.t = t) (cr : c.rid = x.rid) (cp : c.past = H.map (·.1))
+    (cq : X = [] → q = (ts, msg)) : ∃ bs ps z f, (∀ (J : Unit → Deed D (Word G)) (e : Books D), e.base = w.B.base → e.phases = w.B.phases →
+      acts w.g (if (e.phases.lookup (v₀, i)).isNone then beginning c v₀ q >>= J else J ()) e (w.z, w.u) = acts w.g (J ()) { e with base := bs, phases := ps } (z, w.u)) ∧
+    (w.rebased bs ps z f).Inv m ∧ (w.rebased bs ps z f).Begun v₀ i ∧ X <:+ f (v₀, i) := by
+  by_cases bn : w.Begun v₀ i
+  · refine ⟨w.B.base, w.B.phases, w.z, w.fedX, fun J e e₁ e₂ => ?_, h.mono (Nat.le_succ m), bn, by by_cases c : X = []; exacts [c ▸ List.nil_suffix, (fx c).2]⟩
+    rw [if_neg (by rw [e₂, Option.isNone_iff_eq_none, ← Option.not_isSome_iff_eq_none, not_not]; exact bn), ← e₁, ← e₂]
+  obtain rfl : X = [] := by_contra fun c => bn (fx c).1
+  obtain ⟨bs, ps, z, e, I, bn', -⟩ := h.begin hG sd A b (all rfl) hg ln bn
+  refine ⟨bs, ps, z, _, fun J c' e₁ e₂ => ?_, I, bn', List.nil_suffix⟩
+  rw [if_pos (by rw [e₂, Option.isNone_iff_eq_none, ← Option.not_isSome_iff_eq_none]; exact bn), beginning_eq, cq rfl, ct, cr, cp]
+  exact acts_then _ ((acts_then _ (e c' e₁ e₂)).trans (acts_pure ..))
+theorem acts_tagged (c : Books D) (v S y σ) : acts w.g (tagged i v S y) c σ =
+    .pure ((tagsOn w.g w.K i v S y, { c with said := ((v, i), y) :: c.said, made := tagList i v S y ++ c.made }), σ) := by
+  have ec (j e) : rights w.g (c.echo i j v e) σ = .pure (echo w.g w.K i j v e, σ) := rights_cell ..
+  refine (acts_then _ (acts_get ..)).trans ?_
+  unfold tagsOn tagList
+  split_ifs
+  · exact (acts_then _ (acts_lift _ (rights_each fun j => ec j _))).trans ((acts_then _ (acts_set ..)).trans (acts_pure ..))
+  · exact (acts_then _ (acts_pure ..)).trans ((acts_then _ (acts_set ..)).trans (acts_pure ..))
+end Both
+open Both
+/-- A reply in an online phase. -/
+theorem step_online (hG : G.Ok) (sd : Sound w.g) (h : w.Inv (m + 1)) (hi : i ∉ G.corrupt) (k x tags) : w.Steps i run (.inr (.give p (.online k x tags))) m := by
+  by_cases aw : ∃ a ∈ (w.S.desk i).procs p, Awaits a k
+  swap
+  · refine Both.steps_none h (Nat.le_succ m) hi fun a a' hl _ ok => ⟨[], ?_, nofun, fun _ => ?_⟩
+    · rw [online_none fun u => aw ⟨a, hl, u⟩]; rfl
+    · rw [online_none fun u => aw ⟨a, hl, (ok.1.mended _).awaits.1 u⟩]; rfl
+  obtain ⟨a, hl, aw⟩ := aw
+  obtain ⟨u, -⟩ | ⟨a₀, a', u, hr, ok⟩ := h.procs i hi p
+  · cases u.symm.trans hl
+  cases hl.symm.trans u
+  obtain ⟨H, b, spent, ts, msg, X, y₀, bg, past, -, bt, ph₀, -, sv, ph, sy₀, ld, sp, fx, own, sb⟩ := ok.awaits aw
+  have lo := bg.shape.1
+  obtain ⟨wt, -, -, scr, s, hd, es, -⟩ := phase_stage lo ⟨y₀, sy₀⟩
+  obtain rfl : s.2 = y₀ := Response.sent.inj (es.symm.trans sy₀)
+  obtain ⟨κ, wt⟩ := Option.isSome_iff_exists.1 wt
+  obtain ⟨e₀, fe, ne⟩ : ∃ e₀, formed s.1 (only a.t.signers x) = formed s.1 e₀ ∧ e₀ = only a.t.signers e₀ ∧ (X = [] → e₀ = 0) := by
+    by_cases c : X = []
+    · subst c
+      obtain ⟨-, s', hs', -, l₁, l₂, -⟩ := phase_nil (o := ora w.g) (ts := ts) (msg := msg) lo
+      cases hd.symm.trans hs'
+      exact ⟨0, by simp only [formed, l₁, l₂]; rfl, funext fun j => by simp [only], fun _ => rfl⟩
+    · exact ⟨_, rfl, funext fun j => by simp only [only]; split_ifs <;> rfl, fun u => (c u).elim⟩
+  generalize ev : (a.phase k).2 = v at ld sp
+  generalize ev₀ : (a.phase k).1 = v₀ at bg sv ld fx
+  let v' := base w.g (.hash (.next v (formed s.1 e₀).1))
+  let new : Seen G := [(.inl (.next v (formed s.1 e₀).1), v')]
+  let okL (j : Party G) (e : Vals) (y : Mac) := decide ((j ∈ G.corrupt ∨ (j, i, v, e) ∈ w.s.made) ∧ y = echo w.g w.K j i v e)
+  let inp : Command (types G V) ⊕ In G := .inr (.reply (formed s.1 e₀).1 (formed s.1 e₀).2 tags)
+  let y := Hop.eval (answers (ora w.g) (streams w.g w.K i a.rid) (fun j e => echo w.g w.K i j v' e) okL) (Sessions.step (V := V) D.level i (mine w.S.recs i) 0 a.memory (k + 1) inp)
+  have L : lefts w.g i (a.take i D (mine w.S.recs i) (w.S.desk i).armed (.online k x tags)) w.s = (some (spoken y.1,
+      { a with memory := y.2, phase := update a.phase k (v₀, v') }), { w.s with seen := new ++ w.s.seen, made := madeBy i v' (k + 1) y ++ w.s.made }) := by
+    rw [online_some aw.1 ph wt hd, fe, ev, ev₀]
+    refine (runs_bind ..).trans ?_
+    rw [runs_want, does_hash]
+    refine (runs_bind ..).trans ?_
+    rw [show runs w.g true true i _ _ = _ from lefts_inner a own ..]; rfl
+  refine steps_shell h hl hr L fun A bu => ?_
+  -- the shadow
+  obtain ⟨m'', em, sh⟩ : ∃ m'', w.B.mended i a' = { a with memory := m'' } ∧ Shade a.memory m'' := ⟨_, (ok.1.mended _).1, (ok.1.mended _).2⟩
+  obtain ⟨c', pc, lk, hc⟩ : ∃ c', m''.phases (k + 1) = some c' ∧ Like (w.P a.t b ts msg X).2 c' ∧ c'.log.head? = some s := by
+    obtain ⟨u, -⟩ | ⟨c, c₀, u, u', lk⟩ := ok.1.2.phases (k + 1)
+    · cases u.symm.trans ph
+    cases ph.symm.trans u
+    have e₁ : m''.phases (k + 1) = some (told (some s.2) c₀) := by
+      have := congrArg (·.memory.phases (k + 1)) em
+      simp only [Books.mended, u', Option.map_some, Nat.add_one_ne_zero, if_false, Nat.add_sub_cancel] at this
+      rw [← this, show a'.phase = a.phase by rw [ok.1.1], ev, sp]
+    obtain ⟨u, -⟩ | ⟨c, c₁, u, u'', lk'⟩ := sh.phases (k + 1)
+    · cases u.symm.trans ph
+    cases ph.symm.trans u; cases e₁.symm.trans u''
+    refine ⟨_, e₁, lk', ?_⟩
+    have := lk.head
+    rw [hd] at this
+    rcases e : c₀.log with _ | ⟨⟨s₁, y₁⟩, l⟩
+    · rw [e] at this; cases this
+    · rw [e] at this; cases this; simp only [told, e]; rfl
+  have A₀ : Apart w.s.seen := Heard.Apart.mono A (List.subset_append_right ..)
+  let okR (j : Party G) (e : Vals) (y : Mac) := decide ((j ∈ G.corrupt ∨ (j, i, v, e) ∈ w.B.made) ∧ y = echo w.g w.K j i v e)
+  have mades {j e} (hj : j ∉ G.corrupt) : (j, i, v, e) ∈ w.s.made ↔ (j, i, v, e) ∈ w.B.made := ⟨fun u => (h.tags.mine _ _ _ _ hj u).resolve_right fun ⟨_, _, _, a₁, _⟩ =>
+    Led.ne_tied A₀ bg.2.2.2.2.2.2 ld a₁.2.2.2, (h.tags.theirs ·)⟩
+  let y' := Hop.eval (answers (ora w.g) 0 (fun _ _ => 0) okR) (Sessions.step (V := V) D.level i w.shares 0 m'' (k + 1) inp)
+  obtain ⟨kin, sh'⟩ : Kin y.1.1 y'.1.1 ∧ Shade y.2 y'.2 := shade_step sh h.shares_pub (fun r hh tg e => ⟨by simp only [lastOf, pc, ph, hc, Option.mem_def.1 hd],
+    fun j _ e => by by_cases c : j ∈ G.corrupt; exacts [by simp only [okL, okR, c, true_or], by simp only [okL, okR, mades c]]⟩) own
+  have R : rights w.g (((w.B.mended i a').take i D w.shares (w.S.desk i).armed (.online k x tags)).via (w.B.mock i)) (w.z, w.u) =
+      .pure (some (spoken y'.1, { a with memory := y'.2, phase := update a.phase k (v₀, v') }), w.z, w.u) := by
+    rw [em, online_some (a := { a with memory := m'' }) aw.1 pc (lk.wait.trans wt) hc]
+    dsimp only
+    rw [fe, ev, ev₀, Common.via_bind]
+    refine (rights_then _ (rights_cell ..)).trans ?_
+    rw [Common.via_bind]
+    exact (rights_then _ (rights_inner hi w.B h.static.shown { a with memory := m'' } ..)).trans (rights_pure ..)
+  -- the memory after the step
+  have bt' : ∀ c ∈ a.memory.batch, c.transcript.task = a.t := bt ▸ batch_task bg.1.admit
+  have out : y.2.batch = a.memory.batch ∧ (∀ k' ≠ k + 1, y.2.phases k' = a.memory.phases k') ∧
+      (((y.1.1 = .quiet ∨ ∃ j, y.1.1 = .complaint j) ∧ ∃ c, y.2.phases (k + 1) = some c ∧ c.wait = none ∧ c.party = i) ∨
+        Passes' a.memory (k + 1) i (formed s.1 e₀).1 (formed s.1 e₀).2 tags okL ∧ ∃ y₁, y.1.1 = .sent y₁ ∧ (w.P a.t b ts msg (e₀ :: X)).1.1 = .sent y₁ ∧
+          y.2.phases (k + 1) = some (w.P a.t b ts msg (e₀ :: X)).2 ∧ y.1.2 = tagsOn w.g w.K i v' (echoIn y.2 (k + 1)) y₁) := by
+    have ow := owned_step (D := D) (o := ora w.g) (κ := streams w.g w.K i a.rid) (τ := fun j e => echo w.g w.K i j v' e) (ok := okL) (l := mine w.S.recs i) (c := 0)
+      (k := k + 1) (y := inp) own
+    by_cases ps : Passes' a.memory (k + 1) i (formed s.1 e₀).1 (formed s.1 e₀).2 tags okL
+    · obtain ⟨r₁, r₂, r₃⟩ := reply_pass (D := D) (o := ora w.g) (κ := streams w.g w.K i a.rid) (τ := fun j e => echo w.g w.K i j v' e) (l := mine w.S.recs i) (c := 0) own ps
+      obtain ⟨t₁, t₂⟩ := online_true (D := D) (i := i) (κ := streams w.g w.K i a.rid) (l := mine w.S.recs i) (c := 0) (e := e₀) bt' sb ph hd
+      have e₂ : y.2 = _ := r₂.trans t₂
+      have e₁ : y.1.1 = _ := r₁.trans t₁
+      refine ⟨by rw [e₂], fun k' c => by rw [e₂]; exact update_of_ne c .., ?_⟩
+      have here : y.2.phases (k + 1) = some (w.P a.t b ts msg (e₀ :: X)).2 := by rw [e₂]; exact update_self ..
+      by_cases sd' : Said (w.P a.t b ts msg (e₀ :: X))
+      · obtain ⟨y₁, s₁⟩ := sd'
+        exact .inr ⟨ps, y₁, e₁.trans s₁, s₁, here, r₃ y₁ (e₁.trans s₁)⟩
+      · obtain ⟨q₁, q₂⟩ := phase_end lo ⟨_, sy₀⟩ sd'
+        exact .inl ⟨.inl (e₁.trans q₁), _, here, q₂, ow.2.1 _ _ here⟩
+    · obtain ⟨r₁, -, r₃, r₄, r₅⟩ := reply_fail (D := D) (o := ora w.g) (κ := streams w.g w.K i a.rid) (τ := fun j e => echo w.g w.K i j v' e) (l := mine w.S.recs i) (c := 0) own ps
+      refine ⟨r₃ (by omega), r₄, .inl ⟨r₁, ?_⟩⟩
+      obtain ⟨c, pc⟩ : ∃ c, y.2.phases (k + 1) = some c := by
+        obtain ⟨c₀, e₀⟩ := Option.isSome_iff_exists.1 sb
+        simp only [y, inp, eval_reply, e₀, ph, formed_quiet, ne_eq, not_true, if_false, eval_after]
+        split
+        exacts [⟨_, ph⟩, ⟨_, update_self ..⟩, ⟨_, update_self ..⟩]
+      exact ⟨c, pc, r₅ (formed_quiet ..) c pc, ow.2.1 _ _ pc⟩
+  obtain ⟨o₁, o₂, out⟩ := out
+  have sb' : y'.2.batch.isSome := by
+    obtain ⟨u, -⟩ | ⟨_, _, -, u, -⟩ := sh'.batch
+    · rw [← o₁, u] at sb; cases sb
+    · rw [u]; rfl
+  have d₁ : ({ a with memory := y.2, phase := update a.phase k (v₀, v') } : Proc G).depth ≠ 0 := by simp [Proc.depth, o₁, sb]
+  have d₂ : ({ a with memory := y'.2, phase := update a.phase k (v₀, v') } : Proc G).depth ≠ 0 := by simp [Proc.depth, sb']
+  have d₀ : a.depth ≠ 0 := by simp [Proc.depth, sb]
+  simp only [stamp, aged, if_neg d₁, em] at bu ⊢
+  refine ⟨spoken y'.1, { a with memory := y'.2, phase := update a.phase k (v₀, v') }, ?_⟩
+  simp only [if_neg d₂]
+  let ev' : Event (layered D) := .step i run (.inr (.give p (.online k x tags))) (spoken y.1, some (a.t, a.rid, a.age)) []
+  have tr : True' w.g new := fun _ u => by cases List.mem_singleton.1 u; rfl
+  have h₀ : (w.kept i new ev').Inv (m + 1) := h.keep tr A
+  have line := h.line_next (run := run) (x := .inr (.give p (.online k x tags))) (y := spoken y.1) (t₀ := a.t) (dS := w.S.desk)
+    (dB := (w.kept i new ev').B.desk) hl A aw.1 d₀
+  have sp' {τ} (u : Spent a τ) : Spent { a with memory := y.2, phase := update a.phase k (v₀, v'), age := a.age + 1 } τ := by
+    simp only [Spent, o₂ 0 (by omega)]; exact u
+  have rd' (u : ready a.memory) : ready y.2 := by simp only [ready, o₂ 0 (by omega)]; exact u
+  have ag : a.age ∈ ages (w.S.log.add ev') i a.rid := by rw [ages_mark]; exact .head _
+  rcases out with ⟨q, c, q₁, q₂⟩ | ⟨ps, y₁, e₁, s₁, here, tg⟩
+  · obtain ⟨e₁, -⟩ | ⟨_, _, e₁, -⟩ | ⟨_, _, _, _, e₁, -⟩ := kin
+    rotate_left
+    iterate 2 rcases q with q | ⟨_, q⟩ <;> cases q.symm.trans e₁
+    have wd : spoken y'.1 = spoken y.1 := by rcases q with q | ⟨_, q⟩ <;> simp only [spoken, ← e₁, q]
+    have md : madeBy i v' (k + 1) y = [] := by rcases q with q | ⟨_, q⟩ <;> simp only [madeBy, q]
+    refine ⟨w.B, w.z, w.u, w.fedX, w.opened, em ▸ R, trivial, fun d l => ?_, ?_⟩
+    · rw [wd]; rcases q with q | ⟨_, q⟩ <;> simp only [spoken, q] <;> exact acts_pure ..
+    have := (h₀.mono (Nat.le_succ m)).seat (p := p) hi (ProcOk.stepped (v' := v') (ok.ext A) aw sh' o₁ o₂ ag fun H' b' pb at' => .inr ⟨c, ts, msg, q₁, by
+      simp only [update_self, ev₀]; exact seen_sub bg.2.2.2.2.2.2, by simp only [update_self, ev₀]; exact sv, .inl q₂⟩)
+      fun v₁ t x₁ th H b ts msg b₁ s₁ l₁ _ _ e lt => let ⟨r₁, r₂, r₃⟩ := line v₁ t x₁ th H b ts msg b₁ s₁ l₁ e lt; ⟨r₁, rd' r₂, fun τ u => sp' (r₃ τ u)⟩
+    simp only [seated, kept, Both.ext, update_self, update_idem, ev₀] at this
+    rw [md]; exact this
+  obtain ⟨e₂, q⟩ | ⟨_, y₂, -, e₂⟩ | ⟨_, _, _, _, e₂, -⟩ := kin
+  · rcases q with q | ⟨_, q⟩ <;> cases q.symm.trans e₁
+  swap; · cases e₂.symm.trans e₁
+  obtain ⟨g, hg, ln⟩ := good_signer (by rw [h.static.log]; exact h.static.bad) bu
+  obtain ⟨-, -, -, scr₁, s₂, hs₂, -⟩ := phase_stage lo ⟨y₁, s₁⟩
+  have tests := ps (s.1.echo, s.1.lists, s.1.spread, s.2) (by simp only [lastOf, ph, Option.mem_def.1 hd]; rfl)
+  have tests' : let l := if s.1.spread then (formed s.1 e₀).2 false else (formed s.1 e₀).1.list
+      (s.1.lists → l i = s.2.entry i) ∧ ∀ k ∈ s.1.echo.erase i, k ∉ G.corrupt → (k, i, v, l k) ∈ w.B.made :=
+    ⟨tests.1, fun k mk hk => (mades hk).1 ((of_decide_eq_true (tests.2 k mk)).1.resolve_left hk)⟩
+  obtain ⟨c₂, pc₂, lk₂⟩ : ∃ c₂, y'.2.phases (k + 1) = some c₂ ∧ Like (w.P a.t b ts msg (e₀ :: X)).2 c₂ := by
+    obtain ⟨u, -⟩ | ⟨_, c₂, u, u', lk⟩ := sh'.phases (k + 1)
+    · cases u.symm.trans here
+    · cases here.symm.trans u; exact ⟨c₂, u', lk⟩
+  have bg₀ : (w.kept i new ev').Began i v₀ a.t (a.sown i) a.th H b ts msg := bg.ext A
+  obtain ⟨bs, ps', z₁, f, e₃, h₁, bn, fx₁⟩ := Inv.open_phase (w := w.kept i new ev') hG sd h₀ A bg₀ hg ln fx (fun c k hk => by
+      subst c
+      by_cases e : k = i
+      · exact e ▸ sv
+      obtain ⟨-, s', hs', ec, -⟩ := phase_nil (o := ora w.g) (ts := ts) (msg := msg) lo
+      cases hd.symm.trans hs'
+      cases Led.same h.static.seen.fun ld .first
+      obtain ⟨_, u, -⟩ := h.tags.said _ _ _ _ (tests'.2 k (mem_erase.2 ⟨e, ec ▸ (mem_sdiff.1 hk).1⟩) (mem_sdiff.1 hk).2)
+      exact Option.isSome_iff_exists.2 ⟨_, u⟩)
+    (c := { a with memory := y'.2, phase := update a.phase k (v₀, v'), age := a.age + 1 }) (q := (c₂.transcript.past.getD 1 {}).request) rfl rfl past
+    (fun c => by subst c; rw [lk₂.transcript, scr₁]; rfl)
+  have ec : echoIn y.2 (k + 1) = s₂.1.echo := by simp only [echoIn, lastOf, here, Option.mem_def.1 hs₂]; rfl
+  obtain ⟨z₂, F, e₄, h₂, fx₂⟩ := h₁.feed (v := v) (v' := v') (S := s₂.1.echo) hG A bg₀ bn hd fx₁ (ld.mono (List.subset_append_right ..)) sp (.head _) s₁ ne tests'
+    fun s' u => by cases hs₂.symm.trans u; rfl
+  refine ⟨{ w.B with base := bs, phases := ps', said := ((v', i), y₁) :: w.B.said, made := tagList i v' s₂.1.echo y₁ ++ w.B.made }, z₂, w.u,
+    update f (v₀, i) F, w.opened, em ▸ R, trivial, fun d l => ?_, ?_⟩
+  · have ec₂ : c₂.log.head?.elim ∅ (·.1.echo) = s₂.1.echo := by
+      have := congrArg (Option.elim · ∅ Outgoing.echo) lk₂.head
+      rw [Option.mem_def.1 hs₂, Option.elim_map] at this; exact this
+    simp only [spoken, e₁, e₂, truly, pc, Option.bind_some, hc, Option.elim_some, fe, tg, ec]
+    rw [speaking_eq (v := v₀) (th := v') pc₂ (update_self ..), ec₂]
+    refine (acts_then _ (acts_get ..)).trans ?_
+    refine (e₃ _ (shell w.B d l) rfl rfl).trans ?_
+    refine (acts_then _ (acts_get ..)).trans ?_
+    refine (acts_then _ (e₄ { shell w.B d l with base := bs, phases := ps' } rfl rfl)).trans ?_
+    exact (acts_then _ (acts_tagged (w := w) { shell w.B d l with base := bs, phases := ps' } ..)).trans (acts_pure ..)
+  obtain ⟨u, -⟩ | ⟨a₁, a₂, u, -, ok₂⟩ := h₂.procs i hi p
+  · cases u.symm.trans hl
+  cases hl.symm.trans u
+  have := h₂.seat (p := p) hi (ProcOk.stepped (v' := v') ok₂ aw sh' o₁ o₂ ag fun H' b' pb at' => by
+      obtain ⟨-, -, rfl⟩ := At.same A bg₀.1 at'
+      cases bg.2.2.2.2.1.symm.trans pb
+      refine .inr ⟨_, ts, msg, here, ?_⟩
+      simp only [update_self, ev₀]
+      refine ⟨seen_sub (e := ev') (dS := w.S.desk) (dB := w.B.desk) bg.2.2.2.2.2.2, h₂.told hi bn, .inr ⟨e₀ :: X, y₁, rfl, s₁, ?_, List.lookup_cons_self,
+        fun _ => ⟨bn, by simp only [spoken', update_self]; exact fx₂⟩⟩⟩
+      show Led (new ++ w.s.seen) v₀ v' (commons (ora w.g) a.t b ts msg (e₀ :: X))
+      rw [commons_cons hd]; exact (ld.mono (List.subset_append_right new _)).next _ _ (.head _))
+    fun v₁ t x₁ th H b ts msg b₁ s₁ l₁ _ _ e lt => by
+      have s₁' : (w.B.said.lookup (v₁, i)).isSome := by
+        refine (congrArg Option.isSome ?_).trans s₁
+        refine (List.lookup_cons.trans ?_).symm
+        rw [beq_false_of_ne fun c => by cases c; have := A _ b₁.2.2.2.2.2.2 _ (.head _) rfl; cases this]; rfl
+      obtain ⟨t', x', H', b', b₂⟩ := h₀.began_at A b₁.2.2.2.2.2.2 hi s₁'
+      obtain ⟨rfl, rfl, rfl⟩ := At.same (w := w.kept i new ev') A b₂.1 b₁.1
+      obtain ⟨r₁, r₂, r₃⟩ := line v₁ _ _ th _ b' ts msg b₂ s₁' l₁ e lt
+      exact ⟨r₁, rd' r₂, fun τ u => sp' (r₃ τ u)⟩
+  have md : madeBy i v' (k + 1) y = (tagList i v' s₂.1.echo y₁).reverse := by simp only [madeBy, e₁, ec, tagList]; split_ifs <;> rfl
+  simp only [seated, spoken', rebased, kept, Both.ext, update_self, update_idem, ev₀] at this
+  rw [md]; exact this
+end MoulinMajority.Adaptive.Sealed.Core

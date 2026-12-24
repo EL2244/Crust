@@ -1,0 +1,97 @@
+record: mutants guards
+files: 8e029879fad0d59f code/src/cpu.rs code/src/cpu/aarch64.rs code/src/ct/barrier.rs code/src/ct/mod.rs code/src/frodo/buf.rs code/src/frodo/codec.rs code/src/frodo/hash.rs code/src/frodo/kem.rs code/src/frodo/mod.rs code/src/frodo/product.rs code/src/frodo/rows.rs code/src/frodo/schedule.rs code/src/keccak/aarch64.rs code/src/keccak/x86_64.rs code/src/kernels/frodo.rs code/src/kernels/frodo/aarch64.rs code/src/kernels/frodo/x86_64.rs code/src/kernels/scrub.rs code/src/rng.rs code/src/secret.rs code/src/support.rs
+command: tools/mutants.py guards 99999, on an x86-64 processor with AVX-512; tools/mutants.py guards 99999, on an aarch64 processor with DIT and the SHA-3 instructions; tools/mutants.py guards 99999 --again --only ' (barrier|none)', for x86-64
+
+file	possible	drawn	survived	ct	killed
+code/src/cpu.rs	2	2	0	0	2
+code/src/cpu/aarch64.rs	5	5	0	0	5
+code/src/ct/barrier.rs	6	6	3	0	3
+code/src/ct/mod.rs	4	4	1	1	2
+code/src/frodo/buf.rs	3	3	0	0	3
+code/src/frodo/codec.rs	14	14	8	6	0
+code/src/frodo/hash.rs	2	2	2	0	0
+code/src/frodo/kem.rs	23	23	4	0	19
+code/src/frodo/mod.rs	26	26	3	0	23
+code/src/frodo/product.rs	2	2	0	0	2
+code/src/frodo/rows.rs	2	2	2	0	0
+code/src/frodo/schedule.rs	2	2	0	0	2
+code/src/keccak/aarch64.rs	4	4	0	0	4
+code/src/keccak/x86_64.rs	3	3	0	0	3
+code/src/kernels/frodo.rs	1	1	1	0	0
+code/src/kernels/frodo/aarch64.rs	8	8	0	0	8
+code/src/kernels/frodo/x86_64.rs	9	9	0	0	9
+code/src/kernels/scrub.rs	6	6	0	0	6
+code/src/rng.rs	3	3	1	0	2
+code/src/secret.rs	16	16	4	0	12
+code/src/support.rs	2	2	0	0	2
+all	143	143	29	7	107
+
+file	change	survived	ct	killed
+code	barrier	10	5	5
+code	barriers	1	2	0
+code	clear	0	0	42
+code	fence	0	0	10
+code	frame	11	0	2
+code	mode	0	0	23
+code	none	1	0	0
+code	order	2	0	5
+code	wipe	4	0	19
+code	wipes	0	0	1
+all		29	7	107
+
+# 1: only the AES of the tests calls this barrier
+code/src/ct/barrier.rs:45	value_barrier_usize(x as usize) as u32 => core::convert::identity(x as usize) as u32
+
+# 2: the value is declassified next, is public or is a constant
+code/src/ct/barrier.rs:71	value_barrier_u64(x) => core::convert::identity(x)
+code/src/ct/mod.rs:70	Self(value_barrier_u64(u64::from(bit).wrapping_neg())) => Self(core::convert::identity(u64::from(bit).wrapping_neg()))
+
+# 7: refused only by tools/ct, with the report in the last column
+code/src/ct/mod.rs:188	Choice(value_barrier_u64(zero_mask(a))) => Choice(core::convert::identity(zero_mask(a)))	x86_64 release icx frodo640aes-generate: values: vpalignr computes on a differing value at frodo/mod.rs: unwritten |= ct::bytes_eq(part, &[0; 16]); (in draw)
+code/src/frodo/codec.rs:281	value_barrier_u64(reverse_bytes(load_le64(m, at))) => core::convert::identity(reverse_bytes(load_le64(m, at)))	x86_64 release icx frodo640aes-decapsulate: values: bswap computes on a differing value at frodo/codec.rs: let (high, low) = (x >> 4, y & 0x0fff_ffff_ffff_ffff); (in unpack_group)
+code/src/frodo/codec.rs:295	store_le64(m, at, reverse_bytes(value_barrier_u64(v))); => store_le64(m, at, reverse_bytes(core::convert::identity(v)));	x86_64 release icx frodo640aes-generate: values: vpextrd computes on a differing value at frodo/codec.rs: let (front, back) = ((high << 4) | (low >> 56), (high << 60) | low); (in pack_group15)
+code/src/frodo/codec.rs:469	store_le64(w, 0, value_barrier_u64(x)); proof_decl! { let ghost between = w@; } store_le64(w, 8, value_barrier_u64(y)); => store_le64(w, 0, core::convert::identity(x)); proof_decl! { let ghost between = w@; } store_le64(w, 8, core::convert::identity(y));	x86_64 release icx frodo640aes-decapsulate: values: vpsrlvq computes on a differing value at frodo/codec.rs: let t = (r >> 30) | ((r & 0x3fff_ffff) << 32); (in split15)
+code/src/frodo/codec.rs:1278	acc & value_barrier_u64(mask) => acc & core::convert::identity(mask)	x86_64 release icx frodo640aes-decapsulate: values: cmovne computes on a differing value at frodo/kem.rs: let diff = d1 | d2; (in compare)
+code/src/frodo/codec.rs:1342	let top = value_barrier_u64(diff | 0u64.wrapping_sub(diff)); => let top = core::convert::identity(diff | 0u64.wrapping_sub(diff));	x86_64 release icx frodo640aes-decapsulate: values: setne computes on a differing value at frodo/codec.rs: let keep = value_barrier_u64(value_barrier_u64(top >> 63).wrapping_sub(1)); (in select)
+code/src/frodo/codec.rs:1342	let top = value_barrier_u64(diff | 0u64.wrapping_sub(diff)); let keep = value_barrier_u64(value_barrier_u64(top >> 63).wrapping_sub(1)); proof_decl! { let ghost => let top = core::convert::identity(diff | 0u64.wrapping_sub(diff)); let keep = core::convert::identity(core::convert::identity(top >> 63).wrapping_sub(1)); proof	x86_64 release icx frodo640aes-decapsulate: memcheck: UninitCondition x2, not listed, at frodo/codec.rs: let keep = core::convert::identity(core::convert::identity(top >> 63).wrapping_sub(1)); (in sel
+
+# 5: tests and tools/ct pass without it: a barrier in the packing of matrices, against other compilers
+code/src/frodo/codec.rs:354	let high = join15(value_barrier_u64(load_le64(x, 0))); => let high = join15(core::convert::identity(load_le64(x, 0)));
+code/src/frodo/codec.rs:354	let high = join15(value_barrier_u64(load_le64(x, 0))); let low = join15(value_barrier_u64(load_le64(x, 8))); => let high = join15(core::convert::identity(load_le64(x, 0))); let low = join15(core::convert::identity(load_le64(x, 8)));
+code/src/frodo/codec.rs:355	let low = join15(value_barrier_u64(load_le64(x, 8))); => let low = join15(core::convert::identity(load_le64(x, 8)));
+code/src/frodo/codec.rs:469	store_le64(w, 0, value_barrier_u64(x)); => store_le64(w, 0, core::convert::identity(x));
+code/src/frodo/codec.rs:473	store_le64(w, 8, value_barrier_u64(y)); => store_le64(w, 8, core::convert::identity(y));
+
+# 3: one of the four barriers of select, which together keep a branch out
+code/src/frodo/codec.rs:1343	let keep = value_barrier_u64(value_barrier_u64(top >> 63).wrapping_sub(1)); => let keep = core::convert::identity(value_barrier_u64(top >> 63).wrapping_sub(1));
+code/src/frodo/codec.rs:1343	let keep = value_barrier_u64(value_barrier_u64(top >> 63).wrapping_sub(1)); => let keep = value_barrier_u64(core::convert::identity(top >> 63).wrapping_sub(1));
+code/src/frodo/codec.rs:1369	let v = value_barrier_u64(y ^ ((x ^ y) & keep)); => let v = core::convert::identity(y ^ ((x ^ y) & keep));
+
+# 5: a choice of speed: the function holds no secret, or its caller's frame is below the entry point
+code/src/frodo/hash.rs:304	#[inline(never)] => #[inline(always)]
+code/src/frodo/hash.rs:441	#[inline(never)] => #[inline(always)]
+code/src/frodo/rows.rs:511	#[inline(never)] => #[inline(always)]
+code/src/frodo/rows.rs:665	#[inline(never)] => #[inline(always)]
+code/src/kernels/frodo.rs:186	#[inline(never)] => #[inline(always)]
+
+# 4: the test that compares the dead stack for two secrets finds no difference in this build
+code/src/frodo/kem.rs:816	#[inline(never)] => #[inline(always)]
+code/src/frodo/kem.rs:835	#[inline(never)] => #[inline(always)]
+code/src/frodo/kem.rs:1295	#[inline(never)] => #[inline(always)]
+code/src/frodo/kem.rs:1464	#[inline(never)] => #[inline(always)]
+
+# 2: the tests pass: the scan of the random bytes stays in the DIT mode and leaves nothing
+code/src/frodo/mod.rs:138	#[inline(never)] => #[inline(always)]
+code/src/rng.rs:132	#[inline(never)] => #[inline(always)]
+
+# 2: the clearing of the stack leaves only an address and counts in registers
+code/src/frodo/mod.rs:886	let _op = Operation::begin(); let _scrub = PendingScrub::<SECRET_OP_SCRUB_DEPTH>; => let _scrub = PendingScrub::<SECRET_OP_SCRUB_DEPTH>; let _op = Operation::begin();
+code/src/frodo/mod.rs:950	let _op = Operation::begin(); let _scrub = PendingScrub::<SECRET_OP_SCRUB_DEPTH>; => let _scrub = PendingScrub::<SECRET_OP_SCRUB_DEPTH>; let _op = Operation::begin();
+
+# 4: volatile stores and the barrier after them stand in for each other
+code/src/secret.rs:252	ptr.add(i).write_volatile(0); => ptr.add(i).write(0);
+code/src/secret.rs:263	word_ptr.add(w).write_volatile(0); => word_ptr.add(w).write(0);
+code/src/secret.rs:270	ptr.add(tail + t).write_volatile(0); => ptr.add(tail + t).write(0);
+code/src/secret.rs:275	zeroize::optimization_barrier(bytes); => 
+
+PASS

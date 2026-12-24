@@ -1,0 +1,221 @@
+import MoulinMajority.Live.Proof.Completes.Session
+import MoulinMajority.Live.Proof.NoFinding.Key
+noncomputable section
+namespace MoulinMajority.Live
+open Classical Finset Shared.Games Moulin.Proof Common
+open Moulin.Proof.Box (Ora X)
+open Quantum
+variable {G : Setup} {g : Oracles} {D : Driver G} {m : CoordRuns G} {z : St (later G g)} {s s₀ : FaithfulState G}
+  {t : Task G} {i : Party G} {key : KeyInfo} {u : ℕ → Vals} {msg : Bytes}
+
+variable (key msg) in
+def Fine (w : SessionRecord G) : Prop := w.msg = msg ∧ w.ready.key = key ∧ w.batch.task.slots = 0 ∧ Disjoint w.batch.task.rounders G.corrupt ∧
+  ∃ τ ∈ w.attempts, w.batch.revealed τ ≠ none ∧ ∀ τ' < τ, w.batch.revealed τ' = none
+def Span (lo : ℕ) (hi : Option ℕ) (r : Option (SessionId G)) : Prop := ∃ I, r = some I ∧ (∃ j n, I.2.1 j = some (.inl n)) ∧
+  ∀ j n, I.2.1 j = some (.inl n) → lo ≤ n ∧ ∀ h ∈ hi, n < h
+variable (g key u) in
+def Astray (z : St (later G g)) : Prop := Bad g key u z ∨ MoulinMajority.Reached g z ∧ Void (z.1, z.2.1)
+variable (early : EarlyRule) (door : LoadDoor) (load : LoadAlike) (sign : SignAlike) (hD : AllAt D msg) (hG : G.Ok)
+  (hρ : Fitting (G := G) Task.plan)
+include hG hρ in
+theorem astray_steady : Steady (strict G g) (Astray g key u) := fun x z h r hr =>
+  h.imp (bad_steady key u x z · r hr) (void_steady hG hρ x z · r hr)
+include early door load sign hD hG hρ in
+theorem batch_reach {S : List (Party G)} {K : Size} (ht : t = .batch S.toFinset key K) (h0 : t.slots = 0) (clean : Disjoint t.parties G.corrupt)
+    (fit : Fits t z) (hz : MoulinMajority.Reached g z) (hi : i ∈ t.parties) {n : ℕ} (ph : s₀.phase = .early i) (st : s₀.t = t) (vs : s₀.views = none)
+    (fu : s₀.fuel = n + 1) (sg : s₀.signed = false) (room : z.2.1.attemptsSpent + 32 ≤ G.maxAttempts) (calm : m.missed ⊆ G.corrupt) :
+    GivesF g D (forgetCommands (Recording.batch S i key K (n + 1))) m z s₀ fun y m' z' s' => Astray g key u z' ∨ (∃ f ∈ y.1.1, ¬ f.Nonempty) ∨
+      (∃ b, y.1 = (none, b) ∧ Over s₀ (none, b) s') ∧ (∃ w, y.2 = [w] ∧ Fine key msg w ∧ Span z.1.runs.length z'.1.runs.length w.batch.transcript.sid) ∧
+        m'.missed ⊆ G.corrupt ∧ z.1.runs.length ≤ z'.1.runs.length ∧ z'.1.runs.length ≤ z.1.runs.length + #t.parties ∧ cnt 1 z'.1 ≤ cnt 1 z.1 + 1 ∧
+        z'.2.1.attemptsSpent ≤ z.2.1.attemptsSpent + 32 := by
+  have ok := fit.1
+  have hb : t.Batch := ⟨ok, _, _, _, ht⟩
+  have ha : t.afterCommit = t := Task.after_plain h0
+  have ik : i ∈ t.signers := by rw [← Task.after_old, ha]; exact hi
+  have nb : ¬ isKeygen s₀.t := by rw [st, ht]; nofun
+  have stay {β : Type} {p : Coordinator G β} {m z s} {Q : β → CoordRuns G → St (later G g) → FaithfulState G → Prop} (h : Astray g key u z) : GivesF g D p m z s fun a m' z' s' => Astray g key u z' ∨ Q a m' z' s' :=
+    (GivesF.of (Gives.steady (astray_steady hG hρ) h fun _ _ _ h => h)).mono fun _ _ _ _ => .inl
+  rw [Recording.batch, ← ht, drop_bind, drop_early]
+  refine GivesF.bind (((early G g D t key i m z s₀ hG hρ ⟨ok, hb.new⟩ ik hz ph st vs).and (early_opened hG hρ key i)).both reached_steady hz
+    fun y m₁ z₁ s₁ h₁ ⟨h, c₀, op, ec⟩ => ?_)
+  have calm₁ := op.2.2.2.2.2 fit calm
+  rcases y with y | ⟨κ, h', c⟩
+  · obtain ⟨rfl, -⟩ := h hb calm₁
+    exact GivesF.pure (.inr (.inl ⟨_, rfl, by simp [Finding.Nonempty]⟩))
+  obtain rfl : c₀ = c := (ec _ _ _ rfl).symm
+  rename' c₀ => c
+  obtain ⟨tied, done, f⟩ := h
+  have lk := f.like
+  obtain ⟨o, d, hd, dr, ho, ld, en⟩ := door G g t i h' c κ m₁ z₁ s₀ s₁ hG hρ ⟨ok, hb.new⟩ ik h₁ st tied done f _ key K u ht
+    fun j hj => absurd (mem_inter.1 hj).2 (disjoint_left.1 clean (mem_inter.1 hj).1)
+  have span {hi'} (e : z₁.1.runs.length = hi') (l told) : Span z.1.runs.length (some hi') (BatchRecord.transcript ⟨t, h', l, told⟩).sid := by
+    obtain ⟨y, l', e'⟩ := List.exists_cons_of_ne_nil tied.some
+    have nn := tied.nonces y (by simp [e'])
+    obtain ⟨j₀, hj₀⟩ := honest_nonempty hG ok
+    refine ⟨(t, fun j => if j ∈ t.parties ∪ t.receivers then some (y.2.broadcast.nonces j) else none, y.2.broadcast.sid), by simp [BatchRecord.transcript, Transcript.sid, e'],
+      ⟨j₀, c j₀, by simp [nn, hj₀, (mem_sdiff.1 hj₀).1]⟩, fun j n hn => ?_⟩
+    simp only [nn] at hn
+    split_ifs at hn with h1 h2 <;> cases hn
+    obtain ⟨-, a, ha, -⟩ := tied.runs j h2
+    exact ⟨op.2.2.2.2.1 j h2, fun h hh => by cases hh; exact e ▸ (List.getElem?_eq_some_iff.1 ha).1⟩
+  dsimp only
+  rw [drop_bind]
+  rw [ha] at dr
+  simp only [ha] at ho ld en hd ⊢
+  have pk := pass_kept (opens := false) hG hρ hb h0 h₁ tied done (last_clean f tied.some)
+  generalize h'.rounds[if t.slots = 0 then 3 else 6]?.elim 0 (·.2.broadcast.word) = word at dr ld en ⊢
+  have re : Reacts g D t o i false s₀ (some <$> openMaskedKey t i key word κ.revealed) (fun j => some <$> openMaskedKey t j key word κ.revealed) h'.last s₁ :=
+    fun said w s' ns hs => by
+      obtain ⟨rfl, rfl⟩ := says_pass f tied.some ph st done ns hs
+      refine ⟨_, ?_, rfl, rfl⟩
+      exact ⟨⟨lk.key, lk.plan, lk.picked, lk.left, lk.fuel, lk.signed, lk.t, lk.pool, fun n => (if_neg (lk.t ▸ n)).trans (lk.share n)⟩,
+        fun _ => congrArg (PartySteps.run g) ld, fun j hj => ⟨congrArg Prod.fst (en j hj), congrArg (PartySteps.run g) (congrArg Prod.snd (en j hj)),
+          fun e => absurd e nb⟩⟩
+  have A := late_ruleF (s₀ := s₀) (wv := false) some _ (Subset.refl _) true (fun _ => rfl) _ dr (fun _ => .move _)
+    (fun j => clear_reply hG hρ (last_clean f tied.some j)) re (fun e => nomatch e) (load G g t i o key _ κ.revealed hG ok ho)
+    (.inr (loading_flies ..)) (fun _ e => nomatch e)
+  have B := Soft.lateD (g := g) (D := D) (t := t) true i t.parties (openMaskedKey t i key word κ.revealed) h'.last _ true c none
+    (fun j => .reply hG hρ (c j) h'.last.broadcast (h'.last.priv j)) m₁ z₁ s₁
+  rw [← late_eq_lateD] at A B
+  have E : Gives (strict G g) (coordAfterCommit t i t.parties (openMaskedKey t i key word κ.revealed) h'.last (fun j => move (.reply (c j) h'.last.broadcast (h'.last.priv j))) true false c none)
+      m₁ z₁ fun _ _ z' => MoulinMajority.Reached g z' ∧ ∃ a ∈ z'.1.runs, a.transcript.task = t ∧ a.result = some κ := by
+    unfold openMaskedKey
+    rw [spread_bind, late_fly]
+    refine Gives.bind (pk.mono fun y m' z' h => Gives.steady (I := fun z' => MoulinMajority.Reached g z' ∧ ∃ a ∈ z'.1.runs, a.transcript.task = t ∧ a.result = some κ)
+      (fun x z ⟨hz, a, ha, h1, h2⟩ r hr => ⟨reached_steady x z hz r hr, ?_⟩) h fun _ _ _ => id)
+    obtain ⟨c, hc⟩ := List.getElem?_of_mem ha
+    obtain ⟨b, h3, -, h4, -, -, -, -, h5, -⟩ := (grows_step hG hρ (glob hG hρ hz).sane hr).runs c a hc
+    exact ⟨b, List.mem_of_getElem? h3, h4.trans h1, (h5 (by rw [h2]; rfl)).trans h2⟩
+  have all := ((A.and B).and (GivesF.of (late_sure _ (sure_load hi key word κ.revealed)))).and (GivesF.of E)
+  rw [← drop_late t i t.parties _ _ (some .reply) _ _ _ _ _ _ fun j => drop_reply' _ _ _] at all
+  refine GivesF.bind (GivesF.mono (GivesF.of_map all) fun y m₂ z₂ s₂ ⟨⟨⟨h₂, sf⟩, su⟩, hz₂, kp⟩ => ?_)
+  rcases h₂ with bad | ⟨e, -⟩ | h₂
+  · exact stay (.inl bad)
+  · cases e
+  rcases y with y | ⟨b, c', seen⟩
+  · exact h₂.elim
+  obtain ⟨p, rfl, pk, pi⟩ := su _ _ rfl
+  by_cases void : ∀ τ < 32, κ.revealed τ = none
+  · obtain ⟨a, h1, h2, h3⟩ := kp
+    exact stay (.inr ⟨hz₂, a, h1, by rw [h2, ht], h2 ▸ h0, h2 ▸ clean, κ, h3, void⟩)
+  obtain ⟨-, -, lead, q, u', ri, rfl, rfl, fin, d', hd', rest⟩ := h₂
+  have l := ri.like
+  have nu : ¬ isKeygen u'.t := l.t ▸ nb
+  rw [show u'.placed false i = _ from loaded_done nu (ri.lead nb)]
+  have op₂ := op.soft sf
+  have some' : ∃ τ, τ < 32 ∧ κ.revealed τ ≠ none := by simpa using void
+  refine GivesF.mono (wave_rule (s₀ := s₀) (key := key) (u := u) sign hD hG ok ho (Subset.refl _) (hd'.trans hd) ⟨l.key, l.plan, l.picked, l.left, l.share nb,
+    (congrArg _ (l.t.trans st)).trans ha, nu, l.fuel.trans fu, rfl, l.signed.trans sg, fun j hj => (ri.seats j hj).1⟩
+    (some'.imp fun τ h => ⟨h.1, mt (pi τ).1 h.2⟩) (fun j hj => ?_) (op₂.2.2.2.1 ▸ room) (sf.1 ▸ calm₁))
+    fun y m₃ z₃ s₃ h₃ => h₃.imp .inl fun ⟨ov, ⟨seen', e⟩, c₃, sm, me⟩ => .inr ?_
+  · obtain ⟨⟨x, hc, a, ha, h1, h2, h3, h4⟩, -⟩ := rest j hj
+    rw [fin j (mem_sdiff.1 hj).1] at h4
+    exact ⟨hc, a, ha, h1, h2, h3, h4.2⟩
+  have len : z₃.1.runs.length = z₂.1.runs.length := by simpa using congrArg List.length sm
+  have cn : cnt 1 z₃.1 = cnt 1 z₂.1 := Same.cnt (z := (z₂.1, z₃.2)) ⟨sm, rfl⟩ 1
+  refine ⟨ov, ⟨_, e, ⟨rfl, pk, h0, clean.mono_left fun j hj => (mem_sort _).1 (List.mem_of_mem_take (List.mem_toFinset.1 hj)),
+    Nat.find some', List.mem_filter.2 ⟨List.mem_range.2 (Nat.find_spec some').1, by simpa using mt (pi _).1 (Nat.find_spec some').2⟩,
+    (Nat.find_spec some').2, fun τ' h => by_contra fun n => Nat.find_min some' h ⟨h.trans (Nat.find_spec some').1, n⟩⟩,
+    span (sf.2.len.symm.trans len.symm) _ _⟩, c₃, len ▸ op₂.2.1, len ▸ op₂.1, cn ▸ (op₂.2.2.1 1).trans (by split_ifs <;> omega),
+    op₂.2.2.2.1 ▸ me⟩
+
+structure Fresh (L : Finset (Party G)) (p : Selector G) : Prop where
+  (named : p.blamed = []) (queue : p.queue = L.sort (· ≤ ·)) (suspects : p.suspects = []) (pairs : p.disputes = []) (wide : p.wide = false) (stuck : p.stuck = false)
+theorem cover_none (z : Search G) {e : ℤ} (h : 0 ≤ e) : z.cover [] e = some ∅ := by
+  rcases e' : z.cover [] e with _ | U
+  · have := (z.least _ _).2 e' ∅ (by simp [IsCover])
+    simp at this; omega
+  · have := ((z.least _ _).1 U e').1.2 ∅ (by simp [IsCover])
+    rw [card_eq_zero.1 (Nat.le_zero.1 this)]
+theorem leave_all {p : Selector G} (h : p.disputes = []) (z : Search G) (e : ℤ) (l : List (Party G)) :
+    ∀ out : Finset (Party G), #(out ∪ l.toFinset) ≤ e → leave p z e l out = out ∪ l.toFinset := by
+  induction l with
+  | nil => intro out _; simp [leave]
+  | cons i l ih =>
+    intro out le
+    have u : insert i out ∪ l.toFinset = out ∪ (i :: l).toFinset := by simp
+    have : (#(insert i out) : ℤ) ≤ e := le_trans (by exact_mod_cast card_le_card (u ▸ subset_union_left)) le
+    rw [leave, h, show among ([] : List (Finset (Party G))) (insert i out) = [] from rfl, cover_none z (by omega), if_pos Option.isSome_some, ih _ (u ▸ le), u]
+theorem Fresh.pick {L} {p : Selector G} (h : Fresh L p) {ρ} (le : #L + G.threshold ρ ≤ #(G.members ρ)) (z : Search G) :
+    p.pick ρ z = ({ p with matched := z.pairs ∅ [], allowed := (G.members ρ \ L).sort (· ≤ ·) }, some (((G.members ρ \ L).sort (· ≤ ·)).take (G.threshold ρ))) := by
+  obtain ⟨a, b, c, d, e, f, i, j, k⟩ := p
+  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
+  have out (q : Selector G) (hq : q.disputes = []) : leave q z ((#(G.members ρ) : ℤ) - G.threshold ρ) (L.sort (· ≤ ·)).reverse ∅ = L := by
+    rw [leave_all hq] <;> simp; omega
+  have cover : z.cover [] ((#(G.members ρ) : ℤ) - G.threshold ρ - #L) = some ∅ := cover_none z (by omega)
+  simp [Selector.pick, out, among, apart, cover]
+  rfl
+
+include early door load sign hD hG hρ in
+theorem life_reach {runs N L} (room : Room G key.committee runs N) (choice : Choice G key.committee L) (ne : (G.members key.committee).Nonempty) (n : ℕ) : ∀ {p : Selector G} {m z s} (b : ℕ), b + n = N →
+    MoulinMajority.Reached g z → Held g key u z → Fresh L p → p.Inv key.committee G.corrupt → s.phase = .pick → s.key = key → s.plan = p → s.left = n + 1 → m.missed ⊆ G.corrupt →
+    z.1.runs.length ≤ (runs + b) * #(G.members key.committee) → cnt 1 z.1 ≤ b → z.2.1.attemptsSpent ≤ 32 * b →
+    GivesF g D (forgetCommands (firstBatches key D.size n p)) m z s fun y _ z' _ => Astray g key u z' ∨ (∃ x ∈ y.1.2, ¬ x.2.Nonempty) ∨
+      n ≤ #(y.2.map (·.batch.transcript.sid)).toFinset ∧ ∀ w ∈ y.2, Fine key msg w ∧ Span z.1.runs.length none w.batch.transcript.sid := by
+  have hk := size_ok D
+  obtain ⟨three, le, -⟩ := (hG.2 key.committee).2.2.resolve_left ne.ne_empty
+  obtain ⟨i, W, eW⟩ : ∃ i W, ((G.members key.committee \ L).sort (· ≤ ·)).take (G.threshold key.committee) = i :: W :=
+    List.exists_cons_of_ne_nil (by
+      have := le_card_sdiff L (G.members key.committee); have := choice.few
+      rw [← List.length_pos_iff, List.length_take, length_sort]; omega)
+  induction n with
+  | zero => intros; exact GivesF.pure (.inr (.inr ⟨Nat.zero_le _, nofun⟩))
+  | succ n ih =>
+    intro p m z s b hb hz held fr hp ph sk sp sl calm c₁ c₂ c₃
+    rw [firstBatches, drop_bind, drop_hearS]
+    refine GivesF.bind (GivesF.hear fun w s₁ hw => ?_)
+    have e := fr.pick choice.few D.search
+    rw [eW] at e
+    set p₁ : Selector G := { p with matched := D.search.pairs ∅ [], allowed := (G.members key.committee \ L).sort (· ≤ ·) }
+    have wd : p₁.widen key.committee (i :: W) = (i :: W, 0, 0) := if_pos (choice.plain.imp_right fun h => by simp only [p₁, length_sort]; omega)
+    simp only [Says, FaithfulState.step, ph, sk, sp, e, wd] at hw
+    obtain ⟨-, e₁⟩ := Prod.mk.inj (says_pure hw)
+    simp only [Driver.act, e, wd, drop_bind]
+    have e2 : (p.pick key.committee D.search).2 = some (i :: W) := congrArg Prod.snd e
+    obtain ⟨inv, picked, -⟩ := pickInv G key.committee G.corrupt p D.search hp
+    rw [e] at inv
+    have pk := picked _ e2
+    obtain ⟨t, ht⟩ : ∃ t : Task G, t = .batch (i :: W).toFinset key ⟨if p₁.failed then 4 else D.size, 0, 0⟩ := ⟨_, rfl⟩
+    have ok : t.Ok := ht ▸ ⟨fun j hj => (pk.2.1 j (List.mem_toFinset.1 hj)).1, ⟨i, by simp [Task.parties]⟩, pick_size hp e2, by
+      dsimp only; split_ifs
+      exacts [⟨by decide, by decide, by decide, .inl ⟨rfl, rfl⟩⟩, ⟨hk.1, hk.2.1, hk.2.2, .inl ⟨rfl, rfl⟩⟩]⟩
+    have sub : t.parties ⊆ G.members key.committee := by have := ok.1; rwa [show t.committee = key.committee by rw [ht]; rfl] at this
+    have card := card_le_card sub
+    have mul : (runs + b) * #(G.members key.committee) + #(G.members key.committee) = (runs + (b + 1)) * #(G.members key.committee) := by ring
+    have top : (runs + (b + 1)) * #(G.members key.committee) ≤ G.maxRuns := (Nat.mul_le_mul_right _ (by omega)).trans room.runCap
+    refine GivesF.bind ((batch_reach (s₀ := s₁) (u := u) early door load sign hD hG hρ ht (by rw [ht]; rfl)
+      (disjoint_left.2 fun j hj => choice.honestFirst j (by rw [eW]; rw [ht] at hj; exact List.mem_toFinset.1 hj))
+      ⟨ok, by omega, by rw [ht]; exact c₂.trans_lt (show b < G.maxBatches by have := room.batchCap; omega), fun j hj => ?_⟩ hz (by rw [ht]; simp [Task.parties])
+      (by rw [e₁]) (by rw [e₁, ht]) (by rw [e₁]) (by rw [e₁]; simp [sl]) (by rw [e₁]) (by have := room.attemptCap; omega) calm).both
+      (I := fun z => MoulinMajority.Reached g z ∧ Held g key u z) (fun x z h r hr => ⟨reached_steady x z h.1 r hr, held_steady _ _ x z h.2 r hr⟩) ⟨hz, held⟩
+      fun ⟨⟨y, b'⟩, ws⟩ m₂ z₂ s₂ h₂ h => ?_)
+    · have := held.1 j (sdiff_subset_sdiff sub (Subset.refl _) hj)
+      rw [ht] at hj ⊢
+      simp only [State.share, if_pos (mem_sdiff.1 hj).1, Option.isSome_map, List.find?_isSome]
+      exact ⟨_, this, by simp⟩
+    rcases h with off | ⟨f, hf, nf⟩ | ⟨⟨b'', eb, o1, o2, o3, -, o5, -⟩, ⟨w₁, ew, fine, sp₁⟩, calm₂, l₁, l₂, l₃, l₄⟩
+    · exact (GivesF.of (Gives.steady (astray_steady hG hρ) off fun _ _ _ h => h)).mono fun _ _ _ _ => .inl
+    · cases hf
+      exact GivesF.bind (anyF fun r _ _ _ => GivesF.pure (.inr (.inl ⟨_, List.mem_cons_self, nf⟩)))
+    cases eb
+    cases ew
+    subst e₁
+    refine GivesF.bind (GivesF.mono (ih (b + 1) (by omega) h₂.1 h₂.2 ?_ ?_ o1 o2 o5 (o3.trans (by simp [sl])) calm₂ (by omega) (by omega) (by omega))
+      fun r m₃ z₃ s₃ h₃ => GivesF.pure (h₃.imp_right (Or.imp_right fun ⟨h₃, h₄⟩ => ⟨?_, fun w hw => ?_⟩)))
+    · cases b' <;> exact ⟨fr.named, fr.queue, fr.suspects, fr.pairs, fr.wide, fr.stuck⟩
+    · cases b'; exacts [inv, inv.failed false]
+    · simp only [List.singleton_append, List.map_cons, List.toFinset_cons]
+      rw [card_insert_of_notMem]
+      · omega
+      intro hm
+      obtain ⟨w, hw, e⟩ := List.mem_map.1 (List.mem_toFinset.1 hm)
+      obtain ⟨I, e1, -, h5⟩ := (h₄ w hw).2
+      obtain ⟨I', e2, ⟨j, k, h6⟩, h7⟩ := sp₁
+      cases e1.symm.trans (e.trans e2)
+      exact absurd ((h7 j k h6).2 _ rfl) (not_lt.2 (h5 j k h6).1)
+    · rcases List.mem_cons.1 hw with rfl | hw
+      · obtain ⟨I, e1, h5, h6⟩ := sp₁
+        exact ⟨fine, I, e1, h5, fun j k h => ⟨(h6 j k h).1, nofun⟩⟩
+      · obtain ⟨I, e1, h5, h6⟩ := (h₄ w hw).2
+        exact ⟨(h₄ w hw).1, I, e1, h5, fun j k h => ⟨l₁.trans (h6 j k h).1, nofun⟩⟩
+end MoulinMajority.Live

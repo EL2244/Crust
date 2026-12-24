@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Cargo's RUSTC_WORKSPACE_WRAPPER for run.py: compiles as asked, then writes the crate's MIR and cfg beside the output."""
+import subprocess, sys
+args = sys.argv[1:]
+rc = subprocess.run(args, close_fds=False).returncode
+val = lambda flag: next((args[i + 1] for i, a in enumerate(args) if a == flag), None)
+if rc == 0 and val("--out-dir") and val("--crate-name") != "build_script_build":
+    extra = next(a.split("=")[1] for a in args if a.startswith("extra-filename="))
+    keep, skip = [], False
+    for a in args:
+        if not skip and not a.startswith(("--emit", "--error-format", "--json", "--out-dir")):
+            keep.append(a)
+        skip = a == "--out-dir"
+    rc = subprocess.run(keep + ["-Awarnings", "-Zunpretty=mir", "-Zmir-opt-level=0", "-Zinline-mir=no", "-Zmir-include-spans=on",
+                                "-Ztrim-diagnostic-paths=false", "-o", f"{val('--out-dir')}/{val('--crate-name')}{extra}.mir"], close_fds=False).returncode
+    subprocess.run(keep + ["--print", f"cfg={val('--out-dir')}/{val('--crate-name')}{extra}.cfg"], check=True, close_fds=False)
+sys.exit(rc)

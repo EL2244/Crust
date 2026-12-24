@@ -1,0 +1,66 @@
+# Attacks on the lattice VRF (designs/d-lattice)
+
+Our VRF from module-LWE is the [lattice VRF](../designs/d-lattice/README.md), with proofs of 886 B. We attack it in two roles: as the owner of a key who wants two outputs for one input, and as an outsider who wants to learn the key from its proofs.
+
+**Every attack failed against the design as specified.** A second key generator and verifier, written solely from [SPEC.md](../designs/d-lattice/SPEC.md), match the first test vector's key and output (fo.py, full.py). The lemmas and theorems are the ones in [the design's proofs](../designs/d-lattice/proofs.md), and they are [proved in Lean](../lean/Vrf/Lattice/Statement.lean) as well. The marks *measured* and *computed* follow [the page on soundness](../SOUNDNESS.md#words), and citations such as 2019/129 are ePrint numbers.
+
+## The design in brief
+
+The function hashes its input to a vector b, rounds ⟨b, k⟩ for a secret k, and hashes the result. The owner sends the leading digits of ⟨b, k⟩ as a *claim*. We say a claim is *clear* when those digits determine the rounding with a margin left for the error that the proof lets through. The owner proves that the claim is close to the *value* ⟨b, k⟩ by means of 128 one-bit Schnorr tests, which compare rounded numbers and so pass a claim that is slightly off. Sent in full, their responses would exceed a megabyte, so the verifier derives them all from a single one. We call this step the *expansion* of the response.
+
+For this purpose, the public key contains a chain t_1, …, t_6 of LWE encryptions, leading from a signature-sized secret s_0 to k. When a small polynomial c times a ciphertext is decrypted with the response y + c·s_0, for a mask y, and the result is rounded, the outcome is a response for the next secret, in the manner of homomorphic secret sharing (2019/129). Zeros interleaved in the plaintexts split the polynomial c into 128 small integers, and their parities form the Fiat–Shamir challenge. All this requires a public key of 323 kB.
+
+Soundness does not depend on any of this. The proof encodes the single response, together with c and the hints described below, in a string of 852 bytes. Only 2^6816 such strings exist, so by a counting argument ([Lemma 2](../designs/d-lattice/proofs.md#1-uniqueness-and-unbiasability)) a matrix A_7, hashed from the chain, binds the expansions of all of them to one rational k. The last part of the key, the *binding rows* t_7, uses that matrix. For each test, the prover's Schnorr commitment, or *first message*, holds rounded numbers called *cells*: those of the binding rows tie the test's response to t_7, and those of the value compare it with the claim. Since the verifier bounds each coefficient of c by 8, the denominator of k, which is an odd difference of two such coefficients, is at most 15. This denominator is cleared by multiplying by J = lcm(1, 3, …, 15) before the function rounds.
+
+To secure pseudorandomness, the design hides s_0 with Gärtner's rejection sampling (2024/2052), which we call the *walk*. Masks and public *guard bands* both hide the noise; the guard bands make the prover restart whenever a rounding lies near a boundary, and the prover's checks for this are its *guards*. The proof carries one-bit *hints* from which the verifier can reproduce the masked roundings. Proofs can then be simulated from the claim, and module-LWE removes the chain link by link.
+
+## The scope of its results
+
+1. **Uniqueness is ECVRF's kind.** ECVRF is the elliptic-curve VRF of RFC 9381. Beyond a random oracle our design's uniqueness assumes nothing, yet it is not unconditional: the owner must be limited in the number of queries, because 2^128 classical queries forge a second output. It holds for every string offered as a key, provided that its matrix A_7 binds. By Lemma 2, matrices that fail to bind form at most a 2^-2751 fraction, so nobody can find one.
+2. **In proof size, the lattice VRF LaV is twelve times as large as this design.** LaV (2022/141) has proofs of 10,640 B; its key, however, is 54 times smaller, so LaV remains cheaper until the 33rd proof. (Its sizes are *quoted* from its paper, at that paper's parameters.)
+3. **For pseudorandomness after 2^64 proofs, the [full goal](../README.md) is proved only to an advantage of about 2^-25.** The full goal is a stateless VRF for 2^64 arbitrary inputs at NIST category 1, with a public proof, whose outputs are unique and unbiased even under a maliciously made key. The bound of 2^-25 is for a single key, with SHAKE128 as a random oracle. It leaves out the terms for module-LWE and a term in the attacker's [work on the hash](../designs/d-lattice/proofs.md), a weighted count of its classical and quantum queries. That term reaches the same size at a work of 2^83 for a quantum attacker, or 2^109 for a classical one. The bound allows for the running time of the final reduction to module-LWE, which is much slower at simulating a hash query than SHAKE is at answering one. None of the attacks below approaches that advantage. [The design's README](../designs/d-lattice/README.md) explains in section 3 where the figure of 2^-25 comes from.
+
+For an LWE instance, the *margin* is the number of bits to spare at NIST category 1 under the attacks that [our lattice estimator](../model/lattice.md) prices. It sets lattice attacks against their cost on ML-KEM-512. The design's margin of about ten bits covers only the LWE instances, and not the 2^128 queries of item 1.
+
+The uniqueness theorem, Theorem 1, allows other ways to expand a response of the same length into 128 of the same range. A_7 must be hashed from all of the key that the expansion reads, so that the expansion is fixed first. The expansion must not read A_7, t_7, the input or the claim, because the counting needs the expanded responses to be independent of them. Lean proves [the counting](../lean/Vrf/Lattice/Statement/Binding.lean) for any such expansion, and the rest of the theorem for the design's own.
+
+## Attacks by the owner
+
+Figures without a mark are *measured*. The folder [a-lattice/](a-lattice/) holds the scripts and their outputs, and the command `python3 run.py analysis/a-lattice`, issued from the note's folder, runs them again.
+
+**The best possible cheat for a given key** (owner.py). We took a toy with four tests, |c| ≤ 2 and J = 3, listed all 101,250 responses and every clear claim, and ground inputs towards rounding boundaries. The ten kinds of key included zeros, random bytes, fractional secrets, a t_7 shifted by a third of its modulus, a secret large enough to wrap around, oversized noise, and a plaintext with one interleaved zero filled in, so that tests mix. Theorem 1 leaves room for a second output to answer one challenge in 16. In the table below, the last four rows are controls. In each we weakened the verifier and ran one kind of key: a key whose k has denominator 3, one whose k has denominator 5, an honest key and a key with oversized noise, in that order.
+
+| Verifier | Cases where a second output did better |
+|-|-|
+| As specified | **0 of 600** |
+| With J = 1 | 12 of 12 |
+| With the bound on c raised by one | 12 of 12 |
+| With half the margin for a clear claim | 11 of 12 |
+| Without binding rows | 12 of 12 |
+
+**Choosing t_7 last, to fit two secrets** (bounds.py). With the binding rows made far too weak, the trick succeeded for 58%, 5.3% and 0.4% of matrices as we doubled p, the number of cells to which those rows are rounded. Lemma 2 gives a bound about 100 to 160 times higher. We *compute* that bound at full size as 2^-2751.7, consistent with the lemma. Lemma 1 underpins that bound: it limits the chance that a nonzero vector passes one binding row. We also tried a ring of degree 4. There, zero divisors that vanish at up to two of the four roots passed a row as much as 815 times more often than a uniform guess predicts, but reached only 0.75 of the bound that the argument for Lemma 1 gives at that degree, ((2E + 4X)/q)^4 (*computed*). Here X bounds the coefficients of the vector, E bounds those of its product with the row, and q is the modulus.
+
+**At full size** (full.py; c_code.py, which invokes the design's C prototype, vrf.c, through shim.c). Keys with denominators 3 and 15 each slipped three different claims, with one output, past the design's C verifier. **Raising the bound on c from 8 to 9 led to three outputs for one input,** from denominator 17, which J does not clear. These responses fit in the specified 852 bytes, yet the actual verifier rejects them. SPEC.md notes that the bound 8 forms part of the proof of uniqueness, and any retuning must keep J in step with it. The C verifier's arithmetic matched the second verifier on 60 keys built to hit its edges.
+
+## Attacks by an outsider
+
+**Retries, hints and guard bands** (outsider.py). We compared six million toy proofs with simulated ones, under one key and one input, using ten statistics that may read every secret. The guards were tight enough that they dropped 63% of the attempts left after the walk. For none of the attempts that passed them did the walk change its first message. In the first half of the proofs one statistic reached 2.8 standard errors. In the second half, which uses fresh coins, it reached −1.7 (outsider-again.out). With the halves pooled, every statistic lies within 1.3 (bounds.py). We also ran two controls. When a coin took the place of the walk, the response leaked at 173 standard errors. When the prover, in place of the guards, kept every attempt that would verify, the cells of the value leaked at 67.
+
+Sampling cannot cover 2^64 proofs, and so we also *computed* the walk's law (bounds.py). At full size, the weight that a step of the walk carries into a state matches the Gaussian weight that the state should have, to a relative error of 2^-213. With probability 2^-139.9, a key's secrets and noise are too long for the walk's [rejection constant μ](../designs/d-lattice/proofs.md#3-the-walk): a step draws a number below μ, and the two ranges in which it adds or subtracts must together fit below μ. This lies within the 2^-134 that the proofs take from a Chernoff bound. On 4,000 proofs that the design's C prover made for one input under one key, five statistics stayed within 1.3 standard errors (c_code.py).
+
+**Lengths and rounding** (bounds.py). The claim fixes how long a proof is. A claim close to a rounding boundary is longer, so it shows more of ⟨b, k⟩, and that inner product carries no noise to shield k. Out of 2^64 claims, the longest few thousand expose about 120 to 132 of that value's 200 binary places. With 132 places known, the textbook primal attack on k still needs block size 744 (*computed*). In the proof of [Theorem 4](../designs/d-lattice/proofs.md#6-pseudorandomness), the pseudorandomness theorem, step 6 is the last reduction to module-LWE. It makes t_7 and the values uniform, and answers requests from noisy samples. It calls an input *fragile* when the noise could change its claim. We implemented that step and ran it on 400,000 toy inputs. It marked 0.92% of them fragile, below the bound of 1.14%, and flagged every wrong claim.
+
+## Delicate points of the proofs
+
+**The proof of pseudorandomness is not circular.** The simulator needs only the public key and the claim. Then s_0 occurs in t_1 alone, and each hybrid frees the next secret. A_7 is programmed once t_1 to t_6 are uniform. The textbook primal estimate gives block sizes 448, 460, 443 and 455 for the instances under s_0, s_1, the chain's later secrets and k, against ML-KEM-512's 406. Arora–Ge needs at least 2^398 monomials (both *computed*, bounds.py). The table in section 3 of the design's README, from our lattice estimator, has 449 and 461 for the first two instances.
+
+The proofs settle each of the argument's four delicate points.
+
+- In the binding rows the modulus q is prime and splits fully, so the ring has zero divisors, and a plain packing bound of 2^-3309 per row comes 800 bits short of binding (*computed*, bounds.py). The argument of Lemma 1 suffices. It adds small random real offsets to the coefficients of one entry of the row, which makes the row's product with the vector uniform on the torus (ℝ/qℤ)^256, and then measures a cube.
+- The secret k serves two moduli, q in the binding rows and 2^200 in the function. One instance modulo 2^144·q gives both. The figure of 2^-25 in item 3 of the scope takes 2^132·q, which pays for the last reduction's running time.
+- Every input that the attacker hashes needs an LWE sample under k. Subset sums of a fixed list of samples cover that, in superposition too.
+- The attempts that the prover drops need unpredictable first messages, so that their challenges stay hidden. [Lemma 7](../designs/d-lattice/proofs.md#4-responses-stay-unpredictable) supplies them: it bounds the chance that two independent draws of the prover's masks give the same cells in the binding rows.
+
+## Limits
+
+This page does not test timings, side channels, hybrid lattice attacks, many keys, categories 3 and 5, or the design's [set with a longer key](../designs/d-lattice/proofs.md#9-a-set-with-2-128-a-request), in which each request for an output or a proof adds only 2^-128 to the bound on pseudorandomness, beside the lattice terms.

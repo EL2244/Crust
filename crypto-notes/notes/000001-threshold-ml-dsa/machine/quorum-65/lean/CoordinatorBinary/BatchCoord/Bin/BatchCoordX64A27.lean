@@ -1,0 +1,12 @@
+import CoordinatorBinary.BatchCoord.Bin.BatchCoordX64Data
+import CoordinatorBinary.BatchCoord.Src
+import MoulinBinary.BinKit
+/-! The check of some functions. -/
+namespace Threshold.Processor.BatchCoordX64
+open Small
+open Lang
+
+def keys27 : List Nat := [7664963174379251047, 116958056249652, 1962231995340868250725, 116958005650535, 29941309576604004, 1962230572641138338931, 7664954407949790513, 116958140326260, 502331026596050095797107, 29941297010012211, 116957889720441, 456867670902, 456867736674, 456867738992, 116957888406647, 7664974208000156523, 7664966472899523688, 456867015796, 116958123287660, 116958141048167]
+theorem fns27 : keys27.all (data.fnOk data.wide srcBatchCoord) = true := by decide +kernel
+
+end Threshold.Processor.BatchCoordX64

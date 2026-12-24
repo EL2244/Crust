@@ -1,0 +1,526 @@
+package = "glaze-lasting-levers"
+test = "answer_faults"
+shared = "a copy of the two signers takes faults at party 0, keeps the digests of the test, and runs the rows of the test that a play names; with no row named it sends what the crates send"
+
+[[lay]]
+from = "plays/answer_faults.rs"
+to = "glaze/lasting-levers/tests/answer_faults.rs"
+
+[[both]]
+file = "glaze/lasting-levers/Cargo.toml"
+old = "[dev-dependencies]\n"
+new = "[dev-dependencies]\nattacks-glaze = { path = \"../../experiments/attacks-glaze\" }\n"
+
+[[both]]
+file = "Cargo.lock"
+old = "name = \"glaze-lasting-levers\"\nversion = \"0.1.0\"\ndependencies = [\n"
+new = "name = \"glaze-lasting-levers\"\nversion = \"0.1.0\"\ndependencies = [\n \"attacks-glaze\",\n"
+
+[[both]]
+file = "glaze/core/src/nonce.rs"
+old = "        let mut w = p.image(&y);\n"
+new = "        let seen = crate::session::faults::imaged(&mut y, s.l);\n        let mut w = p.image(&seen);\n"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "    latent: Latent,\n    nonce: Nonce,\n}"
+new = "    latent: Latent,\n    nonce: Nonce,\n    guard: Option<Digest>,\n}"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "    Drawn { latent, nonce }"
+new = "    let guard = faults::committed(&g.public, g.derived.cell, toss, key.id, gk, &nonce);\n    Drawn { latent, nonce, guard }"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "    scores: Vec<Fp>,\n}\n\n/// The phase of one block."
+new = "    scores: Vec<Fp>,\n    calls: Vec<Digest>,\n}\n\n/// The phase of one block."
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "picks: Vec::new(), scores: Vec::new() };"
+new = "picks: Vec::new(), scores: Vec::new(), calls: Vec::new() };"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "            (bound.picks, bound.scores) = (picks, scores);"
+new = "            bound.calls = faults::calls(&bound.content, &picks);\n            (bound.picks, bound.scores) = (picks, scores);"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "        y: Zeroizing<Vec<Int>>,\n        links: [Fp; 4],"
+new = "        y: Zeroizing<Vec<Int>>,\n        guard: Option<Digest>,\n        asked: Digest,\n        links: [Fp; 4],"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "Block::Proved { y, links, bound, attempt: k, sent };"
+new = "Block::Proved { y, guard: drawn[k].guard, asked, links, bound, attempt: k, sent };"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "    last_pool: Option<[u8; 32]>,\n"
+new = "    last_pool: Option<[u8; 32]>,\n    guard: Digest,\n"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "        Signer {\n            group,\n"
+new = "        Signer {\n            guard: faults::of_key(&key),\n            group,\n"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "                Some(p) => p.commit(&self.group, &self.key, msg, seed),"
+new = "                Some(p) => faults::at(self.key.id, || p.commit(&self.group, &self.key, msg, seed)),"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "p.answer(&self.group, &self.key, msg),"
+new = "p.answer(&self.group, &self.key, msg, &self.guard),"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "fn answer(&mut self, g: &Group, key: &Key, msg: &[u8]) -> Result<Vec<u8>, Abort> {"
+new = "fn answer(&mut self, g: &Group, key: &Key, msg: &[u8], held: &Digest) -> Result<Vec<u8>, Abort> {"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "let (y, links, bound, k, sent) = match"
+new = "let (y, guard, asked, links, bound, k, sent) = match"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "Block::Proved { y, links, bound, attempt, sent } => (y, links, bound, attempt, sent),"
+new = "Block::Proved { y, guard, asked, links, bound, attempt, sent } => (y, guard, asked, links, bound, attempt, sent),"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "gk: usize, c: &Int, y: &[Int]) -> Vec<u8> {"
+new = "gk: usize, c: &Int, y: &[Int], skip: u32) -> Vec<u8> {"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "            let z = y[j][i] + share + masks[j * 256 + i];"
+new = "            let z = faults::sum(skip, y[j][i], share, masks[j * 256 + i]);"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "        Ok(respond(g, key, &self.set, &bound.content, gk, &pick.c, &y))\n    }\n}\n"
+new = '''
+        let (skip, rows) = faults::of(key.id);
+        let (c, content) = faults::late(key.id, pick.c, bound.content);
+        let out = respond(g, key, &self.set, &content, gk, &c, &y, skip);
+        // The test.
+        let on = |row: u32| rows & row != 0;
+        let number = b * g.per_block + k;
+        let again = faults::nonce_guard(&toss.seed, key.id, number, &y[..g.row.format.l()]);
+        let tilde = &pick.c_tilde[..g.row.format.set().params().hash];
+        let formed = mldsa::sample::challenge(g.row.format.set(), tilde).map(|x| modq::centre(x) as i64);
+        let kept = faults::of_key(key);
+        let masks = if on(faults::MASKS) { 0 } else { skip & faults::SKIP_MASKS };
+        let wrong = (on(faults::KEY) & (kept != *held))
+            | (on(faults::NONCE) & (Some(again) != guard))
+            | (on(faults::CALL) & (faults::call(&content, k, &pick.c_tilde) != bound.calls[k]))
+            | (on(faults::ASKED) & (faults::asked(k, &sent) != asked))
+            | (on(faults::AGAIN) & (formed != c))
+            | (on(faults::TWICE) & (respond(g, key, &key.set, &content, number, &c, &y, masks) != out));
+        if wrong { Err(Abort::Nobody) } else { Ok(out) }
+    }
+}
+
+/// Faults at party 0 and the rows of the test against them, for plays alone.
+#[allow(missing_docs)]
+pub mod faults {
+    use super::*;
+    use std::cell::Cell;
+    use std::sync::Mutex;
+
+    pub const KEY: u32 = 1;
+    pub const NONCE: u32 = 2;
+    pub const CELLS: u32 = 4;
+    pub const CALL: u32 = 8;
+    pub const AGAIN: u32 = 16;
+    pub const TWICE: u32 = 32;
+    pub const MASKS: u32 = 64;
+    pub const EARLY: u32 = 128;
+    pub const STEPS: u32 = 256;
+    pub const ASKED: u32 = 512;
+    pub const ALL: u32 = 1023;
+    pub const SKIP_NONCE: u32 = 1;
+    pub const SKIP_MASKS: u32 = 2;
+    pub const SKIP_SECOND: u32 = 4;
+    pub const WIPE_SECOND: u32 = 8;
+    pub const WIPE_EARLY: u32 = 16;
+
+    /// What strikes inside a step of party 0, after its checks. The other parties take a chosen challenge too, as
+    /// cheaters can, and then run no test.
+    #[derive(Clone, Copy)]
+    pub struct Plan {
+        pub rows: u32,
+        pub skip: u32,
+        pub challenge: Option<Int>,
+        pub c_tilde: Option<Digest>,
+        pub name: Option<Digest>,
+        pub bit: Option<u32>,
+    }
+    pub const NONE: Plan = Plan { rows: 0, skip: 0, challenge: None, c_tilde: None, name: None, bit: None };
+    pub static PLAN: Mutex<Plan> = Mutex::new(NONE);
+    /// The name of the masks, as party 1 formed it. It is public.
+    pub static LABEL: Mutex<Digest> = Mutex::new([0; 64]);
+    thread_local!(static PARTY: Cell<usize> = const { Cell::new(usize::MAX) });
+
+    thread_local!(static TAKEN: Cell<[Digest; 2]> = const { Cell::new([[0; 64]; 2]) });
+
+    pub fn plan() -> Plan {
+        *PLAN.lock().expect("a plan")
+    }
+
+    pub fn of(party: usize) -> (u32, u32) {
+        let p = plan();
+        let cheats = party != 0 && (p.challenge.is_some() || p.c_tilde.is_some());
+        (if party == 0 { p.skip } else { 0 }, if cheats { 0 } else { p.rows })
+    }
+
+    pub fn late(party: usize, c: Int, name: Digest) -> (Int, Digest) {
+        let p = plan();
+        let mut c = p.challenge.unwrap_or(c);
+        if let (0, Some(bit)) = (party, p.bit) {
+            c[0] += 1 << bit;
+        }
+        (c, if party == 0 { p.name.unwrap_or(name) } else { name })
+    }
+
+    pub fn at<T>(party: usize, step: impl FnOnce() -> T) -> T {
+        PARTY.set(party);
+        step()
+    }
+
+    fn halves(y: &[Int], l: usize) -> [Digest; 2] {
+        [digest("glaze/guard-first", &[&words(&y[..l])]), digest("glaze/guard-second", &[&words(&y[l..])])]
+    }
+
+    /// The nonce as the image reads it. Its digests are taken first.
+    pub fn imaged(y: &mut [Int], l: usize) -> Vec<Int> {
+        let skip = if PARTY.get() == 0 { plan().skip } else { 0 };
+        if skip & WIPE_EARLY != 0 {
+            y[..l].fill([0; N]);
+        }
+        TAKEN.set(halves(y, l));
+        if skip & WIPE_SECOND != 0 {
+            y[l..].fill([0; N]);
+        }
+        let mut out = y.to_vec();
+        if skip & SKIP_SECOND != 0 {
+            out[l..].fill([0; N]);
+        }
+        out
+    }
+
+    /// The test at Commit, and the digest that the attempt keeps if it passes.
+    pub fn committed(p: &fips::Public, cell: i64, name: &Digest, id: usize, number: usize, n: &Nonce) -> Option<Digest> {
+        let (rows, taken) = (of(id).1, TAKEN.get());
+        let one = |x: u32| glaze_proof::field::quotient(x as u64, cell as u64) as u16;
+        let cells: Vec<[u16; 256]> = p.image(&n.y).iter().map(|w| w.map(one)).collect();
+        let early = (rows & EARLY != 0) & (halves(&n.y, p.format.l()) != taken);
+        if early | ((rows & CELLS != 0) & (cells != n.cells)) { None } else { Some(named(name, id, number, &taken[0])) }
+    }
+
+    pub fn sum(skip: u32, y: i64, share: i64, mask: i64) -> i64 {
+        share + if skip & SKIP_NONCE == 0 { y } else { 0 } + if skip & SKIP_MASKS == 0 { mask } else { 0 }
+    }
+
+    fn words(x: &[Int]) -> Vec<u8> {
+        x.as_flattened().iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    pub fn key_guard(id: usize, share: &[Int], scale: i64, t: &Tested, pairs: &[[u8; 32]], set: &[usize], name: &Digest) -> Digest {
+        let wide: Vec<u8> = t.inverse.iter().chain(&t.phi).flat_map(|v| v.to_le_bytes()).collect();
+        let [a, b] = t.variances;
+        let small = [id as i64, scale, t.rest.scale, a.0, a.1, b.0, b.1, t.wide.0, t.wide.1, t.bound.0, t.bound.1];
+        let more = [t.row as i64, t.l as i64].into_iter().chain(set.iter().map(|&x| x as i64));
+        let small: Vec<u8> = small.into_iter().chain(more).flat_map(|v| v.to_le_bytes()).collect();
+        let parts = [&words(share)[..], &words(&t.rest.x), &words(&[t.kappa]), &wide, pairs.as_flattened(), &small, name];
+        digest("glaze/guard-key", &parts)
+    }
+
+    pub(super) fn of_key(k: &Key) -> Digest {
+        key_guard(k.id, &k.share, k.scale, &k.tested, &k.pairs, &k.set, &k.group)
+    }
+
+    /// Whether the row on the key refuses at Commit, Score or Prove.
+    pub fn bent(party: usize, kept: &Digest, again: impl FnOnce() -> Digest) -> bool {
+        of(party).1 & STEPS != 0 && again() != *kept
+    }
+
+    pub fn asked(k: usize, scores: &[Fp]) -> Digest {
+        let scores: Vec<u8> = scores.iter().flat_map(|x| x.to_u64().to_le_bytes()).collect();
+        digest("glaze/guard-asked", &[&(k as u64).to_le_bytes(), &scores])
+    }
+
+    fn named(name: &Digest, party: usize, number: usize, first: &Digest) -> Digest {
+        digest("glaze/guard-nonce", &[name, &(party as u64).to_le_bytes(), &(number as u64).to_le_bytes(), first])
+    }
+
+    pub fn nonce_guard(name: &Digest, party: usize, number: usize, first: &[Int]) -> Digest {
+        named(name, party, number, &halves(first, first.len())[0])
+    }
+
+    pub fn call(name: &Digest, k: usize, c_tilde: &Digest) -> Digest {
+        digest("glaze/guard-call", &[name, &(k as u64).to_le_bytes(), c_tilde])
+    }
+
+    pub(super) fn calls(content: &Digest, picks: &[Option<Box<Pick>>]) -> Vec<Digest> {
+        let one = |(k, p): (usize, &Option<Box<Pick>>)| p.as_ref().map_or([0; 64], |p| call(content, k, &p.c_tilde));
+        picks.iter().enumerate().map(one).collect()
+    }
+
+    impl Signer {
+        /// The key in memory.
+        pub fn held_key(&mut self) -> &mut Key {
+            &mut self.key
+        }
+
+        /// A reply, unless the row on the key refuses.
+        pub(super) fn keyed(&self, out: Result<Vec<u8>, Abort>) -> Result<Vec<u8>, Abort> {
+            if bent(self.key.id, &self.guard, || of_key(&self.key)) { Err(Abort::Nobody) } else { out }
+        }
+
+        /// The scores that a proved block keeps.
+        pub fn held_scores(&mut self, b: usize) -> &mut Vec<Fp> {
+            let Block::Proved { sent, .. } = &mut self.pool.as_mut().expect("a pool").state[b] else {
+                panic!("a proved block")
+            };
+            sent
+        }
+
+        /// The nonce and the challenge that a proved block keeps.
+        pub fn held_call(&mut self, b: usize) -> (&mut Vec<Int>, &mut Int) {
+            let Block::Proved { y, bound, attempt, .. } = &mut self.pool.as_mut().expect("a pool").state[b] else {
+                panic!("a proved block")
+            };
+            (y, &mut bound.picks[*attempt].as_mut().expect("a pick").c)
+        }
+    }
+}
+'''
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "    y: Vec<Int>,\n    latent: Latent,"
+new = "    y: Vec<Int>,\n    guard: Digest,\n    latent: Latent,"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "    y: Zeroizing<Vec<Int>>,\n    content: Digest,"
+new = "    y: Zeroizing<Vec<Int>>,\n    guard: [Digest; 4],\n    block: usize,\n    content: Digest,"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "    called: Called,\n    view: View,\n"
+new = "    called: Called,\n    view: View,\n    guard: Digest,\n"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "    last: Option<Name>,\n}"
+new = "    last: Option<Name>,\n    guard: Digest,\n}"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "        Signer { group, key, pool: None, last: None }"
+new = "        Signer { guard: key_guard(&key), group, key, pool: None, last: None }"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "Some(p) => p.resume(&self.group, &self.key, loaded),"
+new = "Some(p) => p.resume(&self.group, &self.key, loaded, &self.guard),"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "fn resume(&mut self, g: &Group, key: &Key, loaded: &Loaded) -> Result<Vec<u8>, Abort> {"
+new = "fn resume(&mut self, g: &Group, key: &Key, loaded: &Loaded, held: &Digest) -> Result<Vec<u8>, Abort> {"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "                let c = wire::challenge(g, &w.called.c_tilde[..wire::hash_bytes(g)]);\n                Ok(response(g, key, &strings::label(&w.view.digest), &c, &w.called.y))\n"
+new = '''
+                let (skip, rows) = faults::of(key.id);
+                let c_tilde = faults::plan().c_tilde.unwrap_or(w.called.c_tilde);
+                let c = wire::challenge(g, &c_tilde[..wire::hash_bytes(g)]);
+                let (c, view) = faults::late(key.id, c, w.view.digest);
+                let label = strings::label(&view);
+                if key.id == 1 {
+                    *faults::LABEL.lock().expect("a label") = label;
+                }
+                let out = response(g, key, &label, &c, &w.called.y, skip);
+                // The test.
+                let (on, k) = (|row: u32| rows & row != 0, w.called.attempt);
+                let number = w.called.block * g.row.core.per_block + k;
+                let again = faults::nonce_guard(self.run.sid(), key.id, number, &w.called.y);
+                let named = faults::call(&w.called.content, k, &c_tilde) != w.called.guard[1];
+                let asked = faults::asked(k, &w.called.scores);
+                let views = [faults::call(&w.called.first, 1, &asked), faults::call(&view, 2, &asked)];
+                let other = asked != w.called.guard[2] || views != [w.called.guard[3], w.guard];
+                let formed = wire::challenge(g, &c_tilde[..wire::hash_bytes(g)]);
+                let masks = if on(faults::MASKS) { 0 } else { skip & faults::SKIP_MASKS };
+                let twice = response(g, key, &strings::label(&view), &c, &w.called.y, masks);
+                let wrong = (on(faults::KEY) & (key_guard(key) != *held))
+                    | (on(faults::NONCE) & (again != w.called.guard[0]))
+                    | (on(faults::CALL) & named)
+                    | (on(faults::ASKED) & other)
+                    | (on(faults::AGAIN) & (formed != c))
+                    | (on(faults::TWICE) & (twice != out));
+                if wrong { Err(Abort::Nobody) } else { Ok(out) }
+'''
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "/// Whether the store refused for a marked member.\n"
+new = '''
+use glaze::session::faults;
+
+fn key_guard(key: &Key) -> Digest {
+    faults::key_guard(key.id, &key.share, key.scale, &key.tested, &key.pairs, &key.set, &key.group)
+}
+
+impl Signer {
+    fn keyed(&self, out: Result<Vec<u8>, Abort>) -> Result<Vec<u8>, Abort> {
+        if faults::bent(self.key.id, &self.guard, || key_guard(&self.key)) { Err(Abort::Nobody) } else { out }
+    }
+}
+
+#[cfg(feature = "lab")]
+impl Signer {
+    /// The key in memory.
+    pub fn held_key(&mut self) -> &mut Key {
+        &mut self.key
+    }
+
+    /// The nonce and the commitment hash that a weighed block keeps.
+    pub fn held_call(&mut self, b: usize) -> (&mut Vec<Int>, &mut Digest) {
+        let Block::Weighed(w, _) = &mut self.pool.as_mut().expect("a pool").state[b] else { panic!("a weighed block") };
+        let called = &mut w.called;
+        (&mut called.y, &mut called.c_tilde)
+    }
+}
+
+/// Whether the store refused for a marked member.
+'''
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "label: &Digest, c: &Int, y: &[Int]) -> Vec<u8> {"
+new = "label: &Digest, c: &Int, y: &[Int], skip: u32) -> Vec<u8> {"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "prime::reduce_signed(y[j][i] + share + masks[j * N + i])"
+new = "prime::reduce_signed(faults::sum(skip, y[j][i], share, masks[j * N + i]))"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign/steps.rs"
+old = "            drawn.push(Drawn { y: nonce.y[..row.format.l()].to_vec(), latent, radius, fixed });"
+new = '''
+            let guard = faults::committed(&g.public, cell, self.run.sid(), key.id, attempt, &nonce);
+            let guard = guard.ok_or(Abort::Nobody)?;
+            drawn.push(Drawn { y: nonce.y[..row.format.l()].to_vec(), guard, latent, radius, fixed });'''
+
+[[both]]
+file = "glaze/lasting-levers/src/sign/steps.rs"
+old = "            content,\n            attempt: k,"
+new = "            guard: [taken.committed.drawn[k].guard, taken.scored.calls[k], asked, faults::call(&first, 1, &asked)],\n            block: b,\n            content,\n            attempt: k,"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign/steps.rs"
+old = "        let weighed = Weighed { called: unboxed!(called), view: View { digest, links } };"
+new = "        let weighed = Weighed { called: unboxed!(called), view: View { digest, links }, guard };"
+
+[[both]]
+file = "glaze/joined/src/nonce.rs"
+old = "        let (mut w, mut top) = (p.image(&y), false);"
+new = "        let seen = glaze::session::faults::imaged(&mut y, p.format.l());\n        let (mut w, mut top) = (p.image(&seen), false);"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "        self.state[b] = Block::Committed { drawn, pad_seed, cm };"
+new = '''
+        if drawn.iter().any(|x| x.guard.is_none()) {
+            self.state[b] = Block::Used;
+            return Err(Abort::Nobody);
+        }
+        self.state[b] = Block::Committed { drawn, pad_seed, cm };'''
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "            self.commit_on(msg, &seed)\n"
+new = "            let out = self.commit_on(msg, &seed);\n            self.keyed(out)\n"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "            self.score_on(msg, &seed)\n"
+new = "            let out = self.score_on(msg, &seed);\n            self.keyed(out)\n"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "            self.prove_on(msg, &seed)\n"
+new = "            let out = self.prove_on(msg, &seed);\n            self.keyed(out)\n"
+
+[[both]]
+file = "glaze/core/src/session.rs"
+old = "        let sent = r.fps(self.set.len())?;\n        r.done()?;\n"
+new = "        let sent = r.fps(self.set.len())?;\n        r.done()?;\n        let asked = faults::asked(k, &sent);\n"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "            match &mut self.pool {\n                Some(p) => p.commit(&self.group, &self.key, msg, fresh),\n                None => Err(Abort::State),\n            }\n"
+new = '''
+            let out = match &mut self.pool {
+                Some(p) => faults::at(self.key.id, || p.commit(&self.group, &self.key, msg, fresh)),
+                None => Err(Abort::State),
+            };
+            self.keyed(out)
+'''
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "            match &mut self.pool {\n                Some(p) => p.score(&self.group, &self.key, msg, fresh),\n                None => Err(Abort::State),\n            }\n"
+new = '''
+            let out = match &mut self.pool {
+                Some(p) => p.score(&self.group, &self.key, msg, fresh),
+                None => Err(Abort::State),
+            };
+            self.keyed(out)
+'''
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "            match &mut self.pool {\n                Some(p) => p.prove(&self.group, &self.key, loaded, msg, fresh),\n                None => Err(Abort::State),\n            }\n"
+new = '''
+            let out = match &mut self.pool {
+                Some(p) => p.prove(&self.group, &self.key, loaded, msg, fresh),
+                None => Err(Abort::State),
+            };
+            self.keyed(out)
+'''
+
+[[both]]
+file = "glaze/lasting-levers/src/sign.rs"
+old = "    c_tilde: Vec<Digest>,\n    live"
+new = "    c_tilde: Vec<Digest>,\n    calls: Vec<Digest>,\n    live"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign/steps.rs"
+old = "Scored { c_tilde: Vec::with_capacity(per), live"
+new = "Scored { c_tilde: Vec::with_capacity(per), calls: Vec::new(), live"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign/steps.rs"
+old = "            let c = wire::challenge(g, &c_tilde[..bytes]);\n"
+new = "            scored.calls.push(faults::call(&bound.content, k, &c_tilde));\n            let c = wire::challenge(g, &c_tilde[..bytes]);\n"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign/steps.rs"
+old = "        let (k, attempt) = (call.k, b * layout.per_block + call.k);\n"
+new = "        let asked = faults::asked(call.k, &call.scores);\n        let (k, attempt) = (call.k, b * layout.per_block + call.k);\n"
+
+[[both]]
+file = "glaze/lasting-levers/src/sign/steps.rs"
+old = "        let (checking, out) = self.weighed(loaded, b, &called, &links, &sums, &digest)?;"
+new = "        let guard = faults::call(&digest, 2, &called.guard[2]);\n        let (checking, out) = self.weighed(loaded, b, &called, &links, &sums, &digest)?;"

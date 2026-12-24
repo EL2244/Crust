@@ -1,0 +1,403 @@
+import MoulinMajority.Sealed.OnBytes.Reduction
+import MoulinMajority.Sealed.OnBytes.Keys.Process
+import MoulinMajority.LateNames.Model.Game
+/-! # The reduction for key runs, batches and online phases to the game with late names
+
+The books work as in `OnBytes/Reduction`, with four additions. Tags lie under the name of their key, so the message of a party opens
+once each other honest party of the round has sent on the same hash under the same name. In a key run the game deals on streams 0 with
+corrupt parties. A shadow holds the true streams with corrupt parties and a uniform difference under each changed ciphertext, so its
+deal is added to the game's, and its streams are named when its message of round 3 opens. When a process first passes the reply
+before a write, all honest parties that store take this reply in the game. A last layer (`translate`) maps the numbers in public
+parts of shares to those of the game. -/
+noncomputable section
+namespace MoulinMajority.Sealed.OnBytes.Keys
+open Classical Finset Function Common Common.Threshold
+open MoulinMajority.Sessions hiding Use Oracle Form Link Cell Books Both move counts play Place Book cell answer front relay toGame startRuns failing forgery model setup
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+open Moulin.Engine (nth)
+variable {G : Setup} {α : Type}
+
+/-- Further private oracles: the further points as the adversary reads them, tags under the name of a key, the ciphertexts of honest
+parties and of the KEM, its secrets, the true streams of a key run and the differences to them, the streams of wide integers, run keys
+and late pads under the name of a key, the halves of pair keys, and the keys of wide integers. The proof alone reads the true streams, the streams and keys of
+wide integers, and the run keys and late pads under names. -/
+inductive Extra (G : Setup)
+  | base (x : More G) | echo (h : Option (Handle G)) (a b : Party G) (v : Dig) (e : Tagged)
+  | mark (h : Option (Handle G)) (l : Label) (a b : Party G) (v : Dig) | sent (i : Party G) (s : Source) (t : Task G) (j : Party G)
+  | made (j : Party G) (coins : Short) | secret (j : Party G) (c : Ct) | flow (rid : Dig) (a b : Party G)
+  | off (h : Option (Handle G)) (rid : Dig) (a b : Party G) | wide (i : Party G) (s : Source) (th : Dig)
+  | run (h : Option (Handle G)) (rid : Dig) (p : Party G × Party G) | half (a b : Party G) (h : Handle G)
+  | pad (h : Option (Handle G)) (rid : Dig) (a b : Party G) | source (i : Party G) (s : Source) (th : Dig)
+abbrev Extra.Ans : Extra G → Type
+  | base x => x.Ans | echo .. => Mac | mark .. => Mark | sent .. | made .. => Ct | secret .. => Short | flow .. | off .. => PairStreams
+  | wide .. => Fin 4 → Stream | run .. | half .. | source .. => Dig | pad .. => Pad
+def Extra.law : (c : Extra G) → PMF c.Ans
+  | base x => x.law | echo .. => unif _ | mark .. => unif _ | sent .. => unif _ | made .. => unif _ | secret .. => unif _
+  | flow .. => unif _ | off .. => unif _ | wide .. => unif _ | run .. => unif _ | half .. => unif _ | pad .. => unif _ | source .. => unif _
+/-- What the draws of a move stand for: in a batch the seeds and the salt, and in a key run (true) the draw and the present hash, with the identifier in place
+of the salt or the hash at the reply to round 1. -/
+abbrev Context (G : Setup) := Option (Sown G × Dig × Bool)
+abbrev Call (G : Setup) := (Move G × Context G) ⊕ Aid G ⊕ Extra G
+abbrev Call.Ans : Call G → Type := Two (fun x => x.1.Reply) (Two Aid.Ans Extra.Ans)
+abbrev Calls (G : Setup) := Prog (Call G) Call.Ans
+def move (x : Move G) (o : Context G := none) : Calls G x.Reply := .ask (.inl (x, o)) .ret
+def lateRuns : Calls G ℕ := (·.2.1.length) <$> move (.online .look)
+def stores : Calls G (List (Party G × KeyInfo)) := (·.2.2) <$> move (.online .look)
+
+/-! ## Moves with the numbers of this scheme -/
+/-- Call an oracle, start a run, give a reply before or after the commit point, open an online phase, or end a batch. -/
+inductive Step (G : Setup)
+  | ora (z : Ora) | start (j : Party G) (t : Task G) | reply (c : ℕ) (r : Broadcast G) (p : Private G) (o : Context G)
+  | next (c : ℕ) (r : Broadcast G) (h : Bool → Party G → Vals) | sign (c : ℕ) (ts : List ℕ) (msg : Bytes) | abort (c : ℕ)
+/-- A start and a reply give the number of the run that they open, if any. -/
+abbrev Step.Ans : Step G → Type
+  | ora z => z.Ans | start .. => Option ℕ | reply .. => Response G × Option ℕ | sign .. => ℕ | _ => Response G
+abbrev Deed (G : Setup) := Step G ⊕ Aid G ⊕ Extra G
+abbrev Deed.Ans : Deed G → Type := Two Step.Ans (Two Aid.Ans Extra.Ans)
+abbrev Deeds (G : Setup) := Prog (Deed G) Deed.Ans
+/-- The task and the identifier of each run, the task and nonces of each identifier, the two numbers that a later run stores under, the
+public parts stored so far, and the game's numbers for them. -/
+structure Dict (G : Setup) where
+  (tasks : List (ℕ × Task G) := []) (rids : List (ℕ × Dig) := []) (sids : List (Dig × Task G × (Party G → ℕ ⊕ ℕ)) := [])
+  (late : List (ℕ × ℕ × ℕ) := []) (stored : List KeyInfo := []) (runs keys : List (ℕ × ℕ) := [])
+/-- The public part as the game names it. With same the numbers stay. -/
+def Dict.key (d : Dict G) (same : Bool) (k : KeyInfo) : KeyInfo :=
+  if same then k else { k with runNo := (d.runs.lookup k.runNo).getD 0, keyNo := (d.keys.lookup k.keyNo).getD 0 }
+def Dict.task (d : Dict G) (same : Bool) : Task G → Task G
+  | .batch S key K => .batch S (d.key same key) K | .reshare S key ρ => .reshare S (d.key same key) ρ | t => t
+/-- A run starts only on a stored sharing, and an identifier serves one task and one list of nonces. -/
+def Step.translate (same : Bool) : (x : Step G) → Dict G → Calls G (x.Ans × Dict G)
+  | .ora z, d => (·, d) <$> move (.online (.ora z))
+  | .start j t, d => if ∀ k ∈ keyIn t, k ∈ d.stored then do
+      let c ← move .look; let _ ← move (.start j (d.task same t)); let c' ← move .look
+      pure (if c.2 < c'.2 then (some c.2, { d with tasks := (c.2, t) :: d.tasks }) else (none, d))
+    else pure (none, d)
+  | .reply c r p o, d => do
+    let some t := d.tasks.lookup c | pure ((.quiet, none), d)
+    if (d.rids.lookup c).isNone ∧ ∃ x ∈ d.sids.lookup r.sid, x ≠ (t, r.nonces) then pure ((.quiet, none), d) else
+    let d := if (d.rids.lookup c).isNone then { d with rids := (c, r.sid) :: d.rids, sids := (r.sid, t, r.nonces) :: d.sids } else d
+    let n ← lateRuns; let y ← move (.reply c r p) o; let n' ← lateRuns
+    let no := code ((d.rids.lookup c).getD 0)
+    pure (if n < n' then ((y, some n), { d with late := (n, no, (keyIn t).elim no (·.keyNo)) :: d.late }) else ((y, none), d))
+  | .next c r h, d => do
+    let l ← stores; let y ← move (.online (.next c r ⟨fun _ => none, h, ∅⟩)); let l' ← stores
+    pure (y, match l'.head?, d.late.lookup c with
+      | some k, some x => if l.length < l'.length then { d with
+          stored := { k.2 with runNo := x.1, keyNo := x.2 } :: d.stored, runs := d.runs ++ [(x.1, k.2.runNo)], keys := d.keys ++ [(x.2, k.2.keyNo)] } else d
+      | _, _ => d)
+  | .sign c ts msg, d => do let n ← lateRuns; let _ ← move (.online (.sign c ts msg)); pure (n, d)
+  | .abort c, d => (·, d) <$> move (.abort c)
+def translate (same : Bool) : (x : Deed G) → Dict G → Calls G (x.Ans × Dict G)
+  | .inl x, d => x.translate same d
+  | .inr x, d => .ask (.inr x) fun y => .ret (y, d)
+/-- It names a share in the game that stands for the sharing of the forgery. -/
+def Dict.last (d : Dict G) (same : Bool) (f : Claim) : Calls G Win := (fun l => Win.forged
+  (if f.1 ∈ d.stored then l.findIdx fun x => decide (x.2 = d.key same f.1) else l.length) f.2.1 f.2.2) <$> stores
+
+/-! ## The books -/
+/-- A process that formed a message, the private part of the reply that it took, and whether it stored a share. -/
+structure Formed (G : Setup) where (seat : Seat G) (handed : Bool → Party G → Vals := 0) (wrote : Bool := false)
+structure Books (W : Wire G) where
+  (log : Log (layered W)) (shown : List ((Party G × Party G) × Dig)) (desk : Party G → Desk G := fun _ => {})
+  /-- Who made which ciphertext, the secrets that the adversary got, and the nonces drawn. -/
+  (knows : List (Option (Party G) × Party G × Ct) := []) (learnt : List ((Party G × Ct) × Short) := []) (drawn : List ((Party G × Dig × Task G) × Source) := [])
+  (roots : List (Dig × Task G × (Party G → ℕ ⊕ ℕ)) := []) (base : List ((Dig × Party G) × Base G) := []) (dealt : List ((Dig × Party G) × Message G) := [])
+  (formed : List ((Label × Dig × Party G) × Formed G) := []) (sent : List ((Dig × Party G) × Bytes) := []) (said : List ((Dig × Party G) × Message G) := [])
+  (made : List (Option (Handle G) × Party G × Party G × Dig × Tagged) := []) (fresh : List (Dig × Party G × Party G) := [])
+  (left : List (Dig × Party G × Party G × Mark) := []) (pads : List ((Label × Mark × Dig × Party G) × Stream) := [])
+  (failed : List ((Dig × Party G) × (Party G → PairStreams × PairStreams)) := []) (phases : List ((Dig × Party G) × ℕ) := []) (stored : List Dig := [])
+variable {W : Wire G}
+abbrev Act (W : Wire G) := StateT (Books W) (Deeds G)
+def aid (x : Aid G) : Deeds G x.Ans := .ask (.inr (.inl x)) .ret
+def cell (c : Cell G) : Deeds G c.Ans := aid (.cell c)
+def extra (c : Extra G) : Deeds G c.Ans := .ask (.inr (.inr c)) .ret
+def deed (x : Step G) : Deeds G x.Ans := .ask (.inl x) .ret
+variable (b : Books W)
+/-- The key of honest party i toward corrupt party j. -/
+def Books.key (i j : Party G) : Option (Handle G) → Deeds G Dig
+  | none => pure ((b.shown.lookup (pairOf i j)).getD 0)
+  | some h => do
+    let u ← extra (.half i j h); let v ← extra (.half j i h)
+    pure fun k => u k ^^^ v k
+def Books.Gave (l : Label) (v : Dig) (j : Party G) : Prop := (b.formed.lookup (l, v, j)).isSome
+/-- Party j has sent on the hash v, with the name h for its key toward i. -/
+def Books.Met (l : Label) (v : Dig) (j i : Party G) (h : Option (Handle G)) : Prop := ∃ x ∈ b.formed.lookup (l, v, j), x.seat.ring i = h
+/-- Each tag that i expects from an honest party of s under the names κ has left. -/
+def Books.Out (l : Label) (v : Dig) (s : Finset (Party G)) (i : Party G) (κ : Ring G) : Prop := ∀ j ∈ s.erase i \ G.corrupt, b.Met l v j i (κ j)
+def Books.Whole (l : Label) (v : Dig) (s : Finset (Party G)) : Prop :=
+  ∀ j ∈ s \ G.corrupt, ∃ x ∈ b.formed.lookup (l, v, j), b.Out l v s j x.seat.ring
+/-- The tag between i, which holds κ, and j: from i if out holds, and else to i. -/
+def Books.mark (i : Party G) (κ : Ring G) (l : Label) (j : Party G) (out : Bool) (v : Dig) : Deeds G Mark :=
+  let x := if out then (i, j) else (j, i)
+  if j ∈ G.corrupt then do cell (.base (.keyed (← b.key i j (κ j)) (.mark l x.1 x.2 v))) else extra (.mark (κ j) l x.1 x.2 v)
+def Books.echo (i : Party G) (κ : Ring G) (j : Party G) (out : Bool) (v : Dig) (e : Tagged) : Deeds G Mac :=
+  let x := if out then (i, j) else (j, i)
+  if j ∈ G.corrupt then do cell (.base (.keyed (← b.key i j (κ j)) (.echo x.1 x.2 v e))) else extra (.echo (κ j) x.1 x.2 v e)
+def Books.runKey (i : Party G) (κ : Ring G) (j : Party G) (rid : Dig) : Deeds G Dig :=
+  if j ∈ G.corrupt then do cell (.base (.keyed (← b.key i j (κ j)) (.run rid (pairOf i j))))
+  else if (b.failed.lookup (rid, i)).isSome then aid (.showKey rid (pairOf i j)) else pure 0
+def Books.sum (i : Party G) (κ : Ring G) (l : Label) (v : Dig) (s : Finset (Party G)) : Deeds G Mark :=
+  total <$> (others s i).mapM fun j => b.mark i κ l j false v
+/-- The name h of the key of i toward honest j is the true one: a stored or spare key, or one on the ciphertext of the draw behind j's nonce. -/
+def Books.truth (i j : Party G) (t : Task G) (nonces : Party G → Dig) (h : Option (Handle G)) : Deeds G Bool :=
+  if j ∉ mates i t then pure true else match h, b.drawn.lookup (j, nonces j, t) with
+    | some h, some s => (fun c => decide (c = h.from j i)) <$> extra (.sent j s t i)
+    | _, _ => pure false
+/-- The answers to a shadow. In a key run on the task t with these nonces, it holds the differences to the streams of the game. -/
+def Books.mock (i : Party G) (t : Task G) (nonces : Party G → Dig) : (x : Wish G) → Deeds G x.Ans
+  | .old _ (.ora z) => deed (.ora z)
+  | .old _ (.hash x) => cell (.base (.hash x.raw))
+  | .old _ (.nonce s) => cell (.nonce i s)
+  | .old κ (.check j v e y) => if j ∈ G.corrupt ∨ (κ j, j, i, v, e) ∈ b.made then (fun w => decide (y = w)) <$> b.echo i κ j false v e else pure false
+  | .old κ (.due v s y) => if b.Out .view v s i κ then (fun w => decide (y = w)) <$> b.sum i κ .view v s else pure false
+  | .old κ (.expects v j y) => if j ∈ G.corrupt ∨ b.Met .view v j i (κ j) then (fun w => decide (y = w)) <$> b.mark i κ .view j false v else pure false
+  | .old _ (.pub (.streams ..)) | .old _ (.pub (.bindKey ..)) | .old _ (.pub (.bindSeed ..)) | .old _ (.pub (.dither ..))
+  | .old _ (.seeds ..) | .old _ (.runKey ..) | .old _ (.tag ..) | .wide .. => pure 0
+  | .old _ (.pub x) => cell (.base x)
+  | .old _ (.close ..) => pure ([], [], [])
+  | .cts c => cell (.base (.hash (.part c.bytes)))
+  | .send s t j => extra (.sent i s t j)
+  | .flow j h rid out => let x := if out then (i, j) else (j, i)
+    if j ∈ G.corrupt then do
+      pure (update (← cell (.base (.streams (← b.runKey i (fun _ => h) j rid) x.1 x.2))) .online (← extra (.base (.pad (← b.key i j h) rid x.1 x.2))))
+    else do if ← b.truth i j t nonces h then pure 0 else extra (.off h rid x.1 x.2)
+def Books.mended (i : Party G) (a : Seat G) : Seat G := let p := a.proc; let y := b.said.lookup (p.th, i)
+  { a with proc.memory := ⟨p.memory.batch.map (told y), fun k => (p.memory.phases k).map
+      (told (if k = 0 then y else b.said.lookup ((p.phase (k - 1)).2, i)))⟩ }
+
+/-! ## The steps -/
+def setBase (rid : Dig) (j : Party G) (p : Base G) : Act W Unit := modify fun b => { b with base := ((rid, j), p) :: b.base }
+def tagged (i : Party G) (κ : Ring G) (v : Dig) (f : Face G) (y : Message G) : Act W (Party G → Mac) := do
+  let b ← get; let e (j : Party G) := W.said f i (y.entry j)
+  let tags ← if i ∈ f.echo then (each G.n fun j => b.echo i κ j true v (e j) : Deeds G _) else pure 0
+  set { b with said := ((v, i), y) :: b.said, made := (if i ∈ f.echo then (List.finRange G.n).map fun j => (κ j, i, j, v, e j) else []) ++ b.made }
+  pure tags
+/-- The first process under an identifier that holds the key, or makes it, starts the runs of all parties. -/
+def starting (a : Proc G) : Act W Unit := do
+  let b ← get
+  if (b.roots.lookup a.rid).isNone then
+    let l ← (honest (everyone a.t)).mapM fun j => ((fun c => (j, c.elim (.inr 0) Sum.inl)) <$> deed (.start j a.t) : Deeds G _)
+    set { b with roots := (a.rid, a.t, fun j => (l.lookup j).getD (.inr 0)) :: b.roots }
+/-- The run of party i takes the reply to round 1, once, with these streams. -/
+def firstReply (i : Party G) (a : Proc G) (named : Names G) : Act W Unit := do
+  let b ← get
+  let some (t, root) := b.roots.lookup a.rid | pure ()
+  let (none, .inl no) := (b.dealt.lookup (a.rid, i), root i) | pure ()
+  let keyRun : Bool := ¬ t matches .batch ..
+  let (y, _) ← (deed (.reply no { nonces := root, sid := a.rid } ⟨named, 0, ∅⟩ (some (a.sown i, a.rid, keyRun))) : Deeds G _)
+  set { b with dealt := ((a.rid, i), bodyOf y) :: b.dealt, base := ((a.rid, i), ⟨no, i ∈ t.rounders ∧ ¬ keyRun, none, false, none⟩) :: b.base }
+/-- Round 2 of a batch. -/
+def dealing (i : Party G) (a : Seat G) : Act W (Word G) := do
+  let p := a.proc; starting p; let b ← get
+  let named ← (each G.n fun j => if j ∈ G.corrupt then do
+    let k ← b.runKey i a.ring j p.rid; pure (some (← cell (.base (.streams k i j)), ← cell (.base (.streams k j i)))) else pure none : Deeds G _)
+  firstReply i p named
+  let y := ((← get).dealt.lookup (p.rid, i)).getD {}
+  let u ← (places p.t i).mapM fun c => (aid (.bindSeed (p.sown i) c) : Deeds G _)
+  let v ← (partners p.t i).mapM fun j => (if j ∈ G.corrupt then do cell (.base (.bindKey (← b.runKey i a.ring j p.rid) p.rid (pairOf i j)))
+    else aid (.bindKey p.rid (pairOf i j)) : Deeds G _)
+  modify fun b => { b with said := ((p.th, i), y) :: b.said }
+  pure (.deal y u v)
+/-- Round 2 of a key run: the deal of the game plus the deal d of the shadow. -/
+def greeting (i : Party G) (p : Proc G) (d : Message G) : Act W (Word G) := do
+  if i ∈ p.t.parties then starting p; firstReply i p fun _ => none
+  let y : Message G := { deal := (((← get).dealt.lookup (p.rid, i)).getD {}).deal + d.deal }
+  modify fun b => { b with said := ((p.th, i), y) :: b.said }
+  pure (.deal y [] [])
+def marking (i : Party G) (l : Label) (v : Dig) (s : Finset (Party G)) (last : Bool) (x : Formed G) : Act W (List Mark × List Dig) := do
+  let b ← get; let κ := x.seat.ring
+  let give ← (others s i).mapM fun j => (b.mark i κ l j true v : Deeds G _)
+  if ¬ b.Gave l v i then
+    let new := ((others s i).filter fun j => j ∉ G.corrupt ∧ ¬ b.Met l v j i (κ j)).map (v, ·, i)
+    let out := (((others s i).zip give).filter fun y => (v, i, y.1) ∈ b.fresh ∧ b.Met l v y.1 i (κ y.1)).map fun y => (v, i, y.1, y.2)
+    set { b with formed := ((l, v, i), x) :: b.formed, fresh := new ++ b.fresh, left := out ++ b.left }
+  let b ← get
+  let hashes ← if last then (others s i).mapM fun j => (if (v, j, i) ∈ b.fresh then cell (.markHash v j i) else do
+    cell (.base (.markHash v j i (← b.mark i κ l j false v))) : Deeds G _) else pure []
+  pure (give, hashes)
+def opening (l : Label) (v : Dig) (s : Finset (Party G)) (j : Party G) (κ : Ring G) (m : Bytes) : Act W Unit := do
+  let b ← get; let y ← b.sum j κ l v s; let c ← cell (.cover l v j)
+  set { b with pads := ((l, y, v, j), shifted c (List.replicate 48 0 ++ m)) :: b.pads }
+def Books.pad (l : Label) (v : Dig) (s : Finset (Party G)) (i : Party G) (κ : Ring G) : Deeds G Stream := do
+  let y ← b.sum i κ l v s; (b.pads.lookup (l, y, v, i)).elim (cell (.base (.cover l y v i))) pure
+/-- The message of party j in a key run. The echo after a write is empty. -/
+def keyMessage (j : Party G) (x : Formed G) : Act W (Message G) := if x.wrote then pure {} else do
+  let a := x.seat.proc; let r := a.past.headD {}
+  firstReply j a fun _ => none
+  let some p := (← get).base.lookup (a.rid, j) | pure {}
+  if p.rounds then pure {} else
+  match p.load with
+  | some c => bodyOf <$> (deed (.next c r x.handed) : Deeds G _)
+  | none => do
+    let named (k : Party G) := if k ∈ G.corrupt then a.memory.batch.map (·.own.streams k) else none
+    let (y, n) ← (deed (.reply p.no r ⟨named, x.handed, ∅⟩ (some (a.sown j, a.th, true))) : Deeds G _)
+    setBase a.rid j { p with load := n }
+    pure (bodyOf y)
+/-- The message of party j, as in Sealed/Reduction for a batch. -/
+def message (j : Party G) (x : Formed G) : Act W (Message G × Option (Option (Sown G × Dig))) := do
+  let a := x.seat.proc; let b ← get; let r := a.past.headD {}; let salt := (a.past.getLastD {}).sid
+  if ¬ a.t matches .batch .. then (·, none) <$> keyMessage j x else
+  match b.failed.lookup (a.rid, j), b.base.lookup (a.rid, j) with
+  | some keys, _ => do
+    let d ← (if j ∈ a.t.rounders then nth <$> each 64 fun c => ditherAt j <$> aid (.dither (a.sown j) salt c) else pure 0 : Deeds G _)
+    pure (a.memory.batch.elim {} fun y => y.log.head?.elim {} (·.1.body ⟨keys, y.own.received, d⟩), some none)
+  | none, some p => match p.load with
+    | some c => (bodyOf ·, none) <$> (deed (.next c r x.handed) : Deeds G _)
+    | none => do
+      let _ ← aid (.bindSeed (a.sown j) 0)
+      let (y, n) ← (deed (.reply p.no r ⟨fun _ => none, x.handed, ∅⟩ (some (a.sown j, salt, false))) : Deeds G _)
+      let drawn := p.drawn.getD (a.sown j, salt)
+      setBase a.rid j { p with load := n, drawn := some drawn }
+      pure (bodyOf y, some (some drawn))
+  | none, none => pure ({}, none)
+def plain (j : Party G) (x : Formed G) : Act W Bytes := do
+  let a := x.seat.proc; let (y, o) ← message j x; let tags ← tagged j x.seat.ring a.th (faceOf a.memory 0) y
+  let seeds ← (each 64 fun c => match y.seeds c, o with
+    | some d, some (some o) => do aid (.setDither o.1 o.2 c d); aid (.showSeed (a.sown j) c)
+    | some _, some none => aid (.showSeed (a.sown j) c)
+    | _, _ => pure 0 : Deeds G _)
+  pure (a.bytes j (formOf W) y seeds tags)
+/-- The first write under an identifier. All honest parties that store take the reply in the game. -/
+def storing (a : Proc G) (key : KeyInfo) : Act W Unit := do
+  if a.rid ∉ (← get).stored then
+    for j in honest (G.members key.committee) do
+      let some c := ((← get).base.lookup (a.rid, j)).bind (·.load) | pure ()
+      let _ ← (deed (.next c (a.past.headD {}) 0) : Deeds G _)
+    modify fun b => { b with stored := a.rid :: b.stored }
+/-- A sealed round. Each message whose key is now out opens. The tags of round 3 of a key run lie on empty entries, so they count from
+the sending on. -/
+def sealing (i : Party G) (x : Formed G) : Act W (Word G) := do
+  let a := x.seat.proc; let v := a.th; let s := tagging a.t a.depth; let again := (← get).Gave .view v i
+  let (give, hashes) ← marking i .view v s (¬ a.live) x
+  if ¬ again then
+    if ¬ a.t matches .batch .. ∧ a.depth = 2 then
+      modify fun b => { b with made := (List.finRange G.n).map (fun j => (x.seat.ring j, i, j, v, W.said (faceOf a.memory 0) i 0)) ++ b.made }
+    let b ← get
+    for j in (honest s).erase i do
+      let some y := b.formed.lookup (.view, v, j) | pure ()
+      if b.Out .view v s j y.seat.ring ∧ (b.said.lookup (v, j)).isNone then opening .view v s j y.seat.ring (← plain j y)
+    let body ← if b.Out .view v s i x.seat.ring then do
+        let m ← plain i x
+        pure (under (← (← get).pad .view v s i x.seat.ring) (List.replicate 48 0 ++ m))
+      else (fun c => under c (List.replicate (48 + W.size a.t i a.past) 0)) <$> (cell (.cover .view v i) : Deeds G _)
+    modify fun b => { b with sent := ((v, i), body) :: b.sent }
+  pure (.sealed (give, hashes, ((← get).sent.lookup (v, i)).getD []))
+def shownBy (j : Party G) (x : Seat G) : Act W Bytes := do
+  let b ← get; let a := x.proc
+  let seeds ← (places a.t j).mapM fun c => (if (b.failed.lookup (a.rid, j)).isSome then aid (.showSeed (a.sown j) c) else pure 0 : Deeds G _)
+  pure (disclosure seeds (← (partners a.t j).mapM fun k => (b.runKey j x.ring k a.rid : Deeds G _)))
+def ending (rid : Dig) (j : Party G) : Act W Unit := do
+  let some p := (← get).base.lookup (rid, j) | pure ()
+  let Response.disclosed keys d ← (deed (.abort p.no) : Deeds G (Response G)) | pure ()
+  let _ ← (each G.n fun k => do aid (.setStreams rid j k (keys k).1); aid (.setStreams rid k j (keys k).2) : Deeds G _)
+  let _ ← ((p.drawn.filter fun _ => p.rounds).elim (pure 0) fun x => each 64 fun c => aid (.setDither x.1 x.2 c (d c)) : Deeds G _)
+  modify fun b => { b with failed := ((rid, j), keys) :: b.failed }
+def stopping (i : Party G) (x : Seat G) : Act W (Word G) := do
+  let a := x.proc; let s := a.t.parties; let again := (← get).Gave .failed a.rid i
+  let (give, hashes) ← marking i .failed a.rid s true { seat := x }
+  let b ← get; let seat (j : Party G) := ((b.formed.lookup (.failed, a.rid, j)).map (·.seat)).getD x
+  if b.Whole .failed a.rid s then
+    if ¬ again then
+      for j in honest s do ending a.rid j
+      for j in (honest s).erase i do opening .failed a.rid s j (seat j).ring (← shownBy j (seat j))
+    let m ← shownBy i x
+    pure (.sealed (give, hashes, under (← (← get).pad .failed a.rid s i x.ring) (List.replicate 48 0 ++ m)))
+  else
+    let d ← (places a.t i).mapM fun c => (aid (.addSeeds (a.sown i) ((seat i).proc.sown i) c) : Deeds G _)
+    let c ← cell (.cover .failed a.rid i)
+    pure (.sealed (give, hashes, under c (List.replicate 48 0 ++ disclosure d ((partners a.t i).map fun _ => 0))))
+def beginning (a : Proc G) (v : Dig) (request : List ℕ × Bytes) : Act W Unit :=
+  for j in honest a.t.signers do
+    let some p := (← get).base.lookup (a.rid, j) | pure ()
+    let some c := p.load | pure ()
+    if ¬ p.ready then
+      let _ ← (deed (.next c (a.past.headD {}) 0) : Deeds G _); setBase a.rid j { p with ready := true }
+    let n ← (deed (.sign c request.1 request.2) : Deeds G _)
+    modify fun b => { b with phases := ((v, j), n) :: b.phases }
+def speaking (i : Party G) (x : Seat G) (k : ℕ) (y : Broadcast G × (Bool → Party G → Vals)) : Act W (Word G) := do
+  let a := x.proc
+  let some run := a.memory.phases (k + 1) | pure .nothing
+  let (v, th) := a.phase k
+  if ((← get).phases.lookup (v, i)).isNone then beginning a v (run.transcript.past.getD 1 {}).request
+  let b ← get
+  let z ← (b.said.lookup (th, i)).elim (bodyOf <$> (deed (.next ((b.phases.lookup (v, i)).getD 0) y.1 y.2) : Deeds G _)) pure
+  pure (.clear z (← tagged i x.ring th (faceAt run) z))
+/-- The true word for the word of a shadow, which went from a to a' and stored under the public part key, if any. -/
+def truly (i : Party G) (a a' : Seat G) (key : Option KeyInfo) : Given G → Word G → Act W (Word G)
+  | .greet .., .deal d .. => greeting i a'.proc d
+  | .layer (.first ..), .deal .. => dealing i a'
+  | .layer (.reply _ handed ..), .sealed _ => do key.elim (pure ()) (storing a'.proc); sealing i ⟨a', handed, key.isSome⟩
+  | .layer .stop, .sealed _ => stopping i a
+  | .layer (.sign k _), .clear .. => (.clear {} ·) <$> tagged i a.ring (a'.proc.phase k).1 (faceOf a'.proc.memory (k + 1)) {}
+  | .layer (.online k x _), .clear .. => speaking i a' k
+      ((a.proc.memory.phases (k + 1)).elim ({}, 0) fun b => formed (formOf W) (faceAt b) (only a.proc.t.signers x))
+  | _, w => pure w
+def giving (i : Party G) (x : Command (types G Unit) ⊕ Order G) : Act W (Said G) := do
+  let b ← get; let d := b.desk i
+  let d := { d with procs := fun p => (d.procs p).map (b.mended i) }
+  let c : Task G × (Party G → Dig) := match x with
+    | .inr (.give p (.greet nonces ..)) => ((d.procs p).elim (.keygen 0) (·.proc.t), nonces) | _ => (.keygen 0, 0)
+  let (y, d') ← ((d.step i W x).via (b.mock i c.1 c.2) : Deeds G _)
+  set { b with desk := update b.desk i d' }
+  match x, y.word with
+  | .inr (.start _ t s _), .nonce u => do modify fun b => { b with drawn := b.drawn ++ [((i, u, t), s)] }; pure y
+  | .inr (.give p z), w => match d.procs p, d'.procs p with
+    | some a, some a' => (fun w => { y with word := w }) <$> truly i a a' y.stored z w
+    | _, _ => pure y
+  | _, _ => pure y
+/-- One step of honest machine i. The shadow reads the bytes, and its run gives the forms of the answer. -/
+def stepping (i : Party G) : Command (types G Unit) ⊕ Order G → Act W (Said G)
+  | .inr (.feed p y) => do
+    let b ← get
+    let x ← ((((b.desk i).procs p).elim (pure (.layer .pass)) fun a => (b.mended i a).reads i W y).via (b.mock i (.keygen 0) 0) : Deeds G _)
+    let z ← giving i (.inr (.give p x))
+    pure { z with word := printed i (formOf W) (((← get).desk i).face p y) z.word }
+  | x => giving i x
+def Books.ask : (x : Point G) → Deeds G x.Ans
+  | .cover l y v i => (b.pads.lookup (l, y, v, i)).elim (cell (.base (.cover l y v i))) pure
+  | .markHash v j i y => if (v, j, i, y) ∈ b.left then cell (.markHash v j i) else cell (.base (.markHash v j i y))
+  | x => aid (.ask x)
+/-- The adversary's calls of the KEM. -/
+def Books.kem (c : Option (Party G)) : (x : Kem G) → Deeds G (x.Ans × Books W)
+  | .encaps j m => (fun y => (y, { b with knows := (c, j, y) :: b.knows })) <$> extra (.made j m)
+  | .secret j y => if c = some j ∨ (c, j, y) ∈ b.knows then (fun k => (k, { b with learnt := ((j, y), k) :: b.learnt })) <$> extra (.secret j y)
+    else pure (0, b)
+/-- A call under a secret that the adversary got meets the half of a pair key. -/
+def Books.more : (x : More G) → Deeds G x.Ans
+  | .half k i j h => if ((j, h.from i j), k) ∈ b.learnt then extra (.half i j h) else extra (.base (.half k i j h))
+  | x => extra (.base x)
+def inFront : (x : Threshold.Move (layered W)) → Books W → Deeds G (x.Reply × Books W)
+  | .oracle (.inl (.inl z)), b => (·, b) <$> deed (.ora z)
+  | .oracle (.inl (.inr x)), b => (·, b) <$> b.ask x
+  | .oracle (.inr x), b => (·, b) <$> b.more x
+  | .step i run x, b => if ¬ b.log.Corrupt i ∧ (x.isLeft → ∀ t, ¬ b.log.Started i run t) then
+      (fun y => (some (y.1, []), { y.2 with log := b.log.add (.step i run x y.1 []) })) <$> (stepping i x).run b
+    else pure (none, b)
+  | .corrupt _, b => pure (none, b)
+  | .ideal c x, b => if ∀ i ∈ c, b.log.Corrupt i then (fun y => (some y.1, y.2)) <$> b.kem c x else pure (none, b)
+abbrev Start (W : Wire G) := (types G Unit).Pub × (Party G → Option (layered W).State)
+def atFirst (W : Wire G) : Deeds G (Start W × Books W) := do
+  let shown ← (corruptPairs G).mapM fun p => (p, ·) <$> sample (unif Dig)
+  let hedge ← sample (unif (Party G → Dig))
+  pure ((([], ()), fun i => if i ∈ G.corrupt then some ((fun j => (shown.lookup (pairOf i j)).getD 0, hedge i), {}) else none),
+    { log := ⟨([], ()), G.corrupt.toList.map .corrupt⟩, shown := shown })
+/-- The books, with their moves in the words of the game. -/
+def first (W : Wire G) (same : Bool := false) : Calls G (Start W × Books W × Dict G) := (fun r => (r.1.1, r.1.2, r.2)) <$> (atFirst W).serve (translate same) {}
+def front (x : Threshold.Move (layered W)) (s : Books W × Dict G) (same : Bool := false) : Calls G (x.Reply × Books W × Dict G) :=
+  (fun r => (r.1.1, r.1.2, r.2)) <$> (inFront x s.1).serve (translate same) s.2
+def last (f : Claim) (s : Books W × Dict G) (same : Bool := false) : Calls G Win := s.2.last same f
+def route : (x : Call G) → Shelf G → Prog (Move G ⊕ Cell G ⊕ Extra G) (Two Move.Reply (Two Cell.Ans Extra.Ans)) (x.Ans × Shelf G)
+  | .inl x, u => .ask (.inl x.1) fun y => .ret (y, u)
+  | .inr (.inl x), u => (x.serve u).via fun c => .ask (.inr (.inl c)) .ret
+  | .inr (.inr c), u => .ask (.inr (.inr c)) fun y => .ret (y, u)
+/-- The reduction. -/
+def unlayer (W : Wire G) : Common.Layer (Start W) (Threshold.Move.Reply (S := layered W)) Claim Unit (Move.Reply (G := G)) Win where
+  σ := (Books W × Dict G) × Shelf G
+  Z := Cell G ⊕ Extra G
+  V := Two Cell.Ans Extra.Ans
+  ν := laws Cell.law Extra.law
+  first _ := (fun r => (r.1.1, r.1.2, r.2)) <$> (first W).serve route {}
+  host x s := (fun r => (r.1.1, r.1.2, r.2)) <$> (front x s.1).serve route s.2
+  last f s := Prod.fst <$> (last f s.1).serve route s.2
+end MoulinMajority.Sealed.OnBytes.Keys

@@ -1,0 +1,61 @@
+spec difference0 openMinus 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+in range 0 0 : 0
+in range 0 0 : 1
+in range 0 0 : 2
+in range 0 0 : 3
+in range 0 0 : 4
+in range 0 0 : 5
+in range 0 0 : 6
+in range 0 0 : 7
+in range 0 0 : 8
+in range 0 0 : 9
+in range 0 0 : 10
+in range 0 0 : 11
+in range 0 0 : 12
+in range 0 0 : 13
+in range 0 0 : 14
+in range 0 0 : 15
+in range 0 0 : 16
+in range 0 0 : 17
+in range -0x20000080 0x20000080 : 18
+in range -0x20000080 0x20000080 : 19
+in range -0x20000080 0x20000080 : 20
+in range -0x20000080 0x20000080 : 21
+in range -0x20000080 0x20000080 : 22
+in range -0x20000080 0x20000080 : 23
+in range -0x20000080 0x20000080 : 24
+in range -0x20000080 0x20000080 : 25
+in range -0x20000080 0x20000080 : 26
+in range -0x20000080 0x20000080 : 27
+in range -0x20000080 0x20000080 : 28
+in range -0x20000080 0x20000080 : 29
+in range -0x20000080 0x20000080 : 30
+in range -0x20000080 0x20000080 : 31
+in range -0x20000080 0x20000080 : 32
+in range -0x20000080 0x20000080 : 33
+in range -0x20000080 0x20000080 : 34
+in range -0x10000080 0x10000080 : 35
+in elem 0*1 1*2^29 2*2^58 3*2^87 4*2^116 5*2^145 6*2^174 7*2^203 8*2^232 9*2^261 10*2^290 11*2^319 12*2^348 13*2^377 14*2^406 15*2^435 16*2^464 17*2^493
+in elem 18*1 19*2^29 20*2^58 21*2^87 22*2^116 23*2^145 24*2^174 25*2^203 26*2^232 27*2^261 28*2^290 29*2^319 30*2^348 31*2^377 32*2^406 33*2^435 34*2^464 35*2^493
+out range -0x20000080 0x20000080 : 0
+out range -0x20000080 0x20000080 : 1
+out range -0x20000080 0x20000080 : 2
+out range -0x20000080 0x20000080 : 3
+out range -0x20000080 0x20000080 : 4
+out range -0x20000080 0x20000080 : 5
+out range -0x20000080 0x20000080 : 6
+out range -0x20000080 0x20000080 : 7
+out range -0x20000080 0x20000080 : 8
+out range -0x20000080 0x20000080 : 9
+out range -0x20000080 0x20000080 : 10
+out range -0x20000080 0x20000080 : 11
+out range -0x20000080 0x20000080 : 12
+out range -0x20000080 0x20000080 : 13
+out range -0x20000080 0x20000080 : 14
+out range -0x20000080 0x20000080 : 15
+out range -0x20000080 0x20000080 : 16
+out range -0x10000080 0x10000080 : 17
+out elem 0*1 1*2^29 2*2^58 3*2^87 4*2^116 5*2^145 6*2^174 7*2^203 8*2^232 9*2^261 10*2^290 11*2^319 12*2^348 13*2^377 14*2^406 15*2^435 16*2^464 17*2^493
+line * -1 v1
+outs 2
+end

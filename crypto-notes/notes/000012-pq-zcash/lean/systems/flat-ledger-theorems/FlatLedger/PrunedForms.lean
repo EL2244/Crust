@@ -1,0 +1,68 @@
+import FlatLedger.PrunedValidator
+/-! The forms that the pruned validator accepts, each with the statement that it derived. -/
+set_option linter.unusedSimpArgs false
+set_option linter.deprecated false
+namespace FlatLedger.Par
+variable {W : Type} {P : Par W}
+abbrev Trail (P : Par W) := List (P.Mined × P.Stmt)
+def trailStep (δ : ℕ) (u : St W × Trail P) : Op P → St W × Trail P
+  | .apply b ev => match u.1.apply δ b with
+    | some (s', xs) => if ev xs then (s', u.2 ++ (block u.1.len b).zip xs) else u
+    | none => u
+  | .undo => if 0 < u.1.len ∧ u.1.hi < u.1.len + δ then (u.1.undo P, u.2.filter (·.1.t < u.1.len - 1)) else u
+/-- The state moves as St.step does; the trail is only recorded. -/
+theorem trailStep_state (δ : ℕ) (u : St W × Trail P) (o) : (trailStep δ u o).1 = (u.1.step δ o).1 := by
+  cases o with
+  | undo => simp only [trailStep, St.step]; split_ifs <;> rfl
+  | apply b ev =>
+    simp only [trailStep, St.step]
+    cases u.1.apply δ b with
+    | none => rfl
+    | some r => simp only []; split_ifs <;> rfl
+def trail (δ : ℕ) (ops : List (Op P)) : St W × Trail P := ops.foldl (trailStep δ) (P.st0, [])
+def Inv (δ : ℕ) (u : St W × Trail P) : Prop :=
+  Rep δ u.1 (u.2.map (·.1)) ∧ ∀ z ∈ u.2, z.2 = stmt (u.2.map (·.1)) z.1.f
+theorem Inv.step {δ} {u : St W × Trail P} (I : Inv δ u) (o) : Inv δ (trailStep δ u o) := by
+  obtain ⟨R, S⟩ := id I
+  have le : ∀ z ∈ u.2, z.1.f.l ≤ z.1.t ∧ z.1.t < u.1.len := fun z hz =>
+    ⟨(R.valid.each _ (List.mem_map_of_mem hz)).since, R.valid.below _ (List.mem_map_of_mem hz)⟩
+  cases o with
+  | undo =>
+    simp only [trailStep]
+    split_ifs with c
+    · have e : (u.2.filter (·.1.t < u.1.len - 1)).map (·.1) = pre (u.2.map (·.1)) (u.1.len - 1) := by
+        rw [pre, List.filter_map]; rfl
+      refine ⟨e ▸ R.undo c.1 c.2, fun z hz => ?_⟩
+      have m := (List.mem_filter.mp hz).1
+      have := le z m
+      rw [e, S z m]; simp only [stmt]; rw [pre_pre _ (by omega)]
+    · exact I
+  | apply b ev =>
+    simp only [trailStep]
+    cases hs : u.1.apply δ b with
+    | none => exact I
+    | some r =>
+      obtain ⟨V, e1, e2, e3, R'⟩ := (R.apply b).1 r hs
+      obtain ⟨s', xs⟩ := r
+      simp only at e1 e2 e3 R' ⊢
+      split_ifs with c
+      · have e : (u.2 ++ (block u.1.len b).zip xs).map (·.1) = u.2.map (·.1) ++ block u.1.len b := by
+          rw [List.map_append, List.map_fst_zip (by simp [e1, block])]
+        refine ⟨e ▸ R', fun z hz => ?_⟩
+        rw [e]
+        rcases List.mem_append.mp hz with m | m
+        · have := le z m
+          rw [S z m, stmt_stable _ _ _ (by omega) block_t]
+        · rw [e1, block, List.zip_map'] at m
+          obtain ⟨f, -, rfl⟩ := List.mem_map.mp m
+          rfl
+      · exact I
+/-- After any moves the accepted forms meet the unpruned rules, and the derived statements are the unpruned ones. -/
+theorem trail_ok (δ : ℕ) (ops : List (Op P)) : Valid (trail δ ops).1.len ((trail δ ops).2.map (·.1)) ∧
+    ∀ z ∈ (trail δ ops).2, z.2 = stmt ((trail δ ops).2.map (·.1)) z.1.f := by
+  have : ∀ u : St W × Trail P, Inv δ u → Inv δ (ops.foldl (trailStep δ) u) := by
+    induction ops with
+    | nil => exact fun _ h => h
+    | cons o ops ih => exact fun u h => ih _ (h.step o)
+  exact (this _ ⟨rep0 δ, by simp⟩).imp_left (·.valid)
+end FlatLedger.Par

@@ -1,0 +1,71 @@
+import Glaze.Game.Statement
+import Common.Tools.GaussReject
+
+/-! # Glaze at `T < N`: forgery reduces to grid MLWE and SelfTargetMSIS
+
+Game 9 of proofs/glaze.md, with its lemma K and lemmas E1 to E3 of proofs/rime-variants.md. The forger sees all estimates, so the piece of
+`U` is a Gaussian around a known real centre. Grid MLWE has a secret of this kind, and `toOpen` turns its instance into the open
+values and `t`. Grid MLWE is not ML-DSA-65's instance. Its deviations are about 7.2 and 1.47, where the standard has 2.58 on both parts. Lemma E4
+links it to MLWE with continuous errors (`Statement/Continuous`, `Statement/Decision`). Lemma E5 links it to integer errors of smaller deviations, for tests
+that rarely accept a uniform vector, as a forger's test does (`Statement/Integer`). The map draws exactly, and it repeats each of 2,816 trials
+until the trial is kept, so its time is bounded in the mean only. -/
+noncomputable section
+namespace Glaze.Game
+open Common hiding Vec
+open Common.Gauss JointTest Function Classical
+open Finset hiding image
+
+/-- The secret of grid MLWE has Gaussian coefficients of deviations `σ` on the grid `ℤ/64`. This gives its fraction, in units of
+`1/64`, and its integer part. -/
+def onGrid (σ : ℝ × ℝ) : PMF (Pair × Pair) := (gauss₂ (64 * σ.1) (64 * σ.2)).map fun x =>
+  ((fun i => x.1 i % 64, fun i => x.2 i % 64), (fun i => x.1 i / 64, fun i => x.2 i / 64))
+/-- **Grid MLWE.** Given the matrix and the fraction, tell the image of the integer part from a uniform vector. -/
+def gridMlwe (σ : ℝ × ℝ) (D : Pair → World.rom.Distinguisher (Common.Vec 6 Fq)) : ℝ := decides (onGrid σ) D
+
+/-- The deviations `σ₀` of Table 3a, by `T` and `N`. -/
+def Row.grid (ρ : Row) : ℚ × ℚ := (List.lookup (ρ.T, ρ.N) [((5, 7), 7.1982, 1.4666), ((6, 9), 7.1995, 1.4726),
+  ((7, 10), 7.1996, 1.4735), ((8, 12), 7.1998, 1.4744), ((9, 13), 7.1999, 1.4745), ((11, 15), 7.1998, 1.4743),
+  ((13, 19), 7.1999, 1.4746), ((14, 20), 7.1999, 1.4746)]).getD 0
+/-- The budget `1/α + 1/α₀ + ∑ C(m, g)/α_g`. -/
+def Row.budget (ρ : Row) : ℚ := 1 / ρ.α + ρ.α₀.elim 0 (1 / ·) + ∑ g : Fin ρ.groups.length, ρ.m.choose (g + 1) / ρ.groups[g]
+
+variable {ρ : Row} (U : PieceSet ρ)
+/-- The group has an estimate, and the estimate holds the piece of `U`. -/
+def Holds (G : Finset (Party ρ)) : Prop := Disjoint U.1 G ∧ (ρ.noise G).isSome
+abbrev Holder := {G // Holds U G}
+/-- The variance of the noise of a group, in units of `ρ²`. -/
+def Row.var (ρ : Row) (G : Finset (Party ρ)) : ℚ := (ρ.noise G).getD 0
+/-- One coefficient of the *bare* estimates, each the piece of `U` plus a noise, in a part where `ρ` is `x`. -/
+def bare (x : ℝ) : PMF (Holder U → ℤ) := do
+  let s ← gauss (√ρ.α * x); indep fun G => (s + ·) <$> gauss (√(ρ.var G.1) * x)
+/-- One trial for a coefficient with the fraction `r/64` and the deviation `σ` on the grid. It draws true bare estimates `y`, and an
+integer `j` near `r/64` plus the centre of the piece given `y`. The variance of `j` is the gap between `x²` over the budget and `σ²`.
+The bit says whether the trial is kept. `theta g u` is the sum of the Gaussian weights around `u`, which is largest at `u = 0`. -/
+def trial (x σ : ℝ) (r : ℤ) : PMF (((Holder U → ℤ) × ℤ) × Bool) := do
+  let g := √(x ^ 2 / ρ.budget - σ ^ 2)
+  let y ← bare U x; let u : ℝ := r / 64 + (∑ G, y G / ρ.var G.1) / ρ.budget
+  pure ((y, ← gauss g u), ← biased (.ofReal (theta g u / theta g 0)))
+/-- The first trial that is kept. -/
+def kept (x σ : ℝ) (r : ℤ) : PMF ((Holder U → ℤ) × ℤ) := (·.1) <$> given (trial U x σ r) (·.2)
+/-- **The map.** From the fraction `r` alone it draws the open values and a shift `u`, and `t` is the vector of the instance plus the image
+of `u`. The other pieces and the estimates that do not hold the piece of `U` come from a deal of its own. -/
+def toOpen (r : Pair) : PMF (Deal ρ × Pair) := do
+  let a ← each _ fun i => kept U 7.2 ρ.grid.1 (r.1 i); let b ← each _ fun i => kept U 1.475 ρ.grid.2 (r.2 i)
+  let d ← deal ρ; let s := update d.piece U 0
+  let o : Deal ρ := ⟨s, fun G => if h : Holds U G then
+    ∑ V with Disjoint V.1 G, s V + (fun i => (a i).1 ⟨G, h⟩, fun i => (b i).1 ⟨G, h⟩) else d.estimate G⟩
+  pure (o, (fun i => (a i).2, fun i => (b i).2) + o.secret)
+
+/-- **At `T < N`, forgery reduces to grid MLWE and SelfTargetMSIS.** The solver for SelfTargetMSIS draws a fraction of its own. -/
+def ToGrid : Prop := Each fun Γ n C U j A => Γ.ρ.T < Γ.ρ.N →
+  let σ : ℝ × ℝ := (Γ.ρ.grid.1, Γ.ρ.grid.2); let B := forger n C U j A
+  advantage n C A ≤ n.bound Γ.ρ.m ((1 + 2⁻¹ ^ 16) *
+    (gridMlwe σ (fun r a b => do let o ← sample (toOpen U r); accepting B o.1 a (b + image a.2 o.2)) +
+      World.rom.stmsis65 (solving (do let x ← onGrid σ; (·.1) <$> toOpen U x.1) B)))
+/-- **The budget** is at most 1 on each row. It is the sum of the precisions of the piece of `U` and of the noises on it, for each `U`. -/
+def Budget : Prop := ∀ ρ ∈ rows, ρ.budget ≤ 1 ∧ ∀ U : PieceSet ρ, 1 / ρ.α + ∑ G : Holder U, 1 / ρ.var G.1 = ρ.budget
+/-- **The cost of the map.** Each trial is kept with a chance of at least `1/32`. -/
+def Keeps : Prop := ∀ ρ ∈ rows, ρ.T < ρ.N → ∀ (U : PieceSet ρ) r,
+  1 / 32 ≤ (trial U 7.2 ρ.grid.1 r).map (·.2) true ∧ 1 / 32 ≤ (trial U 1.475 ρ.grid.2 r).map (·.2) true
+
+end Glaze.Game

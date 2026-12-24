@@ -1,0 +1,14 @@
+// leaf proofs end to end: honest runs, key extraction from two responses, simulation, false statements
+use escrow_seal::{base::*,leaf::*,relation::*};
+fn main(){for ppk in[0,1]{let mut sh=Sh::new(ppk,42,0,65535,90.,4,2);let l=sh.l.clone();let nt=l.nt;let mut r=[0;7];for it in 0..4u8{let p=&sh.pg;let ins=p.inst(it as u64+50);let mut rg=Rng::new(&[it]);let(w,x)=sh.wit(&mut rg,&ins);let v=p.getv(&w);
+ let mut go=|mut w:Vec<u32>,x:&[u16],two:bool|{sh.mask(&mut w,&mut rg);let mut wl=commit(&sh,sh.rowsm(&w,&mut rg),Rng::new(&[it,1]),&mut[0.;3]);let id=sh.id(x,b"ctx");let mut o=vec![];let mut nu=0;let mut ok=true;for _ in 0..1+two as u8{nu=grind(sh.b,&wl.rt,&id,nu+1);let d1=d1of(&wl.rt,nu);let tb=Tab::new(&sh,&record(&sh,&Ch::derive(sh.b,&id,&d1).unwrap(),x));let m=respond(&sh,&wl.c,&tb);
+   let pos:Vec<usize>=(0..sh.t).map(|_|rg.f() as usize%sh.ns).collect();let op=wl.open(&sh,&pos).unwrap();let z:Vec<F>=(0..sh.t+16).map(|_|rg.f()).collect();let u=Up{d1,rt:wl.rt,nu,m};ok&=verify(&sh,x,b"ctx",&u,&Ses::new(&sh,&pos,&z[16..],&z[..16],false),&op);o.push((tb,u.m))}(ok,o)};
+ // With a registered key (ppk 0) the key se is extracted from the two responses. With a key per proof (ppk 1) the decoder is given the polynomial f.
+ let(ok,o)=go(w.clone(),&x,true);r[0]+=ok as u32;let mut k=ins.2.clone();if ppk==0{let s=extract(&sh,[&o[0].0,&o[1].0],[&o[0].1,&o[1].1]).unwrap();k.insert("se".into(),s.chunks(2).map(|c|c[0]as u32|(c[1]as u32)<<16).collect());k.remove("u0");}else{k.insert("k00".into(),vec![0;8]);}
+ let mv:Vec<u32>=(0..p.ms*l.nvw).map(|i|{let f=|j|o[0].1.v[sh.vpos(i/l.nvw,2*(i%l.nvw)+j)]as u32;f(0)|f(1)<<16}).collect();r[1]+=rel(&ins.0,&p.wit(&p.eval(&x,&k,None,&mv,false),false)).is_ok()as u32;
+ r[2]+=go(p.eval(&x,&k,None,&v,true),&x,false).0 as u32;let mut k2=k.clone();k2.insert("td".into(),vec![8;8]);let mut z=p.eval(&x,&k2,None,&v,true);r[3]+=go(z.clone(),&x,false).0 as u32;
+ // wrong s, data wires set to crs, difference put into v of l*
+ let y=p.eval(&x,&k,None,&v,true);let o_=(p.m-1)*nt;let f=|a:&[u32],j:usize|escrow_seal::circuit::FM[j/4].iter().fold(0,|s,q|s^a[o_+l.h(0,4*q+j%4)]);let d:Vec<u32>=(0..16).map(|j|f(&y,j)^f(&z,j)).collect();for j in 0..16{z[o_+l.pv+j]=d[j]}for(a,n)in[(l.hb,24),(l.ha,8),(l.ca,336)]{z[o_+a..o_+a+n].copy_from_slice(&y[o_+a..o_+a+n])}r[4]+=(p.sat(&mut z,&x)==(0,vec![]))as u32;r[5]+=go(z,&x,false).0 as u32;
+ let mut w2=ins.1.clone();w2.get_mut("o0.v").unwrap()[0]^=64;r[6]+=go(p.eval(&x,&ins.2,Some(&w2),&[],false),&x,false).0 as u32}
+ println!("ppk {ppk}: honest, extract+Dec+R, sim, sim wrong s, wrong-s sat if v counted, wrong-s accepted, false value: {r:?} /4");
+ for(n,b)in[("ext pin",256u32),("X pin",128)]{let o=sh.pg.pw.clone();for i in 0..sh.m{sh.pg.pw[9*i+8]&=!b}let c=sh.pg.closure(&["f","se"]);println!(" without {n}: undetermined {}",sh.pg.wit(&c,true).values().flatten().map(|x|x.count_zeros()).sum::<u32>());sh.pg.pw=o}}}

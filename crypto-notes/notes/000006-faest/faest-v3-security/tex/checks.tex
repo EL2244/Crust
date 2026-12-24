@@ -1,0 +1,93 @@
+\section{Tests and computations outside Lean}\label{sec:checks}
+
+Below we give evidence that the scheme of Section~\ref{sec:scheme} is FAEST v3.0, verify the finite facts and table properties that the proofs assume, and exhibit on real signatures the relation between hidden gate labels and the key. The scripts named below are located in \file{python/}. Where a check covers all cases, and so proves the property it checks, we say so; all remaining checks are tests. ``App.'', ``Fig.'', page numbers and Tables 3.2, 3.3 and B.1 all refer to \spec.
+
+\subsection{Agreement with the reference code}
+
+Two Python implementations of KeyGen, Sign and Verify, each backed by a small C helper, sit in \file{python/first} and \file{python/second}. The first follows the pseudocode of \spec{} (Figs.~3.6, 4.4, 5.2--5.7, 6.2, 6.3, 7.3--7.19, 8.1--8.3) and derives the CRT tables from App.~B. Our tables and signatures are compared with version 3.0.3 of the reference implementation of the FAEST team~\cite{faest-ref} by \file{python/check_reference.py}. The twelve parameter sets share eight sets of tables, and all eight coincide. Signatures are compared on four groups of test vectors:
+\begin{itemize}[nosep]
+\item Both Python implementations reproduce the 12 vectors shipped with the reference implementation, one per parameter set, with a 128-bit $\rho$ at every level.
+\item Both Python implementations, the Lean model and the reference implementation output identical bytes on 36 of our own vectors (three per set).
+\item For 3 vectors in which $\Hh_3$ takes $x\cat k$ as its key input, the signatures come from the second implementation and the Lean model and are accepted by the first implementation and the reference implementation.
+\item On 12 vectors taken from the Rust code of~\cite{potluck}, covering the four sets with $\secp=128$, the reference implementation reproduces their bytes exactly.
+\end{itemize}
+Both Python implementations, the Lean model and the reference implementation also agree on 2 vectors in which the PRG's counter wraps around. They reject 60 signatures, five per set, that each fail a single check of the verifier.
+
+App.~B groups the gates by \emph{places}: a place is a modulus, a power of an irreducible polynomial, or $\infty^e$ for the $e$ leading coefficients of the product. It does not fix the representation over $\F_4$, nor the choice among formulas of equal cost, at the places of degree 6 and 8 and, for 256f and EM-256f, at those of degree 7. There our generator copies the choices of the reference implementation. Passages of \spec{} that admit two readings are recorded, together with the reading we chose, in \file{python/second/AMBIGUITIES.md}.
+
+End-to-end tests in \file{python/first/test_end_to_end.py} exercise the first implementation on each of the twelve parameter sets. On every set, honest signatures verify and have the length from Table~3.2, and the constraint count equals the $C$ of Table~3.3. Every constraint polynomial has formal degree 7, and its leading coefficient vanishes on the honest witness (CS1); the identity $\mathbf q=\mathbf v+\Delta\mathbf u$ of (T3) holds in every one of the $\ell+10$ coordinates. Changing the message makes the verifier reject, as does flipping a single bit in any one of $c_1$, $c_{\mathsf{mult}}$, $\tilde u$, $\dec_I$, $\ivp$, $\ctr$. The generators of App.~A.1 are roots of $P_8$. For AES-128/192/256 the cipher code gives the same results as OpenSSL. The derived parameters are shown in Table~\ref{tab:params}.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{lrcrrrrrrr}\toprule
+set & $\tau$ & repetition sizes $d_i$ & $L$ & $D$ & $\lh$ & $\nmu$ & $|\sigma|$ (B) & $p_{\mathsf{open}}$ & $\log_2\padm$\\\midrule
+128s & 11 & $11{\times}11$ & 22528 & 15 & 1070 & 312 & 4066 & 0.0238 & $-12.39$\\
+128f & 17 & $1{\times}8+16{\times}7$ & 2304 & 12 & 1040 & 312 & 5170 & 0.6399 & $-8.64$\\
+192s & 16 & $4{\times}12+12{\times}11$ & 40960 & 16 & 1848 & 504 & 9410 & 0.1560 & $-14.68$\\
+192f & 24 & $16{\times}8+8{\times}7$ & 5120 & 13 & 1808 & 504 & 11738 & 0.3707 & $-9.43$\\
+256s & 22 & $8{\times}12+14{\times}11$ & 61440 & 16 & 2328 & 696 & 16626 & 0.1188 & $-9.07$\\
+256f & 33 & $17{\times}8+16{\times}7$ & 6400 & 13 & 2288 & 704 & 20856 & 0.8604 & $-8.22$\\
+EM-128s & 11 & $11{\times}11$ & 22528 & 15 & 750 & 312 & 3466 & 0.0350 & $-11.84$\\
+EM-128f & 17 & $1{\times}8+16{\times}7$ & 2304 & 12 & 720 & 312 & 4170 & 0.3969 & $-9.33$\\
+EM-192s & 16 & $8{\times}12+8{\times}11$ & 49152 & 16 & 1272 & 504 & 7874 & 0.0475 & $-12.40$\\
+EM-192f & 25 & $9{\times}8+16{\times}7$ & 4352 & 13 & 1232 & 504 & 9818 & 0.8838 & $-8.18$\\
+EM-256s & 22 & $8{\times}12+14{\times}11$ & 61440 & 16 & 1912 & 696 & 14554 & 0.0176 & $-11.83$\\
+EM-256f & 33 & $17{\times}8+16{\times}7$ & 6400 & 13 & 1872 & 704 & 18084 & 0.8604 & $-8.22$\\
+\bottomrule\end{tabular}
+\caption{Derived parameters. The column $p_{\mathsf{open}}$ gives the probability that a uniform $I$ has no more than $\Topen$ revealed nodes, estimated by Monte Carlo with $2\cdot10^7$ samples per set (standard error at most $1.1\cdot10^{-4}$), and $\padm=2^{-\wg}p_{\mathsf{open}}$.}\label{tab:params}
+\end{table}
+
+\subsection{The CRT tables}
+
+App.~B gives enough detail to regenerate the tables. Our generator matches p.~147 on $\mu(n)$ and $\mu^{\mathsf{sh}}(n)$ for $n\le12$, the numbers of gates for the product of two polynomials with $n$ coefficients and for its lowest $n$ coefficients (a \emph{short product}). It matches Table~B.1 on $\nmu$ and on the number of extra places in all eight table sets. Table~B.1 takes the place $\infty^3$ ($m_\infty=3$), which breaks a tie: $\infty^3$ with $(x^2+x+1)^2$ costs as many gates as $\infty^5$ with $x^2+x+1$. Run with this value and $\secp=128$, the generator returns the places listed on p.~149, and the pruning step discards nothing.
+
+In all eight sets (P0) holds by construction, and (P2) is checked exhaustively. For (T1) we check that $W_{\mathsf{crt}}$ has rank $n_\Delta$, and for (T2) that its columns together with $x^tM_{\mathsf{tree}}$, $t<\wg$, form a basis of $\F_2^\secp$. Property (P3) is checked on all $\secp\cdot n_\Delta$ basis pairs, which by bilinearity proves it.
+\file{python/tables/check_tables.py} redoes these checks on the tables written out as integers. In every set the matrix $\mathsf F$ has rank $\secp-1$, and $\nmu$ is a multiple of 8, which leaves $c_{\mathsf{mult}}$ with no padding bits.
+
+\subsection{The constraints}\label{sec:cs-checks}
+
+The checks that support Section~\ref{sec:cs} operate on Figs.~7.1, 7.3--7.12, 7.14--7.18 and lines 9, 11 of Fig.~7.19, transcribed literally into Python. The transcription has interchangeable back ends for the signer, the verifier and dependency tracking. Expected values come from a separate byte-oriented implementation of Rijndael, whose round states also supply the witness of Fig.~7.13. This implementation agrees with the vectors of FIPS~197~\cite[App.~C]{fips197} and with OpenSSL on 300 random inputs. For blocks of 192 and 256 bits it also agrees with our second implementation on two vectors per block size. Theorem~\ref{thm:cs} is formulated with respect to Figs.~4.2--4.3, and test vectors play no part in it.
+
+\paragraph{Exhaustive checks.}
+For (F1) we run Rabin's test and check that $P_8(\alpha_8)=0$, that the hexadecimal and polynomial forms of App.~A.1 agree, and that $\emb$ is multiplicative on all pairs. Facts (F2), (F3) and (F4) (the last via Lemma~\ref{lem:gadgets}(3)) and Lemma~\ref{lem:gadgets}(1)--(3) are checked on all 256 inputs, in $\F_{2^8}$ and in each $\KK$. The equivalence in Lemma~\ref{lem:gadgets}(4) is checked on all $65536$ pairs in $\F_{2^8}$, and (F5) on all basis vectors. The scripts also confirm the index identities in Lemma~\ref{lem:ks}, Table~3.3, and the irreducibility of $P_{384},P_{576},P_{768}$, which define the fields of the leaf commitments.
+
+\paragraph{Tests of the full constraint system.} Each of the six one-way functions undergoes the following tests on sampled inputs:
+\begin{itemize}[nosep]
+\item every output is of formal degree 7;
+\item each non-final constraint depends on earlier witness segments and exactly one byte of the next segment, and every byte is covered;
+\item for one random key, with the constraints evaluated in $\F_{2^8}$, solving them byte by byte from $k$ (256 candidates for each byte) finds a unique solution, equal to $\mathsf{Ext}_x(k)$;
+\item a one-bit error in $y$ violates exactly one final constraint, and a key outside $\K$ violates exactly the key-space constraint $w_0w_1$;
+\item honest witnesses for 20 keys, the all-zero key among them, satisfy all constraints in $\F_{2^8}$ (one key also over $\KK$);
+\item at one random point of $\KK$, homogeneity holds and signer, verifier and $f_c$ are consistent, including for a non-bit $w$.
+\end{itemize}
+
+\paragraph{Symbolic check of the wiring.} We execute the transcription on symbolic inputs with the script \file{python/constraints/check_wiring.py}.
+Each bit of $w$, $x$, $y$ and, for FAEST-EM, of the round keys is a variable, bit lists are affine forms over $\F_2$, and \textsf{ByteCombine}, \textsf{SquareAndCombine}, \textsf{SBoxEval} and \textsf{InverseSBoxEval} are uninterpreted symbols applied to a byte of forms. For each of the six functions, the $C$ outputs are, in order, syntactically equal to the entries of a separately written list of the textbook relations: $w_i(1+w_i)$; $w_0w_1$; for each key-schedule S-box, the pair of Lemma~\ref{lem:gadgets}(4) with $a$ the input byte and $b=\Aff^{-1}(g_r)$ as in Lemma~\ref{lem:ks}; and, for each pair of rounds, the byte equations $\Sb^{-1}(\SR^{-1}\tilde w_r)+\MC(\SR(\Sb(\sigma_r)))+k_{2r+1}$ of Lemma~\ref{lem:enc}. The list uses the same parameters ($R$, $N_k$, $\Nst$, $\beta$, $\ell$, $C$) as the transcription, and it reads the witness sequentially, exactly $\ell$ bits of it. It vanishes on honest inputs from the separate Rijndael implementation (five random keys each), and no longer vanishes once one random bit of $w$ is flipped. A second test works in the free term algebra and shows that the multi-byte gadgets of Figs.~7.5--7.7 act on byte $i$ exactly as the one-byte gadgets do.
+
+Together with the exhaustive one-byte checks of Lemma~\ref{lem:gadgets} and (F1), this confirms the index computations in Lemmas~\ref{lem:ks} and~\ref{lem:enc} for all $w\in\F_2^\ell$, $x$, $y$. It does not cover the inductions over $j$ and $r$, Fig.~7.13, Lemma~\ref{lem:cs0}, degrees or the public key expansion of FAEST-EM, and it takes the transcription and the list as given. Section~\ref{sec:cs} proves Theorem~\ref{thm:cs} on paper. Lean proves it for its own model of the scheme (\file{ConstraintsExact}, \file{ConstraintsDegree}; Section~\ref{sec:lean}).
+
+\subsection{A key test from the hidden gate labels}
+
+The relation between hidden labels and the key from \S\ref{sec:ideas} allows candidate keys to be tested against a single signature.
+Let $\sigma$ be an honest signature. The labels $L'_e$ are publicly computable, and $L_e^{1-\gamma_e}=L'_e+u[0,\secp)=L'_e+d[0,\secp)+k$. For a candidate $k'$ define
+\[z_e(k')=c_{\mathsf{mult}}[\cdot,e]+\Hh_5(\iv,e,L'_e)+\Hh_5(\iv,e,L'_e+d[0,\secp)+k')\in\F_2^{10}.\]
+For $k'=k$ we have $z_e[m]=f_e(\bar u_m)$, so every set $E$ of gates whose rows of $\mathsf F$ sum to zero satisfies $\sum_{e\in E}z_e=0$. Since $\operatorname{rank}\mathsf F\le\secp<\nmu$, such sets exist for any valid tables.
+Sets with $|E|=2$ occur in the tables of the four parameter sets tested below, because the gates of a short product repeat a row of $\mathsf F$. Karatsuba steps supply more than 150 sets with $|E|=3$ in the same tables. The test never evaluates the one-way function and makes no use of $y$, and its dependence on $\pk$ is entirely mediated by $\mu$.
+
+The test is applied by \file{python/first/gate_label_test.py} to 128f, EM-128f, 192f and EM-256f, using five key pairs for each. Its inputs are real signatures and signatures simulated with programmed oracles in the manner of the proof of \spec, Thm.~10.42 (pp.~117--118). The simulated ones come in two variants: one with $d=w+u$ (the distribution of games $\G_6$--$\G_8$) and one with $d$ uniform and independent of $u$ (game $\G_9$ under reading (a) in Section~\ref{sec:gaps}). The two-gate test uses a set with $|E|=2$.
+\begin{center}\small\begin{tabular}{lccc}\toprule
+signature & verifies & two-gate test with true $k$ & masks with $z$ in the code of $\mathsf F$\\\midrule
+real & 20/20 & passes 20/20 & 10 of 10 in every run\\
+simulated, $\G_6$--$\G_8$ & 20/20 & passes 20/20 & 10 of 10 in every run\\
+simulated, $\G_9$, reading (a) & 20/20 & passes 0/20 & 0 of 10 in every run\\\bottomrule
+\end{tabular}\end{center}
+On real signatures, random wrong keys pass the two-gate test at a rate consistent with the expected $2^{-10}$, and so do keys at Hamming distance one from $k$. The full test, membership of $z$ in the code of $\mathsf F$, rejects every random wrong key tried, for every mask. The test processes one complete key at a time and evaluates Keccak where testing a key against $\pk$ evaluates AES. If $\Hh_5$ is a random oracle, it gives no signal on nearly right keys, and none appears in the runs above. In consequence it is no faster than that direct test (\S\ref{sec:atk-key}).
+
+The test does have consequences for the classical proof (Section~\ref{sec:gaps}). Under reading (a), a distinguisher given $k$ tells $\G_8$ and $\G_9$ apart with an advantage near $1-2^{-10}$, making two more $\Hh_5$ queries than Verify does. Under reading (b), the same distinguisher queries programmed points with certainty, contrary to the statistical bound in $\G_{11}$. Either way, a query at a hidden label must be covered by a reduction to key recovery.
+
+\subsection{Signing failure}
+
+Table~\ref{tab:params} shows that $\padm\ge2^{-14.7}$ for all sets. This means the grinding loop in Sign runs in expectation at most about $2.6\cdot10^4$ times (for 192s). If one subtracts five standard errors from the estimate, the failure probability $(1-\padm)^{2^{32}}$ comes out below $2^{-2\cdot10^5}$ for every set.
+
+We bound $\padm$ from below without any sampling by cutting the tree at a depth $d^*$ above all leaves.
+For a node $v$ at depth $d^*$ and a repetition size $d$, define $m_d(v)$ as the minimum, over the repetitions $i$ with $d_i=d$, of the fraction of indices $j\in[0,N_i)$ whose leaf lies below $v$. The $\Delta_i$ are independent, and the probability that the ancestor of $\pi(i,\Delta_i)$ at depth $d^*$ equals $v$ is at least $m_{d_i}(v)$. The number of hidden internal nodes is at most the number of distinct ancestors at depth $\le d^*$ plus a term $\delta_i-(d^*+1)$ for each $i$, where $\delta_i$ is the largest leaf depth below the cut node of $i$. The number of revealed nodes equals the number of hidden internal nodes minus $\tau-1$.
+\file{python/bounds/padm_lower_bound.cpp} adds up the product of the $m_{d_i}(v_i)$ over those assignments of cut nodes $v_i$ to the repetitions where the resulting bound on the number of revealed nodes does not exceed $\Topen$. It selects the best $d^*$ between 3 and the smallest leaf depth minus 6. A convolution over the top of the tree evaluates this sum in floating-point arithmetic. Because every quantity in the computation is non-negative, no cancellation occurs and the rounding error is much smaller than the margin of the rounded values. The program obtains $\padm\ge2^{-17.1}$ across all twelve sets, from which $\qs(1-\padm)^{2^{32}}<2^{-44000}$ follows for $\qs\le2^{64}$.

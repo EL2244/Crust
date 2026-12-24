@@ -1,0 +1,139 @@
+\section{Where the estimates come from}\label{sec:estimates}
+The figures in Section~\ref{sec:attacks} are derived below, to help readers check them or beat them. They are heuristic counts for particular algorithms. The programs in \texttt{code/estimates} evaluate them for all three parameter sets, and the text quotes the numbers for \SKi{}. The exponents of costs are rounded down.
+
+For an instance with length $n$, $r$ parity checks and $t$ errors, let $K=n-r$. Costs refer to success probability $1/2$. A classical cost counts bit operations and treats memory as free. Free memory is a concession to the attacker, since Assumption~\ref{ass:classical} charges for every access.
+
+\subsection{Information-set decoding}\label{shannonkem-from-random-codes:isd}
+Prange's algorithm eliminates $r$ columns in the hope that the other $K$, which form the \emph{information set}, contain no error. It needs
+\[N_{\mathrm P}=\ln2\cdot\binom nt\Big/\binom rt\approx2^{246}\]
+iterations. One elimination by the method of four Russians~\cite{ADKF70} costs about $2^{45}$ bit operations, so the overall count is $2^{291}$. The successors of Prange's algorithm recover most of those 45 bits. We describe the one that recovers the most.
+
+\paragraph{Four errors from two lists of pairs.} The elimination now stops $l\approx37$ rows before the end. The unfinished part is a small problem with $l$ rows and $K+l$ columns. We hope that exactly four of these columns are errors and hence sum to the remaining syndrome. We look for them by matching a list of the sums of two columns against a list of those sums with the syndrome added.
+
+Four columns can be split between the two lists in six ways, of which we need only one. We follow May, Meurer and Thomae~\cite{MMT11} in exploiting this redundancy, and build just the fraction $\varphi$ of each list that vanishes on a few chosen rows. A search of the shortened lists finds the four errors with probability $6\varphi-8\varphi^2$.
+
+The gain depends on the ratio $x=Kt^2/r^2$. Four errors in the information set are about $\binom K4(t/r)^4\approx K^2x^2/24$ times as likely as none. For small $\varphi$, one search is therefore worth $\varphi K^2x^2/4$ of Prange's iterations. The search puts $\varphi K^2$ entries into its two lists, or
+\begin{equation}\label{shannonkem-from-random-codes:draw}
+4/x^2\quad\text{list entries for each iteration that it replaces.}
+\end{equation}
+Our instances have $x\approx1$, so there are about as many steps with the lists as without them. The lists are worthwhile because each step, formerly an elimination, is now a list entry. An entry costs about 17 bit operations. We sort the columns once by 16 rows and match the lists in batches of about $2^{15}$ entries that agree on those rows. Further bits of an entry are computed only until they set it apart from the others.
+
+\paragraph{Sharing the eliminations.} A search now costs about $2^{32}$. The elimination before it is much more expensive, so one elimination has to be shared among many searches. For Prange's algorithm, Kim and Lee~\cite{KL24} showed how to organize the sharing as a tree of partial eliminations. Carrier, Hatey, Luzzi and Tillich~\cite{CHLT26} later refined the analysis and placed a collision search at the leaves. We combine their tree with the lists above.
+
+The root eliminates all but $u_1$ rows. Below it, the elimination continues in $m_1$ random ways until $u_2$ rows are left. Each result branches in $m_2$ ways down to $u_3$ rows, and each of those in $m_3$ ways down to $u_4=l$ rows, where the lists are matched. A node with $u$ rows has $K+u$ columns left. Passing to a child with $u'$ rows means inverting a matrix of size about $u$ and multiplying a $u'\times u$ by a $u\times K$ matrix. The tree has many deep nodes, but each of them costs little.
+
+A node that has kept too many errors makes every leaf below it fail, so the leaves are not independent. Let $F_j(a)$ be the probability of a success below a node with $u_j$ rows and $a$ errors among its columns. At a leaf, $F_4(4)=6\varphi-8\varphi^2$, and $F_4(a)=0$ for other~$a$. Higher nodes satisfy
+\begin{equation}\label{shannonkem-from-random-codes:tree}
+F_j(a)=1-\Biggl(1-\sum_b\frac{\binom{K+u_{j+1}}b\binom{u_j-u_{j+1}}{a-b}}{\binom{K+u_j}a}\,F_{j+1}(b)\Biggr)^{\!m_j},
+\end{equation}
+and the tree succeeds with overall probability $\sum_aF_1(a)\binom{K+u_1}a\binom{r-u_1}{t-a}\big/\binom nt$. A numerical search settles on $u_j\approx6200,2800,1300$, $m_j\approx3000,50,170$ and $\varphi\approx1/13$. The cost is $2^{253}$, seven bits above the baseline. Two of these bits are due to~\eqref{shannonkem-from-random-codes:draw} and four to the cost of an entry, so the linear algebra now adds next to nothing.
+
+\paragraph{Published variants.} For comparison we evaluated a published algorithm without modifying it, that of Becker, Joux, May and Meurer~\cite{BJMM12}, in the version Bernstein and Chou call \texttt{isd2}~\cite{BC24}. Between one iteration and the next it swaps a few columns, which saves eliminations. We take its list sizes from~\cite{NUO24} and the effect of the swaps from~\cite{BLP08}. Charging a list entry for all the bits it is matched on, we get $2^{255}$. Our programs do not cover the recent sieving decoders~\cite{DEEK24,YJW26}, close relatives of this algorithm. Yu et al.\ report that theirs improves on earlier estimates by up to nine bits for HQC, which has about as few errors as ours. A gain of that size would put the count, $2^{255.9}$ before rounding, less than one bit above the baseline.
+
+\paragraph{A lower bound that looks alarming.} Papers on secure computation often base their code sizes on a deliberately cautious lower bound for the same algorithm~\cite{HOSS18},~\cite[Section~6.2]{BCCD23}. Its value for our parameters is $2^{152}$, less than the cost we assume. The bound counts only the algorithm's short starting lists and the candidates tested at the end. On our instance it reaches its minimum when the algorithm looks for 64 errors, and at that minimum the lists in between have $2^{332}$ entries.
+
+\subsection{Dual attacks}\label{shannonkem-from-random-codes:dual}
+For every sum $h$ of rows of $H$, the attacker knows the value $\ip he$ from the syndrome. If this \emph{parity check} has weight $\omega n$, its value has a bias of about $(1-2\omega)^t$ that shows up only after about $(1-2\omega)^{-2t}$ checks~\cite{Jab01,DT17}. She locates the errors from the fact that checks covering a given error have a different bias. The rows of an eliminated matrix have $\omega\approx\frac14$, so this simple form of the attack needs about $2^{2t}$ checks, the square of Prange's count.
+
+Carrier, Debris-Alazard, Meyer-Hilfiger and Tillich improve greatly on this by settling for checks that are light on only part of the columns~\cite{CDMT22,CDMT24}. A sum of a few rows of an eliminated matrix is very light on the eliminated columns and random on the information set. The attack bets on how the errors divide between these two parts. On the information set it rounds each check to a nearby word of a small auxiliary code. The value of the check becomes a noisy linear equation in as many unknowns as that code has dimensions, and a fast Fourier transform solves these equations.
+
+We evaluate the cost in Proposition~3 of~\cite{CDMT24}, with several allowances for the attacker. Her auxiliary code is ideal, and listing its nearby words costs no more than reading the input. She meets no false candidates and pays nothing to recover $e$ at the end. Her checks either are sums of a few rows or come from one collision search, and her parameters can go beyond the range the authors analyze. The result is $2^{268}$. The attack is designed to bet that unusually many errors lie in the information set. On our instance it does best to bet on only four, and becomes a slower form of information-set decoding.
+
+\paragraph{If light checks were free.} Among the $2^r$ checks of a random matrix, some have weight $0.109n$ and none is much lighter. Imagine an attacker who can draw such checks at no cost. By the exact formula, their bias shows up after $2^{176.9}$ of them~\cite{DT17}. To have so many, she must move to a slightly higher weight, which adds almost one bit. This count leaves out the work of evaluating the checks. At the three levels it is only 6 to 11 bits above the cost assumed in Theorem~\ref{thm:main}, and it is below all the costs that Table~\ref{tab:assumed} assumes for heavier use.
+
+\paragraph{If they could be drawn in superposition.} Imagine further that she can run a Grover iteration over a large pool of these checks, marking those whose value is~1. With a bias of $\epsilon\approx2^{-89}$, the iteration is a rotation by about $\pi/2-\epsilon$. So $1/\epsilon$ iterations show the bias, where a classical attacker needs $1/\epsilon^2$ checks~\cite{BHMT02}. Unlike the iterations of a search, these can run side by side at no loss (cf.~\cite{OWY25}). Since almost exactly half of the checks are marked, multiplying their amplitudes by $\sqrt{-1}$ turns the uniform superposition into almost exactly an eigenvector of the rotation. Each machine can prepare its own copy of this state and run a single iteration on it, and a qubit that controls all the machines collects the sum of their phases.
+
+To test a position, she adds its column to the syndrome. This removes an error if the position held one, and adds an error otherwise. Each error multiplies the bias by $1-2\omega\approx0.78$, so the biases in the two cases differ by about $\epsilon/2$, and $2\pi/\epsilon$ iterations turn that difference into a sign. Grover's search over the positions finds an error after $\frac\pi4\sqrt{n/t}\approx18$ such tests. Every error that she removes raises the bias, so that finding them all costs only about 4.5 times as much as finding the first.
+
+By this method, which may well not be the best, one of the recipient's secret vectors takes $2^{98}$ iterations and all 84 take $2^{105}$, in very little depth. We count the preparation of a machine's state, and its undoing, as part of the iteration. Key search on AES-128 takes $2^{117}$ gates at depth $2^{40}$, and it needs a depth of $2^{52}$ to come down to $2^{105}$. So \SKi{} would fall below its level if an iteration were cheap. If it cost the $2^{17}$ gates that it takes to write out a check, the contest at depth $2^{40}$ would be about even. She would get two or three vectors for the price of key search, and a few are enough to make the message much easier to guess (Section~\ref{shannonkem-from-random-codes:kem}). The larger sets would fall below their levels even then, with $2^{135}$ and $2^{170}$ iterations for the whole key against $2^{181}$ and $2^{245}$ gates for key search.
+
+The quantum assumption would be false at every level. For the first instance in Table~\ref{shannonkem-from-random-codes:tab:quantum}, for example, it says that $2^{204}$ gates at depth $2^{41}$ are not enough, and the attack takes $2^{118}$ iterations.
+
+\paragraph{Finding a light check.} The search for one such check is essentially another decoding problem, with 14\,000 errors rather than 248. An attacker who could solve problems of that kind would not even need the dual attack, since she could turn our instance into one of them by adding errors of her own. No known method comes anywhere near. About one row in $2^{15\,000}$ of an eliminated matrix is that light. The best algorithms run for more than $2^{0.08n}>2^{10\,000}$ steps~\cite{BM18,Ess23}, or more than $2^{0.05n}>2^{6000}$ on a quantum computer~\cite{KT17}.
+
+\subsection{Algebraic attacks}\label{shannonkem-from-random-codes:algebraic}
+The equations $He=\sigma$ are linear. Equations of low degree can express that $e$ has weight~$t$ if one adds variables that keep a running count of the errors from left to right, an idea of Meneghetti, Pellegrini and Sala~\cite{MPS23}. In their study of these systems, Caminata, Cartor, Meneghetti, Mora and Pellegrini find on small instances that solving them is slower than Prange's algorithm, and that the best balance between guessing error-free positions and solving comes down to it~\cite{CCMMP24}. Gorla and Trebiani express the weight by symmetric polynomials instead~\cite{GT26}. We need an estimate at full size, for an attacker who also guesses. We give her a variable for every statement ``at least $c$ of the first $i$ positions are errors''.
+
+She guesses error-free positions until she is down to $n_0$ positions, on which the linear equations leave $k_0=n_0-r$ bits free. Then she multiplies the equations by monomials up to a degree~$d$, eliminates, and repeats this whenever an equation of lower degree appears. We want to know how large a $k_0$ she can handle this way.
+
+\paragraph{What the algebra can deduce.} Any stretch of slightly more than $k_0$ consecutive positions completely contains the supports of a few parity checks. If one of the checks has the value~1, the stretch contains an error, and the count must go up across it. The algebra can deduce this much in degree~2. A wrong guess leaves such a check in nearly every stretch, so the system reaches a contradiction if there are more than $t$ stretches. This suggests that degree~2 reaches $k_0\approx n_0/t$. A similar deduction in degree~$d$ can show that as many as $2d-3$ errors lie in a stretch, and then fewer and longer stretches suffice. Our estimate supposes that this is the best the algebra can do:
+\begin{equation}\label{shannonkem-from-random-codes:reach}
+\text{degree $d$ solves the system up to }k_0=(2d-3)\,\frac{n_0}{t-1}.
+\end{equation}
+
+\paragraph{Experiments.} Table~\ref{shannonkem-from-random-codes:tab:counters} tests this by running the elimination on small random instances. We call an instance solved when only as many monomials remain independent as it has solutions. With the positions in random order, the algebra reaches as far as~\eqref{shannonkem-from-random-codes:reach} predicts or a little further, and the excess grows with~$t$. The rows for degree~3 are weak evidence. The instances that we can run in that degree are so short that they have a hundred or so solutions and leave little room for a gain.
+
+The attacker can beat the prediction by guessing how many errors lie in each of several blocks of consecutive positions. In the last column of the table she is simply told the number in each third. Many blocks would extend her reach much further, but in a real attack each of them makes her guess less likely to be right.
+
+She can also fit the order to the instance, and this takes no guessing. Elimination finds checks on about $k_0/2$ positions. Placed next to each other, their supports give her stretches about half as long, and the table shows the reach doubling in degree~2. On longer instances a search finds much lighter checks, and we can count the stretches without running the algebra. With $k_0=64$, the first 400 positions of a random order hold 6 stretches. Those of a fitted order hold 28 if $n_0=480$, and 34 if $n_0=2000$. So this deduction alone takes degree~2 about four times as far as predicted, and further on longer instances. That is already beyond the prediction for degree~3.
+
+What matters is whether such gains also multiply the reach of high degrees. For the deduction above, a fitted order should not. A stretch much shorter than $k_0$ could show many errors only by containing many independent checks, and a random matrix has no such stretch. But the algebra may be capable of other deductions, the two gains are not tried together here, and high degrees are beyond experiment. There \eqref{shannonkem-from-random-codes:reach} is an extrapolation.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}ccccccc@{}}
+\toprule
+$d$&$n_0$&$t$&predicted&random order&fitted order&counts given\\
+\midrule
+2&40&5&10&11&18&21\\
+2&45&6&9&11&18&19\\
+2&48&7&8&10&17&16\\\addlinespace
+3&20&6&12&12&11&14\\
+3&22&7&11&12&11&14\\
+3&21&8&9&11&11&13\\
+\bottomrule
+\end{tabular}
+\caption{The number $k_0$ of free bits up to which degree~$d$ solved at least three of five random instances.}\label{shannonkem-from-random-codes:tab:counters}
+\end{table}
+
+\paragraph{The cost.} The attacker needs $\ln2\cdot\binom nt/\binom{n_0}t$ guesses. We count a guess as only $\binom{n_0+k_0}d$ steps, one for every monomial of degree~$d$ in $n_0+k_0$ variables, although the system has many more variables and still has to be solved. Under~\eqref{shannonkem-from-random-codes:reach}, degree~2 saves 1.4 bits of guessing, and the next degree saves 3 more but adds 14 bits of monomials. On balance degree~2 is best, at a cost of~$2^{275}$. Outside this family she can improve on that cost by betting that exactly two errors lie in the whole information set and that $2\lg K$ other positions are error-free. Those other positions contribute enough equations on the information set to determine the pair, and we grant that degree~2 finds it. This attack saves 15 bits of guessing and costs~$2^{265}$, but it is again information-set decoding by other means.
+
+Even if a fitted order gave degree~2 ten times the reach in~\eqref{shannonkem-from-random-codes:reach}, its cost would fall only to~$2^{262}$. The estimate could nonetheless fail, and the comparison between degrees shows how. If the algebra reached several times as far as~\eqref{shannonkem-from-random-codes:reach} in every degree, a further degree would save as much as it costs, and the best attack would jump to a high degree with little guessing. The count decreases to the baseline at a factor of 4.1 and to the assumed cost of $2^{167}$ at a factor of 6.9, and it passes the costs that Table~\ref{tab:assumed} assumes for heavier use between 4.8 and~5.7. If solving a system costs the square of its number of monomials, the first two factors are 10 and~17.
+
+\subsection{Quantum algorithms}\label{shannonkem-from-random-codes:quantum}
+We describe an iteration by its $G$ gates, its $L$ layers and the probability~$P$ that it succeeds. If $M$ machines each run $i$ iterations and $Mi^2=(\pi/8)^2/P$, Grover's search succeeds with probability about $1/2$ (cf.~\cite{Zal99}). The search has $MiG$ gates and depth~$iL$, so
+\[\text{gates}\times\text{depth}=(\pi/8)^2\,GL/P\]
+for any division of the work. The quantum baseline is this value for Prange's algorithm with $G=L=1$~\cite{Ber10}. Table~\ref{shannonkem-from-random-codes:tab:quantum} compares it with two real circuits. The counts for both cover only Toffoli gates and their layers, and exclude the work Grover's search does to undo an iteration. They therefore cannot be compared with NIST's figures for key search, which count all Clifford and $T$ gates~\cite{JNRV20}. A Toffoli gate takes about 15 of those in 8 layers, and together with the undoing this alone would add about 9 bits.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+&$n$, $r$, $t$&baseline&Prange's algorithm&lists of pairs\\
+\midrule
+level 1, one ciphertext&146\,048, 64\,044, 249&293&357&316\\
+level 1, many ciphertexts&140\,032, 64\,044, 249&278&342&301\\
+level 3&238\,560, 108\,677, 333&375&442&398\\
+level 5&389\,280, 182\,739, 429&465&535&488\\
+\bottomrule
+\end{tabular}
+\caption{Binary logarithms of gates times depth, on the instances that the quantum theorems assume to be hard for the ciphertext. On those for the key, the distances from the baseline are the same.}\label{shannonkem-from-random-codes:tab:quantum}
+\end{table}
+
+The first circuit is Prange's algorithm. Its elimination, taken from Wakasugi and Tada~\cite{WT22}, has $r(r-1)(3n-r+5)/6$ gates in $r-1$ layers. The second circuit, a quantum version of the algorithm of Section~\ref{shannonkem-from-random-codes:isd}, is within 23 bits of the baseline by our count. It departs from the classical version in two respects.
+
+\paragraph{Amplifying every stage.} The tree now has a fourth stage, and its nodes search among their children by amplitude amplification~\cite{BHMT02}. A search over $m$ children of $G'$ gates and $L'$ layers, run as $i$ calls in sequence on each of $m/i^2$ parallel copies, costs $G'm/i$ gates and $iL'$ layers. We still compute the success probability from~\eqref{shannonkem-from-random-codes:tree}. The elimination from $u$ rows to $u'$ adds about $\frac23u^3+uu'K$ gates in $u-u'$ layers, after $uK\lg K$ gates have permuted the columns. A very large number of searches thus share not only the gates of the long elimination at the root but also its depth.
+
+\paragraph{Matching lists without memory.} Unable to look an entry up, a circuit moves the entries along fixed wires. A sorting network~\cite{Bat68} first sends each column to one of $2^{17}$ places, named by its first 17 bits, and keeps one column in each place. In this layout, the sum of a pair begins with a given string~$v$ if and only if its columns are in places of the form $y$ and $y+v$. Controlled swaps bring all such pairs together to make one batch of each list. A butterfly network routes each batch by 15 further bits and delivers matching entries to adjacent positions for comparison. When two entries are headed for the same wire, the network drops one, and more than half of the entries get through. The circuit tries the values of $v$ partly in parallel and partly by amplification. Such a leaf has about $2^{35}$ gates in $2^{12}$ layers, its elimination included. Some matches are false, so each stage must also trace a candidate back and test its weight before amplifying it. Our count favors the attacker: it leaves out this check and the search for pivots, and it takes the amplification within a leaf to succeed with certainty.
+
+\paragraph{How much further could this go?} If a list entry cost a single gate, all in one layer, and the eliminations were free, then~\eqref{shannonkem-from-random-codes:draw} would put the product within two bits of the baseline. Quantum walks~\cite{KT17} match lists with fewer gates than entries, but only if memory can be addressed in superposition, and the assumption does not grant that. Besides, their saving in gates is offset by greater depth. A match between lists of $Y$ entries, done $M$ accesses at a time, takes about $(Y/M)^{2/3}$ rounds~\cite{JMW17}, so accesses times rounds is still at least~$Y$.
+
+\paragraph{Classical steps inside an iteration.} An algorithm in Assumption~\ref{shannonkem-from-random-codes:ass:quantum} may measure some qubits and compute classically on the outcomes while its other qubits stay in superposition. These steps enter only the classical cost. Imagine that they could match the lists for a choice of columns still in superposition. The algorithm could then have very long lists and few iterations. A search of depth $D$ would divide the classical work by up to~$D$ and, at the largest depths in our theorems, would refute the assumed costs. We know of no way to do this. The lists depend on the choice of columns, so measuring them destroys the superposition.
+
+\subsection{What the conventions are worth}\label{shannonkem-from-random-codes:conventions}
+A quantum margin depends on how one counts in both the baseline and the reduction. Three other choices are defensible, and any of them would narrow it.
+
+\paragraph{What is one iteration?} The attacker in the baseline does a whole Gaussian elimination in one gate. One could be more generous and have that gate also test whether a single error lies in the information set, as Lee and Brickell do~\cite{LB88}. There would be fewer iterations by a factor of $1+tK/(r-t+1)$, and every classical or quantum margin would lose 8 or 9 bits.
+
+\paragraph{What does a hash query cost?} We count a query in superposition as $2^{17.2}$ gates in 194 layers, about one evaluation of the Keccak permutation. The permutation has $2^{15.2}$ nonlinear gates, in 24 layers. An attacker charged for just these can make four times as many queries, and eight times as many in sequence, while the work the reduction adds to each query does not change. The assumed product for \SKi{} would have to be higher by up to about 5 bits. This choice and the first together cut a margin by some 13 bits, so the 17 in Table~\ref{tab:margins} would fall to about 4.
+
+\paragraph{Is waiting free?} The solver answers a decapsulation query classically while the attacker's qubits wait, and the wait does not count as depth. An answer takes slightly more than $2^{20}$ layers to run through the hash chain and hash the ciphertext. A different convention would charge the solver for this time and still give the attacker her answers in a single layer. It would raise the assumed product for general attackers by up to about 21 bits, more than the smallest margin. No attack we know of corresponds to this loss, since a real attacker faces at least as long a wait for the key holder.
+
+\subsection{Attacks on the KEM}\label{shannonkem-from-random-codes:kem}
+\paragraph{Guessing the message.} A guess can be tested against the ciphertext's tag, and the matrix is not involved. The test evaluates the Keccak permutation $\kappa+1$ times, at $2^{17.2}$ gates each time. Trying half of the $2^{144}$ messages costs $2^{172}$ gates. Grover's search has $2^{100}$ gates, against $2^{83}$ for AES-128, and its gates times depth is $2^{190}$, against $2^{157}$. The salt ties a guess to just one ciphertext.
+
+\paragraph{Decoding one out of many.} An attacker may hold $M$ syndromes for one matrix and be satisfied to decode any of them. Sendrier showed how to gain a factor of about $\sqrt M$ in this setting~\cite{Sen11}. The attacker's cost per success can improve by a factor of at most~$M$, because anyone with one syndrome can make $M-1$ more, so we grant her that factor. A key has $\ell_A$ syndromes of $k$ bits, and she finds one of its vectors in $2^{241}$ of Prange's iterations. The ciphertexts for a key all use one matrix and add $\ell_B$ syndromes each. The count is $2^{221}$ for $2^{20}$ ciphertexts, and $2^{177}$ for as many as $2^{64}$. This ignores the fact that she must also guess the slot. On success she learns that slot, eight bits of one message.
+
+\paragraph{Decryption failures.} In this scheme and in related schemes~\cite{GJS16,DVV18}, enough failing ciphertexts would reveal the key, and our theorems count a single one as a break. Our bound for this attack is proved, not estimated. The attacker must finish the chain for a message before she learns anything about its secret vectors. The chain costs $\kappa$ hash queries of at least $2^{14}$ gates, and for any key the message then fails with probability at most $2^{-128}$. This count, the failure term of Theorem~\ref{thm:classical}, is at least $2^{153}$ operations for each failure, however she chooses which ciphertexts to submit.
+
+\paragraph{Part of the key leaks.} One secret vector of the recipient decrypts one bit of each component and therefore exposes $\ell_B=78$ noisy bits about every message. The probability that they are all correct is about $2^{-42}$, and some $2^{144-78}$ messages agree with them. If an attacker can list just those messages and tests them, her work for each success is below the security level, at slightly less than $2^{137}$ operations. The decoding table is sensitive as well. Each of its 19\,968 entries is a further parity check for every secret vector, and an attacker who has them all finds one vector in $2^{143}$ of Prange's iterations.

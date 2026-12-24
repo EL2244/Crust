@@ -1,0 +1,249 @@
+\section{The protocol}\label{ekex-from-code-equivalence:sec:prot}
+The definition of eKEX proceeds from the inside out. It starts in Figures~\ref{ekex-from-code-equivalence:fig:run} and~\ref{ekex-from-code-equivalence:fig:two} with one run, which is one attempt to agree on one bit. Next, Figure~\ref{ekex-from-code-equivalence:fig:pack} sends many runs together in fewer bytes, and Figure~\ref{ekex-from-code-equivalence:fig:session} forms a key from their bits. The parameters appear as letters until Section~\ref{sec:parameters} sets their values. The hash function $\hash$ and our way of counting gates are defined in Section~\ref{ekex-from-code-equivalence:sec:model}.
+
+\subsection{Notation}\label{sec:notation}
+We work over the field $\F=\F_p$ with $p=37$, in which $\iota=6$ satisfies $\iota^2=-1$. Vectors are rows and maps act on the right. We write $\ip\cdot\cdot$ for the dot product, $\star$ for the componentwise product, $\be_i$ for the unit vectors, $\one$ for the all-ones vector, $\lg$ for $\log_2$ and $x\rnd A$ for a uniform choice from a finite set.
+
+A \emph{code} of length $N$ is a subspace $C\le\F^N$, and its \emph{rate} is $(\dim C)/N$. An algorithm receives a code as its reduced row echelon basis (\emph{echelon basis} or \emph{echelon form} for short), a description that does not depend on how the code was made. The \emph{pivots} of the code are the leading coordinates of this basis. The \emph{hull} of $C$ is its intersection with the dual code $C^\perp$. The code is \emph{self-orthogonal} if $C\le C^\perp$, \emph{dual-containing} if $C\ge C^\perp$, and \emph{self-dual} if both hold. Let $\SO(N,k)$ be the set of self-orthogonal codes of length $N$ and dimension $k$, where $k\le N/2$. A vector $v$ is \emph{isotropic} if $\ip vv=0$.
+
+An \emph{isometry}, or orthogonal map, is a linear bijection that preserves the dot product. It may change the Hamming weight. The isometries that preserve this weight are the \emph{signed permutations}, which permute the coordinates and negate some of them. By Witt's theorem, an isometry between two subspaces extends to the whole space \cite{taylor}. In particular, the isometries are transitive on $\SO(N,k)$, and a distribution on $\SO(N,k)$ that they preserve is uniform.
+
+We delete coordinates with the three operations defined next.
+\begin{itemize}
+\item We \emph{puncture} a code at $i$ when we delete coordinate $i$ from all codewords.
+\item We \emph{shorten} it at $i$ when we keep the codewords with $c_i=0$ and then delete coordinate $i$.
+\item The \emph{isotropic reduction} at a pair $(i,i')$ keeps the codewords with $c_i+\iota c_{i'}=0$ and then deletes both coordinates.
+\end{itemize}
+The last two operations preserve self-orthogonality, because the deleted coordinates contribute zero to the dot product of any two codewords that are kept.
+To \emph{reduce} a code at a pair is to apply the isotropic reduction there.
+
+The remaining conventions are mainly for the proof. In a circuit, a field element is written as six bits unless another encoding is stated.
+A code \emph{projects onto} a set of coordinates if every vector on these coordinates is the restriction of a codeword (equivalently, if the set is contained in an information set). In this case we call these coordinates \emph{linearly independent}. The \emph{norm} of a vector $x$ over $\F$ is $\ip xx$. An \emph{isotropic subspace} (often called totally isotropic) is a subspace $U$ with $U\le U^\perp$. 
+
+\subsection{Commitments and moves}\label{ekex-from-code-equivalence:prot:moves}
+Every message of the rounds contains a commitment.
+\begin{definition}[commitment, opening, mask]\label{def:commit}
+A \emph{commitment} consists of a self-orthogonal or dual-containing code $C$, a linear functional $s$ on $C$, called the \emph{syndrome}, and a list of \emph{marked} coordinates, which are written first. An \emph{opening} is a vector $z=(v,w)$ such that $s=\ip\cdot z$ on $C$ and the part $w$ on the unmarked coordinates has entries $\pm1$. We call $v$ its \emph{value} and $w$ its \emph{sign vector}. To \emph{commit} to $v$ on the code $C$ is to draw a uniform sign vector $w$ and put $s=\ip\cdot{(v,w)}$.
+
+A \emph{mask} is a uniform signed permutation $g$ of the unmarked coordinates. It maps $(C,s)$ to $(Cg,s\circ g^{-1})$, and an opening $z$ to the opening $zg$, which has the same value.
+\end{definition}
+A commitment is sent as the echelon basis of $C$ and the values of $s$ on this basis. The commitment inherits its length, dimension and rate from $C$. The vectors $z$ with $s=\ip\cdot z$ on $C$ form a coset of $C^\perp$, so a commitment can equally be viewed as that coset.
+
+A \emph{move} is one of the maps on commitments in Table~\ref{ekex-from-code-equivalence:tab:moves} and is applied without knowledge of the sign vector. For $C\le C^\perp$, an \emph{orthogonal frame} (or \emph{frame}) is a tuple of cosets $\mathbf b_i\in C^\perp/C$ with $\ip{\mathbf b_i}{\mathbf b_j}=-\delta_{ij}$; each coset is written as its representative that vanishes on the pivots of $C$.
+
+\begin{table}[ht]\footnotesize\centering
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright}X>{\raggedright}p{3.5cm}l@{}}\toprule
+Move&Effect on $(C,s)$&Effect on $z$&New $(N,k)$\\\midrule
+translate $i$ by $\alpha$&add $\alpha c_i$ to $s(c)$&$z_i$ becomes $z_i+\alpha$&same\\
+negate $i$&change the sign of coordinate $i$ in every codeword&$z_i$ becomes $-z_i$&same\\
+mark, unmark $i$&add coordinate $i$ to, or remove it from, the marked coordinates&none; unmark requires $z_i=1$&same\\
+lengthen by $\mathbf b_1,\dots,\mathbf b_e$&here $C\le C^\perp$ and $(\mathbf b_i)$ is an orthogonal frame; add $e$ marked coordinates with unit vectors $\mathbf f_i$ and the codewords $\mathbf b_i+\mathbf f_i$, on which $s=0$&new entries $-\ip{\mathbf b_i}z$&$(N+e,k+e)$\\
+puncture $i$&here $C\ge C^\perp$; delete coordinate $i$&requires $z_i=0$&$(N-1,k)$\\
+reduce $i,j$&here $C\le C^\perp$; keep the codewords with $c_i+\iota c_j=0$; delete $i$ and $j$&requires $z_i=z_j=0$&$(N-2,k-1)$\\\bottomrule
+\end{tabularx}
+\caption{Moves on commitments of length $N$ and dimension $k$; $i,j$ are marked except in \emph{mark}. Except in a translation, each codeword keeps its value of $s$. The requirements are those under which an opening is mapped to an opening. The last move is the \emph{isotropic reduction} by the span of $\mathbf e_i+\iota\mathbf e_j$.}\label{ekex-from-code-equivalence:tab:moves}
+\end{table}
+
+\subsection{The rounds}\label{ekex-from-code-equivalence:prot:levels}
+The rounds are numbered downwards, and the size of the code in each is public.
+\begin{definition}[parameter sequence]\label{ekex-from-code-equivalence:def:sequence} A \emph{parameter sequence} lists integers $(n_t,A_t,B_t)$ for the \emph{rounds} $t=M-1,\dots,0$, with $n_t$ odd, $A_t,B_t\ge0$, $A_tB_t=0$, $B_{M-1}\ge400$ and $A_0\ge400$. Put $N_t=n_t+4$ and $k_t=(N_t+A_t-B_t)/2$, and for $t\ge1$
+\begin{gather*}d_t=\max(0,n_t-n_{t-1}),\qquad u_t=\max(0,n_{t-1}-n_t),\qquad e_t=B_t-B_{t-1},\\c_t=A_{t-1}-A_t,\qquad g_t=(e_t+d_t-u_t-c_t)/2.\end{gather*}
+All these numbers are required to be non-negative integers, with $g_t=0$ if $A_t>0$.\end{definition}
+The commitment of round $t$ has length $N_t$, dimension $k_t$ and four marked coordinates. Its code $C$ is self-orthogonal with $\dim C^\perp/C=B_t$ if $A_t=0$, and dual-containing with $\dim C/C^\perp=A_t$ if $B_t=0$. In the step from round $t$ to $t-1$, $e_t$ coordinates are added, $d_t$ marked, $u_t$ unmarked and $c_t$ punctured, and $g_t$ pairs are reduced.
+
+The parties' translations are linear combinations of their coins, with coefficients defined by the following recurrence. Thanks to this choice, the two stories in Section~\ref{sec:histories} agree over any number of rounds (Lemma~\ref{ekex-from-code-equivalence:lem:rec}).
+In $\F$, let $\lambda_1=\frac12$ and $\lambda_i=-\frac12\sum_{j=1}^{i-2}\lambda_j\lambda_{i-1-j}$ for $i\ge2$, so that $\lambda_i=0$ for even $i$. For a sequence $(\xi_t)_{t\ge-1}$ in $\F^4$ set
+\[(\Lambda\xi)_t=\sum_{i=1}^{t+1}\lambda_i\xi_{t-i},\]
+which involves only terms of the other parity. For $\xi\in\F^4$ let $\xi'$ and $\xi''$ be its first two and its last two entries.
+
+The messages appear in Figure~\ref{ekex-from-code-equivalence:fig:run}. Alice alternates between committing afresh and \emph{relaying} Bob's answer (sending it on after her moves and her mask). She is forced to alternate because she cannot delete a coordinate until she has translated it to $0$, and she knows its entry only if Bob is answering a commitment she made. The number $d_t$ is even, which guarantees that any pair she reduces consists of two of the $e_t$ added coordinates or of two of the $d_t$ others.
+
+\begin{figure}[tp]\footnotesize\centering\setlist{nosep,leftmargin=1.6em}
+\fbox{\begin{minipage}{.97\textwidth}
+Congruences are modulo $2$. Coordinates $1,\dots,4$ are \emph{permanently marked}. To \emph{commit} in round $t$ on a code $C$: draw $w\rnd\{\pm1\}^{n_t}$, put $z=(\xi_t,w)$ and $s=\ip\cdot z$, and store $z$. If a move gives a code of another dimension than Table~\ref{ekex-from-code-equivalence:tab:moves} states, both parties discard the run.\\[3pt]
+\textcolor{al}{\textbf{Alice, setup.}} $a\rnd\bits$; $\xi_t\rnd\F^4$ for $t\equiv a$, $-1\le t<M$, except that $\xi'_{-1}=0$.\\
+\textcolor{bo}{\textbf{Bob, setup.}} $b\rnd\bits$; $\eta_t\rnd\F^4$ for $t\equiv b$, $-1\le t\le M$, except that $\eta_{-1}=0$ and $\eta'_0=0$. Put $o_t=\eta_t$ if $t\equiv b$ and $o_t=2\eta_{t+1}+(\Lambda\eta)_t$ otherwise.\\[3pt]
+\textbf{First message.} \textcolor{al}{Alice $\to$ Bob:} draw $C\rnd\SO(N_{M-1},k_{M-1})$. If $M-1\equiv a$, commit; otherwise draw $s$ uniformly. Send $(C,s)$.\\[3pt]
+\textbf{Rounds $t=M-1,\dots,1$.}
+\begin{itemize}
+\item \textcolor{bo}{Bob $\to$ Alice:} draw a uniform orthogonal frame $\mathbf b_1,\dots,\mathbf b_{e_t}$. Lengthen by the frame and mark the first $d_t$ unmarked coordinates; these $e_t+d_t$ coordinates, in this order, are \emph{temporarily marked}. If $t\not\equiv b$, negate the four permanently marked coordinates. Translate them by $o_t$. Apply a mask. Send the frame and the commitment.
+\item \textcolor{al}{Alice $\to$ Bob:} the commitment of round $t-1$. If $t\equiv a$ (she committed in round $t$), relay: compute the entries on the temporarily marked coordinates from $z$ and the frame, translate the first $u_t$ of them to $1$ and the others to $0$, and translate the permanently marked coordinates by $-\xi_t-(\Lambda\xi)_{t-1}$; unmark the first $u_t$ temporarily marked coordinates, reduce the last $2g_t$ in consecutive pairs, puncture the other $c_t$, and apply a mask. If $t\not\equiv a$, ignore Bob's message, draw a uniform self-orthogonal or dual-containing code of length $N_{t-1}$ and dimension $k_{t-1}$, and commit on it in round $t-1$.
+\end{itemize}
+\end{minipage}}
+\caption{The rounds of one run: $2M-1$ messages.}\label{ekex-from-code-equivalence:fig:run}
+\end{figure}
+
+\subsection{The final phase}\label{ekex-from-code-equivalence:sec:two}
+The \emph{final phase} (Figure~\ref{ekex-from-code-equivalence:fig:two}) tests whether $a=b$. Its parameters are integers $\ell_1$ (even) and $\ell_2$, a number $\nu$ of samples and a threshold $\theta$. A \emph{noise vector} is a vector of length $n_0$ with $\ell_1$ entries $\pm1$, $\ell_2$ entries $\pm2$ and all other entries $0$. The Lee weight $|y|\in\{0,\dots,(p-1)/2\}$ of an element $y\in\F$ is the least absolute value of an integer in the residue class $y$.
+
+The code $C$ of round $0$ has the hull $C^\perp\in\SO(N_0,h_0)$, where $h_0=N_0-k_0$. The first six coordinates of $\F^{N_0+2}$ are marked and are grouped into the pairs $\mathcal I_j=(2j+1,2j+2)$ for $j=0,1,2$. We write a vector of $\F^{N_0+2}$ as the list of its parts on $\mathcal I_0,\mathcal I_1,\mathcal I_2$ and on the $n_0$ unmarked coordinates. Let $[j=a]$ be $1$ if $j=a$ and $0$ otherwise.
+
+\begin{figure}[tp]\footnotesize\centering\setlist{nosep,leftmargin=1.6em}
+\fbox{\begin{minipage}{.97\textwidth}
+Let $(C,s)$ be the commitment of round $0$, and let $s=\ip\cdot{\mathbf s}$. The vectors $\xi_t$ and $\eta_t$ are those of Figure~\ref{ekex-from-code-equivalence:fig:run}.\\[3pt]
+\textcolor{bo}{\textbf{Bob $\to$ Alice:}} two cosets.
+\begin{enumerate}
+\item Lengthen $C^\perp$ by a uniform orthogonal frame of two vectors, and give $\mathbf s$ the entries $0$ on the two new coordinates. The frame is not sent.
+\item Permute the six marked coordinates. The new ones go to $\mathcal I_{1-b}$; the pairs $(1,2)$ and $(3,4)$ go to $\mathcal I_0$ and $\mathcal I_2$ if $b=0$, and to $\mathcal I_2$ and $\mathcal I_1$ if $b=1$. Apply a mask. Let $\hat X\in\SO(N_0+2,h_0+2)$ and $\bar{\mathbf s}$ be the images of the code and of $\mathbf s$.
+\item Draw $\omega_0,\omega_1\rnd\F^2$ and $w_{1-b}\rnd\{\pm1\}^{n_0}$.
+\begin{itemize}
+\item If $b=0$, add $(0,0,\omega_0,0)$ to $\bar{\mathbf s}$, and put $z_1=(0,-\frac12\eta''_0,\omega_1,w_1)$.
+\item If $b=1$, add $(0,-\eta''_1,\omega_1,0)$ to $\bar{\mathbf s}$, and put $z_0=(\eta'_1,0,\omega_0,w_0)$.
+\end{itemize}
+\item Let $\mathbf s_b\in\bar{\mathbf s}+\hat X$ and $\mathbf s_{1-b}\in z_{1-b}+\hat X$ be the coset representatives that vanish on the pivots of $\hat X$. Send $\hat X$, $\mathbf s_0$ and $\mathbf s_1$.
+\end{enumerate}
+\textcolor{al}{\textbf{Alice $\to$ Bob:}} $\nu$ samples. Put $\chi=\xi'_0$ if $a=0$ and $\chi=-\frac12\xi''_{-1}$ if $a=1$. Let $\mathbf x_1,\dots,\mathbf x_{h_0+2}$ be the echelon basis of $\hat X$. For each sample do the following.
+\begin{itemize}
+\item Draw $\mu\rnd\F^2$ and a uniform noise vector $e$, and put $\hat e=(\mu,0,0,e)$ if $a=0$ and $\hat e=(0,\mu,0,e)$ if $a=1$.
+\item Send the numbers $\ip{\mathbf x_i}{\hat e}$ and $r'_j=\ip{\mathbf s_j}{\hat e}-[j=a]\ip\mu\chi$ for $j=0,1$. The vectors $\mu$ and $\chi$ are not sent.
+\end{itemize}
+\textcolor{bo}{\textbf{Bob $\to$ Alice:}} the result of the threshold test. Put $j=1-b$. For each sample compute $r_j=r'_j+\sum_i\gamma_i\ip{\mathbf x_i}{\hat e}$, where the $\gamma_i$ are the entries of $z_j$ at the pivots of $\hat X$. Send \emph{keep} if $\sum|r_j/2|\le\theta$, with division in $\F$ and the sum over all samples, and \emph{discard} otherwise.
+\end{minipage}}
+\caption{The final phase of one run: three messages.}\label{ekex-from-code-equivalence:fig:two}
+\end{figure}
+
+\begin{definition}[run]\label{ekex-from-code-equivalence:def:run} A \emph{run} is an execution of Figures~\ref{ekex-from-code-equivalence:fig:run} and~\ref{ekex-from-code-equivalence:fig:two} with exactly uniform choices. Its \emph{view} is the list of its $2M+2$ messages. Both parties discard the run if Bob sends \emph{discard}. A run that is not discarded is \emph{kept}; a kept run is \emph{agreeing} if $a=b$ and \emph{disagreeing} otherwise. When Alice commits, we say that she \emph{plants} the vector $z$. The \emph{planted opening} of a commitment is the last vector that Alice planted, transformed by the moves and masks applied since; it is defined from the first round of parity $a$ on.\end{definition}
+In the case $a=b$, each of Bob's numbers $r_j$ is the product $\ip e{w_j}$ of a noise vector and a sign vector, and $r_j/2$ has a small bias towards $0$. For $a\ne b$, his numbers are uniform, except with probability $p^{-2}$ (Lemma~\ref{ekex-from-code-equivalence:lem:twovalues}). The threshold $\theta$ lies between the two means of his sum.
+
+\subsection{Sending many runs together}\label{ekex-from-code-equivalence:sec:pack}
+A session uses two techniques to save bytes on generator matrices, which occur in nearly every message of a run. First, it omits the entries determined by self-orthogonality, following Baldi, El~Mechri, Santini and Schiavoni \cite{ep:2025-2279}. In the encoding below, the entries that remain can take any values.
+
+Second, Alice avoids sending most of her fresh codes. In each round she relays a code in about half of the runs and has a free choice of code in the others. Sending the freely chosen codes as seeds would show which runs they belong to. She gets around this by passing a random polynomial through the encodings of the relayed codes. She takes her fresh codes from its other values and sends only enough values to determine it, as in an oblivious key-value store \cite{ep:2021-883}. The degree of the polynomial is fixed, so she draws her bits with nearly as many zeros as ones. The codes of different runs end up satisfying public linear relations, but these do not depend on her bits.
+
+\paragraph{Encoding of a self-orthogonal code.} Let $X\in\SO(N,h)$ with $h>24$, and set $g=h-24$ and $R=N-2g$. We identify $\F^R$ with the vectors supported on the first $R$ coordinates. Our basis on the other coordinates is formed by the hyperbolic pairs
+\[l_i=\mathbf e_{R+2i-1}+\iota\mathbf e_{R+2i},\qquad l'_i=(\mathbf e_{R+2i-1}-\iota\mathbf e_{R+2i})/2,\qquad1\le i\le g.\]
+We encode $X$ by its isotropic reduction $X_0$ at these $g$ pairs of coordinates and a vector with arbitrary entries.
+
+\begin{definition}[general position, header, body]\label{ekex-from-code-equivalence:def:pchart}\leavevmode
+\begin{itemize}
+\item The code $X$ is \emph{in general position} if the functionals $\ip\cdot{l_1},\dots,\ip\cdot{l_g}$ are linearly independent on $X$.
+\item A \emph{header} is a code $X_0\in\SO(R,24)$. The \emph{non-pivot entries} of a vector are its entries at the $R-24$ coordinates of $\F^R$ that are not pivots of $X_0$.
+\item A \emph{body} is a vector of length $g(R-24)+\binom g2$. It lists, for $i=1,\dots,g$, the non-pivot entries of a vector $\mathbf y_i\in\F^R$ that vanishes on the pivots of $X_0$, and numbers $x_{ij}$ for $j<i$.
+\item Given a header and a body, put $x_{ii}=-\frac12\ip{\mathbf y_i}{\mathbf y_i}$, and $x_{ij}=-\ip{\mathbf y_i}{\mathbf y_j}-x_{ji}$ for $j>i$. The \emph{lift} of $u\in\F^R$ is $\tilde u=u-\sum_j\ip{\mathbf y_j}ul_j$. The \emph{systematic basis} $\mathbf x_1,\dots,\mathbf x_h$ consists of the vectors $\mathbf x_i=l'_i+\mathbf y_i+\sum_jx_{ij}l_j$ for $i\le g$ and the lifts of the echelon basis of $X_0$.
+\end{itemize}\end{definition}
+
+Section~\ref{ekex-from-code-equivalence:fmt:encoding} contains the proof that almost every code has exactly one such encoding.
+
+\begin{lemma}[encoding of a code]\label{ekex-from-code-equivalence:lem:pchart}\leavevmode
+\begin{enumerate}[label=(\alph*),leftmargin=2em]
+\item The map from a header and a body to the span of their systematic basis is a bijection onto the codes in $\SO(N,h)$ that are in general position.
+\item For $X$ in general position the map $u\mapsto\tilde u$ induces an isometry from $X_0^\perp/X_0$ onto $X^\perp/X$, and every coset of $X$ in $\F^N$ contains exactly one vector that is orthogonal to all $l_i$ and vanishes on the pivots of $X_0$.
+\item Let $N\ge1000$, let $X\in\SO(N,h)$ be uniform, and put $\beta_p=1.01p^{-23}/(p-1)$. The probability that $X$ is not in general position is at most $\beta_p$, and so is the probability that $X$ is in general position and its header has a pivot outside the first $48$ coordinates.
+\end{enumerate}\end{lemma}
+
+Let $C$ be the code of round $t$, or the code of Bob's message in the step to round $t$. It is encoded by the header and the body of its hull $X$. If $A_t=0$, then $C=X$, and a functional on $C$ is sent as its $h$ values on the systematic basis. In all other cases we have $C=X^\perp$. Then a functional on $C$ equals $\ip\cdot{\mathbf s}$ for a vector $\mathbf s$ as in Lemma~\ref{ekex-from-code-equivalence:lem:pchart}(b), and is sent as $N-h$ field elements: the non-pivot entries of $\mathbf s$ and the numbers $\ip{\mathbf s}{l'_i}$.
+
+\paragraph{Half-batches.} A \emph{batch} consists of $W$ parallel runs, and corresponding messages of these runs make up one message of the batch. Let $W$ be divisible by $4$, and let $V=W/2<p^2$. A batch is divided into two \emph{half-batches}, its even runs and its odd runs. The runs in each have indices $0,\dots,V-1$. In one of the two half-batches, fixed in advance, the parties may swap the roles of Alice and Bob in all runs. Three positive integers $\Delta_{\mathrm w},\bar c,\mathsf D_{\mathrm f}$ complete the list of parameters of a half-batch.
+\begin{itemize}
+\item A string in $\bits^V$ is \emph{almost balanced} if its weight differs from $V/2$ by at most $\Delta_{\mathrm w}$.
+\item The \emph{degree bound} $\mathsf D_t$ is $\mathsf D_{\mathrm f}$ in the first round $t=M-1$, and $\mathsf D=V/2+\Delta_{\mathrm w}+\bar c$ in the other rounds. We require both numbers to be at most $V$.
+\item Let $\F_{p^2}=\F(\vartheta)$, where $\vartheta^2$ is the least non-square. The \emph{evaluation point} of run $i$ is $\alpha_i=(i\bmod p)+\lfloor i/p\rfloor\vartheta$.
+\item A \emph{padded body} is a body, followed by one more element of $\F$ if its length is odd. We regard it as a vector over $\F_{p^2}$, with $x+y\vartheta$ for consecutive entries $x,y$.
+\end{itemize}
+
+Figure~\ref{ekex-from-code-equivalence:fig:pack} lists the messages of a half-batch, whose runs are called kept, agreeing and disagreeing in the earlier sense. Besides the two savings, the figure introduces one change that the security proof relies on. Bob applies the isotropic reductions himself and, for each reduced pair, sends only the functional Alice needs for her translations. If the pair was added by two frame vectors, he reveals one combination of them instead of the individual vectors.
+
+\begin{figure}[tp]\footnotesize\centering\setlist{nosep,leftmargin=1.6em}
+\fbox{\begin{minipage}{.97\textwidth}
+\textbf{Setup.} Alice's $V$ bits are a uniform almost balanced string. All other choices, and the way in which she commits, are as in Figure~\ref{ekex-from-code-equivalence:fig:run}.\\[3pt]
+\textcolor{al}{\textbf{Alice $\to$ Bob, commitments of round $t=M-1,\dots,0$.}}
+\begin{enumerate}
+\item In each run with $t<M-1$ and $t\not\equiv a$, compute the relayed commitment of round $t$ from Bob's message as in Figure~\ref{ekex-from-code-equivalence:fig:run}; the translations of a reduced pair add a multiple of its functional to the syndrome. Pad the body with a uniform element if needed. We say that the run \emph{prescribes} this padded body.
+\item In each other run ignore Bob's message and draw a uniform header. If $k$ runs prescribe a body, draw a uniform padded body for each of the first $\mathsf D_t-k$ other runs.
+\item For each entry of a padded body take the polynomial over $\F_{p^2}$ of degree below $\mathsf D_t$ whose value at $\alpha_i$ is the entry of run $i$, for these $\mathsf D_t$ runs. The padded body of every run $i$ consists of the values of these polynomials at $\alpha_i$.
+\item In each run that prescribes no body, commit in round $t$ if $t\equiv a$, and otherwise draw $s$ uniformly.
+\item Send all headers and syndromes, and the padded bodies of the runs $i<\mathsf D_t$. Bob interpolates the others.
+\end{enumerate}
+\textcolor{bo}{\textbf{Bob $\to$ Alice, $t\ge1$, for each run.}} Let $X_0$ be the header received.
+\begin{itemize}
+\item Draw a uniform orthogonal frame of $e_t$ vectors $\mathbf b_i$ in $X_0^\perp/X_0$, represented by vectors that vanish on the pivots of $X_0$, and proceed as in Figure~\ref{ekex-from-code-equivalence:fig:run} with the lifts $\tilde{\mathbf b}_i$. Let $C'$ be the code obtained by the $g_t$ isotropic reductions, with the permanently marked coordinates first and the other $u_t+c_t$ marked coordinates next.
+\item Send the non-pivot entries of $\mathbf b_i$, or of $\mathbf b_i+\iota \mathbf b_{i+1}$ for a pair that is reduced. Send the header and the body for $C'$, and $g_t+1$ functionals on $C'$: the syndrome and the first coordinate of each reduced pair.
+\end{itemize}
+\textbf{Final phase, for each run.} Proceed as in Figure~\ref{ekex-from-code-equivalence:fig:two}, with the frame drawn as above. The vectors $\mathbf s_0,\mathbf s_1$ are the coset representatives of Lemma~\ref{ekex-from-code-equivalence:lem:pchart}(b). Bob sends the header and the body of $\hat X$, then $\mathbf s_0$ and $\mathbf s_1$, each encoded as a functional on $\hat X^\perp$. The systematic basis of $\hat X$ replaces the echelon basis; then $\gamma_i=\ip{z_j}{l_i}$ for $i\le h_0-22$, and the other $\gamma_i$ are the entries of $z_j$ at the pivots of the header of $\hat X$.\\[3pt]
+\textbf{Exceptions.} A party sends a fixed symbol in place of its message for a run in each of the following cases; the message \emph{keep} or \emph{discard} is never replaced.
+\begin{itemize}
+\item The hull of the code to be sent is not in general position.
+\item The unit vectors at the coordinates that this party punctures and the vectors $\mathbf e_i+\iota\mathbf e_j$ of the pairs that it reduces are linearly dependent as functionals on the hull before these moves.
+\item The message is computed from a message that was replaced by this symbol.
+\end{itemize}
+In step~1 the run then prescribes the padded body $0$. The run is not discarded for this reason; this replaces the rule of Figure~\ref{ekex-from-code-equivalence:fig:run} for codes of another dimension.
+\end{minipage}}
+\caption{One half-batch.}\label{ekex-from-code-equivalence:fig:pack}
+\end{figure}
+
+\subsection{A session}\label{ekex-from-code-equivalence:prot:session}
+A session (Figure~\ref{ekex-from-code-equivalence:fig:session}) takes the kept runs, approximately half of a batch, and hashes their bits to a key. The hash function $\hash$ is SHAKE256 in the program and a random oracle in the proof. A small number of kept runs may be disagreeing. As a safeguard, Bob sends a hash of his bits, called \emph{the tag}, and Alice tries all ways of changing up to four of hers until she matches it. She confirms with a second hash.
+
+\begin{figure}[tp]\footnotesize\centering\setlist{nosep,leftmargin=1.6em}
+\fbox{\begin{minipage}{.97\textwidth}
+\textbf{Coins.} Each party draws a fresh uniform secret seed of $512$ bits. Its coins are $\hash(1,\mathrm{role},\mathrm{seed},\mathrm{counter})$, and no value of the counter is used twice.\\[3pt]
+\textbf{Batch $i=1,\dots,8$.}
+\begin{enumerate}
+\item \emph{Raw keys.} Execute $W$ runs in parallel, as two half-batches (Figure~\ref{ekex-from-code-equivalence:fig:pack}). Let $a^*,b^*\in\bits^W$ be the bits of Alice and Bob, with $0$ at the discarded runs. If fewer than $K_0$ or more than $K_1$ runs are kept, which both parties check, the batch fails, steps 2 and~3 are omitted, and the next batch starts.
+\item \emph{Key derivation.} For $x\in\bits^W$ put $(\mathsf{tag},\mathsf{conf},\mathsf{key})(x)=\hash(0,\mathrm{salt},i,x)$, of $256+256+512$ bits. With his last messages of the runs Bob sends a fresh uniform $256$-bit salt and $\mathsf{tag}(b^*)$.
+\item \emph{Information reconciliation and key confirmation.} Alice enumerates the sets of at most four kept runs in a fixed order, by increasing size, and for each set forms the string $x$ that differs from $a^*$ exactly in these runs. At the first $x$ with $\mathsf{tag}(x)=\mathsf{tag}(b^*)$ she sends \emph{done} and $\mathsf{conf}(x)$, and outputs $\mathsf{key}(x)$; then Bob outputs $\mathsf{key}(b^*)$ if $\mathsf{conf}(x)=\mathsf{conf}(b^*)$ and aborts otherwise. If there is no such $x$ she sends \emph{fail}, and the next batch starts.
+\end{enumerate}
+After eight failed batches both parties abort and output no key.
+\end{minipage}}
+\caption{One session of eKEX. A batch has $2M+3$ messages.}\label{ekex-from-code-equivalence:fig:session}
+\end{figure}
+
+Whenever Alice outputs a key, Bob holds the same key, unless a wrong string has his tag (an event of probability below $2^{-219}$) or her last message does not reach him. A party aborts on a message that fails authentication, is malformed or is out of order, and it never outputs a substitute key.
+
+A real program cannot make exactly uniform choices in bounded time. Consequently, we define an exact session and specify how far a program may depart from it.
+
+\begin{definition}[session]\label{ekex-from-code-equivalence:def:two} A \emph{parameter set} consists of the prime $p$, a parameter sequence and the numbers $\ell_1,\ell_2,\nu,\theta$, $W,K_0,K_1$ and $\Delta_{\mathrm w},\bar c,\mathsf D_{\mathrm f}$. A \emph{session} is an execution of Figure~\ref{ekex-from-code-equivalence:fig:session}. It is \emph{exact} if the following hold.
+\begin{itemize}
+\item All choices are exactly uniform. All masks, and the vectors $\omega_0,\omega_1,w_{1-b},\mu,e$ of Figure~\ref{ekex-from-code-equivalence:fig:two}, are drawn also if a message is replaced by the fixed symbol.
+\item In a run whose samples are replaced by this symbol, the last message is computed from the numbers $r_j=\ip e{w_j}+[j=a]\ip\mu{\mathsf v_j-\chi}$, where $j=1-b$ and $\mathsf v_j$ is the part of $z_j$ on $\mathcal I_j$.
+\end{itemize}\end{definition}
+The second rule does no more than make the exact session well defined. A program may stop if it meets this case. Under the definition that follows, it is free both to stop in other rare cases that depend on its secret coins and to choose its own encoding.
+
+\begin{definition}[admissible implementation]\label{ekex-from-code-equivalence:def:padm} An implementation is \emph{admissible} if, with uniform coins in place of those from the seeds, its sessions can be coupled with exact sessions as follows.
+\begin{enumerate}[label=(\alph*),leftmargin=2em]
+\item Either it sends a fixed encoding of all messages of the exact session and has the same outputs, or each party sends an initial part of its messages in this encoding and at least one then sends a message \emph{stop}, on which both abort. The second case has probability below $2^{-70}$.
+\item The coins of both coupled sessions are jointly independent of $\hash$ and determine, for each batch that is reached, which messages \emph{stop}, if any, are sent in it and where the two initial parts then end.
+\item The encoding is defined on all inputs. It leaves the messages of steps~2 and~3 of Figure~\ref{ekex-from-code-equivalence:fig:session} unchanged up to constant bytes and encodes the messages of the runs of each batch separately, with at most $2^{60}$ gates, at most $2^{60}$ output bits and no query.
+\item A session sends fewer than $\lfloor2^{45.95}\rfloor$ bits. Eve receives each transcript on this number of fixed wires, padded with a one and then zeros.
+\item The encoding in~(c) is computed by a classical circuit of the size allowed there.
+\item The salts are independent of all other coins of both sessions, and (b) holds for these other coins alone.
+\end{enumerate}
+The parties may first exchange constants, and nonces as in Remark~\ref{ekex-from-code-equivalence:rem:seeds}. If Bob aborts in step~3 of Figure~\ref{ekex-from-code-equivalence:fig:session}, he may say so.\end{definition}
+An admissible choice of encoding and samplers is in Section~\ref{ekex-from-code-equivalence:fmt:impl}.
+
+\paragraph{Requirements on the parties.} The attacker in the theorem sees only the messages. The parties must meet the following requirements if the theorem is to cover them.
+\begin{itemize}
+\item Every message is authenticated, for its session and its sequence number, before it is answered.
+\item A seed is uniform and secret and is used for one session. No state is restored or copied, each message is answered once, and no code, mask or run is used twice. There is no long-term key. Codes and frames are not sent as seeds of a pseudorandom generator.
+\item Eve sees only the messages. If a program's running time depends on secrets, its sending times do not depend on them. The commitments Alice makes do not differ in length or time from the commitments she relays. The time Alice spends on a round does not depend on which runs prescribe a body, and Eve does not learn the length of Alice's search in Figure~\ref{ekex-from-code-equivalence:fig:session}.
+\item Apart from a message \emph{stop}, any record, log or time that Eve sees depends on the frame vectors of a reduced pair only through $\mathbf b_i+\iota \mathbf b_{i+1}$, and on Bob's commitment before the isotropic reductions only through his message in Figure~\ref{ekex-from-code-equivalence:fig:pack}. This requirement is used in the proof of Theorem~\ref{thm:ekex} (Remark~\ref{ekex-from-code-equivalence:core:impl}).
+\end{itemize}
+If the roles are swapped in one half-batch, salt and tag are sent after all runs have ended.
+
+\subsection{The parameters}\label{sec:parameters}
+Tables~\ref{tab:parameters} and~\ref{ekex-from-code-equivalence:tab:seq} complete the definition. A batch with these values has $245$ messages and $319.7$\,GB. Fewer than one batch in $256$ fails, and a session sends $321$\,GB on average.
+
+\begin{table}[ht]\small\centering
+\begin{tabular}{@{}lll@{}}\toprule
+Field size&$p$&$37$\\
+Rounds of a run&$M$&$121$\\
+Length and dimension in the first round&$(N_{M-1},k_{M-1})$&$(5185,1040)$\\
+Length and dimension in the last round&$(N_0,k_0)$&$(3517,2608)$\\\midrule
+Entries $\pm1$ and $\pm2$ of a noise vector&$\ell_1$, $\ell_2$&$1186$, $12$\\
+Samples in the final phase&$\nu$&$117\,696$\\
+Threshold&$\theta$&$1\,082\,502$\\\midrule
+Runs in a batch&$W$&$608$\\
+Fewest and most kept runs&$K_0$, $K_1$&$269$, $379$\\
+Imbalance allowed in Alice's bits&$\Delta_{\mathrm w}$&$8$\\
+Spare degrees of her polynomials&$\bar c$&$22$\\
+Degree bounds, in the first round and later&$\mathsf D_{\mathrm f}$, $\mathsf D$&$43$, $182$\\\bottomrule
+\end{tabular}
+\caption{The parameters of eKEX.}\label{tab:parameters}
+\end{table}
+
+\begin{table}[ht]
+{\scriptsize\raggedright
+\textbf{5181}~$-$3105 $-$3093 $-$3079 $-$3065 $-$3049 $-$3033 \textbf{5183}~$-$3017 \textbf{5187}~$-$2999 \textbf{5189}~$-$2981 \textbf{5191}~$-$2963 \textbf{5193}~$-$2943 \textbf{5195}~$-$2923 \textbf{5197}~$-$2901 \textbf{5199}~$-$2879 \textbf{5201}~$-$2855 \textbf{5203}~$-$2831 \textbf{5205}~$-$2805 \textbf{5207}~$-$2779 \textbf{5209}~$-$2751 \textbf{5211}~$-$2723 \textbf{5213}~$-$2693 \textbf{5215}~$-$2661 \textbf{5217}~$-$2629 \textbf{5219}~$-$2595 $-$2559 $-$2521 $-$2481 $-$2439 \textbf{5221}~$-$2397 \textbf{5223}~$-$2353 \textbf{5225}~$-$2307 \textbf{5227}~$-$2259 \textbf{5229}~$-$2209 $-$2157 $-$2105 \textbf{5231}~$-$2053 \textbf{5233}~$-$2001 $-$1947 $-$1893 $-$1839 $-$1783 $-$1727 $-$1671 $-$1613 $-$1555 \textbf{5235}~$-$1497 \textbf{5237}~$-$1439 $-$1381 $-$1323 $-$1265 $-$1205 $-$1145 $-$1085 $-$1023 $-$961 $-$899 $-$837 $-$773 $-$709 $-$645 $-$581 $-$515 $-$449 $-$383 $-$315 $-$247 $-$179 $-$109 \textbf{5213}~$-$63 $-$11 \textbf{5153}~59 \textbf{5095}~117 \textbf{5039}~173 \textbf{4983}~229 \textbf{4929}~283 \textbf{4875}~337 \textbf{4823}~389 \textbf{4771}~441 \textbf{4721}~491 \textbf{4671}~541 \textbf{4623}~589 \textbf{4575}~637 \textbf{4529}~683 \textbf{4483}~729 \textbf{4439}~773 \textbf{4395}~817 \textbf{4353}~859 \textbf{4311}~901 \textbf{4271}~941 \textbf{4231}~981 \textbf{4193}~1019 \textbf{4155}~1057 \textbf{4119}~1093 \textbf{4083}~1129 \textbf{4047}~1165 \textbf{4013}~1199 \textbf{3979}~1233 \textbf{3947}~1265 \textbf{3915}~1297 \textbf{3885}~1327 \textbf{3857}~1355 \textbf{3829}~1383 \textbf{3803}~1409 \textbf{3777}~1435 \textbf{3755}~1457 \textbf{3733}~1479 \textbf{3713}~1499 \textbf{3695}~1517 \textbf{3675}~1537 \textbf{3655}~1557 \textbf{3637}~1575 \textbf{3619}~1593 \textbf{3603}~1609 \textbf{3589}~1623 \textbf{3575}~1637 \textbf{3563}~1649 \textbf{3551}~1661 \textbf{3541}~1671 \textbf{3531}~1681 \textbf{3521}~1691 \textbf{3513}~1699
+\par}
+\caption{The parameter sequence, from round $M-1$ to round $0$. Each number $n_t$ (bold) is followed by the values of $A_t-B_t$ for the consecutive rounds with this $n_t$. One of $A_t$ and $B_t$ is always $0$.}\label{ekex-from-code-equivalence:tab:seq}
+\end{table}

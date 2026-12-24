@@ -1,0 +1,157 @@
+import Common.Tools.Renyi
+import Common.Tools.Calls
+import Common.Smoothing.Proof.Image
+import Common.OracleGames.Proof.CountLaw
+import Glaze.Centred.Game.Proof.Fixed.Plan
+import Glaze.Finer.JointTest.Proof.NonceMatrix
+-- A copy of a part of `Glaze.Game.Proof.Fixed.Top` for lists of rows, files and three widths.
+/-! # Samplers in fixed point: the claims from their parts -/
+noncomputable section
+namespace Glaze.Game.Fixed
+open Common hiding Vec
+open Common.Threshold Common.KeyOnly Function Classical JointTest Real
+open Finset hiding image
+open scoped Matrix ENNReal
+variable {Γ : Setting}
+
+theorem calls_via {Q Q' α : Type} {R : Q → Type} {R' : Q' → Type} {o : Q → Bool} {o' : Q' → Bool} {g : (x : Q) → Prog Q' R' (R x)}
+    (hg : ∀ x, (g x).Calls o' (o x).toNat) {p : Prog Q R α} {m : ℕ} (h : Law.Calls o p m) : Law.Calls o' (p.via g) m := by
+  induction p generalizing m with
+  | ret a => trivial
+  | draw p k ih => exact fun b hb => ih b (h b hb)
+  | ask x k ih =>
+    have key : ∀ (q : Prog Q' R' (R x)) (a b : ℕ), q.Calls o' a → a ≤ b → (∀ r, Law.Calls o' ((k r).via g) (b - a)) →
+        Law.Calls o' (q.bind fun r => (k r).via g) b := fun q => by
+      induction q with
+      | ret r => exact fun a b _ _ h => Law.calls_mono (h r) (Nat.sub_le ..)
+      | draw p f ih => exact fun a b c l h y _ => ih y a b (c y) l h
+      | ask y f ih =>
+        exact fun a b c l h => ⟨c.1.trans l, fun r => ih r _ _ (c.2 r) (Nat.sub_le_sub_right l _) fun r => by
+          have := c.1; rw [show b - (o' y).toNat - (a - (o' y).toNat) = b - a by omega]; exact h r⟩
+    exact key _ _ _ (hg x) h.1 fun r => ih r (h.2 r)
+
+theorem recastCounts : RecastCounts := fun Γ D n A h x =>
+  ⟨calls_via (fun y => by cases y <;> first | exact Prog.Calls.call _ | trivial) (h _).1,
+    calls_via (fun y => by cases y <;> first | exact Prog.Calls.call _ | trivial) (h _).2⟩
+
+theorem exists_recast (D D' : Draws Γ.Δ Γ.R) {α : Type} (A : Adversary D.scheme α) :
+    ∃ A' : Adversary D'.scheme α, D'.recast A' = D.recast A := by
+  let move (x : Move D'.scheme) : Prog (Move D'.scheme) Move.Reply x.Reply := call x
+  refine ⟨fun (pub, st) => (A (pub, fun i => (st i).map fun s => (s.1, {}))).via fun
+    | .oracle x => move (.oracle x) | .step i run x => move (.step i run x) | .ideal c x => move (.ideal c x)
+    | .corrupt _ => pure none, funext fun ⟨pub, st⟩ => ?_⟩
+  simp only [Draws.recast, via_via, Option.map_map]
+  congr 1
+  funext x; cases x <;> rfl
+
+theorem odds_le_one {ι : Type} {R : Rotation} {ρ : Row} (Δ : Dealer ρ) (K : Kit R) (p : Over ι R Prop) : K.odds Δ p ≤ 1 := event_le_one ..
+
+theorem redrawn_of (hF : Factors) (hC : Copies) (hU : Composes) : Redrawn := by
+  intro Γ D C n Qr A ε a d sound e0 ha d0 near
+  obtain ⟨env, count, eq⟩ := hF Γ C n Qr sound
+  obtain ⟨A', hA⟩ := exists_recast D (.exact Γ.Δ Γ.R) A
+  have a0 : 0 < a := by linarith
+  have θ0 : 0 < 1 - 1 / a := by rw [sub_pos, div_lt_one a0]; exact ha
+  have θ1 : 1 - 1 / a ≤ 1 := sub_le_self _ (by positivity)
+  rw [eq, ← hA, ← hC, eq, hA, redrawn]
+  set N := n.Qa * honest C
+  set E := kit (Draws.exact Γ.Δ Γ.R)
+  let Good (x : Rho × Mat) := Smoothing.Even (1 / 2 ^ 110) (√32 * 1183) 1183 x.2
+  have top {K : Kit Γ.R} {p : Over (Slot Γ) Γ.R Prop} : K.odds Γ.Δ p ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top (odds_le_one ..)
+  have one (x : Rho × Mat) : (kit D x.2).odds Γ.Δ (env (D.recast A) x) ≤ ind (¬ Good x) + (.ofReal (N * ε) +
+      .ofReal (exp (N * d)) * (E x.2).odds Γ.Δ (env (D.recast A) x) ^ (1 - 1 / a)) := by
+    by_cases g : Good x
+    swap; · exact le_add_right ((odds_le_one ..).trans_eq (ind_pos g).symm)
+    have := Nonempty.intro (D.listed 0)
+    have := Nonempty.intro (D.committed 0)
+    choose! l c e₁ e₂ h using fun (y : Rest) κ (p : Γ.Δ.Uses y.1 ∧ (Γ.row y.1).Passes y.2 κ) => near y.1 p.1 x.2 y.2 κ g p.2
+    have := hU _ Γ.ρ Γ.Δ Γ.R (kit D x.2) (E x.2) (fun y κ => l y κ κ) (fun y κ => c y κ x.2 y.2) ε a d N _ e0 ha d0 (count (D.recast A) x)
+      fun y κ p => ⟨e₁ y κ, e₂ y κ, h y κ p⟩
+    refine le_add_left ?_
+    rw [← ENNReal.ofReal_toReal top, ← ENNReal.ofReal_toReal (a := (E x.2).odds ..) top,
+      ENNReal.ofReal_rpow_of_nonneg ENNReal.toReal_nonneg θ0.le, ← ENNReal.ofReal_mul (exp_pos _).le,
+      ← ENNReal.ofReal_add (by positivity) (by positivity)]
+    exact ENNReal.ofReal_le_ofReal this
+  have bad : mean (Common.unif (Rho × Mat)) (fun x => ind (¬ Good x)) ≤ .ofReal (2⁻¹ ^ 219) := by
+    rw [mean_unif_prod, inv_pow, ← one_div, Common.Smoothing.ofReal_half_pow]
+    exact mean_le _ fun _ _ => JointTest.Proof.goodMatrices
+  set y := mean (Common.unif (Rho × Mat)) fun x => (E x.2).odds Γ.Δ (env (D.recast A) x)
+  have ty : y ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top (mean_le_one _ fun _ => odds_le_one ..)
+  refine ENNReal.toReal_le_of_le_ofReal (by positivity) ((mean_mono _ fun x _ => one x).trans ?_)
+  rw [mean_add, mean_add, mean_const, mean_mul, add_assoc, ENNReal.ofReal_add (by positivity) (by positivity),
+    ENNReal.ofReal_add (by positivity) (by positivity), ENNReal.ofReal_mul (exp_pos _).le,
+    ← ENNReal.ofReal_rpow_of_nonneg ENNReal.toReal_nonneg θ0.le, ENNReal.ofReal_toReal ty]
+  exact add_le_add bad (add_le_add_right (mul_le_mul_right (mean_rpow_le _ _ θ0 θ1) _) _)
+
+theorem rpow_le_of {x y : ℝ} (n k : ℕ) (hn : n ≠ 0) (hy : 0 ≤ y) (e : x * n = -k) (h : (2 ^ k)⁻¹ ≤ y ^ n) : (2 : ℝ) ^ x ≤ y := by
+  refine le_of_pow_le_pow_left₀ hn hy ?_
+  rwa [← rpow_natCast ((2 : ℝ) ^ x), ← rpow_mul zero_le_two, e, rpow_neg zero_le_two, rpow_natCast]
+theorem le_rpow_of {x y : ℝ} (n k : ℕ) (hn : n ≠ 0) (e : x * n = -k) (h : y ^ n ≤ (2 ^ k)⁻¹) : y ≤ (2 : ℝ) ^ x := by
+  refine le_of_pow_le_pow_left₀ hn (by positivity) ?_
+  rwa [← rpow_natCast ((2 : ℝ) ^ x), ← rpow_mul zero_le_two, e, rpow_neg zero_le_two, rpow_natCast]
+theorem split_rpow (x : ℝ) (k : ℕ) : (2 : ℝ) ^ (x - k) = 2 ^ x * 2⁻¹ ^ k := by
+  rw [rpow_sub two_pos, rpow_natCast, inv_pow, div_eq_mul_inv]
+
+theorem priceFigures : PriceFigures := by
+  have a := rpow_le_of (x := -0.2) (y := 0.8706) 5 1 (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  have b := rpow_le_of (x := -0.26) (y := 0.8351) 50 13 (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  have d := le_rpow_of (x := -0.46) (y := 0.7269) 50 23 (by norm_num) (by norm_num) (by norm_num)
+  have e := le_rpow_of (x := -0.6) (y := 0.6597) 5 3 (by norm_num) (by norm_num) (by norm_num)
+  have d' := rpow_le_of (x := -0.46) (y := 0.727) 50 23 (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  have e' := rpow_le_of (x := -0.6) (y := 0.6598) 5 3 (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  have p (x : ℝ) : (0 : ℝ) < 2 ^ x := by positivity
+  unfold PriceFigures price
+  rw [show (-47.2 : ℝ) = -0.2 - (47 : ℕ) by norm_num, show (-81.26 : ℝ) = -0.26 - (81 : ℕ) by norm_num,
+    show (-44.2 : ℝ) = -0.2 - (44 : ℕ) by norm_num, show (-80.46 : ℝ) = -0.46 - (80 : ℕ) by norm_num,
+    show (-80.6 : ℝ) = -0.6 - (80 : ℕ) by norm_num]
+  simp only [split_rpow]
+  refine ⟨le_trans (b := 1.002 * 64 * (2⁻¹ ^ 44 + 0.8706 * 2⁻¹ ^ 47) ^ 2 + 0.8351 * 2⁻¹ ^ 81) (by gcongr)
+      (le_trans (b := 0.7269 * 2⁻¹ ^ 80) (by norm_num) (by gcongr)),
+    le_trans (b := 1.002 * 64 * (0.8706 * 2⁻¹ ^ 44 + 0.8706 * 2⁻¹ ^ 47) ^ 2 + 0.8351 * 2⁻¹ ^ 81) (by gcongr)
+      (le_trans (b := 0.6597 * 2⁻¹ ^ 80) (by norm_num) (by gcongr)),
+    le_trans (b := 2 ^ 72 * 9 * (0.727 * 2⁻¹ ^ 80)) (by gcongr) (by norm_num),
+    le_trans (b := 2 ^ 72 * 9 * (0.6598 * 2⁻¹ ^ 80)) (by gcongr) (by norm_num)⟩
+
+theorem price_nonneg (e : ℝ) : 0 ≤ price e := by unfold price; positivity
+
+theorem sampled_of (hR : Redrawn) (hP : Priced) : Sampled := fun Γ P e C n Qr A _ sized sound e0 e1 meets cnt =>
+  ⟨hR Γ _ C n Qr A _ _ _ sound (by positivity) (by norm_num) (price_nonneg e) fun t u => hP _ (sized t) _ (P.row t) e e0 e1 (meets t u),
+    recastCounts Γ _ n A cnt⟩
+
+theorem redrawn_mono (N : ℕ) (ε d : ℝ) {x y : ℝ} (x0 : 0 ≤ x) (h : x ≤ y) : redrawn N ε 16384 d x ≤ redrawn N ε 16384 d y := by
+  unfold redrawn; gcongr
+
+theorem sampledUnforgeable_of (hS : Sampled) (hU : Unforgeable) : SampledUnforgeable := by
+  intro Γ P e C n Qr A row sized sound e0 e1 meets cnt U j sp sub
+  obtain ⟨a, c⟩ := hS Γ P e C n Qr A row sized sound e0 e1 meets cnt
+  obtain ⟨b, f⟩ := hU Γ C n Qr U j _ sp sub c
+  exact ⟨a.trans (redrawn_mono _ _ _ ENNReal.toReal_nonneg b), f⟩
+
+theorem programsMeet_of (hN : NormalCells) (hL : LatentProgram) (hS : ScoreProgram) (hC : CentreProgram) (hB : BaseProgram) :
+    ProgramsMeet := by
+  intro ρ row σ sharp
+  refine ⟨fun z l => (hL ρ σ sharp z l).1, fun f ω s hs u => sharp.radius s hs u, hB ρ row, fun x κ pass => ?_⟩
+  obtain ⟨M, fills, centre⟩ := hC ρ row σ sharp x κ pass
+  refine ⟨M, fills, fun z ω s hs u l => ?_⟩
+  obtain ⟨g1, g2⟩ := (hL ρ σ sharp z l).2 ω s hs u
+  refine ⟨fun n _ reg => ⟨fun i => sharp.keep _, centre _ _ n g1 g2 reg⟩, fun c fit => ?_⟩
+  obtain ⟨s1, s2⟩ := hS ρ row x κ c _ _ pass fit g1 g2
+  refine ⟨s1, fun v kept => ⟨σ.normal v / 2 ^ 80, sharp.normal v kept, s2 _ ?_⟩⟩
+  obtain ⟨W, -, mass, cell⟩ := hN
+  obtain ⟨t, rfl⟩ : ∃ t, W t = v := by
+    by_contra no
+    have := mass v
+    rw [Set.eq_empty_of_forall_notMem (s := W ⁻¹' {v}) fun t ht => no ⟨t, ht⟩, MeasureTheory.measure_empty] at this
+    exact absurd this.symm (by simp)
+  obtain ⟨a, b⟩ := (cell t).1 kept
+  have c := abs_le.1 (sharp.normal _ kept)
+  have a := abs_le.1 a
+  have b := abs_le.1 b
+  have : |(σ.normal (W t) : ℝ)| ≤ 12 * 2 ^ 80 := by
+    rw [← div_le_iff₀ (by positivity), ← abs_of_pos (a := (2 : ℝ) ^ 80) (by positivity), ← abs_div, abs_le]
+    have p : (2⁻¹ : ℝ) ^ 78 ≤ 0.1 := by norm_num
+    have q : (2⁻¹ : ℝ) ^ 98 ≤ 0.1 := by norm_num
+    constructor <;> linarith [a.1, a.2, b.1, b.2, c.1, c.2]
+  exact_mod_cast this
+
+end Glaze.Game.Fixed

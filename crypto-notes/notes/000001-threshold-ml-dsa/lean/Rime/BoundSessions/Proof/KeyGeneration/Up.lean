@@ -1,0 +1,242 @@
+import Rime.BoundSessions.Proof.KeyGeneration.Box
+import Rime.Proof.KeyGeneration.Up
+open Common
+namespace Rime.BoundSessions.Keygen
+export Rime.Keygen (alone named)
+end Rime.BoundSessions.Keygen
+namespace Rime.BoundSessions.Wide
+export Rime.Wide (of xor)
+end Rime.BoundSessions.Wide
+noncomputable section
+namespace Rime.BoundSessions.Keygen
+open Classical Finset Function Shared.Games Common
+variable {G : Setting} {T : Signer G} {α : Type}
+abbrev Mid (T : Signer G) := Prog (Op T) Op.Reply
+abbrev W (T : Signer G) := OptionT (Mid T)
+def pub (z : Ora T) : Mid T z.Ans := call (Op.pub z)
+def route (i : Party G) (m : ℕ) : (z : Ora T) → Mid T z.Ans
+  | .h (.identity _) => (·.getD 0) <$> call (Op.own i .host)
+  | .h (.run _ V r) => (·.getD 0) <$> call (Op.own i (.run V r))
+  | .h (.mac _ gid j x) => (·.getD 0) <$> call (Op.own i (.mac gid j x))
+  | .h (.box _ mac) => (·.getD 0) <$> call (Op.own i (.box mac))
+  | .h (.draw _ V .sig) => (·.getD 0) <$> call (Op.draw m V .sig)
+  | .h (.draw _ V (.m j ek)) => (·.getD 0) <$> call (Op.draw m V (.m j ek))
+  | .h (.dealDraw _ .coin) => (·.getD 0) <$> call (Op.deal m .coin)
+  | .h (.dealDraw _ .root) => (·.getD 0) <$> call (Op.deal m .root)
+  | .h (.dealDraw _ (.seed C)) => (·.getD 0) <$> call (Op.deal m (.seed C))
+  | .h (.dealDraw _ (.opening V)) => (·.getD 0) <$> call (Op.deal m (.opening V))
+  | z => pub z
+def text (i : Party G) (m : ℕ) (p : Y T α) : W T α := OptionT.mk (p.run.via (route i m))
+def quit : W T α := OptionT.mk ((fun _ => none) <$> call (Op.quit (T := T)))
+def keep (p : Prop) : W T Unit := if p then pure () else quit
+structure Run (G : Setting) where
+  (ms : Party G → ℕ) (e₁ : Party G → FirstEntry) (two : Party G → Option (SecondEntry G)) (e₂ : Option (Party G → SecondEntry G))
+  (three : Party G → Option (ThirdEntry G × List (Parcel G))) (rest : Party G → Party G → List Key) (e₃ : Option (Party G → ThirdEntry G))
+  (shown : Bool) (e₄ : Option (Party G → List Seed)) (sealed : Party G → Option (Dig × Dig × Public G × Box)) (named : Bool)
+structure Up (T : Signer G) where
+  (vk : Party G → Option G.W.identity.VK) (params : Option (Description G)) (away : List (Description G))
+  (insts : List (Party G × Option (BoundSessions.Run G))) (firsts : List (Party G × FirstEntry)) (mine : Option ℕ) (run : Option (Run G))
+  (signers : List ((Group G × Held G) ⊕ Dig × Party G)) (links : ℕ × ℕ → T.Link) (log : List (Dig × Party G × Note G))
+variable (C' : PieceSet G) (ld : Party G) (p : Description G) (i : Party G) (m : ℕ)
+def restOf (j : Party G) : W T (List Key) := (sent i j).mapM fun C => if C = C' then pure 0 else text i m (H (.dealDraw 0 (.seed C)))
+def start (mine : Bool) : W T FirstEntry := do
+  let pid ← text i m (H (.description p)); let nonce ← OptionT.mk (call (Op.make m i pid mine))
+  let coin ← if mine then OptionT.mk (call Op.coinDig) else text i m do H (.coin pid i (← H (.dealDraw 0 .coin)))
+  let deals ← (above i).mapM fun j => do
+    let x ← restOf C' i m j; if C' ∈ sent i j then OptionT.mk (call (Op.dealt m j x)) else text i m (H (.dealDigest pid i j x))
+  pure ⟨nonce, coin, deals⟩
+def found (s : Up T) (V : Dig) (e : Party G → FirstEntry) : W T (Key × Option (Run G)) := do
+  let ms (j : Party G) := if j = i then m else s.firsts.idxOf (j, e j)
+  if ∀ j, Honest j → (j, e j) ∈ s.firsts then do
+    keep (∀ j, Honest j → j ≠ i → ∃ a, s.insts[ms j]? = some (j, some a) ∧
+      match a with | .one .. => True | .two _ _ _ e' _ => e' = e | _ => False)
+    OptionT.mk (call (Op.star ms))
+    let cs ← (parties G).mapM fun j => if Honest j ∧ j ≠ i then text j (ms j) (H (.dealDraw 0 .coin)) else pure 0
+    let c ← OptionT.mk (call (Op.toss V (fun j => cs.getD j 0) fun j => (e j).coin))
+    pure (c, some ⟨ms, e, fun j => match s.insts[ms j]? with | some (_, some (.two _ _ _ _ x)) => some x.1 | _ => none,
+      none, fun _ => none, fun _ _ => [], none, false, none, fun _ => none, false⟩)
+  else do
+    (parties G).forM fun j => OptionT.mk (call (Op.watch (e j).nonce))
+    pure (← OptionT.mk (call (Op.toss V 0 0)), none)
+def replyOne (s : Up T) (mine : FirstEntry) (e : Party G → FirstEntry) : W T (SecondEntry G × G.W.identity.Sig × Dig × Option (Run G)) := do
+  let V₁ ← text i m do
+    let pid ← H (.description p)
+    test (e i = mine ∧ ∀ j, (e j).deals.length = (above j).length)
+    all (parties G) fun j => all ((above j).filter (sent j · = [])) fun k => do test ((e j).deal j k = some (← H (.dealDigest pid j k [])))
+    view pid 1 fun j => .one (e j)
+  let ek ← OptionT.mk (call (Op.ek m V₁))
+  let (c, run) ← if s.mine = some m then found i m s V₁ e else (·, s.run) <$> text i m (H (.dealDraw 0 .coin))
+  let x : SecondEntry G := ⟨ek, c⟩
+  let sig ← text i m do identitySign 0 "round" (← H (.round V₁ 2 (number i) (← H (.entry (.two x))))) (← H (.draw 0 V₁ .sig))
+  pure (x, sig, V₁, run.map fun R => if R.ms i = m then { R with two := update R.two i (some x) } else R)
+def replyThree (V₂ : Dig) (e₁ : Party G → FirstEntry) (rho : Key) (sid : Dig) (mine₀ : Party G → Dig × Dig) (mine : ThirdEntry G)
+    (e : Party G → ThirdEntry G) (parcel : Party G → Parcel G) : W T (Message G × Option (BoundSessions.Run G)) := do
+  let pid ← text i m (H (.description p))
+  text i m (test ((∀ j, (e j).tags.length = (above j).length) ∧ (∀ j ∈ below i, (parcel j).2.length = (sent j i).length) ∧ e i = mine))
+  let got ← (below i).mapM fun j => do
+    let key ← OptionT.mk (call (Op.dec m (parcel j).1))
+    text i m do
+      let s ← H (.pair key V₂ (number j) (number i) (parcel j).1)
+      test ((e j).tags[(above j).idxOf i]? = some (← H (.tag s (parcel j).2)))
+      pure (hide (parcel j).2 (← H (.pad s)), ← H (.give s), s)
+  text i m do
+    test (∀ j, Listed j (e j).pairIds (e j).sessionKey ∧ (e j).images.map (·.2.length) = if dealtBy j = [] then none else some (dealtBy j).length)
+    all ((below i).zip got) fun (j, x) => do test ((e₁ j).deal j i = some (← H (.dealDigest pid j i x.1)))
+    let V₃ ← view V₂ 3 fun j => .three (e j)
+    let ps (j : Party G) : Dig × Dig := (got[j.val]?.map (·.2)).getD (mine₀ j)
+    let top ← if dealtBy i = [] then pure [] else do
+      let si ← H (.dealDraw 0 (.opening V₂)); pure [unlock si (← (above i).mapM fun j => H (.lock (ps j).2 V₃))]
+    let low ← (dealers i).mapM fun j => H (.lock (ps j).2 V₃)
+    pure (.four (top ++ low), some (.four 0 0 V₂ V₃ rho sid e (fun j => (ps j).1)
+      (fun j => (got[j.val]?.map (·.1)).getD []) (top ++ low)))
+def onRun (R : Run G) : BoundSessions.Run G → Reply G → W T (Message G × Option (BoundSessions.Run G) × Run G)
+  | .two _ _ V₁ e₁ mine, .two e => do
+    let V₂ ← text i m do
+      let pid ← H (.description p); test (e i = mine)
+      all (others i) fun j => do test (G.W.identity.verify (p.keys j) (context "round")
+        (← H (.round V₁ 2 (number j) (← H (.entry (.two (e j).1))))).bytes (e j).2)
+      test (∀ j, G.W.kem.valid (e j).1.ek)
+      all (parties G) fun j => do test ((← H (.coin pid j (e j).1.coin)) = (e₁ j).coin)
+      view V₁ 2 fun j => .two (e j).1
+    keep ((∀ j, Honest j → R.two j = some (e j).1) ∧ ∀ e' ∈ R.e₂, e' = fun j => (e j).1)
+    let (rho, sid, A) ← OptionT.mk (call (Op.seen fun j => (e j).1.coin))
+    let rest ← (above i).mapM (restOf C' i m)
+    let out ← ((above i).zip rest).mapM fun (j, y) => if Honest j then
+        (fun r : Parcel G × Dig => (r.1, r.2, (0 : Dig × Dig))) <$> OptionT.mk (call (Op.send i j V₂ y))
+      else text i m do
+        let (ct, key) := G.W.kem.enc (e j).1.ek (← H (.draw 0 V₂ (.m (number j) (e j).1.ek)))
+        let s ← H (.pair key V₂ (number i) (number j) ct); let x := hide y (← H (.pad s))
+        pure ((ct, x), ← H (.tag s x), ← H (.give s), s)
+    let ids ← if G.pairs then ((above i).zip out).mapM fun (j, o) => (if Honest j then OptionT.mk (call (Op.ids i j))
+      else text i m (do keyId (← H (.pairKey o.2.2.1)) sid i j) : W T Dig) else pure []
+    let E ← (dealtBy i).mapM fun C => if C = C' then do
+        let r ← OptionT.mk (call Op.tries); r.elim quit fun r => pure (r, (0 : Pair))
+      else text i m do piece (← H (.dealDraw 0 (.seed C))) sid C
+    let img ← if i = ld then some <$> OptionT.mk (call (Op.image V₂ (E.map fun x => Common.image A x.2)))
+      else if dealtBy i = [] then pure none else text i m do
+        let (di, pad) ← H (.image V₂ i (← H (.dealDraw 0 (.opening V₂))))
+        pure (some (di, List.zipWith Wide.xor (E.map fun x => Wide.of (Common.image A x.2)) (List.ofFn pad)))
+    let kid ← OptionT.mk (call (Op.kid i)); let vs ← if G.pairs then pure none else some <$> OptionT.mk (call (Op.vs i))
+    let x : ThirdEntry G := ⟨out.map (·.2.1), kid, ids, vs, img⟩
+    pure (.three x (out.map (·.1)) (E.map (·.1)),
+      some (.three 0 0 V₁ V₂ e₁ rho sid (fun j => (out[(above i).idxOf j]?.map (·.2.2)).getD 0) x),
+      { R with e₂ := some fun j => (e j).1, three := update R.three i (some (x, out.map (·.1)))
+               rest := update R.rest i fun j => rest.getD ((above i).idxOf j) [] })
+  | .three _ _ _ V₂ e₁ rho sid mine₀ mine, .three e parcel => do
+    let pid ← text i m (H (.description p))
+    text i m (test ((∀ j, (e j).tags.length = (above j).length) ∧ (∀ j ∈ below i, (parcel j).2.length = (sent j i).length) ∧ e i = mine))
+    (parties G).forM fun a => if Honest a ∧ R.three a = none then do OptionT.mk (call (Op.guessKid a (e a).rootId)); failure else pure ()
+    keep ((∀ a, Honest a → ∀ x ∈ R.three a, x.1 = e a ∧ (a < i → x.2[(above a).idxOf i]? = some (parcel a))) ∧ ∀ e' ∈ R.e₃, e' = e)
+    let got ← (below i).mapM fun j => if Honest j then pure (R.rest j i, (0 : Dig × Dig)) else do
+      let s ← OptionT.mk (call (Op.take i j V₂ (parcel j).1))
+      text i m do
+        test ((e j).tags[(above j).idxOf i]? = some (← H (.tag s (parcel j).2)))
+        let x := hide (parcel j).2 (← H (.pad s)); test ((e₁ j).deal j i = some (← H (.dealDigest pid j i x))); pure (x, ← H (.give s), s)
+    let V₃ ← text i m do
+      test (∀ j, Listed j (e j).pairIds (e j).sessionKey ∧ (e j).images.map (·.2.length) = if dealtBy j = [] then none else some (dealtBy j).length)
+      view V₂ 3 fun j => .three (e j)
+    let ps (j : Party G) : Dig × Dig := (got[j.val]?.map (·.2)).getD (mine₀ j)
+    let lock (j : Party G) : W T Seed := if Honest j then OptionT.mk (call (Op.lock (min i j) (max i j) V₃))
+      else text i m (H (.lock (ps j).2 V₃))
+    let si ← if i = ld then some <$> OptionT.mk (call (Op.showSi fun j => (e j).images))
+      else if dealtBy i = [] then pure none else text i m (some <$> H (.dealDraw 0 (.opening V₂)))
+    let top ← si.elim (pure []) fun si => do pure [unlock si (← (above i).mapM lock)]
+    let low ← (dealers i).mapM lock
+    pure (.four (top ++ low), some (.four 0 0 V₂ V₃ rho sid e (fun j => (ps j).1)
+      (fun j => (got[j.val]?.map (·.1)).getD []) (top ++ low)), { R with e₃ := e, shown := R.shown || i = ld })
+  | .four _ _ _ V₃ rho sid e₃ s got mine, .four e => do
+    text i m (test (e i = mine ∧ ∀ j, (e j).length = fourLength j))
+    if ¬ R.shown then do OptionT.mk (call (Op.guessSi ((openingOf e ld).getD 0))); failure
+    keep (∀ e' ∈ R.e₄, e' = e)
+    let img ← OptionT.mk (call (Op.opened fun j => (openingOf e j).getD 0))
+    let P : Public G := ⟨rho, sid, fun j => ((e₃ j).rootId, (e₃ j).pairIds, (e₃ j).sessionKey), img⟩
+    let V₄ ← text i m (view V₃ 4 fun j => .ofFour (e j))
+    let gid ← text i m do H (.group (← H (.description p)) V₄ (← H (.publicValues P)))
+    let k ← (parties G).mapM fun j => if G.pairs ∧ ¬ Honest j then text i m (H (.pairKey (s j))) else pure 0
+    let xs ← (held i).mapM fun C => if C = C' then pure (0, 0) else text i m do
+      let x ← match dealer C with
+        | some j => if j = i then H (.dealDraw 0 (.seed C)) else pure ((got j).getD ((sent j i).idxOf C) 0)
+        | none => failure
+      pure (x, (← piece x sid C).2)
+    let x (C : PieceSet G) : Key × Pair := xs.getD ((held i).idxOf C) 0
+    discard (OptionT.mk (call (Op.load i (fun C => (x C).2) fun j => k.getD j 0)))
+    let b ← OptionT.mk (call (Op.close i gid (fun j => k.getD j 0) fun C => (x C).1))
+    let sig ← text i m do identitySign 0 "certify" (← H (.certify gid (number i) b)) (← H (.draw 0 V₄ .sig))
+    pure (.certification V₄ P (b, sig), none, { R with e₄ := e, sealed := update R.sealed i (some (gid, V₄, P, b)) })
+  | _, _ => failure
+def step (s : Up T) (a : BoundSessions.Run G) (r : Reply G) : W T (Message G × Option (BoundSessions.Run G) × Option (Run G)) :=
+  let ours : Option (Run G) := s.run.filter fun R => R.ms i = m
+  let go : W T (Message G × Option (BoundSessions.Run G) × Option (Run G)) := match a, r, ours with
+    | .one _ _ mine, .one e, _ => do
+      keep (∀ R ∈ ours, R.e₁ = e); let x ← replyOne p i m s mine e
+      pure (.two (x.1, x.2.1), some (.two 0 0 x.2.2.1 e (x.1, x.2.1)), x.2.2.2)
+    | a, r, some R => (fun x => (x.1, x.2.1, some x.2.2)) <$> onRun C' ld p i m R a r
+    | .three _ _ _ V₂ e₁ rho sid k mine, .three e parcel, none =>
+      (fun x => (x.1, x.2, s.run)) <$> replyThree p i m V₂ e₁ rho sid k mine e parcel
+    | a, r, none => (fun x => (x.1, x.2, s.run)) <$> text i m (a.step p 0 i r)
+  if ours.isSome ∨ s.mine = some m then go <|> quit else go
+def spill : BoundSessions.Run G → Reply G → W T (Message G)
+  | .three .., .three _ parcel => (.failed · 0 []) <$> (below i).mapM fun j => OptionT.mk (call (Op.dec m (parcel j).1))
+  | a, r => text i m (a.spill i r)
+def claim (s : Up T) (r : RecoveryData G) (g : Group G) : W T (Option (Run G)) :=
+  match s.run.filter fun R => ∃ j, (R.sealed j).map (·.1) = some g.gid with
+  | some R => do
+    keep (∀ j, Honest j → R.sealed j = some (g.gid, r.view, r.publicValues, (r.certifications j).1))
+    if ¬ R.named then OptionT.mk (call (Op.name g.gid g.vs))
+    pure (some { R with named := true })
+  | none => pure none
+def recover (s : Up T) (r : RecoveryData G) : W T (Up T) := do
+  let g ← text i 0 (check p r)
+  match ← claim s r g with
+  | some R => pure { s with run := R, signers := s.signers ++ [.inr (g.gid, i)] }
+  | none => do
+    keep (∃ n, s.insts[n]?.map (·.1) = some G.W.h ∧ s.mine ≠ some n)
+    (fun x => { s with signers := s.signers ++ [.inl x] }) <$> text i 0 (BoundSessions.recover p 0 i r)
+def serve (r : ℕ) : (x : Call T) → Up T → Mid T (x.Reply × Up T)
+  | .ora z, s => (·, s) <$> pub z
+  | .name p, s => pure ((), if s.params = none ∧ p ∉ s.away ∧ Injective p.keys ∧ ∀ i, Honest i → s.vk i = some (p.keys i)
+      then { s with params := p } else s)
+  | .start i, s => match s.params with
+    | some p => if Honest i ∧ s.insts.length < G.W.qRun ∧ (i = G.W.h → s.insts.countP (·.1 = i) < G.W.qG) then
+        let mine := i = G.W.h ∧ s.insts.countP (·.1 = i) = r
+        (fun e => (e.map .one, { s with
+          insts := s.insts ++ [(i, e.map (.one 0 0))], firsts := s.firsts ++ [(i, e.getD ⟨0, 0, []⟩)]
+          mine := if mine then some s.insts.length else s.mine })) <$> (start C' p i s.insts.length mine).run
+      else pure (none, s)
+    | none => pure (none, s)
+  | .step m x, s => match s.params, s.insts[m]? with
+    | some p, some (i, some a) => (step C' ld p i m s a x).run >>= fun o => (·, { s with
+        insts := s.insts.set m (i, o.bind (·.2.1)), run := (o.map (·.2.2)).getD s.run }) <$>
+        o.elim (spill i m a x).run fun y => pure (some y.1)
+    | _, _ => pure (none, s)
+  | .recover i x, s => match s.params with
+    | some p => if Honest i then (recover p i s x).run >>= fun o => (fun b => ((o.isSome, b.getD []), o.getD s)) <$>
+        o.elim (text i 0 (unboxed p 0 i x)).run fun _ => pure none
+      else pure ((false, []), s)
+    | none => pure ((false, []), s)
+  | .request n l x, s => match s.signers[n]? with
+    | some (.inl (g, a)) => (fun o => (o.1, { s with
+        links := update s.links (n, l) o.2.1, log := o.2.2.map (g.gid, a.i, ·) ++ s.log })) <$>
+        ((T.step g a.toShare (room s.log g.gid) x (s.links (n, l))).via a.answer).via pub
+    | some (.inr (gid, i)) => (fun o : Option (Option (T.Rep x) × List (Note G)) =>
+        (o.bind (·.1), { s with log := ((o.map (·.2)).getD []).map (gid, i, ·) ++ s.log })) <$>
+        call (Op.request i (n, l) (room s.log gid).offer x)
+    | none => pure (none, s)
+  | .away i x, s => if Honest i ∧ ∀ p ∈ s.params, x.root ≠ some (.inl p) then
+      (·, { s with away := (x.root.bind Sum.getLeft?).toList ++ s.away }) <$> (text i 0 (x.answer 0)).run
+    else pure (none, s)
+def upper (T : Signer G) (r : ℕ) : Layer (Party G → Option G.W.identity.VK) (Call.Reply (T := T)) (Forgery G) Unit (Op.Reply (T := T))
+    (Option Dealt.Output) where
+  σ := Up T
+  Z := Empty
+  V := Nothing
+  ν e := e.elim
+  first _ := alone do
+    let xi ← each G.n fun i => if Honest i then (text (T := T) i 0 (H (.identity 0))).run else pure none
+    let vk := fun i => (xi i).map fun x => (G.W.identity.gen x).1
+    pure (vk, ⟨vk, none, [], [], [], none, none, [], fun _ => T.empty, []⟩)
+  host x s := alone (serve C' ld r x s)
+  last f s := alone <| OptionT.run do
+    let p ← OptionT.mk (pure s.params); let g ← text G.W.h 0 (check p f.recoveryData)
+    discard (OptionT.mk (pure (← claim s f.recoveryData g))); pure (f.ctx, f.msg, f.first, f.second)
+end Rime.BoundSessions.Keygen

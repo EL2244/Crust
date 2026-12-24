@@ -1,0 +1,88 @@
+--- a/c/routines.h
++++ b/c/routines.h
+@@ -19,0 +20,3 @@
++  R(384_times_two, 384, TIMES, JAC, 25200) \
++  R(384_times_merged, 384, TIMES, JAC, 25200) \
++  R(384_times_table, 384, TIMES, JAC, 25200) \
+--- a/gen/split384.go
++++ b/gen/split384.go
+@@ -57,2 +56,0 @@
+-	tablesAt384                           = columnsAt384 + max(12*256, 24*128)
+-	slotsAt384                            = tablesAt384 + max(12*256, 4*1024)
+@@ -60,0 +59,2 @@
++var tablesAt384, slotsAt384 int // by shape
++
+@@ -93,2 +93,2 @@
+-	x := logic(g, xor, g.load(byteAt(oddAt, RSP), anyLanes), g.constant(words(special384, 0)), g.constant(words(special384, 0)))
+-	x = logic(g, xorOr, g.load(byteAt(oddAt+16, RSP), anyLanes), g.constant(words(special384, 2)), x)
++	x := logic(g, xor, g.load(byteAt(oddAt, RSP), anyLanes), g.constant(words(shape.special, 0)), g.constant(words(shape.special, 0)))
++	x = logic(g, xorOr, g.load(byteAt(oddAt+16, RSP), anyLanes), g.constant(words(shape.special, 2)), x)
+@@ -105 +105 @@
+-func turned384(c int) bool { return c%2 == 0 || c == 23 }
++func turned384(c int) bool { return c%2 == 0 || c == shape.columns()-1 }
+@@ -118 +118 @@
+-			x := g.op("VPSRLVQ", nothing, allLanes, nil, g.spread(byteAt(oddAt+12*j+2*v, RSP), anyLanes[0]), g.constant([4]int64{1, 5, 9, 13}), unknown)
++			x := shape.digits(g, j, v)
+@@ -289,2 +288,0 @@
+-func init() { lanes384.routines = append(lanes384.routines, times384Routine) }
+-
+@@ -292 +289,0 @@
+-	noStepFails384(special384)
+@@ -294 +291 @@
+-	body.forIFMA, body.unit = f.forIFMA, "fastp384_times"
++	body.forIFMA, body.unit = f.forIFMA, shape.symbol
+@@ -334 +331 @@
+-	for _, n := range []int{1, 1, 94, 1, 1, 94, 1, 1, 94, 1, 1, 0} {
++	for _, n := range shape.runs() {
+@@ -337,0 +335,12 @@
++	body.label("lanes")
++	m, steps, Z, u := shape.lanes(body, g, &masks)
++	Z.readBy, u.readBy = never, never
++	body.LEAQ(codeAt(unitAt(m.label(0))), R10)
++	clear32(body, RBP)
++	body.remark("no fences in the products")
++	frame = max(frame, m.run(body, steps))
++	chain384(f, body, g, masks, m, frame, early, Z, u)
++}
++
++// columnLanes makes four tables and the columns.
++func columnLanes(body *file, g line384, masks *maskSet) (*program, []*laneStep, *waiting, *waiting) {
+@@ -353 +362 @@
+-	g.emit(body, &masks)
++	g.emit(body, masks)
+@@ -355,9 +364,2 @@
+-	steps := paths(m.order(append(columns, u)...))
+-	Z.readBy, u.readBy = never, never
+-	body.LEAQ(codeAt(unitAt(m.label(0))), R10)
+-	clear32(body, RBP)
+-	body.remark("no fences in the products")
+-	frame = max(frame, m.run(body, steps))
+-	for _, w := range states {
+-		require(w.readBy < slices.IndexFunc(steps, func(s *laneStep) bool { return s.kind == "turn" }), "a table takes the place of a state")
+-	}
++	return m, paths(m.order(append(columns, u)...)), Z, u
++}
+@@ -365,2 +367,3 @@
+-	m.enter(f, "fastp384_times", frame, "TIMES on P-384: SI points to the scalar, DX to the point, DI to the result.")
+-	ahead(f, "calls", f.PREFETCHT1, "Lfastp384_times", f.to("planes"))
++func chain384(f, body *file, g line384, masks maskSet, m *program, frame int, early []LabelRef, Z, u *waiting) {
++	m.enter(f, shape.symbol, frame, "TIMES on P-384: SI points to the scalar, DX to the point, DI to the result.")
++	ahead(f, "calls", f.PREFETCHT1, LabelRef("L"+shape.symbol), f.to("planes"))
+@@ -384 +387 @@
+-	N, f1 := g.sum(g.get(R10, 1, fresh384(0))), g.sum(g.less(x, uu))
++	N, f1 := g.sum(g.get(R10, 1, signed384)), g.sum(g.less(x, uu))
+@@ -393,2 +396,2 @@
+-	f.MOVL(I32(22), ECX)
+-	f.MOVL(I32(4), EBX)
++	f.MOVL(imm32(shape.columns()-2), ECX)
++	f.MOVL(imm32(shape.width), EBX)
+@@ -398 +401 @@
+-	f.MOVL(I32(4), EBX)
++	f.MOVL(imm32(shape.width), EBX)
+@@ -435,0 +439,3 @@
++	if shape != shapes384[0] {
++		return // the kernels are shared
++	}
+@@ -459 +465 @@
+-		g.addition(fresh384(0))
++		g.addition(signed384)

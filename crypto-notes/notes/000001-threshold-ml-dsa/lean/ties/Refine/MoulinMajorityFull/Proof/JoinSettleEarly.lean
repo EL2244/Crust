@@ -1,0 +1,221 @@
+import Refine.MoulinMajorityFull.Proof.JoinSettleEarlyWide
+open MoulinMajority
+noncomputable section
+namespace Refine.MoulinMajorityFull
+open Classical Finset Shared.Games Moulin.Proof Common
+variable {G : Setup} {β : Type} (k : Kit G) (X : Tables) (ch : Pick)
+
+set_option maxHeartbeats 1000000 in
+theorem reply_early' (hX : Fits k X) {s : OnState G} {c : ℕ} {p : Paused G β} {rest : Last (PrepResult G) → Run G β}
+    (hM : MirrorE k.K s c p rest) {share : Vals} {d : Duty G} {tail : OutputShares → Last (Option ReadyBatch) → Run G β}
+    (hE : EndsK k.K p.H.l.task share d rest tail) (hshare : (s.1.2.2.2.share p.H.l.task p.H.l.party).getD 0 = share)
+    (out : β → Option Bytes) (hL : ∀ keep, EndsL out PartySteps.done (tail keep)) (common private' : Bytes) (n : ℕ) (h : Host)
+    (a : Option (Option Bytes)) (f : Feed) (hH : HostIs k h p.H.l.party (s.1.2.2, s.2) f) (hfeed : f.u.length = 3)
+    (hcalls : h.calls + 4 < 2 ^ 64) (hw0 : s.1.2.2.1.tables = [] ∧ ∀ x ∈ s.1.2.2.1.committed, x.2 = 0) :
+    Agree k out p.H.l.task.attempts h
+      (fun s' p' => MirrorE k.K s' c p' rest ∨ ∃ keep, MirrorL k.K s' c p' keep (serve d keep) PartySteps.done (tail keep))
+      (fun s' v H' => ∃ keep, EndsAt PartySteps.done (tail keep) c keep s' v H')
+      (wireAt k X ch (.reply c common private') s.1.1 (s.1.2.2, s.2) f)
+      (next X (p.prog (some (common, private', n))) ⟨[], some h, [], none, a, false⟩) := by
+  by_cases hwd0 : p.H.l.n = 22 ∧ isMake p.H.l.task = true
+  · exact reply_early_wide k X ch hX hM hE hshare out hL common private' n h a f hH hfeed hcalls hw0 hwd0
+  obtain ⟨l, e, ar, kf, lock, hl, hS, hSec, hat, ha, hEI, hwait, hEarly, hlock, hblind, hNP, hOk, hopen, htries, hbare,
+    hseedlen, hseatIn, hkemT⟩ := hM
+  have hEE := hE
+  rw [wire_reply k X ch c common private' s.1.1 _ f l hl, paused_reply_early k p kf lock rest hEarly common private' n]
+  have hd := ok_disjoint l.task hOk
+  have hnd := olds_news_nodup l.task hOk
+  have hent : ∀ fd ∈ l.fields, l.party ∈ fd.senders l.task → Msg.Alike k X ch
+      { s.1.1 with links := s.1.1.links.set c { l with isOpen := false } } (s.1.2.2, s.2) f ⟨[], some h, [], none, a, false⟩
+      (l.entry l.last fd) (p.H.entry l.last fd) := by
+    intro fd hfd hse
+    refine Msg.alike_entry l p.H fd hS (fun j => (hSec.sent j).1) hSec.seeds (fun h1 j hj => hSec.runs (by omega) j hj) ?_ l.last
+    intro by' hb hn c hc
+    subst hb
+    have hr := Msg.octets_late l by' hfd hn
+    exact hSec.audited (by rw [hr] at hse; simpa [Field.senders, Finset.mem_sort] using hse) c hc
+  have hk := fun x hx => cut_keys_early l p.H s.2.1 hSec hd htries common private' x hx
+  by_cases hwd : l.n = 22 ∧ isMake p.H.l.task = true
+  · exact absurd ⟨hS.n ▸ hwd.1, hwd.2⟩ hwd0
+  · have hkem0 : ∀ x, l.cut common private' = some x → l.n = 0 → ∀ z ∈ x.ps,
+        s.2.1.kems.getD (l.sent z.1.2).2 [] = List.ofFn (p.H.sent z.1.2).2 := by
+      intro x hx h0 z hz
+      obtain ⟨hfd, hsrc⟩ := cut_ps_src hx z hz
+      rw [first_fields_keygen l h0 htries] at hfd
+      have hmem := sources_targets_first l.task hnd l.party z.1.2 z.1.1 hfd hsrc
+      rw [← first_fields_keygen l h0 htries] at hmem
+      exact hkemT h0 z.1.2 hmem
+    have hsec : ∀ x, l.cut common private' = some x → ¬ (l.n = 0 ∧ ¬ ∀ z ∈ x.ps, k.K.ct z.2) →
+        Secrets (safeW k X l x common (s.1.2.2, s.2).2.1 (s.1.2.2, s.2).2.2) (linkW X l x common s.1.1 (s.1.2.2, s.2).2.1)
+          (hereL X p.H x common h) := by
+      intro x hx hc
+      have hseed : h.seed = (s.1.2.2, s.2).2.2.1 (k.host l.party) := by rw [hS.party]; exact hH.seed
+      exact secrets_after k X hS hSec hX.K h hseed x common s.1.1 (cover_first hx · htries hseatIn)
+        (fun h0 => hkem0 x hx h0) (partners_other l.task l.party hnd) (fun _ => hseedlen)
+    rcases take_join_plain' (X := X) k ch l p.H c e common private' s.1.1 (s.1.2.2, s.2) f h ⟨[], some h, [], none, a, false⟩
+      ⟨rfl, rfl, rfl⟩ hopen hS hbare hent hk hat (Or.inl htries) hnd hwd hsec (fun y => early k.K (kf y.1 y.2) >>= rest) with
+      ⟨more, ee, L', hw1, hl1, hee⟩ | ⟨x, named, dd, hx, hc, hw1, hl1⟩
+    · rw [hw1, hl1]
+      rcases hee with rfl | hee
+      · exact Or.inl rfl
+      · exfalso
+        obtain ⟨htr', x', hx', hn0, hct⟩ := hee
+        apply hct
+        intro z hz
+        obtain ⟨⟨fd, j⟩, bs⟩ := z
+        obtain ⟨hfd, hsrc⟩ := cut_ps_src hx' _ hz
+        simp only at hfd hsrc
+        rw [first_fields_keygen l hn0 htries] at hfd
+        rcases ht : l.task with ρ | ⟨S0, key, ⟨K, k, w⟩⟩ | ⟨S0, key, ρ⟩ <;> rw [ht] at hfd hsrc htr'
+        · exact absurd rfl htr'
+        · have hf' : fd = .nonces ∨ fd = .octets ((Task.batch (G := G) S0 key ⟨K, k, w⟩).rounders.sort (· ≤ ·)) := by
+            cases k <;> simpa [Task.rounds] using hfd
+          rcases hf' with rfl | rfl <;> simp [Field.sources, Field.targets] at hsrc
+        · exact absurd rfl htr'
+    · rw [hw1, hl1]
+      simp only [vaultAt_look]
+      obtain ⟨y0, hy0, hecho, hlists, hspread, hlast⟩ := hEI.sent
+      have hSx := same_after X hS (Or.inl htries) x common s.1.1 s.2.1 h
+      have hlist : (commonL X p.H x common).list = (commonW X l x common s.1.1 s.2.1).list := by
+        rw [commonL_eq X hS x common s.1.1 s.2.1]
+      obtain ⟨hhear, hends⟩ := heard_join (X := X) ar
+        (midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide) x
+        (commonW X l x common s.1.1 s.2.1) (commonL X p.H x common) (badOf X l p.H x)
+        (privOf (linkW X l x common s.1.1 s.2.1) x (badOf X l p.H x) named) ⟨[], some h, [], none, a, false⟩
+        hwait hy0 hEI.party (hecho.trans (hereL_keep X p.H x common h).1.symm)
+        (hlists.trans (hereL_keep X p.H x common h).2.1.symm) (hspread.trans (hereL_keep X p.H x common h).2.2.1.symm) hlast rfl
+        (by show (linkW X l x common s.1.1 s.2.1).received x false = _; rw [received_same hSx x]; rfl) hlist
+      have hun := (takeEnd_ends' X x (commonL X p.H x common) (badOf X l p.H x)
+        (midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide)
+        ⟨[], some h, [], none, a, false⟩).2.symm.trans hends.2
+      injection hun with hout hline
+      rw [hout, hline]
+      by_cases hT2 : (midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide).lists = true ∧
+          (if (midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide).spread = true
+            then (midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide).l.received x false
+            else (commonW X l x common s.1.1 s.2.1).list)
+            (midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide).l.party ≠
+          (midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide).l.last.entry
+            (midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide).l.party
+      · rw [if_pos hT2] at hhear
+        simp only [if_pos hT2]
+        rw [coreAt_reply_inl X ch e _ _ _ 0 _ f ar .quiet ha hhear]
+        right; left
+        exact replyTail_other k X ch c l.task _ _ .quiet (by intro B hB; cases hB) _ _ _
+      · rw [if_neg hT2] at hhear
+        simp only [if_neg hT2]
+        have hstop : (lineL X h ⟨[], some h, [], none, a, false⟩ p.H x).stopped = false := by unfold lineL; split_ifs <;> rfl
+        have hLt : (linkW X l x common s.1.1 s.2.1).task = l.task := (linkW_n X l x common s.1.1 s.2.1).2.2
+        set H1 := midHere l.n x (commonL X p.H x common) (hereL X p.H x common h) named dd (hereL X p.H x common h).wide
+          with hH1
+        have hH1t : H1.l.task = l.task := hS.t.symm
+        rcases hmin : ((H1.echo.erase H1.l.party).filter (· ∈ badOf X l p.H x)).min with _ | j
+        · rw [hmin] at hhear
+          simp only [Option.elim] at hhear
+          dsimp only
+          have hkf : ∀ lst, kf (commonL X p.H x common) lst = kf (commonW X l x common s.1.1 s.2.1) lst := by
+            intro lst
+            rw [commonL_eq X hS x common s.1.1 s.2.1]
+            by_cases hn0 : l.n = 0
+            · exact hblind hn0 _ _ _
+            · rw [← commonW_nonces X l x common s.1.1 s.2.1 hn0]
+          rw [hkf]
+          set L1 := linkW X l x common s.1.1 s.2.1 with hL1
+          set r1 := commonW X l x common s.1.1 s.2.1 with hr1
+          have hLtr : L1.attempts = 0 := by rw [hSx.attempts]; exact hS.attempts ▸ htries
+          have hL1seat : L1.party = l.party := hSx.party.trans hS.party.symm
+          have hL1n : L1.n = l.n + 1 := (linkW_n X l x common s.1.1 s.2.1).1
+          have hL1at : L1.runBelow = .inl e := (linkW_n X l x common s.1.1 s.2.1).2.1.trans hat
+          have hL1seeds : L1.seeds = l.seeds := by
+            show (linkW X l x common s.1.1 s.2.1).seeds = l.seeds
+            unfold linkW keyedW; split_ifs <;> rfl
+          have hpast : (lineL X h ⟨[], some h, [], none, a, false⟩ p.H x).past = [] := by unfold lineL; split_ifs <;> rfl
+          have hhost : (lineL X h ⟨[], some h, [], none, a, false⟩ p.H x).host = some h := by unfold lineL; split_ifs <;> rfl
+          have hcount0 : ar.transcript.past.length = l.n := hEI.count.trans hS.n.symm
+          have hlen : c < s.1.1.links.length := by
+            rcases List.getElem?_eq_some_iff.1 hl with ⟨hc', -⟩; exact hc'
+          have hlenE : e < s.1.2.2.1.runs.length := by
+            rcases List.getElem?_eq_some_iff.1 ha with ⟨he', -⟩; exact he'
+          have hnamed : (runAfter ar r1 (privOf L1 x (badOf X l p.H x) named) (fun x => dd.getD x 0)).own.1.named = H1.streams := by
+            show (if ar.transcript.past.length = 0 then _ else ar.own.1.named) = (if l.n = 0 then _ else (hereL X p.H x common h).streams)
+            rw [hcount0]; split_ifs
+            · rfl
+            · exact hEI.named.trans (hereL_keep' X p.H x common h).1.symm
+          have hhanded : (runAfter ar r1 (privOf L1 x (badOf X l p.H x) named) (fun x => dd.getD x 0)).own.1.received = H1.received := by
+            show ar.transcript.task.receives ar.transcript.past.length ar.own.1.received (privOf L1 x (badOf X l p.H x) named).received =
+              (hereL X p.H x common h).l.task.receives l.n (hereL X p.H x common h).received ((hereL X p.H x common h).l.received x)
+            rw [hcount0]
+            congr 1
+            · exact hEI.task.trans (by rfl)
+            · exact hEI.received.trans (hereL_keep' X p.H x common h).2.1.symm
+            · exact received_same hSx x
+          have hdith : (runAfter ar r1 (privOf L1 x (badOf X l p.H x) named) (fun x => dd.getD x 0)).own.2 = H1.dither := by
+            show (if ar.transcript.past.length = 1 then _ else ar.own.2) = (if l.n = 1 then _ else (hereL X p.H x common h).dither)
+            rw [hcount0]; split_ifs
+            · rfl
+            · exact hEI.dither.trans (hereL_keep' X p.H x common h).2.2.1.symm
+          have hS1 : Same L1 H1.l := same_taken hSx hLtr L1.taken H1.l.taken
+          have hSec1 : Secrets (safeW k X l x common s.2.1 s.2.2) L1 H1 :=
+            Secrets.of_eq (hsec x hx hc) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+          have hbare1 : H1.bare = false := (hereL_keep X p.H x common h).2.2.2.trans hbare
+          have hopen1 : H1.l.isOpen = true := hS.open'.symm.trans hopen
+          have hseedlen1 : L1.party ∈ l.task.rounders → l.task.candidates ≤ L1.seeds.length := by rw [hL1seat, hL1seeds]; exact hseedlen
+          have hclen : c < ({ s.1.1 with links := s.1.1.links.set c { l with isOpen := false } } : Wires G).links.length := by
+            show c < (s.1.1.links.set c _).length
+            rw [List.length_set]; exact hlen
+          have hHost : HostIs k h H1.l.party (s.1.2.2, safeW k X l x common s.2.1 s.2.2, s.2.2) f :=
+            hostIs_safe k h _ (s.1.2.2, s.2) f _ (by exact ⟨hH.seed, hH.hedge, hH.reads⟩) (safeW_hedge k X l x common s.2.1 s.2.2)
+          have hreplies : ∀ n, ((runAfter ar r1 (privOf L1 x (badOf X l p.H x) named) (fun x => dd.getD x 0)).transcript.reply n).sid =
+              (H1.reply n).sid ∧ ((runAfter ar r1 (privOf L1 x (badOf X l p.H x) named) (fun x => dd.getD x 0)).transcript.reply n).word =
+              (H1.reply n).word := by
+            intro n
+            have hrc : commonL X p.H x common = { r1 with nonces := fun j => .inr (integer (x.bytes j)) } :=
+              commonL_eq X hS x common s.1.1 s.2.1
+            show ((r1 :: ar.transcript.past).reverse.getD (n - 1) {}).sid =
+                ((commonL X p.H x common :: (hereL X p.H x common h).past).reverse.getD (n - 1) {}).sid ∧
+              ((r1 :: ar.transcript.past).reverse.getD (n - 1) {}).word =
+                ((commonL X p.H x common :: (hereL X p.H x common h).past).reverse.getD (n - 1) {}).word
+            rw [(hereL_keep' X p.H x common h).2.2.2]
+            exact replies_cons hEI.past (fun i => by simpa [Transcript.reply, Here.reply] using hEI.replies (i + 1)) r1 _
+              (by rw [hrc]) (by rw [hrc]) (n - 1)
+          refine early_flow k X ch out c e l.task L1 r1 _ _ 0 s.1.2.2 f _ (safeW k X l x common s.2.1 s.2.2) s.2.2 ar _ H1 _ h h _
+            ha hhear (by rw [hL1seat, hL1n]; exact hNP _ _) hLt hL1at hLtr (by rw [hL1n]; omega) hS1 hSec1 hbare1 hOk hopen1
+            hseedlen1 (by rw [hL1seat]; exact hseatIn) hpast hhost hnamed hhanded hdith ?_ ?_ hEI.party hEI.task hreplies
+            hw0.1 hclen hlenE hHost ?_
+          · show (_ :: ar.transcript.past).length = (_ :: (hereL X p.H x common h).past).length
+            simp only [List.length_cons, hEI.past, (hereL_keep' X p.H x common h).2.2.2]
+          · show (_ :: ar.transcript.past).length = H1.l.n
+            show _ = (hereL X p.H x common h).l.n
+            rw [← hSx.n, hL1n, List.length_cons, hcount0]
+          · intro κ hκ
+            have hpass : PassAt l.task L1.party L1.n (.done κ : PreCommit G (PrepResult G)) := by rw [hL1n, hL1seat, ← hκ]; exact (hNP _ _).2
+            have htk : takenOf l.task r1 L1.live = H1.l.taken := by
+              show _ = (fit G.point (hereL X p.H x common h).l.task.parties (hereL X p.H x common h).l.task.f (commonL X p.H x common).list).elim 0
+                fun y => (List.range (hereL X p.H x common h).l.live).countP fun n => (y 0 n).1 = 1
+              unfold takenOf; rw [hlist, ← hSx.live, ← hSx.t, hLt]
+            have hE' : EndsK k.K l.task share d rest tail := by rw [hS.t]; exact hEE
+            have hshare' : (s.1.2.2.2.share l.task H1.l.party).getD 0 = share := by rw [hS.t]; exact hshare
+            have hwide : (∃ ρ, l.task = .keygen ρ) → (0 : Vals) = H1.wide := by
+              rintro ⟨ρ, hρ⟩
+              have h23 : L1.n = 23 := by
+                have := hpass.2.1; rw [hρ] at this; exact this rfl
+              exact absurd ⟨by omega, by rw [← hS.t, hρ]; rfl⟩ hwd
+            rw [hκ]
+            rw [hκ] at hhear
+            exact early_end k X ch out c e l.task L1 r1 _ _ 0 s.1.2.2 f _ (safeW k X l x common s.2.1 s.2.2) s.2.2 ar κ H1 _ h h _
+              ha hhear hpass hLt hL1at hLtr hS1 hSec1 hbare1 hOk hopen1 hseedlen1 htk hpast hhost hstop hnamed hhanded hdith
+              hEI.party hEI.task hw0.1 hw0.2 hclen hHost hE' hshare' hL hwide hreplies (by rw [hL1seat]; exact hseatIn)
+        · rw [hmin] at hhear
+          simp only [Option.elim] at hhear
+          dsimp only
+          rw [coreAt_reply_inl X ch e _ _ _ 0 _ f ar (.complaint j) ha hhear]
+          by_cases htr0 : H1.l.task.attempts = 0
+          · simp only [if_pos htr0]
+            right; right
+            exact ⟨htr0, _, replyTail_other k X ch c l.task _ _ (.complaint j) (by intro B hB; cases hB) _ _ _⟩
+          · simp only [if_neg htr0]
+            refine ⟨le 1 (l.task.number j), ?_, ?_⟩
+            · simp only [Line.leave, Bool.false_eq_true, if_false, hH1t]
+            · exact (replyTail_other k X ch c l.task _ _ (.complaint j) (by intro B hB; cases hB) _ _ _).trans (by rw [hLt])
+
+end Refine.MoulinMajorityFull

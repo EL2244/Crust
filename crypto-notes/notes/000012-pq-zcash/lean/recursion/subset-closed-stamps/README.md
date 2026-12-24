@@ -1,0 +1,27 @@
+# Subset-closed stamps and the fee ladder, in Lean
+
+The files in this folder verify the deterministic arguments made in [the page on subset-closed stamps and the fee ladder](../../../notes/recursion/subset-closed-stamps.md). They do not model extraction, the bound on proof levels, running times or probabilities. The first three files make no assumption about the hash function. Each of their main results states that two inputs in a certain list collide or else the structure is as claimed. That list contains only the inputs hashed for the given objects. A derivation is a list of lines (`Rule`, `Lines`) in which every line refers to digests on earlier lines, and hence the list of inputs is linear in the size of the derivation. The remaining files import Mathlib.
+
+**`StampDerivationSoundness.lean`** takes a whole derivation by the rules Use, Join, Toll, Trim (one node at a time) and Upgrade, and an opening whose root is on one of its lines. Barring a collision, `Prune.origin_persists` shows that, if the starting trees have no cuts, every active leaf comes from one of them and still has that tree's tolls above it. `Prune.witness_preserved` shows that every active leaf has a witness, if the starting trees are single leaves with witnesses and upgrades preserve having one. This is the deterministic core of Theorem 1. The basic fact about cuts is `Prune.collOrLeaf`: if an opening has the same root as a tree without cuts, each of its active leaves sits at the same position in that tree.
+
+**`StampStepTracing.lean`** gives Lemmas 2 and 3 in the form of existence statements. Unless a collision occurs, `Trace.untrim` reverses a trim on a path, hashes no further input, and comes with the bound on its depth. With the same exception, `Trace.step` follows a path through the lines of a single merge proof back to the root of an input, either at the same leaf or across one upgrade.
+
+**`FeeLadderBinding.lean`** has Lemma 5(a) and (b). Barring a collision, `Ladder.cap` shows that a link which hashes down to the end of the chain is the honest link of a level at or below the cap, and `Ladder.unique` shows that the end of the chain determines the cap level and the contents of its start. `Ladder.funded` draws the inequality of Theorem 2(b): if fees do not fall as the level rises, change that covers the fee at the cap covers the fee at any accepted level, again barring a collision.
+
+**`PoolBalanceInvariant.lean`** shows that deducting fees from change notes, and minting public notes such as tolls, keeps the books straight. In every state reachable from the empty one, the pool's balance in each asset equals the value of the unspent notes (`PoolBalance.step`, `PoolBalance.invariant`), and it covers any set of them (`PoolBalance.solvency`). The hypotheses on each transaction are in the structure `Valid`:
+
+- every input exists and is spent only once;
+- new notes have fresh, distinct positions;
+- each fee is at most its change note, and each note has the value that the ledger rules give it;
+- the net values of the transaction's parts sum to zero, and so do the amounts that its parts pass to one another (`port`, which is zero in a transaction of one part).
+
+`Valid` does not limit the minted amounts. If they are at most the fees, as Lemma 6(a) shows for tolls, the unspent value grows by no more than what enters the pool in public (`PoolBalance.no_inflation`).
+
+**`SymbolicModel/SymbolicFeeLadder.lean`** models the ladder in a free term algebra. There the hash is injective and one-way, and signatures cannot be forged, by construction. The namespace for its results is `SymbolicFeeLadder.LadderAlgebra`. Suppose the chain begins at a secret atom, the signing key is secret and the owner has signed a single message. Then `ladder` proves that an accepted body retains the signed fields and has a level no higher than the highest level revealed. The honest broadcast satisfies the hypothesis (`honest_ok`) and is accepted (`honest_accepted`). The adversary can derive every level lower than one it knows (`lower`). It can read a link off any message it knows that holds the link in a pair or under a signature (`link_leak`). Once it holds the signing key, it can have any base accepted at any level (`key_leak`). `cap_needed` proves that a chain whose start is itself a ladder hash can be extended beyond its cap. The page rules out such a chain with rule (L1) and Lemma 5(a).
+
+**`Witnesses.lean`** (namespace `StampWitness`) shows that the hypotheses can be met and that the conclusions can fail.
+
+- A hash into one byte has collisions (`H_collides`), but none on the inputs of a derivation that uses all five rules and a cut (`no_collision`, `derivation`), so `Prune.witness_preserved` gives its second alternative (`opened_leaves_witnessed`). The same holds for `Trace.step` (`step_valid`, `step_inj`, `step_line`, `step_traces`) and `Ladder.cap` (`ladder_instance`).
+- With a collision, a leaf without a witness passes (`collision_forges`). A leaf that has lost a toll, a toll of another level and a new leaf do not meet the conclusions (`no_origin`, `step_refuses`). The bound on depth is met with equality (`depth_grows`), and a trim may keep either child (`trims`, `marks`).
+- A chain whose start has no tag of its own accepts a level above its cap (`tags_needed`).
+- Two transactions with fees and a toll reach a pool of 4,708 (`reachable`, `pool_value`), and a fee above the change leaves a note that the pool does not cover (`fee_cap_needed`).

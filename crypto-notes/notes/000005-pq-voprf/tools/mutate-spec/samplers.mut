@@ -1,0 +1,346 @@
+# Samplers and tapes.
+
+## enc-no-e | fails | ciphertext without e
+@ Spec/Protocol.lean
+- + P.red ∘ e₀ γ) a)
++ + 0 * P.red ∘ e₀ γ) a)
+! needed: encrypt_eq is false; u then fixes r + P_r β exactly, with no noise over P_u β.
+
+## enc-r-is-e | fails | r and e read one tape
+@ Spec/Concrete.lean
+- e₀ := fun γ => C.gaussV C.ladR P.n (t (.inr (.inr (.inr (.inr (.inl γ))))))
++ e₀ := fun γ => C.gaussV C.ladR P.n (t (.inr (.inr (.inr (.inl γ)))))
+! needed: blind_law is false; r and e are equal, so their noise cannot hide P_r β and P_u β separately.
+
+## enc-masks-one-tape | fails | both masks read one tape
+@ Spec/Concrete.lean
+- (.inr (.inl 1))))))))
++ (.inr (.inl 0))))))))
+! needed: blind_law is false; the masks share base samples, so z0 tells about the mask of z1.
+
+## enc-w-narrow | fails | w drawn with the width of r
+@* Spec/Concrete.lean
+- C.gaussV C.ladW P.m
++ C.gaussV C.ladR P.m
+! needed: Dw_close is false, and the smoothing sum of Consts.ok fails at that width (see lad-w-narrow).
+
+## enc-mask0-narrow | fails | first mask drawn with the width of r
+@* Spec/Concrete.lean
+- C.gaussL C.ladY0 C.J0
++ C.gaussL C.ladR C.J0
+! needed: Dmask_close is false, and the smoothing sum fails at that width (see lad-y1-narrow).
+
+## enc-mask1-narrow | fails | second mask drawn with the width of the first
+@* Spec/Concrete.lean
+- C.gaussL C.ladY1 C.J1
++ C.gaussL C.ladY0 C.J1
+! needed: Dmask_close is false, and the smoothing sum fails at that width (see lad-y2-narrow).
+
+## enc-beta-short | fails | β is the short lift, without noise
+@ Spec/Concrete.lean
+- P.t * Neg.ofCoeff (fun u => kv.getD
++ P.t * Neg.ofCoeff (fun u => 0 * kv.getD
+! needed: betaV_eq is false; β is then a function of μ, which the projection and ciphertext reveal.
+
+## enc-beta-centre | fails | coset sampler ignores the centre
+@ Spec/Sample.lean
+- cosetRound κ (c.getD i 0)
++ cosetRound κ (0 * c.getD i 0)
+! needed: coset_law is false; the mean of β depends on μ.
+
+## coset-no-dither | fails | coset rounding is deterministic
+@ Spec/Sample.lean
+- % 2 ^ 64 then 1 else 0
++ % 2 ^ 64 then 0 else 0
+! needed: cosetRound_close is false
+
+## gauss-no-sign | fails | Gaussian samples are not signed
+@ Spec/Sample.lean
+- if x % 2 = 1 then
++ if x % 2 = 1 ∧ False then
+! needed: signed_eq is false; samples are non-negative, far from Gaussian.
+
+## gauss-no-pool | fails | tail samples are cut
+@ Spec/Sample.lean
+- signed x (p.headD 0) ::
++ signed x (0 * p.headD 0 + 96) ::
+! needed: pooled_close is false; the tail of mass 2^-22 per sample collapses to one point.
+
+## gauss-overlap | fails | neighbouring samples share base samples
+@ Spec/Sample.lean
+- (b.drop (i * (l.length + 1)))
++ (b.drop (i * (l.length + 0)))
+! needed: gauss_dom_list is false; neighbouring outputs are correlated.
+
+## key-guard-narrow | fails | guard mask is zero
+@* Spec/Concrete.lean
+- N.pkMask (C.gaussL C.ladG C.Jg
++ N.pkMask (List.map (0 * ·) <| C.gaussL C.ladG C.Jg
+! needed: DpkMask_dom is false; z is then a linear image of the key witness.
+
+## cbd-narrow | fails | key noise from two bits
+@ Spec/Sample.lean
+- + bit coins (4 * i + 1) - bit coins (4 * i + 2) - bit coins (4 * i + 3)
++ + 0 * bit coins (4 * i + 1) - bit coins (4 * i + 2) - 0 * bit coins (4 * i + 3)
+! needed: cbd2_law is false; the MLWE term would be for CBD(1).
+
+## key-E-is-S | fails | S and E read one tape
+@ Spec/Concrete.lean
+- E := C.cbdMat _ (Equiv.refl _) (t (.inl 1))
++ E := C.cbdMat _ (Equiv.refl _) (t (.inl 0))
+! needed: key_law is false; B = (A + I) S gives S.
+
+## key-no-E | fails | B without error
+@ Spec/Protocol.lean
+- + c.E.map P.red\n
++ + (0 : ℕ) • c.E.map P.red\n
+! needed: real_le_redB and phase_eq are false; B = A S gives S.
+
+## key-k-short | fails | PRF key from one word
+@ Spec/Concrete.lean
+- k b := wideP P fun i => (t (.inr (.inl b))).word i
++ k b := wideP P fun i => if i = 0 then (t (.inr (.inl b))).word i else 0
+@ Spec/Concrete.lean
+- Dk := (PMF.uniformOfFintype _).map (wideP P)
++ Dk := (PMF.uniformOfFintype (Fin 12 → Word)).map fun w => wideP P fun i => if i = 0 then w i else 0
+! needed: key_dom is false; a 64-bit key can be searched.
+
+## h1-short | fails | H1 reads one word
+@ Spec/Concrete.lean
+- toX := wideP P
++ toX w := wideP P fun i => if i = 0 then w i else 0
+! needed: spread is false; two inputs collide after 2^32 queries and one request gives both outputs.
+
+## expand-transposed | none | A expanded in the other order
+@ Spec/Concrete.lean
+- C.unifN (r (i, j))
++ C.unifN (r (j, i))
+~ Spec/Math/Protocol/Bytes/FactsExpand.lean
+- piPMF fun ij => fibre C.unifN (C.intt.symm (A ij.1 ij.2))
++ piPMF fun ij => fibre C.unifN (C.intt.symm (A ij.2 ij.1))
+~ Proof/Math/Protocol/Bytes/FactsExpand.lean
+- = some (C.intt.symm (A ij.1 ij.2)) := fun
++ = some (C.intt.symm (A ij.2 ij.1)) := fun
+! redundant: passes after transposing the resampler; only the code correspondence and test vectors fix the order.
+
+## expand-one-stream | fails | rows of A repeat
+@ Spec/Concrete.lean
+- C.unifN (r (i, j))
++ C.unifN (r (j, j))
+! needed: expandsUniformly is false; A has equal entries along each column, so the MLWE challenge cannot be planted.
+
+## table-fast | fails | one fast table entry off by one
+@ Spec/SampleTable.lean
+- 0x18a4c271
++ 0x18a4c272
+! needed: mass_check is false, decided by the kernel.
+
+## table-slow | fails | one slow table entry off by 2^64
+@ Spec/SampleTable.lean
+- 0x00826f03eccebbd8a5b3f2d9812e0cec
++ 0x00826f03eccebbd9a5b3f2d9812e0cec
+! needed: mass_check is false, decided by the kernel.
+
+## pool-overlap | fails | pool and fast samples share a word
+@ Spec/Sample.lean
+- (halves (coins.drop 32))
++ (halves (coins.drop 31))
+! proof-only: words_map_base is false, but the shared word matters only when all 16 pooled values are used, near 2^-120.
+
+## pool-reuse | fails | a pooled magnitude is used again
+@ Spec/Sample.lean
+- baseRun xs p.tail
++ baseRun xs p
+! needed: pooled_close is false; two tail samples, chance up to 2^-11 per call, get equal magnitudes.
+
+## sign-shared | fails | sign bit is also a magnitude bit
+@ Spec/Sample.lean
+- if x % 2 = 1 then
++ if x / 2 % 2 = 1 then
+! needed: signed_eq is false; the sign depends on the magnitude bits.
+
+## coset-word-shared | fails | all roundings use one word
+@ Spec/Sample.lean
+- (coins.getD (gaussWords l n + i) 0)
++ (coins.getD (gaussWords l n + 0 * i) 0)
+! proof-only: coset_law is false, but mean shifts cancel, so the joint distance seems to stay near n/S^2; not repaired.
+
+## frac-coarse | fails | centre known to 40 bits only
+@ Spec/Concrete.lean
+- 2 ^ 128 * ((μ.val * Neg.coeff P.t' c) % P.p).toNat / P.p
++ 2 ^ 88 * (2 ^ 40 * ((μ.val * Neg.coeff P.t' c) % P.p).toNat / P.p)
+! needed: centre_close is false
+
+## beta-blocks-one-tape | fails | both blocks of β read one stream
+@ Spec/Concrete.lean
+- (s (γ, c.1)) c.2
++ (s (γ, 0)) c.2
+! needed: beta_eq is false; the noise cancels in β1 - β0, which e' carries into the projection.
+
+## elt-repeat | fails | ring elements of one stream repeat
+@ Spec/Concrete.lean
+- l.getD (u * P.N + j) 0
++ l.getD (0 * u * P.N + j) 0
+! needed: gaussV_close and cbdMat_law_elt are false; all ring elements of a stream are equal.
+
+## wide-short | fails | hash to F_p from ten words
+@ Spec/Concrete.lean
+- := (wide (List.ofFn w) : ℕ)
++ := (wide ((List.ofFn w).take 10) : ℕ)
+! needed: 640 bits do not cover the 662 bits of p
+
+## key-k-one-tape | fails | both key blocks read one stream
+@ Spec/Concrete.lean
+- (t (.inr (.inl b))).word i
++ (t (.inr (.inl 0))).word i
+! needed: key_law is false; with k1 = k0 a request under one tag evaluates any other tag.
+
+## key-mask-is-coins | fails | guard mask and prover coins read one stream
+@ Spec/Concrete.lean
+- keyProver t := (N.coinsPk.run (t.2 (.inr (.inr (.inr ())))).word).1
++ keyProver t := (N.coinsPk.run (t.2 (.inr (.inr (.inl ())))).word).1
+! needed: key_law is false; opened rows and the guard mask share words.
+
+## sel-is-coins | fails | slot bits read the prover's stream
+@ Spec/Concrete.lean
+- sel t := C.sel (t (.inl ()))
++ sel t := C.sel (t (.inr (.inr (.inr (.inr (.inr (.inr ())))))))
+! proof-only: blind_law is false (slot bits equal bits of blinding coefficients); no attack worked out.
+
+## key-no-Pu | fails | U without error
+@ Spec/Protocol.lean
+- U := Aᵀ * c.Pr.map P.red + c.Pu.map P.red
++ U := Aᵀ * c.Pr.map P.red + (0 : ℕ) • c.Pu.map P.red
+! needed: real_le_redB and encrypts_pub are false; U gives P_r, and V then gives the key.
+
+## enc-no-r | fails | ciphertext v without r
+@ Spec/Protocol.lean
+- ((K.Bᵀ *ᵥ (P.red ∘ r γ) +
++ ((0 * K.Bᵀ *ᵥ (P.red ∘ r γ) +
+! needed: encrypt_eq and gamma_wit are false; decryption fails and v no longer hides β.
+
+## cap-small | fails | samplers give up after 64 tries
+@ Spec/Sampler.lean
+- def cap : ℕ := 256
++ def cap : ℕ := 64
+! proof-only: the proof bounds rejection by 1/2 per try; the true rate is below 2^-8, so 64 tries would do.
+
+## expand-partial | fails | A is used although an entry failed to expand
+@ Spec/Concrete.lean
+- if ∀ ij, (C.unifN (r ij)).isSome then
++ if ∀ ij, (C.unifN (r ij)).isSome ∨ True then
+! proof-only: expandsUniformly is false by the chance that 256 tries fail, below 2^-2000.
+
+## tag-tries | none | tag hash takes the last short value
+@ Spec/Concrete.lean
+- (List.ofFn fun c => wideP P (r c)).find?
++ (List.ofFn fun c => wideP P (r c)).reverse.find?
+~ Proof/Math/Protocol/ConcreteSmall.lean
+- (List.mem_ofFn' _ _).1 (List.mem_of_find?_eq_some h)
++ (List.mem_ofFn' _ _).1 (List.mem_reverse.1 (List.mem_of_find?_eq_some h))
+! redundant: passes after a one-word repair; which short value is taken is fixed only by the code correspondence.
+
+## index-biased | fails | shuffle index from 8 bits
+@ Spec/Sample.lean
+- w.toNat * n / 2 ^ 64
++ w.toNat / 2 ^ 56 * n / 2 ^ 8
+! needed: indexBelow_dom is false; with 8 bits some of the 225 positions are twice as likely.
+
+## lad-r-narrow | fails | V192T: squared width of r times 0.82
+$ V192T lad_r.steps.4.1=13669
+$ V192T lad_r.W=907866617
+$ V192T lad_r.max_abs=13071555
+
+## lad-r-wide | fails | V192T: squared width of r times 1.43
+$ V192T lad_r.steps.4.1=29293
+$ V192T lad_r.W=1579104905
+$ V192T lad_r.max_abs=17055675
+! needed: Blind fails more often
+
+## lad-w-narrow | fails | V192T: squared width of w times 0.66
+$ V192T lad_w.steps.8.1=225249908
+$ V192T lad_w.W=101673441885618164
+$ V192T lad_w.max_abs=161244095940
+
+## lad-w-wide | fails | V192T: squared width of w times 1.84
+$ V192T lad_w.steps.8.1=482678376
+$ V192T lad_w.W=283914335489607076
+$ V192T lad_w.max_abs=226888355280
+! needed: gaussOk is false, since the last step grows the width more than 82-fold.
+
+## lad-y1-narrow | fails | V192T: squared width of y1 times 0.55
+$ V192T lad_y1.steps.6.1=1081482
+$ V192T lad_y1.W=1472612960758
+$ V192T lad_y1.max_abs=500798580
+
+## lad-y1-wide | fails | V192T: squared width of y1 times 2.11
+$ V192T lad_y1.steps.6.1=2317462
+$ V192T lad_y1.W=5673639765878
+$ V192T lad_y1.max_abs=815973480
+! needed: Blind fails
+
+## lad-y2-narrow | fails | V192T: squared width of y2 times 0.79
+$ V192T lad_y2.steps.10.1=4381994119
+$ V192T lad_y2.W=74000773509473905349
+$ V192T lad_y2.max_abs=4896344067675
+
+## lad-y2-wide | fails | V192T: squared width of y2 times 1.52
+$ V192T lad_y2.steps.10.1=9389987401
+$ V192T lad_y2.W=142970764441462053989
+$ V192T lad_y2.max_abs=6173382354585
+! needed: Blind fails more often; live is restated
+
+## lad-beta-narrow | fails | V192T: squared width of beta times 0.86
+$ V192T lad_beta.steps.15.1=485994075802704
+$ V192T lad_beta.W=1505948740649097108873517442266
+$ V192T lad_beta.max_abs=838514117079433320
+! proof-only: the changed ladder fails cosetOk, a side condition of the coset sampler; the smoothing sum has slack
+
+## lad-beta-wide | fails | V192T: squared width of beta times 1.34
+$ V192T lad_beta.steps.15.1=1041415876720081
+$ V192T lad_beta.W=2354305527218427654602012377211
+$ V192T lad_beta.max_abs=980146676313364455
+! proof-only: the changed ladder fails cosetOk, a side condition of the coset sampler; Blind would also fail more often
+
+## lad-g-narrow | none | V192T: squared width of g times 0.77
+$ V192T pk.lad_g.steps.5.1=39276
+$ V192T pk.lad_g.W=5237844466
+$ V192T pk.lad_g.max_abs=33295350
+
+## lad-g-wide | fails | V192T: squared width of g times 1.58
+$ V192T pk.lad_g.steps.5.1=84163
+$ V192T pk.lad_g.W=10778650859
+$ V192T pk.lad_g.max_abs=44741535
+! needed: the acceptance rate of KeyGen (S_keyRate) falls, and K with it
+
+## fh-4 | fails | V192T: tag bound four times larger
+$ V192T fh_sq=x*4
+! needed: Blind fails
+
+## fh-50 | fails | V192T: tag bound fifty times larger
+$ V192T fh_sq=x*50
+
+## pk-grind-3 | fails | B192: three grinding bits fewer in the key proof
+$ B192 pk.grind=x-3
+! needed: numB_B192 is false, decided by the kernel.
+
+## lad-y2-narrower | fails | V192T: squared width of y2 times 0.30
+$ V192T lad_y2.steps.10.0=1
+$ V192T lad_y2.steps.10.1=3755994960
+$ V192T lad_y2.W=27807223402176231397
+$ V192T lad_y2.max_abs=2847246498465
+! needed: the privacy bounds are restated with a smaller exponent.
+
+## lad-beta-narrower | fails | V192T: squared width of beta times 0.13
+$ V192T lad_beta.steps.15.0=1
+$ V192T lad_beta.steps.15.1=416566350688032
+$ V192T lad_beta.W=224317864482895366610651382250
+$ V192T lad_beta.max_abs=249141544975396920
+! needed: cosetOk is false and the privacy bounds are restated.
+
+## fh-worst-V192T | fails | V192T: tag bound 7 below the worst case of the lift
+$ V192T fh_sq=7699521
+
+## fh-worst-P192T | fails | P192T: tag bound at the worst case of the lift
+$ P192T fh_sq=4462
+! needed: the privacy error exceeds 1.

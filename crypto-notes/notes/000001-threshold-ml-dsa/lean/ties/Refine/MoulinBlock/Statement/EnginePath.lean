@@ -1,0 +1,58 @@
+import Refine.MoulinBlock.Statement.EngineModel
+import Refine.MoulinUnaided.Statement.EnginePath
+/-! # A run of the steps is a run of the model's party
+
+The claim takes a run of the steps that refuses nothing, and replies of the model that hold what the steps read. Then the
+model's party, on the first draws that the upload reads, has a path with these replies on which its five messages of the
+engine have the bytes that the steps send. Each draw on it takes the value that the code's sampler for its law reads from a
+stream, and Tables in Refine.MoulinUnaided holds these samplers to the model's. Which stream serves which draw is fixed by the steps alone. The rounds of the program between the products and toss 2 enter as any path of
+their own. On this path the program reads the public signs of toss 1. The loose inputs are 0, and a block deals nothing. -/
+noncomputable section
+namespace Refine.MoulinBlock.Engine
+open Classical Finset Common _root_.MoulinBlock.Engine
+open Refine.MoulinUnaided.Wire (Calls Stream Landed)
+open Refine.MoulinUnaided.Engine (slotted Rule Sampled keysOf)
+open Refine.MoulinUnaided
+variable {G : Setup}
+
+/-- A path answers each coin and each draw by a value that the rule A allows, and lists the messages with their replies. -/
+inductive PathBy (A : Rule) {α : Type} : PartyProg G α → List (Sent G × Got G) → α → Prop
+  | ret (a) : PathBy A (.ret a) [] a
+  | coin {n k t a} (i) : A.coin (n + 1) i.val → PathBy A (k i) t a → PathBy A (.coin n k) t a
+  | draw {l k t a} (z) : A.draw l z → PathBy A (k z) t a → PathBy A (.ask (.draw l) k) t a
+  | send {m k t a} (r) : PathBy A (k r) t a → PathBy A (.ask (.send m) k) ((m, r) :: t) a
+/-- A path with any values. -/
+abbrev Path {α : Type} : PartyProg G α → List (Sent G × Got G) → α → Prop := PathBy ⟨fun _ _ => True, fun _ _ => True⟩
+/-- A run of the steps from the scene D on the replies l n, which refuses nothing and gets back its own listed entries (C2).
+The model's replies r n hold what the steps read. Reply 3 holds no field of the ring, so it leaves the scene's fields as they are. -/
+def Ran (H : Calls) (j : Party G) (D : Scene G) (f : ℕ → Stream) (l : ℕ → Landed) (a : ℕ → ℕ) (t : ℕ → Wire.Coin) (r : ℕ → Got G)
+    (weigh : Stream → Form × Fp) (s₃ s₅ : Held G) (b : ℕ → List Bytes) (shares : List Fp) : Prop :=
+  let s₁ := Held.upload H j (f 1) D; let s₂ := s₁.1.jointKey H j (l 1) (a 1) (f 2) (co (_root_.MoulinBlock.Engine.padOf (r 1).held))
+  let Own (n k : ℕ) := (l n).entry (a n + k) ((signers D).idxOf j) = (b n).getD k []
+  D.L.block = true ∧ (∀ i e, In 16 (D.s.Ae i e)) ∧ b 1 = s₁.2.1 ∧ b 2 = s₂.2 ∧ ∃ s₄ s₆,
+    s₂.1.multiply H j (l 2) (a 2) (t 1) (f 3) = .ok (s₃, b 3, shares) ∧ s₃.projected (l 3) (a 3) = .ok s₄ ∧
+    s₄.commit H j (t 2) (f 6) weigh = .ok (s₅, b 6) ∧ s₅.respond H j (l 6) (a 6) (t 3) = .ok (s₆, b 8) ∧
+    s₆.finish (l 8) (a 8) = .ok () ∧ Own 1 0 ∧ Own 6 36 ∧ Own 8 0 ∧
+    (r 1).body.ring = got D (l 1) (a 1) .upload ∧ (r 2).body.ring = got D (l 2) (a 2) .jointKey ∧ (r 2).coin.1 = s₃.D.c1 ∧
+    (r 3).body.ring = s₃.D.V ∧ (r 3).body.pr = s₄.pr ∧ (r 6).body.ring = got D (l 6) (a 6) .commit ∧
+    challenge (r 7).coin.2.2 = s₆.γ ∧ (r 8).body.ring = got D (l 8) (a 8) .respond
+/-- The program's rounds and toss 2 lead from the scene after the products to that of the commit step. -/
+def Between (j : Party G) (r : ℕ → Got G) (s₃ s₅ : Held G) (σ : Var → Fp) (between : List (Sent G × Got G)) (kept : Kept G) : Prop :=
+  ∃ w, Path (s₃.D.middle j σ (r 2).given 0 (r 3)).run between (some (kept, { s₅.D with c2 := (s₅.D.c2.1, w) }))
+def OnPath : Prop := ∀ (G : Setup) H (j : Party G) D f l a t r weigh s₃ s₅ b shares, Ran H j D f l a t r weigh s₃ s₅ b shares →
+  let x := drawnOf H ((f 1).first 64) j 0
+  (∀ i n, s₃.D.c1.2 i n = (t 1).stream H (64 + i) 0 n) ∧ ∃ (σ : Var → Fp) (m : ℕ → Sent G),
+    (∀ k c, σ (.inl (k, c)) = cell (D.phase x k) c) ∧
+    shares = slotted D.L.pairs.length (fun p c => σ (.inr (p, c)) - s₃.D.back j (r 3) (p, c)) ∧
+    b 1 = sent D j (m 1).body.ring 0 .upload ∧ b 2 = sent D j (m 2).body.ring 0 .jointKey ∧
+    b 3 = sent D j (m 3).body.ring (m 3).body.pr .multiply ∧ b 6 = sent D j (m 6).body.ring 0 .commit ∧
+    b 8 = sent D j (m 8).body.ring 0 .respond ∧ ∀ between kept, Between j r s₃ s₅ σ between kept →
+      PathBy (Sampled H (keysOf f)) (D.party j x).run ([(m 1, r 1), (m 2, r 2), (m 3, r 3)] ++ between ++ [(m 6, r 6), (m 7, r 7), (m 8, r 8)]) (some kept)
+/-- The draws of the upload answer the model's first draws, each under its law, for loose inputs that are drawn so. Such inputs exist. -/
+def FirstDrawn : Prop := ∀ (G : Setup) H (j : Party G) dk, let A := Sampled H [dk]
+  (∃ lo, PathBy (G := G) A drawLoose [] lo) ∧
+    ∀ lo, PathBy (G := G) A drawLoose [] lo → PathBy A (drawn j true) [] (drawnOf H dk j lo)
+/-- Such a run exists, with a path between for all values σ. The witness has one signer, no ciphertexts and hashes picked for it. -/
+def Runnable : Prop := ∃ (G : Setup) (H : Calls) (j : Party G) (D : Scene G), ∃ f l a t r weigh s₃ s₅ b shares,
+  Ran H j D f l a t r weigh s₃ s₅ b shares ∧ ∀ σ, ∃ between kept, Between j r s₃ s₅ σ between kept
+end Refine.MoulinBlock.Engine

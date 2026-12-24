@@ -1,0 +1,29 @@
+import Selection.Proof.Sdith.SharePlans
+/-! Parts of the sum for the fast set with grinding by the cipher, each evaluated by the kernel. -/
+namespace Selection.Sdith
+set_option Elab.async false
+
+theorem fastPart22 : fastPart 22 = 331124488706092004039939292619763351549326838207 := by decide +kernel
+theorem fastPart23 : fastPart 23 = 393946875834327440943556817526900999240692819128 := by decide +kernel
+theorem fastPart24 : fastPart 24 = 325414914965826702848319944851457460179999114564 := by decide +kernel
+theorem fastPart25 : fastPart 25 = 245488483829352395530605938223609041342818587515 := by decide +kernel
+theorem fastPart26 : fastPart 26 = 285452869695087231408843852575866051070155850537 := by decide +kernel
+theorem fastPart27 : fastPart 27 = 393910825960088719098411803345003538167865945778 := by decide +kernel
+theorem fastPart28 : fastPart 28 = 319704702701178280340029126797070000812482336818 := by decide +kernel
+theorem fastPart29 : fastPart 29 = 342526697014048976180084440249963434602592526147 := by decide +kernel
+theorem fastPart30 : fastPart 30 = 319703593847778557607879244049998371075753769077 := by decide +kernel
+theorem fastPart31 : fastPart 31 = 302647478156043903403401533923457746439969189540 := by decide +kernel
+theorem fastPart32 : fastPart 32 = 228362725762742743512382117574488308042452675972 := by decide +kernel
+theorem fastPart33 : fastPart 33 = 382499957711680969101511584342152775291748997301 := by decide +kernel
+theorem fastPart34 : fastPart 34 = 399624756151170788988373044382427538501625785826 := by decide +kernel
+theorem fastPart35 : fastPart 35 = 262621330074223893659285425162771700457166164332 := by decide +kernel
+theorem fastPart36 : fastPart 36 = 325416044333159019157208145500257889604212158696 := by decide +kernel
+theorem fastPart37 : fastPart 37 = 336834037482904752010185822373633563278021324460 := by decide +kernel
+theorem fastPart38 : fastPart 38 = 308294392920551074432102955956719908219032607973 := by decide +kernel
+theorem fastPart39 : fastPart 39 = 393907462914897171771696686467053303662067825905 := by decide +kernel
+theorem fastPart40 : fastPart 40 = 376782523060239776111599080441971131511892708232 := by decide +kernel
+theorem fastPart41 : fastPart 41 = 325413991414199726329570436807269482999199542639 := by decide +kernel
+theorem fastPart42 : fastPart 42 = 268324072886139464615856279190307698835404545828 := by decide +kernel
+theorem fastPart43 : fastPart 43 = 319695645730241458881386978044469743954248366517 := by decide +kernel
+
+end Selection.Sdith

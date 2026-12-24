@@ -1,0 +1,47 @@
+rule = "no fault: one bit flips in the label of a piece"
+package = "attacks-stateless"
+test = "signing-faults"
+filter = "label_of"
+
+[[edit]]
+file = "nunatak-stateless/src/party.rs"
+old = '''let masks = Masks::expand(&keys.seeds[j], &keys.kd, &self.mu, nu, a);'''
+new = '''
+let mut label = [&keys.kd[..], &self.mu, &nu.to_le_bytes(), &a.to_le_bytes()].concat();
+                if let Some(at) = crate::strike(|at| at < 1088 && j == self.parties[0]) {
+                    label[at / 8] ^= 1 << (at % 8);
+                }
+                let number = |at: usize| u32::from_le_bytes(label[at..at + 4].try_into().unwrap());
+                let (kd, mu) = (label[..64].try_into().unwrap(), label[64..128].try_into().unwrap());
+                let masks = Masks::expand(&keys.seeds[j], kd, mu, number(128), number(132));'''
+
+[[edit]]
+file = "nunatak-stateless/src/party.rs"
+old = '''let n = Nonce::expand(&keys.seeds[j], &keys.kd, mu, nu);'''
+new = '''
+let flip = crate::strike(|at| at >= 2048 && at / 32 == 64 + j).map_or(0, |at| 1 << (at % 32));
+            let n = Nonce::expand(&keys.seeds[j], &keys.kd, mu, nu ^ flip);'''
+
+[[edit]]
+file = "nunatak-stateless/src/lib.rs"
+old = "pub mod adder;"
+new = '''
+pub static FAULT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub fn strike(here: impl Fn(usize) -> bool) -> Option<usize> {
+    use core::sync::atomic::Ordering::SeqCst;
+    let value = FAULT.load(SeqCst);
+    let at = (value & !(1 << 63)) as usize;
+    if at == 0 || !here(at - 1) {
+        return None;
+    }
+    if value >> 63 == 0 {
+        FAULT.store(0, SeqCst);
+    }
+    Some(at - 1)
+}
+pub mod adder;'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = "let _ = value;"
+new = "nunatak_stateless::FAULT.store(value, core::sync::atomic::Ordering::SeqCst);"

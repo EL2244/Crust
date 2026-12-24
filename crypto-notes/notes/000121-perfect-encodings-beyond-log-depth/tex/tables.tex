@@ -1,0 +1,52 @@
+\section{Keeping the tables small}\label{sec:tables}
+Although our rate is good, it counts lookups, whereas we ultimately need labels. The cost of converting a lookup of arity $b$ to labels is about $2^b$, more than the classical rate for all $\lambda$ layers. Carrying on is no better. Since a lookup of arity $b$ is a secret polynomial of degree $b$ in the wires of its layer, it has degree $2b$ in the layer below, and the arity would keep being multiplied. It must be brought back down after each layer. We do this in two steps.
+
+\paragraph{Stack the tables.} A lookup is wasteful because it uses only one entry of its table. On the other hand, our tables are very redundant. Consider one \emph{run} of everything the garbler has done to a batch up to this point. All its tables are determined by the two keys it started from and the random bits it has drawn. As each random bit masks a bit received by the evaluator, the total is at most two bits per table. This means we can \emph{open} a run cheaply by giving those bits to the evaluator. We make opening safe by using packed secret sharing \cite{FY92} to spread many batches over many runs. The sharing allows a small fraction of the runs to be opened without revealing anything, at a similarly small cost in rate.
+
+We can use opened runs to store tables on top of each other, as in coded caching \cite{MN14} and stacked garbling \cite{HK20}. Figure~\ref{fig:cross} shows a grid where the rows are tables with address $s$ and the columns are tables with address $t$, all from different runs. A cell contains the sum of the two entries that meet there. The wanted entries lie in column $s$ and in row $t$. If we open the runs of that one column and that one row, the evaluator can subtract them from the cells of the cross to recover the wanted entry of every other table.
+
+\begin{figure}[tb]\centering
+\begin{tikzpicture}[x=.48cm,y=.48cm]
+\fill[blue!22] (5,0) rectangle (6,8);
+\fill[orange!40] (0,2) rectangle (8,3);
+\fill[white] (5,2) rectangle (6,3);
+\draw[black!45,step=1] (0,0) grid (8,8);
+\draw[very thick] (5,0) rectangle (6,8);
+\draw[very thick] (0,2) rectangle (8,3);
+\node[lab,anchor=south] at (5.5,8) {column $s$};
+\node[lab,anchor=west] at (8,2.5) {row $t$};
+\node[lab,anchor=west,align=left] (r) at (9.6,5.5) {entry $s$ of this row (wanted)\\$+$ an entry of column $s$ (opened)};
+\draw[arr] (r.west) -- (5.5,5.5);
+\node[lab,anchor=east,align=left] (c) at (-1,5.5) {entry $t$ of this column (wanted)\\$+$ an entry of row $t$ (opened)};
+\draw[arr] (c.east) -| (1.5,2.5);
+\end{tikzpicture}
+\caption{Sixteen tables in the space of eight. When two of them are opened, the shaded cells give one entry of each of the other fourteen. As the address $(s,t)$ changes, the cross moves and keeps its shape.}\label{fig:cross}
+\end{figure}
+
+Two directions save only a factor of roughly $2$. However, in a cube $\{0,1\}^p$ with $p$ of order $b^2$, we can fit tables along exponentially many sets of $b$ coordinates that overlap very little. For example, when one run in a hundred is opened, about one cell in two hundred is useful, compared with one in $2^b$ before. Like the cross, the useful cells form a fixed shape that moves with the address, which is now a string $\tau$ of $p$ symbols. The address is longer, but the task has changed. Instead of selecting one entry from a huge table, we must \emph{shift} the table by $\tau$ and deliver a good fraction of it. The evaluator receives the opened runs by the same method.
+
+One can shift a table by swapping halves $p$ times, once for each bit of $\tau$. A swap costs one label per cell. If half the runs are opened, this approach has rate $O(b^2)$ rather than $2^b$. It follows that a key for any sum of $N$ wires can be replaced by keys for symbols at rate $\poly(\log N)$ (see Proposition~\ref{perfect-encodings-beyond-log-depth:prop:linear}). We will make use of this in Section~\ref{sec:narrow}, but the rate is too high to pay at every layer.
+
+\paragraph{Shift in the Fourier basis.} In this basis a shift only changes signs, negating the coefficient at $\xi$ if the parity $\ip\xi\tau$ is $1$. Thus every cell of the shifted table is a signed sum of about $2^p$ terms, where a term is the product of a number known to the garbler and a parity of $\tau$. We met the same problem in Section~\ref{sec:junk}; it now has integers modulo $2^p$ instead of bits, and the symbols are the parities of $\tau$. A modified vote solves it for a large batch of tables simultaneously.
+
+The new vote can be much smaller. Since the parities of $\tau$ fall into pairs, each factor in the vote cuts the junk by a constant ratio. There is also less cutting to do. Earlier we had to push the fraction of junk below one over the number of terms. In the present problem, by contrast, all the cells are formed from the same $2^p$ terms, and the number of useful cells is smaller by only a factor $\poly(\lambda)$. Because of this, it does not cost too much to send the junk of each term separately, under a mask, once for all the cells. A fraction $1/\poly(\lambda)$ is small enough for this purpose and is achieved by a vote among $O(\log\lambda)$ factors. The arity has dropped from $\poly(\lambda)$ to $O(\log\lambda)$.
+
+The rate remains good even though the numbers have $p$ bits. The inverse Fourier transform divides by a power of two, so the sum for each cell is $2^{p-1}$ times the wanted bit, plus junk that the evaluator has been sent. Hence it suffices for the lookup to return the top bit.
+
+\paragraph{Hiding the wires.} The evaluator cannot use the opened runs unless it knows the addresses and which of the two keys it is meant to get. All this information depends on the secret wires. The garbler reveals it under one-time pads, which play the part of the permutation bits in Yao's garbling, and arranges the runs to match. Some further masks are required for subtracting the opened tables (Section~\ref{perfect-encodings-beyond-log-depth:sec:degree-proof}). All the masks are paid for once per batch, so their cost makes very little difference when the batch is long.
+
+\paragraph{Closing the loop.} Figure~\ref{fig:loop} follows the arity through one layer. When $d$ is a suitable multiple of $\log\lambda$, the arity ends no higher than it began. Because the rate per layer is $1+1/\lambda$, the rate for all $\lambda$ layers together is a constant. We convert the lookups to labels once, at the inputs, at rate about $2^{d/2}=\poly(\lambda)$. We have arrived at the result promised in Section~\ref{sec:long}.
+
+\begin{figure}[tb]\centering
+\begin{tikzpicture}
+\node[runbox,minimum width=3.7cm] (a) at (0,0) {lookups of arity $d/2$};
+\node[box,minimum width=3.7cm] (b) at (7.6,0) {polynomials of degree $d$};
+\node[box,minimum width=3.7cm] (c) at (7.6,-2) {lookups of arity\\$b=\poly(\lambda)$};
+\node[box,minimum width=3.7cm] (d) at (0,-2) {shifts by\\$p=O(b^2)$ symbols};
+\draw[arr] (a) -- node[lab,above] {go down one layer} (b);
+\draw[arr] (b) -- node[lab,right] {add up the terms\\(Section~\ref{sec:junk})} (c);
+\draw[arr] (c) -- node[lab,above] {stack the tables} (d);
+\draw[arr] (d) -- node[lab,left] {Fourier basis:\\arity $O(\log\lambda)$} (a);
+\end{tikzpicture}
+\caption{One turn of the loop crosses one layer, at a rate close to $1$.}\label{fig:loop}
+\end{figure}

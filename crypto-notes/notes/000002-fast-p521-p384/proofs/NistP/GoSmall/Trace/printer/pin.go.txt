@@ -1,0 +1,29 @@
+package fastp
+import (
+	"sync/atomic"
+	_ "unsafe" // for go:linkname
+)
+//go:linkname procPin runtime.procPin
+func procPin() int
+//go:linkname procUnpin runtime.procUnpin
+func procUnpin()
+var around atomic.Pointer[func(begin bool)]
+func AroundSecrets(f func(begin bool)) { around.Store(&f) }
+//
+//go:noinline
+func pin() (f func(begin bool)) {
+	procPin()
+	if p := around.Load(); p != nil && *p != nil {
+		f = *p
+		f(true)
+	}
+	return f
+}
+//go:noinline
+func unpin(f func(begin bool)) {
+	wipeSignalStack()
+	if f != nil {
+		f(false)
+	}
+	procUnpin()
+}

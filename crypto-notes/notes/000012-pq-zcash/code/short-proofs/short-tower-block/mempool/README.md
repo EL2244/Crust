@@ -1,0 +1,9 @@
+# Rival blocks in a simulated mempool
+
+`rival_blocks.py` asks how much of a block prover's work survives when another miner finds the block, for [the short tower](../../../../notes/short-proofs/short-tower-block.md). The formats of [the graded tower](../../../../notes/short-proofs/graded-tower-seal.md) have the same capacities. It needs Python with numpy, takes a few minutes, and `rival_blocks.out` is its output.
+
+Payments arrive at random at a fixed rate, and blocks come 75 s apart on average. Our prover finds a fifth of them. It refreshes its candidate block on a clock, one job at a time. Each time it keeps its fullest batches, as many as the list's format leaves room for, and puts all other payments into new batches. A rival's block holds the payments that the rival had seen at its own last refresh, except for a share that it *missed*. Blocks are limited either by the largest format or by 2^21 bytes of reference payments. If more are waiting, a rival draws at random, while our prover lists the oldest and batches the others ahead.
+
+For each case the output gives the share of rival blocks after which payments that were already in a batch had to be proved again. It gives this over all rival blocks, over those that left any such payment, and for a prover that lets unbatched payments wait for its next refresh. It then gives the cost of the remake, as a multiple of the block proof alone for 6,144 payments, and the share of work saved against proving every list from its wallet proofs.
+
+`costs.txt` has the unit costs: core-seconds per payment in a batch, per batch and per block proof of each format, from `../table.out` and [the batch prover's times](../../../shared/wallet-proof/batch/times.out). Its last line is the speedup that we assume for a prover that runs several batches at once.

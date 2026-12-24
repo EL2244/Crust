@@ -1,0 +1,64 @@
+# What SPEC.md §7 lets a prover show: the public key, the claim and a state that has passed the guard.
+marks = [
+    ["keys.rs", "t: &[Residues]) -> Matrix {", "crate::mark::public(t);"],
+    ["claim.rs", "pack(&mut bytes, &bits, 1);", "crate::mark::public(&bytes[..]);"],
+    ["prove.rs", "return Err(Dropped::Guard);\n    }", "crate::mark::public(&state.response.c); for part in [&state.response.z, &state.masks.0[0], &state.masks.0[1]] { crate::mark::public(&part[..]); }"],
+    ["prove/walk.rs", "u.is_below(odds.away + odds.back));", "#[cfg(planted)] if !survived.declassify() { return survived; }"],
+]
+# The four branches that §7 allows keep their source.
+allow = [
+    "branch: (\\S*declassify( at)? ct.rs:40 in )?\\S+( at)? sample.rs:54 ",
+    "branch: (\\S*declassify( at)? ct.rs:40 in )?\\S+( at)? prove.rs:(100|105|111) ",
+    # For AVX-512 the compiler makes two loads under a mask from the product of the claim's centre and c.
+    "avx512 \\w+: mask: .* in value_cells at message.rs:83 ",
+]
+# The key takes 82,944 draws and 331 repeats, and the two proofs take ten attempts, of which three end in the walk. A run makes two calls.
+times.prove_vectors = { "sample.rs:54 " = 166550, "prove.rs:100 " = 20, "prove.rs:105 " = 14, "prove.rs:111 " = 12 }
+expect.leak_key = ["sample.rs:(?!54 )"]
+expect.leak_output = ["output_byte"]
+expect.leak_claim = ["claim.rs"]
+expect.leak_state = ["coder.rs"]
+expect.leak_exit_both = ["walk.rs:37 "]
+expect.leak_exit_seed = ["walk.rs:37 "]
+expect.leak_exit_coins = ["walk.rs:37 "]
+expect.leak_flags_key = ["MXCSR: "]
+expect.leak_flags_value = ["MXCSR: "]
+expect.leak_flags_proof = ["MXCSR: "]
+
+[[run]]
+tool = "valgrind"
+build = "baseline"
+only = "prove|leak_[kocs]"
+
+[[run]]
+tool = "valgrind"
+build = "baseline-planted"
+flags = "--cfg planted"
+only = "leak_exit"
+
+[[run]]
+tool = "valgrind"
+build = "avx2"
+flags = "-Ctarget-cpu=haswell"
+only = "prove|leak_[kocs]"
+
+[[run]]
+tool = "valgrind"
+build = "avx2-planted"
+flags = "-Ctarget-cpu=haswell --cfg planted"
+only = "leak_exit"
+
+[[run]]
+tool = "steptaint"
+build = "avx512"
+flags = "-Ctarget-cpu=cascadelake"
+only = "single|leak_output"
+once = true
+
+# With --cfg lean the macro set_flags! is empty, so vector products of secrets must be reported.
+[[run]]
+tool = "steptaint"
+build = "avx512-unset"
+flags = "-Ctarget-cpu=cascadelake --cfg lean"
+only = "leak_flags"
+once = true

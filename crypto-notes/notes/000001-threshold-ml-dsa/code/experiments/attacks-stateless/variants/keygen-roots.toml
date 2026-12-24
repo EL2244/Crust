@@ -1,0 +1,22 @@
+rule = "each party computes the root of a cube itself (it takes roots from the request if their cubes are right)"
+package = "attacks-stateless"
+test = "keygen-gates"
+filter = "--exact roots_from_a_request"
+
+[[edit]]
+file = "nunatak-stateless/src/keygen.rs"
+old = '''
+let opened = key::accept_opening(&o, &run.vector, other, tags)?;
+        let f = key::factors(&opened[..VALUES])?;'''
+new = '''
+let (values, roots) = other.1.split_at(run.vector.len().min(other.1.len()));
+        let opened = key::accept_opening(&o, &run.vector, &(other.0, values.to_vec()), tags)?;
+        let mut f = key::factors(&opened[..VALUES])?;
+        for k in 0..roots.len().min(key::TRITS) {
+            let (u, times) = (roots[k], mldsa::ring::mul);
+            if times(u, times(u, u)) != opened[f.places[k]] {
+                return Err(Abort::Claim);
+            }
+            f.alpha[k] = key::inverse(times(u, key::SPREAD));
+            f.beta[k] = mldsa::ring::sub(0, key::inverse(times(times(u, u), key::SPREAD)));
+        }'''

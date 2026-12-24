@@ -1,0 +1,70 @@
+rule = "each process computes as its build does"
+package = "attacks-pingo"
+test = "bound_faults"
+filter = "--include-ignored a_fault_in_c skipped_products a_fault_in_the_latent faults_in_score a_fault_in_prove"
+release = true
+
+# Answer: bit 1 of coefficient 7 of c flips.
+[[edit]]
+file = "glaze/shared/src/session.rs"
+old = "let c = names::challenge(&call.hash).0;"
+new = """let mut c = names::challenge(&call.hash).0;
+    if std::thread::current().name() == Some("flip c") {
+        c[7] = (c[7] ^ 2) % ring::Q;
+    }"""
+
+# Answer: one product of c with a polynomial of the share is skipped.
+[[edit]]
+file = "glaze/shared/src/session.rs"
+old = "z.push(ring::multiply(&c, &turn.share[l]));"
+new = """let skip = std::thread::current().name() == Some(&format!("skip product {l}"));
+        z.push(if skip { [0; 256] } else { ring::multiply(&c, &turn.share[l]) });"""
+
+# Commit: bit 89 of coordinate 7 of one latent flips on its way into Nonce, or also in the latent that is kept.
+[[edit]]
+file = "glaze/shared/src/session/bound.rs"
+old = "let (latent, nonce);"
+new = """let (latent, nonce);
+                let named = |x: &str| i128::from(std::thread::current().name() == Some(&format!("{x} {k}")));
+                let struck = |g: &[i128]| {
+                    let mut g = g[..256].to_vec();
+                    g[7] ^= (named("commit") | named("kept")) << 89;
+                    g
+                };"""
+
+[[edit]]
+file = "glaze/shared/src/session/bound.rs"
+old = "turn, &latent.g[..256], &veil);"
+new = "turn, &struck(&latent.g), &veil);"
+
+[[edit]]
+file = "glaze/shared/src/session/bound.rs"
+old = "turn, &latent.g[..256]);"
+new = "turn, &struck(&latent.g));"
+
+[[edit]]
+file = "glaze/shared/src/session/bound.rs"
+old = "latents.push(latent);"
+new = """let mut latent = latent;
+                latent.g[7] ^= named("kept") << 89;
+                latents.push(latent);"""
+
+# Score: bit 89 of one coordinate of one latent flips.
+[[edit]]
+file = "glaze/shared/src/session/bound.rs"
+old = "let (mut n, mut o) = (0, 0);"
+new = """let (mut n, mut o) = (0, 0);
+        if let Some(j) = std::thread::current().name().and_then(|x| x.strip_prefix(&format!("score {k} "))) {
+            drawn.latents[k].g[j.parse::<usize>().unwrap()] ^= 1 << 89;
+        }"""
+
+# Prove: the mask of the radius, or the first mask of the folding, reads as zero.
+[[edit]]
+file = "glaze/shared/src/session/bound.rs"
+old = "let late = late_known(key, &names::input(&ct, &[k, party]), self.late);"
+new = """let mut late = late_known(key, &names::input(&ct, &[k, party]), self.late);
+            match std::thread::current().name() {
+                Some("zero mask") => late.ints[crate::params::at::RADIUS - crate::params::LEAF] = 0,
+                Some("zero fold") => late.fields[0] = Fe::ZERO,
+                _ => {}
+            }"""

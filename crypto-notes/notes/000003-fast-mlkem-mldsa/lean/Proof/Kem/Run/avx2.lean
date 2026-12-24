@@ -1,0 +1,59 @@
+import Proof.Kem.Run.Lists
+import Proof.Kem.Run.avx2.bytes2Means
+import Proof.Kem.Run.avx2.bytes3Means
+import Proof.Kem.Run.avx2.bytes16Means
+import Proof.Kem.Run.avx2.widen2Means
+import Proof.Kem.Run.avx2.widen3Means
+import Proof.Kem.Run.avx2.unpack10Means
+import Proof.Kem.Run.avx2.unpack11Means
+import Proof.Kem.Run.avx2.forwardMeans
+import Proof.Kem.Run.avx2.prepareMeans
+import Proof.Kem.Run.avx2.pack12Means
+import Proof.Kem.Run.avx2.unpack12Means
+import Proof.Kem.Run.avx2.key_row2Means
+import Proof.Kem.Run.avx2.key_row3Means
+import Proof.Kem.Run.avx2.key_row4Means
+import Proof.Kem.Run.avx2.row_inverse2Means
+import Proof.Kem.Run.avx2.row_inverse3Means
+import Proof.Kem.Run.avx2.row_inverse4Means
+import Proof.Kem.Run.avx2.compress10Means
+import Proof.Kem.Run.avx2.compress11Means
+import Proof.Kem.Run.avx2.compress4Means
+import Proof.Kem.Run.avx2.compress5Means
+import Proof.Kem.Run.avx2.recover4Means
+import Proof.Kem.Run.avx2.recover5Means
+import Proof.Kem.Run.avx2.select2Means
+import Proof.Kem.Run.avx2.select3Means
+import Proof.Kem.Run.avx2.select4Means
+namespace PQ.Kem
+theorem avx2_jobs : ∀ e ∈ avx2Jobs, Means Code.kem_avx2 e.1 (jobs avx2 e.2.2 e.2.1) :=
+  List.forall_mem_cons.2 ⟨Run.avx2.bytes2_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.bytes3_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.bytes16_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.widen2_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.widen3_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.unpack10_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.unpack11_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.forward_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.prepare_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.pack12_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.unpack12_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.key_row2_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.key_row3_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.key_row4_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.row_inverse2_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.row_inverse3_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.row_inverse4_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.compress10_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.compress11_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.compress4_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.compress5_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.recover4_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.recover5_means,
+  List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+theorem avx2_selects : ∀ e ∈ avx2Selects, Means Code.kem_avx2 e.1 (select avx2 e.2.1 e.2.2) :=
+  List.forall_mem_cons.2 ⟨Run.avx2.select2_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.select3_means,
+  List.forall_mem_cons.2 ⟨Run.avx2.select4_means,
+  List.forall_mem_nil _⟩⟩⟩
+end PQ.Kem

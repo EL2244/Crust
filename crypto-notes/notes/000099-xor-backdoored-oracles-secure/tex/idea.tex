@@ -1,0 +1,118 @@
+\section{How the simulator works}\label{sec:idea}
+
+View the two tables as long bit strings $x$ and $y$, and denote the table of the random oracle by $z$. The simulator needs to act as if $x\oplus y=z$ while reading very little of $z$. We may take every answer to be one bit. To begin with, we also assume that the distinguisher makes all its backdoor queries first and only afterward checks the answers by reading up to $q$ bits of $z$.
+
+\subsection{Fixing a position while there is still time}\label{sec:rectangle}
+
+The simulator never chooses the tables, but keeps the set $X$ of all strings $x$ consistent with its commitments so far, and likewise a set $Y$ of strings $y$. It answers a query about $x$ by trying it on a random member of $X$, and it discards the members that disagree with the answer. Each query concerns one table, so the candidate pairs always form a \emph{rectangle} $X\times Y$. In a random candidate pair, $x$ and $y$ are independent.
+
+All this ignores $z$, but trouble starts only when the answers begin to leak bits. When $x_j$ or $y_j$ becomes predictable, the simulator \emph{fixes} position $j$. It reads $z_j$, draws the two bits from the rectangle subject to $x_j\oplus y_j=z_j$, and commits to them. Positions it has not fixed are \emph{free}.
+
+Fixing is perfect if either bit is still uniform, because their XOR would have been a uniform bit anyway. At the other extreme, where both are already determined, it fails half the time. In between, the XOR of independent bits with biases $a_j$ and $b_j$ has bias $a_jb_j$. Replacing it by the uniform bit $z_j$ costs approximately $a_j^2b_j^2$ in Kullback--Leibler divergence, and the overall cost of fixing is the sum of these terms over the fixed positions.
+
+Accordingly, the simulator must fix a position before \emph{both} its bits become biased. An answer affects only one table, which makes this sound easy. Unlike an answer, however, fixing commits to bits of both tables. This can make more bits predictable on both sides, and those need fixing in turn. An answer and the chain reaction that follows it make up a \emph{round}. Everything comes down to keeping the chain reaction from lasting too long or reaching a position where both bits are biased.
+
+\subsection{Predicting through erasures}\label{sec:predictable}
+
+First we need to decide when a bit counts as predictable, with parities as a good test case. Say the simulator has given out $x_1\oplus\dots\oplus x_k$. The distinguisher can ask the same of $y$ to learn the parity of $k$ bits of $z$. For $k=2$ this is something it can check, so the simulator had better fix both positions even though neither bit is biased. If $k$ is huge, there are too many positions to fix, although each bit is determined by the others. The simulator has no choice but to bluff, and the bluff works because the distinguisher cannot read that many bits either.
+
+Our measure of predictability should be sensitive to short dependencies and insensitive to long ones. We can arrange this with a sprinkling of random erasures, since they are likely to miss a short parity and destroy a long one. Erase each bit independently with a small probability $\eta$, and see how much can be learned about $x_j$ from the survivors:
+\[
+\beta_j(X)=1-\Ent\bigl(x_j\bigm|\text{the other free bits of }x\text{, after the erasures}\bigr).
+\]
+The string $x$ is uniform on $X$, and $\Ent$ denotes Shannon entropy. For $\beta_j$ we borrow the coding theorists' name, \emph{extrinsic information}. A position is \emph{predictable} if $\beta_j(X)$ or $\beta_j(Y)$ is above a small threshold $\theta$.
+
+For a parity to predict one of its bits, all the others must survive, so each bit of the parity has $\beta_j=(1-\eta)^{k-1}$. This leads the simulator to fix parities up to a cutoff somewhat longer than $1/\eta$ and to bluff beyond it. We take $\eta$ and $\theta$ much smaller than $1/q$. Then the $q$ bits the distinguisher reads are unlikely to contain an erasure, so any dependence among them would show in $\beta$. When no position is predictable, any $q$ free bits are nearly uniform and the distinguisher has nothing to check.
+
+\subsection{The simulator erases too}\label{sec:erases}
+
+The cutoff itself is open to attack, however. The distinguisher picks $k$ just beyond it and asks for the parity of the first $k$ bits of $x$ and of $y$. The simulator bluffs twice. Next the distinguisher asks for $x_1$, and in response the simulator fixes position~$1$. This brings the remainder of each parity within the cutoff, setting off a chain reaction through positions $2,\dots,k$. At the last one both bits are forced, and half the time their XOR is not $z_k$ (Figure~\ref{fig:absorb}a). All the distinguisher needs to do is look there.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small,cell/.style={draw=black!55,minimum width=0.7cm,minimum height=0.55cm,inner sep=0pt}]
+\fill[red!18] (3.15,0.275) rectangle (3.85,-1.525);
+\fill[black!12] (9.35,0.275) rectangle (10.05,-1.525);
+\foreach \u/\w/\z [count=\j from 0] in {0/1/1,1/1/0,1/0/1,0/1/1,0/0/0,0/1/0}{
+  \node[cell] at (0.7*\j,0) {$\u$}; \node[cell] at (0.7*\j,-0.55) {$\w$}; \node[cell] at (0.7*\j,-1.25) {$\z$};}
+\foreach \u/\w/\z [count=\j from 0] in {0/1/1,1/1/0,1/0/1,\bot/1/1,0/0/0,1/1/0}{
+  \node[cell] at (7.6+0.7*\j,0) {$\u$}; \node[cell] at (7.6+0.7*\j,-0.55) {$\w$}; \node[cell] at (7.6+0.7*\j,-1.25) {$\z$};}
+\foreach \o in {0,7.6}{
+  \node at (\o-0.65,0) {$x$}; \node at (\o-0.65,-0.55) {$y$}; \node at (\o-0.65,-1.25) {$z$};
+  \node[anchor=west] at (\o+3.9,0) {said to be even}; \node[anchor=west] at (\o+3.9,-0.55) {said to be even}; \node[anchor=west] at (\o+3.9,-1.25) {odd};}
+\node[anchor=west] at (-0.5,-2.05) {(a) Both last bits are forced.};
+\node[anchor=west] at (7.1,-2.05) {(b) An erased bit takes up the error.};
+\end{tikzpicture}
+\caption{The simulator has bluffed two parities that do not add up to the parity of $z$, and now fixes the positions from left to right. Without erasures it is wrong at the last position, as the distinguisher can foresee. After an erasure ($\bot$), the later bits of $x$ can be chosen to suit $z$, and the error lies at a random position.}\label{fig:absorb}
+\end{figure}
+
+If a parity is wrong, the simulator cannot avoid being wrong somewhere, and at best it can make the place impossible to guess. To that end we have it \emph{perform} the erasures it previously only imagined. When it fixes a position, it erases each of the two bits independently with probability $\eta$. It makes no new commitment about an erased bit, although the position still counts as fixed. One undecided bit can absorb a whole parity and thereby make the later bits of its table uniform again (Figure~\ref{fig:absorb}b). The tables may disagree with $z$ where a bit was erased, but the distinguisher reads such a position with probability only about $2q\eta$.
+
+The simulator now erases in the same way as its measure of predictability $\beta_j$, a match that does much more than rescue the example. Fixing a position reveals its bit with probability $1-\eta$ and reveals nothing otherwise. The definition of $\beta_j$ supposed that we would learn exactly this from the position. Thus $\beta_j$ is a forecast with all future fixing already taken into account, and \emph{fixing other positions does not change $\beta_j$ on average}. Within a round, it is a martingale. In the example, fixing position~$1$ raises $\beta_k(Y)$ from $(1-\eta)^{k-1}$ to $(1-\eta)^{k-2}$ if $y_1$ is kept and drops it to zero if $y_1$ is erased.\footnote{Averages in this section are taken in the real world, where the same bookkeeping can be run with each position fixed to its true bits. This is enough, because the Kullback--Leibler divergence between the two worlds is itself an average over the real one.}
+
+\subsection{The cost of a round}\label{sec:cost}
+
+We are now in a position to bound the total cost of a chain reaction before it starts. Say a query about $x$ has just been answered (Figure~\ref{fig:round}b). The answer may have made some bits of $x$ very predictable, but it has not touched $y$. No bit was predictable at the end of the previous round, so every $\beta_j(Y)$ is still at most $\theta$.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,>=Stealth]
+\foreach \o in {0,5.1,10.2}{
+  \foreach \j in {0,...,9}{
+    \draw[black!55] (\o+0.42*\j,0) rectangle ++(0.42,0.42);
+    \draw[black!55] (\o+0.42*\j,0) rectangle ++(0.42,-0.42);}}
+\foreach \j/\h in {0/.12,1/.22,2/.16,3/.28,4/.10,5/.20,6/.25,7/.08,8/.18,9/.14}
+  \fill[blue!55] (0.07+0.42*\j,0.5) rectangle ++(0.28,\h);
+\foreach \j/\h in {0/.16,1/1.30,2/.95,3/.26,4/.12,5/.28,6/.70,7/.10,8/.22,9/.12}
+  \fill[blue!55] (5.17+0.42*\j,0.5) rectangle ++(0.28,\h);
+\foreach \j/\h in {0/.08,3/.62,4/.10,5/.14,6/1.05,7/.06,8/.26,9/.10}
+  \fill[blue!55] (10.27+0.42*\j,0.5) rectangle ++(0.28,\h);
+\foreach \o in {0,5.1}{
+  \foreach \j/\h in {0/.20,1/.10,2/.24,3/.14,4/.30,5/.08,6/.16,7/.26,8/.12,9/.20}
+    \fill[orange!80] (\o+0.07+0.42*\j,-0.5) rectangle ++(0.28,-\h);}
+\foreach \j/\h in {0/.12,3/.08,4/.75,5/.10,6/.66,7/.30,8/.06,9/.16}
+  \fill[orange!80] (10.27+0.42*\j,-0.5) rectangle ++(0.28,-\h);
+\foreach \j/\u/\w in {1/1/0,2/0/\bot}{
+  \filldraw[fill=black!15,draw=black!55] (10.2+0.42*\j,0) rectangle ++(0.42,0.42);
+  \filldraw[fill=black!15,draw=black!55] (10.2+0.42*\j,0) rectangle ++(0.42,-0.42);
+  \node[font=\footnotesize] at (10.41+0.42*\j,0.21) {$\u$};
+  \node[font=\footnotesize] at (10.41+0.42*\j,-0.21) {$\w$};}
+\foreach \o in {0,5.1,10.2}{
+  \draw[dashed] (\o,0.9) -- ++(4.2,0);
+  \draw[dashed] (\o,-0.9) -- ++(4.2,0);}
+\node[font=\footnotesize] at (0.75,1.12) {threshold};
+\node[anchor=east] at (-0.05,0.23) {$x$};
+\node[anchor=east] at (-0.05,-0.23) {$y$};
+\draw[->,thick] (4.35,0) -- (4.95,0);
+\draw[->,thick] (9.45,0) -- (10.05,0);
+\draw[->,thick,rounded corners] (12.3,1.8) -- (12.3,2.2) -- (2.1,2.2) -- (2.1,1.2);
+\node[above] at (7.2,2.22) {when no predictable bit is left};
+\node[anchor=north,text width=4.3cm,align=center] at (2.1,-1.45) {(a) Between queries,\\ no bit is predictable.};
+\node[anchor=north,text width=4.3cm,align=center] at (7.2,-1.45) {(b) An answer of $\BD_1$\\ affects only $x$.};
+\node[anchor=north,text width=4.3cm,align=center] at (12.3,-1.45) {(c) Fixing bits\\ affects both tables.};
+\end{tikzpicture}
+\caption{A round, schematically, with bars for the extrinsic information of each bit and shading for fixed positions. The chain reaction can produce a position where both bars are long, like the seventh in~(c). But on average the product of two opposite bars stays what it was in~(b), where the lower bars are all short.}\label{fig:round}
+\end{figure}
+
+Recall that the cost of fixing a position is $a_j^2b_j^2$, the product of the squared biases of its two bits. A biased bit can be predicted even without looking at the others, so this cost is at most a constant times $\beta_j(X)\,\beta_j(Y)$, taken at the time of fixing. The two tables are independent, as are their erasures, so this product is again a martingale. That lets us use the value it had just after the answer:
+\begin{equation}\label{eq:round}
+\E\sum_{j\text{ fixed in the round}}a_j^2b_j^2\ \le\ 4\sum_{j\text{ free}}\beta_j(X)\,\beta_j(Y)\ \le\ 4\theta\sum_{j\text{ free}}\beta_j(X).
+\end{equation}
+
+The last sum runs over the whole table, but a small number of answers cannot create much extrinsic information. One parity creates a total of $k(1-\eta)^{k-1}$, which is at most $1/\eta$ at any length. The bound generalizes. If the free bits of $x$ are $d$ bits short of full entropy, the sum is at most $d/\eta$. This is a form of the area theorem for the erasure channel~\cite{AKB04}. We call $d$ the \emph{deficiency}; on average it grows by at most one with each answer.
+
+The cost of a round is then at most about $\theta q/\eta$, and a sufficiently low threshold makes it as small as desired. More positions are fixed at a lower threshold, but the bound does not involve their number. Furthermore, the round ends as it began, with no predictable bit in either table. The next query can go to either backdoor, and we simply add the costs of successive rounds.
+
+Two things that limit the number of switches in~\cite{DFMT20} are absent from our analysis: a charge for every fixed point, and a bound on the deficiency that is multiplied at each switch. We bound the deficiency just by counting the answers.
+
+The erasures also keep the chain reactions short. A predictable bit accounts for at least $\theta$ of its table's deficiency, and erasing the bit removes that amount. So each time a position is fixed, the total deficiency of the two tables drops by at least $\eta\theta$ on average. With the answers contributing at most $q$, the expected number of positions ever fixed is at most $q/(\eta\theta)$.
+
+\subsection{Reads that the simulator does not see}\label{sec:unseen}
+
+A real distinguisher also reads bits of $z$ between its backdoor queries and adapts the queries to the bits it has read. The proof is long because of these reads. Conditioned on some bits of $x\oplus y$, the tables are no longer independent, and the product in~\eqref{eq:round} need not be a martingale.
+
+A hybrid experiment restores independence. In each round it draws $x$ and $y$ independently from the rectangle, then overwrites the table that is \emph{not} being asked about, to make it agree with the distinguisher's reads. The answer does not depend on that table. The round also starts without a predictable bit in either table, so both the few overwritten bits and their replacements are nearly uniform. For these reasons the change is hard to spot, and we show that the hybrid is close to both worlds.
+
+When it comes to counting the fixed positions, we simply guess what the distinguisher will read. We guess right with probability at least $2^{-q}$, so the probability that our bound fails needs to be even smaller. Getting it that low costs another factor of about $q$.
+
+These calculations lead directly to the exponents in Theorem~\ref{xor-backdoored-oracles-secure:thm:main}. The distinguisher should encounter an erasure with probability approximately $\eps$, so $\eta\approx\eps/q$. The $q$ rounds cost $\theta q^2/\eta$ in divergence. Equating this with $\eps^2$, the divergence that an advantage of $\eps$ allows, gives $\theta\approx\eps^3/q^3$. With the parameters set to these values, the simulator fixes at most about $q^2/(\eta\theta)=q^6/\eps^4$ positions.

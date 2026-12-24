@@ -1,0 +1,124 @@
+CPU: Intel(R) Xeon(R) Platinum 8259CL CPU @ 2.50GHz, family 6, model 85, stepping 7
+Clock, measured on one core: median 3.08 GHz, highest 3.09 GHz
+Instruction sets: aes, pclmulqdq, avx2, bmi2, avx512f, no sha_ni, no vaes
+Compiler: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Build: g++ -O3 -mavx2 -mbmi2 hashsig.cpp
+Build: g++ -O3 -fno-tree-vectorize hashsig.cpp
+Build: gcc -O3 -maes -mpclmul -mavx2 -mbmi -mbmi2 -mtune=skylake ../faest/bench.c
+Build: gcc -O3 -fno-tree-vectorize -DPORTABLE ../faest/bench.c
+Each set in table 1 signs and verifies.
+Both hash builds give the same signatures, and a change to any byte is rejected.
+../vectors/verify.c accepts our stateless SHRINCS signature.
+OpenSSL 3.5.9, on our SLH-DSA-SHA2-128s signature: Signature Verified Successfully
+Sets timed: 106
+Fastest uninterrupted SHRINCS signature: 83 ms
+Observed / predicted tries over 2434 signatures: WOTS+C 1.01, PORS+FP 1.03
+
+1. Optimized / portable. A block is 4 MB of signatures, on one core.
+                                         bytes      sign ms        verify ms      block s    parameters
+SHRINCS, stateless (less its mode byte)   5776  81.26 /  507.2   0.161 /  0.83   0.11 /  0.6  45 5 16 35 0 10 81920 0
+SLH-DSA's algorithms, 2^20                4144  70.17 /  434.7   0.074 /  0.37   0.07 /  0.4  20 2 16 35 0 12 98304 0
+SLH-DSA-SHA2-128s                         7856 105.21 /  659.1   0.220 /  1.16   0.11 /  0.6  63 7 16 35 0 14 57344 0
+Kudinov-Nick, w = 16                      4480 319.12 / 1926.6   0.077 /  0.35   0.07 /  0.3  44 4 16 32 240 8 524288 97
+custom, 2^40, costs of SHRINCS            4580  78.82 /  484.6   0.118 /  0.60   0.10 /  0.5  41 5 32 24 386 11 81920 111
+custom, 2^30, costs of SHRINCS            3776  78.99 /  487.2   0.123 /  0.65   0.13 /  0.7  32 4 64 21 820 11 61440 106
+custom, 2^20, costs of SHRINCS            3100  75.80 /  455.1   0.109 /  0.59   0.14 /  0.8  24 3 64 20 655 10 73728 97
+FAEST-128s                                4066   4.03 /   31.5   2.944 / 25.01   2.90 / 24.6  aes 11 7 102
+FAEST-128f                                5170   0.81 /    6.8   0.450 /  3.36   0.35 /  2.6  aes 17 8 108
+FAEST-EM-128s                             3466   2.72 /   20.6   1.925 / 15.71   2.22 / 18.1  em 11 7 103
+FAEST-EM-128f                             4170   0.67 /    5.3   0.321 /  2.28   0.31 /  2.2  em 17 8 105
+FAEST aes, fastest verifier               5034  79.16 /  338.4   0.346 /  2.63   0.27 /  2.1  aes 17 18 97
+FAEST em, fastest verifier                4082  79.03 /  337.0   0.257 /  1.83   0.25 /  1.8  em 17 18 97
+FAEST aes, portable block <= 4.0 s        4522  74.48 /  319.3   0.550 /  4.45   0.49 /  3.9  aes 14 18 99
+FAEST em, portable block <= 4.0 s         3642  62.23 /  266.7   0.478 /  3.63   0.52 /  4.0  em 14 13 93
+FAEST em, fastest that fits a fee input   3370  65.55 /  284.3   1.342 / 10.96   1.59 / 13.0  em 11 14 97
+FAEST em, twice the times of SHRINCS      3834 137.63 /  585.5   0.281 /  2.11   0.29 /  2.2  em 16 16 91
+Optimized signing in ms: as above, and the mean of whole runs, with any interruptions
+SHRINCS, stateless (less its mode byte)   81.26  84.79
+SLH-DSA's algorithms, 2^20                70.17  73.73
+SLH-DSA-SHA2-128s                        105.21 110.70
+Kudinov-Nick, w = 16                     319.12 327.26
+custom, 2^40, costs of SHRINCS            78.82  82.16
+custom, 2^30, costs of SHRINCS            78.99  82.96
+custom, 2^20, costs of SHRINCS            75.80  80.00
+FAEST-128s                                 4.03   4.18
+FAEST-128f                                 0.81   0.93
+FAEST-EM-128s                              2.72   2.78
+FAEST-EM-128f                              0.67   0.71
+FAEST aes, fastest verifier               79.16  76.31
+FAEST em, fastest verifier                79.03  75.95
+FAEST aes, portable block <= 4.0 s        74.48  70.40
+FAEST em, portable block <= 4.0 s         62.23  62.21
+FAEST em, fastest that fits a fee input   65.55  60.31
+FAEST em, twice the times of SHRINCS     137.63 130.76
+A block that exhausts Taproot's budget of 80,000 signature checks, scaled by portable SHA-256:
+  3.0 s, at 127 compressions per check (the SHRINCS specification)
+  4.0 s, at 167 compressions per check (Kudinov and Nick, ePrint 2025/2203, section 13.3)
+
+2. Smallest set under each pair of limits: bytes (measured ms to sign, verify)
+The limits are 1/10, 1 or 10 times SHRINCS's signing, and 1, 3.4 or 34 times its verification.
+sign <= 81 ms, verify <= 0.161 ms
+   20: 3100 (75.8, 0.109)  24 3 64 20 655 10 73728 97
+   30: 3776 (79.0, 0.123)  32 4 64 21 820 11 61440 106
+   40: 4580 (78.8, 0.118)  41 5 32 24 386 11 81920 111
+   64: 6816 (78.8, 0.130)  67 8 16 30 234 12 28672 103
+  aes: None
+   em: None
+sign <= 81 ms, verify <= 0.547 ms
+   20: 3100 (75.8, 0.109)  24 3 64 20 655 10 73728 97
+   30: 3748 (79.0, 0.269)  35 5 128 18 1280 11 30720 95
+   40: 4492 (79.4, 0.385)  45 7 128 18 1234 11 30720 95
+   64: 6328 (79.2, 0.326)  68 10 64 21 740 13 15360 100
+  aes: 4594 (67.0, 0.530)  aes 15 14 93
+   em: 3610 (70.4, 0.544)  em 14 10 91
+sign <= 81 ms, verify <= 5.47 ms
+   20: 3100 (75.8, 0.109)  24 3 64 20 655 10 73728 97
+   30: 3748 (79.0, 0.269)  35 5 128 18 1280 11 30720 95
+   40: 4492 (79.4, 0.385)  45 7 128 18 1234 11 30720 95
+   64: 6328 (79.2, 0.326)  68 10 64 21 740 13 15360 100
+  aes: 3770 (70.2, 5.440)  aes 10 8 94
+   em: 3194 (73.5, 5.442)  em 9 15 100
+sign <= 8.1 ms, verify <= 0.547 ms
+   20: 4272 (7.9, 0.094)  20 4 32 25 418 16 16384 128
+   30: 5676 (8.0, 0.162)  31 7 32 25 403 18 8192 127
+   40: 7232 (8.1, 0.131)  40 8 16 31 241 20 8192 140
+   64: 11760 (8.2, 0.252)  65 16 16 32 249 20 6144 132
+  aes: 4722 (7.2, 0.530)  aes 15 14 101
+   em: 3706 (6.4, 0.544)  em 14 10 97
+sign <= 810 ms, verify <= 0.547 ms
+   20: 2632 (742.5, 0.115)  22 2 128 17 1252 8 720896 98
+   30: 3068 (785.6, 0.167)  33 3 128 17 1165 8 524288 97
+   40: 3540 (665.6, 0.513)  45 5 256 15 1989 9 122880 89
+   64: 4700 (792.5, 0.384)  69 7 128 17 1122 9 122880 93
+  aes: 4426 (804.2, 0.530)  aes 14 20 93
+   em: 3498 (759.9, 0.543)  em 13 17 91
+
+3. Size as one time limit varies: bytes (measured ms to sign, verify)
+verification, 20: 3432 (78.0, 0.036), 3304 (78.9, 0.048), 3272 (78.5, 0.054), 3212 (76.2, 0.072), 3132 (77.9, 0.094), 3100 (75.8, 0.109)
+verification, 40: 5440 (77.9, 0.056), 5044 (77.0, 0.073), 4692 (78.3, 0.096), 4580 (78.8, 0.118), 4520 (80.1, 0.194), 4504 (77.7, 0.214), 4492 (79.4, 0.385)
+verification, aes: 5034 (79.2, 0.346), 4804 (71.9, 0.382), 4626 (73.2, 0.489), 4594 (67.0, 0.530), 4458 (69.1, 0.593), 4338 (77.8, 0.797), 4242 (61.1, 1.004), 4154 (63.3, 1.252), 4050 (75.6, 1.537), 3986 (66.3, 2.043), 3938 (77.1, 2.537), 3866 (66.2, 3.443), 3818 (81.1, 4.282), 3802 (71.9, 4.620), 3770 (70.2, 5.440)
+verification, em: 4082 (79.0, 0.257), 3850 (80.7, 0.301), 3818 (77.6, 0.320), 3722 (73.5, 0.387), 3626 (73.3, 0.491), 3610 (70.4, 0.544), 3546 (58.4, 0.623), 3498 (77.0, 0.784), 3434 (77.5, 0.914), 3386 (80.5, 1.077), 3338 (64.1, 1.607), 3290 (76.6, 1.925), 3274 (71.1, 2.464), 3242 (70.1, 3.002), 3210 (68.2, 3.527), 3194 (73.5, 5.442)
+signing, 20: 6136 (2.6, 0.100), 4960 (4.5, 0.076), 4272 (7.9, 0.094), 3856 (14.0, 0.142), 3552 (25.0, 0.217), 3292 (44.7, 0.095), 3100 (75.8, 0.109), 2956 (133.2, 0.167), 2796 (246.7, 0.311), 2716 (398.4, 0.311), 2632 (742.5, 0.115)
+signing, 40: 7232 (8.1, 0.131), 6096 (14.1, 0.177), 5408 (24.9, 0.272), 4908 (44.0, 0.241), 4492 (79.4, 0.385), 4180 (137.8, 0.175), 3940 (247.1, 0.271), 3700 (424.5, 0.514), 3540 (665.6, 0.513)
+signing, aes: 5154 (0.8, 0.470), 4874 (1.3, 0.511), 4826 (2.3, 0.511), 4786 (4.1, 0.530), 4722 (7.2, 0.530), 4674 (14.1, 0.530), 4642 (24.8, 0.530), 4626 (33.8, 0.530), 4594 (67.0, 0.530), 4562 (142.7, 0.530), 4522 (226.4, 0.530), 4474 (384.3, 0.530), 4426 (804.2, 0.530)
+signing, em: 3946 (0.8, 0.479), 3818 (1.4, 0.505), 3770 (2.2, 0.544), 3738 (3.5, 0.544), 3706 (6.4, 0.544), 3674 (13.1, 0.544), 3658 (25.0, 0.531), 3626 (45.0, 0.544), 3610 (70.4, 0.544), 3578 (135.2, 0.543), 3546 (255.7, 0.543), 3530 (361.3, 0.543), 3498 (759.9, 0.543)
+
+4. Sensitivity, from the cost models: bytes for custom 2^40, FAEST, FAEST-EM
+  costs of SHRINCS: 4580 None None
+  the same, FAEST twice as fast: 4580 None 3834
+
+5. Bits of security of the 2^20 sets when overused
+  4144 bytes: 2^20: 134, 2^22: 121, 2^24: 104, 2^26: 83, 2^28: 60, 2^30: 37
+  3100 bytes: 2^20: 129, 2^22: 122, 2^24: 113, 2^26: 101, 2^28: 86, 2^30: 68
+
+6. Ratios
+  FAEST-128s against SHRINCS: 30% smaller, signs 20 times as fast, verifies in 18.2 times the time
+  FAEST-128f against SHRINCS: 11% smaller, signs 100 times as fast, verifies in 2.8 times the time
+  FAEST-EM-128s against SHRINCS: 40% smaller, signs 30 times as fast, verifies in 11.9 times the time
+  FAEST-EM-128f against SHRINCS: 28% smaller, signs 120 times as fast, verifies in 2.0 times the time
+  Kudinov-Nick against custom 2^40: sign 4.0, verify 0.65
+  Bytes saved by ten times as long for the signer: 20 15%, 30 18%, 40 21%, 64 26%, aes 4%, em 3%
+  Bytes saved by ten times as long for the verifier: 20 0%, 30 0%, 40 0%, 64 0%, aes 18%, em 12%
+  Error of the model in FAEST's verification times: -6% to +6%
+  Seeds: fewest in the search 1600, fast sets 2304, small sets 22528
+  Verification ms at no seeds, on a line through the probes with 17 repetitions: aes 0.11, em 0.11

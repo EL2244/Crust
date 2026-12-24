@@ -1,0 +1,22 @@
+//! The wide prover and verifier of "Proving hash calls 1,024 at a time". Section and step numbers refer to that page.
+pub mod bases;
+pub mod bitmap;
+pub mod block;
+pub mod buf;
+pub mod circuit;
+pub mod commit;
+pub mod embed;
+pub mod f8;
+pub mod gates;
+pub mod merge;
+pub mod open;
+pub mod prove;
+pub mod shape;
+pub mod slow;
+pub mod sumcheck;
+pub mod transcript;
+pub mod verify;
+pub mod weights;
+pub mod wiring;
+pub use base::field::{eq_table, kinv, kmul, omega, Wide, F};
+pub use base::hash::Dg;

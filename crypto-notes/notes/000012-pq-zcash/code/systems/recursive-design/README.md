@@ -1,0 +1,7 @@
+# The recursive design: rules and figures
+
+These programs go with [the short account of the recursive design](../../../notes/systems/recursive-design.md). They need only Python 3. Run each with `python3 NAME.py`. Its output is in `NAME.out`.
+
+- `rules.py` is a library. It has the page's two statements, lifts, epoch trees and consensus rules, at toy parameters: epochs of 4 blocks, a lag of 1 and up to 4 signers. It also has the two statements in the form of [the specification](../../../notes/systems/recursive-design-specification.md), and the maps of Appendix B between the two forms' witnesses. Hashes are tagged BLAKE2s, a proof is its witness, a signature is an entry in a list, and the transparent pool is a table of coins with their values.
+- `tests.py` runs random honest chains and tests after each block that supply, single spending, nonces and quorums are as the theorems say. It maps every witness to the other form and back, does the same for witnesses with one field changed, and plays 37 attacks, each with one check on and off. It takes about a minute.
+- `figures.py` computes the page's derived figures. Proof sizes are inputs, as in [the timed runs](../build-timings/), and times are read from them. The device's cycles come from [the signer's run](../../signing/recursive-hash-signer/device_wallet.out), and Tachyon's sizes from [`shared/tachyon-sizes`](../../shared/tachyon-sizes/).

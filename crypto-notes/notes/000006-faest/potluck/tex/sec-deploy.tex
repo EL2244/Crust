@@ -1,0 +1,61 @@
+\section{Single use and deployment}\label{sec:deploy}
+
+Single use (\cref{def:single}) is the responsibility of the callers, not of the protocol. How a group enforces it settles which signers must be online. Other tasks for a deployment are keeping the pool filled and protecting the state from which the tree can be recovered.
+
+\subsection{Enforcing single use}
+
+Each signer's caller keeps a durable \emph{record} of the first digest that it approves for a presignature. It checks and writes the record in one step, atomic across all processes that can read the seed, before the signer answers, and it never approves another digest. A request that the signer refuses need not be recorded.
+The records block a second message whenever the two messages' quorums share an honest signer. The 2-of-3 example of \cref{sec:needs} fails this condition, since its two quorums have only a corrupt member in common. By \cref{prop:single}, any one of the three rules below is enough for single use, with (b) and (c) requiring the records. The pool does not differ between them.
+\begin{enumerate}[nosep,label=(\alph*)]
+\item The honest signers agree on the \emph{message} of each presignature, for instance through a trusted external log.
+\item They agree on its \emph{quorum}, for instance by assigning fixed quorums to parts of the pool in advance.
+\item They accept only quorums with $2|Q|\ge|S|+t$, so that any two share $t$ members.
+\end{enumerate}
+The code calls these rules \texttt{external}, \texttt{allot} and \texttt{overlap}. In a 2-of-3 group, fixed quorums can allot a portion of the pool to each of the three pairs. Rule (c), by comparison, needs all three signers. If the group uses fixed quorums or rule (c) and honest signers keep their records, \cref{thm:tsuf} applies to any requests the adversary makes (\cref{cor:rules}). Note~000008 states the three rules for its class of schemes~\cite[\S2.5]{note8}. Rule~(c) is the case of $t-1$ corruptions and no lost records of the general condition in note~000010~\cite[\S6.7]{note10}; see \cref{app:single}.
+
+For a given presignature, every signer must use one and the same rule, fixed once and for all before the first signer answers for it. A timeout, in particular, does not free a presignature. Signers that have not yet answered could be corrupt, and in that case the request may already be complete. Each caller applies the rule itself to the request that its signer will answer. It takes $S$, $t$ and any assigned quorum from $\sid$ and the signer's own state, never from the coordinator or the public storage of the pool.
+
+\Cref{tab:single} lists what these mechanisms cost. The costs are intrinsic to the problem: by \cref{prop:sets}, two sets of parties able to finish one presignature on different messages must have in common either $t$ members or a trusted member. Consensus among the signers is no exception to this bound. Against corrupt parties, crash-tolerant consensus offers no protection. Byzantine consensus as usually defined withstands corruption of under a third of the members, and for $t-1$ corruptions to stay within that limit, $|S|\ge3t-2$ is needed. Fixed quorums fit a small group naturally. For a large group with a low threshold, the obvious option is a consensus mechanism that is already in place.
+
+\begin{table}[ht]\centering\small
+\begin{tabularx}{\linewidth}{@{}llX@{}}\toprule
+Mechanism & Signers online & Cost\\\midrule
+Trusted external log, for (a) & any $t$ & The log, the coordinator and $\max(0,2t-|S|)$ signers can recover the key; if there are no records, the log and the coordinator suffice.\\
+Fixed quorums, for (b) & the quorum's $t$ & A part of the pool is stranded while a member of its quorum is away. Serving every quorum takes $\binom{|S|}t$ parts.\\
+Consensus for (a), or rule (c) & $\ge(|S|+t)/2$ & For 2-of-3 this is 3 signers, for 3-of-5 it is 4, and for 11-of-21 it is 16.\\\bottomrule
+\end{tabularx}
+\caption{Ways of enforcing single use in the presence of $t-1$ corrupt signers and a corrupt coordinator.}\label{tab:single}
+\end{table}
+
+\subsection{Availability, state and failures}
+
+\paragraph{Availability.} Signing from the pool requires a quorum. Generating presignatures, by contrast, requires $2t-1$ parties. If the group has no further parties, any one party that is absent or corrupt can bring the generation of presignatures to a halt. After that, the group can sign only until the pool is used up. The pool should be large enough to last until presigning can resume. Callers should authenticate requests and cap the number of presignatures spent on any one message. Without these measures the coordinator could drain the pool.
+
+A spare helper can be named when the key is shared. It holds no share but can complete the committee. Helpers are treated as parties: in a 2-of-2 group with a helper, the helper and either signer can recover the key together. Every new key holder and helper must take part in key generation and resharing; resharing additionally needs $t$ of the old holders.
+
+\paragraph{State.} Any $t$ seeds of one presignature unmask the tree and are enough to recover the key. Seeds and pair keys accordingly need the same protection as key shares. No seed may outlive the information that restricts its use. A signer must erase a seed once it is no longer needed, and in any case before discarding the matching record. No agreed message or quorum may be pruned or rolled back while any honest signer, inside or outside the quorum, holds its seed. Backups may hold shares, pair keys and public parameters, but never seeds or the state of a random generator. Each signer must contribute new randomness to every $\sid$, to ensure that no identifier repeats after a restore.
+
+Erasure is required on two further occasions. A resharing must run over new, forward-secret channels. Once a party holds the confirmations of all new members, it must erase its old shares, pair keys, seeds and backups (\cref{app:reshare}); it erases no share before then. Its old shares include those of aborted attempts that it held when it joined, since they can be shares of the true key. After any software change that could alter what Round~2 releases, all stored seeds, spent or not, must be erased or refused. If they are not, the coordinator can replay Round~2 and obtain a second opening without corrupting any signer.
+
+\paragraph{Failures.} \Cref{tab:failures} gives the consequences of the main failures. Failures in the upper part cost time or presignatures; those in the lower part put the key at risk. If fewer than $t$ parties stop or deviate, whether in presigning or in the two rounds, the key is safe and work is wasted. An attempt that looks failed may still leave the adversary with the signature, so its message must be treated as signed (\cref{app:single}). Keeping the key secret relies on conditions outside the protocol: above all single use, coins and records that never repeat or roll back, and private channels to the intended members.
+
+Two rows concern the channels. Whoever holds the key of a channel when a run begins can stand in the middle and read it. In a committee of $2t-1$, the $t-1$ corrupt members lack one share of each value that an honest member inputs. The channel from that member to another honest one supplies this share, as a message or through the seed of a stream (\cref{fig:rep3,fig:shamir}). If the value is a key share and each of them holds one, they now have $t$ key shares. Disagreement about the members opens channels in the same way. Consider a 3-of-5 group in which one corrupt party is member~5 and another poses as member~2 to member~1, as member~1 to member~2, and similarly between members 3 and~4. Each honest party's list of members names two corrupt parties. Yet the adversary holds member~5 and reads the channels 1--2 and 3--4. No two members together have this view, so the theorems of \cref{sec:mpc} do not cover it.
+
+\begin{table}[ht]\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{0.44\linewidth}X@{}}\toprule
+Failure & Consequence\\\midrule
+A member stops or cheats in presigning & The batch is lost, and there is no identifiable abort.\\
+A signer stops or cheats in Round 1 & Retry the message with another quorum if the rule allows one, or else with a new presignature.\\
+A signer stops or cheats in Round 2 & Ask another member of $S$.\\
+The public pool is lost or altered & Those presignatures are lost.\\\midrule
+A signer loses its records under (b) or (c), or has a fault in $\ch_2$ or in Round 2 & It counts as corrupt.\\
+A party is resumed from a copy of memory, or its random generator repeats & It counts as corrupt.\\
+A sender in a resharing is misled about the new members & It gives away its share.\\
+A channel key leaks & One can be enough for $t-1$ corrupt parties to learn the key.\\
+Honest parties disagree on who the members are, for instance through placeholder names (\cref{app:threshold-model}) & Corrupt parties can read channels between them and the proofs fail, even if each list has an honest majority.\\
+A record, agreed message or quorum is rolled back while honest signers hold their seeds & A presignature can serve two messages.\\
+A presignature serves two messages & The key is lost.\\
+Presigning traffic is decrypted, even later & The key is lost.\\\bottomrule
+\end{tabularx}
+\caption{Failures and their consequences.}\label{tab:failures}
+\end{table}

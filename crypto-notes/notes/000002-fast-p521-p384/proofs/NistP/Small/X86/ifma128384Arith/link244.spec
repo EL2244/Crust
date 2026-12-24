@@ -1,0 +1,22 @@
+spec link244 link244 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff
+in range 0x1ff0000000000 0x4010000000000 : 0
+in range 0x1ff0000000000 0x4010000000000 : 1
+in range 0x1ff0000000000 0x4010000000000 : 2
+in range 0x1fe0000000000 0x4020000000000 : 3
+in range 0x1fe0000000000 0x4020000000000 : 4
+in range 0x1ff0000000000 0x4010000000000 : 5
+in range 0x1fe0000000000 0x4020000000000 : 6
+in range 2^49 2^50 : 7
+in elem 0*2^336 1*2^288 2*2^240 3*2^192 4*2^144 5*2^96 6*2^48 7*1
+out range 0x10f27b4e115 0x102e8a7f412fd : 0
+out range 0xd928090dd9 0x1022a6c302745 : 1
+out range 0x1471c8babf7 0x1041974d6eb01 : 2
+out range 0xf5680df241 0x102d348350c62 : 3
+out range 0x46fc03f29f 0x100bf5003f520 : 4
+out range 0xa3fc07ef8f 0x101ed1013ffa9 : 5
+out range 0x757805f8b6 0x101363805fbcc : 6
+out range 0 0xffffffffffff : 7
+out elem 0*2^48 1*2^96 2*2^144 3*2^192 4*2^336 5*2^240 6*2^288 7*1
+line sq v0
+outs 1
+end

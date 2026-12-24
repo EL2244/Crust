@@ -1,0 +1,56 @@
+\section{A ladder of scores}\label{sec:ladder}
+
+Somehow we have to come up with a score that responds to the clique and that the predictor cannot predict. The assumption does not point to one, so the reduction tries out candidates from a slow algorithm for finding the clique. Even if all of them can be predicted, the reduction wins.
+
+\subsection{A slow way to find the clique}
+
+The simplest score of a row $y$ is the sum of its signs $y(v)$. The next is the sum of $y(u)\,y(v)$ over all edges of the graph, and after that comes the sum of $y(u)\,y(v)\,y(w)$ over all triangles. At \emph{stage} $a$ of this sequence, the sum runs over the cliques with one vertex in each of $a$ parts. It is very rare for a large tuple to be a clique by chance, but inside the planted clique every tuple is one. So these sums retain all the terms that carry the signal, and fewer and fewer of the others.
+
+It is worth isolating what one stage needs, since later we shall have to climb from scores other than these sums. Let $g$ be a score on $a-1$ parts that is \emph{odd}: negating $y$ on any one part negates $g$. For a vertex $v$ of a new part, \emph{twist} $y$ by multiplying it by the row of $v$ on some of the old parts. Let $\bar g_v(y)$ be the average of $g$ over all $2^{a-1}$ twists. Up to scaling and clipping to $[-1,1]$, the next score is
+\[
+f_a(y)=\frac1{\sqrt n}\sum_vy(v)\,\bar g_v(y),
+\]
+which is itself odd. In the special case that $g$ is a sum over cliques, the average discards all cliques except those among the neighbors of $v$, and $f_a$ is the next sum over cliques.
+
+The row of a vertex $v$ in the planted clique is $+1$ there, so every twist responds exactly like $g$. This happens at $\alpha\sqrt n$ vertices $v$, and our inputs lean there by a power of $\alpha$. Summing over these vertices, we find that the response of $f_a$ is a fixed power of $\alpha$ times the response of $g$. A vertex $v$ outside the planted clique has a random row, and by oddness the twists are uncorrelated. By averaging them, the stage divides the mean square of the score on random inputs by about $2^{a-1}$.
+
+The response thus shrinks by the same factor at every stage, but the noise shrinks by a factor that grows from stage to stage. By the end of $h=O(\lg(1/\alpha))$ stages the response stands far above the noise. We then score a noisy copy of each vertex's row and select the high-scoring vertices. Among them the clique is large enough for the usual spectral algorithm. But each score evaluates the one below $n2^{a-1}$ times, for an overall time of about $n^h$, and the exponent $h$ grows as the clique shrinks.
+
+\subsection{Making each stage cheap}
+
+Say we can compute $f_a$. We try to learn it with the predictors of Section~\ref{sec:predict-idea}. Our guess starts out as $g=0$ and is updated whenever a predictor correlates with the remainder $f_a-g$. An update makes that predictor odd, adds a multiple of it to $g$, and clips the result to $[-1,1]$. With each addition lowering the mean square of the remainder, the updates are bound to stop before long. When they do, we have a split
+\[
+f_a=\text{a small circuit $g_a$}\;+\;\text{a remainder that cannot be predicted}.
+\]
+Since $f_a$ responds to the clique, one of these two must respond (Figure~\ref{fig:ladder}).
+
+If the remainder responds, we have found our score. The table made from it fools the solver, which finds the clique.
+
+In the opposite case the remainder does not respond, and then $g_a$ responds nearly as well as $f_a$. It may approximate $f_a$ poorly, but it is an odd score with at most four times the mean square. That is everything the next stage needs, so we build $f_{a+1}$ from this stand-in. Inside the circuit $g_a$ there are only copies of the solver and stored numbers, and no calls to an earlier score. The factors of $n$ stop accumulating, and if the solver is never fooled, we reach the top of the ladder in one fixed polynomial time.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[>=Stealth,font=\small,
+ sc/.style={draw,circle,minimum size=0.85cm,inner sep=0pt,fill=blue!6},
+ sm/.style={draw,minimum size=0.7cm,inner sep=0pt},
+ win/.style={draw,rounded corners,align=center,fill=orange!15},
+ lab/.style={font=\footnotesize}]
+\node[sc] (f1) at (0,0) {$f_1$}; \node[sm] (g1) at (2.2,0) {$g_1$};
+\node[sc] (f2) at (4.4,0) {$f_2$}; \node[sm] (g2) at (6.6,0) {$g_2$};
+\node (dots) at (8.3,0) {$\cdots$}; \node[sc] (fh) at (9.9,0) {$f_h$};
+\node[win] (top) at (12.6,0) {the score\\finds the clique};
+\draw[->] (f1)--node[above,lab]{learn}(g1); \draw[->] (g1)--node[above,lab]{build}(f2);
+\draw[->] (f2)--node[above,lab]{learn}(g2); \draw[->] (g2)--(dots); \draw[->] (dots)--(fh); \draw[->] (fh)--(top);
+\node[win,minimum width=8.6cm] (sol) at (4.6,-1.9) {if a remainder responds, the solver is fooled and finds the clique};
+\draw[->] (1.1,0)--node[right,lab,pos=0.62]{$f_1-g_1$}(1.1,0|-sol.north);
+\draw[->] (5.5,0)--node[right,lab,pos=0.62]{$f_2-g_2$}(5.5,0|-sol.north);
+\end{tikzpicture}
+\caption{The two ways to win. Building a score multiplies its cost by $n$ or more, and learning brings the cost back to a fixed polynomial.}\label{fig:ladder}
+\end{figure}
+
+\subsection{Learning without knowing the clique}
+
+The description above glosses over a circularity. A predictor simulates the forgery on its own graph. There it has to plant its clique where the real one is, because the score responds to that particular set. Our remainder must therefore resist the predictors that know the real clique, the very ones we cannot build.
+
+The reduction prepares for this before it starts. It takes the edges that the scores are built from and plants many \emph{auxiliary} cliques in them. It learns with these cliques, moving to a new one at each step. Only a few of the steps can make progress, so if it stops after a random number of steps, the chances are very good that the next auxiliary clique would not have helped. Learning reads only those edges, and in them the next auxiliary clique is interchangeable with the real clique: both are random and as yet unused. By symmetry, the real clique is just as unhelpful.
+
+We plant only a small power of $n$ auxiliary cliques, so that most rows stay random. With so few cliques, each successful step must make far more progress than the tiny advantage from one entry of a huge table. Products make this possible: in each entry we multiply together the scores of $t$ independent inputs, for a large constant $t$. By the XOR lemma, an advantage $\eps$ on the product translates into an advantage of about $\eps^{1/t}$ on one factor.

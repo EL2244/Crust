@@ -1,0 +1,169 @@
+import Refine.MoulinMajorityFull.Proof.JoinSettleEarlyPass
+open MoulinMajority
+noncomputable section
+namespace Refine.MoulinMajorityFull
+open Classical Finset Shared.Games Moulin.Proof Common
+variable {G : Setup} {β : Type} (k : Kit G) (X : Tables) (ch : Pick)
+
+theorem early_end {rest : Last (PrepResult G) → Run G β} {d : Duty G} {tail : OutputShares → Last (Option ReadyBatch) → Run G β} {share : Vals}
+    (out : β → Option Bytes) (c e : ℕ) (t0 : MoulinMajority.Task G) (L1 : Link G) (r1 : Broadcast G) (P1 : Private G) (D : ℕ → Pair) (v : Vals)
+    (z : GameState G) (f0 : Feed) (w1 : Wires G) (S1 : Safe G) (R : KemState G) (ar : PrepRun G) (κ : PrepResult G)
+    (H1 : Here G) (LL : Line) (h h0 : Host) (tries : ℕ)
+    (ha : z.1.runs[e]? = some ar) (hhear : ar.heard r1 P1 = some (.inr (.done κ)))
+    (hpass : PassAt t0 L1.party L1.n (.done κ : PreCommit G (PrepResult G)))
+    (hLt : L1.task = t0) (hLat : L1.runBelow = .inl e) (hLtr : L1.attempts = 0)
+    (hS1 : Same L1 H1.l) (hSec1 : Secrets S1 L1 H1) (hbare1 : H1.bare = false) (hOk : t0.Ok) (hopen1 : H1.l.isOpen = true)
+    (hseedlen1 : L1.party ∈ t0.rounders → t0.candidates ≤ L1.seeds.length) (htk : takenOf t0 r1 L1.live = H1.l.taken)
+    (hLp : LL.past = []) (hLh : LL.host = some h) (hLs : LL.stopped = false)
+    (hnamed : (runAfter ar r1 P1 D).own.1.named = H1.streams) (hhanded : (runAfter ar r1 P1 D).own.1.received = H1.received)
+    (hdith : (runAfter ar r1 P1 D).own.2 = H1.dither)
+    (hseat1 : ar.party = H1.l.party) (htask1 : ar.transcript.task = H1.l.task) (htab : z.1.tables = []) (hz : ∀ x ∈ z.1.committed, x.2 = 0)
+    (hc : c < w1.links.length) (hHost : HostIs k h H1.l.party (z, S1, R) f0)
+    (hE : EndsK k.K t0 share d rest tail) (hshare : (z.2.share t0 H1.l.party).getD 0 = share) (hL : ∀ keep, EndsL out PartySteps.done (tail keep))
+    (hwide : (∃ ρ, t0 = .keygen ρ) → v = H1.wide)
+    (hreplies : ∀ n, ((runAfter ar r1 P1 D).transcript.reply n).sid = (H1.reply n).sid ∧
+      ((runAfter ar r1 P1 D).transcript.reply n).word = (H1.reply n).word) (hseatIn1 : L1.party ∈ t0.partyList ++ t0.receiverList) :
+    Agree k out tries h0
+      (fun s' p' => MirrorE k.K s' c p' rest ∨ ∃ keep, MirrorL k.K s' c p' keep (serve d keep) PartySteps.done (tail keep))
+      (fun s' v H' => ∃ keep, EndsAt PartySteps.done (tail keep) c keep s' v H')
+      (wireAfter k X ch c e t0 L1 r1 P1 D v z f0 w1 S1 R) (next X (Run.prog (early k.K (.done κ) >>= rest) H1) LL) := by
+  by_cases hk0 : t0.slots = 0
+  swap
+  · exact early_end_packed k X ch out c e t0 L1 r1 P1 D v z f0 w1 S1 R ar κ H1 LL h h0 tries ha hhear hpass hLt hLat hLtr
+      hS1 hSec1 hbare1 hOk hopen1 hseedlen1 htk hLp hLh hLs hnamed hhanded hdith hseat1 htask1 htab hz hc hHost hE hshare hL
+      hwide hreplies hk0 hseatIn1
+  rw [early_done_next k.K X κ rest H1 LL]
+  have ht1 : H1.l.task = t0 := hS1.t.symm.trans hLt
+  have hkH : H1.l.task.slots = 0 := by rw [ht1]; exact hk0
+  rw [rest_done_next k.K X hE κ H1 ht1 LL, Here.passed_of hkH]
+  obtain ⟨I, hI⟩ : ∃ I, (runAfter ar r1 P1 D).transcript.sid = some I :=
+    Option.isSome_iff_exists.1 (by simp [Transcript.sid, runAfter])
+  obtain ⟨w', en, hcore, hens, hend0, hent, heno, hwt⟩ := coreAt_reply_done' X ch e r1 P1 D v z f0 ar κ I ha hhear hI hz
+  have hend : en.transcript = (runAfter ar r1 P1 D).transcript := by
+    rw [hend0]; exact digest_after_of (by show ar.transcript.task.slots = 0; rw [htask1]; exact hkH)
+  unfold wireAfter
+  rw [hcore]
+  dsimp only
+  obtain ⟨m, kG, hfly, hng⟩ := flowOf_send en
+  have hsim := entered_sim { H1 with l := { H1.l with runBelow := .inr 0 } } κ en (by rw [hend]; exact htask1)
+    (by rw [hens]; exact hseat1) (by rw [hend]; exact (hreplies 1).1) (by rw [hend]; exact (hreplies 4).2) hent
+  rw [hfly] at hsim
+  rw [hfly]
+  generalize hFL : entered { H1 with l := { H1.l with runBelow := .inr 0 } } κ = FL at hsim ⊢
+  cases hsim with
+  | @send m kL kG2 hk =>
+    have ha0 : ({ z.2 with runs := z.2.runs ++ [⟨en.party, en.transcript, (en.runNo, enterKeep en.transcript.task en.party en.out v ((z.2.share en.transcript.task en.party).getD 0)), [], none, none⟩] } : State G).runs[z.2.runs.length]? = some ⟨en.party, en.transcript, (en.runNo, enterKeep en.transcript.task en.party en.out v ((z.2.share en.transcript.task en.party).getD 0)), [], none, none⟩ := by
+      simp
+    rw [settle_send X _ m kG _ _ ha0]
+    dsimp only
+    have hdt : en.transcript.task = H1.l.task := by rw [hend]; exact htask1
+    have hse : en.party = H1.l.party := by rw [hens]; exact hseat1
+    have hown : w'.own { runAfter ar r1 P1 D with result := κ } = H1.own := by
+      rw [world_own_nil _ _ (hwt.trans htab)]
+      show (⟨fun j => ((runAfter ar r1 P1 D).own.1.named j).getD 0, (runAfter ar r1 P1 D).own.1.received,
+        (runAfter ar r1 P1 D).own.2⟩ : PartyState G) = ⟨fun j => (H1.streams j).getD 0, H1.received, H1.dither⟩
+      rw [hnamed, hhanded, hdith]
+    have hout : en.out = passOut κ H1.l.party H1.l.task H1.own := by
+      rw [heno, hown]
+      show passOut κ ar.party ar.transcript.task H1.own = _
+      rw [hseat1, htask1]
+    have hkeep : enterKeep en.transcript.task en.party en.out v ((z.2.share en.transcript.task en.party).getD 0) =
+        enterKeep H1.l.task H1.l.party (passOut κ H1.l.party H1.l.task H1.own) H1.wide share := by
+      rw [hdt, hse, hout, ht1, hshare, ← ht1]
+      rcases ht0 : H1.l.task with ρ | ⟨S, key, K⟩ | ⟨S, key, ρ⟩
+      · rw [hwide ⟨ρ, ht1.symm.trans ht0⟩]
+      · rfl
+      · rfl
+    rw [hkeep]
+    set keepL := enterKeep H1.l.task H1.l.party (passOut κ H1.l.party H1.l.task H1.own) H1.wide share with hkeepL
+    set H1' : Here G := { H1 with l := { H1.l with runBelow := .inr 0 } } with hH1'
+    set H1'' : Here G := { H1' with l := { H1'.l with picks := [] } }
+    have hLe : enteredLink t0 L1 r1 z.2.runs.length m.step = ({ L1 with runBelow := .inr z.2.runs.length, live := liveStep (some m.step) L1.live, taken := takenOf t0 r1 (liveStep (some m.step) L1.live), picks := picksStep (some m.step) } : Link G) := by
+      unfold enteredLink; simp only [hk0, ne_eq, not_true_eq_false, ↓reduceIte]
+    set L' : Link G := { L1 with runBelow := .inr z.2.runs.length, live := liveStep (some m.step) L1.live, taken := takenOf t0 r1 (liveStep (some m.step) L1.live), picks := picksStep (some m.step) } with hL'
+    have hlive : liveStep (some m.step) L1.live = L1.live := by
+      generalize m.step = st at hng ⊢; cases st <;> first | rfl | simp at hng
+    have hfl : L'.fields = L1.fields := by
+      rw [hL']; unfold Link.fields; simp only [hLtr]; rfl
+    have hpk0 : picksStep (some m.step) = [] := by
+      generalize m.step = st at hng ⊢; cases st <;> first | rfl | simp at hng
+    have hS' : Same L' H1''.l := ⟨hS1.party, hS1.t, hS1.parts, hS1.nonce, hS1.sid, hS1.dg, hS1.nu, hS1.n, hS1.start, hS1.attempts,
+      hlive.trans hS1.live, hfl.trans hS1.fields, hS1.last, hS1.audited, hS1.open', rfl, hpk0⟩
+    have hSec' : Secrets S1 L' H1'' := Secrets.of_eq hSec1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    have hLtr' : L'.attempts = 0 := hLtr
+    have hd' : Disjoint L'.task.parties L'.task.receivers := by show Disjoint L1.task.parties L1.task.receivers; rw [hLt]; exact ok_disjoint t0 hOk
+    obtain ⟨msg, -, hlm⟩ := Msg.alike_message_sec (k := k) (X := X) (ch := ch) (w := w1) (b := (z, S1, R)) (f := f0) (L := LL)
+      L' H1'' hS' hbare1 hSec' hd' (fun htr => absurd hLtr' htr) (m.body keepL)
+    have hm : ∀ (w0 : Wires G) (b0 : GameState G × Safe G × KemState G), b0.2.1 = S1 →
+        Msg.runW k X ch (L'.message (m.body keepL)) w0 b0 f0 = ((some msg, w0), b0, f0) := by
+      intro w0 b0 hb0
+      obtain ⟨m2, h1, h2⟩ := Msg.alike_message_sec (k := k) (X := X) (ch := ch) (w := w0) (b := b0) (f := f0) (L := LL)
+        L' H1'' hS' hbare1 (by rw [hb0]; exact hSec') hd' (fun htr => absurd hLtr' htr) (m.body keepL)
+      rw [hlm] at h2
+      injection h2 with h3; injection h3 with h4; injection h4 with h5
+      subst h5; exact h1
+    rw [replyTail_sent_enter k X ch c t0 L1 r1 _ w1 w' z.2 _ S1 R f0 msg m.step ?hlen ?hrecs ?hstep
+      (fun w0 => by rw [hLe]; exact hm w0 _ rfl), hLe]
+    rw [late_send_next X k.K keepL (serve d keepL) m kL (tail keepL) H1' LL hLp msg (by rw [staged_clears _ _ hng]; exact hlm)]
+    rw [staged_clears _ _ hng]
+    by_cases hlc : lastOf H1''.l = true
+    · rw [if_pos hlc]
+      obtain ⟨v', H', hrun, hout⟩ := (hL keepL).2 (.last msg)
+        { H1'' with l := { H1''.l with last := m.body keepL }, echo := m.echo, lists := m.lists, spread := m.spread }
+      have hn : next X (Run.prog (tail keepL (.last msg))
+          { H1'' with l := { H1''.l with last := m.body keepL }, echo := m.echo, lists := m.lists, spread := m.spread }) LL =
+          .done (.ok (v', H')) LL := by
+        show next X ((tail keepL (.last msg)).run _).run LL = _
+        rw [hrun]; rfl
+      rw [hn]
+      unfold Agree
+      exact ⟨by simp [hout], keepL, .last msg, _, hrun, fun b x hb => nomatch hb⟩
+    · rw [if_neg hlc]
+      have hlast' : lastOf L' = false := by rw [lastOf_same hS']; simpa using hlc
+      have hkk : ∀ r l, late k.K keepL (serve d keepL) (kL r l) = late k.K keepL (serve d keepL) (kG r l) :=
+        fun r l => late_numSim k.K keepL d (hk r l)
+      refine ⟨?_, ⟨⟨_, _⟩, rfl, Or.inr ⟨keepL, ?_⟩, ?_⟩⟩
+      · by_cases hs : H1''.Sends
+        · rw [if_pos hs]; rfl
+        · rw [if_neg hs]
+          have hq := message_quiet H1'' (m.body keepL) hs
+          rw [hq] at hlm
+          injection hlm with h3; injection h3 with h4; injection h4 with h5
+          rw [← h5]; rfl
+      · refine ⟨{ L' with last := m.body keepL, isOpen := !(lastOf L') }, z.2.runs.length,
+          (({ party := en.party, transcript := en.transcript, own := (en.runNo, keepL), log := [], wait := none, result := none } : OnlineRun G).send
+            m (m.body keepL) kG z.2.tags).1, kG, _, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_, hbare1, ?_, ?_, ?_⟩
+        · simp only [joined]
+          rw [List.getElem?_set_self hc]
+        · exact same_last_open hS' (m.body keepL) _ (by rw [hlast']; exact hopen1.symm)
+        · exact Secrets.of_eq hSec' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        · show ((z.2.runs ++ [_]).set z.2.runs.length _)[z.2.runs.length]? = _
+          rw [List.getElem?_set_self (by simp)]
+        · exact { party := hse, keep := rfl, task := hdt, sent := ⟨_, rfl, rfl, rfl, rfl, rfl⟩, picks := by show ([] : Bytes) = (match m.step with | .testValue y => Here.picksOf y | _ => []); generalize m.step = st at hng ⊢; cases st <;> first | rfl | simp at hng, k0 := hkH }
+        · show some kG = some (fun r lst => kG r lst >>= PartySteps.done)
+          congr 1; funext r lst; exact (Flow.bind_done _).symm
+        · show (fun got => Here.answer k.K _ got >>= Here.onward (fun r l => late k.K keepL (serve d keepL) (kL r l)) >>= tail keepL) =
+            fun got => Here.answer k.K _ got >>= Here.onward (fun r l => late k.K keepL (serve d keepL) (kG r l)) >>= tail keepL
+          simp only [hkk]
+          rfl
+        · show L1.task.Ok; rw [hLt]; exact hOk
+        · show (!(lastOf L')) = true; rw [hlast']; rfl
+        · exact hpass.1
+        · intro hmk
+          have := hpass.2.1 (by change (L1.task matches .keygen _) = true at hmk; rwa [hLt] at hmk)
+          show 23 ≤ L1.n; omega
+        · show takenOf t0 r1 (liveStep (some m.step) L1.live) = H1.l.taken
+          rw [hlive]; exact htk
+        · intro _
+          show L1.party ∈ L1.task.rounders → L1.task.candidates ≤ L1.seeds.length
+          rw [hLt]; exact hseedlen1
+        · intro y hy
+          simp only [Run.send, List.head?_cons, Option.elim_some] at hy
+          rw [hy] at hng; simp at hng
+      · rw [hLh]
+        exact ⟨hHost.seed, hHost.hedge, hHost.reads⟩
+    case hlen => simp
+    case hrecs => rfl
+    case hstep => simp [Run.send]
+
+end Refine.MoulinMajorityFull

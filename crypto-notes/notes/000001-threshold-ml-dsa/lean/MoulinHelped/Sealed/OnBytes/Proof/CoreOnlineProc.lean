@@ -1,0 +1,108 @@
+import MoulinHelped.Sealed.OnBytes.Proof.CoreOnlineFeed
+import MoulinHelped.Sealed.OnBytes.Proof.CoreSign
+noncomputable section
+namespace MoulinHelped.Sealed.OnBytes.Core
+open Classical Finset Function Common Common.Threshold Common.Hop
+open MoulinMajority MoulinHelped.Sessions
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+open Moulin.Engine (nth)
+variable {G : Setup} {V α β : Type} {D : Form G V}
+variable {w : Both D} {m : ℕ} {i : Party G} {run p k : ℕ} {xs : Party G → Vals} {tags : Party G → Mac}
+
+/-- Phase k of the process waits for a reply. -/
+def Awaits (a : Proc G) (k : ℕ) : Prop := (a.live ∧ (a.quick k).isNone) ∧ ∃ c κ s, a.memory.phases (k + 1) = some c ∧ c.wait = some κ ∧ c.log.head? = some s
+theorem online_none {a : Proc G} (n : ¬ Awaits a k) (l armed) : a.take i D l armed (.online k xs tags) = pure none := by
+  show (if ¬ a.live then pure none else if (a.quick k).isNone then a.online i D l k xs tags else pure none) = _
+  by_cases lv : a.live
+  swap; · exact if_pos lv
+  rw [if_neg (not_not.2 lv)]
+  by_cases qk : (a.quick k).isNone
+  swap; · exact if_neg qk
+  rw [if_pos qk]
+  simp only [Proc.online]
+  rcases e : a.memory.phases (k + 1) with _ | c
+  · rfl
+  dsimp only
+  rcases e₁ : c.wait with _ | κ
+  · rfl
+  rcases e₂ : c.log.head? with _ | s
+  · rfl
+  · exact (n ⟨⟨lv, qk⟩, c, κ, s, e, e₁, e₂⟩).elim
+theorem online_some {a : Proc G} {c κ s} (lv : a.live ∧ (a.quick k).isNone) (e : a.memory.phases (k + 1) = some c) (e₁ : c.wait = some κ) (e₂ : c.log.head? = some s) (l armed) :
+    a.take i D l armed (.online k xs tags) = want (.hash (.next (a.phase k).2 (shape D c s.1 (only a.t.holders xs)).1)) >>= fun th =>
+      a.inner i D l 0 (a.phase k).2 th (k + 1) (.inr (.reply (shape D c s.1 (only a.t.holders xs)).1 (shape D c s.1 (only a.t.holders xs)).2 tags)) >>= fun y =>
+        pure (some (spoken y.1, { a with memory := y.2, phase := update a.phase k ((a.phase k).1, th) })) := by
+  unfold Proc.take; rw [if_neg (not_not.2 lv.1)]
+  rw [← formed_eq D e₂]
+  simp only [if_pos lv.2, Proc.online, e, e₁, e₂]
+theorem Shadow.awaits {a a' : Proc G} (h : Shadow a a') : Awaits a' k ↔ Awaits a k := by
+  obtain ⟨e, ⟨-, sp⟩, qk⟩ := h
+  have lv : a'.live = a.live := by rw [e]
+  refine and_congr (by rw [lv, ← Option.not_isSome, ← Option.not_isSome, qk k]) ?_
+  obtain ⟨u, u'⟩ | ⟨c, c', u, u', lk⟩ := sp (k + 1)
+  · simp [u, u']
+  have := congrArg Option.isSome lk.head
+  simp only [Option.isSome_map] at this
+  simp only [u, u', Option.some.injEq, exists_and_left, exists_eq_left', lk.wait, ← Option.isSome_iff_exists, this]
+namespace Both
+theorem Inv.shares_pub (h : w.Inv m) : w.shares.map (fun z => (z.1, z.2.1)) = (mine w.S.recs i).map fun z => (z.1, z.2.1) := by
+  rw [shares, h.static.kept, mine, List.map_map, List.map_map, List.map_map]
+  exact List.map_congr_left fun y _ => by dsimp only [comp]; split_ifs <;> rfl
+/-- What a process holds whose phase k waits. -/
+theorem ProcOk.awaits {a a'} (ok : w.ProcOk i a a') (aw : Awaits a k) : ∃ H b spent ts msg X y, w.Began i false (a.phase k).1 a.t (a.sown i) a.th H b ts msg ∧
+    a.past = H.map (·.1) ∧ w.Aged i a.rid a.age ∧ a.memory.batch = (w.A a.t (a.sown i) H).2.batch ∧ a.memory.phases 0 = some (spend spent b) ∧
+    (∀ k, w.PhaseOk i a b k) ∧ (w.B.said.lookup ((a.phase k).1, i)).isSome ∧ a.memory.phases (k + 1) = some (w.P a.t b ts msg X).2 ∧
+    (w.P a.t b ts msg X).1.1 = .sent y ∧ Led w.s.seen (a.phase k).1 (a.phase k).2 (w.C a.t b ts msg X) ∧ w.Spoke (a.phase k).2 i y ∧
+    (X ≠ [] → w.Begun (a.phase k).1 i ∧ X <:+ w.fedX ((a.phase k).1, i)) ∧ Owned i a.memory ∧ a.memory.batch.isSome ∧
+    (∀ τ ∈ ts, Spent a τ) ∧ ∀ k', (a.memory.phases (k' + 1)).isSome → (a.phase k').1 = (a.phase k).1 → k' = k := by
+  obtain ⟨⟨lv, qk⟩, c, κ, s, e, e₁, -⟩ := aw
+  rcases ok.2.2.2 lv with u | ⟨H, p₁, p₂, p₃, p₄, p₅, ⟨q₁, q₂, -⟩ | ⟨q₁, q₂, q₀, q₃, b, spent, q₄, q₅, q₆⟩⟩
+  · rw [u] at e; cases e
+  · rw [q₁, (Core.Sent.stage p₁.admit q₂).2.2.2.2.2.1 k] at e; cases e
+  obtain ⟨u, -⟩ | ⟨c', f, ts, msg, r₁, r₂, r₃, r₄, -, r₆, r₇, r₈⟩ := q₆ k
+  · cases u.symm.trans e
+  cases e.symm.trans r₁
+  obtain rfl : f = false := by rw [← r₄, Option.isNone_iff_eq_none.1 qk]; rfl
+  obtain ⟨u, -⟩ | ⟨u, -⟩ | ⟨-, X, y, rfl, s₂, s₃, s₄, s₅⟩ := r₈
+  · cases u.symm.trans e₁
+  · cases u
+  have bg : w.Began i false (a.phase k).1 a.t (a.sown i) a.th H b ts msg := ⟨p₁, p₂, q₁, p₃, q₄, q₂, q₀, nofun, r₂⟩
+  have ow := owned_at (D := D) (g := w.g) (K := w.K) (H := H) p₁.admit
+  have sb : a.memory.batch.isSome := by
+    rw [q₃]; exact Option.isSome_iff_ne_none.2 fun n => by rw [ow.2.2 n 0] at q₄; cases q₄
+  refine ⟨H, b, spent, ts, msg, X, y, bg, p₄, p₅, q₃, q₅, q₆, r₃, r₁, s₂, s₃, s₄, s₅, ⟨q₃ ▸ ow.1, fun k' c mc => ?_, fun n => by rw [n] at sb; cases sb⟩, sb, r₆, r₇⟩
+  rcases k' with _ | k'
+  · cases q₅.symm.trans mc; exact bg.shape.1.1
+  obtain ⟨u, -⟩ | ⟨c', f', ts', msg', r₁, -, -, -, -, -, -, ⟨-, u⟩ | ⟨-, Y, u, -⟩ | ⟨-, X, y, rfl, s₂, -⟩⟩ := q₆ k'
+  · cases u.symm.trans mc
+  · cases r₁.symm.trans mc; exact u
+  · cases r₁.symm.trans mc; exact (quick_party u).trans bg.shape.1.1
+  · cases r₁.symm.trans mc; exact (phase_stage bg.shape.1 ⟨y, s₂⟩).2.1
+/-- The process after a step in phase k. Its batch, its load and its other phases stay. -/
+theorem ProcOk.stepped {a a' : Proc G} {m₁ m₁' v' q'} (ok : w.ProcOk i a a') (aw : Awaits a k) (sh : Shade m₁ m₁') (hq : ∀ k, (q' k).isSome = (a.quick k).isSome) (bt : m₁.batch = a.memory.batch)
+    (rest : ∀ k' ≠ k + 1, m₁.phases k' = a.memory.phases k') (ag : a.age ∈ ages w.S.log i a.rid)
+    (now : ∀ H b, ((w.A a.t (a.sown i) H).2.phases 0).map (armed w.g w.K a.t i a.rid) = some b → w.At i a.t (a.sown i) a.th H →
+      w.PhaseOk i { a with memory := m₁, phase := update a.phase k ((a.phase k).1, v') } b k) :
+    w.ProcOk i { a with memory := m₁, phase := update a.phase k ((a.phase k).1, v'), age := a.age + 1 }
+      { a with memory := m₁', phase := update a.phase k ((a.phase k).1, v'), age := a.age + 1, quick := q' } := by
+  obtain ⟨H, b, spent, ts, msg, X, y, bg, p₄, p₅, q₃, q₅, q₆, -⟩ := ok.awaits aw
+  refine ⟨⟨rfl, sh, hq⟩, ok.2.1, ok.2.2.1, fun _ => .inr ⟨H, bg.1, bg.2.1, bg.2.2.2.1, p₄, fun n l => ?_, .inr ⟨bg.2.2.1, bg.2.2.2.2.2.1, bg.2.2.2.2.2.2.1, bt.trans q₃, b, spent,
+    bg.2.2.2.2.1, (rest 0 (by omega)).trans q₅, fun k' => ?_⟩⟩⟩
+  · exact (Nat.lt_succ_iff_lt_or_eq.1 l).elim (p₅ n) fun e => e ▸ ag
+  by_cases c : k' = k
+  · subst c; exact now H b bg.2.2.2.2.1 bg.1
+  have st (n) : (update a.phase k ((a.phase k).1, v') n).1 = (a.phase n).1 := by
+    by_cases e : n = k
+    · rw [e, update_self]
+    · rw [update_of_ne e]
+  refine (q₆ k').imp (fun u => ⟨(rest _ (by omega)).trans u.1, u.2⟩) fun ⟨c₁, f, ts, msg, r₁, r₂, r₃, r₄, r₅, r₆, r₇, r₈⟩ => ⟨c₁, f, ts, msg, (rest _ (by omega)).trans r₁, ?_⟩
+  dsimp only
+  rw [update_of_ne c]
+  refine ⟨r₂, r₃, r₄, r₅, fun τ u => by simp only [Spent, rest 0 (by omega)]; exact r₆ τ u, fun n u e => r₇ n ?_ ((st n).symm.trans e), r₈⟩
+  by_cases e' : n = k
+  · obtain ⟨-, c₂, -, -, u', -⟩ := aw
+    rw [e', u']; rfl
+  · rwa [rest _ (by omega)] at u
+end Both
+end MoulinHelped.Sealed.OnBytes.Core

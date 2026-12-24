@@ -1,0 +1,73 @@
+import NistP.Routines.A64.P384Sve.Mul
+import Isa.Include
+import Isa.Sym.Extract
+import NistP.Machine.Compiled
+import Isa.A64.AbiExtract
+import Isa.A64.AbiJobsSound
+import Isa.A64.LayerSound
+/-! # The program and the contracts of its pieces -/
+namespace NistP.Routines.A64.P384Sve
+open Isa Isa.Core Isa.X86 Isa.Sym
+
+a64_program prog "routine.S"
+
+sym_extract code prog "code"
+
+abi_extract64 code prog "code"
+
+end NistP.Routines.A64.P384Sve
+set_option maxRecDepth 100000
+
+namespace NistP.Routines.A64.P384Sve
+open Isa Isa.Core Isa.X86 Isa.Sym NistP.Arith NistP.Arith.Whole NistP.Cores
+open NistP.Cores.P384Sve (side exact digitsOut)
+open NistP.Arith.Lanes (noSide)
+
+def carved : P384Sve.Found := .read (include_str "parts.fn") (include_str "parts.cert") (include_str "parts.spec")
+
+def ids : Ids := ⟨85, 92, 94, 95, 100, 101, 102, 103, 88, 104, 105, 106, 107, 108⟩
+
+def named : Plan := [
+  ⟨code.three.fn, .via (carved.fn "three_calls") (products 3), side (leaf ++ leaf ++ leaf), side [fresh, fresh, fresh], []⟩,
+  ⟨code.two.fn, .via (carved.fn "two_calls") (products 2), side (leaf ++ leaf), side [fresh, fresh], []⟩,
+  ⟨code.one.fn, .via (carved.fn "one_calls") (products 1), side leaf, side [fresh], []⟩,
+  ⟨code.recode.fn, .given recodeFn [([⟨0, 0, 1⟩], List.range 7)], baseIn params384.n fmt384, digitsOut, []⟩,
+  { f := code.point.fn },
+  { f := code.digits.fn },
+  { f := code.table.fn },
+  { f := code.limb.fn },
+  { f := code.start.fn },
+  ⟨code.double.fn, .via (carved.fn "double_calls") (doubleChain), side state, side state, []⟩,
+  ⟨code.seam.fn, .via (carved.fn "seam_calls") (seamChain), side (state ++ row), side state, []⟩,
+  { f := code.finish.fn },
+  { f := code.join.fn },
+  { f := code.core_1.fn },
+  { f := code.core_2.fn },
+  ⟨carved.fn "point_calls", .net pointChain, side [.number, .number, .number], side [exact, exact, exact], []⟩,
+  ⟨carved.fn "table_calls", .net tableChain, side [exact, exact, exact], side (List.replicate 65 fresh), tableKeep⟩,
+  ⟨carved.fn "start_calls", .net startChain, side [units (-3) 51, entry, fresh], side state, []⟩,
+  ⟨carved.fn "finish_calls", .net finishChain, side [units (-36) 36, units (-56) 56, fresh, fresh, .mask], side [fresh, fresh, fresh], []⟩,
+  ⟨carved.fn "look", .given select selectCases, noSide, noSide, []⟩,
+  ⟨carved.fn "turn", .net turnChain, side (state ++ row), side state, []⟩,
+  ⟨pickFn ids.look, .words, pickIn, pickOut, []⟩,
+  ⟨foldFn, .words, foldIn, side [.number], []⟩,
+  ⟨carved.fn "top", .top ids.steps Ids.res, scaledIn params384.p params384.n fmt384, looseOut 3 fmt384, []⟩]
+
+def all : Plan := after 85 carved.items named
+
+theorem ok : mulOk all ids code.core_2.fn = true := by native_decide
+
+theorem impl {i f} (h : all.table[i]? = some (some f)) : Impl all.calls i f :=
+  ⟨fun x => (Plan.implements (mulOk_plan ok).1 _ f h x).1, fun x => (Plan.implements (mulOk_plan ok).1 _ f h x).2.1⟩
+
+-- CERT fastp384_core_mul_sve2_int whole correct,constant-time,safe,abi NistP.Routines.A64.P384Sve.layer
+/-- STATUS: fastp384_core_mul_sve2_int, called by the procedure call standard, touches only its buffers, its stack and its constants, runs in constant
+time, and writes Jacobian coordinates of [k]P, for 1 ≤ k < n and a finite point of the curve in canonical Jacobian coordinates.
+The buffers lie apart, the results are any six words each, and the vector length is any. -/
+theorem layer : Isa.A64.Layer prog "Lm_fastp384_core_mul_sve2_int" code.core.sig false Shell.P384.CoreMulScaled :=
+  code.core.layer (F := all.calls) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel)) (impl (by decide +kernel))
+    (Plan.pre (mulOk_plan ok).1 (mulOk_plan ok).2 (i := 99) (by decide +kernel)) (Shell.P384.coreScaled (mul_sound ok))
+
+theorem signature : code.core.sig.args.map (fun a => (a.size, a.out)) = [(144, true), (48, false), (144, false)] ∧ code.core.sig.stack = 17552 ∧ code.core.sig.mx = none := by decide +kernel
+
+end NistP.Routines.A64.P384Sve

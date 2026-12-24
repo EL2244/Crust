@@ -1,0 +1,47 @@
+\section{Why sparse subset sum is hard}\label{sec:subset}
+Sparse subset sum is the problem where codes and lattices meet, as its solution is both sparse and small. Modulo $2$ the problem is a type of decoding, while modulo a large $Q$ it is a search for an unusually short vector in a random lattice. We have to get from one to the other, and once again the obstacle is the carries.
+
+The trick of Section~\ref{sec:carries} is half of the answer. Each digit $j$ gets a binary instance, with its lists multiplied by $2^j$. Add together one vector from every list. The result is a sum of a few public vectors and looks uniform modulo $Q$. We call it a \emph{pad}, and its \emph{seed} is the choice of summands. The lists themselves, though, have entries $0$ and $2^j$ and are far from uniform.
+
+We are looking for lists with a hidden choice of vectors, one from each list, that sum to zero. The lists must look uniform in every other respect, even after the choice is revealed. We can then add a uniform $g^*$ to all vectors of the first list to get an instance with the target $g^*$. The hidden choice will be set by a \emph{key} describing the solution of a decoding problem. The reduction does not know this key.
+
+\subsection{A loop sums to zero}
+Suppose a program makes repeated passes over the key, reading one \emph{segment} at a time, and ends in its starting state if the key is right. Each state at each time is given a random vector modulo $Q$ called its \emph{mask}. As an exception, the starting state keeps its mask when it returns at the end. We write a list for each step, with an entry for every transition the step could make. The entry is the mask of the old state minus the mask of the new one. No knowledge of the key is needed to write these lists. The transitions made on the right key form a loop, so their entries add up to zero.
+
+Figure~\ref{fig:loop} applies the construction to one parity check. What began as an equation modulo $2$ is now a subset sum modulo $Q$. It is free of carries, because a telescoping sum is zero in every modulus. The masks recall Kilian's telescoping randomization of branching programs~\cite{Kil88}, and the lists recall Yao's garbled tables~\cite{Yao86}.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[x=3.1cm,y=1.5cm,font=\small,state/.style={circle,draw,minimum size=8mm,inner sep=0pt},
+  other/.style={->,semithick,black!55},run/.style={->,very thick,blue!65!black}]
+\node[state] (a) at (0,1) {$a$};
+\node[state] (b0) at (1,1) {$b_0$}; \node[state] (b1) at (1,0) {$b_1$};
+\node[state] (c0) at (2,1) {$c_0$}; \node[state] (c1) at (2,0) {$c_1$};
+\node[state] (d0) at (3,1) {$a$};   \node[state] (d1) at (3,0) {$a'$};
+\draw[other] (a)--(b0); \draw[other] (b0)--(c0); \draw[other] (b0)--(c1); \draw[other] (b1)--(c0);
+\draw[other] (c0)--(d0); \draw[other] (c0)--(d1); \draw[other] (c1)--(d1);
+\draw[run] (a)--(b1); \draw[run] (b1)--(c1); \draw[run] (c1)--(d0);
+\node[left] at (-0.25,1) {even so far}; \node[left] at (-0.25,0) {odd so far};
+\foreach\i in {1,2,3}{\node at (\i-0.5,1.5) {list \i};}
+\begin{scope}[blue!65!black]
+\node at (0.5,-0.65) {$(a-b_1)$}; \node at (1,-0.65) {$+$}; \node at (1.5,-0.65) {$(b_1-c_1)$};
+\node at (2,-0.65) {$+$}; \node at (2.5,-0.65) {$(c_1-a)$}; \node at (3,-0.65) {$=0$};
+\end{scope}
+\end{tikzpicture}
+\caption{A program that reads three bits and returns to its first state if their parity is even. Circles are states, labelled by their masks, and arrows are the entries of the lists. The thick path is the run on the bits $1,0,1$.}\label{fig:loop}
+\end{figure}
+
+\subsection{Garbling the loop}
+Many other relations hold among the entries and stop these lists from looking uniform. Our fix is to add a pad to every entry. Now the pads along the true run must cancel as well.
+
+The pad of an entry has to be cancelled in the previous step, which reads another segment of the key and thus cannot know which entry will come next. So we give that step a list for each summand of the pad, and the list offers every possible value of the summand. As the entries of these lists need pads themselves, the solution spreads backwards into a tree. The state is now made up of many small parts, one for each branch, and every part has its own masks and lists. We stop the growth after one pass by having the preceding pass write the seeds of the tree into these parts. With the growth stopped there, the size of the tree is exponential only in the number of segments.
+
+The entries of each pass now depend on the seeds of the next. A pad hides its entry only if its seed is secret, so a proof must replace the entries by uniform vectors in order, beginning with the earliest. But a loop has no earliest step. To cut the loop, we encrypt the seeds of the first pass. The program does nothing more than decrypt them and write them into the state, and in doing so it returns to where it began. Its entries for this work depend on the ciphertext alone. Every value of a segment has its own seeds, encrypted in such a way that a key reveals only the seeds for the values in that key.
+
+For this encryption we turn to decoding. We stretch a decoding instance into many LPN samples to encrypt with, and the key describes the errors of that instance. When the samples are real the loop closes, and apart from that one solution the masks and pads together make the lists look uniform. Switching to uniform samples removes all information from the ciphertext, so the proof has somewhere to start and the lists look entirely uniform. Thus an algorithm for sparse subset sum would recognize the real samples, and recognizing them is as hard as decoding.
+
+\subsection{The key must be tiny}\label{sec:tiny}
+We limit a segment to a small multiple of $\log n$ bits, as the program has to stay short while providing for every value of a segment. With each further segment the key becomes harder to guess by a power of $n$. The reduction need not grow in the process, since we can shrink the pads to keep the tree small. So for any polynomial attacker we can choose a constant number of segments that puts the key beyond attacker and reduction combined. We cannot go past a constant number, because a pad still needs some power of $n$ summands. The key is a large multiple of $\log n$ bits long, and we assume exponential hardness because a fixed fraction of these bits must count as bits of security.
+
+Even then, the key would be too long if it listed the positions of the errors. Decoding $t$ errors offers about $t$ bits of security, while their positions occupy $t\log(N/t)$ bits. We split the $N$ positions into $Kt$ intervals instead, where $K$ is a large constant, and record in the key only which intervals contain an error. This record fits in $Kt$ bits and confines the errors to $N/K$ known positions, where they can be found by linear algebra. Consequently $t$ is proportional to $\log n$, and the length of the code is only $N=t^2=O(\log^2n)$. Very shallow circuits can do linear algebra at that size, and our program can evaluate them by Barrington's theorem~\cite{Bar89}.
+
+One last task is to deal with the length of the lists. For $u$ rows we wanted a length of about $u$, yet a part of the state has so many possible values that the length is $u^{11}$. Rather than shorten the lists, we add rows. We already know from the argument of Section~\ref{sec:hiding} how to turn a subset sum into noisy equations with more rows, and the noise can be specially designed so that these are again a subset sum. As the number of rows grows the lists do too, but only in proportion. A constant number of rounds adds so many rows that the factor between the two no longer matters (Section~\ref{decoding-to-lwe:sec:short}).

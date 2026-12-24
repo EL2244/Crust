@@ -1,0 +1,112 @@
+\section{The idea}\label{sec:idea}
+
+All sums of bits are modulo $2$. A \emph{sample} of $F$ is a random input with its output attached as a \emph{label}. Likewise, a sample of LPN is a uniformly random row of bits with a label attached. A fixed set of positions forms the \emph{secret}, and the label is the sum of the row's entries at those positions, possibly flipped. The probability of a flip is the \emph{noise rate}. The number of positions is the secret's \emph{weight}.
+
+In Alekhnovich's scheme the public key is a list of samples of LPN. The sender adds a few of them together and disguises the sum of the rows with a little noise. The message is hidden under the sum of the labels. The receiver predicts that sum by applying the secret to the disguised row, and will be right unless noise has hit one of the bits involved. That risk is the reason we need LPN to be hard when the weight times the noise rate is well below $1$.
+
+\subsection{The function is almost LPN already}\label{sec:almost}
+
+The assumption takes its name from the following view of $F$~\cite[Sections~1.3 and~2.1]{BCG20}. Write an input string $x$ of $i$ bits as a unit vector of length $2^i$. For example, $00$, $01$, $10$ and $11$ are written as $1000$, $0100$, $0010$ and $0001$. The term $[x=k]$ equals the entry of this vector at position $k$. Seen this way, a label is a sum of entries at secret positions, one for each string of the key.
+
+The vectors would be huge for the long strings, but those strings very rarely match. Let us keep the $W=nl$ strings of at most $l$ bits, numbered $p=1,\dots,W$, and count all the other terms as noise:
+\begin{equation}\label{eq:mask}
+\text{label}=\sum_{p=1}^W\,[x_p=k_p]+\text{noise of rate at most }n2^{-l}.
+\end{equation}
+As $l$ grows, the weight rises linearly and the noise falls exponentially. Their product is soon far smaller than the scheme requires. It is the rows that cause trouble, because almost all their entries are zeros. From a sum of a few such rows an eavesdropper could still see which rows went into it, then add the same labels and read the message. Boyle et al.\ make both points, that the noise is low enough for Alekhnovich's scheme and that the sparse rows stand in the way~\cite[Sections~5.3 and~5.4]{BCG21}.
+
+The spare noise will go toward making the rows uniform. We do this with~\eqref{eq:mask} itself, under keys the reduction chooses. A noisy label of this sort is a \emph{mask}. On a random input, a mask looks like a coin flip to anyone without its key. At the same time, a sum of just $W$ suitable entries takes it off with almost no noise left over.
+
+\subsection{A computation as a sparse parity}\label{sec:paths}
+
+In the samples given to the reduction, the labels either come from an unknown key $k$ or are coin flips. The reduction has to produce what look like samples of LPN in the first case, and uniform bits in the second. Any running time well below the assumed hardness of $F$ is acceptable, but a search for the key would take longer. Even the \emph{short} strings of the key, which have up to about $\log n+3$ bits each and together predict seven labels in eight, have on the order of $n\log^2n$ bits in total. To stay within its time limit, the reduction divides the short strings into $J$ \emph{blocks}, small enough for it to list all \emph{guesses} for each block.
+
+As a first attempt, consider a program that tests a candidate for the short strings against the samples. A label is a sum of terms, so the program can repeatedly visit the blocks in order, with just a running sum and a count of mistakes in its memory. Drawn as a graph, the program has a node for each step and each state of the memory. Every node has one outgoing edge per guess for the block being visited. We give every node a random bit as its \emph{pad} and mark every edge with the sum of the pads at its two ends.
+
+The bits on the edges are the entries of our row. Those for one step $t$ and one guess $y$ form the \emph{table} $(t,y)$, which has an entry for each state. Along any path the pads cancel in pairs, apart from the first and the last, as in Kilian's randomization of branching programs~\cite{Kil88,AIK06}. Let the label be the sum of the pads at the start node and the accepting node. The cancellation makes the path of the true key a sparse secret for this label. We can draw new pads for another row, and the secret will be the same. The reduction has managed to plant a secret it does not know.
+
+The attempt falls short because these rows are not uniform. Whenever two paths part and meet again, their edges sum to zero, a relation that Gaussian elimination will find. Such relations are caused by the wrong guesses. With only the right ones, each node would have one way forward, and the entries would be independent. The question is how to overwrite the tables of all wrong guesses with coin flips when we do not know which guesses are wrong.
+
+\subsection{Locking a bit under a guess}\label{sec:locks}
+
+We cannot tell right and wrong guesses apart, but with the samples we can treat them differently anyway. Let $k_q$ be a single short string of the key, $y$ a guess for it, and $\sigma$ a bit to be hidden. Choose a dummy string $d\ne y$, and wait until a sample has $x_q$ equal to either $y$ or $d$. For a short string this does not take long. Then erase $x_q$ while keeping the other short strings of the input, and replace the label by
+\[\sigma+\text{label}+[x_q=y].\]
+
+Under a right guess, the last term cancels the erased string's contribution to the label. Anyone who knows the short strings of the key can subtract the other contributions, and at least seven times in eight the answer will be $\sigma$. This becomes reliable with a majority vote over many such copies. The situation is different if $k_q$ is neither $y$ nor $d$. Now the label does not depend on which of the two was erased, so $[x_q=y]$ is a coin flip that shows nowhere else, and it hides $\sigma$ perfectly.
+
+To \emph{lock} a bit under a guess for a whole block, we write it as a sum of random shares and hide two shares under each string, with different dummies.\footnote{A string of one bit has no room for two dummies. But its term is linear, and we can leave it out of the blocks.} Under a wrong guess one share is lost, because there is some string where the guess and at least one of the dummies are both wrong. Thus a lock under a right guess can be opened with the help of all the short strings, but a lock under a wrong guess reveals nothing. If the labels were coin flips, no lock reveals anything.
+
+\subsection{A chain of keys for each guess}\label{sec:chains}
+
+We will hide whole tables under masks and lock away the keys. The reduction picks a key $\kappa(t,y)$ for each step $t$ and guess $y$. Each node gets a random input, new for every row. The mask on an edge of table $(t,y)$ is the noisy output of the function under $\kappa(t,y)$, evaluated on the input of the node where the edge begins. The true path cancels the random pads in pairs and has to do the same with the masks, so the equation we want is
+\[\text{entry}=(\text{this pad}+\text{this mask})+(\text{next pad}+\text{next mask, without its noise}).\]
+
+It is not obvious how to fill in the last term, because the key of the next mask depends on the next guess. We will temporarily act as though a state could hold whole keys. The path can now pick up $\kappa(t,y)$ on its \emph{previous visit to the same block}, from the table for the same guess $y$. The edges of that table lead to states with this key in them. The steps in between pass it along to the edge into step $t$, and that edge computes the next mask under the key it finds in its state. The tables in between have entries for every key that might come through, so they do not depend on $\kappa(t,y)$ in any way. The key decides only which of their entries the path uses.
+
+This arrangement links the keys of each guess into a chain, with every table handing over the key of the next (Figure~\ref{fig:grid}). We lock the first key of the chain under the guess. If the guess is wrong, that key is hidden, so the first table looks like coin flips. The second key could not leak anywhere but in that table, so the second table looks like coin flips too, and the argument repeats to the end of the chain. We have succeeded in overwriting all the tables of wrong guesses.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[x=1.85cm,y=0.72cm,font=\small,
+  cell/.style={draw=black!45,fill=black!8,text=black!65,minimum width=0.85cm,minimum height=0.5cm,inner sep=0pt},
+  good/.style={cell,draw=blue!60!black,fill=blue!15,text=black,thick},
+  route/.style={-{Stealth[length=2mm]},blue!60!black,very thick}]
+\foreach \t/\b in {1/1,2/2,3/3,4/1,5/2,6/3}{
+  \foreach \r/\g in {1/00,2/01,3/10,4/11} \node[cell] (c\t\r) at (\t,-\r) {\g};
+  \node[align=center,font=\footnotesize] at (\t,-5.75) {step \t\\block \b};}
+\foreach \t/\r/\g in {1/2/01,2/4/11,3/3/10,4/2/01,5/4/11,6/3/10} \node[good] (g\t) at (\t,-\r) {\g};
+\foreach \a/\b in {1/2,2/3,3/4,4/5,5/6} \draw[route] (g\a.east) -- (g\b.west);
+\draw[route,rounded corners=6pt] (g6.east) -- (6.55,-3) -- (6.55,-4.8) -- (0.45,-4.8) -- (0.45,-2) -- (g1.west);
+\node[draw,rounded corners=2pt,font=\footnotesize] (lock) at (-0.45,-1) {lock under 00};
+\draw[-{Stealth[length=2mm]},dashed] (lock) -- node[above,font=\footnotesize] {key} (c11);
+\draw[-{Stealth[length=2mm]},dashed,rounded corners=6pt] (c11.north) -- (1,0) -- node[above,font=\footnotesize] {next key} (4,0) -- (c41.north);
+\end{tikzpicture}
+\caption{The tables of one row, for three blocks with four guesses each, and only six steps. The secret lies on a loop through the tables of the right guesses (blue). The dashed arrows are the chain of one wrong guess. Its lock reveals nothing, so its tables look random, one after the other.}\label{fig:grid}
+\end{figure}
+
+\subsection{Closing the loop}\label{sec:loop}
+
+On its first visit to each block, the true path meets a mask for which no key has been handed over. The missing key is in a lock. The program is capable of opening the lock: it would simply remember which guess the lock belongs to, add up terms block by block, and count votes. But it would be busy with this for many steps, and it needs the keys from the very first.
+
+The conflict goes away when we join the last step to the first. The program now clears its working memory and opens the $J$ locks, so it finishes holding the keys it needed at the start. No real computation could work like this, but the program does not need to be run. A secret of LPN is only a set of positions, and around this loop every pad and every mask occurs in two consecutive entries. The entries on the loop therefore sum to the noise of their masks. The reduction picks a random bit as the row's label and adds it to all the tables of the first step, which puts the label into this sum once.
+
+We are not relying on circular security here. The lock of a wrong guess reveals nothing, and that cuts the circle. For the right guesses it would not matter if the masks hid nothing: the pads randomize every sum of their entries except the one around the loop, and the label randomizes that one. If the given labels were coin flips to begin with, then every guess behaves like a wrong one, so both row and label look uniform.
+
+\subsection{Carrying a key one string at a time}\label{sec:split}
+
+We have been acting as though a state could hold a key. In reality a key is too long for that: a table with an entry for every key would take more time to write than the function takes to break. The form of the function gets us around this. Apart from its noise, a mask under a key $\kappa$ is
+\[[x_1=\kappa_1]+[x_2=\kappa_2]+\dots+[x_W=\kappa_W].\]
+Just one string of the key appears in each term, and we get the same parity if different terms come from different entries.
+
+We use this freedom to split a path that has to carry $\kappa$ (Figure~\ref{fig:split}). The $p$-th of the new paths carries just the string $\kappa_p$ and contributes the term $[x_p=\kappa_p]$ when it arrives. One further path, carrying no part of the key, contributes the pad of the node where they all meet. The entry at the split contains the contributions of all the nodes it leads to, so everything still cancels. The secret consists of all these paths together, and the label is added only on the one that carries no part of any key.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[x=1cm,y=0.85cm,font=\small,
+  st/.style={draw=blue!60!black,fill=blue!15,thick,rounded corners=6pt,minimum width=0.9cm,minimum height=0.5cm,inner sep=1pt},
+  route/.style={-{Stealth[length=2mm]},blue!60!black,thick}]
+\node[st] (a) at (0,0) {};
+\node[st] (z) at (10,0) {};
+\draw[blue!60!black,thick] (a) -- (1.3,0);
+\foreach \i/\y/\s/\e in {0/1.5/{}/{pad},1/0.5/{$\kappa_1$}/{$[x_1=\kappa_1]$},2/-0.5/{$\kappa_2$}/{$[x_2=\kappa_2]$},3/-1.5/{$\kappa_3$}/{$[x_3=\kappa_3]$}}{
+  \node[st] (m\i) at (3,\y) {\s}; \node[st] (n\i) at (5.6,\y) {\s};
+  \draw[route] (1.3,0) -- (m\i.west); \draw[route] (m\i) -- (n\i);
+  \draw[route] (n\i) -- node[above,black,font=\footnotesize,inner sep=1.5pt] {\e} (8.4,\y) -- (z);}
+\draw[route] (z) -- node[above,black,font=\footnotesize] {mask under $\kappa$} (13,0);
+\foreach \x/\b in {1.4/1,4.3/2,7.5/3,11.7/1} \node[font=\footnotesize] at (\x,-2.35) {block \b};
+\end{tikzpicture}
+\caption{A key of three strings travels from one visit to block 1 to the next. No state holds more than one of its strings, but together the paths cancel the mask. The keys of blocks 2 and 3, which split the paths further, are not shown.}\label{fig:split}
+\end{figure}
+
+\subsection{The count}\label{sec:count}
+
+We should still check that a good choice of the number $J$ of blocks makes the rows short enough. The notation $\Ot$ hides powers of $\log n$. At any step $O(J)$ keys are in transit, each multiplying the number of paths by about its number of strings, a polynomial in $n$. This works out to a secret of weight $2^{\Ot(J)}$. Each of its entries brings the noise of one mask. That noise decays exponentially with the length of the strings a mask keeps, so we can get it low enough for the scheme with strings of $\Ot(J)$ bits.
+
+A state uses $\Ot(J^2)$ bits to hold one string of each key in transit, and another $\Ot(n/J)$ bits to hold one guess. The row has an entry for every combination of step, guess and state. Its length for $J=n^{1/3}$ is
+\[N=2^{\Ot(n/J+J^2)}=2^{\Ot(n^{2/3})}.\]
+This is far below the hardness of the function and is already small enough for public-key encryption.
+
+\subsection{Two stacks}\label{sec:stacks}
+
+The full proof stores fewer strings, which shortens the rows further. When a path carrying a string $\alpha$ splits again, only one of the new paths has to keep $\alpha$: the one that will contribute the pad of the node where they meet. The others can overwrite it with their new strings. They still know which input to compare their strings with, so long as nodes that differ only in $\alpha$ share their input. We want the masks on these nodes to remain independent, so we use a separate key for each $\alpha$.
+
+A path now stores only its latest string, and the earlier one comes back when the paths meet. Strings handled like this behave as a stack, so the last key picked up must be the first one used. The program respects this order by sweeping back and forth over the blocks, like the head of a Turing machine, with one stack for the keys of the blocks on either side. It also opens the locks of one block at a time, at different points of the loop, to avoid ever having to collect $J$ keys from them.
+
+A state now holds just two of these strings, so $\log N$ is of order $(n\log^2n)/J+J\log n$. This is $\sqrt{n\log^3n}$ for the best $J$. The exponent $\log^2N/(\log\log N)^3$ in the theorem is found by solving for $n$.

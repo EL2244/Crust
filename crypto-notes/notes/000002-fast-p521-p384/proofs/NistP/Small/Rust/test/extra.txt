@@ -1,0 +1,408 @@
+=== A-nusw-words 3 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [16 x i8], align 8
+ %p = getelementptr nusw i8, ptr %x, i64 %a
+ call void @g(ptr noundef align 8 %p)
+ ret i64 1
+}
+define internal void @g(ptr noundef align 8 %p) {
+ ret void
+}
+=== A-control-inbounds 3 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [16 x i8], align 8
+ %p = getelementptr inbounds i8, ptr %x, i64 %a
+ call void @g(ptr noundef align 8 %p)
+ ret i64 1
+}
+define internal void @g(ptr noundef align 8 %p) {
+ ret void
+}
+=== B-wrap 0 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ store i64 7, ptr %x, align 8
+ %p = getelementptr inbounds [17179869184 x i8], ptr %x, i64 1073741824
+ %v = load i64, ptr %p, align 8
+ ret i64 %v
+}
+=== C-nonnull-or_null 0 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ call void @g(ptr noundef nonnull dereferenceable_or_null(8) null)
+ ret i64 1
+}
+define internal void @g(ptr noundef nonnull dereferenceable_or_null(8) %p) {
+ ret void
+}
+=== C2-deref-or_null 0 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ call void @g(ptr dereferenceable(8) dereferenceable_or_null(16) null)
+ ret i64 1
+}
+define internal void @g(ptr dereferenceable(8) dereferenceable_or_null(16) %p) {
+ ret void
+}
+=== D-ptr-read-as-number 0 0 open
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i8, align 1
+ %s = alloca ptr, align 8
+ store ptr %x, ptr %s, align 8
+ %i = load i64, ptr %s, align 8
+ %r = and i64 %i, 63
+ ret i64 %r
+}
+=== E-strict-launder 0 0 open
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i8, align 1
+ %i = ptrtoint ptr %x to i64
+ %s = insertvalue { i64 } poison, i64 %i, 0
+ %j = extractvalue { i64 } %s, 0
+ %r = and i64 %j, 63
+ ret i64 %r
+}
+=== E2-strict-forge 4294967296 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ store i64 7, ptr %x, align 8
+ %p = inttoptr i64 %a to ptr
+ store i64 9, ptr %p, align 8
+ %r = load i64, ptr %x, align 8
+ ret i64 %r
+}
+=== F-fn-16 0 0 -
+@c = private unnamed_addr constant [2 x ptr] [ptr @g, ptr @h], align 8
+define internal i64 @r(i64 %a, i64 %b) {
+ %p = getelementptr i8, ptr @g, i64 16
+ %r = call i64 %p()
+ ret i64 %r
+}
+define i64 @g() {
+ ret i64 1
+}
+define i64 @h() {
+ ret i64 2
+}
+=== G-hex 0 0 -
+@c = private unnamed_addr constant [1 x i8] c"\0a", align 1
+define internal i64 @r(i64 %a, i64 %b) {
+ %v = load i8, ptr @c, align 1
+ %r = zext i8 %v to i64
+ ret i64 %r
+}
+=== H-lifetime-gep 0 0 ub
+declare void @llvm.lifetime.start.p0(i64, ptr)
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ %c = icmp eq i64 %a, 5
+ br i1 %c, label %s, label %t
+s:
+ %g = getelementptr i8, ptr %x, i64 0
+ call void @llvm.lifetime.start.p0(i64 8, ptr %g)
+ ret i64 0
+t:
+ store i64 7, ptr %x, align 8
+ %v = load i64, ptr %x, align 8
+ ret i64 %v
+}
+=== I-agg-noundef-internal 0 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ %r = call noundef { i64, i64 } @g()
+ %v = extractvalue { i64, i64 } %r, 0
+ ret i64 %v
+}
+define internal noundef { i64, i64 } @g() {
+ %s = insertvalue { i64, i64 } poison, i64 1, 0
+ ret { i64, i64 } %s
+}
+=== I-control-external 0 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ %r = call noundef { i64, i64 } @g()
+ %v = extractvalue { i64, i64 } %r, 0
+ ret i64 %v
+}
+define noundef { i64, i64 } @g() {
+ %s = insertvalue { i64, i64 } poison, i64 1, 0
+ ret { i64, i64 } %s
+}
+=== I2-intrinsic-noundef 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ %u = load i64, ptr %x, align 8
+ %r = call noundef { i8, i64 } @llvm.x86.subborrow.64(i8 0, i64 %u, i64 1)
+ ret i64 1
+}
+=== J-memmove-noalias 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [24 x i8], align 8
+ %y = getelementptr inbounds i8, ptr %x, i64 8
+ call void @llvm.memmove.p0.p0.i64(ptr noalias align 8 %x, ptr noalias align 8 %y, i64 16, i1 false)
+ ret i64 1
+}
+=== J2-memset-readonly 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ store i64 7, ptr %x, align 8
+ call void @llvm.memset.p0.i64(ptr readonly align 8 %x, i8 0, i64 8, i1 false)
+ %v = load i64, ptr %x, align 8
+ ret i64 %v
+}
+=== L-strlen-memory-none 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ store i64 7, ptr %x, align 8
+ %r = call i64 @strlen(ptr %x) #0
+ %v = load i64, ptr %x, align 8
+ ret i64 %v
+}
+define internal i64 @strlen(ptr %p) {
+ store i64 9, ptr %p, align 8
+ ret i64 0
+}
+attributes #0 = { memory(none) }
+=== M-byval-align-1 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ store i64 7, ptr %x, align 8
+ %r = call i64 @g(ptr byval([8 x i8]) align 1 %x)
+ ret i64 %r
+}
+define internal i64 @g(ptr byval([8 x i8]) align 1 %p) {
+ %v = load i64, ptr %p, align 8
+ ret i64 %v
+}
+=== N-i1-const 0 0 open
+@c = private unnamed_addr constant i1 true, align 1
+define internal i64 @r(i64 %a, i64 %b) {
+ %v = load i8, ptr @c, align 1
+ %r = zext i8 %v to i64
+ ret i64 %r
+}
+=== O-libcall-name 3 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %r = call i64 @labs(i64 %a)
+ ret i64 %r
+}
+define i64 @labs(i64 %p) #0 {
+ ret i64 77
+}
+attributes #0 = { noinline }
+=== P-share-drops-heir-noalias 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [16 x i8], align 8
+ %o = getelementptr inbounds i8, ptr %x, i64 8
+ store i64 1, ptr %o, align 8
+ %r = call i64 @h(ptr noalias align 8 dereferenceable(8) %x, ptr %o)
+ ret i64 %r
+}
+define internal i64 @h(ptr noalias align 8 dereferenceable(8) %p, ptr %o) {
+ %u = load i64, ptr %o, align 8
+ %p8 = getelementptr inbounds i8, ptr %p, i64 8
+ call void @g(ptr noalias align 8 dereferenceable(8) %p, ptr noalias align 8 dereferenceable(8) %p8)
+ %v = load i64, ptr %o, align 8
+ ret i64 %v
+}
+define internal void @g(ptr noalias align 8 dereferenceable(8) %q, ptr noalias align 8 dereferenceable(8) %r) {
+ store i64 9, ptr %r, align 8
+ ret void
+}
+=== P-control-one-param- 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [16 x i8], align 8
+ %o = getelementptr inbounds i8, ptr %x, i64 8
+ store i64 1, ptr %o, align 8
+ %r = call i64 @h(ptr noalias align 8 dereferenceable(8) %x, ptr %o)
+ ret i64 %r
+}
+define internal i64 @h(ptr noalias align 8 dereferenceable(8) %p, ptr %o) {
+ %u = load i64, ptr %o, align 8
+ %p8 = getelementptr inbounds i8, ptr %p, i64 8
+ call void @g(ptr noalias align 8 dereferenceable(8) %p8)
+ %v = load i64, ptr %o, align 8
+ ret i64 %v
+}
+define internal void @g(ptr noalias align 8 dereferenceable(8) %r) {
+ store i64 9, ptr %r, align 8
+ ret void
+}
+=== P2-readonly 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [16 x i8], align 8
+ %o = getelementptr inbounds i8, ptr %x, i64 8
+ store i64 1, ptr %o, align 8
+ call void @h(ptr noalias readonly align 8 dereferenceable(8) %x)
+ %v = load i64, ptr %o, align 8
+ ret i64 %v
+}
+define internal void @h(ptr noalias readonly align 8 dereferenceable(8) %p) {
+ %p8 = getelementptr inbounds i8, ptr %p, i64 8
+ call void @g(ptr noalias align 8 dereferenceable(8) %p, ptr noalias align 8 dereferenceable(8) %p8)
+ ret void
+}
+define internal void @g(ptr noalias align 8 dereferenceable(8) %q, ptr noalias align 8 dereferenceable(8) %r) {
+ store i64 9, ptr %r, align 8
+ ret void
+}
+=== P3-nocapture 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ %s = alloca ptr, align 8
+ store i64 1, ptr %x, align 8
+ call void @h(ptr noalias nocapture align 8 dereferenceable(8) %x, ptr %s)
+ %c = load ptr, ptr %s, align 8
+ store i64 5, ptr %c, align 8
+ %v = load i64, ptr %x, align 8
+ ret i64 %v
+}
+define internal void @h(ptr noalias nocapture align 8 dereferenceable(8) %p, ptr %s) {
+ call void @g(ptr noalias align 8 dereferenceable(8) %p, ptr noalias align 8 dereferenceable(8) %p, ptr %s)
+ ret void
+}
+define internal void @g(ptr noalias align 8 dereferenceable(8) %q, ptr noalias align 8 dereferenceable(8) %r, ptr %s) {
+ store ptr %r, ptr %s, align 8
+ ret void
+}
+=== Q-asm-ptr-to-int 0 0 open
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [16 x i8], align 1
+ %y = getelementptr inbounds i8, ptr %x, i64 3
+ %i = call i64 asm "/* ${0} */", "=&r,0"(ptr %y)
+ %r = and i64 %i, 63
+ ret i64 %r
+}
+=== Q2-asm-arg-attrs 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ call void asm sideeffect "/* ${0} */", "r,~{memory}"(ptr noundef nonnull dereferenceable(8) null)
+ ret i64 1
+}
+=== R-multi-line-group 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ store i64 7, ptr %x, align 8
+ call void @g(ptr %x) #0
+ %v = load i64, ptr %x, align 8
+ ret i64 %v
+}
+define internal void @g(ptr %p) {
+ store i64 9, ptr %p, align 8
+ ret void
+}
+attributes #0 = {
+ memory(none)
+}
+=== R2-repeated-group 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ store i64 7, ptr %x, align 8
+ call void @g(ptr %x) #0
+ %v = load i64, ptr %x, align 8
+ ret i64 %v
+}
+define internal void @g(ptr %p) {
+ store i64 9, ptr %p, align 8
+ ret void
+}
+attributes #0 = { memory(none) }
+attributes #0 = { nounwind }
+=== S-br-on-uninit 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ %u = load i64, ptr %x, align 8
+ %c = icmp eq i64 %u, 3
+ br i1 %c, label %s, label %t
+s:
+ ret i64 1
+t:
+ ret i64 1
+}
+=== T-sret-unaligned 0 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [16 x i8], align 1
+ call void @g(ptr sret(i64) %x)
+ ret i64 1
+}
+define internal void @g(ptr sret(i64) %p) {
+ ret void
+}
+=== U-noalias-via-asm-memory-writable-under-readonly 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ store i64 1, ptr %x, align 8
+ %r = call i64 @h(ptr noalias readonly align 8 dereferenceable(8) %x)
+ ret i64 %r
+}
+define internal i64 @h(ptr noalias readonly align 8 dereferenceable(8) %p) {
+ call void @g(ptr writable align 8 dereferenceable(8) %p)
+ ret i64 1
+}
+define internal void @g(ptr writable align 8 dereferenceable(8) %q) {
+ ret void
+}
+=== W-range-set 7 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ %r = call range(i64 5, 0) i64 @g(i64 %a)
+ ret i64 %r
+}
+define internal range(i64 0, 5) i64 @g(i64 %a) {
+ ret i64 %a
+}
+=== W2 7 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i8, align 8
+ %r = call align 8 dereferenceable(1) ptr @g(ptr %x)
+ ret i64 1
+}
+define internal align 1 dereferenceable(8) ptr @g(ptr %p) {
+ ret ptr %p
+}
+=== P 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca [16 x i8], align 8
+ %o = getelementptr inbounds i8, ptr %x, i64 8
+ store i64 1, ptr %o, align 8
+ %r = call i64 @h(ptr noalias align 8 dereferenceable(8) %x, ptr %o)
+ ret i64 %r
+}
+define i64 @h(ptr noalias align 8 dereferenceable(8) %p, ptr %o) #0 {
+ %u = load i64, ptr %o, align 8
+ %p8 = getelementptr inbounds i8, ptr %p, i64 8
+ call void @g(ptr noalias align 8 dereferenceable(8) %p, ptr noalias align 8 dereferenceable(8) %p8)
+ %v = load i64, ptr %o, align 8
+ %w = sub i64 %v, %u
+ ret i64 %w
+}
+define void @g(ptr noalias align 8 dereferenceable(8) %q, ptr noalias align 8 dereferenceable(8) %r) #0 {
+ store i64 9, ptr %r, align 8
+ ret void
+}
+attributes #0 = { noinline }
+=== P3 0 0 ub
+define internal i64 @r(i64 %a, i64 %b) {
+ %x = alloca i64, align 8
+ %s = alloca ptr, align 8
+ call void @h(ptr noalias nocapture align 8 dereferenceable(8) %x, ptr %s)
+ store i64 1, ptr %x, align 8
+ %c = load ptr, ptr %s, align 8
+ store i64 5, ptr %c, align 8
+ %v = load i64, ptr %x, align 8
+ ret i64 %v
+}
+define void @h(ptr noalias nocapture align 8 dereferenceable(8) %p, ptr %s) #0 {
+ call void @g(ptr noalias align 8 dereferenceable(8) %p, ptr noalias align 8 dereferenceable(8) %p, ptr %s)
+ ret void
+}
+define void @g(ptr noalias align 8 dereferenceable(8) %q, ptr noalias align 8 dereferenceable(8) %r, ptr %s) #0 {
+ store ptr %r, ptr %s, align 8
+ ret void
+}
+attributes #0 = { noinline }
+=== C 0 0 -
+define internal i64 @r(i64 %a, i64 %b) {
+ %r = call i64 @g(ptr noundef nonnull dereferenceable_or_null(8) null)
+ ret i64 %r
+}
+define i64 @g(ptr noundef nonnull dereferenceable_or_null(8) %p) #0 {
+ %c = icmp eq ptr %p, null
+ %r = zext i1 %c to i64
+ ret i64 %r
+}
+attributes #0 = { noinline }

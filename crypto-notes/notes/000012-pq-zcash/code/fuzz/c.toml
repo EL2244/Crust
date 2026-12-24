@@ -1,0 +1,395 @@
+# GLIBC_TUNABLES makes room for the thread-local data of libraries that Python loads with libFuzzer inside.
+
+[wallet-shell]
+folder = "shared/device-shell"
+file = "fuzz/wallet_shell.c"
+function = '''static u32 answer(const u8 *request, size_t bytes)'''
+bytes = "request"
+length = "bytes"
+call = '''answer(data, size)'''
+build = '''python3 ../../fuzz/wallet_shell.py build'''
+run = '''python3 ../../fuzz/wallet_shell.py run'''
+
+[lattice-node-bundle]
+folder = "systems/lattice-node-design"
+file = "systems/lattice-node-design/node/ledger.h"
+function = '''static const char* bparse(const By& b, u64 xin, Bu& u)'''
+bytes = "b.data()"
+length = "b.size()"
+call = '''bparse(By(data, data + size), xin, u)'''
+build = '''bash build.sh build end_to_end'''
+run = '''cd build && FIXED_SEED=1 ./end_to_end 1 3600 1 2080'''
+
+[lattice-node-proof]
+folder = "systems/lattice-node-design"
+file = "systems/lattice-node-design/node/driver.h"
+function = '''static const char* chk_(const By& b, const F* h, const F* s)'''
+bytes = "b.data()"
+length = "b.size()"
+call = '''chk_(By(data, data + size), h, s)'''
+build = '''bash build.sh build end_to_end'''
+run = '''cd build && FIXED_SEED=1 ./end_to_end 1 3600 1 2080'''
+
+[lattice-node-seal]
+folder = "systems/lattice-node-design"
+file = "systems/lattice-node-design/node/seal.h"
+function = '''static const char* checkseal(const By& b, const Pub& p)'''
+bytes = "b.data()"
+length = "b.size()"
+call = '''checkseal(By(data, data + size), p)'''
+build = '''bash build.sh build end_to_end'''
+run = '''cd build && FIXED_SEED=1 ./end_to_end 1 3600 1 2080'''
+
+[logged-rules]
+folder = "systems/logged-design/chain"
+file = "systems/logged-design/chain/validator/ledger.h"
+function = '''static B check(const B&blk,int up)'''
+bytes = "blk.data()"
+length = "blk.size()"
+call = '''try { check(B((char*)data, size), up); } catch (Ref&) {}'''
+build = '''KS="64 256" bash build.sh && mkdir -p build/judged && export REAL=lans THR=2 GLIBC_TUNABLES=glibc.rtld.optional_static_tls=33554432 && SZ=1,16 BR=0:M:64 DUMP=$PWD/build/judged python3 blocks.py blocks && SZ=1 BR=0:Q:64 python3 blocks.py blocks'''
+run = '''cd build && mkdir -p tt && openssl genpkey -algorithm SLH-DSA-SHA2-128f -out tt/k.pem && openssl pkey -in tt/k.pem -pubout -outform DER -out tt/pk.der && ./generate 1 300 1.ch && ./validate 1.ch'''
+from = 60
+
+[commit-first-wire]
+folder = "short-proofs/commit-first-block-proof"
+file = "short-proofs/commit-first-block-proof/src/check.cpp"
+function = '''static int check(u8 *wi)'''
+bytes = "wi"
+length = "DC.wl + 64"
+call = '''check(data)'''
+# Under these three checks, GCC compiles (u ? a : b)[i] to read another entry.
+build = '''export MORE_C=-fno-sanitize=shift,integer-divide-by-zero,signed-integer-overflow; bash build.sh main'''
+run = '''bash demo.sh $(head -1 shapes.txt | cut -d' ' -f1)'''
+fixed = true
+with = "short-proofs/recursive-backend-block-proof"
+
+[terminal-plain]
+folder = "short-proofs/recursive-backend-block-proof"
+file = "short-proofs/recursive-backend-block-proof/terminal/terminal.cpp"
+function = '''static bool run(Img &im, const BV &l, BV &pf, bool P, long flip = -1, int c2 = 0, Cheat ct = Cheat())'''
+bytes = "(P ? 0 : pf.data())"
+length = "pf.size()"
+call = '''BV copy(data, data + size); run(im, l, copy, 0)'''
+build = '''bash build.sh terminal-toy compile-batch-hooks'''
+run = '''mkdir -p run-plain && cp toy.sh run-plain && ln -sfn ../bin run-plain/bin && bash run-plain/toy.sh plain'''
+
+[terminal-staggered]
+folder = "short-proofs/recursive-backend-block-proof"
+file = "short-proofs/recursive-backend-block-proof/terminal/terminal.cpp"
+function = '''static bool run(Img &im, const BV &l, BV &pf, bool P, long flip = -1, int c2 = 0, Cheat ct = Cheat())'''
+bytes = "(P ? 0 : pf.data())"
+length = "pf.size()"
+call = '''BV copy(data, data + size); run(im, l, copy, 0)'''
+build = '''bash build.sh terminal-toy compile-batch-hooks'''
+run = '''mkdir -p run-staggered && cp toy.sh run-staggered && ln -sfn ../bin run-staggered/bin && bash run-staggered/toy.sh staggered'''
+
+[terminal-levels]
+folder = "short-proofs/recursive-backend-block-proof"
+file = "short-proofs/recursive-backend-block-proof/terminal/terminal.cpp"
+function = '''static bool run(Img &im, const BV &l, BV &pf, bool P, long flip = -1, int c2 = 0, Cheat ct = Cheat())'''
+bytes = "(P ? 0 : pf.data())"
+length = "pf.size()"
+call = '''BV copy(data, data + size); run(im, l, copy, 0)'''
+build = '''bash build.sh terminal-toy compile-batch-hooks'''
+run = '''mkdir -p run-levels && cp toy.sh run-levels && ln -sfn ../bin run-levels/bin && bash run-levels/toy.sh levels'''
+
+[wallet-proof]
+folder = "shared/wallet-proof"
+file = "shared/wallet-proof/check.h"
+function = '''bool accepts(const u8* record, size_t bytes)'''
+bytes = "record"
+length = "bytes"
+call = '''accepts(data, size)'''
+build = '''bash build.sh'''
+run = '''python3 sample.py 625 8 8 bin/V.circ bin/V.tab && a='bin/V.circ 1,25,10,1,177,1878,13,8,15,1,1' && bin/emit $a bin/V.prog && bin/prove $a bin/V.tab 2 bin/V.rec && bin/check bin/V.prog bin/V.rec'''
+
+[short-tower-proof]
+folder = "short-proofs/short-tower-block"
+file = "short-proofs/short-tower-block/verify.c"
+function = '''const char *top_verify(const Top *T, int format, const Statement *s, const u8 *proof, long bytes)'''
+bytes = "proof"
+length = "bytes"
+call = '''top_verify(T, format, s, data, size)'''
+build = '''bash build.sh'''
+run = '''FORMATS=0 bash run.sh'''
+
+[aes-signature]
+folder = "shared/aes-signer"
+file = "shared/aes-signer/suite-p/signer.h"
+function = '''static bool verify(const Rel&R,const Par&P,const D&gid,const K*pub,const u8*m,const Bytes&sig,const L*mu=0)'''
+bytes = "sig.data()"
+length = "sig.size()"
+call = '''verify(R, P, gid, pub, m, Bytes(data, data + size), mu)'''
+build = '''bash build.sh p'''
+run = '''cd build/p && ./test neg 0'''
+
+[four-coin-node]
+folder = "recursion/four-coin-merge-node"
+file = "recursion/four-coin-merge-node/encode.h"
+function = '''inline bool decode(Proof& p, const Bytes& bytes)'''
+bytes = "bytes.data()"
+length = "bytes.size()"
+call = '''decode(p, Bytes(data, data + size))'''
+build = '''sh build.sh'''
+run = '''bin/tests'''
+
+[two-call-record]
+folder = "recursion/two-call-lattice-merge"
+file = "recursion/two-call-lattice-merge/merge.h"
+function = '''static const char* verify(const Table& table, const std::vector<Bytes>& encoded, const Bytes& record,'''
+bytes = "record.data()"
+length = "record.size()"
+call = '''verify(table, encoded, Bytes(data, data + size), out)'''
+build = '''sh build.sh'''
+run = '''bin/tests'''
+
+[two-call-input]
+folder = "recursion/two-call-lattice-merge"
+file = "recursion/two-call-lattice-merge/table.h"
+function = '''static bool decode(const Table& table, Side side, const Bytes& bytes, Input& input)'''
+bytes = "bytes.data()"
+length = "bytes.size()"
+call = '''decode(table, side, Bytes(data, data + size), input)'''
+build = '''sh build.sh'''
+run = '''bin/tests'''
+
+[two-call-tree]
+folder = "recursion/two-call-lattice-merge"
+file = "recursion/two-call-lattice-merge/tree.h"
+function = '''static const char* verify_tree(const Table& table, const Bytes& tree, const Bytes& witness,'''
+bytes = "tree.data()"
+length = "tree.size()"
+call = '''std::vector<Bytes> e = ends; verify_tree(table, Bytes(data, data + size), witness, e)'''
+build = '''sh build.sh'''
+run = '''bin/tests'''
+
+[forgetting-body]
+folder = "recursion/module-sis-forgetting-merge"
+file = "recursion/module-sis-forgetting-merge/tuned/codec.h"
+function = '''static shared_ptr<Body> decode(const Node &node, const Bytes &in)'''
+bytes = "in.data()"
+length = "in.size()"
+call = '''decode(node, Bytes(data, data + size))'''
+build = '''mkdir -p bin && g++ -std=c++20 -O2 -march=native -w -DHASHED tuned/merge.cpp -o bin/tuned-hashed'''
+run = '''bin/tuned-hashed 5'''
+
+[forgetting-nodes]
+folder = "recursion/module-sis-forgetting-merge"
+file = "recursion/module-sis-forgetting-merge/tuned/codec.h"
+function = '''static shared_ptr<Node> decode_nodes(const Bytes &in)'''
+bytes = "in.data()"
+length = "in.size()"
+call = '''decode_nodes(Bytes(data, data + size))'''
+build = '''mkdir -p bin && g++ -std=c++20 -O2 -march=native -w -DHASHED tuned/merge.cpp -o bin/tuned-hashed'''
+run = '''bin/tuned-hashed 5'''
+
+[depth-tolerant-seal]
+folder = "recursion/depth-tolerant-merge"
+file = "recursion/depth-tolerant-merge/seal.h"
+function = '''static bool seal_verify(const SealShape& shape, const vector<u8>& prefix, const vector<u8>& proof,'''
+bytes = "proof.data()"
+length = "proof.size()"
+call = '''seal_verify(shape, prefix, vector<u8>(data, data + size), fn)'''
+build = '''sh build.sh seal_test leaf_test'''
+run = '''bin/seal_test'''
+
+[depth-tolerant-leaf]
+folder = "recursion/depth-tolerant-merge"
+file = "recursion/depth-tolerant-merge/leaf_code.h"
+function = '''static bool parse_leaf(const LeafRecord& rec, const u8* p, size_t n, LeafBody& b)'''
+bytes = "p"
+length = "n"
+call = '''parse_leaf<T>(rec, data, size, b)'''
+build = '''sh build.sh seal_test leaf_test'''
+run = '''bin/leaf_test'''
+
+[release-then-absorb]
+folder = "recursion/release-then-absorb"
+file = "recursion/release-then-absorb/advice.cpp"
+function = '''bool verify(const vector<Record> &recs, int lb, const Bytes &proof, Opening &left,'''
+bytes = "proof.data()"
+length = "proof.size()"
+call = '''verify(recs, lb, Bytes(data, data + size), left)'''
+build = '''g++ -std=c++17 -O3 -march=native advice.cpp -lcrypto -o advice'''
+run = '''./advice'''
+
+[oracle-free-block]
+folder = "recursion/oracle-free-merging"
+file = "recursion/oracle-free-merging/src/block.h"
+function = '''inline std::optional<Block> validate(const Bytes& b, const Ledger& chain, double* proof_ms = 0)'''
+bytes = "b.data()"
+length = "b.size()"
+call = '''validate(Bytes(data, data + size), chain)'''
+build = '''mkdir -p build && g++ -std=c++17 -O2 -march=native -mprefer-vector-width=512 -fno-strict-aliasing -w -I../../shared/tower-kernels tests/merge_test.cpp -o build/merge'''
+run = '''build/merge'''
+
+[one-layer-fold]
+folder = "quantum-proofs/quantum-lattice-fold-extraction/proof"
+file = "quantum-proofs/quantum-lattice-fold-extraction/proof/fold_proof.h"
+function = '''inline bool System::verify(const Bytes &x, const Bytes &proof)'''
+bytes = "proof.data()"
+length = "proof.size()"
+call = '''verify(x, Bytes(data, data + size))'''
+build = '''sh run.sh build'''
+run = '''build/wallet_proof'''
+
+[standalone-leaf]
+folder = "short-proofs/standalone-leaf-proof"
+file = "short-proofs/standalone-leaf-proof/proof.h"
+function = '''static int verify(Context *cx, const u8 *st, const u8 *proof, size_t len)'''
+bytes = "proof"
+length = "len"
+call = '''verify(cx, st, data, size)'''
+# The program hashes itself, the gaps between variables included.
+build = '''MORE_C=--param=asan-globals=0 sh build.sh main'''
+run = '''build/main test 10'''
+
+[keccak-payment]
+folder = "short-proofs/keccak-payment-proof"
+file = "short-proofs/keccak-payment-proof/proof/verifier.h"
+function = '''static int verify(const Pub&x,const u8*pf,int len)'''
+bytes = "pf"
+length = "len"
+call = '''verify(x, data, size)'''
+build = '''sh build.sh'''
+run = '''BENCH=1 bin/proof'''
+
+[shift-after-sign]
+folder = "keys/shift-after-sign-signature"
+file = "keys/shift-after-sign-signature/signer.h"
+function = '''static int verify(const u8 *kb, const u8 *tau, const u8 *msg, const u8 *sig)'''
+bytes = "sig"
+length = "S.pad"
+call = '''verify(kb, tau, msg, data)'''
+build = '''cc -O3 -march=native -o test test.c -lgmp -lm'''
+run = '''./test 1'''
+fixed = true
+
+[light-wallet-device]
+folder = "wallets/seed-chain-payment-recovery"
+file = "wallets/seed-chain-payment-recovery/writer/device.c"
+function = '''int check(u8*out,u8*m,const u8*rq,int n,const u8*avk,const u8*vr,int ledger,u64 of)'''
+bytes = "rq"
+length = "n"
+call = '''check(out, m, data, size, avk, vr, ledger, of)'''
+build = '''bash build.sh'''
+run = '''cd hostile && python3 dump_requests.py && ./fuzz 10 rq*.bin'''
+
+[logged-proofs]
+folder = "systems/logged-design/chain"
+file = "systems/logged-design/chain/validator/ledger.h"
+function = '''static B check(const B&blk,int up)'''
+bytes = "(blk.size() > 20000 ? blk.data() : 0)"
+length = "blk.size()"
+call = '''try { check(B((char*)data, size), up); } catch (Ref&) {}'''
+build = '''KS="64 256" bash build.sh && mkdir -p build/judged && export REAL=lans THR=2 GLIBC_TUNABLES=glibc.rtld.optional_static_tls=33554432 && SZ=1,16 BR=0:M:64 DUMP=$PWD/build/judged python3 blocks.py blocks && SZ=1 BR=0:Q:64 python3 blocks.py blocks'''
+run = '''FILES=$PWD/build/files build/validate build/judged/*.ch'''
+
+[logged-block-proof]
+folder = "systems/logged-design/chain"
+file = "systems/logged-design/chain/seal/library.cpp"
+function = '''int seal_verify(int n, const seal_item* x, const u8* proof, size_t len, int t, u8* last)'''
+bytes = "proof"
+length = "len"
+call = '''seal_verify(n, x, data, size, 1, last)'''
+build = '''KS="64 256" bash build.sh && mkdir -p build/judged && export REAL=lans THR=2 GLIBC_TUNABLES=glibc.rtld.optional_static_tls=33554432 && SZ=1,16 BR=0:M:64 DUMP=$PWD/build/judged python3 blocks.py blocks && SZ=1 BR=0:Q:64 python3 blocks.py blocks'''
+run = '''GLIBC_TUNABLES=glibc.rtld.optional_static_tls=33554432 THR=2 python3 seal/test_seal.py M 1'''
+
+[logged-payment]
+folder = "systems/logged-design/chain"
+file = "systems/logged-design/chain/payment/wires.cpp"
+function = '''int test_check(const u8*hd,u8*tab,const u8*stub,const u8*w,size_t n,u8*pc,u8*hw,u64*hn)'''
+bytes = "w"
+length = "n"
+call = '''test_check(hd, tab, stub, data, size, pc, hw, hn)'''
+build = '''KS="64 256" bash build.sh && mkdir -p build/judged && export REAL=lans THR=2 GLIBC_TUNABLES=glibc.rtld.optional_static_tls=33554432 && SZ=1,16 BR=0:M:64 DUMP=$PWD/build/judged python3 blocks.py blocks && SZ=1 BR=0:Q:64 python3 blocks.py blocks'''
+run = '''GLIBC_TUNABLES=glibc.rtld.optional_static_tls=33554432 REAL=lans THR=2 SZ=1 BR=0:Q:64 python3 blocks.py blocks'''
+
+[commit-first-list]
+folder = "short-proofs/commit-first-block-proof"
+file = "short-proofs/commit-first-block-proof/block/ledger.cc"
+function = '''bool ledger_root(const vector<u8> &list, u64 *root)'''
+bytes = "list.data()"
+length = "list.size()"
+call = '''ledger_root(vector<u8>(data, data + size), root)'''
+# Under these three checks, GCC compiles (u ? a : b)[i] to read another entry.
+build = '''export MORE_C=-fno-sanitize=shift,integer-divide-by-zero,signed-integer-overflow; bash build.sh main block && bash ../recursive-backend-block-proof/build.sh master-table && (cd block/close-input && cargo build -q --release) && RUSTFLAGS='-C target-cpu=native' sh ../../shared/recursive-proof/circuits.sh seeded bin/blocks && block/close-input/target/release/close-input inputs bin/blocks 1'''
+run = '''STEP=0 flock bin/lock bash block/run.sh bin/blocks $(head -1 shapes.txt | cut -d' ' -f1)'''
+with = "short-proofs/recursive-backend-block-proof"
+
+[commit-first-accumulator]
+folder = "short-proofs/commit-first-block-proof"
+file = "short-proofs/commit-first-block-proof/block/ledger.cc"
+function = '''bool ledger_decide(const void *acc)'''
+bytes = "acc"
+length = "ACC_BYTES"
+call = '''ledger_decide(data)'''
+# Under these three checks, GCC compiles (u ? a : b)[i] to read another entry.
+build = '''export MORE_C=-fno-sanitize=shift,integer-divide-by-zero,signed-integer-overflow; bash build.sh main block && bash ../recursive-backend-block-proof/build.sh master-table && (cd block/close-input && cargo build -q --release) && RUSTFLAGS='-C target-cpu=native' sh ../../shared/recursive-proof/circuits.sh seeded bin/blocks && block/close-input/target/release/close-input inputs bin/blocks 1'''
+run = '''STEP=0 flock bin/lock bash block/run.sh bin/blocks $(head -1 shapes.txt | cut -d' ' -f1)'''
+fixed = true
+with = "short-proofs/recursive-backend-block-proof"
+
+[wrap]
+folder = "short-proofs/short-hash-proofs/wrap"
+file = "short-proofs/short-hash-proofs/wrap/wrap.cpp"
+function = '''vector<u8> verify(const Format &f, const u64 *x, const vector<u8> &wire)'''
+bytes = "wire.data()"
+length = "wire.size()"
+call = '''try { verify(f, x, vector<u8>(data, data + size)); } catch (Refuse &) {}'''
+build = '''bash build.sh && bash inputs.sh'''
+run = '''TOY=1 bin/wrap-test t work/test.prog 36,9,6,12,40,900,1,0,9,12,10,0,0 work/test.rec 0 1 10'''
+with = "shared/wallet-proof"
+
+[unmerged-ledger]
+folder = "systems/unmerged-ledger"
+file = "systems/unmerged-ledger/link.cpp"
+function = '''bool verify(const u64* c, const u64* mu, const u64* m, const std::vector<uint8_t>& signature)'''
+bytes = "signature.data()"
+length = "signature.size()"
+call = '''link::verify(c, mu, m, std::vector<uint8_t>(data, data + size))'''
+build = '''sh build.sh'''
+run = '''bin/ledger test'''
+
+[logged-merge]
+folder = "systems/logged-design/chain"
+file = "systems/logged-design/chain/node/library.cpp"
+function = '''static int open_(const Rec*r,const Sp_&b,int k,Body**o)'''
+bytes = "(r->ty->cls == 1 ? b.p : 0)"
+length = "b.n"
+call = '''open_(r, {data, size, b.a, b.na}, k, o)'''
+build = '''KS="64 256" bash build.sh && mkdir -p build/judged && export REAL=lans THR=2 GLIBC_TUNABLES=glibc.rtld.optional_static_tls=33554432 && SZ=1,16 BR=0:M:64 DUMP=$PWD/build/judged python3 blocks.py blocks && SZ=1 BR=0:Q:64 python3 blocks.py blocks'''
+run = '''GLIBC_TUNABLES=glibc.rtld.optional_static_tls=33554432 REAL=lans THR=2 SZ=16 BR=0:M:64 python3 blocks.py blocks'''
+
+[control-read]
+folder = "fuzz"
+file = "fuzz/control.c"
+function = "static int reads(const unsigned char *p, unsigned long n)"
+bytes = "p"
+length = "n"
+call = "reads(data, size)"
+build = "gcc -O2 control.c -o control-c && rustc -O control.rs -o control-rust"
+run = "./control-c"
+control = "ERROR: AddressSanitizer: heap-"
+
+[control-shift]
+folder = "fuzz"
+file = "fuzz/control.c"
+function = "static int shifts(const unsigned char *p, unsigned long n)"
+bytes = "p"
+length = "n"
+call = "shifts(data, size)"
+build = "gcc -O2 control.c -o control-c && rustc -O control.rs -o control-rust"
+run = "./control-c"
+control = "shift exponent"
+
+[control-panic]
+folder = "fuzz"
+file = "fuzz/control.rs"
+function = "fn parse(b: &[u8])"
+bytes = "b"
+call = "parse(data)"
+build = "gcc -O2 control.c -o control-c && rustc -O control.rs -o control-rust"
+run = "./control-rust"
+control = "index out of bounds"

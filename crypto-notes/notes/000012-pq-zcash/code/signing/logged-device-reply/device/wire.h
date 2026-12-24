@@ -1,0 +1,3 @@
+// host: 42 chunks of 580 B from prover.c (m_2 less the tail 6, m_3 2, head 1, slots 4, columns 29) > wire, stub; copies only
+static Bytes canon(const PX&P,const u8*x,u32 g,const u8*o){Bytes a,b,st;F(i,13)a.insert(a.end(),o+580*i,o+580*i+576);const u8*m=&a[0],*m3=m+3456,*h=m3+1152,*sl=h+576;o+=580*13;auto put=[&](const u8*p,int n){b.insert(b.end(),p,p+n);};F(i,3)st.insert(st.end(),h+32+64*i,h+92+64*i);RX c;DeriveX(P,x,g,&st[0],c);
+ put(h,32);put(h+236,112);put(m,P.wR);F(s,3)put(m+P.mR+384*s,128),put(m+P.mR+384*s+144,240);put(m3,240);put(m3+256,720);std::map<int,const u8*>t;F(i,29){put(o+580*i,322);F(v,4)t[1024+c.J[i]>>v^1]=o+580*i+324+64*v;}P.cop(c,[&](int y){put(y<64?sl+64*(y-32):y<128?sl+64*(y/2-32):t[y],64);});b.resize(P.len);put(&st[0],180);return b;}

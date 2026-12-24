@@ -1,0 +1,41 @@
+\section{Encryption from the search problem}\label{sec:encryption}
+We use the scheme of Lindner and Peikert~\cite{LP11}, which also underlies FrodoKEM, modulo the prime $q=8191$ and with two changes. Its small vectors have the prescribed counts, so they are the secret vectors of Definition~\ref{def:orbit}. Also, the entries that carry the message get no separate noise, so that sender and recipient use the same kind of vector. Between them they have $\ell=\ell_A+\ell_B$ secret vectors, of which $\ell_A$ belong to the recipient and $\ell_B=16$ to the sender. Each pair of vectors, one from each party, carries one bit, giving a message of $m=\ell_A\ell_B$ bits.
+
+\begin{construction}[encryption from LWE]\label{con:inner}
+Let $A\in\Fq^{n\times n}$ be public, and let $0\le i<\ell_A$ and $0\le j<\ell_B$.
+\begin{itemize}
+\item The recipient samples secret vectors $(u_i,v_i)$ and publishes $y_i=u_i+Av_i$.
+\item To encrypt a message $\mu$ with bits $\mu_{j,i}$, the sender samples secret vectors $(x_j,w_j)$ and sends the ciphertext, which consists of all
+\begin{equation}\label{eq:body}
+z_j=x_j+A\tp w_j\qquad\text{and}\qquad b_{j,i}=\ip{y_i}{w_j}+4096\,\mu_{j,i}.
+\end{equation}
+\item The recipient decodes $\mu'_{j,i}=1$ if $b_{j,i}-\ip{z_j}{v_i}\in\{2048,\dots,6143\}$, and $\mu'_{j,i}=0$ otherwise.
+\end{itemize}
+\end{construction}
+
+Decoding works because the terms with $A$ cancel and only products of short vectors remain:
+\begin{equation}\label{eq:noise}
+b_{j,i}-\ip{z_j}{v_i}=4096\,\mu_{j,i}+\ip{u_i}{w_j}-\ip{v_i}{x_j}.
+\end{equation}
+These products are almost always too small to affect the outcome. In the smallest set, decryption fails with probability below $2^{-202}$ for every key~\cite{note-eitherkem-decoding-or-lwe}.
+
+The algorithm \alg{Sample} draws a secret vector as follows. It attaches a uniform 30-bit number to each entry of~$L$, sorts by these numbers (in a tie the smaller entry goes first), and chooses uniform signs. The ties make some vectors more likely than they should be, though Lemma~\ref{lem:sampler} limits the excess to a factor of at most $\rho<1.06$. Bernstein~\cite{Ber18} proves the same bound for vectors of fixed weight that are drawn by sorting.
+
+\subsection{From an attacker to a test}
+Let $\hat A$ be $A\tp$ with the rows $y_0,\dots,y_{\ell_A-1}$ appended. Then $(z_j,b_j)=\syn_{\hat A}(x_j,w_j)+(0,4096\,\mu_j)$. Seen in this light, the public key consists of $\ell_A$ syndromes, and the mask on the message consists of $\ell_B$ more. If all of them were uniform vectors, the message would be perfectly hidden.
+
+A test substitutes its input for one syndrome and encrypts a random message, accepting if the attacker finds that message. Her chance starts at $p$ and declines to almost zero as we replace one syndrome after another by a uniform vector. In one of these $\ell$ steps its square root must decrease by about $\sqrt p/\ell$, and the solver, being non-uniform, has this step hard-wired. The solver needs $\ell^2$ times as many trials to observe this decrease as to observe the total one. In the smallest set, where $\ell=32$, this raises the loss from $2^{24}$ to $2^{34}$, or to almost~$2^{35}$ with the ties included.
+
+\begin{corollary}[finding the message]\label{cor:message}
+Let Assumption~\ref{ass:lwe} hold at a cost $W\le W_{\max}$. In Construction~\ref{con:inner}, let $A$ and $\mu$ be uniform and let the secret vectors be drawn by \alg{Sample}, all independently. Suppose that a program of cost $T$ receives $A$, the public key and the ciphertext, and outputs $N$ guesses for~$\mu$. Then the probability $p$ that some guess is right satisfies
+\[\sqrt p\le\rho^{\ell/2}\Bigl(\sqrt{N2^{-m}}+\ell\sqrt{\Lambda\,(T+2mN+2G)/W}\Bigr).\]
+\end{corollary}
+
+See Section~\ref{sec:chain} for the proof. The term $N2^{-m}$ reflects the chance of a lucky guess. When it is negligible, the bound on $p$ is $(T+2mN+2G)/W$ times a loss $\rho^\ell\ell^2\Lambda$ that is at most $2^{34.86}$, $2^{32.27}$ and $2^{34.26}$ for the three sets. For example, if the smallest instance is hard at cost $W=2^{178}$, then no program of cost $T$ outputs the message with probability above $(T+2^{48})/2^{143}$.
+
+We allow many guesses to meet the needs of a key encapsulation mechanism (KEM). Let the shared key be the hash of the message, and model the hash function as a random oracle. In this model a classical eavesdropper cannot learn anything about the key except by hashing the message, so her hash queries are the guesses. A KEM is built on this principle in a companion note~\cite{note-eitherkem-decoding-or-lwe}, where it is protected against chosen ciphertexts and run alongside a code-based KEM.
+
+\subsection{The size}
+Even in the smallest set, a public key and a ciphertext occupy 80~kB each. The sum is about eight times the 19~kB of FrodoKEM-640. Neither figure counts the matrix, which in practice is expanded from a seed. The corollary assumes a uniform matrix; the companion note~\cite{note-eitherkem-decoding-or-lwe} justifies the seed in the random-oracle model.
+
+The dimensions were chosen for that note and obey a cautious rule. The proofs there, which consider many ciphertexts and quantum attackers, lose much more than 35 bits. Under the rule, every cost that they assume has to lie below the standard lattice estimate even if the exponent of that estimate is halved. For our smallest instance this \emph{core-SVP} estimate~\cite{ADPS16} is about $2^{778}$ classical operations~\cite{note-eitherkem-decoding-or-lwe}. In addition to being a long extrapolation, it neglects the attacks that combine lattice reduction with guessing, which are at their strongest on small secrets like ours. It also neglects the combinatorial algorithms in the line of Kirchner and Fouque~\cite{KF15}. For bounded secret and noise, and a prime modulus polynomial in the dimension~$d$, Lin and Vasudevan~\cite{LV26} prove that one of them runs in time $2^{O(d/\ln\ln d)}$ from fewer than $d$ samples. That bound is asymptotic. For these reasons, it is quite possible that the true cost is lower. We have not investigated how small the parameters could be for the purposes of the corollary alone.

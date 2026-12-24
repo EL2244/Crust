@@ -1,0 +1,16 @@
+import NistP.Small.X86.Parts.RowsSET
+import Isa.Include
+open NistP Isa Isa.Core Isa.X86 NistP.Small NistP.Small.X86 NistP.Small.X86.Routine
+/-- What fails: the handlers, the sweeps, or the runs -/
+def failing (p : Program) (D : Dump) (rs : List Routine) (l : Parts) (F : Field) (P : Params) (tb : List (Option Fn)) (le : ℕ → ℕ → Bool) (asks : List Contract) (ready : List Ready) (mask : ℕ) (secret public' : List ℕ) : List String :=
+  let pace (i : ℕ) := (pacesAt D mask mask i).headD 0
+  let runs (l : List ℕ) := l.map fun i => (D.paced (pace i)).run i
+  let (hs, ws, bl, bd) : List (Routine × List (ℕ × Contract)) × List (Routine × List (ℕ × List Isa.Place × Contract)) × List (ℕ × Contract) × List (ℕ × Contract) := (rs.map fun r : Routine => (r, r.handlers p F (runs secret)), rs.map fun r : Routine => (r, r.wides p F (runs public')), belowFound p F (runs secret), boundFound p (runs public'))
+  let a := asks.map askReady ++ ready ++ bl.map (askReady ·.2) ++ hs.flatMap fun (r, h) => h.map (r.ready ·.2)
+  let b := asks.map askReady ++ bd.map (boundReady ·.2) ++ ws.flatMap fun (r, h) => h.map r.wideReady
+  let d := (unitsOf p F P.p P.n tb a (findUnits p F a [runs secret])).getD (.start [])
+  let w := (wideUnits p F P.p P.n tb b (widenAll p (findUnits p F b [runs public']))).getD (.start [])
+  (hs.map (fun x => (x.1.label, List.all x.2 (x.1.handlerOk p F l))) ++ ws.map (fun x => (x.1.label, List.all x.2 (x.1.wideOk p F l))) ++ [("below", bl.all (belowOk p F)), ("bound", bd.all (boundOk p)), ("room", secret.all fun i => rs.all fun r => r.pub || r.point != (i == 1) || r.used + 16 + 16384 ≤ depth (D.run i))] ++
+    secret.map (fun i : ℕ => (toString i, caseOk p F le d D ([pace i], i))) ++ public'.map fun i : ℕ => (toString i, settledOk p F le w D ([pace i], i))).filterMap fun x : String × Bool => if x.2 then none else some x.1
+found failed : List String := ((parseFiles [(true, include_str "DIR/machine.S")]).toOption.map fun r => failing r.prog CASE).getD []
+#print failed

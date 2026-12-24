@@ -1,0 +1,57 @@
+package fastp
+
+import "fmt"
+
+// kind is what the proofs take from formats: all but the paces. Words reads the literals.
+func kind(l ...format) (s string) {
+	for _, f := range l {
+		f.pace = pace{}
+		s += fmt.Sprintf("%v\n", f)
+	}
+	return s
+}
+
+var literals = [2]format{*format384, *format521} // before init
+
+// form chooses as init does on a core of the kind. ifmaFormats knows two kinds.
+func form(name string) {
+	models := map[string]uint32{"Narrow": 0x806f0, "Wide": 0xa00000}
+	model, ifma := models[name]
+	if !ifma {
+		choose(map[string]string{"Words": "go", "Pairs": "avx2"}[name])
+		return
+	}
+	of := func(vendor, model uint32) []format { a, b, c, d := ifmaFormats(vendor, model); return []format{a, b, c, d} }
+	kinds := map[string]bool{}
+	for _, m := range models {
+		kinds[kind(of(0, m)...)] = true
+		for i, f := range of(0, m) {
+			if f.units = (units{}); kind(f) != kind(literals[min(i, 1)]) {
+				panic("literals")
+			}
+		}
+	}
+	for m := range uint32(1 << 20) { // family and model, as cpuModel gives them
+		if m&^0xffff == 0 || m&0xff == 0 {
+			for _, vendor := range []uint32{0, genuineIntel, authenticAMD} {
+				if !kinds[kind(of(vendor, m<<4)...)] {
+					panic("another kind")
+				}
+			}
+		}
+	}
+	a, b := &configs384[len(configs384)-1], &configs521[len(configs521)-1]
+	made := func(f func(int) field) format {
+		p := f(8).(*planes)
+		if p.pace != p.format.pace || fmt.Sprint(p.units) != fmt.Sprint(p.format.units) {
+			panic("copies")
+		}
+		return *p.format
+	}
+	if a.name != "ifma" || b.name != "ifma" || a.public != nil || a.secret != nil ||
+		kind(made(a.newField), made(b.newField), made(b.public), made(b.secret)) != kind(of(cpuModel())...) {
+		panic("init")
+	}
+	f := of(0, model)
+	a.newField, b.newField, b.public, b.secret = f[0].newField, f[1].newField, f[2].newField, f[3].newField
+}

@@ -1,0 +1,7 @@
+import Proof.Left.Ran.neon.Keys
+namespace PQ.Left.neon
+set_option maxRecDepth 100000
+set_option maxHeartbeats 0
+set_option Elab.async false
+left_run sign_mu44 Text.neon (dsaTable Dsa.neonB) dsaKeys "fastpq_mldsa44_sign_mu_neon" (dsaJob Dsa.neonB 44 (some .signMu))
+end PQ.Left.neon

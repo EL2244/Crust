@@ -1,0 +1,3 @@
+import { figure } from "./kit.mjs";
+import { region } from "./atlas-regions.mjs";
+export default figure({ w: 940, pad: 14, alt: "Designs in which each signer tests its own part, plotted at the bytes that a signer sends. Rows are ordered by how the nonce is held, how many sign and the trust assumption. Rime, Mithril and Pebble serve a few unaided signers. Under a majority Rime on a ramp stands short of the goal. For many unaided signers key-free proofs over 2 to the 64 signatures need thousands of attempts on fresh pieces with no steering, and Rime with earned responses appears there as a short-life form." }, (f) => region(f, "split"));

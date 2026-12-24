@@ -1,0 +1,5 @@
+# Code for shared digests
+
+`figures.py` computes the figures in [Sharing Fiat–Shamir digests under one Merkle root](../../../notes/recursion/shared-challenge-digests.md), and `figures.out` holds its output. It needs Python with numpy, runs in about ten seconds, and takes the base construction's parameters and bound from [`shared/merge-bound`](../../shared/merge-bound).
+
+It gives the size of a merge proof that also checks the clock's paths, the final proof and the bound of Theorem 2 at those sizes, the cost when wallets use a clock too, the terms of Propositions 3 and 4, the number of columns that copies of one wallet open, the size of an echo, and the on-chain bytes. The bytes are estimates for the encoding described in Section 4. A clock makes one root per second, so the 75 seconds of a block have 75 roots. A block with its own table of roots is taken to need 60 more, since 910 payments merge in ten levels and a level takes six ticks, one for each round. The 9.3 bytes per payment for these 135 roots are rounded up to 10. A block of 75 payments merges in seven levels, so its own table has 117 roots.

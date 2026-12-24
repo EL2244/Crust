@@ -1,0 +1,64 @@
+import MoulinUnaided.Carries.Proof.Active.EngineCalls
+import MoulinUnaided.Carries.Proof.Active.EngineThree
+import MoulinUnaided.Carries.Proof.EngineWire.Ideal
+import MoulinUnaided.Carries.Proof.EngineWire.MidMove
+import MoulinUnaided.Carries.Proof.EngineWire.Parts
+import MoulinUnaided.Carries.Proof.EngineWire.Real
+import MoulinUnaided.Proof.Active.EngineTop
+/-! # An adversary that cuts sides gives one in the engine's network -/
+set_option maxRecDepth 8000
+noncomputable section
+namespace MoulinUnaided.EngineWire.Apart
+open Common Common.Channels Moulin.Engine Classical Function
+open scoped ENNReal
+variable {G : Setup} {α : Type} {F : Face G} {Γ : Suite G}
+
+/-- From a random function of plain inputs to ideal tags, ciphertexts and tosses. -/
+theorem open_midC (ρ : Rules G) (L : Limits) (K : After F α) {A : Attacker F Γ α} {n q} (hA : Bounded A n q) :
+    (Env.random K.ν).Pr (aside (fun _ => unif _) (openGameC ρ L K A)) ≤ (Env.random K.ν).Pr (midGameC ρ L K A) + guesses Γ n q := by
+  have calls {o : Prim Γ → Bool} {a b c} (w : Weighs o a b c) : (wholeC ρ L K A).Calls o ((256 * a + 4 * c) * n + b * q) :=
+    fun s y => calls_inside _ _ (calls_wired w L hA _) _
+  have c := prims_le Tosses.claim (calls (o := isTest) (a := 1) (b := 0) (c := 0) fun x => by simp)
+    (calls (o := isHash) (a := 0) (b := 1) (c := 0) fun x => by simp) (calls (o := isStep) (a := 0) (b := 0) (c := 1) fun x => by simp)
+  rw [← open_wholeC, ← mid_wholeC] at c
+  have fin (x : ℝ≥0∞) (hx : x ≠ ⊤) : x / Fintype.card Piece ≠ ⊤ := ENNReal.div_ne_top hx (Nat.cast_ne_zero.2 Fintype.card_ne_zero)
+  have f1 := fin (2 * (((256 * 0 + 4 * 0) * n + 1 * q + ((256 * 0 + 4 * 1) * n + 0 * q) * 130 : ℕ) : ℝ≥0∞) ^ 2) (by finiteness)
+  have f2 : (((256 * 1 + 4 * 0) * n + 0 * q : ℕ) : ℝ≥0∞) * (Fintype.card Γ.Tag : ℝ≥0∞)⁻¹ ≠ ⊤ :=
+    ENNReal.mul_ne_top (ENNReal.natCast_ne_top _) (by simp)
+  have r := toReal_le_add (mean_ne_top _ fun _ => ind_le_one _) (ENNReal.add_ne_top.2 ⟨f2, by
+    unfold Tosses.guesses; exact ENNReal.add_ne_top.2 ⟨ENNReal.add_ne_top.2 ⟨f1, f1⟩, f1⟩⟩) c
+  unfold Tosses.guesses at r
+  rw [ENNReal.toReal_add f2 (ENNReal.add_ne_top.2 ⟨ENNReal.add_ne_top.2 ⟨f1, f1⟩, f1⟩),
+    ENNReal.toReal_add (ENNReal.add_ne_top.2 ⟨f1, f1⟩) f1, ENNReal.toReal_add f1 f1] at r
+  simp only [ENNReal.toReal_div, ENNReal.toReal_mul, ENNReal.toReal_pow, ENNReal.toReal_natCast, ENNReal.toReal_ofNat,
+    ENNReal.toReal_inv, card_cast card_piece] at r
+  have p (x : Prog K.Z K.V Prop) : (Env.random K.ν).Pr x = (mean (lawWith (ro K.ν) x fun _ => none) fun r => ind r.1).toReal := by
+    rw [Env.pr_eq_mean]; exact congrArg _ (mean_pure ..)
+  rw [← p, ← p] at r
+  have g : guesses Γ n q = 256 * n * (Fintype.card Γ.Tag : ℝ)⁻¹ + 3 * (2 * (q + 520 * n : ℝ) ^ 2 / 2 ^ 512) := by
+    rw [guesses]; generalize (2 : ℝ) ^ 512 = y; ring
+  rw [g]
+  push_cast at r
+  rw [show (0 * n + 1 * q + (4 * n + 0 * q) * 130 : ℝ) = q + 520 * n by ring, zero_mul, add_zero] at r
+  linarith
+theorem toNetworkC : ToNetworkC := fun G α K ρ Γ L B n q hG hρ hK hB => by
+  intro P
+  obtain ⟨h₁, h₂⟩ : Prog.Same _ _ ∧ ∀ x, Prog.Same _ _ := actAlikeC G α K.face P ρ Γ L B
+  rw [aside, ((h₁.serve _ _).map _).pr _, chance_same _ h₂]
+  exact (open_midC ρ L P hB.bounded).trans (add_le_add_left
+    ((middleC shapesC neversC plants G α K ρ Γ L _ n q hG hρ hK hB.bounded).trans (idealsC G α K ρ Γ L _ hG hρ)) _)
+attribute [local irreducible] gameC gameOneC gameTwoC gameThreeC openPartsC guarded compileParts guesses Prog.Below Prog.Calls aside Env.Pr in
+theorem compiles_ofC (h₁ : ToOneC) (h₂ : ToTwoC) (h₃ : GuardedC) : CompilesC := fun G α K ρ Γ Φ L A n q hG hρ hK hA => by
+  intro P
+  let E := Env.random P.ν
+  have a₁ : (gameC Φ ρ L P A).Below (gameOneC Φ ρ L P A) := h₁ _ _ _ _ Φ ρ L P A
+  have a₂ : E.Pr (aside (fun _ => unif _) (gameOneC Φ ρ L P A)) ≤
+    E.Pr (aside (fun _ => unif _) (Prod.fst <$> (gameTwoC Φ ρ L P A).serve probe fun _ => none)) := h₂ _ _ _ _ Φ ρ L P A
+  have a₃ : (gameTwoC Φ ρ L P A).Calls Sum.isRight (256 * n) := fewTestsC _ _ _ _ Φ ρ L P A n q hA
+  have a₄ : (gameThreeC Φ ρ L P A).Below (openPartsC ρ L P (guarded Φ A)) := fromThreeC _ _ _ _ Φ ρ L P A
+  have b := guess _ _ _ _ (OneKey.tabled E (Handle G × In G) (Γ.Tag × Dealt)) _ _ a₃
+  rw [OneKey.pr_tabled, OneKey.pr_tabled, Nat.cast_mul, Nat.cast_ofNat] at b
+  have c := (fixed _ _ _ _ E ((gameTwoC Φ ρ L P A).via refuse) (gameThreeC Φ ρ L P A) (h₃ _ _ _ _ Φ ρ L P A hρ)).trans
+    ((below_aside E a₄).trans (toNetworkC G α K ρ Γ L _ n q hG hρ hK (hA.guarded Φ)))
+  exact ((below_aside E a₁).trans a₂).trans (b.trans (add_le_add_left c _))
+end MoulinUnaided.EngineWire.Apart

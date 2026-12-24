@@ -1,0 +1,98 @@
+pub const SMALL: u64 = 4; pub const NEVER: u64 = u32::MAX as u64;
+/// Firmware constants by branch id: epoch length, slot fee, open parts. 1 to 3 are simulation branches.
+pub fn firmware(branch: u64) -> Option<(u64, u64, bool)> { match branch % 100 { 1 => Some((10, 150, true)), 2 => Some((10, 150, false)), 3 => Some((80, 150, false)), 11 => Some((4096, 250, false)), 12 => Some((4096, 150, false)), _ => None } }
+/// keys: direct, chain, identity, channel. The index names the branch.
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct Member { pub name: u64, pub net: u64, pub index: u64, pub keys: [Dg; 4] }
+impl Member { fn words(&self) -> Vec<u64> { [&[self.name, self.net, self.index][..], &self.keys.concat()].concat() } pub fn id(&self) -> Dg { h2("id", &bytes(&self.words())) }
+    fn read(w: &[u64]) -> Member { Member { name: w[0], net: w[1], index: w[2], keys: std::array::from_fn(|i| w[3 + 4 * i..7 + 4 * i].try_into().unwrap()) } } }
+/// Z. A leaf is (chain?, from, until, member, member); keys follow from the ids. dlg: delegate and owner.
+#[derive(Clone, Debug, PartialEq)] pub struct Contents { pub net: u64, pub ids: Vec<Member>, pub tpl: Vec<[u64; 5]>, pub vs: Dg, pub bulk: bool, pub generation: u64, pub dlg: Option<(Member, u64)>, pub cap: u64, pub obit: bool }
+impl Contents { fn words(&self) -> Vec<u64> { let mut w = [&self.vs[..], &[self.net, self.bulk as u64, self.generation, self.cap, self.obit as u64, self.dlg.map_or(0, |d| 1 + d.1), self.ids.len() as u64, self.tpl.len() as u64], &self.tpl.concat()].concat(); for m in self.ids.iter().chain(self.dlg.as_ref().map(|d| &d.0)) { w.extend(m.words()); } w }
+    fn read(w: &[u64]) -> Option<Contents> { let h = w.get(..12)?; let (n, t) = (h[10].min(9) as usize, h[11].min(9) as usize); let m: Vec<_> = w.get(12 + 5 * t..)?.chunks_exact(19).map(Member::read).collect();
+        let z = Contents { net: h[4], ids: m.get(..n)?.to_vec(), tpl: w[12..12 + 5 * t].chunks(5).map(|c| c.try_into().unwrap()).collect(), vs: h[..4].try_into().unwrap(), bulk: h[5] == 1, generation: h[6], dlg: if h[9] > 0 { Some((*m.get(n)?, h[9] - 1)) } else { None }, cap: h[7], obit: h[8] == 1 }; z.form().ok().map(|_| z) }
+    fn form(&self) -> R<()> { let n = self.ids.len() as u64; must!("dev.z.gen", self.generation < 16); must!("dev.z.slots", self.tpl.len() < 8); if n > 8 || self.tpl.len() > 8 || self.tpl.iter().any(|l| l[0] > 1 || l[3] >= n || l[4] >= n) || self.dlg.is_some_and(|d| d.1 >= n) { Err("dev.form") } else { Ok(()) } }
+    pub fn policy(&self) -> Policy { let k = |i: u64, j: u64| self.ids[i as usize].keys[j as usize]; Policy::new(self.tpl.iter().map(|l| Leaf { alg: 1, from: l[1], until: l[2], aka: k(l[3], l[0]), akb: k(l[4], l[0]) }).collect(), self.vs) }
+    pub fn hash(&self) -> Dg { h2("Z", &bytes(&self.words())) } pub fn ids(&self) -> Vec<Dg> { self.ids.iter().map(|m| m.id()).collect() }
+    pub fn cmp(&self, bit: bool) -> Dg { h2("Zbit", &bytes(&[&(if on("dev.cmp.z") { self.hash() } else { Z })[..], &[(bit && on("dev.cmp.bit")) as u64]].concat())) }
+    fn chain(&self, o: u64, recv: u64) -> bool { self.tpl.iter().any(|l| l[..2] == [1, 0] && l[2] > recv.saturating_add(128) && l[3..] == [o, o]) }
+    fn quorums(&self, name: &'static str) -> impl Iterator<Item = &[u64; 5]> { self.tpl.iter().filter(move |l| l[0] == 0 && l[2] == NEVER && (l[1] == 0 || !on(name))) } }
+/// A medium the host cannot write.
+#[derive(Clone, Default)] pub struct Card { pub z: Vec<Contents>, pub dead: bool }
+/// Account screen. more: what the call adds (string to compare, sub, date, range, cid).
+#[derive(Clone, Default, Debug, PartialEq)] pub struct Id { /** which call shows this screen */ pub call: u8, pub code: u64, pub net: u64, pub name: u64, pub branch: u64, pub index: u64, pub members: Vec<u64>, /** this device's name and position; for a delegate the owner's, then sub */ pub me: Vec<u64>, pub generation: u64, pub leaves: Vec<[u64; 5]>, pub recv: u64, pub bit: bool, pub bulk: bool, pub words: u128, pub more: Vec<u64> }
+impl Id { fn of(self, call: u8) -> Id { Id { call: call * on("dev.call") as u8, ..self } } }
+struct Blob { name: u64, index: u64, recv: u64, bit: bool, nopath: bool, ak: Desc, pol: Dg, uw: Dg, z: Contents }
+impl Blob { fn keys(&self) -> Keys { let mut k = Keys::new(&self.z.vs, self.pol, self.uw); k.net = self.z.net; k } fn tie(&self) -> Dg { if on("dev.tok.pol") { self.pol } else { Z } }
+    fn cid(&self) -> Cid { (delivery::f(&self.z.vs, "aid", &[&self.pol]), self.z.quorums("dev.cid.from").map(|l| [3, 4].map(|i| self.z.ids[l[i] as usize].keys[2])).collect()) } }
+pub enum Src<'a> { Blob(&'a Acct), /** contents, index, tag, bit, own lack of a path */ Tag(&'a Contents, u64, Dg, bool, bool) }
+pub type Ask<'a> = &'a mut dyn FnMut(&Id) -> bool;
+/// aid and the identity keys of each quorum
+pub type Cid = (Dg, Vec<[Desc; 2]>);
+pub fn cid(c: &Cid) -> Dg { h2("cid", &bytes(&[&c.0[..], &c.1.concat().concat()].concat())) }
+pub fn root_msg(aid: &Dg, etas: &[Dg], cl: Mode, i: u64) -> Dg { h2("root", &bytes(&[if on("dev.root.aid") { aid } else { &Z }, &h2("handles", &bytes(&etas.concat()))[..], &[cl as u64, i].map(|x| x * on("dev.root.class") as u64)[..]].concat())) }
+/// The seed, the firmware, the network chosen for the call, and whether a card slot exists.
+pub struct Custody { dev: auth::Device, key: Dg, code: u64, net: u64, path: bool }
+impl Custody { pub fn new(sk: Dg, fw: Fw) -> Custody { Custody::on(sk, fw, 0, true) }
+    pub fn on(sk: Dg, fw: Fw, net: u64, path: bool) -> Custody { let k = delivery::f(&sk, "net", &[&(net * on("dev.net.key") as u64)]); Custody { dev: auth::Device::new(delivery::f(&k, "sig", &[]), fw), key: k, code: delivery::f(&sk, "code", &[])[0] >> 31, net, path } }
+    fn dk(&self, index: u64, u: &str) -> Dg { delivery::f(&self.key, "dev", &[&index, &u]) } pub fn fw(&self) -> Fw { self.dev.fw }
+    /// transparent address i (ideal signature)
+    pub fn xaddr(&self, i: u64) -> Dg { prf(&self.key, 9, i) }
+    fn bare(&self, more: &[u64]) -> Id { Id { code: self.code * on("dev.acc.code") as u64, net: self.net * on("dev.acc.net") as u64, more: more.to_vec(), ..Default::default() } }
+    pub fn show_x(&self, i: u64) -> R<(Id, Dg)> { must!("dev.showx.small", i < SMALL); Ok((self.bare(&[i]).of(2), self.xaddr(i))) }
+    pub fn hot(&self, n: u64, user: Ask) -> R<Dg> { must!("dev.hot.n", n < 4); must!("dev.hot.ask", user(&self.bare(&[n]).of(1))); Ok(self.hot_seed(n)) } fn hot_seed(&self, n: u64) -> Dg { if on("dev.hot") { delivery::f(&self.key, "hot", &[&n]) } else { self.dev.view_seed(0) } }
+    /// public labels only
+    pub fn keygen(&self, index: u64, ty: u64) -> R<HostKey> { self.dev.gen(index, ty).ok_or("auth.dev") }
+    fn me(&self, name: u64, index: u64) -> R<(Member, HostKey)> { let k = self.keygen(index, TY_DIRECT)?; let g = |ty, w| Ok::<_, &'static str>(if w { self.keygen(index, ty)?.ak } else { Z });
+        Ok((Member { name, net: self.net, index, keys: [k.ak, g(TY_CHAIN, index < DELEGATE && (index >= SHARED || index & 1 == 1))?, g(TY_IDENT, index < DELEGATE)?, delivery::f(&self.dk(index, "chan"), "pub", &[])] }, k)) }
+    pub fn id(&self, name: u64, index: u64) -> R<Member> { Ok(self.me(name, index)?.0) }
+    /// the own id, recomputed, in a shared or delegated Z
+    fn own(&self, z: &Contents, index: u64) -> R<HostKey> { z.form()?; must!("dev.z.branch", index >= SHARED); must!("dev.z.role", (index >= DELEGATE) == z.dlg.is_some()); must!("dev.z.net", z.net == self.net); let (m, k) = self.me(0, index)?; let eq = |x: &Member| *x == Member { name: x.name, ..m };
+        must!("dev.z.own", match z.dlg.filter(|_| index >= DELEGATE) { Some(d) => eq(&d.0), None => z.tpl.iter().any(|l| eq(&z.ids[l[3] as usize]) || eq(&z.ids[l[4] as usize])) }); Ok(k) }
+    fn seal(&self, name: u64, z: &Contents, k: HostKey, recv: u64, f: (bool, bool), more: &[u64], user: Ask) -> R<Acct> { let p = z.policy(); let w = [&p.root()[..], &p.uw, &k.ak, &[name, recv, f.0 as u64, f.1 as u64], &z.words()].concat();
+        let a = Acct { index: k.index, blob: delivery::siv(&self.dk(k.index, "blob"), "acct", b"sealed", &bytes(&w)), key: Some(k) }; must!("dev.enrol.ask", user(&self.acc(&self.open(&a)?, None, more).of(4))); Ok(a) }
+    fn open(&self, a: &Acct) -> R<Blob> { let b = delivery::unsiv("dev.blob", &self.dk(a.index, "blob"), "acct", b"sealed", &a.blob).filter(|b| b.len() >= 128).ok_or("dev.blob")?; let (w, ak) = (words(&b[96..]), delivery::dg(&b[64..])); must!("dev.blob.key", a.key.as_ref().map_or(Z, |k| k.ak) == ak);
+        Ok(Blob { name: w[0], index: a.index, recv: w[1], bit: w[2] == 1 && on("dev.blob.bit"), nopath: w[3] == 1 || !on("dev.blob.nopath"), ak, pol: delivery::dg(&b), uw: delivery::dg(&b[32..]), z: Contents::read(&w[4..]).ok_or("dev.form")? }) }
+    fn acc(&self, b: &Blob, e: Option<u64>, more: &[u64]) -> Id { let (z, s) = (&b.z, |n| on(n) as u64); let w = if b.index < SHARED || !on("dev.acc.words") { Z } else if on("dev.acc.keyed") { delivery::f(&self.dk(b.index, "words"), "w", &[&b.pol]) } else { b.pol };
+        Id { name: b.name, branch: b.index / 64 * s("dev.acc.branch"), index: b.index % 64 * s("dev.acc.index"), members: z.ids.iter().map(|m| m.name).collect(), generation: z.generation * s("dev.acc.gen"), me: match z.dlg.filter(|_| b.index >= DELEGATE) { Some(d) => if on("dev.acc.owner") { [&[z.ids[d.1 as usize].name, d.1][..], &b.ak].concat() } else { vec![] }, None => z.ids.iter().enumerate().filter(|m| m.1.keys[0] == b.ak && on("dev.acc.me")).flat_map(|(i, m)| [m.name, i as u64]).collect() }, leaves: z.tpl.iter().filter(|l| e.map_or(true, |e| l[2] >= e && (l[1] <= e || on("dev.acc.dormant")))).copied().collect(), recv: b.recv, bit: b.bit, bulk: z.bulk && on("dev.acc.bulk"), words: w[0] as u128 | (w[1] as u128 & 3) << 64, ..self.bare(more) } }
+    fn alone(&self, index: u64) -> R<(Contents, HostKey)> { let (m, k) = self.me(0, index)?; Ok((Contents { net: self.net, ids: vec![m], tpl: (0..=index & 1).map(|c| [c, 0, NEVER, 0, 0]).collect(), vs: self.dev.view_seed(index), bulk: index >= 48, generation: 0, dlg: None, cap: NEVER, obit: false }, k)) }
+    /// Name or renew; no blob is read.
+    pub fn single(&self, index: u64, name: u64, recv: u64, user: Ask) -> R<Acct> { must!("dev.single.index", index < SHARED); let (z, k) = self.alone(index)?; self.seal(name, &z, k, recv, (false, false), &[], user) }
+    fn share(&self, z: &Contents) -> Dg { delivery::f(&self.key, "vs", &[&Contents { vs: Z, ..z.clone() }.hash()]) }
+    /// Released off the host once the user has compared the ids shown.
+    pub fn contribution(&self, z: &Contents, user: Ask) -> R<Dg> { z.form()?; let own = |m: &Member| m.keys[3] == delivery::f(&self.dk(m.index, "chan"), "pub", &[]); must!("dev.contrib.own", z.ids.iter().filter(|m| own(m)).all(|m| self.id(m.name, m.index).is_ok_and(|y| y == *m))); must!("dev.contrib.ids", user(&Id { members: z.ids.iter().map(|m| m.name).collect(), me: z.ids.iter().enumerate().filter(|m| m.1.keys[3] == delivery::f(&self.dk(m.1.index, "chan"), "pub", &[]) && on("dev.acc.me")).flat_map(|(i, m)| [m.name, i as u64]).collect(), ..self.bare(&z.ids().concat()).of(3) })); Ok(self.share(z)) }
+    fn tag(&self, z: &Contents, bit: bool, np: bool) -> Dg { delivery::f(&self.key, "tag", &[&if on("dev.tag.z") { z.hash() } else { Z }, &(bit as u64 * on("dev.tag.bit") as u64), &(np as u64 * on("dev.tag.nopath") as u64)]) }
+    /// Without a path the card stands for the host.
+    fn issue(&self, name: u64, z: &Contents, k: HostKey, recv: u64, bit: bool, card: &mut Card, user: Ask) -> R<(Acct, Dg)> { must!("dev.enrol.bit", bit || self.path); let a = self.seal(name, z, k, recv, (bit, !self.path), &z.cmp(bit), user); if !card.dead && (a.is_ok() || !on("dev.card.ask")) { card.z.push(z.clone()); } let a = a?; must!("dev.enrol.read", !self.path || card.z.contains(z));
+        Ok((a, self.tag(z, bit, !self.path))) }
+    pub fn enrol(&self, t: &Contents, parts: &[Dg], index: u64, name: u64, recv: u64, bit: bool, card: &mut Card, user: Ask) -> R<(Acct, Dg)> { let (k, g) = (self.own(t, index)?, self.dev.fw.g); if t.dlg.is_some() || t.cap != NEVER || t.obit || parts.len() != t.ids.len() { return Err("dev.form"); }
+        must!("dev.enrol.names", t.ids.iter().enumerate().all(|(i, a)| t.ids[..i].iter().all(|b| a.name != b.name))); must!("dev.enrol.aks", t.ids.iter().enumerate().all(|(i, a)| t.ids[..i].iter().all(|b| a.keys[0] != b.keys[0])));
+        must!("dev.enrol.sets", t.ids.iter().all(|m| m.net == t.net && g.listed(&m.keys[0], TY_DIRECT) && g.listed(&m.keys[1], TY_CHAIN) && g.listed(&m.keys[2], TY_IDENT))); must!("dev.enrol.live", t.quorums("dev.enrol.from").count() > 0); must!("dev.enrol.part", parts.contains(&self.share(t)));
+        self.issue(name, &Contents { vs: if on("dev.enrol.vs") { h2("vs", &bytes(&parts.concat())) } else { t.vs }, ..t.clone() }, k, recv, bit, card, user) }
+    /// Owner's half: Z for the delegate, passed off the host.
+    pub fn lend(&self, a: &Acct, d: &Member, bit: bool, user: Ask) -> R<Contents> { let b = self.open(a)?; must!("dev.lend.ru", b.recv > 0); must!("dev.lend.role", b.index < DELEGATE); must!("dev.lend.id", d.net == self.net && d.index >= DELEGATE && self.dev.fw.g.listed(&d.keys[0], TY_DIRECT)); let o = b.z.ids.iter().position(|m| m.keys[0] == b.ak).unwrap_or(0) as u64;
+        let z = Contents { dlg: Some((*d, o)), cap: if on("dev.lend.cap") { b.recv } else { NEVER }, obit: b.bit, ..b.z.clone() }; must!("dev.lend.ask", user(&self.acc(&b, None, &[d.id(), d.keys[0], z.cmp(bit)].concat()).of(5))); Ok(z) }
+    pub fn borrow(&self, z: &Contents, index: u64, name: u64, recv: u64, bit: bool, card: &mut Card, user: Ask) -> R<(Acct, Dg)> { let k = self.own(z, index)?; let o = z.dlg.ok_or("dev.form")?.1; must!("dev.dlg.cap", recv <= z.cap); must!("dev.dlg.bit", bit >= z.obit);
+        must!("dev.dlg.chain", z.chain(o, recv)); self.issue(name, z, k, recv, bit, card, user) }
+    pub fn renew(&self, s: Src, name: u64, recv: u64, card: &Card, user: Ask) -> R<Acct> { let (z, index, bit, np) = match s { Src::Blob(a) => { let b = self.open(a)?; must!("dev.renew.ru", b.recv > 0); (b.z, b.index, b.bit, b.nopath) } Src::Tag(z, i, t, bit, np) => { must!("dev.renew.tag", self.tag(z, bit, np) == t); (z.clone(), i, bit, np) } };
+        let k = self.own(&z, index)?; must!("dev.renew.fresh", np || card.z.contains(&z)); must!("dev.renew.cap", recv <= z.cap); must!("dev.renew.chain", z.dlg.map_or(true, |d| z.chain(d.1, recv))); self.seal(name, &z, k, recv, (bit, np), &[], user) }
+    pub fn spend_only(&self, z: &Contents, index: u64, name: u64, cert: Option<&(u64, Sig)>, user: Ask) -> R<Acct> { let k = self.own(z, index)?; let p = z.policy();
+        must!("dev.spend.cert", index < DELEGATE || cert.is_some_and(|c| p.leaves.iter().any(|l| l.aka == l.akb && self.dev.fw.g.verify(TY_CHAIN, &l.aka, &auth::chain_msg(&k.ak, &p.root(), c.0), &c.1)))); let mut z = z.clone(); if on("dev.spend.names") { z.generation = 0; for (i, m) in z.ids.iter_mut().enumerate() { m.name = i as u64; } } self.seal(name, &z, k, !on("dev.spend.ru") as u64 * 999, (false, !self.path), &[], user) }
+    pub fn export(&self, a: &Acct, from: u64, user: Ask) -> R<Keys> { let b = self.open(a)?; must!("dev.export.from", from < 1 << 20); must!("dev.export.ask", user(&self.acc(&b, None, &[from, 16 * (from / 16).saturating_sub(10 * on("dev.export.back") as u64)]).of(6))); Ok(if on("dev.export.nodes") { b.keys().export(from) } else { b.keys() }) }
+    /// All single indices below n, or the four hot accounts.
+    pub fn export_all(&self, hot: bool, n: u64, user: Ask) -> R<Vec<Keys>> { must!("dev.restore.ask", user(&self.bare(&[hot as u64, n]).of(7))); let f = |d: &Custody, i| { let z = d.alone(i)?.0; let p = z.policy(); let mut k = Keys::new(&z.vs, p.root(), p.uw); k.net = z.net; Ok(k.export(0)) };
+        if hot { (0..4).map(|i| f(&Custody::on(self.hot_seed(i), self.dev.fw, self.net, false), 0)).collect() } else { (0..n.min(SHARED)).map(|i| f(self, i)).collect() } }
+    pub fn certify(&self, a: &Acct, chain: &HostKey, sub: &Desc, until: u64, user: Ask) -> R<Sig> { let b = self.open(a)?; let l = b.z.policy().leaves; must!("dev.cert.leaf", l.iter().any(|l| l.aka == chain.ak && l.akb == chain.ak && (until <= l.until || !on("dev.cert.until")))); must!("dev.cert.sub", self.dev.fw.g.listed(sub, TY_DIRECT)); let m = [&sub[..], &[until]].concat();
+        must!("dev.cert.ask", user(&if on("dev.cert.acc") { self.acc(&b, None, &m) } else { self.bare(&m) }.of(8))); self.dev.delegate(chain, sub, &b.pol, until).ok_or("auth.dev") }
+    pub fn show_sub(&self, index: u64) -> R<Id> { must!("dev.sub.role", index >= DELEGATE); Ok(Id { branch: index / 64, index: index % 64, ..self.bare(&self.keygen(index, TY_DIRECT)?.ak).of(9) }) } pub fn net(&self) -> u64 { self.net }
+    /// A body opens or locates the handle's receipts, so it needs a press.
+    pub fn show_handle(&self, a: &Acct, x: &Idx, user: Ask) -> R<(Id, delivery::Issued)> { let h = self.issued(a, x)?; must!(if x.cl == Mode::P { "dev.handle.p" } else { "dev.handle.c" }, user(&h.0)); Ok(h) }
+    /// more: class, period, warning, packed (slot, device, number)
+    fn issued(&self, a: &Acct, x: &Idx) -> R<(Id, delivery::Issued)> { let b = self.open(a)?; must!("dev.idx", x.within(b.z.bulk || !on("dev.idx.bulk"))); must!("dev.recv.handle", delivery::deadline(x.i) <= b.recv); Ok((self.acc(&b, Some(16 * x.i), &[x.cl as u64, x.i, (b.bit || x.cl == Mode::M && on("dev.recv.m")) as u64, (x.sl as u64) << 32 | (x.d as u64) << 16 | x.j as u64]).of(10), b.keys().issue(x))) }
+    pub fn sign_root(&self, a: &Acct, ident: &HostKey, xs: &[Idx], user: Ask) -> R<(Vec<delivery::Issued>, Sig)> { let (b, x0) = (self.open(a)?, xs.first().ok_or("dev.form")?); must!("dev.root.kind", xs.iter().all(|x| x.cl != Mode::M && (x.cl, x.i) == (x0.cl, x0.i))); must!("dev.root.p", x0.cl != Mode::P || xs.len() <= 16); must!("dev.root.key", b.z.ids.iter().any(|m| (m.keys[0], m.keys[2]) == (b.ak, ident.ak)));
+        let (h, c) = (xs.iter().map(|x| Ok(self.issued(a, x)?.1)).collect::<R<Vec<_>>>()?, b.cid()); must!("dev.root.ask", user(&self.acc(&b, Some(16 * x0.i), &[&cid(&c)[..], &[x0.cl as u64, x0.i, xs.len() as u64]].concat()).of(11)));
+        let s = self.dev.ident_with(ident, &|| root_msg(&c.0, &h.iter().map(|h| h.eta).collect::<Vec<_>>(), x0.cl, x0.i)).ok_or("auth.dev")?; Ok((h, s)) }
+    pub fn show_cid(&self, a: &Acct) -> R<(Id, Cid)> { let b = self.open(a)?; must!("dev.cid.ru", b.recv > 0); must!("dev.cid.role", b.index < DELEGATE); let c = b.cid(); Ok((self.acc(&b, None, &cid(&c)).of(12), c)) }
+    pub fn contact(&self, name: u64, expiry: u64, c: &Cid, user: Ask) -> R<Vec<u8>> { must!("dev.con.quorum", !c.1.is_empty()); must!("dev.con.ask", user(&self.bare(&[&cid(c)[..], &[name, expiry]].concat()).of(13))); Ok(delivery::siv(&self.dk(!0, "contact"), "con", &[], &bytes(&[&[name, expiry][..], &c.0, &c.1.concat().concat()].concat()))) }
+    fn via(&self, v: &Via, cl: Mode, i: u64, e: u64) -> R<(Dg, u64, u64, Dg)> { let b = delivery::unsiv("dev.con.token", &self.dk(!0, "contact"), "con", &[], &v.contact).filter(|b| b.len() >= 48).ok_or("dev.con.token")?; let (w, c): (_, Cid) = (words(&b[..16]), (delivery::dg(&b[16..]), b[48..].chunks_exact(64).map(|q| [delivery::dg(q), delivery::dg(&q[32..])]).collect()));
+        must!("dev.con.expiry", e <= w[1]); must!("dev.root.in", v.etas.contains(&v.eta)); let m = root_msg(&c.0, &v.etas, cl, i); let ok = |k: &Desc| v.sigs.iter().any(|s| self.dev.fw.g.verify(TY_IDENT, k, &m, s));
+        must!("dev.root.quorum", if on("dev.root.sets") { c.1.iter().any(|q| q.iter().all(ok)) } else { c.1.concat().iter().filter(|k| ok(k)).count() > 1 }); Ok((v.eta, w[0], w[1], cid(&c))) } }

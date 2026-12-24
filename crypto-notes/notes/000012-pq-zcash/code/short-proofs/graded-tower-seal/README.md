@@ -1,0 +1,13 @@
+# Bounds for the graded tower and the seal
+
+The scripts in this folder compute figures for [the graded tower and the seal](../../../notes/short-proofs/graded-tower-seal.md). Running `sh run.sh` executes the first five, which need only Python, in roughly a minute, and the output of each `NAME.py` is in `NAME.out`.
+
+- `bounds.py` imports the nested quantum bound from the [scripts for graded towers](../../recursion/graded-proof-towers/) and works out the Appendix A figures that those scripts leave unprinted: the queries faced at each level, a few additional cases of the bound, blocks of 6,000 payments with and without memos (for which it reruns [the counts of the loads](../../recursion/graded-proof-towers-proofs/load_counts.py)), the classical sums, the gap between the hand-offs and their conclusion, and the classical bound without a cap on honest work. As the appendix explains, the gate prices in these bounds are guesses.
+- `record_cost.py` breaks the gates of a single query to the record into their parts, at the table sizes where the bounds reach 1. It executes [the circuit for slots and keys](../../recursion/graded-proof-towers-proofs/chain_circuit.py) at each end of every range and prints the circuit's count next to the one the formula predicts.
+- `levels.py` uses [the bounds for folded openings](../folded-tower-openings/level_bits.py) to compute the round errors of the graded batch, whose commitment levels are listed in `levels.tsv`. It further reports how many bits published counts leave to these levels and to those of the seal (Appendix F).
+- `hiding_and_lean.py` evaluates the Appendix C hiding bounds together with the Appendix D bounds. The latter are proved in Lean in [the recursive ledger's folder](../../../lean/shared/recursive-ledger/) and, for the batch's lattice signatures, in [the graded towers folder](../../../lean/recursion/graded-proof-towers/).
+- `signer_and_lines.py` computes the Appendix E bounds for the signer (the cover lemma, the cipher form and hosts' keys) as well as the Appendix F counts of lossy lines.
+- `figure.py` draws the page's figure from the saved runs of [the tower](proofs/README.md) and of [the seal](../../recursion/masked-wallet-aggregation/prototype/). It needs matplotlib.
+- `committed_rounds.py` estimates what the history proof would cost if it committed to its Keccak rounds (Appendix A). It times [the history prover](../../sets/pruned-epoch-nonspend/), which has to be built first, and scales its phases, so `run.sh` leaves it out. `committed_rounds.out` is a run on one core of a Xeon with AVX-512 and GFNI.
+
+[`proofs/`](proofs/) makes the graded tower's circuit file, runs Lean's check on it, and measures its proofs (Appendices B, D and F).

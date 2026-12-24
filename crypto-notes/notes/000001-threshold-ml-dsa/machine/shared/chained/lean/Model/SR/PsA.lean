@@ -1,0 +1,176 @@
+import Model.SR.PhG
+import Model.SR.EmU
+import Model.SR.FnA
+import Model.SR.AvE
+namespace E2E.SR
+open Lean.Grind MM Fields Classical Skel E2E E2E.RO Dist
+variable {K : Kem1} {c : Cx} {s : RWorld K} {x y : SB K} {σ : Sh K} {z v : RW K} {P Q : RProc K} {κ κ' : Kap} {k k' : Key}
+  {nm nm' th th' th'' : Y} {m m' : Inner}
+
+theorem pG_mem {U : Setup} (hb : P.hd.kind = .batch) {j : Id} : j ∈ pG U P ↔ j ∈ (U.par P.hd).S ∧ j ≠ P.i := by
+  unfold pG RProc.at; simp [hb]
+theorem pG_eq {U : Setup} (e1 : Q.hd = P.hd) (e2 : Q.i = P.i) : pG U Q = pG U P := by unfold pG RProc.at; rw [e1, e2]
+theorem toG_eq {U : Setup} (e1 : Q.hd = P.hd) (e2 : Q.i = P.i) (n : Tn) : toG U Q n = toG U P n := by unfold toG RProc.at; rw [e1, e2]
+theorem PSent.batch (h : PSent c s x σ P κ k nm th th' m) : P.hd.kind = .batch := let ⟨_, _, _, _, _, _, _, R, _⟩ := h.rdy; R.1
+theorem PSent.lt (h : PSent c s x σ P κ k nm th th' m) : ∀ j ∈ pG c.U P, P.pk j < x.1.names.length := fun j hj =>
+  let ⟨_, _, co, _⟩ := h.core; co.pk_lt j (pG_others hj)
+theorem ps_partySlot (I : Inv c none s x σ z) (h : PSent c s x σ P κ k nm th th' m) :
+    ∃ Q m₁ ρ P' cm, PPartySlot c s x σ z Q m₁ ρ P' cm k ∧ ρ.rid = κ.1 ∧ Twin c.U x.1 P Q := by
+  obtain ⟨_, _, _, _, a, b, e, R, _⟩ := h.rdy
+  obtain ⟨Q, m₁, ρ, P', cm, St, er, tw, -⟩ := ready_partySlot (k := k) I a b e R h.key.1
+  exact ⟨Q, m₁, ρ, P', cm, St, er, tw⟩
+theorem PSent.same (I : Inv c none s x σ z) (h : PSent c s x σ P κ k nm th th' m) (h' : PSent c s x σ Q κ' k' nm' th th'' m') :
+    κ' = κ ∧ k' = k ∧ nm' = nm ∧ th'' = th' ∧ Q.hd = P.hd ∧ (P.i = Q.i → Twin c.U x.1 P Q ∧ m = m') := by
+  have so := I.sound
+  have e := Hs.inj so h.sign h'.sign
+  injection e with e1 e2 e3
+  obtain ⟨_, _, ρ, R, a, b, er, rd, et⟩ := h.rdy
+  obtain ⟨_, _, ρ', R', a', b', er', rd', et'⟩ := h'.rdy
+  obtain ⟨-, -, -, -, _, -, ch, -⟩ := id rd
+  obtain ⟨-, -, -, -, _, -, ch', -⟩ := id rd'
+  rw [et] at ch; rw [et', ← e1] at ch'
+  obtain ⟨r1, r2, -⟩ := ChainB.inj so ch ch'
+  have ek : κ' = κ := Prod.ext r1.symm (Prod.ext e1.symm (Prod.ext e2.symm e3.symm))
+  subst ek
+  obtain ⟨_, co⟩ := a.core'; obtain ⟨_, co'⟩ := a'.core'
+  have en := (co.same_rid so co' (er.trans er'.symm)).2.1
+  have e4 : k' = k := Option.some.inj (h'.key.1.symm.trans (r2 ▸ h.key.1))
+  subst e4
+  have e5 : th'' = th' := h'.view.fn h.view
+  subst e5
+  refine ⟨rfl, rfl, Option.some.inj (h'.key.2.symm.trans (en ▸ h.key.2)), rfl, r2.symm, fun ei => ?_⟩
+  obtain ⟨A, _, _, _, _, S1, f1, t1⟩ := ps_partySlot I h
+  obtain ⟨B, _, _, _, _, S2, f2, t2⟩ := ps_partySlot I h'
+  have eth : P.th = Q.th := t1.eqs.2.2.1.symm.trans ((S1.same I S2 (f2.trans f1.symm)).1.symm.trans t2.eqs.2.2.1)
+  have tw := (I.toInv0.base.twin a a' ei eth).1
+  have q := tw.rest
+  have eo : Q.out = P.out ∧ Q.share = P.share := by rw [q]; exact ⟨rfl, rfl⟩
+  have m1 : m.1 = m'.1 := by rw [h.ent, h'.ent, eo.1, eo.2]
+  have g := h'.tags
+  rw [← m1, toG_eq tw.eqs.1 tw.eqs.2.1] at g
+  refine ⟨tw, Prod.ext m1 (tw.tags (fun e he => ?_) h.tags g)⟩
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.1 he
+  exact pG_others hj
+theorem PSent.sh {σ' : Sh K} (h : PSent c s x σ P κ k nm th th' m) (e : σ' = { σ with lau := σ'.lau, pm := σ'.pm, precs := σ'.precs }) :
+    PSent c s x σ' P κ k nm th th' m := by
+  generalize σ'.lau = a, σ'.pm = b, σ'.precs = d at e
+  subst e
+  have r : Reg c s x { σ with lau := a, pm := b, precs := d } = Reg c s x σ := by
+    funext n P m hs ρ; exact propext ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5⟩, fun h => ⟨h.1, h.2, h.3, h.4, h.5⟩⟩
+  have q : Ready c s x { σ with lau := a, pm := b, precs := d } = Ready c s x σ := by
+    funext P Q t; unfold Ready Last Lists Ent Open; rw [r]
+  exact ⟨q ▸ h.rdy, h.key, h.beg, h.mu, h.sign, h.view, h.ent, h.tags⟩
+/-- All honest signers have begun. -/
+def AllBegun (c : Cx) (s : RWorld K) (x : SB K) (σ : Sh K) (hd : Head) (κ : Kap) (k : Key) (nm th th' : Y) : Prop :=
+  ∀ j ∈ (c.U.par hd).hon (c.U.par hd).S, (κ, j) ∈ σ.beg ∧ ∃ Q m, PSent c s x σ Q κ k nm th th' m ∧ Q.i = j
+theorem PSent.begun (I : Inv c none s x σ z) (h : PSent c s x σ P κ k nm th th' m)
+    (a : ∀ j ∈ pG c.U P, isVal (x.1.name (P.pk j)) = true ∨ (look x.1.priv (x.1.name (P.pk j), .vtag j P.i th none)).isSome ∨
+      ∃ Q κ' k' nm' th'' m', PSent c s x σ Q κ' k' nm' th th'' m' ∧ Q.i = j) : AllBegun c s x σ P.hd κ k nm th th' := fun j hj => by
+  obtain ⟨_, _, co, _⟩ := h.core
+  have hb := h.batch
+  obtain ⟨j1, j2⟩ := tw_mem_hon.1 hj
+  have fin : ∀ Q κ' k' nm' th'' m', PSent c s x σ Q κ' k' nm' th th'' m' → Q.i = j →
+      (κ, j) ∈ σ.beg ∧ ∃ Q m, PSent c s x σ Q κ k nm th th' m ∧ Q.i = j := fun Q κ' k' nm' th'' m' g e => by
+    obtain ⟨rfl, rfl, rfl, rfl, -⟩ := h.same I g
+    exact ⟨e ▸ g.beg, Q, m', g, e⟩
+  by_cases e : j = P.i
+  · exact fin P _ _ _ _ _ h e.symm
+  have hg := (pG_mem (U := c.U) hb).2 ⟨j1, e⟩
+  rcases a j hg with q | q | ⟨Q, _, _, _, _, _, g, e⟩
+  · rw [((I.toInv0.says co).pk j (pG_others hg)).2.1 q] at j2; cases j2
+  · obtain ⟨u, q⟩ := Option.isSome_iff_exists.1 q
+    obtain ⟨Q, _, _, _, _, _, g, e, -⟩ := I.ps.tag _ _ _ _ _ q
+    exact fin Q _ _ _ _ _ g e
+  · exact fin Q _ _ _ _ _ g e
+/-- The record behind a name of kind none. -/
+theorem ps_named (I : Inv c none s x σ z) {i ids l} (h : .vk th i none ids l ∈ x.1.names) : ∃ ρ m P sk,
+    look σ.precs (.vk th i none ids l) = some ρ ∧ PSent c s x σ P ρ.κ ρ.k ρ.nm th ρ.th m ∧ (ρ.P.pk = P.pk ∧ ρ.P.i = P.i ∧ ρ.P.hd = P.hd) ∧
+      SealedAt x P th none (pG c.U P) sk ∧ x.1.name sk = .vk th i none ids l ∧ P.i = i := by
+  obtain ⟨ρ, hr⟩ := Option.isSome_iff_exists.1 (I.ps.vk _ _ _ _ h)
+  obtain ⟨m, P, t, sk, a, b, d, e, -⟩ := I.ps.recs _ _ hr
+  obtain ⟨_, _, g, _⟩ := d.isVk
+  rw [e] at g; injection g with g1 g2
+  subst g1
+  exact ⟨ρ, m, P, sk, hr, a, b, d, e, g2.symm⟩
+/-- The messages that wait under the name of a clone are its own. -/
+theorem ps_pend (I : Inv c none s x σ z) (h : PSent c s x σ P κ k nm th th' m) {ids l} :
+    ∀ d ∈ x.1.pend, d.sk = .vk th P.i none ids l → d.m = m ∧ d.hs = [] := fun d hd q => by
+  obtain ⟨a, ρ, Q, t, sk, b, -, sl, e, -⟩ := I.ps.pend d hd (by rw [q]; rfl)
+  obtain ⟨_, _, g, _⟩ := sl.isVk
+  rw [e, q] at g; injection g with g1 g2
+  subst g1
+  exact ⟨((h.same I b).2.2.2.2.2 g2).2.symm, a⟩
+
+theorem ps_mono (st : SealStep x z y v) {pr : List (KN K × PRec K)} (hp : ∀ a r, look σ.precs a = some r → look pr a = some r) :
+    Mono s x σ z s y { σ with precs := pr } v := { fn_mono (s := s) (σ := σ) st σ.frecs with precs := hp }
+/-- A step of the store that touches sums of phases only. -/
+theorem ps_left (H : RInv c s x σ z) (st : SealStep x z y v) {pr : List (KN K × PRec K)}
+    (hp : ∀ a r, look σ.precs a = some r → look pr a = some r)
+    (vk : ∀ t i w ids l, .vk t i (some w) ids l ∈ y.1.names → .vk t i (some w) ids l ∈ x.1.names)
+    (op : ∀ n, isPh n = false → (look y.1.opened n).isSome → (n.opens = some .seed ∨ n.opens = some .run ∨ ∃ t i w ids l, n = .vk t i w ids l) →
+      (look x.1.opened n).isSome)
+    (nd : ((y.1.pend.filter (!isFail ·.sk)).map (·.sk)).Nodup) (lk : y.1.link = x.1.link)
+    (pend : ∀ e ∈ y.1.pend, e ∈ x.1.pend ∨ (isPh e.sk = true ∧ e.hs = [] ∧ ∃ ρ, PReg c s y { σ with precs := pr } e.sk ρ e.m))
+    (recs : ∀ n ρ, look pr n = some ρ → look σ.precs n = some ρ ∨ ∃ m, PReg c s y { σ with precs := pr } n ρ m)
+    (pvk : ∀ t i ids l, .vk t i none ids l ∈ y.1.names → .vk t i none ids l ∈ x.1.names ∨ (look pr (.vk t i none ids l)).isSome)
+    (newp : NewP x y (Allowed c none s y { σ with precs := pr } v)) : RInv c s y { σ with precs := pr } v := by
+  have I := H.inv.toInv0; have B := I.ground; have g := st.grow
+  have M : Mono s x σ z s y { σ with precs := pr } v := ps_mono st hp
+  have B' := I.base.grow (s' := s) g st.sound rfl
+  have hw : v.w = z.w := by rw [st.right]
+  have S : Seals c none s y { σ with precs := pr } := by
+    refine { recs := recs_keep I M rfl, vk := fun t i ids l h => I.vk t i ids l (vk _ _ _ _ _ h), pend := ⟨nd, fun e he f => ?_⟩
+             waits := fun n P m hs ρ r o ne => ?_, fvk := fun r i ids l h => fvk_keep I M rfl r i ids l (vk _ _ _ _ _ h)
+             link := by rw [lk]; exact link_keep I M
+             expo := fun n o => ⟨fun q => (expo_keep I M n (op n (by cases n <;> first | rfl | cases q) o (.inr (.inl q)))).1 q,
+               fun q => (expo_keep I M n (op n (by cases n <;> first | rfl | cases q) o (.inl q))).2 q⟩
+             src := I.src.grow g lk
+             precs := fun n ρ h => (recs n ρ h).elim (fun q => let ⟨m, a⟩ := I.ps.recs n ρ q; ⟨m, M.preg B a⟩) id
+             pvk := fun t i ids l h => (pvk t i ids l h).elim (fun q => twSome (hp _) (I.ps.vk _ _ _ _ q)) id
+             ppend := fun e he f => (pend e he).elim (fun q => let ⟨a, ρ, b⟩ := I.ps.pend e q f; ⟨a, ρ, M.preg B b⟩) (·.2) }
+    · rcases pend e he with q | q
+      · exact pend_keep I M e q f
+      · rw [q.1] at f; cases f
+    · have o' : look x.1.opened n = none := by
+        cases q : look x.1.opened n with
+        | none => rfl
+        | some t => rw [g.opened _ _ q] at o; cases o
+      obtain ⟨e, he, q⟩ := I.waits n P m hs ρ (reg_back I M B' r r.entry) o' ne
+      exact ⟨e, g.pend e he, q⟩
+  refine ⟨⟨I.keep M st.sound st.same (.refl I g) rfl rfl (by rw [hw]) (by rw [hw]) (by rw [hw]) (by rw [st.right])
+    (fun k h => .inl (by rw [st.right] at h; exact h)) (known_same B M (.inl rfl)) (fun k h => .inl h) S newp,
+    fun t i ids l => (H.inv.msgs t i ids l).trans ⟨twSome (g.opened _), fun o => op _ rfl o (.inr (.inr ⟨_, _, _, _, _, rfl⟩))⟩,
+    fun t i ids l o => H.inv.burns t i ids l (op _ rfl o (.inr (.inr ⟨_, _, _, _, _, rfl⟩)))⟩,
+    H.shadow, fun Q a => M.pinv B (H.procs Q a), H.len⟩
+theorem ps_patch (H : RInv c s x σ z) {n : KN K} (nf : isFail n = false) (hm : ∀ d ∈ x.1.pend, d.sk = n → d.m = m) :
+    RInv c s x σ (advZ z n m) ∧ Mono s x σ z s x σ (advZ z n m) := by
+  have S := H.inv.same
+  have sm : Same x (advZ z n m) := by
+    refine ⟨S.tau, ?_, ?_, ?_, S.gam⟩
+    · show (_, z.x.2) = _
+      unfold advZ; rw [S.rest]
+    · show _ = (z.x.1.pend.map _).map blankP
+      rw [S.pend, List.map_map]
+      refine List.map_congr_left fun a ha => ?_
+      simp only [Function.comp]; split
+      · rename_i q
+        obtain ⟨b, hb, eb⟩ := List.mem_map.1 (S.pend ▸ List.mem_map_of_mem (f := blankP) ha)
+        have e1 : b.sk = a.sk := congrArg (·.1.sk) eb
+        have e3 := hm b hb (e1.trans q)
+        have e4 : b.m.shape = a.m.shape := congrArg (·.2) eb
+        unfold blankP; dsimp only; rw [← e3, e4]
+      · rfl
+    · show _ = (z.x.1.pend.map _).filter _
+      rw [S.fail]
+      generalize z.x.1.pend = l
+      induction l with
+      | nil => rfl
+      | cons a l ih =>
+        rw [List.map_cons]; split
+        · rename_i q; rw [List.filter_cons_of_neg (by rw [q, nf]; simp), List.filter_cons_of_neg (by dsimp only; rw [q, nf]; simp), ih]
+        · rw [List.filter_cons, List.filter_cons, ih]
+  have st : SealStep x z x (advZ z n m) := ⟨sm, .refl x, H.inv.sound, rfl, rfl⟩
+  exact ⟨ps_left (pr := σ.precs) H st (fun _ _ h => h) (fun _ _ _ _ _ h => h) (fun _ _ h _ => h) H.inv.pend.1 rfl (fun _ h => .inl h)
+    (fun _ _ h => .inl h) (fun _ _ _ _ h => .inl h) (.of_eq rfl _), ps_mono (pr := σ.precs) st fun _ _ h => h⟩
+
+end E2E.SR

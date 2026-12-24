@@ -1,0 +1,182 @@
+import MoulinHelped.Sealed.Keys.RealKem.Stored.Control
+import MoulinHelped.Sealed.Keys.RealKem.Stored.Test
+import MoulinHelped.Sealed.Keys.RealKem.Witness.Within
+import MoulinHelped.Sealed.Keys.Stored.Swaps
+/-! # The two controls, in the scheme with the stand-in for the KEM -/
+noncomputable section
+namespace MoulinHelped.Sealed.Keys.Seen
+open Classical Finset Function Common Common.Threshold
+open Common.Hop (eval fixed_bind fixed_map)
+open MoulinMajority
+open MoulinHelped.Sessions (types Memory)
+open MoulinHelped.Sealed.Seen (needsAt tagsAt On sent put_at Stand)
+open MoulinHelped.Witness hiding honest Keys Ready Signs Hands Stored Named
+open Shared.Games Moulin.Proof
+
+section
+open Keys.Seen.Stand (Mute mute_each mute_tell stand)
+variable {G : Setup} {W : Wire G}
+theorem mute_toEach (s x) : Mute (toEach W s x) := mute_each fun _ => by split_ifs; exacts [mute_tell .., trivial]
+theorem mute_hashed (x) : Mute (hashed W x) := ⟨rfl, fun _ => trivial⟩
+theorem mute_with (f p t) : Mute (meetWith W f p t) := (mute_toEach ..).bind fun _ => Mute.bind (mute_each fun _ => ⟨rfl, fun _ => trivial⟩) fun _ =>
+  (mute_hashed _).bind fun _ => (mute_hashed _).bind fun _ => (mute_toEach ..).bind fun _ => trivial
+theorem mute_on (p t) : Mute (meetOn W p t) := mute_with (fun _ c => c) p t
+theorem mute_reply (dec t s b x z) : Mute (replyOn W dec t s b x z) := Mute.bind (mute_each fun _ => by unfold openIn; split; exacts [trivial, ⟨rfl, fun _ => trivial⟩, trivial]) fun _ =>
+  Mute.bind (mute_each fun _ => mute_hashed _) fun _ => (mute_hashed _).bind fun _ => trivial
+theorem mute_round (dec p t b x) : Mute (roundOn W dec p t b x) := (mute_reply ..).bind fun _ => (mute_toEach ..).bind fun _ => trivial
+theorem mute_rounds (dec p t n x) : Mute (roundsOn W dec p t n x) := by
+  induction n with
+  | zero => trivial
+  | succ n ih => exact ih.bind fun _ => mute_round ..
+theorem mute_swapping (dec N f) : Mute (swapping W dec N f) :=
+  ((((mute_with ..).bind fun _ => mute_rounds ..).bind fun _ => mute_round ..).bind fun _ => mute_rounds ..).bind fun _ => trivial
+theorem mute_bent (dec δ i p t x) : Mute (bentOn W dec δ i p t x) := (mute_reply ..).bind fun _ => by
+  dsimp only; split
+  exacts [(mute_hashed _).bind fun _ => (mute_toEach ..).bind fun _ => trivial, (mute_toEach ..).bind fun _ => trivial]
+theorem mute_closing (dec t x p) : Mute (closing W dec t x p) := (mute_reply ..).bind fun _ => (mute_toEach ..).bind fun _ => (mute_reply ..).bind fun _ =>
+  (mute_toEach ..).bind fun _ => (mute_reply ..).bind fun _ => mute_toEach ..
+theorem mute_bending (dec N S δ i) : Mute (bending W dec N S δ i) := ((((mute_on ..).bind fun _ => mute_rounds ..).bind fun _ => mute_round ..).bind fun _ => mute_rounds ..).bind fun _ => by
+  split
+  · exact ((((mute_on ..).bind fun _ => mute_rounds ..).bind fun _ => mute_bent ..).bind fun _ => mute_round ..).bind fun _ =>
+      (mute_closing ..).bind fun _ => trivial
+  · trivial
+theorem splits {o} {p : Prog (Threshold.Move (RealKem.real stand W)) Threshold.Move.Reply Unit} {y}
+    (my : y ∈ (fixed o ((Model.static fun c => c.T - 1 : Model (RealKem.real stand W)).play G.corrupt fun _ => p)).support)
+    (f : (RealKem.Caught (kept (RealKem.plain y.2)) (fun ρ => o (.inl (.inl (.a ρ)))) ∨ Unpaired (RealKem.plain y.2)) ∧ Budget (RealKem.plain y.2).log ∧ Capped (RealKem.plain y.2).log) :
+    0 < RealKem.reach stand W (RealKem.split true) fun _ => p := by
+  have via {α : Type} (p : Box.X α) : fixed o (p.via fun z => .ask (.inl (.inl z)) .ret) = fixed (fun z => o (.inl (.inl z))) p := by
+    induction p with
+    | ret a => rfl
+    | draw q k ih => exact congrArg q.bind (funext ih)
+    | ask x k ih => exact ih _
+  rw [RealKem.reach, Model.adv, MoulinHelped.Threshold.pr_lazy]
+  refine ENNReal.toReal_pos ((PMF.mem_support_iff _ _).1 (Moulin.Base.Four.Wit.Walk.Walk.lazy (full o) (MoulinHelped.Witness.walk_of_mem_fixed o _ ?_) _ nofun))
+    (PMF.apply_ne_top _ _)
+  rw [fixed_map, Model.game, fixed_bind]
+  refine (PMF.mem_support_map_iff ..).2 ⟨True, (PMF.mem_support_bind_iff ..).2 ⟨y, my, ?_⟩, by simp⟩
+  show True ∈ (fixed o (RealKem.split true () (RealKem.plain y.2))).support
+  rw [RealKem.split, fixed_bind, via, RealKem.fixed_test, PMF.pure_bind]
+  exact (PMF.mem_support_pure_iff ..).2 (eq_true ⟨f.1.imp_left decide_eq_true, f.2.1, fun _ => f.2.2⟩).symm
+theorem carried_calls (c) {p : Net W Unit} {n} (m : Mute p) (h : Law.Calls (fun _ => true) p n) : Law.Calls c (p.via (RealKem.carried (K := stand))) n := by
+  have := Keys.Seen.Stand.carry_calls c () p n m h
+  rwa [show (fun _ : Unit => ()) = id from rfl, LawfulFunctor.id_map] at this
+theorem twin_kept {c : Config (layered W)} {c'} (h : Keys.Seen.Stand.Twin c c') : kept (RealKem.plain c') = kept c ∧ (Unpaired (RealKem.plain c') ↔ Unpaired c) := by
+  simp only [kept, Unpaired, h.log, h.state, and_self]
+end
+theorem real_bends : RealKem.Bends := by
+  obtain ⟨key, cy, W, dec, T, N, len, home, t0, c0, k0, tg, hW, made⟩ := made_with
+  let t := short key
+  let key' : KeyInfo := { key with runNo := code 1, committee := 1 }
+  let M (t' : Task six) (rid : Dig) := t' = .keygen 0 ∧ rid = 0 ∨ t' = t ∧ rid = 1
+  let i₀ : Party six := ⟨0, by decide⟩
+  have h₀ : i₀ ∈ six.members 0 := by decide
+  refine ⟨Keys.Seen.Stand.stand, six, W, dec, Keys.Seen.Stand.zeroed (table Chain.table T 0), N, olds, i₀, key, key', fun j => curve 1 cy (six.point j), cy 0, Keys.Seen.Stand.stand_sized, Keys.Seen.Stand.stand_fail, six_ok, rfl, hW, ⟨by decide, by decide, by decide⟩,
+    ⟨2 ^ 12, by norm_num, six_room, fun δ c => carried_calls c (mute_bending ..) ((pay_bending (fun x => Bool.toNat_le _) dec N olds δ i₀).up (show (N + 21) * 20 ≤ _ by omega)).calls⟩, by decide, by decide, home, rfl, rfl, fun _ _ _ _ => rfl, fun δ hδ => ?_⟩
+  intro p
+  refine (fun (P Q : Prop) (a : Q → P) (b : Q) => And.intro (a b) b) _ _ (fun h n => ?_) fun o like nc => ?_
+  · obtain ⟨y, my, bud, cap, -, f⟩ := h _ (fun _ _ => rfl) fun _ _ _ _ => rfl
+    exact splits my ⟨.inl (f.2 n), bud, cap⟩
+  replace like := Keys.Seen.Stand.akin_zeroed like
+  obtain ⟨x₀, c₀, d, P, b, E, r₀, -, n₀⟩ := made o like M (.inl ⟨rfl, rfl⟩) fun _ c => c
+  have f := akin_flat like
+  have hw := akin_wide like
+  have hM : M t 1 := .inr ⟨rfl, rfl⟩
+  obtain ⟨x, c₅, q, v, r₅, n₅, last⟩ := six_bent f hW hw n₀.tidy home c0 hM (akin_name like _)
+    (fun _ _ _ => (akin_streams like ..).trans (if_neg one_ne)) n₀.recs n₀.free
+    (fun i r => ⟨(n₀.line i r).1, fun k m => have z : r = 0 := ((n₀.line i r).2 k m).1.elim id id; ⟨.inl z, fun e => (one_ne (e.symm.trans z)).elim⟩⟩)
+    (fun j m => look_up (l := (c₀.state j).2.records) (by rw [n₀.recs, if_pos m]; simp) (by rw [n₀.recs, if_pos m]; simp)) hδ i₀
+  have either (j : Party six) : j ∈ six.members 0 ∨ j ∈ six.members 1 := by revert j; decide
+  have apart (j) (m : j ∈ six.members 0) : j ∉ t.receivers := by show j ∉ six.members 1; revert j; decide
+  let S := t.receivers
+  have : Nonempty (Seat six) := ⟨⟨{ t := t, source := (0, 0), nonce := 0 }, fun _ => none, 0, 0⟩⟩
+  choose! a ha st pm sh ag using fun i (m : i ∈ S) => n₅.seat i (mem_union_right _ m) fun e => e.2.1 m
+  have short' : cut (5912, 2608) (cy 0 + δ) = cy 0 + δ := (map_add (cutL (5912, 2608)) (cy 0) δ).trans (congrArg₂ (· + ·) c0 hδ)
+  obtain ⟨y₁, d₁, q₁, u₁, -, f₁, g₁⟩ := last_rounds (cy := fun _ => cy 0 + δ) (a₅ := a) f hW hw n₅.tidy short' hM 1 n₅.carry (fun i m => ⟨ha i m, st i m, pm i m m, ag i m⟩) last
+  have run : ran o (bending W dec N olds δ i₀) ⟨⟨([], ()), []⟩, fun _ => ((0, 0), {}), {}⟩ = ((), d₁) := by
+    refine (ran_then o r₀).trans ?_
+    rw [find_one (b := key) (fun i y m => by rw [(n₀.said i).1] at m; split_ifs at m <;> cases m; rfl)
+      ⟨i₀, List.mem_finRange _, (n₀.said i₀).1.trans (if_pos h₀)⟩]
+    exact (ran_then o r₅).trans ((ran_then o q₁).trans rfl)
+  have recs (j) : (d₁.state j).2.records.map (fun z => (z.1, z.2.1)) = [if j ∈ six.members 0 then (key, curve 1 cy (six.point j)) else (key', cy 0 + δ)] := by
+    rw [(f₁ j).1, n₅.recs]
+    by_cases m : j ∈ six.members 0
+    · rw [if_pos m, if_neg (apart j m), if_pos m]; rfl
+    · rw [if_neg m, if_pos (show j ∈ (short key).receivers from (either j).resolve_left m), if_neg m]; rfl
+  have held (x) : x ∈ kept d₁ ↔ x.1 ∈ six.members 0 ∧ x.2 = (key, curve 1 cy (six.point x.1)) ∨ x.1 ∈ six.members 1 ∧ x.2 = (key', cy 0 + δ) := by
+    rw [mem_kept, and_iff_right (u₁.clear.clean _), ← List.mem_map (f := fun z : Record six => (z.1, z.2.1)), recs, List.mem_singleton]
+    by_cases m : x.1 ∈ six.members 0
+    · rw [if_pos m]; exact ⟨fun e => .inl ⟨m, e⟩, fun e => e.elim (·.2) fun e => (apart _ m e.1).elim⟩
+    · rw [if_neg m]; exact ⟨fun e => .inr ⟨(either _).resolve_left m, e⟩, fun e => e.elim (fun e => (m e.1).elim) (·.2)⟩
+  have one (P : Dig → Prop) (x) (h : ∀ y, P y → y = x) : {y | P y}.ncard ≤ 1 := (Set.ncard_le_ncard (t := {x}) h).trans (Set.ncard_singleton x).le
+  have bud : Budget d₁.log := fun t' rid w => by
+    have n : i₀ ∉ S := apart i₀ h₀
+    have g (r) : Good d₁.log i₀ r := ⟨u₁.clear.clean _, by rw [g₁, if_neg fun w => n w.1]; exact (n₅.line i₀ r).1⟩
+    rcases u₁.marks t' rid w with ⟨rfl, -⟩ | ⟨rfl, -⟩
+    exacts [⟨i₀, mem_union_left _ h₀, g _⟩, ⟨i₀, mem_union_left _ (show i₀ ∈ olds by decide), g _⟩]
+  have cap : Capped d₁.log := ⟨one _ 0 fun y ⟨_, w⟩ => (u₁.marks _ y w).elim (·.2) (nomatch ·.1), one _ 1 fun y ⟨_, _, _, w⟩ => (u₁.marks _ y w).elim (nomatch ·.1) (·.2)⟩
+  obtain ⟨-, tw, -⟩ := Keys.Seen.Stand.twin_ran f nc (mute_bending (W := W) dec N olds δ i₀) Keys.Seen.Stand.twin_start
+  rw [run] at tw
+  refine ⟨_, Keys.Seen.Stand.play_mem rfl p, ?_⟩
+  intro g
+  have k : kept g = kept d₁ := (twin_kept tw).1
+  rw [show g.log = d₁.log from tw.log, k]
+  refine ⟨bud, cap, held, Iff.trans ?_ (torn_iff (A := fun ρ => o (.inl (.inl (.a ρ)))) home t0 k0 tg rfl held)⟩
+  refine ((RealKem.testIsExact _ _ _ (six_ok)).trans (or_iff_left fun ⟨x, mx, n, _⟩ => n (i₀, key, curve 1 cy (six.point i₀)) ((held _).2 (.inl ⟨h₀, rfl⟩)) ?_ ?_)).symm
+  · rcases (held x).1 mx with ⟨-, u⟩ | ⟨-, u⟩ <;> rw [u]
+  · refine lt_of_lt_of_le ?_ (card_le_card (s := six.members 0) fun j m => RealKem.mem_holders.2 ⟨home ▸ m, _, (held (j, key, curve 1 cy (six.point j))).2 (.inl ⟨m, rfl⟩)⟩)
+    show six.f key.committee < _
+    rw [home]; decide
+theorem real_swaps : RealKem.Swaps := by
+  obtain ⟨key, cy, W, dec, T, N, len, home, -, -, -, -, hW, made⟩ := made_with
+  refine ⟨Keys.Seen.Stand.stand, six, W, dec, Keys.Seen.Stand.zeroed (table Chain.table T 0), N, key, ct₀, Keys.Seen.Stand.stand_sized, Keys.Seen.Stand.stand_fail, six_ok, rfl, hW, by decide,
+    ⟨2 ^ 12, by norm_num, six_room, fun f c => carried_calls c (mute_swapping ..) ((pay_swapping (fun x => Bool.toNat_le _) dec N f).up (show (N + 21) * 20 ≤ _ by omega)).calls⟩, fun _ _ _ _ => rfl, fun φ => ?_⟩
+  intro changed p
+  refine (fun (P Q : Prop) (a : Q → P) (b : Q) => And.intro (a b) b) _ _ (fun h n => ?_) fun o like nc => ?_
+  · obtain ⟨y, my, bud, cap, -, f⟩ := h _ (fun _ _ => rfl) fun _ _ _ _ => rfl
+    exact splits my ⟨.inr (f.2 n), bud, cap⟩
+  replace like := Keys.Seen.Stand.akin_zeroed like
+  obtain ⟨x, c, d, P, b, E, r, ring, n⟩ := made o like (fun t rid => t = .keygen 0 ∧ rid = 0) ⟨rfl, rfl⟩ φ
+  let i₀ : Party six := ⟨0, by decide⟩
+  have h₀ : i₀ ∈ six.members 0 := by decide
+  have run : ran o (swapping W dec N φ) ⟨⟨([], ()), []⟩, fun _ => ((0, 0), {}), {}⟩ = ((), c) := (ran_then o r).trans rfl
+  have bud : Budget c.log := fun t' rid w => by
+    obtain ⟨rfl, -⟩ := n.tidy.marks t' rid w
+    exact ⟨i₀, mem_union_left _ h₀, n.tidy.clear.clean _, (n.line i₀ rid).1⟩
+  have one (P : Dig → Prop) (h : ∀ y, P y → y = 0) : {y | P y}.ncard ≤ 1 := (Set.ncard_le_ncard (t := {0}) h).trans (Set.ncard_singleton _).le
+  have cap : Capped c.log := ⟨one _ fun y ⟨_, w⟩ => (n.tidy.marks _ y w).2, one _ fun y ⟨_, _, _, w⟩ => (n.tidy.marks _ y w).2⟩
+  have has (i) (m : i ∈ six.members 0) : ∃ y ∈ (c.state i).2.records, (y.1, y.2.1) = (key, curve 1 cy (six.point i)) :=
+    List.mem_map.1 (by rw [n.recs, if_pos m]; exact .head _)
+  have only' (i y) (m : y ∈ (c.state i).2.records) : i ∈ six.members 0 ∧ y.1 = key := by
+    have : (y.1, y.2.1) ∈ _ := n.recs i ▸ List.mem_map_of_mem (f := fun z : Record six => (z.1, z.2.1)) m
+    split_ifs at this with v
+    · exact ⟨v, congrArg Prod.fst (List.mem_singleton.1 this)⟩
+    · cases this
+  have name (i j y) (m : y ∈ (c.state i).2.records) (mj : j ∈ six.members 0) (ne : j ≠ i) :
+      y.2.2 j = some (if i < j then (.keygen 0, ct₀, φ i ct₀) else (.keygen 0, φ i ct₀, ct₀)) := by
+    rw [(ring i).2 y m, (only' i y m).2, home]
+    exact (if_pos mj).trans (if_pos ⟨mem_union_left _ (only' i y m).1, mem_erase.2 ⟨ne, mj⟩⟩)
+  have pair {i j y y'} (m : y ∈ (c.state i).2.records) (m' : y' ∈ (c.state j).2.records) (ne : j ≠ i) :
+      (∃ h, y.2.2 j = some h ∧ y'.2.2 i = some h) ↔ φ i ct₀ = ct₀ ∧ φ j ct₀ = ct₀ := by
+    rw [name i j y m (only' j y' m').1 ne, name j i y' m' (only' i y m).1 ne.symm]
+    rcases lt_or_gt_of_ne ne with l | l
+    · rw [if_neg l.not_gt, if_pos l]
+      exact ⟨fun ⟨_, e, e'⟩ => have u := Option.some.inj (e.trans e'.symm); ⟨congrArg (·.2.1) u, (congrArg (·.2.2) u).symm⟩, fun ⟨a, b⟩ => ⟨_, rfl, by rw [a, b]⟩⟩
+    · rw [if_pos l, if_neg l.not_gt]
+      exact ⟨fun ⟨_, e, e'⟩ => have u := Option.some.inj (e.trans e'.symm); ⟨congrArg (·.2.2) u, (congrArg (·.2.1) u).symm⟩, fun ⟨a, b⟩ => ⟨_, rfl, by rw [a, b]⟩⟩
+  have event : Unpaired c ↔ changed := by
+    refine ⟨fun ⟨i, _, y, m, bad⟩ => by_contra fun w => ?_, fun ⟨i, mi, e⟩ => ?_⟩
+    · have same (i) (m : i ∈ six.members 0) : φ i ct₀ = ct₀ := by_contra fun e => w ⟨i, m, e⟩
+      rcases bad with bad | ⟨j, ne, -, y', m', -, bad⟩
+      · exact bad (by rw [(only' i y m).2, home]; exact (only' i y m).1)
+      · exact bad ((pair m m' ne).2 ⟨same i (only' i y m).1, same j (only' j y' m').1⟩)
+    obtain ⟨j, mj, ne⟩ := exists_mem_ne (show 1 < #(six.members 0) by decide) i
+    obtain ⟨y, m, -⟩ := has i mi
+    obtain ⟨y', m', -⟩ := has j mj
+    exact ⟨i, n.tidy.clear.clean _, y, m, .inr ⟨j, ne, n.tidy.clear.clean _, y', m', (only' j y' m').2.trans (only' i y m).2.symm, fun u => e ((pair m m' ne).1 u).1⟩⟩
+  obtain ⟨-, tw, -⟩ := Keys.Seen.Stand.twin_ran (akin_flat like) nc (mute_swapping (W := W) dec N φ) Keys.Seen.Stand.twin_start
+  rw [run] at tw
+  refine ⟨_, Keys.Seen.Stand.play_mem rfl p, ?_⟩
+  intro g
+  rw [show g.log = c.log from tw.log, show kept g = kept c from (twin_kept tw).1]
+  exact ⟨bud, cap, fun i m => ⟨_, mem_kept.2 ⟨n.tidy.clear.clean _, has i m⟩⟩, (twin_kept tw).2.trans event⟩
+end MoulinHelped.Sealed.Keys.Seen

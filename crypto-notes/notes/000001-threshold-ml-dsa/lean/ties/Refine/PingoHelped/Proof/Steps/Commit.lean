@@ -1,0 +1,143 @@
+import Refine.Pingo.Proof.Steps.Commit
+import Refine.PingoHelped.Proof.Steps.Commit.Loops
+/-! # Commit -/
+noncomputable section
+namespace Refine.PingoHelped
+open Refine.Pingo
+open Aeneas Aeneas.Std Aeneas.Std.WP Result Rust Classical pingo
+open Common (Bytes Dig Fq)
+open _root_.Pingo
+open Refine.Mldsa (Gives read)
+open Refine.Glaze (Flow label cshake stream digest two)
+open Glaze (Runs)
+variable {Γ : Family} [glaze_helped.Ext] {key : glaze_helped.key.Key} {K : Signer Γ} {O : Outside} {live} (c : Ctx key K O live) {p s} (h : Stands K O live key p s)
+include c h
+
+theorem commit_step (x : Slice U8) (fresh) :
+    Runs (glaze_helped.session.Pool.commit p x fresh) (blocking (fun y tr _ b => K.commit O y tr b (bytes fresh.val)) (bytes x.val) s) (Gave (Stands K O live key)) := by
+  unfold glaze_helped.session.Pool.commit
+  rw [Cm.arc, bind_tc_ok, h.1]
+  obtain ⟨pool, ready, e⟩ | e : (∃ a b, p.stage = .Ready a b) ∨ ∀ a b, p.stage ≠ .Ready a b := by
+    cases p.stage <;> simp
+  swap
+  · have := unready h e (fun y tr _ b => K.commit O y tr b (bytes fresh.val)) (bytes x.val)
+    cases e' : p.stage <;> first | exact this | exact (e _ _ e').elim
+  have hs := h.2.2
+  rw [e] at hs ⊢
+  obtain ⟨y, tr, m, rfl⟩ : ∃ y tr m, s = .ready y tr m := by cases s <;> first | exact hs.elim | exact ⟨_, _, _, rfl⟩
+  obtain rfl : tr = bytes ready.tr.val := hs.2.1.symm
+  refine block_frame c h.1 h.2.1 hs x _ _ (fun a q r => by simp only [uncurry_apply_pair, branch_err, bind_tc_ok, residual_err]) (fun _ _ => rfl) ?_
+  intro b u q r s hb l hu hq lq
+  simp only [uncurry_apply_pair, branch_ok, bind_tc_ok]
+  generalize y.blocks[b.val]! = v at hu ⊢
+  cases u <;> cases v <;> first | exact hu.elim | exact Runs.ok rfl | skip
+  rename_i early seed leaves
+  obtain ⟨he, rfl⟩ := hu
+  have hw := c.words
+  have mx := hw.max
+  simp only [Signer.commit, run_bind, run_done]
+  refine Runs.step (spec_mono (done_spec l) ?_)
+  rintro _ rfl
+  split_ifs with hs0
+  swap
+  · simp only [uncurry_apply_pair, branch_err, bind_tc_ok, residual_err]; exact Runs.ok rfl
+  subst hs0
+  simp only [branch_ok, bind_tc_ok, Cm.arc, Option.bind_eq_bind, Option.bind_some, run_bind, run_orElse]
+  refine Runs.step (spec_mono c.party_spec fun party hp => ?_)
+  refine Runs.step (spec_mono (turn_of_spec c b) fun r4 h4 => ?_)
+  rcases hp4 : K.part (K.turn b.val) with _ | part <;> rw [hp4] at h4 <;> rcases r4 with t | a <;> first | exact h4.elim | skip
+  · cases h4
+    simp only [uncurry_apply_pair, branch_err, bind_tc_ok, residual_err]; exact Runs.ok rfl
+  obtain ⟨sl, hsl⟩ := Option.isSome_iff_exists.1 ((c.slot_some b.val).2 he.1)
+  simp only [branch_ok, bind_tc_ok, Option.elim_some, Option.bind_some, run_bind, run_orElse, hsl, run_ends, Option.bind_eq_bind]
+  refine Runs.step (spec_mono (c.own_slot b) fun o ho => ?_)
+  rw [hsl] at ho
+  obtain ⟨so, rfl, hso⟩ := Option.map_eq_some_iff.1 ho
+  simp only [core.option.Option.ok_or, branch_ok, bind_tc_ok]
+  refine Runs.step ?_
+  step as ⟨a, ha⟩
+  subst ha
+  rw [Option.bind_map]
+  refine Runs.bind (hq ▸ fix_runs c q.pid b early.seed.val p.layout.attempts h.2.1.2) ?_
+  rintro ⟨fixed, salts⟩ l hfx ⟨f1, f2, f3, f4⟩
+  dsimp only at f1 f2
+  simp only [Function.comp, run_bind, run_ends, Option.bind_eq_bind, Option.bind_map]
+  rw [show glaze_helped.session.DRAW_COMMIT = 5#u8 by simp [glaze_helped.session.DRAW_COMMIT]]
+  refine Runs.step (spec_mono (draws_spec c q.pid b 5#u8 fresh) fun d hd => ?_)
+  rw [hq, show byte 5#u8 = 5 from rfl] at hd
+  simp only [zeroize.Zeroizing.new, Cm.deref_mut, bind_tc_ok, core.array.Array.index_mut, core.ops.index.IndexMutSlice,
+    core.slice.index.Slice.index_mut, core.slice.index.SliceIndexRangeFullSlice, core.slice.index.SliceIndexRangeFullSlice.index_mut,
+    zeroize.Zeroizing.Insts.CoreOpsDerefDeref.deref, lift, ct.open]
+  refine Runs.step (spec_mono (Glaze.fill_spec d _ hd) ?_)
+  rintro ⟨d1, s1⟩ ⟨g1, g2, g3⟩
+  have l48 : (Array.repeat 48#usize 0#u8).to_slice.length = 48 := by simp
+  rw [l48] at g1 g2 g3
+  simp only [uncurry_apply_pair]
+  refine Runs.step (spec_mono (input_spec hw q.pid _ (by simp)) fun v hv => ?_)
+  have hv : bytes (alloc.vec.Vec.deref v).val = input y.pid [b.val, K.party K.j] := by simpa [nats, hq, hp] using hv
+  have lp : y.pid.length = 64 := by rw [← hq]; simp
+  have lv : (alloc.vec.Vec.deref v).length = 68 := by simpa [input, lp, two] using congrArg List.length hv
+  have na : p.layout.attempts.val = l.length := h.2.1.2.trans f3.symm
+  have ll : l.length < 2 ^ 16 := f3 ▸ c.size
+  refine Runs.step (spec_mono (commit_spec c.laws hw _ _ p.layout.attempts (by unfold Short; omega) (by omega)) ?_)
+  rintro ⟨cm, cells⟩ ⟨c1, c2⟩
+  have sd : bytes ((Array.repeat 48#usize 0#u8).from_slice s1).val = read (K.draws y.pid b.val 5 (bytes fresh.val)) 0 48 := by
+    rw [Glaze.back_val _ _ g1, g2]
+  simp only [uncurry_apply_pair]
+  rw [hv, sd] at c1 c2
+  generalize read (K.draws y.pid b.val 5 (bytes fresh.val)) 0 48 = sdv at *
+  generalize hnm : input y.pid [b.val, K.party K.j] = nm at *
+  have lc : cells.val.length = l.length * 1536 := by simpa [nats, na] using congrArg List.length c2
+  refine Runs.bind (Cm.main_loop c ready b party _ hp t _ h4 l na ll fixed f1 (Cm.fixes_mem hfx) _ d1 g3 (cellPad nm sdv) (fun i => Nat.mod_lt _ (by norm_num))
+    ⟨cells⟩ _ ⟨rfl, rfl, rfl, rfl, .nil, lc, rfl, fun i hi => ?_, by simp⟩) ?_
+  · have := congrArg (·[i]?) c2
+    simp only [nats, List.getElem?_map, List.getElem?_eq_getElem (lc ▸ hi), List.getElem?_range (na ▸ hi), Option.map_some] at this
+    rw [if_neg (by omega), getElem!_pos cells.val i (lc ▸ hi)]
+    exact Option.some.inj this
+  rintro ⟨_, _, cells2, void, nonces, latents⟩ ⟨z, iz⟩ - ⟨rfl, rfl, a1, a2, a3, a4, a5, a6, a7, a8, a9⟩
+  dsimp only at a1 a2 a3 a4 a5 a6 a7 a8 a9 ⊢
+  refine Runs.some ?_
+  step with input_spec hw q.pid as ⟨w, hw1⟩
+  have hw1 : bytes (alloc.vec.Vec.deref w).val = input y.pid [b.val] := by simpa [nats, hq] using hw1
+  have lw : (alloc.vec.Vec.deref w).length = 66 := by simpa [input, lp, two] using congrArg List.length hw1
+  have act := c.isKey.group.row.1.1.active
+  have a17 : Γ.row.active ≤ 17 := c.facts.2.1.trans c.facts.2.2.2.1
+  step with ((locks c.laws hw _ _ _ _ _ _ _ c.isKey.group.row.2.2 c.isKey.seeds).2 (alloc.vec.Vec.deref w) (by omega)).1 key.group.val.d.row.active so p.layout.attempts
+    (by rw [act, hso]; exact sl.2) (by omega) (by omega) as ⟨sums, hsums⟩
+  step with Nm.cell_bytes_val as ⟨i2, hi2⟩
+  step as ⟨i3, hi3⟩
+  step as ⟨i4, hi4⟩
+  step with extend_spec (alloc.vec.Vec.with_capacity U8 i4) cm.to_slice (by simp [alloc.vec.Vec.with_capacity]; omega) as ⟨out1, ho1⟩
+  have cs : nats cells2.val.val = (z.flatMap (·.2)).mapIdx fun i c => (cellPad nm sdv i + c) % 1024 := by
+    refine List.ext_getElem (by simpa [nats, a7] using a6) fun i h1 h2 => ?_
+    have hi : i < l.length * 1536 := by simpa [a7] using h2
+    have := a8 i hi
+    rw [if_pos hi, getElem!_pos cells2.val.val i (by simpa [nats] using h1), getElem!_pos _ i (by omega)] at this
+    simpa [nats] using this
+  have l2 : (alloc.vec.Vec.deref cells2.val).length = l.length * 1536 := by simpa using a6
+  have sm : ∀ u ∈ (alloc.vec.Vec.deref cells2.val).val, u.val < 2 ^ (10#u32 : U32).val := fun u hu => by
+    have : u.val ∈ nats cells2.val.val := List.mem_map_of_mem (by simpa using hu)
+    rw [cs, List.mem_mapIdx] at this
+    obtain ⟨i, _, e⟩ := this
+    rw [← e]; exact Nat.mod_lt _ (by norm_num)
+  step with pack_spec hw 10#u32 (by simp) (alloc.vec.Vec.deref cells2.val) out1 sm
+    (by rw [l2]; simp [ho1, alloc.vec.Vec.with_capacity]; omega) as ⟨out2, ho2⟩
+  step as ⟨_, back, _, hb1⟩
+  subst hb1
+  refine ⟨out2, _, _, rfl, ?_, alloc.vec.Vec.set_val_eq .., ?_⟩
+  · rw [ho2, ho1, l2, List.length_mapIdx, a7, ← cs]; simp [c1, alloc.vec.Vec.with_capacity]
+  refine ⟨he, ⟨by simp [a1, f3], ?_, ?_, by simp [a3], by simp [a4], ?_, ?_, ?_⟩, sd, c1⟩
+  · rw [f1, ← List.take_length (l := l), ← a2]; simp
+  · rw [f2, ← List.take_length (l := l), ← a2]; simp
+  · exact List.forall₂_map_right_iff.2 a5
+  · intro s' hs'
+    obtain rfl : sl = s' := Option.some.inj (hsl.symm.trans hs')
+    rw [hsums, hw1, act, hso, na, f3]; rfl
+  · intro k u hu
+    rw [List.getElem?_map, Option.map_eq_some_iff] at hu
+    obtain ⟨u, hu, rfl⟩ := hu
+    refine ⟨f4 (u.1.fixed, u.1.salt) ?_, a9 k u hu⟩
+    rw [← List.take_length (l := l), ← a2]
+    exact List.mem_map_of_mem (f := fun z : Attempt × List ℕ => (z.1.fixed, z.1.salt)) (List.mem_of_getElem? hu)
+
+end Refine.PingoHelped

@@ -1,0 +1,116 @@
+\section{The idea}\label{ram-time-in-less-space:sec:idea}
+
+In this section we count space in words, and ignore constant and logarithmic factors.
+
+\subsection{Why random access is harder}
+
+Williams treats a computation as a sequence of $\sqrt t$ blocks of $\sqrt t$ steps. During one block, each head stays within a short stretch of its tape, and everything the block needs is available from a constant number of earlier blocks. These dependencies define a graph that is small enough to store. It can be found by trying all candidates and then evaluated in little space by the algorithm of Cook and Mertz.
+
+Random access means that every step of a block may read from a different part of the past. The gates of a circuit share that freedom, and circuits of size $t$ can still be evaluated in space about $\sqrt t$~\cite{Wil25,Sha25}. The same holds for a RAM whose addresses can be computed in that space from the step number~\cite[Remark~1.6]{Wil25}. But unlike a circuit, whose wiring can be looked up, a general RAM uses addresses that depend on its data. As Williams points out in the same remark, the graph that links each read to its write would already fill $t$ words. Sibgatullin and Williams~\cite{SW26a} avoid the graph by wiring every memory cell to every read and letting the circuit select. Their method needs about a word of space for each round of accesses. It is worthwhile when the accesses come in few parallel rounds, but a RAM may need $t$ rounds. We will also bypass the graph, but search for each write when it is needed.
+
+\subsection{Replaying the past}
+
+We may assume that the state of the machine after a step is a single word that indicates, among other things, what the step wrote and where. We partition the computation into \emph{epochs} of $b$ steps and refer to the list of states in an epoch as its \emph{history}. The histories can be consulted instead of the memory, since a cell holds the last value written to it or, if there has been no such write, its initial content.
+
+We first try to save space by keeping only the history of the current epoch. When a read needs something older, we pause and \emph{replay} the earlier epochs one at a time in search of the last write. This avoids the graph but does not yet reduce the space. A replay builds its own history and soon pauses to start another replay. At the worst moment all $t/b$ epochs are under way, each with up to $b$ words (Figure~\ref{fig:replays}, left).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>={Stealth[length=4pt]},font=\footnotesize]
+\foreach \i/\e in {0/4,1/3,2/2,3/1}{
+  \node (l\i) at (0,-0.95*\i) {epoch $\e$};
+  \node (r\i) at (7,-0.95*\i) {epoch $\e$};
+  \node[draw,fill=orange!35,minimum width=3.4cm,minimum height=0.5cm,inner sep=0pt] at (3.2,-0.95*\i) {$b$ words};
+  \node[draw,fill=orange!35,minimum width=0.7cm,minimum height=0.5cm,inner sep=0pt] (own\i) at (8.85,-0.95*\i) {$\sqrt b$};
+  \draw[blue!60!black,densely dashed] (own\i.east) to[out=0,in=180] (10.6,-1.275-0.1*\i);
+}
+\foreach \i/\j in {0/1,1/2,2/3}{
+  \draw[->] (l\i) -- (l\j) node[midway,right,font=\scriptsize] {waits for};
+  \draw[->] (r\i) -- (r\j) node[midway,right,font=\scriptsize] {waits for};
+}
+\node[draw,fill=blue!18,minimum width=3.4cm,minimum height=0.5cm,inner sep=0pt] (shared) at (12.3,-1.425) {$b$ words};
+\node[below=2pt of shared,align=center] {borrowed and restored\\by every replay};
+\node at (2.2,-3.7) {total $(t/b)\cdot b=t$};
+\node at (10.2,-3.7) {total $b+(t/b)\sqrt b$};
+\end{tikzpicture}
+\caption{The worst moment of the simulation, when every epoch but the first is waiting for the one before it. On the left, each replay has memory of its own for its history. On the right, they all keep their histories in the same place.}\label{fig:replays}
+\end{figure}
+
+The paused replays hold a lot of temporarily unused memory, which we will have them lend out. The proof centers on the following statement, where we count the space of one replay and leave out the replays that it calls.
+\begin{quote}
+\emph{An epoch can be replayed with $\sqrt b$ words of its own, if it may borrow $b$ words that are full of other data. It returns them as it found them.}
+\end{quote}
+Space that is borrowed and returned like this is called \emph{catalytic}~\cite{BCK14}. It does not accumulate along a recursion, because a replay can lend out the same words it has borrowed. The total space used by the simulation is therefore
+\[b+\frac tb\,\sqrt b,\]
+and both terms are $t^{2/3}$ when $b=t^{2/3}$. The replay is performed by the algorithm of Cook and Mertz, which is our next topic. Afterwards we equip the algorithm with a formula for random-access steps that is cheap to interrupt, and explain why a second replay can safely run in the middle of the first.
+
+\subsection{Computing under a pad}
+
+The borrowed memory consists of two \emph{registers}. These are arrays over a finite field $\F$ of characteristic~$2$, with one entry for every bit of a history. We may not overwrite a register, but we can add a vector to it and restore its contents by adding the same vector again. A replay is asked for one state of its epoch. It \emph{adds} the complete history to a register and learns the requested state by comparing its place in the register before and after. Then it cleans up by adding the history once more.
+
+A history is built up gradually, with each new part depending on the existing part $Y$. But once $Y$ has been added to a register that held $u$, it is hidden as if by a one-time pad, since a copy of $u$ would occupy more space than we have. Cook and Mertz realized that any polynomial of low degree can be evaluated under the pad, by summing over multiples of the pad. The field with four elements illustrates this. Its three nonzero elements $c$ sum to zero, as do their squares. Hence we can multiply two padded values:
+\[\sum_{c\ne0}(cu_1+y_1)(cu_2+y_2)=u_1u_2\sum_{c\ne0}c^2+(u_1y_2+u_2y_1)\sum_{c\ne0}c+3y_1y_2=y_1y_2.\]
+The pad likewise cancels from every polynomial map $P$ of degree at most $|\F|-2$:
+\begin{equation}\label{eq:pad}
+\sum_{c\ne0}P(cu+Y)=P(Y).
+\end{equation}
+(Goldreich~\cite{Gol25} explains the method as interpolation on a line, and Henzinger, Pyne and Ragavan~\cite{HPR26} develop its kinship with private information retrieval.)
+
+We process the epoch in \emph{blocks} of $a$ steps. Let $Y_j$ be the history of the first $j$ blocks. Suppose that $Y_j=P_j(Y_{j-1})$ for a polynomial map $P_j$ of low degree, and that we know how to add $Y_{j-1}$ to either register, leaving the other as it was. Under these assumptions, running the following procedure for every nonzero scalar~$c$ adds $Y_j$ to the second register.
+\begin{enumerate}
+\item Multiply the first register by $c$, and add $Y_{j-1}$ to it.
+\item Evaluate $P_j$ on the first register, and add the result to the second, one entry at a time.
+\item Undo the first step.
+\end{enumerate}
+This procedure is the simplest case of Cook and Mertz's algorithm, the one where the dependencies form a path. The first and last steps are recursive calls, in which the two registers exchange roles. For each level of the recursion, little more than its scalar has to be stored. A replay thus keeps $b/a$ scalars, one for each block, in addition to what it needs to evaluate one map $P_j$.
+
+\subsection{Guessing what a block reads}
+
+Blocks should be long, to keep the number of scalars small. The formula for $P_j$ then has to satisfy two constraints, and each of the obvious candidates violates one. The first constraint is low degree, since the degree determines the size of the field. A composition of polynomials for the single steps would have degree exponential in $a$, so that the scalars would gain in length what they had lost in number. The second constraint is that evaluations must run in little space, because a replay will be paused in the middle of one. The polynomial that interpolates through all possible histories (the multilinear extension) has low degree, but its textbook formula runs through those histories with a counter that occupies up to $b$ words. Williams identifies the space needed to evaluate low-degree extensions as the obstacle to applying the simulation recursively~\cite[Section~5]{Wil25}.
+
+The starting point for satisfying both constraints is a read from a fixed address $\alpha$. Let $M(\alpha,v)$ be $1$ if cell $\alpha$ contains the word $v$ at the start of the block, and $0$ otherwise. As a function of the history so far, this is a sum of cases: some step wrote $v$ at $\alpha$ and no later step wrote there, or no step wrote there and the cell contained $v$ when the epoch began. Any statement about one step is a polynomial of degree at most $w$ in the bits of its state. Consequently $M(\alpha,v)$ is a polynomial of degree at most $bw$ in the history.
+
+Of course, the addresses are not fixed. A block might follow a pointer, reading a word $v_1$ from cell $7$ and then a word $v_2$ from cell $v_1$. Instead of feeding one polynomial into another, we try all possibilities. The second word is
+\[\sum_{v_1,v_2}M(7,v_1)\,M(v_1,v_2)\,v_2,\]
+because on the true history only the true pair passes both tests. Within each term, where both addresses are constants, the degrees of the tests merely add.
+
+A \emph{guess} for an arbitrary block consists of the state at the start of the block and the $a$ words the block reads. It determines everything the block does. We test the state against the history. Each word is tested against the last write to its address, as Figure~\ref{ram-time-in-less-space:fig:reads} illustrates. Then $P_j$ computes the new states as a sum over all guesses, weighting the states of each guess by the product of its $a+1$ tests. The degree is at most $(a+1)bw$, low enough that a scalar has only $O(\log(tw))$ bits. As for space, there are exponentially many guesses, but about $a$ words suffice to go through them one at a time.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.55cm,y=1cm,>={Stealth[length=3.5pt,width=2.6pt]},font=\footnotesize]
+\fill[black!8] (0,0) rectangle (18,0.5);
+\fill[blue!18] (18,0) rectangle (24,0.5);
+\fill[orange!35] (24,0) rectangle (27,0.5);
+\foreach \x in {1,...,26} \draw[black!45,very thin] (\x,0) -- (\x,0.5);
+\foreach \x in {3,6,...,24} \draw[semithick] (\x,0) -- (\x,0.5);
+\draw (0,0) rectangle (27,0.5);
+\foreach \x in {0,9,18,27} \draw[very thick] (\x,-0.1) -- (\x,0.6);
+\foreach \x in {10.5,19.5,24.5} \fill (\x,0.25) circle[radius=1.8pt];
+\draw (26.5,0.25) circle[radius=1.8pt];
+\draw[->] (10.5,0.25) -- (10.5,0.52) .. controls (10.5,2.1) and (26.74,2.3) .. (26.74,0.52);
+\draw[->] (19.5,0.25) -- (19.5,0.52) .. controls (19.5,1.45) and (26.46,1.45) .. (26.46,0.52);
+\draw[->] (24.5,0.25) -- (24.5,0.52) .. controls (24.5,0.85) and (26.18,0.85) .. (26.18,0.52);
+\draw[decorate,decoration={brace,amplitude=3pt}] (0.05,0.65) -- (2.95,0.65) node[midway,above=2pt] {block};
+\draw[decorate,decoration={brace,amplitude=4pt}] (0.05,1.25) -- (8.95,1.25) node[midway,above=2pt] {epoch};
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}] (0.1,-0.2) -- (17.9,-0.2);
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}] (18.1,-0.2) -- (23.9,-0.2);
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}] (24.1,-0.2) -- (26.9,-0.2);
+\node[below,align=center] at (9,-0.45) {\emph{earlier epochs:}\\recomputed by a replay\\in the same registers};
+\node[below,align=center] at (20.8,-0.45) {\emph{earlier blocks:}\\selected by a\\polynomial};
+\node[below,align=center] at (25.7,-0.45) {\emph{same block:}\\determined\\by the guess};
+\end{tikzpicture}
+\caption{A computation of $t=27$ steps, from left to right, with blocks of $a=3$ steps and epochs of $b=9$ steps. The last step (open circle) reads a cell, and the dots are three possible times of the last write to it. Below each range is the source of the word with which the guessed word is compared.}\label{ram-time-in-less-space:fig:reads}
+\end{figure}
+
+\subsection{Pausing in the middle}
+
+One ingredient of $P_j$ is missing from the register, namely what the machine held when the epoch began. When a test needs the old content of a cell, or the old state, the evaluation pauses and replays earlier epochs to find it. Under the pad the evaluation cannot identify the true guess, so it pauses even for the addresses of false guesses. The only drawback is a longer running time.
+
+The pause is safe, despite the padded history in one register and the half-finished sum in the other. The inner replay treats these as somebody else's data. It restores both registers and returns a plain word that is independent of them. The paused evaluation proceeds exactly as it would after looking up a constant in a table. Therefore $P_j$ is the same polynomial for every scalar $c$, as~\eqref{eq:pad} requires, and the earlier epochs do not raise its degree.
+
+\subsection{Why two thirds}
+
+A paused replay stores $b/a$ scalars and one guess of about $a$ words, for a total of $\sqrt b$ words when $a=\sqrt b$. Replays call only earlier epochs, so each of the $t/b$ epochs has at most one replay under way. The resulting space, for any $a$ and $b$, is
+\[\underbrace{\ b\vphantom{\frac tb}\ }_{\text{two registers}}+\underbrace{\ \frac tb\cdot a\ }_{\text{one guess for each epoch}}+\underbrace{\ \frac ta\ }_{\text{one scalar for each block}}.\]
+Stack the $t$ steps in a box whose rows are the blocks and whose layers are the epochs. Its sides are $a$, $b/a$ and $t/b$, and the three terms are the areas of its three faces. Their sum is smallest for a cube, where there are $t^{1/3}$ epochs of $t^{1/3}$ blocks of $t^{1/3}$ steps and every face has area $t^{2/3}$.

@@ -1,0 +1,37 @@
+
+std::thread_local! {
+    /// What hosts keep of a batch whose check failed, by link seed.
+    static KEPT: core::cell::RefCell<Vec<([u8; 64], Vec<u32>)>> = const { core::cell::RefCell::new(Vec::new()) };
+}
+
+impl Member {
+    /// Notes the tape of the first attempt, with the mark q on each value that is not kept.
+    fn keep_values(&mut self, work: &Work) {
+        if let (true, Some(attempt)) = ((@x-kept || @xi-kept) && work.live() > 0, work.attempts.first()) {
+            let end = if @x-kept { crate::circuit::M_BITS } else { attempt.at.trit_mask_at };
+            self.kept = attempt.tape.0.clone();
+            self.kept[attempt.kept[crate::circuit::N1]..end].fill(mldsa::Q);
+            self.kept[attempt.at.trit_mask_at..].fill(mldsa::Q);
+        }
+    }
+
+    /// Hands the noted values, if any, to the host.
+    fn carry(&mut self) {
+        if !self.kept.is_empty() {
+            KEPT.with_borrow_mut(|kept| kept.push((*self.link, core::mem::take(&mut self.kept))));
+        }
+    }
+
+    /// The fresh values, with kept ones in their places.
+    fn carried(&self, mut fresh: Shares) -> Shares {
+        let at = self.task.check_values();
+        KEPT.with_borrow_mut(|kept| {
+            for (_, old) in kept.extract_if(.., |entry| entry.0 == *self.link) {
+                for (i, &value) in old.iter().enumerate().filter(|pair| *pair.1 != mldsa::Q) {
+                    fresh.0[at + i] = value;
+                }
+            }
+        });
+        fresh
+    }
+}

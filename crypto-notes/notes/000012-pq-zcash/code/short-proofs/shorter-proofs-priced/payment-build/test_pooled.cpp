@@ -1,0 +1,7 @@
+// test_pooled.cpp (SG = 2): digit words near the window's edges; the strips of a layer hold iff sum and window do, and then the ends are the integer walks
+#include "circuit.cpp"
+#include "relation.h"
+static Stm s; static Wit w; static Ports p; static u128 Yv; static int F; static u128 hl(u32 e,u128 v){return CI.efam[e]==F?Yv:v;}
+int main(){circ_init(); F=fam("layer msg"); int G=fam("sum"); for(auto&x:w.sig)x=lrand48()*(u64)lrand48()*77; long n[4]={},e[2][65]={}; HEAL=hl; for(int t=0;t<4000;t++){int d[64],k=1+lrand48()%63,o=(t&1?1:-1)*(8+(t>>1&1)),g=9*k/8+o; if(g<0||g>3*k||g>72||72-g>3*(64-k))continue; for(int r=0;r<300;r++){memset(d,0,256); for(int j=0,i;j<72+(t%16==0)-(t%16==1);j++){do i=j<g?lrand48()%k:k+lrand48()%(64-k); while(d[i]>2&&j<72); d[i]+=d[i]<3;} Yv=0; for(int i=0;i<64;i++)Yv|=(u128)d[i]<<2*i; if(rl::dg2(rl::by(&Yv,16),d)||t&2)break;}
+  fill(&s,&w,&p); int ok=rl::dg2(rl::by(&Yv,16),d),c[256]={},b=0; for(int a=0;a<56;a+=8)b+=chk8(0,a,c); if(b!=13*!ok||c[G]==ok)n[2]++; n[ok]++; e[o>0][k]|=ok; int l=t%12; if(ok){u64 A[6]; for(int i=0;i<6;i++)A[i]=LN(Lc(l),i); const char*q=(char*)(w.sig+SGL)-LYB*(13-l); rl::B r; for(int i=0;i<64;i++)r+=rl::ch2(rl::by(A,40),A[5]|4*i,rl::B(q+16*i,16),d[i]); u64 x[2]={LN(Lc(l),16),LN(Lc(l),17)}; n[3]+=rl::by(x,16)!=rl::up2(rl::by(A,40),l,A[5]>>32&31,r,q+1024,LN(Lc(l),23));}}
+ int c=0; for(int k=0;k<130;k++)c+=e[0][k]; printf("edge words: refused %ld, taken %ld (edges met %d), wrong verdict %ld, wrong walk %ld\n",n[0],n[1],c,n[2],n[3]);}

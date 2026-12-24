@@ -1,0 +1,13 @@
+# Lean proofs for hidden non-membership
+
+[LookupAlgebraicCores.lean](LookupAlgebraicCores.lean) checks the algebra behind [the page on trial decryption](../../../notes/sets/hidden-non-membership-lookup.md). The reductions and probability bounds are proved on that page. All names are in the namespace `TrialDecryptCores`.
+
+**The residue (Lemma 8).** `td_identity` gives the residue at the wallet's leaf for any additive window, with the digest equation as a hypothesis. `td_false_input` is the case of a false input, in which only noise remains. `td_false_input_bound` bounds each coefficient of that noise by $`B_eB_v+B_sB_{\lambda}+B_f`$, for all integer secrets and errors within those norms. `ring_instance` shows that $`\mathbb{Z}_q[X]/(X^d+1)`$ meets its hypotheses on the ring.
+
+**Packed rows (Theorem 1).** `packed_opening` is the opening property, in $`\mathbb{Z}_q[X]/(X^d+1)`$: given the digest equation, the bounds on the norms and windows that do not wrap around, if all the comparisons vanish, each entry of the residue has a lift within the page's threshold $\beta$, whatever the mask. It joins `packed_window_identity`, the identity with $u$ shifted windows of the mask, and `shift_coeff`, which says that multiplying by $X^{-i}$ moves coefficients down by $i$ places when the window does not wrap around. The other steps are checked separately.
+
+- `row_tag_member_iff` says that a row's comparisons $\alpha_i$ all vanish exactly on its members, given the interpolated values. These exist when the row's first entries are distinct (`row_interp_exists`). `digits_eval` writes such a linear form with two small digits per coefficient.
+- `mask_onto_of_nonmember` says that for a tag outside the row the map from masks to residues is onto. It rests on `toeplitz_window_onto`.
+- `window_mask_uniform` says that if this map is onto, every output has the same number of preimages, so uniform inputs give uniform outputs.
+
+**Equality against inequality (Section F).** Noise aside, the packed scheme accepts when a linear form is nonzero. A rank bound for exact tests over a field shows that these suit inequality far better than equality. If equality on a finite set $\mathcal{X}$ is a conjunction of such tests over one field, with $C_i$ coordinates each, then $|\mathcal{X}|\le\prod_iC_i$ (`and_pattern_rank` and `and_pattern_tests`, from `rank_le_of_factor`, `exists_factor_rank` and `rank_hadamard_prod_le`). Inequality takes a single test with two coordinates if $\mathcal{X}$ embeds in the field (`ineq_rank_le_two`) or in its projective line (`ineq_two_tests`). Two coordinates are necessary once $\mathcal{X}$ has two elements (`ineq_rank_ge_two`).

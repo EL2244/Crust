@@ -1,0 +1,58 @@
+\section{The scheme}\label{sec:scheme}
+
+\subsection{A linear map that looks random and keeps rank low}\label{sec:map}
+
+Suppose the columns of $\binom SI$ span the oil space, where $S$ is a secret matrix. A symmetric form with the matrix $\left(\begin{smallmatrix}L&P\\P^T&-R\end{smallmatrix}\right)$ vanishes on the oil space if and only if
+\[R=S^TLS+S^TP+P^TS.\]
+When generating the form, one can choose $L$ and $P$ at random and compute the corner $R$. Petzoldt, Bulygin and Buchmann \cite{PBB10} and Petzoldt, Thomae, Bulygin and Wolf \cite{PTBW11} use this to compress public keys. We use it to describe a public key as a list of random inputs $(L,P)$ to a secret \emph{linear} map, together with their outputs $R$.
+
+If the oil space is hard to find, we can transform this map into a tidier one whose outputs look random (Section~\ref{sec:operator}). The new map has the form
+\[f(X)=A_1XB_1+\dots+A_6XB_6,\]
+and we call it an \emph{operator}. The rectangular matrices $A_i$ and $B_i$ are its key. Its input is a square matrix of side $s$ and its output is a smaller one. Whenever $s$ is a large power of two, there is an operator with two properties.
+\begin{itemize}
+\item \emph{It looks random on a few random inputs.} On up to $s^\gamma$ such inputs, the outputs are indistinguishable from random matrices. We set $\gamma$ just under $1/4$ for signature keys. Some limit on the number of inputs is unavoidable, as any linear map is determined by about $s^2$ inputs and outputs.
+\item \emph{It keeps rank low.} We measure the rank of a matrix relative to its side. An operator multiplies the rank by at most six while dividing the side by only a very small power of $s^\gamma$.
+\end{itemize}
+The first property holds for a random linear map, and the second holds for the identity. A random product $AXB$ that divides the side by $k$ has truly random outputs on nearly $k$ inputs. This much is unconditional. The role of the hard problem is to allow the vastly larger number of inputs that the scheme needs.
+
+Alamati, Montgomery, Patranabis and Roy show that a weak pseudorandom function that is homomorphic in its input gives public-key encryption \cite{ep:2019-108}. Their scheme publishes enough inputs to generate the whole domain, which a linear map cannot afford. The second property will make up for this.
+
+\subsection{Inside the tiles and across them}\label{sec:tiles}
+
+A large matrix can be seen as an $m\times m$ \emph{grid} of \emph{tiles}, where a tile is a $\lambda\times\lambda$ matrix. Alice applies an operator $f_A$ of side $\lambda$ to every tile. Bob applies an operator $f_B$ of side $m$ to the grid, treating whole tiles as its entries. Her operator is linear, and all he does is take linear combinations of tiles, so the two operators commute (Figure~\ref{fig:commute}). Each still multiplies the rank of the overall matrix by at most six.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\small,>=Stealth]
+\newcommand{\tiles}[4]{\begin{scope}[shift={(#1-#3*#4/2,#2-#3*#4/2)}]\foreach \i in {1,...,#3}\foreach \j in {1,...,#3}\draw[fill=black!8] (\i*#4-#4,\j*#4-#4) rectangle (\i*#4,\j*#4);\end{scope}}
+\tiles{0}{0}{5}{4.4}\tiles{62}{0}{5}{3}\tiles{0}{-30}{3}{4.4}\tiles{62}{-30}{3}{3}
+\draw[->,thick,al] (14,0)--node[above]{$f_A$ shrinks each tile}(52,0);
+\draw[->,thick,al] (14,-30)--node[above]{$f_A$}(52,-30);
+\draw[->,thick,bo] (0,-13)--node[left]{$f_B$ shrinks the grid}(0,-21.5);
+\draw[->,thick,bo] (62,-13)--node[right]{$f_B$}(62,-21.5);
+\end{tikzpicture}
+\caption{Alice works inside the tiles and Bob across them, so the order does not matter.}\label{fig:commute}
+\end{figure}
+
+Operators that commute suggest a Diffie--Hellman exchange. The parties apply their operators to the same public random matrix and swap the results. Each applies their operator again to the matrix they receive. A problem shows up when we count the inputs. Alice has used her operator once on each of the $m^2$ tiles, so she needs a few very large tiles, with $m^2\le\lambda^\gamma$. Bob, who has used his once at each of the $\lambda^2$ positions inside a tile, needs a very large grid of small tiles, with $\lambda^2\le m^\gamma$. No grid meets both demands.
+
+In fact, an eavesdropper can break the exchange at any size. Every tile sent by Bob is a linear combination of the public tiles, and Gaussian elimination finds such a combination. The same combination of the tiles sent by Alice is a tile of the shared secret. This is the linear decomposition method of Myasnikov and Roman'kov \cite{MR15}. Chen, Jong and Zhou show that it applies whenever a secret linear map carries public samples exactly to the shared values \cite{CJZ26}.
+
+\subsection{A mosaic with noise}\label{sec:noisy}
+
+We set $m$ to about $\lambda^{2/\gamma}$ to accommodate Bob. Unless most of the tiles are identical, a grid this large has far too many of them for Alice. To make them repeat, color the grid in a fixed public pattern with at most $\lambda^\gamma$ colors. For each color, draw one random tile and put it wherever that color appears. The finished matrix is a \emph{mosaic}. On a mosaic, $f_A$ has only one input for each color, and the result is another mosaic in the same pattern.
+
+The problem has shifted back to Bob, who must have random inputs and clearly does not get them from a mosaic. The central fact in the proof is that a small amount of noise fixes this.
+\begin{quote}\textbf{The mosaic lemma} (Lemma~\ref{pke-from-oil-and-vinegar:oth:l-pad}, informally). If operators as above exist, then there are a pattern and a distribution of \emph{noise} matrices of low rank such that a random mosaic plus independent noise looks like a uniformly random matrix.\end{quote}
+The word ``low'' in the lemma means a vanishing fraction of the side of the matrix, even after both operators have shrunk it. The scheme performs the Diffie--Hellman exchange on a mosaic, with noise added.
+\begin{description}
+\item[Key.] Alice draws her secret operator $f_A$, a random mosaic $T$, and two independent noise matrices $E$ and $E'$. She crops the second noise matrix to fit her smaller tiles and publishes
+\[U=T+E\qquad\text{and}\qquad V=f_A(T)+E'.\]
+\item[Encryption.] Bob draws $f_B$ and sends a bit $b$ as the pair of matrices $f_B(U)$ and $f_B(V)+bI$.
+\item[Decryption.] Alice applies $f_A$ to the first matrix and subtracts it from the second. The mosaic cancels, leaving
+\[bI+f_B(E')-f_A(f_B(E)).\]
+As both noise terms have low rank, this matrix has low rank for $b=0$ and nearly full rank for $b=1$.
+\end{description}
+
+Security follows in three steps, beginning with Alice's operator. It has had few inputs, so $f_A(T)$ looks like a random mosaic that is unrelated to $T$. This and the mosaic lemma imply that $U$ and $V$ look like independent random matrices. Bob's operator is thus applied to a few random inputs, and its outputs look random and hide $b$.
+
+The eavesdropper can still write the tiles of $f_B(U)$ as linear combinations of the tiles of $U$. But very many combinations do this, and there is no reason for those found by elimination to keep rank low. They blow up the noise when applied to $V$. Alekhnovich's and Regev's schemes \cite{Ale03,Reg05} have the same defense against linear algebra, except that their noise is sparse or short and ours has low rank. The schemes most closely related to ours are the MinRank schemes of Chatterjee, Mu and Vasudevan \cite{ep:2025-1833} and of Debris-Alazard, Gaborit, Neveu and Ruatta \cite{ep:2025-1879}. They assume that a random linear code of matrices is hard to decode under noise of low rank, in the second case even from several noisy codewords whose noise shares one column space. The first scheme has the same outline as ours. Its sender takes blockwise inner products with a secret matrix of rank $\rho$, a map that is a sum of $\rho$ products $AXB$. Its receiver takes one secret linear combination of the results and tests the rank. We use one fixed code, the mosaics, and it is up to us to prove that the noise hides it.

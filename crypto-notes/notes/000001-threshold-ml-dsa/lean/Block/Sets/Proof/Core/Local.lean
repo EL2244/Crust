@@ -1,0 +1,115 @@
+import Block.Proof.Core.Local
+import Block.Sets.Statement
+import Block.Sets.Proof.Core.Base
+/-! # What no call changes: other sessions, noted guesses and a published key -/
+noncomputable section
+namespace Block.Sets.Core
+open Block.Core
+open Common Moulin MoulinUnaided Finset Classical Function
+open IdealSigner (Oracle)
+open scoped ENNReal
+open MoulinTracked.Signer (noise lines18)
+set_option linter.unusedSectionVars false
+attribute [local instance] lines18
+variable [U : Rules]
+variable {α β Z : Type} {V : Z → Type} (O : Table) (Q : Caps)
+
+/-- A property of the results and one that the signer keeps. -/
+theorem srv_leaves (s : Pair) {P : α → Prop} {I : BlockSigner.State → Prop}
+    (hI : ∀ x σ, I σ → Leaves (fun r => I r.2) (BlockSigner.answer U.D U.R (signer Q) s x σ)) {p : Boxed α} (h : Leaves P p) :
+    ∀ σ, I σ → ∀ r ∈ (srv O Q s p σ).support, P r.1 ∧ I r.2 := by
+  induction p with
+  | ret a => intro σ i b hb; cases (PMF.mem_support_pure_iff _ _).1 hb; exact ⟨h, i⟩
+  | draw d k ih => intro σ i b hb; obtain ⟨c, _, hc⟩ := (PMF.mem_support_bind_iff _ _ _).1 hb; exact ih c (h c) σ i b hc
+  | ask x k ih =>
+    intro σ i b hb
+    rw [show srv O Q s (.ask x k) σ = _ from fix_bind O (BlockSigner.answer U.D U.R (signer Q) s x σ) _] at hb
+    obtain ⟨c, hc, hb⟩ := (PMF.mem_support_bind_iff _ _ _).1 hb
+    exact ih c.1 (h c.1) c.2 (fix_leaves O (hI x σ i) c hc) b hb
+
+attribute [local irreducible] BlockSigner.pick pick pickOn digest
+/-- A published key stays. -/
+theorem key_stays (C : BlockSigner.Caps) (s : Pair) (k) (x : BlockSigner.Call) (σ : BlockSigner.State)
+    (h : σ.key = k ∧ σ.published = true) : Leaves (fun r => r.2.key = k ∧ r.2.published = true) (BlockSigner.answer U.D U.R C s x σ) := by
+  cases x <;> simp only [BlockSigner.answer]
+  case oracle z => exact leaves_map _ fun _ => h
+  case mask => split_ifs; exacts [leaves_seq _ fun _ => h, h]
+  case seed => split; exacts [leaves_seq _ fun _ => h, h]
+  case sums => split; exacts [leaves_seq _ fun _ => leaves_seq _ fun _ => h, h]
+  case publish => split; exacts [absurd (h.2.symm.trans ‹_›) (by simp), h]
+  case coin => split_ifs; exacts [leaves_seq _ fun _ => h, h]
+  case block =>
+    split
+    · split_ifs; exacts [leaves_seq _ fun _ => leaves_seq _ fun _ => h, h]
+    · exact h
+  case commit =>
+    split
+    · split_ifs
+      · refine leaves_seq _ fun _ => ?_
+        refine leaves_seq _ fun _ => ?_
+        exact leaves_pure ⟨h.1, h.2⟩
+      · exact h
+    · exact h
+  case test => refine leaves_pure ?_; split <;> exact h
+  case release => refine leaves_pure ?_; split; exacts [by split_ifs <;> exact h, h]
+
+theorem only (x : Call) (p : Public) (n : Notes) : Leaves (fun r => Only x.sid (p, n) r.2) (simulate Q x (p, n)) := by
+  have same (i) : Only i (p, n) (p, n) := ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ h => h⟩
+  cases x <;> simp only [simulate, Call.sid]
+  case oracle z => exact leaves_map _ fun _ => same _
+  case keying sid old =>
+    have k (x) : Only sid (p, n) (p.start sid old, { n with keying := x }) :=
+      ⟨fun j h => ⟨update_of_ne h .., rfl⟩, fun _ h => h⟩
+    split_ifs <;> first | exact same _ | (repeat (first | exact k _ | refine leaves_seq _ fun _ => ?_))
+  case seed sid D sd τ =>
+    split
+    · rename_i gen _
+      have k (x) : Only sid (p, n) (p.stage sid gen x, if gen then n else n.guess (D - (n.keying sid).ref)) :=
+        ⟨fun j h => ⟨update_of_ne h .., rfl⟩, fun _ h => by split_ifs; exacts [h, List.mem_cons_of_mem _ h]⟩
+      refine leaves_seq _ fun _ => ?_
+      split; exacts [leaves_seq _ fun _ => k _, k _]
+    · exact same _
+  case opened sid X b t τ =>
+    split
+    · refine leaves_seq _ fun _ => leaves_seq _ fun _ => ⟨fun j h => ?_, fun _ h => h⟩
+      simp only [Public.finish]
+      split <;> exact ⟨update_of_ne h .., rfl⟩
+    · exact same _
+  case coin sid => split_ifs; exacts [leaves_seq _ fun _ => ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ h => h⟩, same _]
+  case batch sid old k a pub =>
+    split_ifs
+    · exact leaves_seq _ fun _ => leaves_seq _ fun _ => ⟨fun j h => ⟨rfl, update_of_ne h ..⟩, fun _ h => h⟩
+    · exact same _
+  case loaded sid D dw τ =>
+    split
+    · exact leaves_seq _ fun _ => ⟨fun j h => ⟨rfl, update_of_ne h ..⟩, fun _ h => List.mem_cons_of_mem _ h⟩
+    · exact same _
+  case commit =>
+    split
+    · split_ifs; exacts [leaves_seq _ fun _ => leaves_pure ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ h => h⟩, same _]
+    · exact same _
+  case test =>
+    split
+    · refine leaves_seq _ fun _ => ?_
+      split; exacts [leaves_seq _ fun _ => leaves_pure ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ h => h⟩,
+        leaves_pure ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ h => h⟩]
+    · exact same _
+  case mask => split; exacts [leaves_seq _ fun _ => leaves_pure ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ h => h⟩, same _]
+  case respond =>
+    split
+    · split_ifs <;> exact leaves_seq _ fun _ => leaves_seq _ fun _ => leaves_pure ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ h => h⟩
+    · exact same _
+variable {O Q}
+theorem both_only {x : Call} {J : Joint} {r} (h : r ∈ (both O Q x J).support) : Only x.sid (J.p, J.n) (r.2.p, r.2.n) ∧ r.2.s = J.s := by
+  obtain ⟨c, hc, rfl⟩ := (PMF.mem_support_map_iff _ _ _).1 h
+  exact ⟨(srv_leaves O Q J.s (I := fun _ => True) (fun _ _ _ => leaves_true _) (only Q x J.p J.n) J.box trivial c hc).1, rfl⟩
+/-- A found key stays found. -/
+theorem found_stays {x : Call} {J : Joint} (F : J.Facts O Q) (h : J.Found) {r} (hr : r ∈ (both O Q x J).support) : r.2.Found := by
+  obtain ⟨k, hk, g, hg, v⟩ := h
+  have made : J.p.made = true := by
+    by_contra n
+    rw [(F.blank (by simpa using n)).2.2.1] at hk; cases hk
+  obtain ⟨c, hc, rfl⟩ := (PMF.mem_support_map_iff _ _ _).1 hr
+  obtain ⟨a, b⟩ := srv_leaves O Q J.s (key_stays _ J.s (some k)) (only Q x J.p J.n) J.box ⟨hk, F.published made⟩ c hc
+  exact ⟨k, b.1, g, a.2 g hg, v⟩
+end Block.Sets.Core

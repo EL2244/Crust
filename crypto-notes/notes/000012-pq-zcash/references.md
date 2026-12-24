@@ -1,0 +1,2209 @@
+# References
+
+These are the works that the notes cite, in order of first author: first the reports in the IACR's Cryptology ePrint Archive, then [other works](#other-works). Standards are named where they are used.
+
+## ePrint reports
+
+- Marius A. Aardal, Diego F. Aranha, Katharina Boudgoust, Sebastian Kolby, Akira Takahashi. Aggregating Falcon Signatures with LaBRADOR. [ePrint 2024/311](https://eprint.iacr.org/2024/311).
+- Scott Aaronson, Paul Christiano. Quantum Money from Hidden Subspaces. [ePrint 2012/171](https://eprint.iacr.org/2012/171).
+- Aydin Abadi, Michele Ciampi, Aggelos Kiayias, Vassilis Zikas. Timed Signatures and Zero-Knowledge Proofs -Timestamping in the Blockchain Era-. [ePrint 2019/644](https://eprint.iacr.org/2019/644).
+- Kasra Abbaszadeh, Hossein Hafezi, Jonathan Katz, Sarah Meiklejohn. Single-Server Private Outsourcing of zk-SNARKs. [ePrint 2025/2113](https://eprint.iacr.org/2025/2113).
+- Michel Abdalla, Mihir Bellare, Gregory Neven. Robust Encryption. [ePrint 2008/440](https://eprint.iacr.org/2008/440).
+- Michel Abdalla, Pierre-Alain Fouque, Vadim Lyubashevsky, Mehdi Tibouchi. Tightly-Secure Signatures From Lossy Identification Schemes. [ePrint 2013/856](https://eprint.iacr.org/2013/856).
+- Behzad Abdolmaleki, Nils Fleischhacker, Vipul Goyal, Abhishek Jain, Giulio Malavolta. Steganography-Free Zero-Knowledge. [ePrint 2022/1263](https://eprint.iacr.org/2022/1263).
+- Behzad Abdolmaleki, Noemi Glaeser, Sebastian Ramacher, Daniel Slamanig. Circuit-Succinct Universally-Composable NIZKs with Updatable CRS. [ePrint 2023/097](https://eprint.iacr.org/2023/097).
+- Behzad Abdolmaleki, Matteo Campanelli, Quang Dao, Hamidreza Khoshakhlagh. On the Simulation-Extractability of Proof-Carrying Data. [ePrint 2025/2037](https://eprint.iacr.org/2025/2037).
+- Behzad Abdolmaleki, Matteo Campanelli, Quang Dao, Shadman Mohammadi, Nahid Roustaeifar. Resettable Non-Interactive Zero-Knowledge: Attacks and Defenses. [ePrint 2026/1036](https://eprint.iacr.org/2026/1036).
+- Behzad Abdolmaleki, Prastudy Fauzi, Jiaqi Gu, Toomas Krips, Nahid Roustaeifar. Lattice-Based Shuffle Arguments using Subset Checking. [ePrint 2026/1540](https://eprint.iacr.org/2026/1540).
+- Alexander Abdugafarov, Albert Garreta, Amit Kumar, Michał Osadnik, Psi Vesely, Ilia Vlasov, Kai Zhe Zheng. Zinc+: SNARKs for Polynomial Rings. [ePrint 2026/855](https://eprint.iacr.org/2026/855).
+- Amin Abdulrahman, Vincent Hwang, Matthias J. Kannwischer, Amber Sprenkels. Faster Kyber and Dilithium on the Cortex-M4. [ePrint 2022/112](https://eprint.iacr.org/2022/112).
+- Masayuki Abe, Serge Fehr. Perfect NIZK with Adaptive Soundness. [ePrint 2006/423](https://eprint.iacr.org/2006/423).
+- Masayuki Abe, Miguel Ambrona, Andrej Bogdanov, Miyako Ohkubo, Alon Rosen. Acyclicity Programming for Sigma-Protocols. [ePrint 2021/135](https://eprint.iacr.org/2021/135).
+- Masayuki Abe, David Balbás, Dung Bui, Miyako Ohkubo, Zehua Shang, Akira Takahashi, Mehdi Tibouchi. Critical Rounds in Multi-Round Proofs: Proof of Partial Knowledge and Trapdoor Commitments. [ePrint 2024/1766](https://eprint.iacr.org/2024/1766).
+- Masayuki Abe, David Balbás, Dung Bui, Miyako Ohkubo, Zehua Shang, Akira Takahashi, Mehdi Tibouchi. Critical-Round Special Soundness for Multi-Round Proofs. [ePrint 2026/1679](https://eprint.iacr.org/2026/1679).
+- Masayuki Abe, Dung Bui, Kelong Cong, Miyako Ohkubo, Zehua Shang, Akira Takahashi, Mehdi Tibouchi. Practical Adaptor Signatures for NP from Online/Offline NIZK. [ePrint 2026/2155](https://eprint.iacr.org/2026/2155).
+- Calvin Abou Haidar, Alain Passelègue, Damien Stehlé. Efficient Updatable Public-Key Encryption from Lattices. [ePrint 2023/1400](https://eprint.iacr.org/2023/1400).
+- Calvin Abou Haidar, Ryo Kikuchi, Octavio Perez-Kempner, Marcel Tiepelt. Nowhere Man: Device Binding for Post-Quantum Anonymous Credentials. [ePrint 2026/2472](https://eprint.iacr.org/2026/2472).
+- Damiano Abram, Peter Scholl. Low-Communication Multiparty Triple Generation for SPDZ from Ring-LPN. [ePrint 2022/315](https://eprint.iacr.org/2022/315).
+- Damiano Abram, Lawrence Roy, Peter Scholl. Succinct Homomorphic Secret Sharing. [ePrint 2024/814](https://eprint.iacr.org/2024/814).
+- Damiano Abram, Giulio Malavolta, Lawrence Roy. Succinct Oblivious Tensor Evaluation and Applications: Adaptively-Secure Laconic Function Evaluation and Trapdoor Hashing for All Circuits. [ePrint 2025/336](https://eprint.iacr.org/2025/336).
+- Damiano Abram, Giulio Malavolta, Lawrence Roy. Key-Homomorphic Computations for RAM: Fully Succinct Randomised Encodings and More. [ePrint 2025/339](https://eprint.iacr.org/2025/339).
+- Damiano Abram, Gal Arnon, Valerio Cini, Paul Lou, Giulio Malavolta, Lawrence Roy. Decomposed LWE is Equivalent to Succinct LWE. [ePrint 2026/1829](https://eprint.iacr.org/2026/1829).
+- Damiano Abram, Giulio Malavolta, Lawrence Roy. Tree Encodings III: Time/Space Hardness from Lattice Problems. [ePrint 2026/2093](https://eprint.iacr.org/2026/2093).
+- Damiano Abram, Giulio Malavolta, Lawrence Roy. Tree Encodings IV: Depth-Unbounded Attribute-Based Encryption and Delay Encryption. [ePrint 2026/2094](https://eprint.iacr.org/2026/2094).
+- Damiano Abram, Giulio Malavolta, Lawrence Roy. How to Authenticate a Non-Deterministic Computation. [ePrint 2026/741](https://eprint.iacr.org/2026/741).
+- Mehdi Abri, Jonathan Katz. Shorter Hash-Based Signatures Using Forced Pruning. [ePrint 2025/2069](https://eprint.iacr.org/2025/2069).
+- Mark Abspoel, Ronald Cramer, Ivan Damgård, Daniel Escudero, Chen Yuan. Efficient Information-Theoretic Secure Multiparty Computation over $`\mathbb{Z}/p^k\mathbb{Z}`$ via Galois Rings. [ePrint 2019/872](https://eprint.iacr.org/2019/872).
+- Hamza Abusalah, Georg Fuchsbauer, Peter Gaži, Karen Klein. SNACKs: Leveraging Proofs of Sequential Work for Blockchain Light Clients. [ePrint 2022/240](https://eprint.iacr.org/2022/240).
+- Hamza Abusalah, Gaspard Anthoine, Gennaro Avitabile, Emanuele Giunta. Lower Bounding Update Frequency in Short Accumulators and Vector Commitments. [ePrint 2025/1558](https://eprint.iacr.org/2025/1558).
+- Michael Adjedj, Geoffroy Couteau, Arik Galansky, Nikolaos Makriyannis, Oren Yomtov. Stateless 2PC Signatures for Internet-Scale Authentication and Authorization. [ePrint 2025/1475](https://eprint.iacr.org/2025/1475).
+- Alexandre Adomnicai. An update on Keccak performance on ARMv7-M. [ePrint 2023/773](https://eprint.iacr.org/2023/773).
+- Alexandre Adomnicăi. Towards Practical Multi-Party Hash Chains using Arithmetization-Oriented Primitives - With Applications to Threshold Hash-Based Signatures. [ePrint 2025/2290](https://eprint.iacr.org/2025/2290).
+- Abtin Afshar, Jiaqi Cheng, Rishab Goyal, Aayush Yadav, Saikumar Yadugiri. Encrypted RAM Delegation: Homomorphic NIZKs, Malicious MPC with Optimal Communication Complexity, and more. [ePrint 2024/1806](https://eprint.iacr.org/2024/1806).
+- Abtin Afshar, Jiaqi Cheng, Rishab Goyal. Multi-Hop Multi-Key Homomorphic Signatures with Context Hiding from Standard Assumptions. [ePrint 2024/931](https://eprint.iacr.org/2024/931).
+- Shweta Agrawal, Alon Rosen. Functional Encryption for Bounded Collusions, Revisited. [ePrint 2016/361](https://eprint.iacr.org/2016/361).
+- Shweta Agrawal, Sagnik Saha, Nikolaj Ignatieff Schwartzbach, Akhil Vanukuri, Prashant Nalini Vasudevan. $k$-SUM in the Sparse Regime. [ePrint 2023/488](https://eprint.iacr.org/2023/488).
+- Shashank Agrawal, Chaya Ganesh, Payman Mohassel. Non-Interactive Zero-Knowledge Proofs for Composite Statements. [ePrint 2018/557](https://eprint.iacr.org/2018/557).
+- Carlos Aguilar-Melchor, Martin R. Albrecht, Thomas Bailleux, Nina Bindel, James Howe, Andreas Hülsing, David Joseph, Marc Manzano. Batch Signatures, Revisited. [ePrint 2023/492](https://eprint.iacr.org/2023/492).
+- Carlos Aguilar-Melchor, Andreas Hülsing, David Joseph, Christian Majenz, Eyal Ronen, Dongze Yue. SDitH in the QROM. [ePrint 2023/756](https://eprint.iacr.org/2023/756).
+- Jae Hyun Ahn, Dan Boneh, Jan Camenisch, Susan Hohenberger, abhi shelat, Brent Waters. Computing on Authenticated Data. [ePrint 2011/096](https://eprint.iacr.org/2011/096).
+- Gorjan Alagic, Christian Majenz, Alexander Russell, Fang Song. Quantum-secure message authentication via blind-unforgeability. [ePrint 2018/1150](https://eprint.iacr.org/2018/1150).
+- Gorjan Alagic, Chen Bai, Jonathan Katz, Christian Majenz. Post-Quantum Security of the Even-Mansour Cipher. [ePrint 2021/1601](https://eprint.iacr.org/2021/1601).
+- Gorjan Alagic, Chen Bai, Jonathan Katz, Christian Majenz, Patrick Struck. Post-Quantum Security of Tweakable Even-Mansour, and Applications. [ePrint 2022/1097](https://eprint.iacr.org/2022/1097).
+- Gorjan Alagic, Joseph Carolan, Christian Majenz, Saliha Tokat. The Sponge is Quantum Indifferentiable. [ePrint 2025/731](https://eprint.iacr.org/2025/731).
+- Navid Alamati, Hart Montgomery, Sikhar Patranabis, Arnab Roy. Minicrypt Primitives with Algebraic Structure and Applications. [ePrint 2019/108](https://eprint.iacr.org/2019/108).
+- Navid Alamati, Hart Montgomery, Sikhar Patranabis. Symmetric Primitives with Structured Secrets. [ePrint 2019/608](https://eprint.iacr.org/2019/608).
+- Navid Alamati, Pedro Branco, Nico Döttling, Sanjam Garg, Mohammad Hajiabadi, Sihang Pu. Laconic Private Set Intersection and Applications. [ePrint 2021/728](https://eprint.iacr.org/2021/728).
+- Martin R. Albrecht, Rachel Player, Sam Scott. On the concrete hardness of Learning with Errors. [ePrint 2015/046](https://eprint.iacr.org/2015/046).
+- Martin R. Albrecht, Amit Deo. Large Modulus Ring-LWE $\geq$ Module-LWE. [ePrint 2017/612](https://eprint.iacr.org/2017/612).
+- Martin Albrecht, Melissa Chase, Hao Chen, Jintai Ding, Shafi Goldwasser, Sergey Gorbunov, Shai Halevi, Jeffrey Hoffstein, Kim Laine, Kristin Lauter, Satya Lokam, Daniele Micciancio, Dustin Moody, Travis Morrison, Amit Sahai, Vinod Vaikuntanathan. Homomorphic Encryption Standard. [ePrint 2019/939](https://eprint.iacr.org/2019/939).
+- Martin R. Albrecht, Russell W. F. Lai. Subtractive Sets over Cyclotomic Rings: Limits of Schnorr-like Arguments over Lattices. [ePrint 2021/202](https://eprint.iacr.org/2021/202).
+- Martin R. Albrecht, Valerio Cini, Russell W. F. Lai, Giulio Malavolta, Sri AravindaKrishnan Thyagarajan. Lattice-Based SNARKs: Publicly Verifiable, Preprocessing, and Recursively Composable. [ePrint 2022/941](https://eprint.iacr.org/2022/941).
+- Martin R. Albrecht, Joël Felderhoff, Russell W. F. Lai, Oleksandra Lapiha, Ivy K. Y. Woo. A Gaussian Leftover Hash Lemma for Modules over Number Fields. [ePrint 2025/1852](https://eprint.iacr.org/2025/1852).
+- Martin R. Albrecht, Benjamin Benčina, Russell W. F. Lai. Hollow LWE: A New Spin, Unbounded Updatable Encryption from LWE and PCE. [ePrint 2025/340](https://eprint.iacr.org/2025/340).
+- Mohammed Alghazwi, Tariq Bontekoe, Leon Visscher, Fatih Turkmen. Collaborative CP-NIZKs: Modular, Composable Proofs for Distributed Secrets. [ePrint 2024/1209](https://eprint.iacr.org/2024/1209).
+- Nabil Alkeilani Alkadri, Rachid El Bansarkhani, Johannes Buchmann. On Lattice-Based Interactive Protocols: An Approach with Less or No Aborts. [ePrint 2020/007](https://eprint.iacr.org/2020/007).
+- Nabil Alkeilani Alkadri, Poulami Das, Andreas Erwig, Sebastian Faust, Juliane Krämer, Siavash Riahi, Patrick Struck. Deterministic Wallets in a Quantum World. [ePrint 2020/1149](https://eprint.iacr.org/2020/1149).
+- Erdem Alkim, Léo Ducas, Thomas Pöppelmann, Peter Schwabe. Post-quantum key exchange - a new hope. [ePrint 2015/1092](https://eprint.iacr.org/2015/1092).
+- Erdem Alkim, Nina Bindel, Johannes Buchmann, Özgür Dagdelen, Edward Eaton, Gus Gutoski, Juliane Krämer, Filip Pawlega. Revisiting TESLA in the quantum random oracle model. [ePrint 2015/755](https://eprint.iacr.org/2015/755).
+- Yacine Alloul. Archive Certificates for ML-DSA-87 Authorizations from an Exact Bounded Relation. [ePrint 2026/2739](https://eprint.iacr.org/2026/2739).
+- José Bacelar Almeida, Cécile Baritel-Ruet, Manuel Barbosa, Gilles Barthe, François Dupressoir, Benjamin Grégoire, Vincent Laporte, Tiago Oliveira, Alley Stoughton, Pierre-Yves Strub. Machine-Checked Proofs for Cryptographic Standards. [ePrint 2019/1155](https://eprint.iacr.org/2019/1155).
+- José Bacelar Almeida, Manuel Barbosa, Manuel L Correia, Karim Eldefrawy, Stéphane Graham-Lengrand, Hugo Pacheco, Vitor Pereira. Machine-checked ZKP for NP-relations: Formally Verified Security Proofs and Implementations of MPC-in-the-Head. [ePrint 2021/1149](https://eprint.iacr.org/2021/1149).
+- José Bacelar Almeida, Santiago Arranz Olmos, Manuel Barbosa, Gilles Barthe, François Dupressoir, Benjamin Grégoire, Vincent Laporte, Jean-Christophe Léchenet, Cameron Low, Tiago Oliveira, Hugo Pacheco, Miguel Quaresma, Peter Schwabe, Pierre-Yves Strub. Formally verifying Kyber Episode V: Machine-checked IND-CCA security and correctness of ML-KEM in EasyCrypt. [ePrint 2024/843](https://eprint.iacr.org/2024/843).
+- Jacob Alperin-Sheriff, Chris Peikert. Faster Bootstrapping with Polynomial Error. [ePrint 2014/094](https://eprint.iacr.org/2014/094).
+- Salim Ali Altuğ, Yilei Chen. Hard Isogeny Problems over RSA Moduli and Groups with Infeasible Inversion. [ePrint 2018/926](https://eprint.iacr.org/2018/926).
+- Jayamine Alupotha, Xavier Boyen. Practical UC-Secure Zero-Knowledge Smart Contracts. [ePrint 2022/670](https://eprint.iacr.org/2022/670).
+- Joël Alwen, Björn Tackmann. Moderately Hard Functions: Definition, Instantiations, and Applications. [ePrint 2017/945](https://eprint.iacr.org/2017/945).
+- Joël Alwen, Dominik Hartmann, Eike Kiltz, Marta Mularczyk, Peter Schwabe. Post-Quantum Multi-Recipient Public Key Encryption. [ePrint 2022/1046](https://eprint.iacr.org/2022/1046).
+- Joël Alwen, Jonas Janneck, Eike Kiltz, Benjamin Lipp. The Pre-Shared Key Modes of HPKE. [ePrint 2023/1480](https://eprint.iacr.org/2023/1480).
+- Joël Alwen, Georg Fuchsbauer, Marta Mularczyk, Doreen Riepel. Lattice-Based Updatable KEM for Group Messaging. [ePrint 2025/365](https://eprint.iacr.org/2025/365).
+- Andris Ambainis, Ansis Rosmanis, Dominique Unruh. Quantum Attacks on Classical Proof Systems - The Hardness of Quantum Rewinding. [ePrint 2014/296](https://eprint.iacr.org/2014/296).
+- Andris Ambainis, Mike Hamburg, Dominique Unruh. Quantum security proofs using semi-classical oracles. [ePrint 2018/904](https://eprint.iacr.org/2018/904).
+- Miguel Ambrona, Marc Beunardeau, Anne-Laure Schmitt, Raphaël R. Toledo. aPlonK : Aggregated PlonK from Multi-Polynomial Commitment Schemes. [ePrint 2022/1352](https://eprint.iacr.org/2022/1352).
+- Scott Ames, Carmit Hazay, Yuval Ishai, Muthuramakrishnan Venkitasubramaniam. Ligero: Lightweight Sublinear Arguments Without a Trusted Setup. [ePrint 2022/1608](https://eprint.iacr.org/2022/1608).
+- Noga Amit, Guy Rothblum. Constant-Round Arguments from One-Way Functions. [ePrint 2023/802](https://eprint.iacr.org/2023/802).
+- Prabhanjan Ananth, Apoorvaa Deshpande, Yael Tauman Kalai, Anna Lysyanskaya. Fully Homomorphic NIZK and NIWI Proofs. [ePrint 2019/732](https://eprint.iacr.org/2019/732).
+- Prabhanjan Ananth, Abhishek Jain, Zhengzhong Jin, Giulio Malavolta. Unbounded Multi-Party Computation from Learning with Errors. [ePrint 2021/431](https://eprint.iacr.org/2021/431).
+- Prabhanjan Ananth, Alexander Poremba, Vinod Vaikuntanathan. Revocable Cryptography from Learning with Errors. [ePrint 2023/325](https://eprint.iacr.org/2023/325).
+- Prabhanjan Ananth, Gilad Asharov, Vipul Goyal, Hadar Kaner, Pratik Soni, Brent Waters. NIZKs with Maliciously Chosen CRS: Subversion Advice-ZK and Accountable Soundness. [ePrint 2024/207](https://eprint.iacr.org/2024/207).
+- Prabhanjan Ananth, Zihan Hu, Zikuan Huang. Quantum Key-Revocable Dual-Regev Encryption, Revisited. [ePrint 2024/738](https://eprint.iacr.org/2024/738).
+- Michael Anastos, Benedikt Auerbach, Mirza Ahad Baig, Miguel Cueto Noval, Matthew Kwan, Guillermo Pascual-Perez, Krzysztof Pietrzak. The Cost of Maintaining Keys in Dynamic Groups with Applications to Multicast Encryption and Group Messaging. [ePrint 2024/1097](https://eprint.iacr.org/2024/1097).
+- Elena Andreeva, Rishiraj Bhattacharyya, Arnab Roy. Compactness of Hashing Modes and Efficiency beyond Merkle Tree. [ePrint 2021/573](https://eprint.iacr.org/2021/573).
+- Sebastian Angel, Hao Chen, Kim Laine, Srinath Setty. PIR with compressed queries and amortized query processing. [ePrint 2017/1142](https://eprint.iacr.org/2017/1142).
+- Sebastian Angel, Aditya Basu, Weidong Cui, Trent Jaeger, Stella Lau, Srinath Setty, Sudheesh Singanamalla. Nimble: Rollback Protection for Confidential Cloud Services (extended version). [ePrint 2023/761](https://eprint.iacr.org/2023/761).
+- Sebastian Angel, Sofía Celi, Elizabeth Margolin, Pratyush Mishra, Martin Sander, Jess Woods. Coral: Fast Succinct Non-Interactive Zero-Knowledge CFG Proofs. [ePrint 2025/1420](https://eprint.iacr.org/2025/1420).
+- Guillermo Angeris, Alex Evans, Gyumin Roh. A Note on Ligero and Logarithmic Randomness. [ePrint 2024/1399](https://eprint.iacr.org/2024/1399).
+- Yoshinori Aono, Junji Shikata. Anonymous Broadcast Authentication with Logarithmic-Order Ciphertexts from DLP or LWE. [ePrint 2023/351](https://eprint.iacr.org/2023/351).
+- Benny Applebaum, Yuval Ishai, Eyal Kushilevitz. How to Garble Arithmetic Circuits. [ePrint 2012/255](https://eprint.iacr.org/2012/255).
+- Benny Applebaum, Naama Haramaty, Yuval Ishai, Eyal Kushilevitz, Vinod Vaikuntanathan. Low-Complexity Cryptographic Hash Functions. [ePrint 2017/036](https://eprint.iacr.org/2017/036).
+- Benny Applebaum. Garbled Circuits as Randomized Encodings of Functions: a Primer. [ePrint 2017/385](https://eprint.iacr.org/2017/385).
+- Benny Applebaum, Zvika Brakerski, Sanjam Garg, Yuval Ishai, Akshayaram Srinivasan. Separating Two-Round Secure Computation from Oblivious Transfer. [ePrint 2020/116](https://eprint.iacr.org/2020/116).
+- Benny Applebaum, Eliran Kachlon, Arpita Patra. The Round Complexity of Perfect MPC with Active Security and Optimal Resiliency. [ePrint 2020/581](https://eprint.iacr.org/2020/581).
+- Benny Applebaum, Eyal Golombek. On the Randomness Complexity of Interactive Proofs and Statistical Zero-Knowledge Proofs. [ePrint 2021/605](https://eprint.iacr.org/2021/605).
+- Benny Applebaum, Yuval Ishai, Or Karni, Arpita Patra. Quadratic Multiparty Randomized Encodings Beyond Honest Majority and Their Applications. [ePrint 2022/813](https://eprint.iacr.org/2022/813).
+- Benny Applebaum, Amos Beimel, Yuval Ishai, Eyal Kushilevitz, Tianren Liu, Vinod Vaikuntanathan. Succinct Computational Secret Sharing. [ePrint 2023/955](https://eprint.iacr.org/2023/955).
+- Benny Applebaum, Eliran Kachlon. NIZK Amplification via Leakage-Resilient Secure Computation. [ePrint 2025/995](https://eprint.iacr.org/2025/995).
+- Benny Applebaum, Zvika Brakerski, Rotem Tsabary. Perfect Secure Computation in Two Rounds. [ePrint 2018/894](https://eprint.iacr.org/2018/894).
+- Diego F. Aranha, Claudio Orlandi, Akira Takahashi, Greg Zaverucha. Security of Hedged Fiat-Shamir Signatures under Fault Attacks. [ePrint 2019/956](https://eprint.iacr.org/2019/956).
+- Diego F. Aranha, Mathias Hall-Andersen, Anca Nitulescu, Elena Pagnin, Sophia Yakoubov. Count Me In! Extendability for Threshold Ring Signatures. [ePrint 2021/1240](https://eprint.iacr.org/2021/1240).
+- Diego F. Aranha, Felix Engelmann, Sebastian Kolby, Sophia Yakoubov. The State of the Union: Union-Only Signatures for Data Aggregation. [ePrint 2022/867](https://eprint.iacr.org/2022/867).
+- Diego F. Aranha, Johan Degn, Jonathan Eilath, Kent Nielsen, Peter Scholl. FAEST for Memory-Constrained Devices. [ePrint 2025/1261](https://eprint.iacr.org/2025/1261).
+- Diego F. Aranha, Anamaria Costache, Antonio Guimarães, Eduardo Soria-Vazquez. HELIOPOLIS: Verifiable Computation over Homomorphically Encrypted Data from Interactive Oracle Proofs is Practical. [ePrint 2023/1949](https://eprint.iacr.org/2023/1949).
+- Myrto Arapinis, Andriana Gkaniatsou, Dimitris Karakostas, Aggelos Kiayias. A Formal Treatment of Hardware Wallets. [ePrint 2019/034](https://eprint.iacr.org/2019/034).
+- Frederik Armknecht, Tommaso Gagliardoni, Stefan Katzenbeisser, Andreas Peter. General Impossibility of Group Homomorphic Encryption in the Quantum World. [ePrint 2014/029](https://eprint.iacr.org/2014/029).
+- Frederik Armknecht, Jens-Matthias Bohli, Ghassan O. Karame, Wenting Li. Regulating Storage Overhead in Existing PoW-based Blockchains. [ePrint 2017/1067](https://eprint.iacr.org/2017/1067).
+- Gal Arnon, Amey Bhangale, Alessandro Chiesa, Eylon Yogev. A Toolbox for Barriers on Interactive Oracle Proofs. [ePrint 2022/790](https://eprint.iacr.org/2022/790).
+- Gal Arnon, Alessandro Chiesa, Eylon Yogev. IOPs with Inverse Polynomial Soundness Error. [ePrint 2023/1062](https://eprint.iacr.org/2023/1062).
+- Gal Arnon, Alessandro Chiesa, Giacomo Fenzi, Eylon Yogev. WHIR: Reed–Solomon Proximity Testing with Super-Fast Verification. [ePrint 2024/1586](https://eprint.iacr.org/2024/1586).
+- Gal Arnon, Shany Ben-David, Eylon Yogev. Instance Compression, Revisited. [ePrint 2024/1659](https://eprint.iacr.org/2024/1659).
+- Gal Arnon, Alessandro Chiesa, Giacomo Fenzi, Eylon Yogev. STIR: Reed–Solomon Proximity Testing with Fewer Queries. [ePrint 2024/390](https://eprint.iacr.org/2024/390).
+- Gal Arnon, Eylon Yogev. Towards a White-Box Secure Fiat-Shamir Transformation. [ePrint 2025/329](https://eprint.iacr.org/2025/329).
+- Gal Arnon, Dan Boneh, Giacomo Fenzi. Open Problems in List Decoding and Correlated Agreement. [ePrint 2026/680](https://eprint.iacr.org/2026/680).
+- Erik Aronesty, David Cash, Yevgeniy Dodis, Daniel H. Gallancy, Christopher Higley, Harish Karthikeyan, Oren Tysor. Encapsulated Search Index: Public-Key, Sub-linear, Distributed, and Delegatable. [ePrint 2022/071](https://eprint.iacr.org/2022/071).
+- Santiago Arranz-Olmos, Gilles Barthe, Benjamin Grégoire, Jan Jancar, Vincent Laporte, Tiago Oliveira, Peter Schwabe. Let's DOIT: Using Intel's Extended HW/SW Contract for Secure Compilation of Crypto Code. [ePrint 2025/759](https://eprint.iacr.org/2025/759).
+- Afonso Arriaga, Manuel Barbosa, Stanislaw Jarecki. Tempo: An ML-KEM to PAKE Compiler Resilient to Timing Attacks. [ePrint 2025/1399](https://eprint.iacr.org/2025/1399).
+- Vivek Arte, Mihir Bellare. Dual-Mode NIZKs: Possibility and Impossibility Results for Property Transfer. [ePrint 2020/629](https://eprint.iacr.org/2020/629).
+- Arasu Arun, Joseph Bonneau, Jeremy Clark. Short-lived zero-knowledge proofs and signatures. [ePrint 2022/190](https://eprint.iacr.org/2022/190).
+- Arasu Arun, Chaya Ganesh, Satya Lokam, Tushar Mopuri, Sriram Sridhar. Dew: Transparent Constant-sized zkSNARKs. [ePrint 2022/419](https://eprint.iacr.org/2022/419).
+- Arasu Arun, Srinath Setty. Nebula: Proving machine executions using folding schemes. [ePrint 2024/1605](https://eprint.iacr.org/2024/1605).
+- Gilad Asharov. Towards Characterizing Complete Fairness in Secure Two-Party Computation. [ePrint 2014/098](https://eprint.iacr.org/2014/098).
+- Gilad Asharov, Gil Segev. Limits on the Power of Indistinguishability Obfuscation and Functional Encryption. [ePrint 2015/341](https://eprint.iacr.org/2015/341).
+- Shahla Atapoor, Karim Baghery, Daniele Cozzo, Robi Pedersen. VSS from Distributed ZK Proofs and Applications. [ePrint 2023/992](https://eprint.iacr.org/2023/992).
+- Shahla Atapoor, Karim Baghery, Hilder V. L. Pereira, Jannik Spiessens. Verifiable FHE via Lattice-based SNARKs. [ePrint 2024/032](https://eprint.iacr.org/2024/032).
+- Shahla Atapoor, Cyprien Delpech de Saint Guilhem, Al Kindi. STARK-based Signatures from the RPO Permutation. [ePrint 2024/1553](https://eprint.iacr.org/2024/1553).
+- Giuseppe Ateniese, Bernardo Magri, Daniele Venturi. Subversion-Resilient Signatures: Definitions, Constructions and Applications. [ePrint 2015/517](https://eprint.iacr.org/2015/517).
+- Noor Athamnah, Noga Ron-Zewi, Ron D. Rothblum. Linear Prover IOPs in Log Star Rounds. [ePrint 2025/1269](https://eprint.iacr.org/2025/1269).
+- Thomas Attema, Ronald Cramer, Chaoping Xing. A note on short invertible ring elements and applications to cyclotomic and trinomials number fields. [ePrint 2019/1200](https://eprint.iacr.org/2019/1200).
+- Thomas Attema, Vadim Lyubashevsky, Gregor Seiler. Practical Product Proofs for Lattice Commitments. [ePrint 2020/517](https://eprint.iacr.org/2020/517).
+- Thomas Attema, Serge Fehr, Michael Klooß. Fiat-Shamir Transformation of Multi-Round Interactive Proofs. [ePrint 2021/1377](https://eprint.iacr.org/2021/1377).
+- Thomas Attema, Ronald Cramer, Lisa Kohl. A Compressed $\Sigma$-Protocol Theory for Lattices. [ePrint 2021/307](https://eprint.iacr.org/2021/307).
+- Thomas Attema, Serge Fehr, Michael Klooß, Nicolas Resch. The Fiat–Shamir Transformation of $`(\Gamma_1,\dots,\Gamma_\mu)`$-Special-Sound Interactive Proofs. [ePrint 2023/1945](https://eprint.iacr.org/2023/1945).
+- Thomas Attema, Michael Klooß, Russell W. F. Lai, Pavlo Yatsyna. Adaptive Special Soundness: A new framework for knowledge extraction with applications to Kilian’s protocol. [ePrint 2024/2038](https://eprint.iacr.org/2024/2038).
+- Thomas Attema, Serge Fehr, Nicolas Resch. Generalized Special-Sound Interactive Proofs and their Knowledge Soundness. [ePrint 2023/818](https://eprint.iacr.org/2023/818).
+- Benedikt Auerbach, Doreen Riepel, Paul Rösler, Lea Thiemt, Julian Thomas. Symmetric and Asymmetric Anonymous Authenticated KEM. [ePrint 2026/1926](https://eprint.iacr.org/2026/1926).
+- Thomas Aulbach, Samed Düzlü, Michael Meyer, Patrick Struck, Maximiliane Weishäupl. Hash your Keys before Signing: BUFF Security of the Additional NIST PQC Signatures. [ePrint 2024/591](https://eprint.iacr.org/2024/591).
+- Yonatan Aumann, Yehuda Lindell. Security Against Covert Adversaries: Efficient Protocols for Realistic Adversaries. [ePrint 2007/060](https://eprint.iacr.org/2007/060).
+- Jean-Philippe Aumasson, Samuel Neves, Zooko Wilcox-O'Hearn, Christian Winnerlein. BLAKE2: simpler, smaller, fast as MD5. [ePrint 2013/322](https://eprint.iacr.org/2013/322).
+- Jean-Philippe Aumasson, Guillaume Endignoux. Improving Stateless Hash-Based Signatures. [ePrint 2017/933](https://eprint.iacr.org/2017/933).
+- Lukas Aumayr, Pedro Moreno-Sanchez, Aniket Kate, Matteo Maffei. Blitz: Secure Multi-Hop Payments Without Two-Phase Commits. [ePrint 2021/176](https://eprint.iacr.org/2021/176).
+- Lukas Aumayr, Kasra Abbaszadeh, Matteo Maffei. Thora: Atomic and Privacy-Preserving Multi-Channel Updates. [ePrint 2022/317](https://eprint.iacr.org/2022/317).
+- Gennaro Avitabile, Vincenzo Botta, Dario Fiore. Extendable Threshold Ring Signatures with Enhanced Anonymity. [ePrint 2022/1568](https://eprint.iacr.org/2022/1568).
+- Paco Azevedo-Oliveira, Andersson Calle Viera, Benoît Cogliati, Louis Goubin. Uncompressing Dilithium's public key. [ePrint 2024/1373](https://eprint.iacr.org/2024/1373).
+- Melissa Azouaoui, Olivier Bronchain, Gaëtan Cassiers, Clément Hoffmann, Yulia Kuzovkova, Joost Renes, Markus Schönauer, Tobias Schneider, François-Xavier Standaert, Christine van Vredendaal. Protecting Dilithium against Leakage: Revisited Sensitivity Analysis and Improved Implementations. [ePrint 2022/1406](https://eprint.iacr.org/2022/1406).
+- Sarah Azouvi, George Danezis, Valeria Nikolaenko. Winkle: Foiling Long-Range Attacks in Proof-of-Stake Systems. [ePrint 2019/1440](https://eprint.iacr.org/2019/1440).
+- Michael Backes, Christian Cachin, Alina Oprea. Secure Key-Updating for Lazy Revocation. [ePrint 2005/334](https://eprint.iacr.org/2005/334).
+- Michael Backes, Dennis Hofheinz, Dominique Unruh. CoSP: A General Framework For Computational Soundness Proofs. [ePrint 2009/080](https://eprint.iacr.org/2009/080).
+- Michael Backes, Sebastian Meiser, Dominique Schröder. Delegatable Functional Signatures. [ePrint 2013/408](https://eprint.iacr.org/2013/408).
+- Michael Backes, Ozgur Dagdelen, Marc Fischlin, Sebastian Gajek, Sebastian Meiser, Dominique Schröder. Operational Signature Schemes. [ePrint 2014/820](https://eprint.iacr.org/2014/820).
+- Michael Backes, Nico Döttling, Lucjan Hanzlik, Kamil Kluczniak, Jonas Schneider. Ring Signatures: Logarithmic-Size, No Setup — from Standard Assumptions. [ePrint 2019/196](https://eprint.iacr.org/2019/196).
+- Christoph Bader, Dennis Hofheinz, Tibor Jager, Eike Kiltz, Yong Li. Tightly-Secure Authenticated Key Exchange. [ePrint 2014/797](https://eprint.iacr.org/2014/797).
+- Christoph Bader, Tibor Jager, Yong Li, Sven Schäge. On the Impossibility of Tight Cryptographic Reductions. [ePrint 2015/374](https://eprint.iacr.org/2015/374).
+- Christian Badertscher, Matteo Campanelli, Michele Ciampi, Luigi Russo, Luisa Siniscalchi. Universally Composable SNARKs with Transparent Setup without Programmable Random Oracle. [ePrint 2024/1549](https://eprint.iacr.org/2024/1549).
+- Saikrishna Badrinarayanan, Sanjam Garg, Yuval Ishai, Amit Sahai, Akshay Wadia. Two-Message Witness Indistinguishability and Secure Computation in the Plain Model from New Assumptions. [ePrint 2017/433](https://eprint.iacr.org/2017/433).
+- Saikrishna Badrinarayanan, Daniel Masny, Pratyay Mukherjee. Efficient and Tight Oblivious Transfer from PKE with Tight Multi-User Security. [ePrint 2022/415](https://eprint.iacr.org/2022/415).
+- Youngjin Bae, Jung Hee Cheon, Jaehyung Kim, Jai Hyun Park, Damien Stehlé. HERMES: Efficient Ring Packing using MLWE Ciphertexts and Application to Transciphering. [ePrint 2023/1244](https://eprint.iacr.org/2023/1244).
+- Youngjin Bae, Jung Hee Cheon, Guillaume Hanrot, Jai Hyun Park, Damien Stehlé. Plaintext-Ciphertext Matrix Multiplication and FHE Bootstrapping: Fast and Fused. [ePrint 2024/1284](https://eprint.iacr.org/2024/1284).
+- Youngjin Bae, Jung Hee Cheon, Jaehyung Kim, Damien Stehlé. Bootstrapping Bits with CKKS. [ePrint 2024/767](https://eprint.iacr.org/2024/767).
+- Youngjin Bae, Jung Hee Cheon, Minsik Kang, Taeseong Kim. High-Throughput AES Transciphering using CKKS: Less than 1ms. [ePrint 2025/1865](https://eprint.iacr.org/2025/1865).
+- Suyash Bagad, Yuval Domb, Justin Thaler. The Sum-Check Protocol over Fields of Small Characteristic. [ePrint 2024/1046](https://eprint.iacr.org/2024/1046).
+- Suyash Bagad, Quang Dao, Yuval Domb, Justin Thaler. Speeding Up Sum-Check Proving. [ePrint 2025/1117](https://eprint.iacr.org/2025/1117).
+- Karim Baghery, Mahdi Sedaghat. Tiramisu: Black-Box Simulation Extractable NIZKs in the Updatable CRS Model. [ePrint 2020/474](https://eprint.iacr.org/2020/474).
+- Karim Baghery. $\Pi$: A Unified Framework for Computational Verifiable Secret Sharing. [ePrint 2023/1669](https://eprint.iacr.org/2023/1669).
+- Lear Bahack. Theoretical Bitcoin Attacks with less than Half of the Computational Power (draft). [ePrint 2013/868](https://eprint.iacr.org/2013/868).
+- Shi Bai, Steven D. Galbraith. Lattice Decoding Attacks on Binary LWE. [ePrint 2013/839](https://eprint.iacr.org/2013/839).
+- Shi Bai, Adeline Langlois, Tancrède Lepoint, Amin Sakzad, Damien Stehlé, Ron Steinfeld. Improved security proofs in lattice-based cryptography: using the Rényi divergence rather than the statistical distance. [ePrint 2015/483](https://eprint.iacr.org/2015/483).
+- Shi Bai, Steven D. Galbraith. An improved compression technique for signatures based on learning with errors. [ePrint 2013/838](https://eprint.iacr.org/2013/838).
+- Bolton Bailey, Suryanarayana Sankagiri. Merkle Trees Optimized for Stateless Clients in Bitcoin. [ePrint 2021/340](https://eprint.iacr.org/2021/340).
+- Bolton Bailey, Andrew Miller, Or Sattath. General Partially Fair Multi-Party Computation with VDFs. [ePrint 2022/1318](https://eprint.iacr.org/2022/1318).
+- Bolton Bailey, Andrew Miller. Formalizing Soundness Proofs of SNARKs. [ePrint 2023/656](https://eprint.iacr.org/2023/656).
+- David Balbás, Dario Fiore, Maria Isabel González Vasco, Damien Robissout, Claudio Soriente. Modular Sumcheck Proofs with Applications to Machine Learning and Image Processing. [ePrint 2023/1342](https://eprint.iacr.org/2023/1342).
+- David Balbás, Anca Nitulescu, Maxime Plançon. ProtogaLattice: Lattice-based Algebraic Folding. [ePrint 2026/1317](https://eprint.iacr.org/2026/1317).
+- David Balbás, Anca Nitulescu, Maxime Plançon. Accordion: Efficient Batch Proving via Algebraic Folding. [ePrint 2026/2160](https://eprint.iacr.org/2026/2160).
+- Foteini Baldimtsi, Anna Lysyanskaya. On The Security of One-Witness Blind Signature Schemes. [ePrint 2012/197](https://eprint.iacr.org/2012/197).
+- Foteini Baldimtsi, Konstantinos Chalkias, Panagiotis Chatzigiannis, Mahimna Kelkar. Truncator: Time-space Tradeoff of Cryptographic Primitives. [ePrint 2022/1581](https://eprint.iacr.org/2022/1581).
+- Marshall Ball, Elette Boyle, Akshay Degwekar, Apoorvaa Deshpande, Alon Rosen, Vinod Vaikuntanathan, Prashant Nalini Vasudevan. Cryptography from Information Loss. [ePrint 2020/395](https://eprint.iacr.org/2020/395).
+- Danai Balla, Pyrros Chaidos. Revisiting Linkable Ring Signatures with Logarithmic Verification Complexity. [ePrint 2025/1375](https://eprint.iacr.org/2025/1375).
+- Sathvika Balumuri, Edward Eaton, Philippe Lamontagne. Quantum-Safe Public Key Blinding from MPC-in-the-Head Signature Schemes. [ePrint 2024/945](https://eprint.iacr.org/2024/945).
+- Harrison Banda, Jan Brinkmann, Juliane Krämer. Fault Attacks on MPCitH Signature Schemes. [ePrint 2025/1745](https://eprint.iacr.org/2025/1745).
+- Abhishek Banerjee, Chris Peikert, Alon Rosen. Pseudorandom Functions and Lattices. [ePrint 2011/401](https://eprint.iacr.org/2011/401).
+- Abhishek Banerjee, Chris Peikert. New and Improved Key-Homomorphic Pseudorandom Functions. [ePrint 2014/074](https://eprint.iacr.org/2014/074).
+- Abhishek Banerjee, Georg Fuchsbauer, Chris Peikert, Krzysztof Pietrzak, Sophie Stevens. Key-Homomorphic Constrained Pseudorandom Functions. [ePrint 2015/180](https://eprint.iacr.org/2015/180).
+- Laasya Bangalore, Rishabh Bhadauria, Carmit Hazay, Muthuramakrishnan Venkitasubramaniam. On Black-Box Constructions of Time and Space Efficient Sublinear Arguments from Symmetric-Key Primitives. [ePrint 2022/1612](https://eprint.iacr.org/2022/1612).
+- Endre Bangerter, Jan Camenisch, Stephan Krenn. Efficiency Limitations for $\Sigma$-Protocols for Group Homomorphisms. [ePrint 2009/595](https://eprint.iacr.org/2009/595).
+- Matan Banin, Boaz Tsaban. A reduction of Semigroup DLP to classic DLP. [ePrint 2013/707](https://eprint.iacr.org/2013/707).
+- Jiawei Bao, Jiaxin Pan. Anonymity of X-Wing and its Variants. [ePrint 2026/396](https://eprint.iacr.org/2026/396).
+- Boaz Barak, Oded Goldreich, Shafi Goldwasser, Yehuda Lindell. Resettably-Sound Zero-Knowledge and its Applications. [ePrint 2001/063](https://eprint.iacr.org/2001/063).
+- Boaz Barak, Oded Goldreich. Universal Arguments and their Applications. [ePrint 2001/105](https://eprint.iacr.org/2001/105).
+- Boaz Barak, Shien Jin Ong, Salil Vadhan. Derandomization in Cryptography. [ePrint 2005/365](https://eprint.iacr.org/2005/365).
+- Boaz Barak, Mohammad Mahmoody. Merkle's Key Agreement Protocol is Optimal: An $O(n^2)$ Attack on any Key Agreement from Random Oracles. [ePrint 2008/032](https://eprint.iacr.org/2008/032).
+- Boaz Barak, Mohammad Mahmoody. Lower Bounds on Signatures From Symmetric Primitives. [ePrint 2008/033](https://eprint.iacr.org/2008/033).
+- Boaz Barak, Yevgeniy Dodis, Hugo Krawczyk, Olivier Pereira, Krzysztof Pietrzak, Francois-Xavier Standaert, Yu Yu. Leftover Hash Lemma, Revisited. [ePrint 2011/088](https://eprint.iacr.org/2011/088).
+- Annalisa Barbara, Alessandro Chiesa, Ziyi Guan. Relativized Succinct Arguments in the ROM Do Not Exist. [ePrint 2024/728](https://eprint.iacr.org/2024/728).
+- Manuel Barbosa, Gilles Barthe, Christian Doczkal, Jelle Don, Serge Fehr, Benjamin Grégoire, Yu-Hsuan Huang, Andreas Hülsing, Yi Lee, Xiaodi Wu. Fixing and Mechanizing the Security Proof of Fiat-Shamir with Aborts and Dilithium. [ePrint 2023/246](https://eprint.iacr.org/2023/246).
+- Manuel Barbosa, François Dupressoir, Benjamin Grégoire, Andreas Hülsing, Matthias Meijers, Pierre-Yves Strub. Machine-Checked Security for $\mathrm{XMSS}$ as in RFC 8391 and $\mathrm{SPHINCS}^{+}$. [ePrint 2023/408](https://eprint.iacr.org/2023/408).
+- Manuel Barbosa, Deirdre Connolly, João Diogo Duarte, Aaron Kaiser, Peter Schwabe, Karolin Varner, Bas Westerbaan. X-Wing: The Hybrid KEM You’ve Been Looking For. [ePrint 2024/039](https://eprint.iacr.org/2024/039).
+- Manuel Barbosa, François Dupressoir, Andreas Hülsing, Matthias Meijers, Pierre-Yves Strub. A Tight Security Proof for $\mathrm{SPHINCS^{+}}$, Formally Verified. [ePrint 2024/910](https://eprint.iacr.org/2024/910).
+- Manuel Barbosa, Matthias J. Kannwischer, Thing-han Lim, Peter Schwabe, Pierre-Yves Strub. Formally Verified Correctness Bounds for Lattice-Based Cryptography. [ePrint 2025/1562](https://eprint.iacr.org/2025/1562).
+- Manuel Barbosa, François Dupressoir, Rui Fernandes, Andreas Hülsing, Matthias Meijers, Pierre-Yves Strub. Completing the Chain: Verified Implementations of Hash-Based Signatures and Their Security. [ePrint 2026/134](https://eprint.iacr.org/2026/134).
+- Cruz Barnum, Mohammad Hajiabadi, David Heath, Jake Januzelli, Naman Kumar, Mike Rosulek. Minicrypt PRFs Do Not Admit Black-Box Oblivious Evaluations. [ePrint 2025/1947](https://eprint.iacr.org/2025/1947).
+- Paulo S. L. M. Barreto, Jefferson E. Ricardini, Marcos A. Simplicio Jr., Harsh Kupwade Patil. qSCMS: Post-quantum certificate provisioning process for V2X. [ePrint 2018/1247](https://eprint.iacr.org/2018/1247).
+- Ohad Barta, Yuval Ishai, Rafail Ostrovsky, David J. Wu. On Succinct Arguments and Witness Encryption from Groups. [ePrint 2020/1319](https://eprint.iacr.org/2020/1319).
+- James Bartusek, Liron Bronfman, Justin Holmgren, Fermi Ma, Ron Rothblum. On the (In)security of Kilian-Based SNARGs. [ePrint 2019/997](https://eprint.iacr.org/2019/997).
+- James Bartusek, Sanjam Garg, Abhishek Jain, Guru-Vamsi Policharla. End-to-End Secure Messaging with Traceability Only for Illegal Content. [ePrint 2022/1643](https://eprint.iacr.org/2022/1643).
+- James Bartusek, Dakshita Khurana, Alexander Poremba. Publicly-Verifiable Deletion via Target-Collapsing Functions. [ePrint 2023/370](https://eprint.iacr.org/2023/370).
+- James Bartusek, Sanjam Garg, Abhishek Jain, Guru-Vamsi Policharla. Laconic PSI on Authenticated Inputs and Applications. [ePrint 2025/1108](https://eprint.iacr.org/2025/1108).
+- Balthazar Bauer, Pooya Farshim, Sogol Mazaheri. Combiners for Backdoored Random Oracles. [ePrint 2018/770](https://eprint.iacr.org/2018/770).
+- Balthazar Bauer, Georg Fuchsbauer, Chen Qian. Transferable E-cash: A Cleaner Model and the First Practical Instantiation. [ePrint 2020/1400](https://eprint.iacr.org/2020/1400).
+- Carsten Baum, Ivan Damgård, Claudio Orlandi. Publicly Auditable Secure Multi-Party Computation. [ePrint 2014/075](https://eprint.iacr.org/2014/075).
+- Carsten Baum, Ivan Damgård, Vadim Lyubashevsky, Sabine Oechsner, Chris Peikert. More Efficient Commitments from Structured Lattice Assumptions. [ePrint 2016/997](https://eprint.iacr.org/2016/997).
+- Carsten Baum, Vadim Lyubashevsky. Simple Amortized Proofs of Shortness for Linear Relations over Polynomial Rings. [ePrint 2017/759](https://eprint.iacr.org/2017/759).
+- Carsten Baum, Jonathan Bootle, Andrea Cerulli, Rafael del Pino, Jens Groth, Vadim Lyubashevsky. Sub-Linear Lattice-Based Zero-Knowledge Arguments for Arithmetic Circuits. [ePrint 2018/560](https://eprint.iacr.org/2018/560).
+- Carsten Baum, Ariel Nof. Concretely-Efficient Zero-Knowledge Arguments for Arithmetic Circuits and Their Application to Lattice-Based Cryptography. [ePrint 2019/532](https://eprint.iacr.org/2019/532).
+- Carsten Baum, Alex J. Malozemoff, Marc B. Rosen, Peter Scholl. Mac'n'Cheese: Zero-Knowledge Proofs for Boolean and Arithmetic Circuits with Nested Disjunctions. [ePrint 2020/1410](https://eprint.iacr.org/2020/1410).
+- Carsten Baum, Cyprien Delpech de Saint Guilhem, Daniel Kales, Emmanuela Orsini, Peter Scholl, Greg Zaverucha. Banquet: Short and Fast Signatures from AES. [ePrint 2021/068](https://eprint.iacr.org/2021/068).
+- Carsten Baum, Lennart Braun, Alexander Munch-Hansen, Benoit Razet, Peter Scholl. Appenzeller to Brie: Efficient Zero-Knowledge Proofs for Mixed-Mode Arithmetic and $`\mathbb{Z}_{2^k}`$. [ePrint 2021/750](https://eprint.iacr.org/2021/750).
+- Carsten Baum, Lennart Braun, Cyprien Delpech de Saint Guilhem, Michael Klooß, Emmanuela Orsini, Lawrence Roy, Peter Scholl. Publicly Verifiable Zero-Knowledge and Post-Quantum Signatures From VOLE-in-the-Head. [ePrint 2023/996](https://eprint.iacr.org/2023/996).
+- Carsten Baum, Ward Beullens, Shibam Mukherjee, Emmanuela Orsini, Sebastian Ramacher, Christian Rechberger, Lawrence Roy, Peter Scholl. One Tree to Rule Them All: Optimizing GGM Trees and OWFs for Post-Quantum Signatures. [ePrint 2024/490](https://eprint.iacr.org/2024/490).
+- Carsten Baum, Marvin Beckmann, Ward Beullens, Shibam Mukherjee, Christian Rechberger. Concretely Efficient Blind Signatures Based on VOLE-in-the-Head Proofs and the MAYO Trapdoor. [ePrint 2026/109](https://eprint.iacr.org/2026/109).
+- Carsten Baum, Ward Beullens, Lennart Braun, Cyprien Delpech de Saint Guilhem, Michael Klooß, Christian Majenz, Shibam Mukherjee, Emmanuela Orsini, Sebastian Ramacher, Christian Rechberger, Lawrence Roy, Peter Scholl. Shorter, Tighter, FAESTer: Optimizations and Improved (QROM) Analysis for VOLE-in-the-Head Signatures. [ePrint 2026/164](https://eprint.iacr.org/2026/164).
+- Carsten Baum, Chiara-Marie Zok. Efficient, UC-secure and Publicly Auditable MPC from OLE & VOLE-in-the-head. [ePrint 2026/337](https://eprint.iacr.org/2026/337).
+- Carsten Baum, Marvin Beckmann. edaBits in the Exponent (edaBitE) and Issuer-Hiding Blind Signatures from ML-DSA and VOLE-in-the-Head. [ePrint 2026/2473](https://eprint.iacr.org/2026/2473).
+- Carsten Baum, Huang Lin, Sabine Oechsner. Towards Practical Lattice-Based One-Time Linkable Ring Signatures. [ePrint 2018/107](https://eprint.iacr.org/2018/107).
+- Anubhav Baweja, Pratyush Mishra, Tushar Mopuri, Karan Newatia, Steve Wang. Scribe: Low-memory SNARKs via Read-Write Streaming. [ePrint 2024/1970](https://eprint.iacr.org/2024/1970).
+- Anubhav Baweja, Pratyush Mishra, Tushar Mopuri, Matan Shtepel. FICS and FACS: Fast IOPPs and Accumulation via Code-Switching. [ePrint 2025/737](https://eprint.iacr.org/2025/737).
+- Stephanie Bayer, Jens Groth. Zero-knowledge Argument for Polynomial Evaluation with Application to Blacklists. [ePrint 2015/195](https://eprint.iacr.org/2015/195).
+- Josh Beal, Ben Fisch. Derecho: Privacy Pools with Proof-Carrying Disclosures. [ePrint 2023/273](https://eprint.iacr.org/2023/273).
+- Jeb Bearer, Benedikt Bünz, Philippe Camacho, Binyi Chen, Ellie Davidson, Ben Fisch, Brendon Fish, Gus Gutoski, Fernando Krell, Chengyu Lin, Dahlia Malkhi, Kartik Nayak, Keyao Shen, Alex Xiong, Nathan Yospe, Sishan Long. The Espresso Sequencing Network: HotShot Consensus, Tiramisu Data-Availability, and Builder-Exchange. [ePrint 2024/1189](https://eprint.iacr.org/2024/1189).
+- Gabrielle Beck, Julia Len, Ian Miers, Matthew Green. Fuzzy Message Detection. [ePrint 2021/089](https://eprint.iacr.org/2021/089).
+- Hanno Becker, Vincent Hwang, Matthias J. Kannwischer, Bo-Yin Yang, Shang-Yi Yang. Neon NTT: Faster Dilithium, Kyber, and Saber on Cortex-A72 and Apple M1. [ePrint 2021/986](https://eprint.iacr.org/2021/986).
+- Hanno Becker, Matthias J. Kannwischer. Hybrid scalar/vector implementations of Keccak and SPHINCS+ on AArch64. [ePrint 2022/1243](https://eprint.iacr.org/2022/1243).
+- Marvin Beckmann, Christian Majenz. Quantum Oracle Distribution Switching and Applications to Falcon and Ring Signatures. [ePrint 2026/293](https://eprint.iacr.org/2026/293).
+- Amos Beimel, Yuval Ishai, Eyal Kushilevitz. Ad Hoc PSM Protocols: Secure Computation Without Coordination. [ePrint 2017/147](https://eprint.iacr.org/2017/147).
+- Mira Belenkiy, Jan Camenisch, Melissa Chase, Markulf Kohlweiss, Anna Lysyanskaya, Hovav Shacham. Delegatable Anonymous Credentials. [ePrint 2008/428](https://eprint.iacr.org/2008/428).
+- Mira Belenkiy, Melissa Chase, Markulf Kohlweiss, Anna Lysyanskaya. Compact E-Cash and Simulatable VRFs Revisited. [ePrint 2009/107](https://eprint.iacr.org/2009/107).
+- James Bell, K. A. Bonawitz, Adrià Gascón, Tancrède Lepoint, Mariana Raykova. Secure Single-Server Aggregation with (Poly)Logarithmic Overhead. [ePrint 2020/704](https://eprint.iacr.org/2020/704).
+- James Bell, Adrià Gascón, Tancrède Lepoint, Baiyu Li, Sarah Meiklejohn, Mariana Raykova, Cathie Yun. ACORN: Input Validation for Secure Aggregation. [ePrint 2022/1461](https://eprint.iacr.org/2022/1461).
+- Mihir Bellare. A note on negligible functions. [ePrint 1997/004](https://eprint.iacr.org/1997/004).
+- Mihir Bellare, Phillip Rogaway. Collision-Resistant Hashing: Towards Making UOWHFs Practical. [ePrint 1997/009](https://eprint.iacr.org/1997/009).
+- Mihir Bellare, Marc Fischlin, Shafi Goldwasser, Silvio Micali. Identification Protocols Secure Against Reset Attacks. [ePrint 2000/015](https://eprint.iacr.org/2000/015).
+- Mihir Bellare, Chanathip Namprempre. Authenticated Encryption: Relations among notions and analysis of the generic composition paradigm. [ePrint 2000/025](https://eprint.iacr.org/2000/025).
+- Mihir Bellare, Gregory Neven. Transitive Signatures: New Schemes and Proofs. [ePrint 2004/215](https://eprint.iacr.org/2004/215).
+- Mihir Bellare, Phillip Rogaway. Code-Based Game-Playing Proofs and the Security of Triple Encryption. [ePrint 2004/331](https://eprint.iacr.org/2004/331).
+- Mihir Bellare, Alexandra Boldyreva, Adam O'Neill. Deterministic and Efficiently Searchable Encryption. [ePrint 2006/186](https://eprint.iacr.org/2006/186).
+- Mihir Bellare, Shanshan Duan. Partial Signatures and their Applications. [ePrint 2009/336](https://eprint.iacr.org/2009/336).
+- Mihir Bellare, Stefano Tessaro. Polynomial-Time, Semantically-Secure Encryption Achieving the Secrecy Capacity. [ePrint 2012/022](https://eprint.iacr.org/2012/022).
+- Mihir Bellare, Zvika Brakerski, Moni Naor, Thomas Ristenpart, Gil Segev, Hovav Shacham, Scott Yilek. Hedged Public-key Encryption: How to Protect against Bad Randomness. [ePrint 2012/220](https://eprint.iacr.org/2012/220).
+- Mihir Bellare, Viet Tung Hoang, Phillip Rogaway. Foundations of Garbled Circuits. [ePrint 2012/265](https://eprint.iacr.org/2012/265).
+- Mihir Bellare, Georg Fuchsbauer. Policy-Based Signatures. [ePrint 2013/413](https://eprint.iacr.org/2013/413).
+- Mihir Bellare, Anna Lysyanskaya. Symmetric and Dual PRFs from Standard Assumptions: A Generic Validation of a Prevailing Assumption. [ePrint 2015/1198](https://eprint.iacr.org/2015/1198).
+- Mihir Bellare, Daniel J. Bernstein, Stefano Tessaro. Hash-Function based PRFs: AMAC and its Multi-User Security. [ePrint 2016/142](https://eprint.iacr.org/2016/142).
+- Mihir Bellare, Björn Tackmann. Nonce-Based Cryptography: Retaining Security when Randomness Fails. [ePrint 2016/290](https://eprint.iacr.org/2016/290).
+- Mihir Bellare, Georg Fuchsbauer, Alessandra Scafuro. NIZKs with an Untrusted CRS: Security in the Face of Parameter Subversion. [ePrint 2016/372](https://eprint.iacr.org/2016/372).
+- Mihir Bellare, Daniel Kane, Phillip Rogaway. Big-Key Symmetric Encryption: Resisting Key Exfiltration. [ePrint 2016/541](https://eprint.iacr.org/2016/541).
+- Mihir Bellare, Hannah Davis, Felix Günther. Separate Your Domains: NIST PQC KEMs, Oracle Cloning and Read-Only Indifferentiability. [ePrint 2020/241](https://eprint.iacr.org/2020/241).
+- Mihir Bellare, Stefano Tessaro, Chenzhi Zhu. Stronger Security for Non-Interactive Threshold Signatures: BLS and FROST. [ePrint 2022/833](https://eprint.iacr.org/2022/833).
+- Mihir Bellare, Bertram Poettering, Douglas Stebila. From Identification to Signatures, Tightly: A Framework and Generic Transforms. [ePrint 2015/1157](https://eprint.iacr.org/2015/1157).
+- Thomas Bellebaum. Non-Homomorphic Key Blinding from Symmetric Primitives. [ePrint 2025/1193](https://eprint.iacr.org/2025/1193).
+- Alexandre Belling, Azam Soleimanian, Olivier Bégassat. Recursion over Public-Coin Interactive Proof Systems; Faster Hash Verification. [ePrint 2022/1072](https://eprint.iacr.org/2022/1072).
+- Alexandre Belling, Azam Soleimanian, Bogdan Ursu. Vortex: A List Polynomial Commitment and its Application to Arguments of Knowledge. [ePrint 2024/185](https://eprint.iacr.org/2024/185).
+- Shany Ben-David, Yael Tauman Kalai, Omer Paneth. Verifiable Private Information Retrieval. [ePrint 2022/1560](https://eprint.iacr.org/2022/1560).
+- Eli Ben-Sasson, Alessandro Chiesa, Daniel Genkin, Eran Tromer. Fast Reductions from RAMs to Delegatable Succinct Constraint Satisfaction Problems. [ePrint 2012/071](https://eprint.iacr.org/2012/071).
+- Eli Ben-Sasson, Alessandro Chiesa, Daniel Genkin, Eran Tromer, Madars Virza. SNARKs for C: Verifying Program Executions Succinctly and in Zero Knowledge. [ePrint 2013/507](https://eprint.iacr.org/2013/507).
+- Eli Ben-Sasson, Alessandro Chiesa, Eran Tromer, Madars Virza. Succinct Non-Interactive Zero Knowledge for a von Neumann Architecture. [ePrint 2013/879](https://eprint.iacr.org/2013/879).
+- Eli Ben-Sasson, Alessandro Chiesa, Christina Garman, Matthew Green, Ian Miers, Eran Tromer, Madars Virza. Zerocash: Decentralized Anonymous Payments from Bitcoin. [ePrint 2014/349](https://eprint.iacr.org/2014/349).
+- Eli Ben-Sasson, Alessandro Chiesa, Ariel Gabizon, Madars Virza. Quasi-Linear Size Zero Knowledge from Linear-Algebraic PCPs. [ePrint 2016/021](https://eprint.iacr.org/2016/021).
+- Eli Ben-Sasson, Alessandro Chiesa, Nicholas Spooner. Interactive Oracle Proofs. [ePrint 2016/116](https://eprint.iacr.org/2016/116).
+- Eli Ben-Sasson, Alessandro Chiesa, Ariel Gabizon, Michael Riabzev, Nicholas Spooner. Interactive Oracle Proofs with Constant Rate and Query Complexity. [ePrint 2016/324](https://eprint.iacr.org/2016/324).
+- Eli Ben-Sasson, Alessandro Chiesa, Michael A. Forbes, Ariel Gabizon, Michael Riabzev, Nicholas Spooner. Zero Knowledge Protocols from Succinct Constraint Detection. [ePrint 2016/988](https://eprint.iacr.org/2016/988).
+- Eli Ben-Sasson, Iddo Bentov, Yinon Horesh, Michael Riabzev. Scalable, transparent, and post-quantum secure computational integrity. [ePrint 2018/046](https://eprint.iacr.org/2018/046).
+- Eli Ben-Sasson, Alessandro Chiesa, Michael Riabzev, Nicholas Spooner, Madars Virza, Nicholas P. Ward. Aurora: Transparent Succinct Arguments for R1CS. [ePrint 2018/828](https://eprint.iacr.org/2018/828).
+- Eli Ben-Sasson, Lior Goldberg, Swastik Kopparty, Shubhangi Saraf. DEEP-FRI: Sampling Outside the Box Improves Soundness. [ePrint 2019/336](https://eprint.iacr.org/2019/336).
+- Eli Ben-Sasson, Dan Carmon, Yuval Ishai, Swastik Kopparty, Shubhangi Saraf. Proximity Gaps for Reed-Solomon Codes. [ePrint 2020/654](https://eprint.iacr.org/2020/654).
+- Eli Ben-Sasson. ethSTARK Documentation. [ePrint 2021/582](https://eprint.iacr.org/2021/582).
+- Eli Ben-Sasson, Dan Carmon, Ulrich Haböck, Swastik Kopparty, Shubhangi Saraf. On Proximity Gaps for Reed–Solomon Codes. [ePrint 2025/2055](https://eprint.iacr.org/2025/2055).
+- Ryad Benadjila, Thibauld Feneuil. Breaking the Myth of MPCitH Inefficiency: Optimizing MQOM for Embedded Platforms. [ePrint 2026/078](https://eprint.iacr.org/2026/078).
+- Daniel Benarroch, Bryan Gillespie, Ying Tong Lai, Andrew Miller. SoK: Programmable Privacy in Distributed Systems. [ePrint 2024/982](https://eprint.iacr.org/2024/982).
+- Daniel Benarroch, Matteo Campanelli, Dario Fiore, Kobi Gurkan, Dimitris Kolonelos. Zero-Knowledge Proofs for Set Membership: Efficient, Succinct, Modular. [ePrint 2019/1255](https://eprint.iacr.org/2019/1255).
+- Fabrice Benhamouda, Olivier Blazy, Léo Ducas, Willy Quach. Hash Proof Systems over Lattices Revisited. [ePrint 2017/997](https://eprint.iacr.org/2017/997).
+- Fabrice Benhamouda, Akshay Degwekar, Yuval Ishai, Tal Rabin. On the Local Leakage Resilience of Linear Secret Sharing Schemes. [ePrint 2019/653](https://eprint.iacr.org/2019/653).
+- Fabrice Benhamouda, Huijia Lin. Multiparty Reusable Non-Interactive Secure Computation. [ePrint 2020/221](https://eprint.iacr.org/2020/221).
+- Fabrice Benhamouda, Tancrède Lepoint, Julian Loss, Michele Orrù, Mariana Raykova. On the (in)security of ROS. [ePrint 2020/945](https://eprint.iacr.org/2020/945).
+- Fabrice Benhamouda, Elette Boyle, Niv Gilboa, Shai Halevi, Yuval Ishai, Ariel Nof. Generalized Pseudorandom Secret Sharing and Efficient Straggler-Resilient Secure Computation. [ePrint 2021/1223](https://eprint.iacr.org/2021/1223).
+- Fabrice Benhamouda, Aayush Jain, Ilan Komargodski, Huijia Lin. Multiparty Reusable Non-Interactive Secure Computation from LWE. [ePrint 2021/378](https://eprint.iacr.org/2021/378).
+- Loris Bergerat, Charlotte Bonte, Benjamin R. Curtis, Jean-Baptiste Orfila, Pascal Paillier, Samuel Tap. Sharing the Mask: TFHE bootstrapping on Packed Messages. [ePrint 2025/2112](https://eprint.iacr.org/2025/2112).
+- Itay Berman, Akshay Degwekar, Ron D. Rothblum, Prashant Nalini Vasudevan. Multi Collision Resistant Hash Functions and their Applications. [ePrint 2017/489](https://eprint.iacr.org/2017/489).
+- Itay Berman, Akshay Degwekar, Ron D. Rothblum, Prashant Nalini Vasudevan. From Laconic Zero-Knowledge to Public-Key Cryptography. [ePrint 2018/548](https://eprint.iacr.org/2018/548).
+- David Bernhard, Marc Fischlin, Bogdan Warinschi. Adaptive Proofs of Knowledge in the Random Oracle Model. [ePrint 2015/648](https://eprint.iacr.org/2015/648).
+- David Bernhard, Marc Fischlin, Bogdan Warinschi. On the Hardness of Proving CCA-security of Signed ElGamal. [ePrint 2015/649](https://eprint.iacr.org/2015/649).
+- David Bernhard, Bogdan Warinschi, Ngoc Khanh Nguyen. Adaptive Proofs have Straightline Extractors (in the Random Oracle Model). [ePrint 2015/712](https://eprint.iacr.org/2015/712).
+- David Bernhard, Olivier Pereira, Bogdan Warinschi. How not to Prove Yourself: Pitfalls of the Fiat-Shamir Heuristic and Applications to Helios. [ePrint 2016/771](https://eprint.iacr.org/2016/771).
+- Daniel J. Bernstein, Tanja Lange. Non-uniform cracks in the concrete: the power of free precomputation. [ePrint 2012/318](https://eprint.iacr.org/2012/318).
+- Daniel J. Bernstein, Stacey Jeffery, Tanja Lange, Alexander Meurer. Quantum algorithms for the subset-sum problem. [ePrint 2013/199](https://eprint.iacr.org/2013/199).
+- Daniel J. Bernstein, Daira Hopwood, Andreas Hülsing, Tanja Lange, Ruben Niederhagen, Louiza Papachristodoulou, Michael Schneider, Peter Schwabe, Zooko Wilcox-O'Hearn. SPHINCS: practical stateless hash-based signatures. [ePrint 2014/795](https://eprint.iacr.org/2014/795).
+- Daniel J. Bernstein, Tanja Lange, Chloe Martindale, Lorenz Panny. Quantum circuits for the CSIDH: optimizing quantum evaluation of isogenies. [ePrint 2018/1059](https://eprint.iacr.org/2018/1059).
+- Daniel J. Bernstein, Andreas Hülsing, Stefan Kölbl, Ruben Niederhagen, Joost Rijneveld, Peter Schwabe. The SPHINCS+ Signature Framework. [ePrint 2019/1086](https://eprint.iacr.org/2019/1086).
+- Daniel J. Bernstein, Andreas Hülsing. Decisional second-preimage resistance: When does SPR imply PRE? [ePrint 2019/492](https://eprint.iacr.org/2019/492).
+- Daniel J. Bernstein. Multi-ciphertext security degradation for lattices. [ePrint 2022/1580](https://eprint.iacr.org/2022/1580).
+- Guido Bertoni, Joan Daemen, Michael Peeters, Gilles Van Assche. Sufficient conditions for sound tree and sequential hashing modes. [ePrint 2009/210](https://eprint.iacr.org/2009/210).
+- Guido Bertoni, Joan Daemen, Seth Hoffert, Michaël Peeters, Gilles Van Assche, Ronny Van Keer, Benoît Viguier. TurboSHAKE. [ePrint 2023/342](https://eprint.iacr.org/2023/342).
+- Guido Bertoni, Joan Daemen, Michaël Peeters, Gilles Van Assche. Duplexing the sponge: single-pass authenticated encryption and other applications. [ePrint 2011/499](https://eprint.iacr.org/2011/499).
+- Slim Bettaieb, Loïc Bidoux, Olivier Blazy, Yann Connan, Philippe Gaborit. A Gapless Code-Based Hash Proof System based on RQC and its Applications. [ePrint 2021/026](https://eprint.iacr.org/2021/026).
+- Slim Bettaieb, Loïc Bidoux, Alessandro Budroni, Marco Palumbi, Lucas Pandolfo Perin. Enabling PERK and other MPC-in-the-Head Signatures on Resource-Constrained Devices. [ePrint 2024/088](https://eprint.iacr.org/2024/088).
+- Ward Beullens, Thorsten Kleinjung, Frederik Vercauteren. CSI-FiSh: Efficient Isogeny based Signatures through Class Group Computations. [ePrint 2019/498](https://eprint.iacr.org/2019/498).
+- Ward Beullens, Shuichi Katsumata, Federico Pintore. Calamari and Falafl: Logarithmic (Linkable) Ring Signatures from Isogenies and Lattices. [ePrint 2020/646](https://eprint.iacr.org/2020/646).
+- Ward Beullens, Gregor Seiler. LaBRADOR: Compact Proofs for R1CS from Module-SIS. [ePrint 2022/1341](https://eprint.iacr.org/2022/1341).
+- Ward Beullens, Vadim Lyubashevsky, Ngoc Khanh Nguyen, Gregor Seiler. Lattice-Based Blind Signatures: Short, Efficient, and Round-Optimal. [ePrint 2023/077](https://eprint.iacr.org/2023/077).
+- Rishabh Bhadauria, Alexander R. Block, Prantar Ghosh, Justin Thaler. SNARK Lower Bounds via Communication Complexity. [ePrint 2025/1698](https://eprint.iacr.org/2025/1698).
+- Shivam Bhasin, Jan-Pieter D'Anvers, Daniel Heinz, Thomas Pöppelmann, Michiel Van Beirendonck. Attacking and Defending Masked Polynomial Comparison for Lattice-Based Cryptography. [ePrint 2021/104](https://eprint.iacr.org/2021/104).
+- Pramod Bhatotia, Markulf Kohlweiss, Lorenzo Martinico, Yiannis Tselekounis. Steel: Composable Hardware-based Stateful and Randomised Functional Encryption. [ePrint 2021/269](https://eprint.iacr.org/2021/269).
+- Bhargav Nagaraja Bhatt, Fatemeh Shirazi, Alistair Stewart. Trustless Bridges via Random Sampling Light Clients. [ePrint 2025/057](https://eprint.iacr.org/2025/057).
+- Mengda Bi, Chenxin Dai, Yaohua Ma. Limits on the Power of Private Constrained PRFs. [ePrint 2025/1196](https://eprint.iacr.org/2025/1196).
+- Beatrice Biasioli, Madalina Bolboceanu, Vadim Lyubashevsky, Antonio Merino-Gallardo, Michał Osadnik, Gregor Seiler, Patrick Steuer. A Toolkit for Succinct Lattice-Based Zero Knowledge Proofs. [ePrint 2026/1289](https://eprint.iacr.org/2026/1289).
+- Alexander Bienstock, Yevgeniy Dodis, Kevin Yeo. Forward Secret Encrypted RAM: Lower Bounds and Applications. [ePrint 2021/244](https://eprint.iacr.org/2021/244).
+- Alexander Bienstock, Sarvar Patel, Joon Young Seo, Kevin Yeo. Batch PIR and Labeled PSI with Oblivious Ciphertext Compression. [ePrint 2024/215](https://eprint.iacr.org/2024/215).
+- Alexander Bienstock, Paul Rösler, Yi Tang. ASMesh: Anonymous and Secure Messaging in Mesh Networks Using Stronger, Anonymous Double Ratchet. [ePrint 2023/1053](https://eprint.iacr.org/2023/1053).
+- Nina Bindel, Udyani Herath, Matthew McKague, Douglas Stebila. Transitioning to a Quantum-Resistant Public Key Infrastructure. [ePrint 2017/460](https://eprint.iacr.org/2017/460).
+- Nina Bindel, Jacqueline Brendel, Marc Fischlin, Brian Goncalves, Douglas Stebila. Hybrid Key Encapsulation Mechanisms and Authenticated Key Exchange. [ePrint 2018/903](https://eprint.iacr.org/2018/903).
+- Nina Bindel, Mike Hamburg, Kathrin Hövelmanns, Andreas Hülsing, Edoardo Persichetti. Tighter proofs of CCA security in the quantum random oracle model. [ePrint 2019/590](https://eprint.iacr.org/2019/590).
+- Alex Biryukov, Dmitry Khovratovich, Ivica Nikolić. Distinguisher and Related-Key Attack on the Full AES-256 (Extended Version). [ePrint 2009/241](https://eprint.iacr.org/2009/241).
+- Ari Biswas, Quang Dao, Daniel Ross, Justin Thaler. Jolt-QED: Formally Verifying Bytecode Expansions In Lean. [ePrint 2026/2157](https://eprint.iacr.org/2026/2157).
+- Nir Bitansky, Ran Canetti, Alessandro Chiesa, Eran Tromer. From Extractable Collision Resistance to Succinct Non-Interactive Arguments of Knowledge, and Back Again. [ePrint 2011/443](https://eprint.iacr.org/2011/443).
+- Nir Bitansky, Ran Canetti, Alessandro Chiesa, Eran Tromer. Recursive Composition and Bootstrapping for SNARKs and Proof-Carrying Data. [ePrint 2012/095](https://eprint.iacr.org/2012/095).
+- Nir Bitansky, Alessandro Chiesa. Succinct Arguments from Multi-Prover Interactive Proofs and their Efficiency Benefits. [ePrint 2012/461](https://eprint.iacr.org/2012/461).
+- Nir Bitansky, Sanjam Garg, Daniel Wichs. Why "Fiat-Shamir for Proofs" Lacks a Proof. [ePrint 2012/705](https://eprint.iacr.org/2012/705).
+- Nir Bitansky, Alessandro Chiesa, Yuval Ishai, Rafail Ostrovsky, Omer Paneth. Succinct Non-Interactive Arguments via Linear Interactive Proofs. [ePrint 2012/718](https://eprint.iacr.org/2012/718).
+- Nir Bitansky, Omer Paneth, Alon Rosen. On the Cryptographic Hardness of Finding a Nash Equilibrium. [ePrint 2014/1029](https://eprint.iacr.org/2014/1029).
+- Nir Bitansky, Ran Canetti, Omer Paneth, Alon Rosen. On the Existence of Extractable One-Way Functions. [ePrint 2014/402](https://eprint.iacr.org/2014/402).
+- Nir Bitansky, Vinod Vaikuntanathan. A Note on Perfect Correctness by Derandomization. [ePrint 2015/1130](https://eprint.iacr.org/2015/1130).
+- Nir Bitansky, Yael Tauman Kalai, Omer Paneth. Multi-Collision Resistance: A Paradigm for Keyless Hash Functions. [ePrint 2017/488](https://eprint.iacr.org/2017/488).
+- Nir Bitansky, Huijia Lin. One-Message Zero Knowledge and Non-Malleable Commitments. [ePrint 2018/613](https://eprint.iacr.org/2018/613).
+- Nir Bitansky, Dakshita Khurana, Omer Paneth. Weak Zero-Knowledge Beyond the Black-Box Barrier. [ePrint 2018/895](https://eprint.iacr.org/2018/895).
+- Nir Bitansky, Arka Rai Choudhuri. Characterizing Deterministic-Prover Zero Knowledge. [ePrint 2020/1160](https://eprint.iacr.org/2020/1160).
+- Nir Bitansky, Chethan Kamath, Omer Paneth, Ron Rothblum, Prashant Nalini Vasudevan. Batch Proofs are Statistically Hiding. [ePrint 2023/754](https://eprint.iacr.org/2023/754).
+- Nir Bitansky, Prahladh Harsha, Yuval Ishai, Ron D. Rothblum, David J. Wu. Dot-Product Proofs and Their Applications. [ePrint 2024/1138](https://eprint.iacr.org/2024/1138).
+- Nir Bitansky, Nathan Geier. Amplification of Non-Interactive Zero Knowledge, Revisited. [ePrint 2024/224](https://eprint.iacr.org/2024/224).
+- Nir Bitansky, Saroja Erabelli, Rachit Garg. Additive Randomized Encodings from Public Key Encryption. [ePrint 2025/104](https://eprint.iacr.org/2025/104).
+- Nir Bitansky, Saroja Erabelli, Rachit Garg, Yuval Ishai. Shuffling is Universal: Statistical Additive Randomized Encodings for All Functions. [ePrint 2025/1442](https://eprint.iacr.org/2025/1442).
+- Gerrit Bleumer. On Protocol Divertibility. [ePrint 1998/001](https://eprint.iacr.org/1998/001).
+- Alexander R. Block, Divya Gupta, Hemanta K. Maji, Hai H. Nguyen. Secure Computation using Leaky Correlations (Asymptotically Optimal Constructions). [ePrint 2018/372](https://eprint.iacr.org/2018/372).
+- Alexander R. Block, Hemanta K. Maji, Hai H. Nguyen. Secure Computation with Constant Communication Overhead using Multiplication Embeddings. [ePrint 2018/395](https://eprint.iacr.org/2018/395).
+- Alexander R. Block, Justin Holmgren, Alon Rosen, Ron D. Rothblum, Pratik Soni. Public-Coin Zero-Knowledge Arguments with (almost) Minimal Time and Space Overheads. [ePrint 2020/1425](https://eprint.iacr.org/2020/1425).
+- Alexander R. Block, Justin Holmgren, Alon Rosen, Ron D. Rothblum, Pratik Soni. Time- and Space-Efficient Arguments from Groups of Unknown Order. [ePrint 2021/358](https://eprint.iacr.org/2021/358).
+- Alexander R. Block, Albert Garreta, Jonathan Katz, Justin Thaler, Pratyush Ranjan Tiwari, Michał Zając. Fiat-Shamir Security of FRI and Related SNARKs. [ePrint 2023/1071](https://eprint.iacr.org/2023/1071).
+- Remco Bloemen, Albert Garreta, Marcin Kostrzewa, Shreyas Londhe, John Wu. BitZ: proofs and commitments in arbitrary rings through binary fields. [ePrint 2026/2141](https://eprint.iacr.org/2026/2141).
+- Remco Bloemen, Albert Garreta. BEEP: IOPPs from List Decoding with Better Elimination of Pretenders. [ePrint 2026/2930](https://eprint.iacr.org/2026/2930).
+- Andrey Bogdanov, Dmitry Khovratovich, Christian Rechberger. Biclique Cryptanalysis of the Full AES. [ePrint 2011/449](https://eprint.iacr.org/2011/449).
+- Andrey Bogdanov, Donghoon Chang, Mohona Ghosh, Somitra Kumar Sanadhya. Bicliques with Minimal Data and Time Complexity for AES (Extended Version). [ePrint 2014/932](https://eprint.iacr.org/2014/932).
+- Andrej Bogdanov, Yuval Ishai, Emanuele Viola, Christopher Williamson. Bounded Indistinguishability and the Complexity of Recovering Secrets. [ePrint 2016/565](https://eprint.iacr.org/2016/565).
+- Andrej Bogdanov, Siyao Guo, Daniel Masny, Silas Richelson, Alon Rosen. On the Hardness of Learning with Rounding over Small Modulus. [ePrint 2015/769](https://eprint.iacr.org/2015/769).
+- Alexandre Bois, Ignacio Cascudo, Dario Fiore, Dongwoo Kim. Flexible and Efficient Verifiable Computation on Encrypted Data. [ePrint 2020/1526](https://eprint.iacr.org/2020/1526).
+- Alexandra Boldyreva, Serge Fehr, Adam O'Neill. On Notions of Security for Deterministic Encryption, and Efficient Constructions without Random Oracles. [ePrint 2008/352](https://eprint.iacr.org/2008/352).
+- Keith Bonawitz, Vladimir Ivanov, Ben Kreuter, Antonio Marcedone, H. Brendan McMahan, Sarvar Patel, Daniel Ramage, Aaron Segal, Karn Seth. Practical Secure Aggregation for Privacy Preserving Machine Learning. [ePrint 2017/281](https://eprint.iacr.org/2017/281).
+- Dan Boneh, Özgür Dagdelen, Marc Fischlin, Anja Lehmann, Christian Schaffner, Mark Zhandry. Random Oracles in a Quantum World. [ePrint 2010/428](https://eprint.iacr.org/2010/428).
+- Dan Boneh, David Mandell Freeman. Linearly Homomorphic Signatures over Binary Fields and New Tools for Lattice-Based Signatures. [ePrint 2010/453](https://eprint.iacr.org/2010/453).
+- Dan Boneh, Brent Waters. Constrained Pseudorandom Functions and Their Applications. [ePrint 2013/352](https://eprint.iacr.org/2013/352).
+- Dan Boneh, Craig Gentry, Sergey Gorbunov, Shai Halevi, Valeria Nikolaenko, Gil Segev, Vinod Vaikuntanathan, Dhinakaran Vinayagamurthy. Fully Key-Homomorphic Encryption, Arithmetic Circuit ABE, and Compact Garbled Circuits. [ePrint 2014/356](https://eprint.iacr.org/2014/356).
+- Dan Boneh, Kevin Lewi, Hart Montgomery, Ananth Raghunathan. Key Homomorphic PRFs and Their Applications. [ePrint 2015/220](https://eprint.iacr.org/2015/220).
+- Dan Boneh, Yuval Ishai, Amit Sahai, David J. Wu. Lattice-Based SNARGs and Their Application to More Efficient Obfuscation. [ePrint 2017/240](https://eprint.iacr.org/2017/240).
+- Dan Boneh, Sam Kim, David J. Wu. Constrained Keys for Invertible Pseudorandom Functions. [ePrint 2017/477](https://eprint.iacr.org/2017/477).
+- Dan Boneh, Rosario Gennaro, Steven Goldfeder, Aayush Jain, Sam Kim, Peter M. R. Rasmussen, Amit Sahai. Threshold Cryptosystems From Threshold Fully Homomorphic Encryption. [ePrint 2017/956](https://eprint.iacr.org/2017/956).
+- Dan Boneh, Benedikt Bünz, Ben Fisch. Batching Techniques for Accumulators with Applications to IOPs and Stateless Blockchains. [ePrint 2018/1188](https://eprint.iacr.org/2018/1188).
+- Dan Boneh, Saba Eskandarian, Ben Fisch. Post-Quantum EPID Signatures from Symmetric Primitives. [ePrint 2018/261](https://eprint.iacr.org/2018/261).
+- Dan Boneh, Manu Drijvers, Gregory Neven. Compact Multi-Signatures for Smaller Blockchains. [ePrint 2018/483](https://eprint.iacr.org/2018/483).
+- Dan Boneh, Elette Boyle, Henry Corrigan-Gibbs, Niv Gilboa, Yuval Ishai. Zero-Knowledge Proofs on Secret-Shared Data via Fully Linear PCPs. [ePrint 2019/188](https://eprint.iacr.org/2019/188).
+- Dan Boneh, Saba Eskandarian, Lucjan Hanzlik, Nicola Greco. Single Secret Leader Election. [ePrint 2020/025](https://eprint.iacr.org/2020/025).
+- Dan Boneh, Justin Drake, Ben Fisch, Ariel Gabizon. Halo Infinite: Recursive zk-SNARKs from any Additive Polynomial Commitment Scheme. [ePrint 2020/1536](https://eprint.iacr.org/2020/1536).
+- Dan Boneh, Saba Eskandarian, Sam Kim, Maurice Shih. Improving Speed and Security in Updatable Encryption Schemes. [ePrint 2020/222](https://eprint.iacr.org/2020/222).
+- Dan Boneh, Chelsea Komlo. Threshold Signatures with Private Accountability. [ePrint 2022/1636](https://eprint.iacr.org/2022/1636).
+- Dan Boneh, Aditi Partap, Lior Rotem. Post-Quantum Single Secret Leader Election (SSLE) From Publicly Re-randomizable Commitments. [ePrint 2023/1241](https://eprint.iacr.org/2023/1241).
+- Dan Boneh, Jiaxin Guan, Mark Zhandry. A Lower Bound on the Length of Signatures Based on Group Actions and Generic Isogenies. [ePrint 2023/250](https://eprint.iacr.org/2023/250).
+- Dan Boneh, Binyi Chen. LatticeFold: A Lattice-based Folding Scheme and its Applications to Succinct Proof Systems. [ePrint 2024/257](https://eprint.iacr.org/2024/257).
+- Dan Boneh, Evan Laufer, Ertem Nusret Tas. Threshold Batch Identity-based Encryption without Epochs. [ePrint 2025/1254](https://eprint.iacr.org/2025/1254).
+- Dan Boneh, Binyi Chen. LatticeFold+: Faster, Simpler, Shorter Lattice-Based Folding for Succinct Proof Systems. [ePrint 2025/247](https://eprint.iacr.org/2025/247).
+- Dan Boneh, Benedikt Bünz, Kartik Nayak, Lior Rotem, Victor Shoup. Context-Dependent Threshold Decryption and its Applications. [ePrint 2025/279](https://eprint.iacr.org/2025/279).
+- Dan Boneh, Benedikt Bünz, Justin D., Yavor Litchev, Kamilla Nazirkhanova. $\mathsf{PRAWNS}$: Threshold Hash-Based Signatures from Threshold PRFs. [ePrint 2026/2142](https://eprint.iacr.org/2026/2142).
+- Dan Boneh, Gil Segev, Brent Waters. Targeted Malleability: Homomorphic Encryption for Restricted Computations. [ePrint 2011/311](https://eprint.iacr.org/2011/311).
+- Dan Boneh, Yuval Ishai, Amit Sahai, David J. Wu. Quasi-Optimal SNARGs via Linear Multi-Prover Interactive Proofs. [ePrint 2018/133](https://eprint.iacr.org/2018/133).
+- Joseph Bonneau, Izaak Meckler, Vanishree Rao, Evan Shapiro. Mina: Decentralized Cryptocurrency at Scale. [ePrint 2020/352](https://eprint.iacr.org/2020/352).
+- Joseph Bonneau, Jessica Chen, Miranda Christ, Ioanna Karantaidou. Merkle Mountain Ranges are Optimal: On Witness Update Frequency for Cryptographic Accumulators. [ePrint 2025/234](https://eprint.iacr.org/2025/234).
+- Xavier Bonnetain, María Naya-Plasencia. Hidden Shift Quantum Cryptanalysis and Implications. [ePrint 2018/432](https://eprint.iacr.org/2018/432).
+- Xavier Bonnetain, André Schrottenloher. Quantum Security Analysis of CSIDH. [ePrint 2018/537](https://eprint.iacr.org/2018/537).
+- Xavier Bonnetain, André Chailloux, André Schrottenloher, Yixin Shen. Finding many Collisions via Reusable Quantum Walks. [ePrint 2022/676](https://eprint.iacr.org/2022/676).
+- Xavier Bonnetain, Johanna Loyer, André Schrottenloher, Yixin Shen. A Tight Quantum Algorithm for Multiple Collision Search. [ePrint 2025/1690](https://eprint.iacr.org/2025/1690).
+- Carl Bootland, Kelong Cong, Daniel Demmler, Tore Kasper Frederiksen, Benoit Libert, Jean-Baptiste Orfila, Dragos Rotaru, Nigel P. Smart, Titouan Tanguy, Samuel Tap, Michael Walter. Threshold (Fully) Homomorphic Encryption. [ePrint 2025/699](https://eprint.iacr.org/2025/699).
+- Jonathan Bootle, Andrea Cerulli, Pyrros Chaidos, Jens Groth, Christophe Petit. Efficient Zero-Knowledge Arguments for Arithmetic Circuits in the Discrete Log Setting. [ePrint 2016/263](https://eprint.iacr.org/2016/263).
+- Jonathan Bootle, Andrea Cerulli, Essam Ghadafi, Jens Groth, Mohammad Hajiabadi, Sune K. Jakobsen. Linear-Time Zero-Knowledge Proofs for Arithmetic Circuit Satisfiability. [ePrint 2017/872](https://eprint.iacr.org/2017/872).
+- Jonathan Bootle, Jens Groth. Efficient Batch Zero-Knowledge Arguments for Low Degree Polynomials. [ePrint 2018/045](https://eprint.iacr.org/2018/045).
+- Jonathan Bootle, Andrea Cerulli, Jens Groth, Sune Jakobsen, Mary Maller. Nearly Linear-Time Zero-Knowledge Proofs for Correct Program Execution. [ePrint 2018/380](https://eprint.iacr.org/2018/380).
+- Jonathan Bootle, Claire Delaplace, Thomas Espitau, Pierre-Alain Fouque, Mehdi Tibouchi. LWE Without Modular Reduction and Improved Side-Channel Attacks Against BLISS. [ePrint 2018/822](https://eprint.iacr.org/2018/822).
+- Jonathan Bootle, Alessandro Chiesa, Jens Groth. Linear-Time Arguments with Sublinear Verification from Tensor Codes. [ePrint 2020/1426](https://eprint.iacr.org/2020/1426).
+- Jonathan Bootle, Alessandro Chiesa, Siqi Liu. Zero-Knowledge IOPs with Linear-Time Prover and Polylogarithmic-Time Verifier. [ePrint 2020/1527](https://eprint.iacr.org/2020/1527).
+- Jonathan Bootle, Vadim Lyubashevsky, Ngoc Khanh Nguyen, Gregor Seiler. A non-PCP Approach to Succinct Quantum-Safe Zero-Knowledge. [ePrint 2020/737](https://eprint.iacr.org/2020/737).
+- Jonathan Bootle, Alessandro Chiesa, Katerina Sotiraki. Sumcheck Arguments and their Applications. [ePrint 2021/333](https://eprint.iacr.org/2021/333).
+- Jonathan Bootle, Alessandro Chiesa, Ziyi Guan, Siqi Liu. Linear-Time Probabilistic Proofs with Sublinear Verification for Algebraic Automata Over Every Field. [ePrint 2022/1056](https://eprint.iacr.org/2022/1056).
+- Jonathan Bootle, Alessandro Chiesa, Yuncong Hu, Michele Orrù. Gemini: Elastic SNARKs for Diverse Environments. [ePrint 2022/420](https://eprint.iacr.org/2022/420).
+- Jonathan Bootle, Vadim Lyubashevsky, Ngoc Khanh Nguyen, Alessandro Sorniotti. A Framework for Practical Anonymous Credentials from Lattices. [ePrint 2023/560](https://eprint.iacr.org/2023/560).
+- Sarah Bordage, Alessandro Chiesa, Ziyi Guan, Ignacio Manzur. All Polynomial Generators Preserve Distance with Mutual Correlated Agreement. [ePrint 2025/2051](https://eprint.iacr.org/2025/2051).
+- Christian Bormann, Anja Lehmann. SoK: Anonymous Credentials for Digital Identity Wallets. [ePrint 2026/330](https://eprint.iacr.org/2026/330).
+- Joppe Bos, Léo Ducas, Eike Kiltz, Tancrède Lepoint, Vadim Lyubashevsky, John M. Schanck, Peter Schwabe, Gregor Seiler, Damien Stehlé. CRYSTALS – Kyber: a CCA-secure module-lattice-based KEM. [ePrint 2017/634](https://eprint.iacr.org/2017/634).
+- Joppe W. Bos, Andreas Hülsing, Joost Renes, Christine van Vredendaal. Rapidly Verifiable XMSS Signatures. [ePrint 2020/898](https://eprint.iacr.org/2020/898).
+- Cecilia Boschini, Hila Dahari, Moni Naor, Eyal Ronen. That’s not my Signature! Fail-Stop Signatures for a Post-Quantum World. [ePrint 2023/1754](https://eprint.iacr.org/2023/1754).
+- Cecilia Boschini, Darya Kaviani, Russell W. F. Lai, Giulio Malavolta, Akira Takahashi, Mehdi Tibouchi. Ringtail: Practical Two-Round Threshold Signatures from Learning with Errors. [ePrint 2024/1113](https://eprint.iacr.org/2024/1113).
+- Carl Bosley, Yevgeniy Dodis. Does Privacy Require True Randomness? [ePrint 2006/283](https://eprint.iacr.org/2006/283).
+- Jean-Philippe Bossuat, Rosario Cammarota, Ilaria Chillotti, Benjamin R. Curtis, Wei Dai, Huijing Gong, Erin Hales, Duhyeong Kim, Bryan Kumara, Changmin Lee, Xianhui Lu, Carsten Maple, Alberto Pedrouzo-Ulloa, Rachel Player, Yuriy Polyakov, Luis Antonio Ruiz Lopez, Yongsoo Song, Donggeon Yhee. Security Guidelines for Implementing Homomorphic Encryption. [ePrint 2024/463](https://eprint.iacr.org/2024/463).
+- Raphael Bost, Pierre-Alain Fouque. Security-Efficiency Tradeoffs in Searchable Encryption – Lower Bounds and Optimal Constructions. [ePrint 2019/693](https://eprint.iacr.org/2019/693).
+- Vincenzo Botta, Michal Pospieszalski, Emanuele Ragnoli, Justus Ranvier. ZKPoSP: Post-Quantum Zero-Knowledge Proofs for Hierarchical Deterministic Wallets. [ePrint 2026/1508](https://eprint.iacr.org/2026/1508).
+- Katharina Boudgoust, Corentin Jeudy, Adeline Roux-Langlois, Weiqiang Wen. Towards Classical Hardness of Module-LWE: The Linear Rank Case. [ePrint 2020/1020](https://eprint.iacr.org/2020/1020).
+- Katharina Boudgoust, Corentin Jeudy, Adeline Roux-Langlois, Weiqiang Wen. On the Hardness of Module Learning With Errors with Short Distributions. [ePrint 2022/472](https://eprint.iacr.org/2022/472).
+- Katharina Boudgoust, Oleksandra Lapiha. Leftover Hash Lemma(s) Over Cyclotomic Rings. [ePrint 2025/1080](https://eprint.iacr.org/2025/1080).
+- Katharina Boudgoust, Corentin Jeudy, Erkan Tairi, Weiqiang Wen. Hardness of M-LWE with General Distributions and Applications to Leaky Variants. [ePrint 2025/1472](https://eprint.iacr.org/2025/1472).
+- Charles Bouillaguet, Thibauld Feneuil, Jules Maire, Matthieu Rivain, Julia Sauvage, Damien Vergnaud. Blinding Post-Quantum Hash-and-Sign Signatures. [ePrint 2025/895](https://eprint.iacr.org/2025/895).
+- Christina Boura, Anne Canteaut, Christophe De Cannière. Higher-order differential properties of Keccak and Luffa. [ePrint 2010/589](https://eprint.iacr.org/2010/589).
+- Florian Bourse, Rafaël Del Pino, Michele Minelli, Hoeteck Wee. FHE Circuit Privacy Almost For Free. [ePrint 2016/381](https://eprint.iacr.org/2016/381).
+- Sean Bowe, Alessandro Chiesa, Matthew Green, Ian Miers, Pratyush Mishra, Howard Wu. Zexe: Enabling Decentralized Private Computation. [ePrint 2018/962](https://eprint.iacr.org/2018/962).
+- Sean Bowe, Jack Grigg, Daira Hopwood. Recursive Proof Composition without a Trusted Setup. [ePrint 2019/1021](https://eprint.iacr.org/2019/1021).
+- Sean Bowe, Ian Miers. A Note on Notes: Towards Scalable Anonymous Payments via Evolving Nullifiers and Oblivious Synchronization. [ePrint 2025/2031](https://eprint.iacr.org/2025/2031).
+- Joan Boyar, Rene Peralta. New logic minimization techniques with applications to cryptology. [ePrint 2009/191](https://eprint.iacr.org/2009/191).
+- Joan Boyar, Simon Erfurth. Folding Schemes with Privacy Preserving Selective Verification. [ePrint 2024/1530](https://eprint.iacr.org/2024/1530).
+- Elette Boyle, Shafi Goldwasser, Ioana Ivan. Functional Signatures and Pseudorandom Functions. [ePrint 2013/401](https://eprint.iacr.org/2013/401).
+- Elette Boyle, Kai-Min Chung, Rafael Pass. On Extractability (a.k.a. Differing-Inputs) Obfuscation. [ePrint 2013/650](https://eprint.iacr.org/2013/650).
+- Elette Boyle, Rafael Pass. Limits of Extractability Assumptions with Distributional Auxiliary Input. [ePrint 2013/703](https://eprint.iacr.org/2013/703).
+- Elette Boyle, Niv Gilboa, Yuval Ishai. Function Secret Sharing: Improvements and Extensions. [ePrint 2018/707](https://eprint.iacr.org/2018/707).
+- Elette Boyle, Geoffroy Couteau, Niv Gilboa, Yuval Ishai, Lisa Kohl, Peter Scholl. Correlated Pseudorandom Functions from Variable-Density LPN. [ePrint 2020/1417](https://eprint.iacr.org/2020/1417).
+- Elette Boyle, Niv Gilboa, Yuval Ishai, Ariel Nof. Efficient Fully Secure Computation via Distributed Zero-Knowledge Proofs. [ePrint 2020/1451](https://eprint.iacr.org/2020/1451).
+- Elette Boyle, Ilan Komargodski, Neekon Vafa. Memory Checking Requires Logarithmic Overhead. [ePrint 2024/123](https://eprint.iacr.org/2024/123).
+- Elette Boyle, Yuval Ishai, Rafael Pass, Mary Wootters. Can We Access a Database Both Locally and Privately? [ePrint 2017/567](https://eprint.iacr.org/2017/567).
+- Eli Bradley, Brent Waters, David J. Wu. Batch Arguments to NIZKs from One-Way Functions. [ePrint 2023/1938](https://eprint.iacr.org/2023/1938).
+- Zvika Brakerski, Craig Gentry, Vinod Vaikuntanathan. Fully Homomorphic Encryption without Bootstrapping. [ePrint 2011/277](https://eprint.iacr.org/2011/277).
+- Zvika Brakerski, Vinod Vaikuntanathan. Efficient Fully Homomorphic Encryption from (Standard) LWE. [ePrint 2011/344](https://eprint.iacr.org/2011/344).
+- Zvika Brakerski. When Homomorphism Becomes a Liability. [ePrint 2012/225](https://eprint.iacr.org/2012/225).
+- Zvika Brakerski. Fully Homomorphic Encryption without Modulus Switching from Classical GapSVP. [ePrint 2012/078](https://eprint.iacr.org/2012/078).
+- Zvika Brakerski, Vinod Vaikuntanathan. Lattice-Based FHE as Secure as PKE. [ePrint 2013/541](https://eprint.iacr.org/2013/541).
+- Zvika Brakerski, Vinod Vaikuntanathan. Constrained Key-Homomorphic PRFs from Standard Lattice Assumptions Or: How to Secretly Embed a Circuit in Your PRF. [ePrint 2015/032](https://eprint.iacr.org/2015/032).
+- Zvika Brakerski, Craig Gentry, Shai Halevi, Tancrède Lepoint, Amit Sahai, Mehdi Tibouchi. Cryptanalysis of the Quadratic Zero-Testing of GGH. [ePrint 2015/845](https://eprint.iacr.org/2015/845).
+- Zvika Brakerski, Justin Holmgren, Yael Kalai. Non-Interactive RAM and Batch NP Delegation from any PIR. [ePrint 2016/459](https://eprint.iacr.org/2016/459).
+- Zvika Brakerski, Rotem Tsabary, Vinod Vaikuntanathan, Hoeteck Wee. Private Constrained PRFs (and More) from LWE. [ePrint 2017/795](https://eprint.iacr.org/2017/795).
+- Zvika Brakerski, Vadim Lyubashevsky, Vinod Vaikuntanathan, Daniel Wichs. Worst-Case Hardness for LPN and Cryptographic Hashing via Code Smoothing. [ePrint 2018/279](https://eprint.iacr.org/2018/279).
+- Zvika Brakerski, Nico Döttling, Sanjam Garg, Giulio Malavolta. Leveraging Linear Decryption: Rate-1 Fully-Homomorphic Encryption and Time-Lock Puzzles. [ePrint 2019/720](https://eprint.iacr.org/2019/720).
+- Zvika Brakerski, Sanjam Garg, Rotem Tsabary. FHE-Based Bootstrapping of Designated-Prover NIZK. [ePrint 2020/1168](https://eprint.iacr.org/2020/1168).
+- Zvika Brakerski, Venkata Koppula, Tamer Mour. NIZK from LPN and Trapdoor Hash via Correlation Intractability for Approximable Relations. [ePrint 2020/258](https://eprint.iacr.org/2020/258).
+- Zvika Brakerski, Maya Farber Brodsky, Yael Tauman Kalai, Alex Lombardi, Omer Paneth. SNARGs for Monotone Policy Batch NP. [ePrint 2023/1050](https://eprint.iacr.org/2023/1050).
+- Zvika Brakerski, Maya Farber Brodsky, Omer Paneth, Tomer Solomon. Mergeable SNARGs for Trapdoor Languages and Their Applications. [ePrint 2026/678](https://eprint.iacr.org/2026/678).
+- Pedro Branco, Arka Rai Choudhuri, Nico Döttling, Abhishek Jain, Giulio Malavolta, Akshayaram Srinivasan. Black-Box Non-Interactive Zero Knowledge from Vector Trapdoor Hash. [ePrint 2024/1514](https://eprint.iacr.org/2024/1514).
+- Pedro Branco, Nico Döttling, Akshayaram Srinivasan. Rate-1 Statistical Non-Interactive Zero-Knowledge. [ePrint 2024/1716](https://eprint.iacr.org/2024/1716).
+- Pedro Branco, Nico Döttling, Yao-Ching Hsieh, Abhishek Jain, Akshayaram Srinivasan, Brent Waters. Hidden-Bits Generators with Succinct CRS and Openings. [ePrint 2026/2212](https://eprint.iacr.org/2026/2212).
+- Lennart Braun, Geoffroy Couteau, Kelsey Melissaris, Mahshid Riahinia, Elahe Sadeghi. Succinct Two-Round Two-Party Signing from PCFs. [ePrint 2026/1978](https://eprint.iacr.org/2026/1978).
+- Martijn Brehm, Yuval Ishai, Nicolas Resch. Fast Bounded-Independence Functions and Their Duals. [ePrint 2026/1182](https://eprint.iacr.org/2026/1182).
+- Martijn Brehm, Binyi Chen, Ben Fisch, Nicolas Resch, Ron D. Rothblum, Hadas Zeilberger. Blaze: Fast SNARKs from Interleaved RAA Codes. [ePrint 2024/1609](https://eprint.iacr.org/2024/1609).
+- Jakub Breier, Mustafa Khairallah, Xiaolu Hou, Yang Liu. A Countermeasure Against Statistical Ineffective Fault Analysis. [ePrint 2019/515](https://eprint.iacr.org/2019/515).
+- Théophile Brézot, Paola de Perthuis, David Pointcheval. Covercrypt: an Efficient Early-Abort KEM for Hidden Access Policies with Traceability from the DDH and LWE. [ePrint 2023/836](https://eprint.iacr.org/2023/836).
+- Julien Bringer, Alain Patey. Backward Unlinkability for a VLR Group Signature Scheme with Efficient Revocation Check. [ePrint 2011/376](https://eprint.iacr.org/2011/376).
+- Maya Farber Brodsky, Arka Rai Choudhuri, Abhishek Jain, Omer Paneth. Monotone-Policy Aggregate Signatures. [ePrint 2024/899](https://eprint.iacr.org/2024/899).
+- Maya Farber Brodsky, Arka Rai Choudhuri, Abhishek Jain, Omer Paneth. On Succinct Non-Interactive Secure Computation with Malicious Security. [ePrint 2026/909](https://eprint.iacr.org/2026/909).
+- Liron Bronfman, Ron D. Rothblum. PCPs and Instance Compression from a Cryptographic Lens. [ePrint 2021/842](https://eprint.iacr.org/2021/842).
+- Leon Groot Bruinderink, Andreas Hülsing. "Oops, I did it again" – Security of One-Time Signatures under Two-Message Attacks. [ePrint 2016/1042](https://eprint.iacr.org/2016/1042).
+- Leon Groot Bruinderink, Peter Pessl. Differential Fault Attacks on Deterministic Lattice Signatures. [ePrint 2018/355](https://eprint.iacr.org/2018/355).
+- Chris Brzuska, Sébastien Canard, Caroline Fontaine, Duong Hieu Phan, David Pointcheval, Marc Renard, Renaud Sirdey. Relations among new CCA security notions for approximate FHE. [ePrint 2024/812](https://eprint.iacr.org/2024/812).
+- Dung Bui, Haotian Chu, Geoffroy Couteau, Xiao Wang, Chenkai Weng, Kang Yang, Yu Yu. An Efficient ZK Compiler from SIMD Circuits to General Circuits. [ePrint 2023/1610](https://eprint.iacr.org/2023/1610).
+- Ahto Buldas, Peeter Laud, Helger Lipmaa. Accountable Certificate Management using Undeniable Attestations. [ePrint 2000/027](https://eprint.iacr.org/2000/027).
+- Paul Bunn, Jonathan Katz, Eyal Kushilevitz, Rafail Ostrovsky. Efficient 3-Party Distributed ORAM. [ePrint 2018/706](https://eprint.iacr.org/2018/706).
+- Paul Bunn, Eyal Kushilevitz, Rafail Ostrovsky. CNF-FSS and its Applications. [ePrint 2021/163](https://eprint.iacr.org/2021/163).
+- Jeffrey Burdges, Elizabeth Crites, Handan Kılınç Alper, Alistair Stewart, Sergey Vasilyev. Sassafras: Efficient Batch Single Leader Election. [ePrint 2023/031](https://eprint.iacr.org/2023/031).
+- Mike Burmester, Breno de Medeiros, Rossana Motta. Robust, Anonymous RFID Authentication with Constant Key-Lookup. [ePrint 2007/402](https://eprint.iacr.org/2007/402).
+- Maxime Buser, Rafael Dowsley, Muhammed F. Esgin, Shabnam Kasra Kermanshahi, Veronika Kuchta, Joseph K. Liu, Raphael Phan, Zhenfei Zhang. Post-Quantum Verifiable Random Function from Symmetric Primitives in PoS Blockchain. [ePrint 2021/302](https://eprint.iacr.org/2021/302).
+- Benedikt Bünz, Shashank Agrawal, Mahdi Zamani, Dan Boneh. Zether: Towards Privacy in a Smart Contract World. [ePrint 2019/191](https://eprint.iacr.org/2019/191).
+- Benedikt Bünz, Lucianna Kiffer, Loi Luu, Mahdi Zamani. Flyclient: Super-Light Clients for Cryptocurrencies. [ePrint 2019/226](https://eprint.iacr.org/2019/226).
+- Benedikt Bünz, Alessandro Chiesa, William Lin, Pratyush Mishra, Nicholas Spooner. Proof-Carrying Data without Succinct Arguments. [ePrint 2020/1618](https://eprint.iacr.org/2020/1618).
+- Benedikt Bünz, Alessandro Chiesa, Pratyush Mishra, Nicholas Spooner. Proof-Carrying Data from Accumulation Schemes. [ePrint 2020/499](https://eprint.iacr.org/2020/499).
+- Benedikt Bünz, Yuncong Hu, Shin’ichiro Matsuo, Elaine Shi. Non-Interactive Differentially Anonymous Router. [ePrint 2021/1242](https://eprint.iacr.org/2021/1242).
+- Benedikt Bünz, Ben Fisch. Multilinear Schwartz-Zippel mod N with Applications to Succinct Arguments. [ePrint 2022/458](https://eprint.iacr.org/2022/458).
+- Benedikt Bünz, Binyi Chen. ProtoStar: Generic Efficient Accumulation/Folding for Special Sound Protocols. [ePrint 2023/620](https://eprint.iacr.org/2023/620).
+- Benedikt Bünz, Pratyush Mishra, Wilson Nguyen, William Wang. Arc: Accumulation for Reed–Solomon Codes. [ePrint 2024/1731](https://eprint.iacr.org/2024/1731).
+- Benedikt Bünz, Pratyush Mishra, Wilson Nguyen, William Wang. Accumulation without Homomorphism. [ePrint 2024/474](https://eprint.iacr.org/2024/474).
+- Benedikt Bünz, Giacomo Fenzi, Ron D. Rothblum, William Wang. TensorSwitch: Nearly Optimal Polynomial Commitments from Tensor Codes. [ePrint 2025/2065](https://eprint.iacr.org/2025/2065).
+- Benedikt Bünz, Alessandro Chiesa, Giacomo Fenzi, William Wang. Linear-Time Accumulation Schemes. [ePrint 2025/753](https://eprint.iacr.org/2025/753).
+- Benedikt Bünz, Ron D. Rothblum, William Wang. Flock: Fast Proving for Batch Boolean Computations. [ePrint 2026/1329](https://eprint.iacr.org/2026/1329).
+- Christian Cachin, François-Xavier Wicht. Toxic Decoys: A Path to Scaling Privacy-Preserving Cryptocurrencies. [ePrint 2025/1124](https://eprint.iacr.org/2025/1124).
+- Christian Cachin, David Lehnherr, Juan Villacis, François-Xavier Wicht. The Consensus Number of Untraceable Cryptocurrencies. [ePrint 2026/1503](https://eprint.iacr.org/2026/1503).
+- Philippe Camacho, Alejandro Hevia. Short Transitive Signatures for Directed Trees. [ePrint 2011/438](https://eprint.iacr.org/2011/438).
+- Philippe Camacho. Optimal Data Authentication from Directed Transitive Signatures. [ePrint 2011/439](https://eprint.iacr.org/2011/439).
+- Jan Camenisch, Susan Hohenberger, Anna Lysyanskaya. Compact E-Cash. [ePrint 2005/060](https://eprint.iacr.org/2005/060).
+- Jan Camenisch, Susan Hohenberger, Markulf Kohlweiss, Anna Lysyanskaya, Mira Meyerovich. How to Win the Clone Wars: Efficient Periodic n-Times Anonymous Authentication. [ePrint 2006/454](https://eprint.iacr.org/2006/454).
+- Jan Camenisch, Manu Drijvers, Anja Lehmann. Anonymous Attestation with Subverted TPMs. [ePrint 2017/200](https://eprint.iacr.org/2017/200).
+- Jan Camenisch, Liqun Chen, Manu Drijvers, Anja Lehmann, David Novick, Rainer Urian. One TPM to Bind Them All: Fixing TPM 2.0 for Provably Secure Anonymous Attestation. [ePrint 2017/639](https://eprint.iacr.org/2017/639).
+- Matteo Campanelli, Dario Fiore, Anaïs Querol. LegoSNARK: Modular Design and Composition of Succinct Zero-Knowledge Proofs. [ePrint 2019/142](https://eprint.iacr.org/2019/142).
+- Matteo Campanelli, Dario Fiore, Nicola Greco, Dimitris Kolonelos, Luca Nizzardo. Incrementally Aggregatable Vector Commitments and Applications to Verifiable Decentralized Storage. [ePrint 2020/149](https://eprint.iacr.org/2020/149).
+- Matteo Campanelli, Chaya Ganesh, Hamidreza Khoshakhlagh, Janno Siim. Impossibilities in Succinct Arguments: Black-box Extraction and More. [ePrint 2022/638](https://eprint.iacr.org/2022/638).
+- Matteo Campanelli, Mathias Hall-Andersen, Simon Holmgaard Kamp. Curve Trees: Practical and Transparent Zero-Knowledge Accumulators. [ePrint 2022/756](https://eprint.iacr.org/2022/756).
+- Matteo Campanelli, Mathias Hall-Andersen. Fully Succinct Arguments over the Integers from First Principles. [ePrint 2024/1548](https://eprint.iacr.org/2024/1548).
+- Matteo Campanelli, Antonio Faonio, Luigi Russo. SNARKs for Virtual Machines are Non-Malleable. [ePrint 2024/1551](https://eprint.iacr.org/2024/1551).
+- Matteo Campanelli, Dario Fiore, Mahak Pancholi. When Can We Incrementally Prove Computations of Arbitrary Depth? [ePrint 2025/1413](https://eprint.iacr.org/2025/1413).
+- Matteo Campanelli, Dario Fiore, Mahak Pancholi. On Composing AGM-Secure Functionalities with Cryptographic Proofs: Applications to Unbounded-Depth IVC and More. [ePrint 2025/2086](https://eprint.iacr.org/2025/2086).
+- Matteo Campanelli, Mario Carrillo, Ignacio Cascudo, Dario Fiore, Danilo Francati, Rosario Gennaro. On the Power of Polynomial Preprocessing: Proving Computations in Sublinear Time, and More. [ePrint 2025/238](https://eprint.iacr.org/2025/238).
+- Matteo Campanelli, Mathias Hall-Andersen. Veksel: Simple, Efficient, Anonymous Payments with Large Anonymity Sets from Well-Studied Assumptions. [ePrint 2021/327](https://eprint.iacr.org/2021/327).
+- Matteo Campanelli, Dario Fiore, Semin Han, Jihye Kim, Dimitris Kolonelos, Hyunok Oh. Succinct Zero-Knowledge Batch Proofs for Set Accumulators. [ePrint 2021/1672](https://eprint.iacr.org/2021/1672).
+- Sébastien Canard, David Pointcheval, Olivier Sanders, Jacques Traoré. Divisible E-Cash Made Practical. [ePrint 2014/785](https://eprint.iacr.org/2014/785).
+- Ran Canetti, Oded Goldreich, Shai Halevi. The Random Oracle Methodology, Revisited. [ePrint 1998/011](https://eprint.iacr.org/1998/011).
+- Ran Canetti, Oded Goldreich, Shafi Goldwasser, Silvio Micali. Resettable Zero-Knowledge. [ePrint 1999/022](https://eprint.iacr.org/1999/022).
+- Ran Canetti, Hugo Krawczyk, Jesper Nielsen. Relaxing Chosen-Ciphertext Security. [ePrint 2003/174](https://eprint.iacr.org/2003/174).
+- Ran Canetti, Shai Halevi, Michael Steiner. Hardness amplification of weakly verifiable puzzles. [ePrint 2004/329](https://eprint.iacr.org/2004/329).
+- Ran Canetti. Obtaining Universally Composable Security: Towards the Bare Bones of Trust. [ePrint 2007/475](https://eprint.iacr.org/2007/475).
+- Ran Canetti, Ben Riva, Guy N. Rothblum. Two 1-Round Protocols for Delegation of Computation. [ePrint 2011/518](https://eprint.iacr.org/2011/518).
+- Ran Canetti, Omer Paneth, Dimitrios Papadopoulos, Nikos Triandopoulos. Verifiable Set Operations over Outsourced Databases. [ePrint 2013/724](https://eprint.iacr.org/2013/724).
+- Ran Canetti, Huijia Lin, Stefano Tessaro, Vinod Vaikuntanathan. Obfuscation of Probabilistic Circuits and Applications. [ePrint 2014/882](https://eprint.iacr.org/2014/882).
+- Ran Canetti, Yael Tauman Kalai, Omer Paneth. On Obfuscation with Random Oracles. [ePrint 2015/048](https://eprint.iacr.org/2015/048).
+- Ran Canetti, Yilei Chen, Justin Holmgren, Alex Lombardi, Guy N. Rothblum, Ron D. Rothblum. Fiat-Shamir From Simpler Assumptions. [ePrint 2018/1004](https://eprint.iacr.org/2018/1004).
+- Ran Canetti, Alex Lombardi, Daniel Wichs. Fiat-Shamir: From Practice to Theory, Part II (NIZK and Correlation Intractability from Circular-Secure FHE). [ePrint 2018/1248](https://eprint.iacr.org/2018/1248).
+- Ran Canetti, Ji Luo, Yiding Zhang. How to Encrypt with Random Reversible Circuits. [ePrint 2026/1398](https://eprint.iacr.org/2026/1398).
+- Ran Canetti, Justin Holmgren, Silas Richelson. Towards Doubly Efficient Private Information Retrieval. [ePrint 2017/568](https://eprint.iacr.org/2017/568).
+- Shujiao Cao, Rui Xue. The Gap Is Sensitive to Size of Preimages: Collapsing Property Doesn't Go Beyond Quantum Collision-Resistance for Preimages Bounded Hash Functions. [ePrint 2022/671](https://eprint.iacr.org/2022/671).
+- Brent Carmer, Mike Rosulek. Linicrypt: A Model for Practical Cryptography. [ePrint 2016/548](https://eprint.iacr.org/2016/548).
+- Joseph Carolan, Alexander Poremba, Mark Zhandry. (Quantum) Indifferentiability and Pre-Computation. [ePrint 2024/1727](https://eprint.iacr.org/2024/1727).
+- Joseph Carolan, Alexander Poremba. Quantum One-Wayness of the Single-Round Sponge with Invertible Permutations. [ePrint 2024/414](https://eprint.iacr.org/2024/414).
+- Joseph Carolan. Compressed Permutation Oracles. [ePrint 2025/1734](https://eprint.iacr.org/2025/1734).
+- Eliana Carozza, Geoffroy Couteau. On Threshold Signatures from MPC-in-the-Head. [ePrint 2024/1897](https://eprint.iacr.org/2024/1897).
+- Tore Vincent Carstens, Ehsan Ebrahimi, Gelo Noel Tabia, Dominique Unruh. On Quantum Indifferentiability. [ePrint 2018/257](https://eprint.iacr.org/2018/257).
+- Ignacio Cascudo, Ronald Cramer, Chaoping Xing. The Arithmetic Codex. [ePrint 2012/388](https://eprint.iacr.org/2012/388).
+- Ignacio Cascudo, Ivan Damgård, Bernardo David, Nico Döttling, Jesper Buus Nielsen. Rate-1, Linear Time and Additively Homomorphic UC Commitments. [ePrint 2016/137](https://eprint.iacr.org/2016/137).
+- Ignacio Cascudo, Ronald Cramer, Chaoping Xing, Chen Yuan. Amortized Complexity of Information-Theoretically Secure MPC Revisited. [ePrint 2018/429](https://eprint.iacr.org/2018/429).
+- Ignacio Cascudo, Ivan Damgård, Bernardo David, Nico Döttling, Rafael Dowsley, Irene Giacomelli. Efficient UC Commitment Extension with Homomorphism for Free (and Applications). [ePrint 2018/983](https://eprint.iacr.org/2018/983).
+- Ignacio Cascudo, Emanuele Giunta. On Interactive Oracle Proofs for Boolean R1CS Statements. [ePrint 2021/694](https://eprint.iacr.org/2021/694).
+- Ignacio Cascudo, Daniele Cozzo, Emanuele Giunta. Verifiable Secret Sharing from Symmetric Key Cryptography with Improved Optimistic Complexity. [ePrint 2024/838](https://eprint.iacr.org/2024/838).
+- Ignacio Cascudo, Anamaria Costache, Daniele Cozzo, Dario Fiore, Antonio Guimarães, Eduardo Soria-Vazquez. Verifiable Computation for Approximate Homomorphic Encryption Schemes. [ePrint 2025/286](https://eprint.iacr.org/2025/286).
+- Laurent Castelnovi, Ange Martinelli, Thomas Prest. Grafting Trees: a Fault Attack against the SPHINCS framework. [ePrint 2018/102](https://eprint.iacr.org/2018/102).
+- Leo de Castro, Chris Peikert. Functional Commitments for All Functions, with Transparent Setup and from SIS. [ePrint 2022/1368](https://eprint.iacr.org/2022/1368).
+- Leo de Castro, Keewoo Lee. VeriSimplePIR: Verifiability in SimplePIR at No Online Cost for Honest Servers. [ePrint 2024/341](https://eprint.iacr.org/2024/341).
+- Wouter Castryck, Thomas Decru. An efficient key recovery attack on SIDH. [ePrint 2022/975](https://eprint.iacr.org/2022/975).
+- Wouter Castryck, Tanja Lange, Chloe Martindale, Lorenz Panny, Joost Renes. CSIDH: An Efficient Post-Quantum Commutative Group Action. [ePrint 2018/383](https://eprint.iacr.org/2018/383).
+- Dario Catalano, Dario Fiore. Practical Homomorphic MACs for Arithmetic Circuits. [ePrint 2015/194](https://eprint.iacr.org/2015/194).
+- Dario Catalano, Dario Fiore, Rosario Gennaro, Emanuele Giunta. On the Impossibility of Algebraic Vector Commitments in Pairing-Free Groups. [ePrint 2022/696](https://eprint.iacr.org/2022/696).
+- Sofía Celi, Scott Griffy, Lucjan Hanzlik, Octavio Perez Kempner, Daniel Slamanig. SoK: Signatures With Randomizable Keys. [ePrint 2023/1524](https://eprint.iacr.org/2023/1524).
+- Sofía Celi, Alex Davidson. Call Me By My Name: Simple, Practical Private Information Retrieval for Keyword Queries. [ePrint 2024/092](https://eprint.iacr.org/2024/092).
+- Sofía Celi, Rafaël del Pino, Thomas Espitau, Guilhem Niot, Thomas Prest. Efficient Threshold ML-DSA. [ePrint 2026/013](https://eprint.iacr.org/2026/013).
+- Pyrros Chaidos, Aggelos Kiayias, Leonid Reyzin, Anatoliy Zinovyev. Approximate Lower Bound Arguments. [ePrint 2023/1655](https://eprint.iacr.org/2023/1655).
+- André Chailloux, María Naya-Plasencia, André Schrottenloher. An Efficient Quantum Collision Search Algorithm and Implications on Symmetric Cryptography. [ePrint 2017/847](https://eprint.iacr.org/2017/847).
+- André Chailloux, Paul Hermouet. On the Quantum Equivalence between S|LWE⟩ and ISIS. [ePrint 2025/1857](https://eprint.iacr.org/2025/1857).
+- Rutchathon Chairattana-Apirom, Nico Döttling, Julian Loss, Stefano Tessaro, Benedikt Wagner. Tight Lattice-Based Signatures without Trapdoors from Search LWE. [ePrint 2026/953](https://eprint.iacr.org/2026/953).
+- Suvradip Chakraborty, Manoj Prabhakaran, Daniel Wichs. Witness Maps and Applications. [ePrint 2020/090](https://eprint.iacr.org/2020/090).
+- Suvradip Chakraborty, Chaya Ganesh, Pratik Sarkar. Reverse Firewalls for Oblivious Transfer Extension and Applications to Zero-Knowledge. [ePrint 2022/1535](https://eprint.iacr.org/2022/1535).
+- Suvradip Chakraborty, Manoj Prabhakaran, Daniel Wichs. A Map of Witness Maps: New Definitions and Connections. [ePrint 2023/343](https://eprint.iacr.org/2023/343).
+- Debasmita Chakraborty, Mridul Nandi. Lower Bound on Number of Compression Calls of a Collision-Resistance Preserving Hash. [ePrint 2024/1095](https://eprint.iacr.org/2024/1095).
+- Suvradip Chakraborty, Dennis Hofheinz, Roman Langrehr, Jesper Buus Nielsen, Christoph Striecks, Daniele Venturi. Malleable SNARKs and Their Applications. [ePrint 2025/311](https://eprint.iacr.org/2025/311).
+- Stefanos Chaliasos, Itamar Reif, Adrià Torralba-Agell, Jens Ernstberger, Assimakis Kattis, Benjamin Livshits. Analyzing and Benchmarking ZK-Rollups. [ePrint 2024/889](https://eprint.iacr.org/2024/889).
+- Konstantinos Chalkias, Shir Cohen, Kevin Lewi, Fredric Moezinia, Yolan Romailler. HashWires: Hyperefficient Credential-Based Range Proofs. [ePrint 2021/297](https://eprint.iacr.org/2021/297).
+- Konstantinos Chalkias, Francois Garillot, Yashvanth Kondi, Valeria Nikolaenko. Non-interactive half-aggregation of EdDSA and variants of Schnorr signatures. [ePrint 2021/350](https://eprint.iacr.org/2021/350).
+- Kostas Kryptos Chalkias, Deepak Maram, Arnab Roy, Joy Wang, Aayush Yadav. Zero-knowledge Authenticator for Blockchain: Policy-private and Obliviously Updateable. [ePrint 2025/921](https://eprint.iacr.org/2025/921).
+- Jeffrey Champion, David J. Wu. Non-Interactive Zero-Knowledge from Non-Interactive Batch Arguments. [ePrint 2023/695](https://eprint.iacr.org/2023/695).
+- Jeffrey Champion, David J. Wu. Optimal Distributed Monotone-Policy Encryption for DNFs and More from Lattices. [ePrint 2026/1464](https://eprint.iacr.org/2026/1464).
+- T-H. Hubert Chan, Kai-Min Chung, Elaine Shi. On the Depth of Oblivious Parallel RAM. [ePrint 2017/861](https://eprint.iacr.org/2017/861).
+- T-H. Hubert Chan, Elaine Shi, Dawn Song. Private and Continual Release of Statistics. [ePrint 2010/076](https://eprint.iacr.org/2010/076).
+- Nishanth Chandran, Rafail Ostrovsky, William E. Skeith III. Public-Key Encryption with Efficient Amortized Updates. [ePrint 2008/429](https://eprint.iacr.org/2008/429).
+- Ee-Chien Chang, Chee Liang Lim, Jia Xu. Short Redactable Signatures Using Random Trees. [ePrint 2009/025](https://eprint.iacr.org/2009/025).
+- Ian Chang, Sela Navot, Alex Ozdemir, Nirvan Tyagi. FLOSS: Fast Linear Online Secret-Shared Shuffling. [ePrint 2026/672](https://eprint.iacr.org/2026/672).
+- Melissa Chase, Markulf Kohlweiss, Anna Lysyanskaya, Sarah Meiklejohn. Malleable Proof Systems and Applications. [ePrint 2012/012](https://eprint.iacr.org/2012/012).
+- Melissa Chase, Markulf Kohlweiss, Anna Lysyanskaya, Sarah Meiklejohn. Succinct Malleable NIZKs and an Application to Compact Shuffles. [ePrint 2012/506](https://eprint.iacr.org/2012/506).
+- Melissa Chase, Sarah Meiklejohn, Gregory M. Zaverucha. Algebraic MACs and Keyed-Verification Anonymous Credentials. [ePrint 2013/516](https://eprint.iacr.org/2013/516).
+- Melissa Chase, Chaya Ganesh, Payman Mohassel. Efficient Zero-Knowledge Proof of Algebraic and Non-Algebraic Statements with Applications to Privacy Preserving Credentials. [ePrint 2016/583](https://eprint.iacr.org/2016/583).
+- Melissa Chase, David Derler, Steven Goldfeder, Claudio Orlandi, Sebastian Ramacher, Christian Rechberger, Daniel Slamanig, Greg Zaverucha. Post-Quantum Zero-Knowledge and Signatures from Symmetric-Key Primitives. [ePrint 2017/279](https://eprint.iacr.org/2017/279).
+- Melissa Chase, Michele Orrù, Trevor Perrin, Greg Zaverucha. Proofs of discrete logarithm equality across groups. [ePrint 2022/1593](https://eprint.iacr.org/2022/1593).
+- Melissa Chase, Esha Ghosh, Oxana Poburinnaya. Secret Shared Shuffle. [ePrint 2019/1340](https://eprint.iacr.org/2019/1340).
+- Rohit Chatterjee, Kai-Min Chung, Xiao Liang, Giulio Malavolta. A Note on the Post-Quantum Security of (Ring) Signatures. [ePrint 2021/1616](https://eprint.iacr.org/2021/1616).
+- Panagiotis Chatzigiannis, Foteini Baldimtsi. MiniLedger: Compact-sized Anonymous and Auditable Distributed Payments. [ePrint 2021/869](https://eprint.iacr.org/2021/869).
+- Alon Chayet, Iftach Haitner, Mathias Marty, Eylon Yogev. Lower Bounds on Random-Oracle-Model Signature Length. [ePrint 2026/2237](https://eprint.iacr.org/2026/2237).
+- Marina Checri, Pierre-Emmanuel Clet, Marc Renard, Renaud Sirdey. Impossibility of CPAD security for a class of FHE schemes. [ePrint 2026/203](https://eprint.iacr.org/2026/203).
+- Hao Chen, Kim Laine, Peter Rindal. Fast Private Set Intersection from Homomorphic Encryption. [ePrint 2017/299](https://eprint.iacr.org/2017/299).
+- Hao Chen, Kim Laine, Rachel Player, Yuhou Xia. High-Precision Arithmetic in Homomorphic Encryption. [ePrint 2017/809](https://eprint.iacr.org/2017/809).
+- Hao Chen, Kyoohyung Han. Homomorphic Lower Digits Removal and Improved FHE Bootstrapping. [ePrint 2018/067](https://eprint.iacr.org/2018/067).
+- Hao Chen, Zhicong Huang, Kim Laine, Peter Rindal. Labeled PSI from Fully Homomorphic Encryption with Malicious Security. [ePrint 2018/787](https://eprint.iacr.org/2018/787).
+- Yilei Chen, Nicholas Genise, Pratyay Mukherjee. Approximate Trapdoors for Lattices and Smaller Hash-and-Sign Signatures. [ePrint 2019/1029](https://eprint.iacr.org/2019/1029).
+- Shuo Chen, Jung Hee Cheon, Dongwoo Kim, Daejun Park. Verifiable Computing for Approximate Computation. [ePrint 2019/762](https://eprint.iacr.org/2019/762).
+- Weikeng Chen, Alessandro Chiesa, Emma Dauterman, Nicholas P. Ward. Reducing Participation Costs via Incremental Verification for Ledger Systems. [ePrint 2020/1522](https://eprint.iacr.org/2020/1522).
+- Yilei Chen, Alex Lombardi, Fermi Ma, Willy Quach. Does Fiat-Shamir Require a Cryptographic Hash Function? [ePrint 2020/915](https://eprint.iacr.org/2020/915).
+- Yilei Chen, Qipeng Liu, Mark Zhandry. Quantum Algorithms for Variants of Average-Case Lattice Problems via Filtering. [ePrint 2021/1093](https://eprint.iacr.org/2021/1093).
+- Binyi Chen, Benedikt Bünz, Dan Boneh, Zhenfei Zhang. HyperPlonk: Plonk with Linear-Time Prover and High-Degree Custom Gates. [ePrint 2022/1355](https://eprint.iacr.org/2022/1355).
+- Yanbo Chen, Yunlei Zhao. Half-Aggregation of Schnorr Signatures with Tight Reductions. [ePrint 2022/222](https://eprint.iacr.org/2022/222).
+- Megan Chen, Alessandro Chiesa, Nicholas Spooner. On Succinct Non-Interactive Arguments in Relativized Worlds. [ePrint 2022/383](https://eprint.iacr.org/2022/383).
+- Megan Chen, Alessandro Chiesa, Tom Gur, Jack O'Connor, Nicholas Spooner. Proof-Carrying Data From Arithmetized Random Oracles. [ePrint 2023/587](https://eprint.iacr.org/2023/587).
+- Liqun Chen, Changyu Dong, Christopher J. P. Newton, Yalan Wang. Sphinx-in-the-Head: Group Signatures from Symmetric Primitives. [ePrint 2024/649](https://eprint.iacr.org/2024/649).
+- Liqun Chen, Changyu Dong, Nada El Kassem, Christopher J.P. Newton, Yalan Wang. Hash-based Direct Anonymous Attestation. [ePrint 2024/650](https://eprint.iacr.org/2024/650).
+- Binyi Chen. Symphony: Scalable SNARKs in the Random Oracle Model from Lattice-Based High-Arity Folding. [ePrint 2025/1905](https://eprint.iacr.org/2025/1905).
+- Liyan Chen, Cody Freitag, Zhengzhong Jin, Daniel Wichs. Unambiguous SNARGs for P from LWE with Applications to PPAD Hardness. [ePrint 2025/1913](https://eprint.iacr.org/2025/1913).
+- Liyan Chen, Zhengzhong Jin. On the Impossibility of SNARGs with Short CRS (or: Revisiting Gentry-Wichs Barrier in the Non-adaptive Setting). [ePrint 2026/1144](https://eprint.iacr.org/2026/1144).
+- Liyan Chen, Matthew M. Hong, Yael Tauman Kalai, Zoe Xi. Towards a Doubly Efficient IP=PSPACE. [ePrint 2026/1287](https://eprint.iacr.org/2026/1287).
+- Jessica Chen, Lucas Xia, Wilson Nguyen, Benedikt Bünz. Limber: Low Overhead SNARKs for Integers from Any PCS. [ePrint 2026/1635](https://eprint.iacr.org/2026/1635).
+- Liyan Chen, Zhengzhong Jin, Daniel Wichs. Succinct Non-interactive Arguments of Proximity. [ePrint 2026/184](https://eprint.iacr.org/2026/184).
+- Huaifeng Chen, Yuchang Zhang, Yu Cheng. Blind Spots in Blind Signatures: A System-Level Security Analysis of Deployed Chaumian Ecash. [ePrint 2026/2174](https://eprint.iacr.org/2026/2174).
+- Hao Chen, Wei Dai, Miran Kim, Yongsoo Song. Efficient Homomorphic Conversion Between (Ring) LWE Ciphertexts. [ePrint 2020/015](https://eprint.iacr.org/2020/015).
+- Jiaqi Cheng, Rishab Goyal. Boosting SNARKs and Rate-1 Barrier in Arguments of Knowledge. [ePrint 2024/1603](https://eprint.iacr.org/2024/1603).
+- Jiaqi Cheng, Rishab Goyal. Collusion-Resistant Constrained PRFs for Compute-&-Compare Predicates from LWE. [ePrint 2026/1874](https://eprint.iacr.org/2026/1874).
+- Jung Hee Cheon, Jeongdae Hong, Gene Tsudik. Reducing RFID Reader Load with the Meet-in-the-Middle Strategy. [ePrint 2009/092](https://eprint.iacr.org/2009/092).
+- Jung Hee Cheon, Hyeongmin Choe, Julien Devevey, Tim Güneysu, Dongyeon Hong, Markus Krausz, Georg Land, Marc Möller, Damien Stehlé, MinJune Yi. HAETAE: Shorter Lattice-Based Fiat-Shamir Signatures. [ePrint 2023/624](https://eprint.iacr.org/2023/624).
+- Alexander Chepurnoy, Charalampos Papamanthou, Shravan Srinivasan, Yupeng Zhang. Edrax: A Cryptocurrency with Stateless Transaction Validation. [ePrint 2018/968](https://eprint.iacr.org/2018/968).
+- James Hsin-Yu Chiang, Ivan Damgård, William R. Duro, Sunniva Engan, Sebastian Kolby, Peter Scholl. Post-Quantum Threshold Ring Signature Applications from VOLE-in-the-Head. [ePrint 2025/113](https://eprint.iacr.org/2025/113).
+- Alessandro Chiesa, Eran Tromer, Madars Virza. Cluster Computing in Zero Knowledge. [ePrint 2015/377](https://eprint.iacr.org/2015/377).
+- Alessandro Chiesa, Matthew Green, Jingcheng Liu, Peihan Miao, Ian Miers, Pratyush Mishra. Decentralized Anonymous Micropayments. [ePrint 2016/1033](https://eprint.iacr.org/2016/1033).
+- Alessandro Chiesa, Michael A. Forbes, Nicholas Spooner. A Zero Knowledge Sumcheck and its Applications. [ePrint 2017/305](https://eprint.iacr.org/2017/305).
+- Alessandro Chiesa, Dev Ojha, Nicholas Spooner. Fractal: Post-Quantum and Transparent Recursive Proofs from Holography. [ePrint 2019/1076](https://eprint.iacr.org/2019/1076).
+- Alessandro Chiesa, Siqi Liu. On the Impossibility of Probabilistic Proofs in Relativized Worlds. [ePrint 2019/1430](https://eprint.iacr.org/2019/1430).
+- Alessandro Chiesa, Peter Manohar, Nicholas Spooner. Succinct Arguments in the Quantum Random Oracle Model. [ePrint 2019/834](https://eprint.iacr.org/2019/834).
+- Alessandro Chiesa, Eylon Yogev. Barriers for Succinct Arguments in the Random Oracle Model. [ePrint 2020/1427](https://eprint.iacr.org/2020/1427).
+- Alessandro Chiesa, Eylon Yogev. Tight Security Bounds for Micali’s SNARGs. [ePrint 2021/188](https://eprint.iacr.org/2021/188).
+- Alessandro Chiesa, Eylon Yogev. Subquadratic SNARGs in the Random Oracle Model. [ePrint 2021/281](https://eprint.iacr.org/2021/281).
+- Alessandro Chiesa, Fermi Ma, Nicholas Spooner, Mark Zhandry. Post-Quantum Succinct Arguments: Breaking the Quantum Rewinding Barrier. [ePrint 2021/334](https://eprint.iacr.org/2021/334).
+- Alessandro Chiesa, Ziyi Guan, Shahar Samocha, Eylon Yogev. Security Bounds for Proof-Carrying Data from Straightline Extractors. [ePrint 2023/1646](https://eprint.iacr.org/2023/1646).
+- Alessandro Chiesa, Marcel Dall'Agnol, Ziyi Guan, Nicholas Spooner. On the Security of Succinct Interactive Arguments from Vector Commitments. [ePrint 2023/1737](https://eprint.iacr.org/2023/1737).
+- Alessandro Chiesa, Marcel Dall'Agnol, Ziyi Guan, Nicholas Spooner, Eylon Yogev. Untangling the Security of Kilian's Protocol: Upper and Lower Bounds. [ePrint 2024/1434](https://eprint.iacr.org/2024/1434).
+- Alessandro Chiesa, Giacomo Fenzi. zkSNARKs in the ROM with Unconditional UC-Security. [ePrint 2024/724](https://eprint.iacr.org/2024/724).
+- Alessandro Chiesa, Zijing Di, Zihan Hu, Yuxi Zheng. How to Prove Post-Quantum Security for Succinct Non-Interactive Reductions. [ePrint 2025/2166](https://eprint.iacr.org/2025/2166).
+- Alessandro Chiesa, Michele Orrù. A Fiat–Shamir Transformation From Duplex Sponges. [ePrint 2025/536](https://eprint.iacr.org/2025/536).
+- Alessandro Chiesa, Ziyi Guan, Christian Knabenhans, Zihan Yu. On the Fiat–Shamir Security of Succinct Arguments from Functional Commitments. [ePrint 2025/902](https://eprint.iacr.org/2025/902).
+- Alessandro Chiesa, Marcel Dall'Agnol, Zijing Di, Ziyi Guan, Nicholas Spooner. Quantum Rewinding for IOP-Based Succinct Arguments. [ePrint 2025/947](https://eprint.iacr.org/2025/947).
+- Alessandro Chiesa, Ziyi Guan, William Wang, Yuetian Wu. The Cost of Rewinding for Succinct Arguments: Strict-Time Barriers and Expected-Time Security. [ePrint 2026/2209](https://eprint.iacr.org/2026/2209).
+- Alessandro Chiesa, Giacomo Fenzi, Guy Weissenberg. Zero-Knowledge IOPPs for Constrained Interleaved Codes. [ePrint 2026/391](https://eprint.iacr.org/2026/391).
+- Ilaria Chillotti, Nicolas Gama, Louis Goubin. Attacking FHE-based applications by software fault injections. [ePrint 2016/1164](https://eprint.iacr.org/2016/1164).
+- Ilaria Chillotti, Nicolas Gama, Mariya Georgieva, Malika Izabachène. Faster Fully Homomorphic Encryption: Bootstrapping in less than 0.1 Seconds. [ePrint 2016/870](https://eprint.iacr.org/2016/870).
+- Ilaria Chillotti, Nicolas Gama, Mariya Georgieva, Malika Izabachène. TFHE: Fast Fully Homomorphic Encryption over the Torus. [ePrint 2018/421](https://eprint.iacr.org/2018/421).
+- Collin Chin, Howard Wu, Raymond Chu, Alessandro Coglio, Eric McCarthy, Eric Smith. Leo: A Programming Language for Formally Verified, Zero-Knowledge Applications. [ePrint 2021/651](https://eprint.iacr.org/2021/651).
+- Seung Geol Choi, Dana Dachman-Soled, S. Dov Gordon, Linsheng Liu, Arkady Yerukhimovich. Compressed Oblivious Encoding for Homomorphically Encrypted Search. [ePrint 2021/1199](https://eprint.iacr.org/2021/1199).
+- Przemek Chojecki. Shortening Bounds for Reed-Solomon MCA. [ePrint 2026/1463](https://eprint.iacr.org/2026/1463).
+- Jérémy Chotard, Edouard Dufour-Sans, Romain Gay, Duong Hieu Phan, David Pointcheval. Dynamic Decentralized Functional Encryption. [ePrint 2020/197](https://eprint.iacr.org/2020/197).
+- Tung Chou. Representations of Elementary Vectors in VOLE-in-the-head-based Schemes. [ePrint 2025/1336](https://eprint.iacr.org/2025/1336).
+- Arka Rai Choudhuri, Vipul Goyal, Abhishek Jain. Founding Secure Computation on Blockchains. [ePrint 2019/253](https://eprint.iacr.org/2019/253).
+- Arka Rai Choudhuri, Pavel Hubáček, Chethan Kamath, Krzysztof Pietrzak, Alon Rosen, Guy N. Rothblum. Finding a Nash Equilibrium Is No Easier Than Breaking Fiat-Shamir. [ePrint 2019/549](https://eprint.iacr.org/2019/549).
+- Arka Rai Choudhuri, Abhishek Jain, Zhengzhong Jin. SNARGs for $\mathcal{P}$ from LWE. [ePrint 2021/808](https://eprint.iacr.org/2021/808).
+- Arka Rai Choudhuri, Sanjam Garg, Abhishek Jain, Zhengzhong Jin, Jiaheng Zhang. Correlation Intractability and SNARGs from Sub-exponential DDH. [ePrint 2022/1486](https://eprint.iacr.org/2022/1486).
+- Arka Rai Choudhuri, Sanjam Garg, Aarushi Goel, Sruthi Sekar, Rohit Sinha. SublonK: Sublinear Prover PlonK. [ePrint 2023/902](https://eprint.iacr.org/2023/902).
+- Arka Rai Choudhuri, Sanjam Garg, Matthew Gregoire, Keewoo Lee, Mike Lodder, Hart Montgomery, Guru Vamsi Policharla, Jim Zhang. Qurrency: a quantum-secure, private, and auditable platform for digital assets. [ePrint 2026/015](https://eprint.iacr.org/2026/015).
+- Sherman S. M. Chow, Christoph Egger, Russell W. F. Lai, Viktoria Ronge, Ivy K. Y. Woo. On Sustainable Ring-based Anonymous Systems. [ePrint 2023/743](https://eprint.iacr.org/2023/743).
+- Miranda Christ, Joseph Bonneau. Limits on revocable proof systems, with applications to stateless blockchains. [ePrint 2022/1478](https://eprint.iacr.org/2022/1478).
+- Miranda Christ, Kevin Choi, Joseph Bonneau. Cornucopia: Distributed randomness beacons at scale. [ePrint 2023/1554](https://eprint.iacr.org/2023/1554).
+- Miranda Christ, Sam Gunn. Pseudorandom Error-Correcting Codes. [ePrint 2024/235](https://eprint.iacr.org/2024/235).
+- Haotian Chu, Xiao Wang, Yanxue Jia. Private Signaling Secure Against Actively Corrupted Servers. [ePrint 2025/1056](https://eprint.iacr.org/2025/1056).
+- Kai-Min Chung, Yael Kalai, Salil Vadhan. Improved Delegation of Computation using Fully Homomorphic Encryption. [ePrint 2010/241](https://eprint.iacr.org/2010/241).
+- Kai-Min Chung, Yael Tauman Kalai, Feng-Hao Liu, Ran Raz. Memory Delegation. [ePrint 2011/273](https://eprint.iacr.org/2011/273).
+- Kai-Min Chung, Edward Lui, Mohammad Mahmoody, Rafael Pass. Unprovable Security of 2-Message Zero Knowledge. [ePrint 2012/711](https://eprint.iacr.org/2012/711).
+- Kai-Min Chung, Serge Fehr, Yu-Hsuan Huang, Tai-Ning Liao. On the Compressed-Oracle Technique, and Post-Quantum Security of Proofs of Sequential Work. [ePrint 2020/1305](https://eprint.iacr.org/2020/1305).
+- Kai-Min Chung, Siyao Guo, Qipeng Liu, Luowen Qian. Tight Quantum Time-Space Tradeoffs for Function Inversion. [ePrint 2020/693](https://eprint.iacr.org/2020/693).
+- Michele Ciampi, Giuseppe Persiano, Luisa Siniscalchi, Ivan Visconti. A Transform for NIZK Almost as Efficient and General as the Fiat-Shamir Transform Without Programmable Random Oracles. [ePrint 2015/770](https://eprint.iacr.org/2015/770).
+- Michele Ciampi, Ivan Visconti. Efficient NIZK Arguments with Straight-Line Simulation and Extraction. [ePrint 2025/352](https://eprint.iacr.org/2025/352).
+- Michele Ciampi, Pierpaolo Della Monica, Ivan Visconti. Round-Optimal GUC-Secure Blind Signatures from Minimal Computational and Setup Assumptions. [ePrint 2026/145](https://eprint.iacr.org/2026/145).
+- Adrian Cinal. Privacy Coins Under Viewing Key Compromise. [ePrint 2026/872](https://eprint.iacr.org/2026/872).
+- Valerio Cini, Sebastian Ramacher, Daniel Slamanig, Christoph Striecks, Erkan Tairi. Updatable Signatures and Message Authentication Codes. [ePrint 2021/365](https://eprint.iacr.org/2021/365).
+- Valerio Cini, Giulio Malavolta, Ngoc Khanh Nguyen, Hoeteck Wee. Polynomial Commitments from Lattices: Post-Quantum Security, Fast Verification and Transparent Setup. [ePrint 2024/281](https://eprint.iacr.org/2024/281).
+- Valerio Cini, Russell W. F. Lai, Ivy K. Y. Woo. Pilvi: Lattice Threshold PKE with Small Decryption Shares and Improved Security. [ePrint 2025/1691](https://eprint.iacr.org/2025/1691).
+- David Clayton, Christopher Patton, Thomas Shrimpton. Probabilistic Data Structures in Adversarial Environments. [ePrint 2019/1221](https://eprint.iacr.org/2019/1221).
+- Fabien Coelho. An (Almost) Constant-Effort Solution-Verification Proof-of-Work Protocol based on Merkle Trees. [ePrint 2007/433](https://eprint.iacr.org/2007/433).
+- Alessandro Coglio, Eric McCarthy, Eric Smith, Collin Chin, Pranav Gaddamadugu, Michel Dellepere. Compositional Formal Verification of Zero-Knowledge Circuits. [ePrint 2023/1278](https://eprint.iacr.org/2023/1278).
+- Bram Cohen, Krzysztof Pietrzak. Simple Proofs of Sequential Work. [ePrint 2018/183](https://eprint.iacr.org/2018/183).
+- Alexandru Cojocaru, Juan Garay, Aggelos Kiayias, Fang Song, Petros Wallden. The Bitcoin Backbone Protocol Against Quantum Adversaries. [ePrint 2019/1150](https://eprint.iacr.org/2019/1150).
+- Alexandru Cojocaru, Juan Garay, Fang Song. Generalized Hybrid Search and Applications. [ePrint 2023/798](https://eprint.iacr.org/2023/798).
+- Alexandru Cojocaru, Juan Garay, Qipeng Liu, Fang Song. NISQ Security and Complexity via Simple Classical Reasoning. [ePrint 2025/1743](https://eprint.iacr.org/2025/1743).
+- Alexandru Cojocaru, Minki Hhan, Qipeng Liu, Takashi Yamakawa, Aaram Yun. Quantum Lifting for Invertible Permutations and Ideal Ciphers. [ePrint 2025/738](https://eprint.iacr.org/2025/738).
+- Andrea Coladangelo, Jiahui Liu, Qipeng Liu, Mark Zhandry. Hidden Cosets and Applications to Unclonable Cryptography. [ePrint 2021/946](https://eprint.iacr.org/2021/946).
+- Simone Colombo, Kirill Nikitin, Henry Corrigan-Gibbs, David J. Wu, Bryan Ford. Authenticated private information retrieval. [ePrint 2023/297](https://eprint.iacr.org/2023/297).
+- Kelong Cong, Radames Cruz Moreno, Mariana Botelho da Gama, Wei Dai, Ilia Iliashenko, Kim Laine, Michael Rosenberg. Labeled PSI from Homomorphic Encryption with Reduced Computation and Communication. [ePrint 2021/1116](https://eprint.iacr.org/2021/1116).
+- Kelong Cong, Emmanuela Orsini, Erik Pohle. Improved Multi-Party Distributed Point Functions from Oblivious Tensor Evaluation. [ePrint 2026/1942](https://eprint.iacr.org/2026/1942).
+- Graeme Connell, Sebastian Faller, Felix Günther, Julia Hesse, Vadim Lyubashevsky, Rolfe Schmidt. A Quantum-Safe Private Group System for Signal from Key Re-Randomizable Signatures. [ePrint 2026/453](https://eprint.iacr.org/2026/453).
+- Thomas Coratger, Dmitry Khovratovich, Bart Mennink, Benedikt Wagner. The Billion Dollar Merkle Tree. [ePrint 2026/089](https://eprint.iacr.org/2026/089).
+- Sandro Coretti, Yevgeniy Dodis, Siyao Guo, John Steinberger. Random Oracles and Non-Uniformity. [ePrint 2017/937](https://eprint.iacr.org/2017/937).
+- Sandro Coretti, Matthias Fitzi, Aggelos Kiayias, Giorgos Panagiotakos, Alexander Russell. High-Throughput Permissionless Blockchain Consensus under Realistic Network Assumptions. [ePrint 2025/1115](https://eprint.iacr.org/2025/1115).
+- Jean-Sebastien Coron, Yevgeniy Dodis, Avradip Mandal, Yannick Seurin. A Domain Extender for the Ideal Cipher. [ePrint 2009/356](https://eprint.iacr.org/2009/356).
+- Jean-Sébastien Coron, François Gérard, Simon Montoya, Rina Zeitoun. High-order Table-based Conversion Algorithms and Masking Lattice-based Encryption. [ePrint 2021/1314](https://eprint.iacr.org/2021/1314).
+- Jean-Sébastien Coron, François Gérard, Simon Montoya, Rina Zeitoun. High-order Polynomial Comparison and Masking Lattice-based Encryption. [ePrint 2021/1615](https://eprint.iacr.org/2021/1615).
+- Jean-Sébastien Coron, François Gérard, Tancrède Lepoint, Matthias Trannoy, Rina Zeitoun. Improved High-Order Masked Generation of Masking Vector and Rejection Sampling in Dilithium. [ePrint 2024/1149](https://eprint.iacr.org/2024/1149).
+- Henry Corrigan-Gibbs, Dmitry Kogan. The Discrete-Logarithm Problem with Preprocessing. [ePrint 2017/1113](https://eprint.iacr.org/2017/1113).
+- Henry Corrigan-Gibbs, Dmitry Kogan. Private Information Retrieval with Sublinear Online Time. [ePrint 2019/1075](https://eprint.iacr.org/2019/1075).
+- Henry Corrigan-Gibbs, Alexandra Henzinger, Yael Tauman Kalai, Vinod Vaikuntanathan. Somewhat Homomorphic Encryption from Linear Homomorphism and Sparse LPN. [ePrint 2024/1760](https://eprint.iacr.org/2024/1760).
+- Véronique Cortier, Steve Kremer, Ralf Küsters, Bogdan Warinschi. Computationally Sound Symbolic Secrecy in the Presence of Hash Functions. [ePrint 2006/218](https://eprint.iacr.org/2006/218).
+- David Bruce Cousins, Giovanni Di Crescenzo, Kamil Doruk Gür, Kevin King, Yuriy Polyakov, Kurt Rohloff, Gerard W. Ryan, Erkay Savaş. Implementing Conjunction Obfuscation under Entropic Ring LWE. [ePrint 2017/844](https://eprint.iacr.org/2017/844).
+- Geoffroy Couteau, Michael Klooß, Huang Lin, Michael Reichle. Efficient Range Proofs with Transparent Setup from Bounded Integer Commitments. [ePrint 2021/540](https://eprint.iacr.org/2021/540).
+- Geoffroy Couteau, Dahmun Goudarzi, Michael Klooß, Michael Reichle. Sharp: Short Relaxed Range Proofs. [ePrint 2022/1153](https://eprint.iacr.org/2022/1153).
+- Geoffroy Couteau, Maryam Zarezadeh. Non-Interactive Secure Computation of Inner-Product from LPN and LWE. [ePrint 2023/072](https://eprint.iacr.org/2023/072).
+- Geoffroy Couteau, Pierre Meyer, Alain Passelègue, Mahshid Riahinia. Constrained Pseudorandom Functions from Homomorphic Secret Sharing. [ePrint 2023/387](https://eprint.iacr.org/2023/387).
+- Geoffroy Couteau, Alexander Koch, Nikolas Melissaris, Peter Scholl, Sacha Servan-Schreiber, Xiaxi Ye. On Compressing Linearly Shared Correlations. [ePrint 2026/255](https://eprint.iacr.org/2026/255).
+- Daniele Cozzo, Nigel P. Smart. Sharing the LUOV: Threshold Post-Quantum Signatures. [ePrint 2019/1060](https://eprint.iacr.org/2019/1060).
+- Ronald Cramer, Victor Shoup. Design and Analysis of Practical Public-Key Encryption Schemes Secure against Adaptive Chosen Ciphertext Attack. [ePrint 2001/108](https://eprint.iacr.org/2001/108).
+- Ronald Cramer, Ivan Damgård, Marcel Keller. On the Amortized Complexity of Zero-knowledge Protocols. [ePrint 2015/446](https://eprint.iacr.org/2015/446).
+- Ronald Cramer, Ivan Damgård, Chaoping Xing, Chen Yuan. Amortized Complexity of Zero-Knowledge Proofs Revisited: Achieving Linear Soundness Slack. [ePrint 2016/681](https://eprint.iacr.org/2016/681).
+- Ronald Cramer, Ivan Damgård, Daniel Escudero, Peter Scholl, Chaoping Xing. SPDZ2k: Efficient MPC mod 2^k for Dishonest Majority. [ePrint 2018/482](https://eprint.iacr.org/2018/482).
+- Cas Cremers, Samed Düzlü, Rune Fiedler, Marc Fischlin, Christian Janson. BUFFing signature schemes beyond unforgeability and the case of post-quantum signatures. [ePrint 2020/1525](https://eprint.iacr.org/2020/1525).
+- Cas Cremers, Julian Loss, Benedikt Wagner. A Holistic Security Analysis of Monero Transactions. [ePrint 2023/321](https://eprint.iacr.org/2023/321).
+- Cas Cremers, Alexander Dax, Niklas Medinger. Keeping Up with the KEMs: Stronger Security Notions for KEMs and Automated Analysis of KEM-based protocols. [ePrint 2023/1933](https://eprint.iacr.org/2023/1933).
+- Elizabeth Crites, Alistair Stewart. On Reed–Solomon Proximity Gaps Conjectures. [ePrint 2025/2046](https://eprint.iacr.org/2025/2046).
+- Hongrui Cui, Hanlin Liu, Di Yan, Kang Yang, Yu Yu, Kaiyi Zhang. ReSolveD: Shorter Signatures from Regular Syndrome Decoding and VOLE-in-the-Head. [ePrint 2024/040](https://eprint.iacr.org/2024/040).
+- Jan Czajkowski, Leon Groot Bruinderink, Andreas Hülsing, Christian Schaffner, Dominique Unruh. Post-quantum security of the sponge construction. [ePrint 2017/771](https://eprint.iacr.org/2017/771).
+- Jan Czajkowski, Christian Majenz, Christian Schaffner, Sebastian Zur. Quantum Lazy Sampling and Game-Playing Proofs for Quantum Indifferentiability. [ePrint 2019/428](https://eprint.iacr.org/2019/428).
+- Alper Çakan, Vipul Goyal, Takashi Yamakawa. Anonymous Public-Key Quantum Money and Quantum Voting. [ePrint 2024/1822](https://eprint.iacr.org/2024/1822).
+- Jan-Pieter D'Anvers, Emmanuela Orsini, Frederik Vercauteren. Error Term Checking: Towards Chosen Ciphertext Security without Re-encryption. [ePrint 2021/080](https://eprint.iacr.org/2021/080).
+- Dana Dachman-Soled, Huijing Gong, Mukul Kulkarni, Aria Shahverdi. On the Leakage Resilience of Ring-LWE Based Public Key Encryption. [ePrint 2017/1127](https://eprint.iacr.org/2017/1127).
+- Dana Dachman-Soled, Esha Ghosh, Mingyu Liang, Ian Miers, Michael Rosenberg. Anonymous Outsourced Statekeeping with Reduced Server Storage. [ePrint 2024/1139](https://eprint.iacr.org/2024/1139).
+- Joan Daemen, Tony Dusenge, Gilles Van Assche. Sufficient conditions for sound hashing using a truncated permutation. [ePrint 2011/459](https://eprint.iacr.org/2011/459).
+- Joan Daemen, Seth Hoffert, Michaël Peeters, Gilles Van Assche, Ronny Van Keer. Xoodoo cookbook. [ePrint 2018/767](https://eprint.iacr.org/2018/767).
+- Joan Daemen, Seth Hoffert, Silvia Mella, Gilles Van Assche, Ronny Van Keer. Shaking up authenticated encryption. [ePrint 2024/1618](https://eprint.iacr.org/2024/1618).
+- Joan Daemen, Bart Mennink, Gilles Van Assche. Full-State Keyed Duplex With Built-In Multi-User Support. [ePrint 2017/498](https://eprint.iacr.org/2017/498).
+- Rasmus Dahlberg, Tobias Pulls, Roel Peeters. Efficient Sparse Merkle Trees: Caching Strategies and Secure (Non-)Membership Proofs. [ePrint 2016/683](https://eprint.iacr.org/2016/683).
+- Yuanxi Dai, John Steinberger. Indifferentiability of 8-Round Feistel Networks. [ePrint 2015/1069](https://eprint.iacr.org/2015/1069).
+- Wei Dai, Viet Tung Hoang, Stefano Tessaro. Information-theoretic Indistinguishability via the Chi-squared Method. [ePrint 2017/537](https://eprint.iacr.org/2017/537).
+- Pierre Daix-Moreux, Chengru Zhang. PlasmaFold: An Efficient and Scalable Layer 2 with Client-Side Proving. [ePrint 2025/1300](https://eprint.iacr.org/2025/1300).
+- Pierre Daix-Moreux, Chengru Zhang. PlasmaBlind: A Private Layer 2 With Instant Client-Side Proving. [ePrint 2026/634](https://eprint.iacr.org/2026/634).
+- Rahul Dalal, Tamir Hemo, Eugene Rabinovich, Ron Rothblum. VEIL: Lightweight Zero-Knowledge for Hash-Based Multilinear Proof Systems. [ePrint 2026/683](https://eprint.iacr.org/2026/683).
+- Marcel Dall'Agnol, Nicholas Spooner. On the Necessity of Collapsing for Post-Quantum and Quantum Commitments. [ePrint 2022/786](https://eprint.iacr.org/2022/786).
+- Luca Dall'Ava. LatticeBlindFold: A Lattice-Based Analogue of NovaBlindFold. [ePrint 2026/1857](https://eprint.iacr.org/2026/1857).
+- I. Damgård, V. Pastro, N. P. Smart, S. Zakarias. Multiparty Computation from Somewhat Homomorphic Encryption. [ePrint 2011/535](https://eprint.iacr.org/2011/535).
+- Ivan Damgård, Michael Østergaard. RFID Security: Tradeoffs between Security and Efficiency. [ePrint 2006/234](https://eprint.iacr.org/2006/234).
+- Ivan Damgård, Jesper Buus Nielsen, Claudio Orlandi. On the Necessary and Sufficient Assumptions for UC Computation. [ePrint 2009/247](https://eprint.iacr.org/2009/247).
+- Ivan Damgård, Jesper Buus Nielsen, Michael Nielsen, Samuel Ranellucci. Gate-scrambling Revisited - or: The TinyTable protocol for 2-Party Secure Computation. [ePrint 2016/695](https://eprint.iacr.org/2016/695).
+- George Danezis, Cédric Fournet, Jens Groth, Markulf Kohlweiss. Square Span Programs with Applications to Succinct NIZK Arguments. [ePrint 2014/718](https://eprint.iacr.org/2014/718).
+- Quang Dao, Yuval Ishai, Aayush Jain, Huijia Lin. Multi-Party Homomorphic Secret Sharing and Sublinear MPC from Sparse LPN. [ePrint 2023/1593](https://eprint.iacr.org/2023/1593).
+- Quang Dao, Paul Grubbs. Spartan and Bulletproofs are simulation-extractable (for free!). [ePrint 2023/494](https://eprint.iacr.org/2023/494).
+- Quang Dao, Jim Miller, Opal Wright, Paul Grubbs. Weak Fiat-Shamir Attacks on Modern Proof Systems. [ePrint 2023/691](https://eprint.iacr.org/2023/691).
+- Quang Dao, Justin Thaler. Constraint-Packing and the Sum-Check Protocol over Binary Tower Fields. [ePrint 2024/1038](https://eprint.iacr.org/2024/1038).
+- Quang Dao, Aayush Jain. Lossy Cryptography from Code-Based Assumptions. [ePrint 2024/175](https://eprint.iacr.org/2024/175).
+- Quang Dao, Omid Bodaghi, Amirhossein Khajehpour, Giuseppe Vitto, Mohammadtaghi Badakhshan, Markos Georghiades, Fengrun Liu, Jiapeng Zhang, Justin Thaler. Akita: A High-Performance Lattice-Based Polynomial Commitment Scheme. [ePrint 2026/1983](https://eprint.iacr.org/2026/1983).
+- Quang Dao, Scott Duke Kominers, Justin Thaler. Reed-Solomon Codes Beyond Johnson: Efficient Decoding and Smaller Cryptographic Proofs. [ePrint 2026/2056](https://eprint.iacr.org/2026/2056).
+- Quang Dao, Zachary DeStefano, Suyash Bagad, Yuval Domb, Justin Thaler. Speeding Up Sum-Check Proving (Extended Version). [ePrint 2026/587](https://eprint.iacr.org/2026/587).
+- Quang Dao, Ari Biswas, Liam Eagen, Andrew Milson, Shahar Papini, Justin Thaler. The Sum-Check Protocol over the Monomial Basis, and Other Optimizations. [ePrint 2026/762](https://eprint.iacr.org/2026/762).
+- Debajyoti Das, Easwar Vivek Mangipudi, Aniket Kate. OrgAn: Organizational Anonymity with Low Latency. [ePrint 2022/488](https://eprint.iacr.org/2022/488).
+- Bhabani Sankar Das. Incomplete Ciphertext Comparison in ML-KEM: From an IND-CCA2 Break to Key Recovery. [ePrint 2026/1682](https://eprint.iacr.org/2026/1682).
+- Pratish Datta, Abhishek Jain, Zhengzhong Jin, Alexis Korb, Surya Mathialagan, Amit Sahai. Incrementally Verifiable Computation for NP from Standard Assumptions. [ePrint 2025/1546](https://eprint.iacr.org/2025/1546).
+- Alex Davidson, Shuichi Katsumata, Ryo Nishimaki, Shota Yamada. Constrained PRFs for Bit-fixing (and More) from OWFs with Adaptive Security and Constant Collusion Resistance. [ePrint 2018/982](https://eprint.iacr.org/2018/982).
+- Pankaj Dayama, Arpita Patra, Protik Paul, Nitin Singh, Dhinakaran Vinayagamurthy. How to prove any NP statement jointly? Efficient Distributed-prover Zero-Knowledge Protocols. [ePrint 2021/1599](https://eprint.iacr.org/2021/1599).
+- Thomas Debris-Alazard, Léo Ducas, Nicolas Resch, Jean-Pierre Tillich. Smoothing Codes and Lattices: Systematic Study and New Bounds. [ePrint 2022/615](https://eprint.iacr.org/2022/615).
+- Thomas Decru, Lorenz Panny, Frederik Vercauteren. Faster SeaSign signatures through improved rejection sampling. [ePrint 2018/1109](https://eprint.iacr.org/2018/1109).
+- Conor Deegan, James Fitzwater, Kamil Doruk Gur, David Nugent. Lattice HD Wallets: Post-Quantum BIP32 Hierarchical Deterministic Wallets from Lattice Assumptions. [ePrint 2026/380](https://eprint.iacr.org/2026/380).
+- Björn Deiseroth, Victoria Fehr, Marc Fischlin, Manuel Maasz, Nils Fabian Reimers, Richard Stein. Computing on Authenticated Data for Adjustable Predicates. [ePrint 2013/217](https://eprint.iacr.org/2013/217).
+- José Luis Delgado. Cross-Signature Signing-Key Recovery and Domain-Separation Repair for SDitH v2. [ePrint 2026/1808](https://eprint.iacr.org/2026/1808).
+- Amir Dembo, Sreeram Kannan, Ertem Nusret Tas, David Tse, Pramod Viswanath, Xuechao Wang, Ofer Zeitouni. Everything is a Race and Nakamoto Always Wins. [ePrint 2020/601](https://eprint.iacr.org/2020/601).
+- Sai Deng, Bo Du. zkTree: A Zero-Knowledge Recursion Tree with ZKP Membership Proofs. [ePrint 2023/208](https://eprint.iacr.org/2023/208).
+- Amit Deo, Marc Joye, Benoit Libert, Benjamin R. Curtis, Mayeul de Bellabre. Fast Homomorphic Evaluation of LWR-based PRFs. [ePrint 2024/665](https://eprint.iacr.org/2024/665).
+- Amit Deo, Louis Tremblay Thibault. Verifiable Bootstrapping from Lattice-based Folding. [ePrint 2026/1127](https://eprint.iacr.org/2026/1127).
+- David Derler, Claudio Orlandi, Sebastian Ramacher, Christian Rechberger, Daniel Slamanig. Digital Signatures from Symmetric-Key Primitives. [ePrint 2016/1085](https://eprint.iacr.org/2016/1085).
+- David Derler, Daniel Slamanig. Key-Homomorphic Signatures: Definitions and Applications to Multiparty Signatures and Non-Interactive Zero-Knowledge. [ePrint 2016/792](https://eprint.iacr.org/2016/792).
+- David Derler, Sebastian Ramacher, Daniel Slamanig. Post-Quantum Zero-Knowledge Proofs for Accumulators with Applications to Ring Signatures from Symmetric-Key Primitives. [ePrint 2017/1154](https://eprint.iacr.org/2017/1154).
+- Srinivas Devadas, Marten van Dijk, Christopher W. Fletcher, Ling Ren, Elaine Shi, Daniel Wichs. Onion ORAM: A Constant Bandwidth Blowup Oblivious RAM. [ePrint 2015/005](https://eprint.iacr.org/2015/005).
+- Lalita Devadas, Rishab Goyal, Yael Kalai, Vinod Vaikuntanathan. Rate-1 Non-Interactive Arguments for Batch-NP and Applications. [ePrint 2022/1236](https://eprint.iacr.org/2022/1236).
+- Lalita Devadas, Abhishek Jain, Brent Waters, David J. Wu. Succinct Witness Encryption for Batch Languages and Applications. [ePrint 2025/944](https://eprint.iacr.org/2025/944).
+- Julien Devevey, Omar Fawzi, Alain Passelègue, Damien Stehlé. On Rejection Sampling in Lyubashevsky's Signature Scheme. [ePrint 2022/1249](https://eprint.iacr.org/2022/1249).
+- Julien Devevey, Alain Passelègue, Damien Stehlé. G+G: A Fiat-Shamir Lattice Signature Based on Convolved Gaussians. [ePrint 2023/1477](https://eprint.iacr.org/2023/1477).
+- Julien Devevey, Pouria Fallahpour, Alain Passelègue, Damien Stehlé, Keita Xagawa. A Detailed Analysis of Fiat-Shamir with Aborts. [ePrint 2023/245](https://eprint.iacr.org/2023/245).
+- Zijing Di, Lucas Xia, Wilson Nguyen, Nirvan Tyagi. MuxProofs: Succinct Arguments for Machine Computation from Vector Lookups. [ePrint 2023/974](https://eprint.iacr.org/2023/974).
+- Benjamin E. Diamond, Jim Posen. Succinct Arguments over Towers of Binary Fields. [ePrint 2023/1784](https://eprint.iacr.org/2023/1784).
+- Benjamin E. Diamond, Jim Posen. Proximity Testing with Logarithmic Randomness. [ePrint 2023/630](https://eprint.iacr.org/2023/630).
+- Benjamin E. Diamond, Angus Gruen. Proximity Gaps in Interleaved Codes. [ePrint 2024/1351](https://eprint.iacr.org/2024/1351).
+- Benjamin E. Diamond, Jim Posen. Polylogarithmic Proofs for Multilinears over Binary Towers. [ePrint 2024/504](https://eprint.iacr.org/2024/504).
+- Benjamin E. Diamond. Zero-Knowledge Polynomial Commitment in Binary Fields. [ePrint 2025/1015](https://eprint.iacr.org/2025/1015).
+- Benjamin E. Diamond, Angus Gruen. On the Distribution of the Distances of Random Words. [ePrint 2025/2010](https://eprint.iacr.org/2025/2010).
+- Marian Dietz, Stefano Tessaro. Fully Malicious Authenticated PIR. [ePrint 2023/1804](https://eprint.iacr.org/2023/1804).
+- Marian Dietz, Hanjun Li, Huijia Lin. TinyLabels: How to Compress Garbled Circuit Input Labels, Efficiently. [ePrint 2024/2048](https://eprint.iacr.org/2024/2048).
+- Marian Dietz, Julia Kastner, Stefano Tessaro. On the Impossibility of Round-Optimal Pairing-Free Blind Signatures in the ROM. [ePrint 2026/090](https://eprint.iacr.org/2026/090).
+- Donghui Ding, Xin Jiang, Jiaping Wang, Hao Wang, Xiaobing Zhang, Yi Sun. Txilm: Lossy Block Compression with Salted Short Hashing. [ePrint 2019/649](https://eprint.iacr.org/2019/649).
+- Jintai Ding, Doug Emery, Johannes Mueller, Peter Y. A. Ryan, Vonn Kee Wong. Post-Quantum Anonymous Veto Networks. [ePrint 2020/1023](https://eprint.iacr.org/2020/1023).
+- Rui Ding, Xiaorui Gong, Hao Jiang, Lili Tang. Two-Bit Lifting for Ternary SIS: Polynomial-Time Collision Attacks on LtHash. [ePrint 2026/2083](https://eprint.iacr.org/2026/2083).
+- Jintai Ding, Xiang Xie, Xiaodong Lin. A Simple Provably Secure Key Exchange Scheme Based on the Learning with Errors Problem. [ePrint 2012/688](https://eprint.iacr.org/2012/688).
+- Itai Dinur, Niv Nadler. Multi-Target Attacks on the Picnic Signature Scheme and Related Protocols. [ePrint 2018/1212](https://eprint.iacr.org/2018/1212).
+- Itai Dinur, Nathan Keller, Avichai Marmor. Non-Adaptive Cryptanalytic Time-Space Lower Bounds via a Shearer-like Inequality for Permutations. [ePrint 2025/783](https://eprint.iacr.org/2025/783).
+- Samuel Dittmer, Yuval Ishai, Rafail Ostrovsky. Line-Point Zero Knowledge and Its Applications. [ePrint 2020/1446](https://eprint.iacr.org/2020/1446).
+- Quoc Huy Do, Pedram Hosseyni, Ralf Küsters, Guido Schmitz, Nils Wenzler, Tim Würtele. A Formal Security Analysis of the W3C Web Payment APIs: Attacks and Verification. [ePrint 2021/1012](https://eprint.iacr.org/2021/1012).
+- Dai Chi Do, Quoc Toan Nguyen, Phong Quang Trieu, Ba Danh Vu. A tight security analysis of the FIPS-205 standard (SLH-DSA). [ePrint 2026/632](https://eprint.iacr.org/2026/632).
+- Christoph Dobraunig, Maria Eichlseder, Thomas Korak, Stefan Mangard, Florian Mendel, Robert Primas. SIFA: Exploiting Ineffective Fault Inductions on Symmetric Cryptography. [ePrint 2018/071](https://eprint.iacr.org/2018/071).
+- Christoph Dobraunig, Maria Eichlseder, Hannes Gross, Stefan Mangard, Florian Mendel, Robert Primas. Statistical Ineffective Fault Attacks on Masked AES with Fault Countermeasures. [ePrint 2018/357](https://eprint.iacr.org/2018/357).
+- Christoph Dobraunig, Daniel Kales, Christian Rechberger, Markus Schofnegger, Greg Zaverucha. Shorter Signatures Based on Tailor-Made Minimalist Symmetric-Key Crypto. [ePrint 2021/692](https://eprint.iacr.org/2021/692).
+- Christoph Dobraunig, Lorenzo Grassi, Lukas Helminger, Christian Rechberger, Markus Schofnegger, Roman Walch. Pasta: A Case for Hybrid Homomorphic Encryption. [ePrint 2021/731](https://eprint.iacr.org/2021/731).
+- Yevgeniy Dodis, Jonathan Katz, Shouhuai Xu, Moti Yung. Key-Insulated Public-Key Cryptosystems. [ePrint 2002/077](https://eprint.iacr.org/2002/077).
+- Yevgeniy Dodis, Rafail Ostrovsky, Leonid Reyzin, Adam Smith. Fuzzy Extractors: How to Generate Strong Keys from Biometrics and Other Noisy Data. [ePrint 2003/235](https://eprint.iacr.org/2003/235).
+- Yevgeniy Dodis. Minimal Assumptions for Efficient Mercurial Commitments. [ePrint 2005/438](https://eprint.iacr.org/2005/438).
+- Yevgeniy Dodis, Salil Vadhan, Daniel Wichs. Proofs of Retrievability via Hardness Amplification. [ePrint 2009/041](https://eprint.iacr.org/2009/041).
+- Yevgeniy Dodis, Thomas Ristenpart, Thomas Shrimpton. Salvaging Merkle-Damgård for Practical Applications. [ePrint 2009/177](https://eprint.iacr.org/2009/177).
+- Yevgeniy Dodis, Kristiyan Haralambiev, Adriana López-Alt, Daniel Wichs. Efficient Public-Key Cryptography in the Presence of Key Leakage. [ePrint 2010/154](https://eprint.iacr.org/2010/154).
+- Yevgeniy Dodis, Abhishek Jain, Tal Moran, Daniel Wichs. Counterexamples to Hardness Amplification Beyond Negligible. [ePrint 2012/032](https://eprint.iacr.org/2012/032).
+- Yevgeniy Dodis, Eike Kiltz, Krzysztof Pietrzak, Daniel Wichs. Message Authentication, Revisited. [ePrint 2012/059](https://eprint.iacr.org/2012/059).
+- Yevgeniy Dodis, Thomas Ristenpart, John Steinberger, Stefano Tessaro. To Hash or Not to Hash Again? (In)differentiability Results for H^2 and HMAC. [ePrint 2013/382](https://eprint.iacr.org/2013/382).
+- Yevgeniy Dodis, Yanqing Yao. Privacy with Imperfect Randomness. [ePrint 2014/623](https://eprint.iacr.org/2014/623).
+- Yevgeniy Dodis, Dmitry Khovratovich, Nicky Mouha, Mridul Nandi. T5: Hashing Five Inputs with Three Compression Calls. [ePrint 2021/373](https://eprint.iacr.org/2021/373).
+- Yevgeniy Dodis, Harish Karthikeyan, Daniel Wichs. Updatable Public Key Encryption in the Standard Model. [ePrint 2022/068](https://eprint.iacr.org/2022/068).
+- Yevgeniy Dodis, Daniel Jost, Harish Karthikeyan. Forward-Secure Encryption with Fast Forwarding. [ePrint 2022/1233](https://eprint.iacr.org/2022/1233).
+- Jack Doerner, Yashvanth Kondi, Leah Namisa Rosenbloom. Sometimes You Can’t Distribute Random-Oracle-Based Proofs. [ePrint 2023/1381](https://eprint.iacr.org/2023/1381).
+- Jelle Don, Serge Fehr, Yu-Hsuan Huang. Adaptive versus Static Multi-oracle Algorithms, and Quantum Security of a Split-key PRF. [ePrint 2022/773](https://eprint.iacr.org/2022/773).
+- Nico Döttling, Daniel Kraschewski, Jörn Müller-Quade, Tobias Nilges. From Stateful Hardware to Resettable Hardware Using Symmetric Assumptions. [ePrint 2016/201](https://eprint.iacr.org/2016/201).
+- Jelle Don, Serge Fehr, Christian Majenz, Christian Schaffner. Security of the Fiat-Shamir Transformation in the Quantum Random-Oracle Model. [ePrint 2019/190](https://eprint.iacr.org/2019/190).
+- Jelle Don, Serge Fehr, Christian Majenz. The Measure-and-Reprogram Technique 2.0: Multi-Round Fiat-Shamir and More. [ePrint 2020/282](https://eprint.iacr.org/2020/282).
+- Jelle Don, Serge Fehr, Christian Majenz, Christian Schaffner. Online-Extractability in the Quantum Random-Oracle Model. [ePrint 2021/280](https://eprint.iacr.org/2021/280).
+- Jelle Don, Serge Fehr, Christian Majenz, Christian Schaffner. Efficient NIZKs and Signatures from Commit-and-Open Protocols in the QROM. [ePrint 2022/270](https://eprint.iacr.org/2022/270).
+- Jelle Don, Serge Fehr, Yu-Hsuan Huang, Patrick Struck. On the (In)Security of the BUFF Transform. [ePrint 2023/1634](https://eprint.iacr.org/2023/1634).
+- Jelle Don, Serge Fehr, Yu-Hsuan Huang, Jyun-Jie Liao, Patrick Struck. Hide-and-Seek and the Non-Resignability of the BUFF Transform. [ePrint 2024/793](https://eprint.iacr.org/2024/793).
+- Fangqi Dong, Qipeng Liu, Kewen Wu. Tight Characterizations for Preprocessing against Cryptographic Salting. [ePrint 2024/831](https://eprint.iacr.org/2024/831).
+- Fangqi Dong, Zihan Hao, Ethan Mook, Hoeteck Wee, Daniel Wichs. Laconic Function Evaluation and ABE for RAMs from (Ring-)LWE. [ePrint 2024/897](https://eprint.iacr.org/2024/897).
+- Nico Döttling, Sanjam Garg. Identity-Based Encryption from the Diffie-Hellman Assumption. [ePrint 2017/543](https://eprint.iacr.org/2017/543).
+- Benjamin Dowling, Felix Günther, Udyani Herath, Douglas Stebila. Secure Logging Schemes and Certificate Transparency. [ePrint 2016/452](https://eprint.iacr.org/2016/452).
+- Nico Döttling. Low Noise LPN: KDM Secure Public Key Encryption and Sample Amplification. [ePrint 2015/013](https://eprint.iacr.org/2015/013).
+- Nico Döttling, Sanjam Garg, Mohammad Hajiabadi, Daniel Masny. New Constructions of Identity-Based and Key-Dependent Message Secure Encryption Schemes. [ePrint 2017/978](https://eprint.iacr.org/2017/978).
+- Nico Döttling, Sanjam Garg, Vipul Goyal, Giulio Malavolta. Laconic Conditional Disclosure of Secrets and Applications. [ePrint 2019/1353](https://eprint.iacr.org/2019/1353).
+- Nico Döttling, Sanjam Garg, Yuval Ishai, Giulio Malavolta, Tamer Mour, Rafail Ostrovsky. Trapdoor Hash Functions and Their Applications. [ePrint 2019/639](https://eprint.iacr.org/2019/639).
+- Nico Döttling, Russell W. F. Lai, Giulio Malavolta. Incremental Proofs of Sequential Work. [ePrint 2019/650](https://eprint.iacr.org/2019/650).
+- Nico Döttling, Giulio Malavolta, Sihang Pu. A Combinatorial Approach to Quantum Random Functions. [ePrint 2020/1508](https://eprint.iacr.org/2020/1508).
+- Nico Döttling, Dimitris Kolonelos, Russell W. F. Lai, Chuanwei Lin, Giulio Malavolta, Ahmadreza Rahimi. Efficient Laconic Cryptography from Learning With Errors. [ePrint 2023/404](https://eprint.iacr.org/2023/404).
+- Nico Döttling, Anne Müller, Mahesh Sreekumar Rajasree. Separating Pseudorandom Codes from Local Oracles. [ePrint 2025/1020](https://eprint.iacr.org/2025/1020).
+- Nico Döttling, Giulio Malavolta, Omer Paneth. Batch Arguments with Optimal Communication. [ePrint 2026/003](https://eprint.iacr.org/2026/003).
+- Justin Drake, Dmitry Khovratovich, Mikhail Kudinov, Benedikt Wagner. Hash-Based Multi-Signatures for Post-Quantum Ethereum. [ePrint 2025/055](https://eprint.iacr.org/2025/055).
+- Justin Drake, Dmitry Khovratovich, Mikhail Kudinov, Benedikt Wagner. Technical Note: LeanSig for Post-Quantum Ethereum. [ePrint 2025/1332](https://eprint.iacr.org/2025/1332).
+- Manu Drijvers, Kasra Edalatnejad, Bryan Ford, Eike Kiltz, Julian Loss, Gregory Neven, Igors Stepanovs. On the Security of Two-Round Multi-Signatures. [ePrint 2018/417](https://eprint.iacr.org/2018/417).
+- Thaddeus Dryja. Utreexo: A dynamic hash-based accumulator optimized for the Bitcoin UTXO set. [ePrint 2019/611](https://eprint.iacr.org/2019/611).
+- Elena Dubrova, Mats Näslund, Göran Selander, Fredrik Lindqvist. Lightweight CRC-based Authentication. [ePrint 2015/1138](https://eprint.iacr.org/2015/1138).
+- Léo Ducas, Alain Durmus. Ring-LWE in Polynomial Rings. [ePrint 2012/235](https://eprint.iacr.org/2012/235).
+- Léo Ducas, Alain Durmus, Tancrède Lepoint, Vadim Lyubashevsky. Lattice Signatures and Bimodal Gaussians. [ePrint 2013/383](https://eprint.iacr.org/2013/383).
+- Léo Ducas, Daniele Micciancio. Improved Short Lattice Signatures in the Standard Model. [ePrint 2014/495](https://eprint.iacr.org/2014/495).
+- Léo Ducas, Daniele Micciancio. FHEW: Bootstrapping Homomorphic Encryption in less than a second. [ePrint 2014/816](https://eprint.iacr.org/2014/816).
+- Léo Ducas. Accelerating Bliss: the geometry of ternary polynomials. [ePrint 2014/874](https://eprint.iacr.org/2014/874).
+- Léo Ducas, Tancrède Lepoint, Vadim Lyubashevsky, Peter Schwabe, Gregor Seiler, Damien Stehlé. CRYSTALS – Dilithium: Digital Signatures from Module Lattices. [ePrint 2017/633](https://eprint.iacr.org/2017/633).
+- Léo Ducas, Lynn Engelberts, Johanna Loyer. Wagner's Algorithm Provably Runs in Subexponential Time for SIS$`^\infty`$. [ePrint 2025/575](https://eprint.iacr.org/2025/575).
+- Jesko Dujmovic, Rachit Garg, Giulio Malavolta. Time-Lock Puzzles with Efficient Batch Solving. [ePrint 2023/1582](https://eprint.iacr.org/2023/1582).
+- Jesko Dujmovic, Mohammad Hajiabadi. Lower-Bounds on Public-Key Operations in PIR. [ePrint 2024/694](https://eprint.iacr.org/2024/694).
+- Jesko Dujmovic, Yao-Ching Hsieh, Abhishek Jain, Willy Quach. How to use Polynomially-Hard iO: Turing Machine Obfuscation and More. [ePrint 2026/1636](https://eprint.iacr.org/2026/1636).
+- Julien Duman, Eike Kiltz, Kathrin Hövelmanns, Vadim Lyubashevsky, Gregor Seiler. Faster Lattice-Based KEMs via a Generic Fujisaki-Okamoto Transform Using Prefix Hashing. [ePrint 2021/1351](https://eprint.iacr.org/2021/1351).
+- Stefan Dziembowski, Grzegorz Fabiański, Sebastian Faust, Siavash Riahi. Lower Bounds for Off-Chain Protocols: Exploring the Limits of Plasma. [ePrint 2020/175](https://eprint.iacr.org/2020/175).
+- Liam Eagen, Sanket Kanjalkar, Tim Ruffing, Jonas Nick. Bulletproofs++: Next Generation Confidential Transactions via Reciprocal Set Membership Arguments. [ePrint 2022/510](https://eprint.iacr.org/2022/510).
+- Liam Eagen, Ariel Gabizon. ProtoGalaxy: Efficient ProtoStar-style folding of multiple instances. [ePrint 2023/1106](https://eprint.iacr.org/2023/1106).
+- Liam Eagen, Ariel Gabizon. MERCURY: A multilinear Polynomial Commitment Scheme with constant proof size and no prover FFTs. [ePrint 2025/385](https://eprint.iacr.org/2025/385).
+- Liam Eagen, Hy Ngo, Vikas Rushi, Ying Tong, Moven Tsai, Janabel Xia. OpenAC: Open Design for Transparent and Lightweight Anonymous Credentials. [ePrint 2026/251](https://eprint.iacr.org/2026/251).
+- Edward Eaton. Leighton-Micali Hash-Based Signatures in the Quantum Random-Oracle Model. [ePrint 2017/607](https://eprint.iacr.org/2017/607).
+- Edward Eaton, Douglas Stebila, Roy Stracovsky. Post-Quantum Key-Blinding for Authentication in Anonymity Networks. [ePrint 2021/963](https://eprint.iacr.org/2021/963).
+- Edward Eaton, Sajin Sasy, Ian Goldberg. Improving the Privacy of Tor Onion Services. [ePrint 2022/407](https://eprint.iacr.org/2022/407).
+- Edward Eaton, Tancrède Lepoint, Christopher A. Wood. Security Analysis of Signature Schemes with Key Blinding. [ePrint 2023/380](https://eprint.iacr.org/2023/380).
+- Edward Eaton, Philippe Lamontagne, Peter Matsakis. Provably Secure Butterfly Key Expansion from the CRYSTALS Post-Quantum Schemes. [ePrint 2024/946](https://eprint.iacr.org/2024/946).
+- Lisa Eckey, Sebastian Faust, Kristina Hostáková, Stefanie Roos. Splitting Payments Locally While Routing Interdimensionally. [ePrint 2020/555](https://eprint.iacr.org/2020/555).
+- Kasra Edalatnejad, Sebastian Faust, Jonas Hofmann, Philipp-Florens Lehwalder, Thomas Schneider. Do You Need a Receipt? Anonymous Credential Revocation at Continental Scale via Private Record Certification. [ePrint 2026/1189](https://eprint.iacr.org/2026/1189).
+- Christoph Egger, Pedro Moreno-Sanchez, Matteo Maffei. Atomic Multi-Channel Updates with Constant Collateral in Bitcoin-Compatible Payment-Channel Networks. [ePrint 2019/583](https://eprint.iacr.org/2019/583).
+- Harry Eldridge, Gabrielle Beck, Matthew Green, Nadia Heninger, Abhishek Jain. Abuse-Resistant Location Tracking: Balancing Privacy and Safety in the Offline Finding Ecosystem. [ePrint 2023/1332](https://eprint.iacr.org/2023/1332).
+- Fatima Elsheimy, Ioannis Kaklamanis, Sarisht Wadhwa, Charalampos Papamanthou, Fan Zhang. Censorship Resistance vs Throughput in Multi-Proposer BFT Protocols. [ePrint 2026/126](https://eprint.iacr.org/2026/126).
+- Keita Emura, Takuya Hayashi. A Revocable Group Signature Scheme with Scalability from Simple Assumptions and Its Application to Identity Management. [ePrint 2019/064](https://eprint.iacr.org/2019/064).
+- Keita Emura, Toshihiro Ohigashi, Nobuyuki Sugio. Quick Draw Queries: Lightweight Searchable Public-key Ciphertexts with Hidden Structures via Non-Interactive Key Exchange. [ePrint 2026/703](https://eprint.iacr.org/2026/703).
+- Felix Engelmann, Thomas Kerber, Markulf Kohlweiss, Mikhail Volkhov. Zswap: zk-SNARK Based Non-Interactive Multi-Asset Swaps. [ePrint 2022/1002](https://eprint.iacr.org/2022/1002).
+- Naomi Ephraim, Cody Freitag, Ilan Komargodski, Rafael Pass. Continuous Verifiable Delay Functions. [ePrint 2019/619](https://eprint.iacr.org/2019/619).
+- Naomi Ephraim, Cody Freitag, Ilan Komargodski, Rafael Pass. SPARKs: Succinct Parallelizable Arguments of Knowledge. [ePrint 2020/994](https://eprint.iacr.org/2020/994).
+- Daniel Escudero, Cheng Hong, Hongqing Liu, Chaoping Xing, Chen Yuan. Degree-$`D`$ Reverse Multiplication-Friendly Embeddings: Constructions and Applications. [ePrint 2023/173](https://eprint.iacr.org/2023/173).
+- Daniel Escudero, Antigoni Polychroniadou, Yifan Song, Chenkai Weng. Dishonest Majority Multi-Verifier Zero-Knowledge Proofs for Any Constant Fraction of Corrupted Verifiers. [ePrint 2024/997](https://eprint.iacr.org/2024/997).
+- Daniel Escudero, Florian Lugstein, Christian Rechberger, Verena Schröppel, Roman Walch. Merces: Confidential Token Transfers via MPC and CoSNARKs. [ePrint 2026/850](https://eprint.iacr.org/2026/850).
+- Daniel Escudero, Satrajit Ghosh, Marcel Keller, Rahul Rachuri, Peter Scholl. Improved Primitives for MPC over Mixed Arithmetic-Binary Circuits. [ePrint 2020/338](https://eprint.iacr.org/2020/338).
+- Muhammed F. Esgin, Raymond K. Zhao, Ron Steinfeld, Joseph K. Liu, Dongxi Liu. MatRiCT: Efficient, Scalable and Post-Quantum Blockchain Confidential Transactions Protocol. [ePrint 2019/1287](https://eprint.iacr.org/2019/1287).
+- Muhammed F. Esgin, Oguzhan Ersoy, Zekeriya Erkin. Post-Quantum Adaptor Signatures and Payment Channel Networks. [ePrint 2020/845](https://eprint.iacr.org/2020/845).
+- Muhammed F. Esgin, Ron Steinfeld, Raymond K. Zhao. MatRiCT+: More Efficient Post-Quantum Private Blockchain Payments. [ePrint 2021/545](https://eprint.iacr.org/2021/545).
+- Muhammed F. Esgin, Ron Steinfeld, Dongxi Liu, Sushmita Ruj. Efficient Hybrid Exact/Relaxed Lattice Proofs and Applications to Rounding and VRFs. [ePrint 2022/141](https://eprint.iacr.org/2022/141).
+- Thomas Espitau, Pierre-Alain Fouque, Benoît Gérard, Mehdi Tibouchi. Loop-Abort Faults on Lattice-Based Fiat–Shamir and Hash-and-Sign Signatures. [ePrint 2016/449](https://eprint.iacr.org/2016/449).
+- Thomas Espitau, Shuichi Katsumata, Kaoru Takemure. Two-Round Threshold Signature from Algebraic One-More Learning with Errors. [ePrint 2024/496](https://eprint.iacr.org/2024/496).
+- Thomas Espitau, Guilhem Niot, Thomas Prest. Flood and Submerse: Distributed Key Generation and Robust Threshold Signature from Lattices. [ePrint 2024/959](https://eprint.iacr.org/2024/959).
+- Alex Evans, Nicolas Mohnblatt, Guillermo Angeris. ZODA: Zero-Overhead Data Availability. [ePrint 2025/034](https://eprint.iacr.org/2025/034).
+- Mojtaba Fadavi, Sabyasachi Karati, Aylar Erfanian, Reihaneh Safavi-Naini. DGMT: A Fully Dynamic Group Signature From Symmetric-key Primitives. [ePrint 2024/1942](https://eprint.iacr.org/2024/1942).
+- Mojtaba Fadavi, Seyyed Arash Azimi, Sabyasachi Karati, Samuel Jaques. DGSP: An Efficient Scalable Fully Dynamic Group Signature Scheme Using $\rm{SPHINCS}^+$. [ePrint 2025/760](https://eprint.iacr.org/2025/760).
+- Brett Falk, Pratyush Mishra, Matan Shtepel. Malicious Security for PIR (almost) for Free. [ePrint 2024/964](https://eprint.iacr.org/2024/964).
+- Pouria Fallahpour, Serge Fehr, Yu-Hsuan Huang. Tighter Quantum Security for Fiat-Shamir-with-Aborts and Hash-and-Sign-with-Retry Signatures. [ePrint 2025/985](https://eprint.iacr.org/2025/985).
+- Francesca Falzon, Harjasleen Malvai, Emanuel Opel. Black-box Approaches to Authenticated Dictionaries: New Constructions and Lower Bounds. [ePrint 2025/1160](https://eprint.iacr.org/2025/1160).
+- Junfeng Fan, Frederik Vercauteren. Somewhat Practical Fully Homomorphic Encryption. [ePrint 2012/144](https://eprint.iacr.org/2012/144).
+- Zhiyuan Fan, Jiatu Li, Tianqi Yang. The Exact Complexity of Pseudorandom Functions and Tight Barriers to Lower Bound Proofs. [ePrint 2021/1079](https://eprint.iacr.org/2021/1079).
+- Zhiyong Fang, Sanjam Garg, Bhaskar Roberts, Wenxuan Wu, Yupeng Zhang. Collaborative zkSNARKs with Sublinear Prover Time and Constant Proof Size. [ePrint 2025/1388](https://eprint.iacr.org/2025/1388).
+- Antonio Faonio, Jesper Buus Nielsen, Daniele Venturi. Predictable Arguments of Knowledge. [ePrint 2015/740](https://eprint.iacr.org/2015/740).
+- Antonio Faonio, Dario Fiore, Luca Nizzardo, Claudio Soriente. Subversion-Resilient Enhanced Privacy ID. [ePrint 2020/1450](https://eprint.iacr.org/2020/1450).
+- Pooya Farshim, Benoît Libert, Kenneth G. Paterson, Elizabeth A. Quaglia. Robust Encryption, Revisited. [ePrint 2012/673](https://eprint.iacr.org/2012/673).
+- Sebastian Faust, Markulf Kohlweiss, Giorgia Azzurra Marson, Daniele Venturi. On the Non-malleability of the Fiat-Shamir Transform. [ePrint 2012/704](https://eprint.iacr.org/2012/704).
+- Sebastian Faust, Pratyay Mukherjee, Jesper Buus Nielsen, Daniele Venturi. Continuous Non-malleable Codes. [ePrint 2014/173](https://eprint.iacr.org/2014/173).
+- Prastudy Fauzi, Helger Lipmaa. Efficient Culpably Sound NIZK Shuffle Argument without Random Oracles. [ePrint 2015/1112](https://eprint.iacr.org/2015/1112).
+- Prastudy Fauzi, Sarah Meiklejohn, Rebekah Mercer, Claudio Orlandi. Quisquis: A New Design for Anonymous Cryptocurrencies. [ePrint 2018/990](https://eprint.iacr.org/2018/990).
+- Prastudy Fauzi, Helger Lipmaa, Zaira Pindado, Janno Siim. Somewhere Statistically Binding Commitment Schemes with Applications. [ePrint 2020/652](https://eprint.iacr.org/2020/652).
+- Prastudy Fauzi, Martha Norberg Hovd, Håvard Raddum. On the IND-CCA1 Security of FHE Schemes. [ePrint 2021/1624](https://eprint.iacr.org/2021/1624).
+- Thibauld Feneuil, Matthieu Rivain. Threshold Linear Secret Sharing to the Rescue of MPC-in-the-Head. [ePrint 2022/1407](https://eprint.iacr.org/2022/1407).
+- Thibauld Feneuil, Matthieu Rivain. Threshold Computation in the Head: Improved Framework for Post-Quantum Signatures and Zero-Knowledge Arguments. [ePrint 2023/1573](https://eprint.iacr.org/2023/1573).
+- Thibauld Feneuil, Matthieu Rivain. CAPSS: A Framework for SNARK-Friendly Post-Quantum Signatures. [ePrint 2025/061](https://eprint.iacr.org/2025/061).
+- Thibauld Feneuil, Matthieu Rivain. SmallWood: Hash-Based Polynomial Commitments and Zero-Knowledge Arguments for Relatively Small Instances. [ePrint 2025/1085](https://eprint.iacr.org/2025/1085).
+- Thibauld Feneuil, Matthieu Rivain, Auguste Warmé-Janville. Masking-Friendly Post-Quantum Signatures in the Threshold-Computation-in-the-Head Framework. [ePrint 2025/520](https://eprint.iacr.org/2025/520).
+- Thibauld Feneuil, Matthieu Rivain, Damien Vergnaud, Auguste Warmé-Janville. Threshold Signatures in the Head. [ePrint 2026/1125](https://eprint.iacr.org/2026/1125).
+- Qi Feng, Kang Yang, Kaiyi Zhang, Xiao Wang, Yu Yu, Xiang Xie. Stateless Deterministic Multi-Party EdDSA Signatures with Low Communication. [ePrint 2024/358](https://eprint.iacr.org/2024/358).
+- Giacomo Fenzi, Hossein Moghaddas, Ngoc Khanh Nguyen. Lattice-Based Polynomial Commitments: Towards Asymptotic and Concrete Efficiency. [ePrint 2023/846](https://eprint.iacr.org/2023/846).
+- Giacomo Fenzi, Christian Knabenhans, Ngoc Khanh Nguyen, Duc Tu Pham. Lova: Lattice-Based Folding Scheme from Unstructured Lattices. [ePrint 2024/1964](https://eprint.iacr.org/2024/1964).
+- Giacomo Fenzi, Antonio Sanso. Small-field hash-based SNARGs are less sound than conjectured. [ePrint 2025/2197](https://eprint.iacr.org/2025/2197).
+- Giacomo Fenzi. How to prove more false statements: Fiat–Shamir limitations on (generated) R1CS. [ePrint 2026/1838](https://eprint.iacr.org/2026/1838).
+- Rex Fernando, Elaine Shi, Pratik Soni, Nikhil Vanjani, Brent Waters. Non-Interactive Anonymous Router with Quasi-Linear Router Computation. [ePrint 2022/1395](https://eprint.iacr.org/2022/1395).
+- Houda Ferradi, Rémi Géraud, David Naccache. Slow Motion Zero Knowledge Identifying With Colliding Commitments. [ePrint 2016/399](https://eprint.iacr.org/2016/399).
+- Ádám Ficsór, Yuval Kogman, Lucas Ontivero, István András Seres. WabiSabi: Centrally Coordinated CoinJoins with Variable Amounts. [ePrint 2021/206](https://eprint.iacr.org/2021/206).
+- Dario Fiore, Dominique Schröder. Uniqueness is a Different Story: Impossibility of Verifiable Random Functions from Trapdoor Permutations. [ePrint 2010/648](https://eprint.iacr.org/2010/648).
+- Dario Fiore, Rosario Gennaro, Valerio Pastro. Efficiently Verifiable Computation on Encrypted Data. [ePrint 2014/202](https://eprint.iacr.org/2014/202).
+- Dario Fiore, Anca Nitulescu. On the (In)security of SNARKs in the Presence of Oracles. [ePrint 2016/112](https://eprint.iacr.org/2016/112).
+- Dario Fiore, Cédric Fournet, Esha Ghosh, Markulf Kohlweiss, Olga Ohrimenko, Bryan Parno. Hash First, Argue Later: Adaptive Verifiable Computations on Outsourced Data. [ePrint 2016/985](https://eprint.iacr.org/2016/985).
+- Dario Fiore, Ida Tucker. Efficient Zero-Knowledge Proofs on Signed Data with Applications to Verifiable Computation on Data Streams. [ePrint 2022/1393](https://eprint.iacr.org/2022/1393).
+- Dario Fiore, Dimitris Kolonelos, Paola de Perthuis. Cuckoo Commitments: Registration-Based Encryption and Key-Value Map Commitments for Large Spaces. [ePrint 2023/1389](https://eprint.iacr.org/2023/1389).
+- Denis Firsov, Benjamin Livshits. The Ouroboros of ZK: Why Verifying the Verifier Unlocks Longer-Term ZK Innovation. [ePrint 2024/768](https://eprint.iacr.org/2024/768).
+- Ben Fisch, Zeyu Liu, Eran Tromer, Yunhao Wang. UnifOMR: Oblivious Message Retrieval with Near-optimal Concrete Efficiency. [ePrint 2026/910](https://eprint.iacr.org/2026/910).
+- Marc Fischlin, Felix Rohrbach. Single-to-Multi-Theorem Transformations for Non-Interactive Statistical Zero-Knowledge. [ePrint 2020/1204](https://eprint.iacr.org/2020/1204).
+- Marc Fischlin, Patrick Harasser, Christian Janson. Signatures from Sequential-OR Proofs. [ePrint 2020/271](https://eprint.iacr.org/2020/271).
+- Marc Fischlin, Olga Sanina. Cryptographic Analysis of the Bluetooth Secure Connection Protocol Suite. [ePrint 2021/1597](https://eprint.iacr.org/2021/1597).
+- Marc Fischlin, Felix Günther. Modeling Memory Faults in Signature and Authenticated Encryption Schemes. [ePrint 2019/1053](https://eprint.iacr.org/2019/1053).
+- Matthias Fitzi, Aggelos Kiayias, Giorgos Panagiotakos, Alexander Russell. Ofelimos: Combinatorial Optimization via Proof-of-Useful-Work – A Provably Secure Blockchain Protocol. [ePrint 2021/1379](https://eprint.iacr.org/2021/1379).
+- Nils Fleischhacker, Johannes Krupp, Giulio Malavolta, Jonas Schneider, Dominique Schröder, Mark Simkin. Efficient Unlinkable Sanitizable Signatures from Signatures with Re-Randomizable Keys. [ePrint 2015/395](https://eprint.iacr.org/2015/395).
+- Nils Fleischhacker, Kasper Green Larsen, Mark Simkin. Property-Preserving Hash Functions for Hamming Distance from Standard Assumptions. [ePrint 2021/793](https://eprint.iacr.org/2021/793).
+- Nils Fleischhacker, Kasper Green Larsen, Mark Simkin. How to Compress Encrypted Data. [ePrint 2022/1413](https://eprint.iacr.org/2022/1413).
+- Nils Fleischhacker, Mark Simkin, Zhenfei Zhang. Squirrel: Efficient Synchronized Multi-Signatures from Lattices. [ePrint 2022/694](https://eprint.iacr.org/2022/694).
+- Nils Fleischhacker, Gottfried Herold, Mark Simkin, Zhenfei Zhang. Chipmunk: Better Synchronized Multi-Signatures from Lattices. [ePrint 2023/1820](https://eprint.iacr.org/2023/1820).
+- Nils Fleischhacker, Kasper Green Larsen, Maciej Obremski, Mark Simkin. Invertible Bloom Lookup Tables with Less Memory and Randomness. [ePrint 2023/918](https://eprint.iacr.org/2023/918).
+- Scott Fluhrer. Cryptanalysis of ring-LWE based key exchange with key share reuse. [ePrint 2016/085](https://eprint.iacr.org/2016/085).
+- Scott Fluhrer. Further Analysis of a Proposed Hash-Based Signature Standard. [ePrint 2017/553](https://eprint.iacr.org/2017/553).
+- Scott Fluhrer. Reassessing Grover's Algorithm. [ePrint 2017/811](https://eprint.iacr.org/2017/811).
+- Scott Fluhrer. Oops, I did it again revisited: another look at reusing one-time signatures. [ePrint 2023/1905](https://eprint.iacr.org/2023/1905).
+- Scott Fluhrer, Quynh Dang. Smaller Sphincs$`^{+}`$. [ePrint 2024/018](https://eprint.iacr.org/2024/018).
+- Scott Fluhrer. Side Channel Resistant Sphincs+. [ePrint 2024/500](https://eprint.iacr.org/2024/500).
+- Pierre-Alain Fouque, Adela Georgescu, Chen Qian, Adeline Roux-Langlois, Weiqiang Wen. A Generic Transform from Multi-Round Interactive Proof to NIZK. [ePrint 2023/334](https://eprint.iacr.org/2023/334).
+- Ben Foxman, Alex Lombardi, Fermi Ma, Barak Nehoran, John Wright. Quantum Lazy Sampling and Path Recording for Any Group. [ePrint 2026/1510](https://eprint.iacr.org/2026/1510).
+- Andrew Fregly, Joseph Harvey, Burton S. Kaliski Jr., Swapneel Sheth. Merkle Tree Ladder Mode: Reducing the Size Impact of NIST PQC Signature Algorithms in Practice. [ePrint 2022/1730](https://eprint.iacr.org/2022/1730).
+- Eduarda S. V. Freire, Dennis Hofheinz, Eike Kiltz, Kenneth G. Paterson. Non-Interactive Key Exchange. [ePrint 2012/732](https://eprint.iacr.org/2012/732).
+- Cody Freitag, Ashrujit Ghoshal, Ilan Komargodski. Time-Space Tradeoffs for Sponge Hashing: Attacks and Limitations for Short Collisions. [ePrint 2022/1009](https://eprint.iacr.org/2022/1009).
+- Karla Friedrichs, Franklin Harding, Anja Lehmann, Anna Lysyanskaya. Device-Bound Anonymous Credentials With(out) Trusted Hardware. [ePrint 2025/1995](https://eprint.iacr.org/2025/1995).
+- Matteo Frigo, abhi shelat. Anonymous credentials from ECDSA. [ePrint 2024/2010](https://eprint.iacr.org/2024/2010).
+- Matteo Frigo, abhi shelat. Polygero: Proximity Testing From Polynomial Challenges. [ePrint 2026/2481](https://eprint.iacr.org/2026/2481).
+- Daniele Friolo, Andrea Reale, Daniele Venturi. Self-Guarding Arbitrary Cryptographic Primitives and 2PC Protocols. [ePrint 2026/1068](https://eprint.iacr.org/2026/1068).
+- Alexander Frolov, Justin Thaler, Eylon Yogev, Kai Zhe Zheng. DEEP Revisited: Proximity Gaps up to List-Decoding Radius via Out-of-Domain Samples. [ePrint 2026/3053](https://eprint.iacr.org/2026/3053).
+- Nick Frymann, Daniel Gardham, Mark Manulis. Asynchronous Remote Key Generation for Post-Quantum Cryptosystems from Lattices. [ePrint 2023/419](https://eprint.iacr.org/2023/419).
+- Kevin Fu, Seny Kamara, Tadayoshi Kohno. Key Regression: Enabling Efficient Key Distribution for Secure Distributed Storage. [ePrint 2005/303](https://eprint.iacr.org/2005/303).
+- Shihui Fu. Inner-Product Commitments Over Integers With Applications to Succinct Arguments. [ePrint 2025/1536](https://eprint.iacr.org/2025/1536).
+- Georg Fuchsbauer, Momchil Konstantinov, Krzysztof Pietrzak, Vanishree Rao. Adaptive Security of Constrained PRFs. [ePrint 2014/416](https://eprint.iacr.org/2014/416).
+- Georg Fuchsbauer, Michele Orrù, Yannick Seurin. Aggregate Cash Systems: A Cryptographic Investigation of Mimblewimble. [ePrint 2018/1039](https://eprint.iacr.org/2018/1039).
+- Georg Fuchsbauer. WI Is Not Enough: Zero-Knowledge Contingent (Service) Payments Revisited. [ePrint 2019/964](https://eprint.iacr.org/2019/964).
+- Georg Fuchsbauer, Marek Sefranek. Plonk Without Random Oracles. [ePrint 2026/200](https://eprint.iacr.org/2026/200).
+- Georg Fuchsbauer, David Pointcheval, Damien Vergnaud. Transferable Constant-Size Fair E-Cash. [ePrint 2009/146](https://eprint.iacr.org/2009/146).
+- Masayuki Fukumitsu, Shingo Hasegawa. On Multi-user Security of Lattice-based Signature under Adaptive Corruptions and Key Leakages. [ePrint 2024/1432](https://eprint.iacr.org/2024/1432).
+- Ariel Gabizon, Zachary J. Williamson, Oana Ciobotaru. PLONK: Permutations over Lagrange-bases for Oecumenical Noninteractive arguments of Knowledge. [ePrint 2019/953](https://eprint.iacr.org/2019/953).
+- Ariel Gabizon, Zachary J. Williamson. fflonk: a Fast-Fourier inspired verifier efficient version of PlonK. [ePrint 2021/1167](https://eprint.iacr.org/2021/1167).
+- Ariel Gabizon. Linear list size bounds for Reed-Solomon beyond the Johnson radius. [ePrint 2026/2048](https://eprint.iacr.org/2026/2048).
+- Phillip Gajland, Bor de Kock, Miguel Quaresma, Giulio Malavolta, Peter Schwabe. Swoosh: Efficient Lattice-Based Non-Interactive Key Exchange. [ePrint 2023/271](https://eprint.iacr.org/2023/271).
+- Steven D. Galbraith, Joel Laity, Barak Shani. Finding Significant Fourier Coefficients: Clarifications, Simplifications, Applications and Limitations. [ePrint 2016/682](https://eprint.iacr.org/2016/682).
+- Herman Galteland, Kristian Gjøsteen. Subliminal channels in post-quantum digital signature schemes. [ePrint 2019/574](https://eprint.iacr.org/2019/574).
+- Nicolas Gama, Malika Izabachène, Phong Q. Nguyen, Xiang Xie. Structural Lattice Reduction: Generalized Worst-Case to Average-Case Reductions and Homomorphic Cryptosystems. [ePrint 2014/283](https://eprint.iacr.org/2014/283).
+- Mariana Gama, Emad Heydari Beni, Jiayi Kang, Jannik Spiessens, Frederik Vercauteren. Blind zkSNARKs for Private Proof Delegation and Verifiable Computation over Encrypted Data. [ePrint 2024/1684](https://eprint.iacr.org/2024/1684).
+- Chaya Ganesh, Bernardo Magri, Daniele Venturi. Cryptographic Reverse Firewalls for Interactive Proof Systems. [ePrint 2020/204](https://eprint.iacr.org/2020/204).
+- Chaya Ganesh, Hamidreza Khoshakhlagh, Markulf Kohlweiss, Anca Nitulescu, Michal Zajac. What Makes Fiat–Shamir zkSNARKs (Updatable SRS) Simulation Extractable? [ePrint 2021/511](https://eprint.iacr.org/2021/511).
+- Chaya Ganesh, Yashvanth Kondi, Claudio Orlandi, Mahak Pancholi, Akira Takahashi, Daniel Tschudi. Witness-Succinct Universally-Composable SNARKs. [ePrint 2022/1618](https://eprint.iacr.org/2022/1618).
+- Chaya Ganesh, Sikhar Patranabis, Nitin Singh. Samaritan: Linear-time Prover SNARK from New Multilinear Polynomial Commitments. [ePrint 2025/419](https://eprint.iacr.org/2025/419).
+- Shang Gao, Tianyu ZHENG, Yu GUO, Zhe PENG, Bin XIAO. Lattice-based Zero-knowledge Proofs for Blockchain Confidential Transactions. [ePrint 2021/1674](https://eprint.iacr.org/2021/1674).
+- Yiwen Gao, Haibin Kan, Yuan Li. Linear Proximity Gap for Linear Codes within the 1.5 Johnson Bound. [ePrint 2024/1810](https://eprint.iacr.org/2024/1810).
+- Yiwen Gao, Dongliang Cai, Yang Xu, Haibin Kan. From List-Decodability to Proximity Gaps. [ePrint 2025/870](https://eprint.iacr.org/2025/870).
+- Boyuan Gao, Zongyang Zhang, Weihan Li, Jianwei Liu, Jianting Ning. Elementary-Vector Modeling for Shorter VOLE-Based Signatures from SD and PKP. [ePrint 2026/1722](https://eprint.iacr.org/2026/1722).
+- Juan A. Garay, Aggelos Kiayias, Nikos Leonardos. The Bitcoin Backbone Protocol with Chains of Variable Difficulty. [ePrint 2016/1048](https://eprint.iacr.org/2016/1048).
+- Juan A. Garay, Aggelos Kiayias, Giorgos Panagiotakos. Consensus from Signatures of Work. [ePrint 2017/775](https://eprint.iacr.org/2017/775).
+- Sanjam Garg, Craig Gentry, Amit Sahai, Brent Waters. Witness Encryption and its Applications. [ePrint 2013/258](https://eprint.iacr.org/2013/258).
+- Sanjam Garg, Omkant Pandey, Akshayaram Srinivasan. Revisiting the Cryptographic Hardness of Finding a Nash Equilibrium. [ePrint 2015/1078](https://eprint.iacr.org/2015/1078).
+- Sanjam Garg, Mohammad Mahmoody, Ameer Mohammed. When does Functional Encryption Imply Obfuscation? [ePrint 2017/943](https://eprint.iacr.org/2017/943).
+- Sanjam Garg, Mohammad Hajiabadi, Mohammad Mahmoody, Ameer Mohammed. Limits on the Power of Garbling Techniques for Public-Key Encryption. [ePrint 2018/555](https://eprint.iacr.org/2018/555).
+- Sanjam Garg, Mohammad Hajiabadi, Mohammad Mahmoody, Ahmadreza Rahimi. Registration-Based Encryption: Removing Private-Key Generator from IBE. [ePrint 2018/919](https://eprint.iacr.org/2018/919).
+- Sanjam Garg, Aarushi Goel, Mingyuan Wang. How to Prove Statements Obliviously? [ePrint 2023/1609](https://eprint.iacr.org/2023/1609).
+- Sanjam Garg, Aarushi Goel, Abhishek Jain, Guru-Vamsi Policharla, Sruthi Sekar. $\mathsf{zkSaaS}$: Zero-Knowledge SNARKs as a Service. [ePrint 2023/905](https://eprint.iacr.org/2023/905).
+- Sanjam Garg, Sam Gunn, Mingyuan Wang. Black-Box Crypto is Useless for Pseudorandom Codes. [ePrint 2025/1021](https://eprint.iacr.org/2025/1021).
+- Sanjam Garg, Aarushi Goel, Abhishek Jain, Bhaskar Roberts, Sruthi Sekar. Malicious Security in Collaborative zk-SNARKs: More than Meets the Eye. [ePrint 2025/1026](https://eprint.iacr.org/2025/1026).
+- Sanjam Garg, Aarushi Goel, Dimitris Kolonelos, Rohit Sinha. Jigsaw: Doubly Private Smart Contracts. [ePrint 2025/1147](https://eprint.iacr.org/2025/1147).
+- Sanjam Garg, Mohammad Hajiabadi, Dimitris Kolonelos, Abhiram Kothapalli, Guru-Vamsi Policharla. A Framework for Witness Encryption from Linearly Verifiable SNARKs and Applications. [ePrint 2025/1364](https://eprint.iacr.org/2025/1364).
+- Sanjam Garg, Aarushi Goel, Dimitris Kolonelos, Sina Shiehian, Rohit Sinha. Split Prover Zero-Knowledge SNARKs. [ePrint 2025/373](https://eprint.iacr.org/2025/373).
+- François Garillot, Yashvanth Kondi, Payman Mohassel, Valeria Nikolaenko. Threshold Schnorr with Stateless Deterministic Signing from Standard Assumptions. [ePrint 2021/1055](https://eprint.iacr.org/2021/1055).
+- Christina Garman, Matthew Green, Ian Miers. Decentralized Anonymous Credentials. [ePrint 2013/622](https://eprint.iacr.org/2013/622).
+- Christina Garman, Matthew Green, Ian Miers. Accountable Privacy for Decentralized Anonymous Payments. [ePrint 2016/061](https://eprint.iacr.org/2016/061).
+- Alberto Garoffolo, Dmytro Kaidalov, Roman Oliynykov. Snarktor: A Decentralized Protocol for Scaling SNARKs Verification in Blockchains. [ePrint 2024/099](https://eprint.iacr.org/2024/099).
+- Alberto Garoffolo, Dmytro Kaidalov, Roman Oliynykov, Daniele Di Tullio, Mariia Rodinko. GIGA Protocol: Unlocking Trustless Parallel Computation in Blockchains. [ePrint 2025/645](https://eprint.iacr.org/2025/645).
+- Albert Garreta, Adam Gągol, Aikaterini-Panagiota Stouka, Damian Straszak, Michal Zajac. COMMON: Order Book with Privacy. [ePrint 2023/1868](https://eprint.iacr.org/2023/1868).
+- Albert Garreta, Hayk Hovhanissyan, Aram Jivanyan, Ignacio Manzur, Isaac Villalobos, Michał Zając. On amortization techniques for FRI-based SNARKs. [ePrint 2024/661](https://eprint.iacr.org/2024/661).
+- Albert Garreta, Hendrik Waldner, Katerina Hristova, Luca Dall'Ava. $\mathsf{Zinc}$: Succinct Arguments with Small Arithmetization Overheads from IOPs of Proximity to the Integers. [ePrint 2025/316](https://eprint.iacr.org/2025/316).
+- Albert Garreta, Helger Lipmaa, Urmas Luhaäär, Michał Osadnik. Cyclo: Lightweight Lattice-based Folding via Partial Range Checks. [ePrint 2026/359](https://eprint.iacr.org/2026/359).
+- Albert Garreta, Nicolas Mohnblatt, Benedikt Wagner. A Simplified Round-by-round Soundness Proof of FRI. [ePrint 2025/1993](https://eprint.iacr.org/2025/1993).
+- Romain Gay, Bogdan Ursu. On Instantiating Unleveled Fully-Homomorphic Signatures from Falsifiable Assumptions. [ePrint 2023/1818](https://eprint.iacr.org/2023/1818).
+- Peter Gaži, Aggelos Kiayias, Alexander Russell. Stake-Bleeding Attacks on Proof-of-Stake Blockchains. [ePrint 2018/248](https://eprint.iacr.org/2018/248).
+- Joel Gärtner. Compact Lattice Signatures via Iterative Rejection Sampling. [ePrint 2024/2052](https://eprint.iacr.org/2024/2052).
+- Peter Gaži, Aggelos Kiayias, Alexander Russell. Tight Consistency Bounds for Bitcoin. [ePrint 2020/661](https://eprint.iacr.org/2020/661).
+- Peter Gaži, Ling Ren, Alexander Russell. Practical Settlement Bounds for Proof-of-Work Blockchains. [ePrint 2021/805](https://eprint.iacr.org/2021/805).
+- Jiangxia Ge, Heming Liao, Rui Xue. Measure-Rewind-Extract: Tighter Proofs of One-Way to Hiding and CCA Security in the Quantum Random Oracle Model. [ePrint 2024/777](https://eprint.iacr.org/2024/777).
+- Aymeric Genêt. On Protecting SPHINCS+ Against Fault Attacks. [ePrint 2023/042](https://eprint.iacr.org/2023/042).
+- Zhiyuan Geng, Maxime Plançon. Succinct Shortness Check Under a Few Kilobytes via Tensor Train Random Projections. [ePrint 2026/2146](https://eprint.iacr.org/2026/2146).
+- Nicholas Genise, Daniele Micciancio, Yuriy Polyakov. Building an Efficient Lattice Gadget Toolkit: Subgaussian Sampling and More. [ePrint 2018/946](https://eprint.iacr.org/2018/946).
+- Nicholas Genise, Daniele Micciancio, Chris Peikert, Michael Walter. Improved Discrete Gaussian and Subgaussian Analysis for Lattice Cryptography. [ePrint 2020/337](https://eprint.iacr.org/2020/337).
+- Rosario Gennaro, Luca Trevisan. Lower Bounds on the Efficiency of Generic Cryptographic Constructions. [ePrint 2000/017](https://eprint.iacr.org/2000/017).
+- Rosario Gennaro, Craig Gentry, Bryan Parno. Non-Interactive Verifiable Computing: Outsourcing Computation to Untrusted Workers. [ePrint 2009/547](https://eprint.iacr.org/2009/547).
+- Rosario Gennaro, Craig Gentry, Bryan Parno, Mariana Raykova. Quadratic Span Programs and Succinct NIZKs without PCPs. [ePrint 2012/215](https://eprint.iacr.org/2012/215).
+- Rosario Gennaro, Michele Minelli, Anca Nitulescu, Michele Orrù. Lattice-Based zk-SNARKs from Square Span Programs. [ePrint 2018/275](https://eprint.iacr.org/2018/275).
+- Craig Gentry, Chris Peikert, Vinod Vaikuntanathan. Trapdoors for Hard Lattices and New Cryptographic Constructions. [ePrint 2007/432](https://eprint.iacr.org/2007/432).
+- Craig Gentry, Shai Halevi, Vinod Vaikuntanathan. i-Hop Homomorphic Encryption and Rerandomizable Yao Circuits. [ePrint 2010/145](https://eprint.iacr.org/2010/145).
+- Craig Gentry, Daniel Wichs. Separating Succinct Non-Interactive Arguments From All Falsifiable Assumptions. [ePrint 2010/610](https://eprint.iacr.org/2010/610).
+- Craig Gentry, Shai Halevi, Nigel P. Smart. Homomorphic Evaluation of the AES Circuit. [ePrint 2012/099](https://eprint.iacr.org/2012/099).
+- Craig Gentry, Amit Sahai, Brent Waters. Homomorphic Encryption from Learning with Errors: Conceptually-Simpler, Asymptotically-Faster, Attribute-Based. [ePrint 2013/340](https://eprint.iacr.org/2013/340).
+- Craig Gentry, Shai Halevi, Vadim Lyubashevsky. Practical Non-interactive Publicly Verifiable Secret Sharing with Thousands of Parties. [ePrint 2021/1397](https://eprint.iacr.org/2021/1397).
+- Craig Gentry, Shai Halevi. Compressible FHE with Applications to PIR. [ePrint 2019/733](https://eprint.iacr.org/2019/733).
+- Yael Gertner, Tal Malkin, Steven Myers. Towards a Separation of Semantic and CCA Security for Public Key Encryption. [ePrint 2006/447](https://eprint.iacr.org/2006/447).
+- Riddhi Ghosal, Paul Lou, Amit Sahai. Efficient NIZKs from LWE via Polynomial Reconstruction and "MPC in the Head". [ePrint 2022/370](https://eprint.iacr.org/2022/370).
+- Riddhi Ghosal, Aniket Kate, Pratyay Mukherjee, Pratik Sarkar, Rohit Sinha. How to instantiate Fiat-Shamir Provably and Practically? [ePrint 2026/2114](https://eprint.iacr.org/2026/2114).
+- Satrajit Ghosh, Mark Simkin. The Communication Complexity of Threshold Private Set Intersection. [ePrint 2019/175](https://eprint.iacr.org/2019/175).
+- Irene Giacomelli, Jesper Madsen, Claudio Orlandi. ZKBoo: Faster Zero-Knowledge for Boolean Circuits. [ePrint 2016/163](https://eprint.iacr.org/2016/163).
+- Federico Giacon, Felix Heuer, Bertram Poettering. KEM Combiners. [ePrint 2018/024](https://eprint.iacr.org/2018/024).
+- Pascal Giorgi, Bruno Grenet, Mark Simkin. Oblivious Ciphertext Compression via Linear Codes. [ePrint 2026/329](https://eprint.iacr.org/2026/329).
+- Emanuele Giunta. On the Impossibility of Algebraic NIZK In Pairing-Free Groups. [ePrint 2023/897](https://eprint.iacr.org/2023/897).
+- Aarushi Goel, Matthew Green, Mathias Hall-Andersen, Gabriel Kaptchuk. Efficient Set Membership Proofs using MPC-in-the-Head. [ePrint 2021/1656](https://eprint.iacr.org/2021/1656).
+- Aarushi Goel, Matthew Green, Mathias Hall-Andersen, Gabriel Kaptchuk. Stacking Sigmas: A Framework to Compose $\Sigma$-Protocols for Disjunctions. [ePrint 2021/422](https://eprint.iacr.org/2021/422).
+- Aarushi Goel, Mathias Hall-Andersen, Gabriel Kaptchuk, Nicholas Spooner. Speed-Stacking: Fast Sublinear Zero-Knowledge Proofs for Disjunctions. [ePrint 2022/1419](https://eprint.iacr.org/2022/1419).
+- Aarushi Goel, Mingyuan Wang, Zhiheng Wang. Multiparty Distributed Point Functions. [ePrint 2025/1074](https://eprint.iacr.org/2025/1074).
+- Lior Goldberg, Maya Dotan, Ittay Dror, Gideon Kaempfer, Nir Levi, Noa Oved, Arad Reder, Anat Veredgorn, Noa Wolfgor. Scalable Compliant Privacy on Starknet. [ePrint 2026/474](https://eprint.iacr.org/2026/474).
+- Alonso González, Carla Ràfols. Shorter Pairing-based Arguments under Standard Assumptions. [ePrint 2019/326](https://eprint.iacr.org/2019/326).
+- Ruben Gonzalez. Stateless Hash-Based Signatures for Post-Quantum Security Keys. [ePrint 2025/298](https://eprint.iacr.org/2025/298).
+- Alonso González, Alexandros Zacharakis. Fully-succinct Publicly Verifiable Delegation from Constant-Size Assumptions. [ePrint 2021/353](https://eprint.iacr.org/2021/353).
+- Sergey Gorbunov, Vinod Vaikuntanathan, Daniel Wichs. Leveled Fully Homomorphic Signatures from Standard Lattices. [ePrint 2014/897](https://eprint.iacr.org/2014/897).
+- Sergey Gorbunov, Dhinakaran Vinayagamurthy. Riding on Asymmetry: Efficient ABE for Branching Programs. [ePrint 2014/819](https://eprint.iacr.org/2014/819).
+- Dov Gordon, Jonathan Katz. Partial Fairness in Secure Two-Party Computation. [ePrint 2008/206](https://eprint.iacr.org/2008/206).
+- S. Dov Gordon, Carmit Hazay, Jonathan Katz, Yehuda Lindell. Complete Fairness in Secure Two-Party Computation. [ePrint 2008/303](https://eprint.iacr.org/2008/303).
+- Conrado P. L. Gouvêa, Chelsea Komlo. Re-Randomized FROST. [ePrint 2024/436](https://eprint.iacr.org/2024/436).
+- Vipul Goyal, Silas Richelson, Alon Rosen, Margarita Vald. An Algebraic Approach to Non-Malleability. [ePrint 2014/586](https://eprint.iacr.org/2014/586).
+- Rishab Goyal, Venkata Koppula, Brent Waters. Lockable Obfuscation. [ePrint 2017/274](https://eprint.iacr.org/2017/274).
+- Vipul Goyal, Yifan Song. Correlated-Source Extractors and Cryptography with Correlated-Random Tapes. [ePrint 2019/240](https://eprint.iacr.org/2019/240).
+- Rishab Goyal, Vinod Vaikuntanathan. Locally Verifiable Signature and Key Aggregation. [ePrint 2022/179](https://eprint.iacr.org/2022/179).
+- Rishab Goyal. Mutable Batch Arguments and Applications. [ePrint 2024/737](https://eprint.iacr.org/2024/737).
+- Rohan Goyal, Venkatesan Guruswami. Optimal Proximity Gaps for Subspace-Design Codes and (Random) Reed-Solomon Codes. [ePrint 2025/2054](https://eprint.iacr.org/2025/2054).
+- Louis Granboulan. PECDSA. How to build a DL-based digital signature scheme with the best proven security. [ePrint 2002/172](https://eprint.iacr.org/2002/172).
+- Lorenzo Grassi, Dmitry Khovratovich, Christian Rechberger, Arnab Roy, Markus Schofnegger. Poseidon: A New Hash Function for Zero-Knowledge Proof Systems. [ePrint 2019/458](https://eprint.iacr.org/2019/458).
+- Lorenzo Grassi, Dmitry Khovratovich, Markus Schofnegger. Poseidon2: A Faster Version of the Poseidon Hash Function. [ePrint 2023/323](https://eprint.iacr.org/2023/323).
+- Dima Grigoriev, Vladimir Shpilrain. Secrecy without one-way functions. [ePrint 2013/055](https://eprint.iacr.org/2013/055).
+- Alex B. Grilo, Kathrin Hövelmanns, Andreas Hülsing, Christian Majenz. Tight adaptive reprogramming in the QROM. [ePrint 2020/1361](https://eprint.iacr.org/2020/1361).
+- Jens Groth, Rafail Ostrovsky, Amit Sahai. Perfect Non-Interactive Zero Knowledge for NP. [ePrint 2005/290](https://eprint.iacr.org/2005/290).
+- Jens Groth, Rafail Ostrovsky. Cryptography in the Multi-string Model. [ePrint 2006/407](https://eprint.iacr.org/2006/407).
+- Jens Groth, Amit Sahai. Efficient Non-interactive Proof Systems for Bilinear Groups. [ePrint 2007/155](https://eprint.iacr.org/2007/155).
+- Jens Groth. Short Pairing-based Non-interactive Zero-Knowledge Arguments. [ePrint 2009/390](https://eprint.iacr.org/2009/390).
+- Jens Groth, Markulf Kohlweiss. One-out-of-Many Proofs: Or How to Leak a Secret and Spend a Coin. [ePrint 2014/764](https://eprint.iacr.org/2014/764).
+- Jens Groth, Mary Maller. Snarky Signatures: Minimal Signatures of Knowledge from Simulation-Extractable SNARKs. [ePrint 2017/540](https://eprint.iacr.org/2017/540).
+- Paul Grubbs, Varun Maram, Kenneth G. Paterson. Anonymous, Robust Post-Quantum Public Key Encryption. [ePrint 2021/708](https://eprint.iacr.org/2021/708).
+- Angus Gruen. Some Improvements for the PIOP for ZeroCheck. [ePrint 2024/108](https://eprint.iacr.org/2024/108).
+- Jiaxin Guan, Daniel Wichs, Mark Zhandry. Incompressible Cryptography. [ePrint 2021/1679](https://eprint.iacr.org/2021/1679).
+- Ziyi Guan, Artur Riazanov, Weiqiang Yuan. Breaking Verifiable Delay Functions in the Random Oracle Model. [ePrint 2024/766](https://eprint.iacr.org/2024/766).
+- Ziyi Guan, Eylon Yogev. Micali’s SNARG, Function Vector Commitments, and Fiat–Shamir. [ePrint 2025/2328](https://eprint.iacr.org/2025/2328).
+- Zhangshuang Guan, Zhiguo Wan, Yang Yang, Yan Zhou, Butian Huang. BlockMaze: An Efficient Privacy-Preserving Account-Model Blockchain Based on zk-SNARKs. [ePrint 2019/1354](https://eprint.iacr.org/2019/1354).
+- Cyprien Delpech de Saint Guilhem, Emmanuela Orsini, Titouan Tanguy. Limbo: Efficient Zero-knowledge MPCitH-based Arguments. [ePrint 2021/215](https://eprint.iacr.org/2021/215).
+- Cyprien Delpech de Saint Guilhem, Lauren De Meyer, Emmanuela Orsini, Nigel P. Smart. BBQ: Using AES in Picnic Signatures. [ePrint 2019/781](https://eprint.iacr.org/2019/781).
+- Sam Gunn, Nathan Ju, Fermi Ma, Mark Zhandry. Commitments to Quantum States. [ePrint 2022/1358](https://eprint.iacr.org/2022/1358).
+- Sam Gunn, Ramis Movassagh. Quantum One-Time Protection of any Randomized Algorithm. [ePrint 2024/1798](https://eprint.iacr.org/2024/1798).
+- Aldo Gunsing. Block-Cipher-Based Tree Hashing. [ePrint 2022/283](https://eprint.iacr.org/2022/283).
+- Jian Guo, Pierre Karpman, Ivica Nikolic, Lei Wang, Shuang Wu. Analysis of BLAKE2. [ePrint 2013/467](https://eprint.iacr.org/2013/467).
+- Qian Guo, Thomas Johansson, Paul Stankovski. Coded-BKW: Solving LWE Using Lattice Codes. [ePrint 2016/310](https://eprint.iacr.org/2016/310).
+- Chun Guo, Jonathan Katz, Xiao Wang, Yu Yu. Efficient and Secure Multiparty Computation from Fixed-Key Block Ciphers. [ePrint 2019/074](https://eprint.iacr.org/2019/074).
+- Chun Guo, Jonathan Katz, Xiao Wang, Chenkai Weng, Yu Yu. Better Concrete Security for Half-Gates Garbling (in the Multi-Instance Setting). [ePrint 2019/1168](https://eprint.iacr.org/2019/1168).
+- Qian Guo, Thomas Johansson, Erik Mårtensson, Paul Stankovski Wagner. On the Asymptotics of Solving the LWE Problem Using Coded-BKW with Sieving. [ePrint 2019/009](https://eprint.iacr.org/2019/009).
+- Siyao Guo, Qian Li, Qipeng Liu, Jiapeng Zhang. Unifying Presampling via Concentration Bounds. [ePrint 2020/1589](https://eprint.iacr.org/2020/1589).
+- Qian Guo, Thomas Johansson, Alexander Nilsson. A key-recovery timing attack on post-quantum primitives using the Fujisaki-Okamoto transformation and its application on FrodoKEM. [ePrint 2020/743](https://eprint.iacr.org/2020/743).
+- Qian Guo, Clemens Hlauschek, Thomas Johansson, Norman Lahr, Alexander Nilsson, Robin Leander Schröder. Don't Reject This: Key-Recovery Timing Attacks Due to Rejection-Sampling in HQC and BIKE. [ePrint 2021/1485](https://eprint.iacr.org/2021/1485).
+- Yanpei Guo, Xuanming Liu, Kexi Huang, Wenjie Qu, Tianyang Tao, Jiaheng Zhang. DeepFold: Efficient Multilinear Polynomial Commitment from Reed-Solomon Code and Its Application to Zero-knowledge Proofs. [ePrint 2024/1595](https://eprint.iacr.org/2024/1595).
+- Yanpei Guo, Alex Luoyuan Xiong, Wenjie Qu, Jiaheng Zhang. UltraProofs: Scalable Reed-Solomon Code Commitment. [ePrint 2025/865](https://eprint.iacr.org/2025/865).
+- Qian Guo, Denis Nabokov, Thomas Johansson. Unlocking the True Potential of Decryption Failure Oracles: A Hybrid Adaptive-LDPC Attack on ML-KEM Using Imperfect Oracles. [ePrint 2026/070](https://eprint.iacr.org/2026/070).
+- Xiaoning Guo, Chun Guo. Revisiting the Quantum Indifferentiability of Merkle-Damgård: Proof Limitations and Optimal Consistency. [ePrint 2026/1347](https://eprint.iacr.org/2026/1347).
+- Zhanpeng Guo, Zhelei Zhou, Yun Li, Chenkai Weng, Cheng Hong, Tao Wei. Wasp: Succinct Non-Interactive Zero-Knowledge Proofs from VOLE. [ePrint 2026/1988](https://eprint.iacr.org/2026/1988).
+- Aayush Gupta, Kobi Gurkan. PLUME: An ECDSA Nullifier Scheme for Unique Pseudonymity within Zero Knowledge Proofs. [ePrint 2022/1255](https://eprint.iacr.org/2022/1255).
+- Tom Gur, Jack O'Connor, Nicholas Spooner. A Zero-Knowledge PCP Theorem. [ePrint 2024/1854](https://eprint.iacr.org/2024/1854).
+- Tom Gur, Jack O'Connor, Nicholas Spooner. Perfect Zero-Knowledge PCPs for #P. [ePrint 2024/462](https://eprint.iacr.org/2024/462).
+- Kobi Gurkan, Andrija Novakovic, Ron D. Rothblum. Bolt: Faster SNARKs from Sketched Codes. [ePrint 2026/310](https://eprint.iacr.org/2026/310).
+- Julia Guskind, Ariel Hamlin, Ryan Little, Daniel S. Roche, Mayank Varia. Single-Server Verifiable PIR with Updates and Universally Composable Security. [ePrint 2026/1651](https://eprint.iacr.org/2026/1651).
+- Felix Günther, Douglas Stebila, Shannon Veitch. Obfuscated Key Exchange. [ePrint 2024/1086](https://eprint.iacr.org/2024/1086).
+- Yağmur Gürel, Uğur Şen, Oğuz Yayla. Collaborative Rate Limiting Nullifier Signaling. [ePrint 2026/1259](https://eprint.iacr.org/2026/1259).
+- Yaron Gvili, Sarah Scheffler, Mayank Varia. BooLigero: Improved Sublinear Zero Knowledge Proofs for Boolean Circuits. [ePrint 2021/121](https://eprint.iacr.org/2021/121).
+- Stuart Haber, William Horne, Miaomiao Zhang. Efficient Transparent Redactable Signatures with a Single Signature Invocation. [ePrint 2016/1165](https://eprint.iacr.org/2016/1165).
+- Ulrich Haböck, Alberto Garoffolo, Daniele Di Benedetto. Darlin: Recursive Proofs using Marlin. [ePrint 2021/930](https://eprint.iacr.org/2021/930).
+- Ulrich Haböck. A summary on the FRI low degree test. [ePrint 2022/1216](https://eprint.iacr.org/2022/1216).
+- Ulrich Haböck. Multivariate lookups based on logarithmic derivatives. [ePrint 2022/1530](https://eprint.iacr.org/2022/1530).
+- Ulrich Haböck, Al Kindi. A note on adding zero-knowledge to STARKs. [ePrint 2024/1037](https://eprint.iacr.org/2024/1037).
+- Ulrich Haböck. A note on mutual correlated agreement for Reed–Solomon codes. [ePrint 2025/2110](https://eprint.iacr.org/2025/2110).
+- Ulrich Haböck. Basefold in the List Decoding Regime. [ePrint 2024/1571](https://eprint.iacr.org/2024/1571).
+- Hossein Hafezi, Gaspard Anthoine, Matteo Campanelli, Dario Fiore. SoK: Lookup Table Arguments. [ePrint 2025/1876](https://eprint.iacr.org/2025/1876).
+- Iftach Haitner, Jonathan J. Hoch, Gil Segev. A Linear Lower Bound on the Communication Complexity of Single-Server Private Information Retrieval. [ePrint 2007/351](https://eprint.iacr.org/2007/351).
+- Iftach Haitner, Eran Omri, Hila Zarosim. Limits on the Usefulness of Random Oracles. [ePrint 2012/573](https://eprint.iacr.org/2012/573).
+- Iftach Haitner, Daniel Nukrai, Eylon Yogev. Lower Bound on SNARGs in the Random Oracle Model. [ePrint 2022/178](https://eprint.iacr.org/2022/178).
+- Iftach Haitner, Nikolaos Makriyannis. Tight Bounds on Uniform-Challenge Reductions from Sigma Protocols. [ePrint 2025/1535](https://eprint.iacr.org/2025/1535).
+- Mohammad Hajiabadi, Roman Langrehr, Adam O'Neill, Mingyuan Wang. On the Black-Box Complexity of Private-Key Inner-Product Functional Encryption. [ePrint 2024/1877](https://eprint.iacr.org/2024/1877).
+- Rittwik Hajra, Subha Kar, Pratyay Mukherjee, Soumit Pal. Traceable Bottom-Up Secret Sharing and Law & Order on Community Social Key Recovery (Full Version). [ePrint 2025/2089](https://eprint.iacr.org/2025/2089).
+- Shai Halevi, Yehuda Lindell, Benny Pinkas. Secure Computation on the Web: Computing without Simultaneous Interaction. [ePrint 2011/157](https://eprint.iacr.org/2011/157).
+- Shai Halevi, Yuval Ishai, Abhishek Jain, Ilan Komargodski, Amit Sahai, Eylon Yogev. Non-Interactive Multiparty Computation without Correlated Randomness. [ePrint 2017/871](https://eprint.iacr.org/2017/871).
+- Shai Halevi, Yuval Ishai, Eyal Kushilevitz, Tal Rabin. Additive Randomized Encodings and Their Applications. [ePrint 2023/870](https://eprint.iacr.org/2023/870).
+- Mathias Hall-Andersen, Jesper Buus Nielsen. On Valiant's Conjecture: Impossibility of Incrementally Verifiable Computation from Random Oracles. [ePrint 2022/542](https://eprint.iacr.org/2022/542).
+- Mathias Hall-Andersen, Mark Simkin, Benedikt Wagner. Foundations of Data Availability Sampling. [ePrint 2023/1079](https://eprint.iacr.org/2023/1079).
+- Mathias Hall-Andersen, Mark Simkin, Benedikt Wagner. FRIDA: Data Availability Sampling from FRI. [ePrint 2024/248](https://eprint.iacr.org/2024/248).
+- Yassine Hamoudi, Qipeng Liu, Makrand Sinha. The NISQ Complexity of Collision Finding. [ePrint 2024/360](https://eprint.iacr.org/2024/360).
+- Runchao Han, Haoyu Lin, Jiangshan Yu. On the optionality and fairness of Atomic Swaps. [ePrint 2019/896](https://eprint.iacr.org/2019/896).
+- Shuai Han, Hongxu Yi, Shengli Liu, Dawu Gu. Tightly Secure Inner-Product Functional Encryption Revisited: Compact, Lattice-based, and More. [ePrint 2025/1613](https://eprint.iacr.org/2025/1613).
+- Goichiro Hanaoka, Kazuo Ohta, Yusuke Sakai, Bagus Santoso, Kaoru Takemure, Yunlei Zhao. Cryptanalysis of Aggregate $\Gamma$-Signature and Practical Countermeasures in Application to Bitcoin. [ePrint 2020/1484](https://eprint.iacr.org/2020/1484).
+- Adam Blatchley Hansen, Jesper Buus Nielsen, Mark Simkin. OCash: Fully Anonymous Payments between Blockchain Light Clients. [ePrint 2024/246](https://eprint.iacr.org/2024/246).
+- Yonglin Hao, Qingju Wang, Lin Jiao, Xinxin Gong. Approximate Modeling of Signed Difference and Digraph based Bit Condition Deduction: New Boomerang Attacks on BLAKE. [ePrint 2023/299](https://eprint.iacr.org/2023/299).
+- Gunnar Hartung, Björn Kaidel, Alexander Koch, Jessica Koch, Andy Rupp. Fault-Tolerant Aggregate Signatures. [ePrint 2016/052](https://eprint.iacr.org/2016/052).
+- Keitaro Hashimoto, Wakaha Ogata, Yusuke Sakai. Signatures with Tight Adaptive Corruptions from Search Assumptions. [ePrint 2025/115](https://eprint.iacr.org/2025/115).
+- Carmit Hazay, Muthuramakrishnan Venkitasubramaniam, Mor Weiss. Beyond MPC-in-the-Head: Black-Box Constructions of Short Zero-Knowledge Proofs. [ePrint 2023/1819](https://eprint.iacr.org/2023/1819).
+- Carmit Hazay, David Heath, Vladimir Kolesnikov, Muthuramakrishnan Venkitasubramaniam, Yibin Yang. LogRobin++: Optimizing Proofs of Disjunctive Statements in VOLE-Based ZK. [ePrint 2024/1427](https://eprint.iacr.org/2024/1427).
+- David Heath, Vladimir Kolesnikov. Stacked Garbling for Disjunctive Zero-Knowledge Proofs. [ePrint 2020/136](https://eprint.iacr.org/2020/136).
+- Ethan Heilman, Alison Kendler, Aviv Zohar, Sharon Goldberg. Eclipse Attacks on Bitcoin’s Peer-to-Peer Network. [ePrint 2015/263](https://eprint.iacr.org/2015/263).
+- Lena Heimberger, Christopher Patton, Bas Westerbaan. Private SCT Auditing, Revisited. [ePrint 2025/556](https://eprint.iacr.org/2025/556).
+- Brett Hemenway, Benoit Libert, Rafail Ostrovsky, Damien Vergnaud. Lossy Encryption: Constructions from General Assumptions and Efficient Selective Opening Chosen Ciphertext Security. [ePrint 2009/088](https://eprint.iacr.org/2009/088).
+- Brett Hemenway, Zahra Jafargholi, Rafail Ostrovsky, Alessandra Scafuro, Daniel Wichs. Adaptively Secure Garbled Circuits from One-Way Functions. [ePrint 2015/1250](https://eprint.iacr.org/2015/1250).
+- Tamir Hemo, Kevin Jue, Eugene Rabinovich, Gyumin Roh, Ron D. Rothblum. Jagged Polynomial Commitments (or: How to Stack Multilinears). [ePrint 2025/917](https://eprint.iacr.org/2025/917).
+- Monika Henzinger, Jalaj Upadhyay. Constant matters: Fine-grained Complexity of Differentially Private Continual Observation Using Completely Bounded Norms. [ePrint 2022/225](https://eprint.iacr.org/2022/225).
+- Alexandra Henzinger, Matthew M. Hong, Henry Corrigan-Gibbs, Sarah Meiklejohn, Vinod Vaikuntanathan. One Server for the Price of Two: Simple and Fast Single-Server Private Information Retrieval. [ePrint 2022/949](https://eprint.iacr.org/2022/949).
+- Gottfried Herold, Dmitry Khovratovich, Mikhail Kudinov, Stefano Tessaro, Benedikt Wagner. Aborting Random Oracles: How to Build them, How to Use them. [ePrint 2026/016](https://eprint.iacr.org/2026/016).
+- Minki Hhan, Tomoyuki Morimae, Takashi Yamakawa. From the Hardness of Detecting Superpositions to Cryptography: Quantum Public Key Encryption and Commitments. [ePrint 2022/1375](https://eprint.iacr.org/2022/1375).
+- Max Hoffmann, Michael Klooß, Andy Rupp. Efficient zero-knowledge arguments in the discrete log setting, revisited. [ePrint 2019/944](https://eprint.iacr.org/2019/944).
+- Clément Hoffmann, Benoît Libert, Charles Momin, Thomas Peters, François-Xavier Standaert. $\texttt{POLKA}$: Towards Leakage-Resistant Post-Quantum CCA-Secure Public Key Encryption. [ePrint 2022/873](https://eprint.iacr.org/2022/873).
+- Clément Hoffmann, Pierrick Méaux, Mélissa Rossi, François-Xavier Standaert. Learning with Errors with Output Dependencies: LWE, LWR, and Physical Learning Problems under the Same Umbrella. [ePrint 2025/2225](https://eprint.iacr.org/2025/2225).
+- Dennis Hofheinz. Possibility and impossibility results for selective decommitments. [ePrint 2008/168](https://eprint.iacr.org/2008/168).
+- Dennis Hofheinz, Kathrin Hövelmanns, Eike Kiltz. A Modular Analysis of the Fujisaki-Okamoto Transformation. [ePrint 2017/604](https://eprint.iacr.org/2017/604).
+- Dennis Hofheinz, Ngoc Khanh Nguyen. On Tightly Secure Primitives in the Multi-Instance Setting. [ePrint 2018/958](https://eprint.iacr.org/2018/958).
+- Dennis Hofheinz, Michael Reichle, Benedikt Wagner. Hint-Free Multi-Signatures. [ePrint 2026/723](https://eprint.iacr.org/2026/723).
+- Jonas Hofmann, Philipp-Florens Lehwalder, Shahriar Ebrahimi, Parisa Hassanizadeh, Sebastian Faust. PIRANHAS: PrIvacy-Preserving Remote Attestation in Non-Hierarchical Asynchronous Swarms. [ePrint 2025/2228](https://eprint.iacr.org/2025/2228).
+- Thomas den Hollander, Daniel Slamanig. A Crack in the Firmament: Restoring Soundness of the Orion Proof System and More. [ePrint 2024/1164](https://eprint.iacr.org/2024/1164).
+- Justin Holmgren, Alex Lombardi, Ron D. Rothblum. Fiat-Shamir via List-Recoverable Codes (or: Parallel Repetition of GMW is not Zero-Knowledge). [ePrint 2021/286](https://eprint.iacr.org/2021/286).
+- Justin Holmgren, Ron Rothblum. Faster Sounder Succinct Arguments and IOPs. [ePrint 2022/994](https://eprint.iacr.org/2022/994).
+- Justin Holmgren, Brent Waters. Separating Selective Opening Security From Standard Security, Assuming IO. [ePrint 2024/1080](https://eprint.iacr.org/2024/1080).
+- Alexander Hoover, Giuseppe Persiano, Kevin Yeo. Lower Bounds for PIR with Preprocessing from Blackbox Cryptography. [ePrint 2026/1384](https://eprint.iacr.org/2026/1384).
+- Akinori Hosoyamada. Post-Quantum Security of Keyed Sponge-Based Constructions through a Modular Approach. [ePrint 2025/1059](https://eprint.iacr.org/2025/1059).
+- Akinori Hosoyamada. The Impossibility of Post-Quantum Public Indifferentiability for Merkle-Damgård. [ePrint 2026/128](https://eprint.iacr.org/2026/128).
+- Jianhua Hou, Haodong Jiang. Careful with the Ring: Enhanced Hybrid Decoding Attacks against Module/Ring-LWE. [ePrint 2026/366](https://eprint.iacr.org/2026/366).
+- Kathrin Hövelmanns, Eike Kiltz, Sven Schäge, Dominique Unruh. Generic Authenticated Key Exchange in the Quantum Random Oracle Model. [ePrint 2018/928](https://eprint.iacr.org/2018/928).
+- Kathrin Hövelmanns, Andreas Hülsing, Christian Majenz. Failing gracefully: Decryption failures and the Fujisaki-Okamoto transform. [ePrint 2022/365](https://eprint.iacr.org/2022/365).
+- Kathrin Hövelmanns, Mikhail Kudinov. Treating dishonest ciphertexts in post-quantum KEMs – explicit vs. implicit rejection in the FO transform. [ePrint 2025/062](https://eprint.iacr.org/2025/062).
+- Kathrin Hövelmanns, Andreas Hülsing, Christian Majenz, Fabrizio Sisinni. (Un)breakable curses - re-encryption in the Fujisaki-Okamoto transform. [ePrint 2025/299](https://eprint.iacr.org/2025/299).
+- Yevhen Hrubiian, Mykyta Redko, Tim Ruffing. Switch Commitments by Coincidence: Confidential Transactions Were Quantum-Upgradable All Along. [ePrint 2026/2173](https://eprint.iacr.org/2026/2173).
+- Yao-Ching Hsieh, Huijia Lin, Ji Luo. Attribute-Based Encryption for Circuits of Unbounded Depth from Lattices: Garbled Circuits of Optimal Size, Laconic Functional Evaluation, and More. [ePrint 2023/1716](https://eprint.iacr.org/2023/1716).
+- Yao-Ching Hsieh, Abhishek Jain, Brent Waters. New Applications of RSA. [ePrint 2026/2167](https://eprint.iacr.org/2026/2167).
+- Yuncong Hu, Kian Hooshmand, Harika Kalidhindi, Seung Jin Yang, Raluca Ada Popa. Merkle^2: A Low-Latency Transparency Log System. [ePrint 2021/453](https://eprint.iacr.org/2021/453).
+- Mingxing Hu. Post-Quantum Secure Deterministic Wallet: Stateless, Hot/Cold Setting, and More Secure. [ePrint 2023/062](https://eprint.iacr.org/2023/062).
+- Shuang Hu, Bingsheng Zhang, Cong Zhang, Kui Ren. On the Relationship between Public Key Primitives via Indifferentiability. [ePrint 2024/1419](https://eprint.iacr.org/2024/1419).
+- Yuncong Hu, Pratyush Mishra, Xiao Wang, Jie Xie, Kang Yang, Yu Yu, Yuwen Zhang. DFS: Delegation-friendly zkSNARK and Private Delegation of Provers. [ePrint 2025/296](https://eprint.iacr.org/2025/296).
+- Yuncong Hu, Chongrong Li, Zhi Qiu, Tiancheng Xie, Yue Ying, Jiaheng Zhang, Zhenfei Zhang. GKR for Boolean Circuits with Sub-linear RAM Operations. [ePrint 2025/717](https://eprint.iacr.org/2025/717).
+- Mi-Ying (Miryam) Huang, Xinyu Mao, Guangxu Yang, Jiapeng Zhang. Communication Lower Bounds of Key-Agreement Protocols via Density Increment Arguments. [ePrint 2023/1349](https://eprint.iacr.org/2023/1349).
+- Yizhi Huang, Rahul Ilango, Hanlin Ren. NP-Hardness of Approximating Meta-Complexity: A Cryptographic Approach. [ePrint 2023/528](https://eprint.iacr.org/2023/528).
+- Mi-Ying (Miryam) Huang, Baiyu Li, Xinyu Mao, Jiapeng Zhang. Fully Homomorphic Encryption with Efficient Public Verification. [ePrint 2024/1764](https://eprint.iacr.org/2024/1764).
+- Yu-Hsuan Huang, Andreas Hülsing, Varun Maram, Silvia Ritsch, Abishanka Saha. Feistel Tools: Reprogramming and Query-Recording for QRPs. [ePrint 2026/146](https://eprint.iacr.org/2026/146).
+- Yu-Hsuan Huang, Heming Liao. Multi-Reprogramming with Quantum Advice in the Quantum Random Oracle Model. [ePrint 2026/2140](https://eprint.iacr.org/2026/2140).
+- Kexi Huang, Yanpei Guo, Wenjie Qu, Jiaheng Zhang. Linear-Time, Constant-Depth Blind Polynomial Commitments from Generalized RAA Codes, with an End-to-End Blind SNARK Implementation. [ePrint 2026/487](https://eprint.iacr.org/2026/487).
+- Pavel Hubáček, Daniel Wichs. On the Communication Complexity of Secure Function Evaluation with Long Output. [ePrint 2014/669](https://eprint.iacr.org/2014/669).
+- Janik Huth, Antoine Joux, Giacomo Santato. Fherret: Proof of FHE Correct-and-Honest Evaluation with Circuit Privacy from MPCitH. [ePrint 2025/700](https://eprint.iacr.org/2025/700).
+- Andreas Hülsing, Joost Rijneveld, Fang Song. Mitigating Multi-Target Attacks in Hash-based Signatures. [ePrint 2015/1256](https://eprint.iacr.org/2015/1256).
+- Andreas Hülsing, Mikhail Kudinov. Recovering the tight security proof of $SPHINCS^{+}$. [ePrint 2022/346](https://eprint.iacr.org/2022/346).
+- Andreas Hülsing, David Joseph, Christian Majenz, Anand Kumar Narayanan. On round elimination for special-sound multi-round identification and the generality of the hypercube for MPCitH. [ePrint 2024/904](https://eprint.iacr.org/2024/904).
+- Andreas Hülsing, Mikhail Kudinov, Christian Majenz. Hybrid-query bounds with partial input control - framework and application to tight M-eTCR. [ePrint 2025/633](https://eprint.iacr.org/2025/633).
+- Intak Hwang, Hyeonbum Lee, Jinyeong Seo, Yongsoo Song. Practical Zero-Knowledge PIOP for Maliciously Secure Multiparty Homomorphic Encryption. [ePrint 2024/1879](https://eprint.iacr.org/2024/1879).
+- Intak Hwang, Jinyeong Seo, Yongsoo Song. Concretely Efficient Lattice-based Polynomial Commitment from Standard Assumptions. [ePrint 2024/306](https://eprint.iacr.org/2024/306).
+- Yisol Hwang, Shuichi Katsumata, Seonhong Min, Guilhem Niot, Yongsoo Song. Proving Threshold Regev PKE from Adaptive Hint-MLWE: Efficient, Non-interactive, and CCA Secure. [ePrint 2026/1585](https://eprint.iacr.org/2026/1585).
+- Vincenzo Iovino. Efficient Perfectly Sound One-message Zero-Knowledge Proofs via Oracle-aided Simulation. [ePrint 2019/745](https://eprint.iacr.org/2019/745).
+- Yuval Ishai, Eyal Kushilevitz, Rafail Ostrovsky, Amit Sahai. Cryptography from Anonymity. [ePrint 2006/084](https://eprint.iacr.org/2006/084).
+- Yuval Ishai, Mor Weiss, Guang Yang. Making the Best of a Leaky Situation: Zero-Knowledge PCPs from Leakage-Resilient Circuits. [ePrint 2015/1055](https://eprint.iacr.org/2015/1055).
+- Yuval Ishai, Rafail Ostrovsky, Vassilis Zikas. Secure Multi-Party Computation with Identifiable Abort. [ePrint 2015/325](https://eprint.iacr.org/2015/325).
+- Yuval Ishai, Hang Su, David J. Wu. Shorter and Faster Post-Quantum Designated-Verifier zkSNARKs from Lattices. [ePrint 2021/977](https://eprint.iacr.org/2021/977).
+- Yuval Ishai, Elaine Shi, Daniel Wichs. PIR with Client-Side Preprocessing: Information-Theoretic Constructions and Lower Bounds. [ePrint 2024/976](https://eprint.iacr.org/2024/976).
+- Yuval Ishai, Hugo Krawczyk, Tal Rabin. Compressing Correlations via Secret Replication: PCFs from Symmetric Cryptography. [ePrint 2026/1355](https://eprint.iacr.org/2026/1355).
+- Tetsu Iwata, Bart Mennink, Damian Vizár. CENC is Optimally Secure. [ePrint 2016/1087](https://eprint.iacr.org/2016/1087).
+- Kelsey A. Jackson, Carl A. Miller, Daochen Wang. Evaluating the security of CRYSTALS-Dilithium in the quantum random oracle model. [ePrint 2023/1968](https://eprint.iacr.org/2023/1968).
+- Joseph Jaeger, Stefano Tessaro. Expected-Time Cryptography: Generic Techniques and Applications to Concrete Soundness. [ePrint 2020/1213](https://eprint.iacr.org/2020/1213).
+- Joseph Jaeger, Nirvan Tyagi. Handling Adaptive Compromise for Practical Encryption Schemes. [ePrint 2020/765](https://eprint.iacr.org/2020/765).
+- Joseph Jaeger. Let Attackers Program Ideal Models: Modularity and Composability for Adaptive Compromise. [ePrint 2024/727](https://eprint.iacr.org/2024/727).
+- Joseph Jaeger. Nonadaptive One-Way to Hiding Implies Adaptive Quantum Reprogramming. [ePrint 2024/797](https://eprint.iacr.org/2024/797).
+- Zahra Jafargholi, Chethan Kamath, Karen Klein, Ilan Komargodski, Krzysztof Pietrzak, Daniel Wichs. Be Adaptive, Avoid Overcommitting. [ePrint 2017/515](https://eprint.iacr.org/2017/515).
+- Abhishek Jain, Zhengzhong Jin. Non-Interactive Zero Knowledge from Sub-exponential DDH. [ePrint 2021/514](https://eprint.iacr.org/2021/514).
+- Abhishek Jain, Surya Mathialagan, Brent Waters. Incrementally Verifiable Computation without Extraction. [ePrint 2026/2219](https://eprint.iacr.org/2026/2219).
+- Sashidhar Jakkamsetti, Zeyu Liu, Varun Madathil. Scalable Private Signaling. [ePrint 2023/572](https://eprint.iacr.org/2023/572).
+- Samuel Jaques, Michael Naehrig, Martin Roetteler, Fernando Virdia. Implementing Grover oracles for quantum key search on AES and LowMC. [ePrint 2019/1146](https://eprint.iacr.org/2019/1146).
+- Samuel Jaques, Michael Lodder, Hart Montgomery. ALLOSAUR: Accumulator with Low-Latency Oblivious Sublinear Anonymous credential Updates with Revocations. [ePrint 2022/1362](https://eprint.iacr.org/2022/1362).
+- Marek Jawurek, Florian Kerschbaum, Claudio Orlandi. Zero-Knowledge Using Garbled Circuits: How To Prove Non-Algebraic Statements Efficiently. [ePrint 2013/073](https://eprint.iacr.org/2013/073).
+- Sönke Jendral. A Single Trace Fault Injection Attack on Hedged CRYSTALS-Dilithium. [ePrint 2024/238](https://eprint.iacr.org/2024/238).
+- Sönke Jendral, Elena Dubrova. Side-Channel and Fault Injection Attacks on VOLEitH Signature Schemes: A Case Study of Masked FAEST. [ePrint 2025/378](https://eprint.iacr.org/2025/378).
+- Corentin Jeudy, Olivier Sanders. Lattice EPID with Efficient Revocation. [ePrint 2025/1225](https://eprint.iacr.org/2025/1225).
+- Corentin Jeudy, Olivier Sanders. Compact Lattice Anonymous Credentials from Tighter Approximate Range Proofs. [ePrint 2026/1920](https://eprint.iacr.org/2026/1920).
+- Mahabir Prasad Jhanwar, Pratyush Ranjan Tiwari. Trading Accumulation Size for Witness Size: A Merkle Tree Based Universal Accumulator Via Subset Differences. [ePrint 2019/1186](https://eprint.iacr.org/2019/1186).
+- Yuhao Jia, Zhe Li, Chaoping Xing, Yizhou Yao, Chen Yuan, Jielong Zhang. ReedWeave: Faster Reed-Solomon Polynomial Commitments from Interleaving and Folding. [ePrint 2026/2147](https://eprint.iacr.org/2026/2147).
+- Kunming Jiang, Devora Chait-Roth, Zachary DeStefano, Michael Walfish, Thomas Wies. Less is more: refinement proofs for probabilistic proofs. [ePrint 2022/1557](https://eprint.iacr.org/2022/1557).
+- Zhengzhong Jin, Yunlei Zhao. Optimal Key Consensus in Presence of Noise. [ePrint 2017/1058](https://eprint.iacr.org/2017/1058).
+- Haoxiang Jin, Feng-Hao Liu, Zhedong Wang, Dawu Gu. Discrete Gaussians Modulo Sub-Lattices: New Leftover Hash Lemmas for Discrete Gaussians. [ePrint 2024/1695](https://eprint.iacr.org/2024/1695).
+- Zhengzhong Jin, Yael Tauman Kalai, Alex Lombardi, Surya Mathialagan. Universal SNARGs for NP from Proofs of Correctness. [ePrint 2024/2015](https://eprint.iacr.org/2024/2015).
+- Aram Jivanyan. Lelantus: A New Design for Anonymous and Confidential Cryptocurrencies. [ePrint 2019/373](https://eprint.iacr.org/2019/373).
+- Aram Jivanyan, Aaron Feickert. Lelantus Spark: Secure and Flexible Private Transactions. [ePrint 2021/1173](https://eprint.iacr.org/2021/1173).
+- Sunghyeon Jo. Reed–Solomon Mutual Correlated Agreement Beyond the Johnson Radius. [ePrint 2026/1432](https://eprint.iacr.org/2026/1432).
+- Sunghyeon Jo. Interleaving Stability for Mutual Correlated Agreement and Curve Decodability. [ePrint 2026/891](https://eprint.iacr.org/2026/891).
+- Antoine Joux, Hunter Kippen, Julian Loss. A Concrete Analysis of Wagner's $k$-List Algorithm over $`\mathbb{Z}_p`$. [ePrint 2024/282](https://eprint.iacr.org/2024/282).
+- Antoine Joux, Julian Loss, Giacomo Santato. Dimensional e$`\mathsf{ROS}`$ion: Improving the $\mathsf{ROS}$ Attack with Decomposition in Higher Bases. [ePrint 2025/306](https://eprint.iacr.org/2025/306).
+- Marcos A. Simplicio Jr., Eduardo Lopes Cominetti, Harsh Kupwade Patil, Jefferson E. Ricardini, Leonardo T. D. Ferraz, Marcos Vinicius M. Silva. A privacy-preserving method for temporarily linking/revoking pseudonym certificates in vehicular networks. [ePrint 2018/185](https://eprint.iacr.org/2018/185).
+- Ari Juels, Stephen A. Weis. Defining Strong Privacy for RFID. [ePrint 2006/137](https://eprint.iacr.org/2006/137).
+- Charanjit Jutla, Moti Yung. PayTree: "Amortized Signature" for Flexible Micro-Payments. [ePrint 2012/010](https://eprint.iacr.org/2012/010).
+- Charanjit Jutla, Arnab Roy. Switching Lemma for Bilinear Tests and Constant-size NIZK Proofs for Linear Subspaces. [ePrint 2013/670](https://eprint.iacr.org/2013/670).
+- Charanjit S. Jutla, Rohit Nema, Arnab Roy. Partial Fraction Techniques for Cryptography. [ePrint 2025/2081](https://eprint.iacr.org/2025/2081).
+- George Kadianakis, Arantxa Zapico, Hossein Hafezi, Benedikt Bünz. KZH-Fold: Accountable Voting from Sublinear Accumulation. [ePrint 2025/144](https://eprint.iacr.org/2025/144).
+- Yael Tauman Kalai, Ran Raz, Ron D. Rothblum. How to Delegate Computations: The Power of No-Signaling Proofs. [ePrint 2013/862](https://eprint.iacr.org/2013/862).
+- Yael Tauman Kalai, Omer Paneth. Delegating RAM Computations. [ePrint 2015/957](https://eprint.iacr.org/2015/957).
+- Yael Tauman Kalai, Vinod Vaikuntanathan, Rachel Yun Zhang. Somewhere Statistical Soundness, Post-Quantum Security, and SNARGs. [ePrint 2021/788](https://eprint.iacr.org/2021/788).
+- Yael Kalai, Omer Paneth, Lisa Yang. How to Delegate Computations Publicly. [ePrint 2019/603](https://eprint.iacr.org/2019/603).
+- Yael Tauman Kalai, Dakshita Khurana. Non-Interactive Non-Malleability from Quantum Supremacy. [ePrint 2018/1118](https://eprint.iacr.org/2018/1118).
+- Yael Tauman Kalai, Alex Lombardi, Vinod Vaikuntanathan, Daniel Wichs. Boosting Batch Arguments and RAM Delegation. [ePrint 2022/1320](https://eprint.iacr.org/2022/1320).
+- Daniel Kales, Greg Zaverucha. An Attack on Some Signature Schemes Constructed From Five-Pass Identification Schemes. [ePrint 2020/837](https://eprint.iacr.org/2020/837).
+- Daniel Kales, Greg Zaverucha. Efficient Lifting for Shorter Zero-Knowledge Proofs and Post-Quantum Signatures. [ePrint 2022/588](https://eprint.iacr.org/2022/588).
+- Seny Kamara, Tarik Moataz. Encrypted Multi-Maps with Computationally-Secure Leakage. [ePrint 2018/978](https://eprint.iacr.org/2018/978).
+- Chethan Kamath, Karen Klein, Krzysztof Pietrzak, Michael Walter. The Cost of Adaptivity in Security Games on Graphs. [ePrint 2021/059](https://eprint.iacr.org/2021/059).
+- Rio Kanehiro, Yohei Watanabe, Mitsugu Iwamoto. Hybrid PoA on Aztec: Proof of Asset Ownership over Public and Private Balances via Hierarchical Proof-Carrying Data. [ePrint 2026/874](https://eprint.iacr.org/2026/874).
+- Matthias J. Kannwischer, Aymeric Genêt, Denis Butin, Juliane Krämer, Johannes Buchmann. Differential Power Analysis of XMSS and SPHINCS. [ePrint 2018/673](https://eprint.iacr.org/2018/673).
+- Matthias J. Kannwischer, Joost Rijneveld, Peter Schwabe, Ko Stoffelen. pqm4: Testing and Benchmarking NIST PQC on ARM Cortex-M4. [ePrint 2019/844](https://eprint.iacr.org/2019/844).
+- Gabriel Kaptchuk, Ian Miers, Matthew Green. Giving State to the Stateless: Augmenting Trustworthy Computation with Ledgers. [ePrint 2017/201](https://eprint.iacr.org/2017/201).
+- Dimitris Karakostas, Aggelos Kiayias. Securing Proof-of-Work Ledgers via Checkpointing. [ePrint 2020/173](https://eprint.iacr.org/2020/173).
+- Patrick Karl, Jonas Schupp, Georg Sigl. The Impact of Hash Primitives and Communication Overhead for Hardware-Accelerated SPHINCS+. [ePrint 2023/1767](https://eprint.iacr.org/2023/1767).
+- Aniket Kate, Pratyay Mukherjee, Hamza Saleem, Pratik Sarkar, Bhaskar Roberts. ANARKey: A New Approach to (Socially) Recover Keys. [ePrint 2025/551](https://eprint.iacr.org/2025/551).
+- Shuichi Katsumata, Shota Yamada, Takashi Yamakawa. Tighter Security Proofs for GPV-IBE in the Quantum Random Oracle Model. [ePrint 2018/451](https://eprint.iacr.org/2018/451).
+- Shuichi Katsumata, Shota Yamada. Group Signatures without NIZK: From Lattices in the Standard Model. [ePrint 2019/221](https://eprint.iacr.org/2019/221).
+- Shuichi Katsumata, Ryo Nishimaki, Shota Yamada, Takashi Yamakawa. Exploring Constructions of Compact NIZKs from Various Assumptions. [ePrint 2019/623](https://eprint.iacr.org/2019/623).
+- Shuichi Katsumata, Kris Kwiatkowski, Federico Pintore, Thomas Prest. Scalable Ciphertext Compression Techniques for Post-Quantum KEMs and their Applications. [ePrint 2020/1107](https://eprint.iacr.org/2020/1107).
+- Shuichi Katsumata, Ryo Nishimaki, Shota Yamada, Takashi Yamakawa. Round-Optimal Blind Signatures in the Plain Model from Classical and Quantum Standard Assumptions. [ePrint 2021/306](https://eprint.iacr.org/2021/306).
+- Shuichi Katsumata. A New Simple Technique to Bootstrap Various Lattice Zero-Knowledge Proofs to QROM Secure NIZKs. [ePrint 2021/927](https://eprint.iacr.org/2021/927).
+- Shuichi Katsumata, Yi-Fu Lai, Michael Reichle. Breaking Parallel ROS: Implication for Isogeny and Lattice-based Blind Signatures. [ePrint 2023/1603](https://eprint.iacr.org/2023/1603).
+- Shuichi Katsumata, Michael Reichle, Kaoru Takemure. Adaptively Secure 5 Round Threshold Signatures from MLWE/MSIS and DL with Rewinding. [ePrint 2024/1033](https://eprint.iacr.org/2024/1033).
+- Assimakis Kattis, Konstantin Panarin, Alexander Vlasov. RedShift: Transparent SNARKs from List Polynomial Commitments. [ePrint 2019/1400](https://eprint.iacr.org/2019/1400).
+- Assimakis Kattis, Joseph Bonneau. Proof of Necessary Work: Succinct State Verification with Fairness Guarantees. [ePrint 2020/190](https://eprint.iacr.org/2020/190).
+- Jonathan Katz, Yehuda Lindell. Collusion-Free Multiparty Computation in the Mediated Model. [ePrint 2008/533](https://eprint.iacr.org/2008/533).
+- Jonathan Katz. Signature Schemes with Bounded Leakage Resilience. [ePrint 2009/220](https://eprint.iacr.org/2009/220).
+- Jonathan Katz, Vladimir Kolesnikov, Xiao Wang. Improved Non-Interactive Zero Knowledge with Applications to Post-Quantum Signatures. [ePrint 2018/475](https://eprint.iacr.org/2018/475).
+- Darya Kaviani, Deevashwer Rathee, Bhargav Annem, Raluca Ada Popa. Myco: Unlocking Polylogarithmic Accesses in Metadata-Private Messaging. [ePrint 2025/687](https://eprint.iacr.org/2025/687).
+- Jingyu Ke, Boxuan Liang, Guoqiang Li. Consistency Verification for Zero-Knowledge Virtual Machine on Circuit-Irrelevant Representation. [ePrint 2025/2204](https://eprint.iacr.org/2025/2204).
+- John Kelsey, Nathalie Lang, Stefan Lucks. Coalition and Threshold Hash-Based Signatures. [ePrint 2022/241](https://eprint.iacr.org/2022/241).
+- Victor Youdom Kemmoe, Anna Lysyanskaya, Ngoc Khanh Nguyen. Lattice-Based Accumulator and Application to Anonymous Credential Revocation. [ePrint 2025/1099](https://eprint.iacr.org/2025/1099).
+- Thomas Kerber, Markulf Kohlweiss, Aggelos Kiayias, Vassilis Zikas. Ouroboros Crypsinous: Privacy-Preserving Proof-of-Stake. [ePrint 2018/1132](https://eprint.iacr.org/2018/1132).
+- Thomas Kerber, Aggelos Kiayias, Markulf Kohlweiss. Kachina - Foundations of Private Smart Contracts. [ePrint 2020/543](https://eprint.iacr.org/2020/543).
+- Irakliy Khaburzaniya, Konstantinos Chalkias, Kevin Lewi, Harjasleen Malvai. Aggregating and thresholdizing hash-based signatures using STARKs. [ePrint 2021/1048](https://eprint.iacr.org/2021/1048).
+- Rami Khalil, Alexei Zamyatin, Guillaume Felley, Pedro Moreno-Sanchez, Arthur Gervais. Commit-Chains: Secure, Scalable Off-Chain Payments. [ePrint 2018/642](https://eprint.iacr.org/2018/642).
+- Dmitry Khovratovich, Ron D. Rothblum, Lev Soukhanov. How to Prove False Statements: Practical Attacks on Fiat-Shamir. [ePrint 2025/118](https://eprint.iacr.org/2025/118).
+- Dmitry Khovratovich, Mikhail Vladimirov, Benedikt Wagner. Data Matching in Unequal Worlds and Applications to Smart Contracts. [ePrint 2025/1500](https://eprint.iacr.org/2025/1500).
+- Dmitry Khovratovich, Mikhail Kudinov, Benedikt Wagner. At the Top of the Hypercube – Better Size-Time Tradeoffs for Hash-Based Signatures. [ePrint 2025/889](https://eprint.iacr.org/2025/889).
+- Aggelos Kiayias, Stavros Papadopoulos, Nikos Triandopoulos, Thomas Zacharias. Delegatable Pseudorandom Functions and Applications. [ePrint 2013/379](https://eprint.iacr.org/2013/379).
+- Aggelos Kiayias, Marc Roeschlin, Polina Vinogradova, Daniel Morales, Pyrros Chaidos. Cavefish: Communication-Optimal Light Client Protocol for UTxO Ledgers. [ePrint 2026/217](https://eprint.iacr.org/2026/217).
+- Aggelos Kiayias, Andrew Miller, Dionysis Zindros. Non-Interactive Proofs of Proof-of-Work. [ePrint 2017/963](https://eprint.iacr.org/2017/963).
+- Lucianna Kiffer, Joachim Neu, Srivatsan Sridhar, Aviv Zohar, David Tse. Nakamoto Consensus under Bounded Processing Capacity. [ePrint 2023/381](https://eprint.iacr.org/2023/381).
+- Eike Kiltz, Anton Mityagin, Saurabh Panjwani, Barath Raghavan. Append-Only Signatures. [ePrint 2005/124](https://eprint.iacr.org/2005/124).
+- Eike Kiltz, Adam O'Neill, Adam Smith. Instantiability of RSA-OAEP under Chosen-Plaintext Attack. [ePrint 2011/559](https://eprint.iacr.org/2011/559).
+- Eike Kiltz, Daniel Masny, Jiaxin Pan. Optimal Security Proofs for Signatures from Identification Schemes. [ePrint 2016/191](https://eprint.iacr.org/2016/191).
+- Eike Kiltz, Vadim Lyubashevsky, Christian Schaffner. A Concrete Treatment of Fiat-Shamir Signatures in the Quantum Random-Oracle Model. [ePrint 2017/916](https://eprint.iacr.org/2017/916).
+- Sam Kim, David J. Wu. Multi-Theorem Preprocessing NIZKs from Lattices. [ePrint 2018/272](https://eprint.iacr.org/2018/272).
+- Duhyeong Kim, Dongwon Lee, Jinyeong Seo, Yongsoo Song. Toward Practical Lattice-based Proof of Knowledge from Hint-MLWE. [ePrint 2023/623](https://eprint.iacr.org/2023/623).
+- Seongkwang Kim, Byeonghak Lee, Mincheol Son. Relaxed Vector Commitment for Shorter Signatures. [ePrint 2024/1004](https://eprint.iacr.org/2024/1004).
+- Seongkwang Kim, Byeonghak Lee, Mincheol Son. Shorter VOLE-in-the-Head-based Signatures from Vector Semi-Commitment. [ePrint 2025/1077](https://eprint.iacr.org/2025/1077).
+- Jiwon Kim, Abhiram Kothapalli, Orestis Chardouvelis, Riad S. Wahby, Paul Grubbs. ALPACA: Anonymous Blocklisting with Constant-Sized Updatable Proofs. [ePrint 2025/767](https://eprint.iacr.org/2025/767).
+- Sunyeop Kim. Improved Soundness for Compressed Permutation Oracles and Tight Quantum Preimage and Collision Bounds for the Sponge. [ePrint 2026/2135](https://eprint.iacr.org/2026/2135).
+- YoungBeom Kim, Christine van Vredendaal, Gustavo Banegas, Seog Chung Seo. Low-Stack HAETAE for Memory-Constrained Microcontrollers. [ePrint 2026/635](https://eprint.iacr.org/2026/635).
+- Elena Kirshanova, Ekaterina Malygina. Construction-D lattice from Garcia-Stichtenoth tower code. [ePrint 2023/1730](https://eprint.iacr.org/2023/1730).
+- Fuyuki Kitagawa, Tomoyuki Morimae, Ryo Nishimaki, Takashi Yamakawa. Quantum Public-Key Encryption with Tamper-Resilient Public Keys from One-Way Functions. [ePrint 2023/490](https://eprint.iacr.org/2023/490).
+- Susumu Kiyoshima. Black-Box Impossibilities of Obtaining 2-Round Weak ZK and Strong WI from Polynomial Hardness. [ePrint 2021/1214](https://eprint.iacr.org/2021/1214).
+- Dusan Klinec, Vashek Matyas. Privacy-friendly Monero transaction signing on a hardware wallet, extended version. [ePrint 2020/281](https://eprint.iacr.org/2020/281).
+- Michael Klooß, Russell W. F. Lai, Ngoc Khanh Nguyen, Michał Osadnik, Lorenzo Tucci. RoKoko: Lattice-based Succinct Arguments, a Committed Refinement. [ePrint 2026/575](https://eprint.iacr.org/2026/575).
+- Michael Klooß, Michael Reichle, Benedikt Wagner. Practical Blind Signatures in Pairing-Free Groups. [ePrint 2024/1378](https://eprint.iacr.org/2024/1378).
+- Michael Klooß, Russell W. F. Lai, Ngoc Khanh Nguyen, Michał Osadnik. RoK, Paper, SISsors – Toolkit for Lattice-based Succinct Arguments. [ePrint 2024/1972](https://eprint.iacr.org/2024/1972).
+- Michael Klooß, Russell W. F. Lai, Ngoc Khanh Nguyen, Michał Osadnik. RoK and Roll – Verifier-Efficient Random Projection for $\tilde{O}(\lambda)$-size Lattice Arguments. [ePrint 2025/1220](https://eprint.iacr.org/2025/1220).
+- Michael Klooß, Russell W. F. Lai, Jan Niklas Siemer, Monisha Swarnakar. Scalable Registration-Based Encryption from Lattices. [ePrint 2026/717](https://eprint.iacr.org/2026/717).
+- Nadim Kobeissi. Verification Facade: Masquerading Insecure Cryptographic Implementations as Verified Code. [ePrint 2026/670](https://eprint.iacr.org/2026/670).
+- Dmitry Kogan, Henry Corrigan-Gibbs. Private Blocklist Lookups with Checklist. [ePrint 2021/345](https://eprint.iacr.org/2021/345).
+- Markulf Kohlweiss, Ian Miers. Accountable Tracing Signatures. [ePrint 2014/824](https://eprint.iacr.org/2014/824).
+- Tohru Kohrita, Maksim Nikolaev, Javier Silva. BOIL: Proof-Carrying Data from Accumulation of Correlated Holographic IOPs. [ePrint 2024/1993](https://eprint.iacr.org/2024/1993).
+- Arman Kolozyan, Bram Vandenbogaerde, Janwillem Swalens, Lode Hoste, Stefanos Chaliasos, Coen De Roover. Language-Agnostic Detection of Computation-Constraint Inconsistencies in ZKP Programs via Value Inference. [ePrint 2025/2120](https://eprint.iacr.org/2025/2120).
+- Ilan Komargodski, Moni Naor, Eylon Yogev. Collision Resistant Hashing for Paranoids: Dealing with Multiple Collisions. [ePrint 2017/486](https://eprint.iacr.org/2017/486).
+- Scott Duke Kominers, Justin Thaler, Kai Zhe Zheng. The One-and-a-Half Johnson Bound Is Tight for Proximity Gaps of General Linear Codes. [ePrint 2026/1894](https://eprint.iacr.org/2026/1894).
+- Chelsea Komlo, Ian Goldberg. FROST: Flexible Round-Optimized Schnorr Threshold Signatures. [ePrint 2020/852](https://eprint.iacr.org/2020/852).
+- Chelsea Komlo, Ian Goldberg. Arctic: Lightweight and Stateless Threshold Schnorr Signatures. [ePrint 2024/466](https://eprint.iacr.org/2024/466).
+- Yashvanth Kondi, abhi shelat. Improved Straight-Line Extraction in the Random Oracle Model With Applications to Signature Aggregation. [ePrint 2022/393](https://eprint.iacr.org/2022/393).
+- Yashvanth Kondi, Claudio Orlandi, Lawrence Roy. Two-Round Stateless Deterministic Two-Party Schnorr Signatures From Pseudorandom Correlation Functions. [ePrint 2023/216](https://eprint.iacr.org/2023/216).
+- Yashvanth Kondi, Naman Kumar. A Black-Box Impossibility Result for Threshold Signing Standard Hash-Based Signatures. [ePrint 2026/2194](https://eprint.iacr.org/2026/2194).
+- Venkata Koppula, Allison Bishop Lewko, Brent Waters. Indistinguishability Obfuscation for Turing Machines with Unbounded Memory. [ePrint 2014/925](https://eprint.iacr.org/2014/925).
+- Ahmed Kosba, Zhichao Zhao, Andrew Miller, Yi Qian, Hubert Chan, Charalampos Papamanthou, Rafael Pass, abhi shelat, Elaine Shi. C$`\emptyset`$C$`\emptyset`$: A Framework for Building Composable Zero-Knowledge Proofs. [ePrint 2015/1093](https://eprint.iacr.org/2015/1093).
+- Ahmed Kosba, Andrew Miller, Elaine Shi, Zikai Wen, Charalampos Papamanthou. Hawk: The Blockchain Model of Cryptography and Privacy-Preserving Smart Contracts. [ePrint 2015/675](https://eprint.iacr.org/2015/675).
+- Kari Kostiainen, Sven Gnap, Ghassan Karame. Censorship-Resilient and Confidential Collateralized Second-Layer Payments. [ePrint 2022/1520](https://eprint.iacr.org/2022/1520).
+- Marcin Kostrzewa, Matthew Klein, Ara Adkins, Grzegorz Świrski, Wojciech Żmuda. Keccacheck: towards a SNARK friendly Keccak. [ePrint 2025/1764](https://eprint.iacr.org/2025/1764).
+- Haruhisa Kosuge, Keita Xagawa. New Security Proofs of MPC-in-the-Head Signatures in the Quantum Random Oracle Model. [ePrint 2025/1999](https://eprint.iacr.org/2025/1999).
+- Haruhisa Kosuge, Keita Xagawa. The Security of ML-DSA against Fault-Injection Attacks. [ePrint 2025/904](https://eprint.iacr.org/2025/904).
+- Haruhisa Kosuge, Koutarou Suzuki. Generic Ring-Signature Transforms for Fiat-Shamir with Aborts and Hash-and-Sign with Retry. [ePrint 2026/1731](https://eprint.iacr.org/2026/1731).
+- Abhiram Kothapalli, Srinath Setty, Ioanna Tzialla. Nova: Recursive Zero-Knowledge Arguments from Folding Schemes. [ePrint 2021/370](https://eprint.iacr.org/2021/370).
+- Abhiram Kothapalli, Srinath Setty. SuperNova: Proving universal machine executions without universal circuits. [ePrint 2022/1758](https://eprint.iacr.org/2022/1758).
+- Abhiram Kothapalli, Srinath Setty. HyperNova: Recursive arguments for customizable constraint systems. [ePrint 2023/573](https://eprint.iacr.org/2023/573).
+- Abhiram Kothapalli, Srinath Setty. NeutronNova: Group-based folding done right. [ePrint 2024/1606](https://eprint.iacr.org/2024/1606).
+- Abhiram Kothapalli, Sriram Sridhar, Arantxa Zapico. SAK: Sparse Arguments of Knowledge, from Sparse Lookup Arguments. [ePrint 2026/2143](https://eprint.iacr.org/2026/2143).
+- Arad Kotzer, Ori Rottenstreich. Privacy Comparison for Bitcoin Light Client Implementations. [ePrint 2024/1415](https://eprint.iacr.org/2024/1415).
+- Stefan Kölbl, Jade Philipoom. A note on SPHINCS+ parameter sets. [ePrint 2022/1725](https://eprint.iacr.org/2022/1725).
+- Elisabeth Krahmer, Peter Pessl, Georg Land, Tim Güneysu. Correction Fault Attacks on Randomized CRYSTALS-Dilithium. [ePrint 2024/138](https://eprint.iacr.org/2024/138).
+- Daniel Kraschewski, Hemanta K. Maji, Manoj Prabhakaran, Amit Sahai. A Full Characterization of Completeness for Two-party Randomized Function Evaluation. [ePrint 2014/080](https://eprint.iacr.org/2014/080).
+- Toomas Krips, Pille Pullonen-Raudvere. Multi-Party Distributed Point Functions with Polylogarithmic Key Size from Invariants of Matrices. [ePrint 2025/978](https://eprint.iacr.org/2025/978).
+- Veronika Kuchta, Amin Sakzad, Damien Stehlé, Ron Steinfeld, Shi-Feng Sun. Measure-Rewind-Measure: Tighter Quantum Random Oracle Model Proofs for One-Way to Hiding and CCA Security. [ePrint 2021/454](https://eprint.iacr.org/2021/454).
+- Mikhail Kudinov, Andreas Hülsing, Eyal Ronen, Eylon Yogev. SPHINCS+C: Compressing SPHINCS+ With (Almost) No Cost. [ePrint 2022/778](https://eprint.iacr.org/2022/778).
+- Mikhail Kudinov, Jonas Nick. Hash-based Signature Schemes for Bitcoin. [ePrint 2025/2203](https://eprint.iacr.org/2025/2203).
+- Mikhail Kudinov, Benedikt Wagner, Emile Wambsgans. The Exact Bit Security of Hash-Based Signatures. [ePrint 2026/2626](https://eprint.iacr.org/2026/2626).
+- Mukul Kulkarni, Keita Xagawa. Strong Existential Unforgeability and BUFF Securities of MPC-in-the-Head Signatures. [ePrint 2024/1069](https://eprint.iacr.org/2024/1069).
+- Yuki Kume, Ron Steinfeld, Amin Sakzad, Mert Yassi. LUNA+: More Succinct Post-Quantum ZK-SNARKs from Computational Privacy. [ePrint 2026/1639](https://eprint.iacr.org/2026/1639).
+- Shuto Kuriyama, Russell W. F. Lai, Michał Osadnik, Lorenzo Tucci. SALSAA – Sumcheck-Aided Lattice-based Succinct Arguments and Applications. [ePrint 2025/2124](https://eprint.iacr.org/2025/2124).
+- Erki Külaots, Helger Lipmaa, Roberto Parisella, Janno Siim. Special Soundness and Binding Properties: A Framework for Tightly Secure zk-SNARKs. [ePrint 2026/326](https://eprint.iacr.org/2026/326).
+- Carl Kwan, Quang Dao, Justin Thaler. Verifying Jolt zkVM Lookup Semantics. [ePrint 2024/1841](https://eprint.iacr.org/2024/1841).
+- Russell W. F. Lai, Viktoria Ronge, Tim Ruffing, Dominique Schröder, Sri Aravinda Krishnan Thyagarajan, Jiafan Wang. Omniring: Scaling Up Private Payments Without Trusted Setup - Formal Foundations and Constructions of Ring Confidential Transactions with Log-size Proofs. [ePrint 2019/580](https://eprint.iacr.org/2019/580).
+- Russell W. F. Lai, Giulio Malavolta, Nicholas Spooner. Quantum Rewinding for Many-Round Protocols. [ePrint 2022/889](https://eprint.iacr.org/2022/889).
+- Russell W. F. Lai, Giulio Malavolta. Subvector Commitments with Application to Succinct Arguments. [ePrint 2018/705](https://eprint.iacr.org/2018/705).
+- Adeline Langlois, Damien Stehlé. Worst-Case to Average-Case Reductions for Module Lattices. [ePrint 2012/090](https://eprint.iacr.org/2012/090).
+- Adeline Langlois, San Ling, Khoa Nguyen, Huaxiong Wang. Lattice-based Group Signature Scheme with Verifier-local Revocation. [ePrint 2014/033](https://eprint.iacr.org/2014/033).
+- Roman Langrehr. On the Multi-User Security of LWE-based NIKE. [ePrint 2023/1401](https://eprint.iacr.org/2023/1401).
+- Roman Langrehr. Limits on the Power of Constrained PRFs and Identity-based Cryptography. [ePrint 2025/1338](https://eprint.iacr.org/2025/1338).
+- Oleksandra Lapiha, Thomas Prest. A Lattice-Based IND-CCA Threshold KEM from the BCHK+ Transform. [ePrint 2025/1958](https://eprint.iacr.org/2025/1958).
+- Kasper Green Larsen, Tal Malkin, Omri Weinstein, Kevin Yeo. Lower Bounds for Oblivious Near-Neighbor Search. [ePrint 2019/377](https://eprint.iacr.org/2019/377).
+- Kasper Green Larsen, Maciej Obremski, Mark Simkin. Distributed Shuffling in Adversarial Environments. [ePrint 2022/560](https://eprint.iacr.org/2022/560).
+- Sven Laur, Helger Lipmaa. On the Feasibility of Consistent Computations. [ePrint 2006/088](https://eprint.iacr.org/2006/088).
+- Sven Laur, Jan Willemson, Bingsheng Zhang. Round-efficient Oblivious Database Manipulation. [ePrint 2011/429](https://eprint.iacr.org/2011/429).
+- Jooyoung Lee, Je Hong Park. Adaptive Preimage Resistance and Permutation-based Hash Functions. [ePrint 2009/066](https://eprint.iacr.org/2009/066).
+- Michael Z. Lee, Alan M. Dunn, Jonathan Katz, Brent Waters, Emmett Witchel. Anon-Pass: Practical Anonymous Subscriptions. [ePrint 2013/317](https://eprint.iacr.org/2013/317).
+- Jonathan Lee, Srinath Setty, Justin Thaler, Riad Wahby. Linear-time and post-quantum zero-knowledge SNARKs for R1CS. [ePrint 2021/030](https://eprint.iacr.org/2021/030).
+- Keewoo Lee, Yongdong Yeo. SophOMR: Improved Oblivious Message Retrieval from SIMD-Aware Homomorphic Compression. [ePrint 2024/1814](https://eprint.iacr.org/2024/1814).
+- Julia Len, Paul Grubbs, Thomas Ristenpart. Authenticated Encryption with Key Identification. [ePrint 2022/1680](https://eprint.iacr.org/2022/1680).
+- Derek Leung, Adam Suhl, Yossi Gilad, Nickolai Zeldovich. Vault: Fast Bootstrapping for the Algorand Cryptocurrency. [ePrint 2018/269](https://eprint.iacr.org/2018/269).
+- Derek Leung, Yossi Gilad, Sergey Gorbunov, Leonid Reyzin, Nickolai Zeldovich. Aardvark: An Asynchronous Authenticated Dictionary with Applications to Account-based Cryptocurrencies. [ePrint 2020/975](https://eprint.iacr.org/2020/975).
+- Kevin Lewi, Wonho Kim, Ilya Maykov, Stephen Weis. Securing Update Propagation with Homomorphic Hashing. [ePrint 2019/227](https://eprint.iacr.org/2019/227).
+- Xin Li, Fermi Ma, Willy Quach, Daniel Wichs. Leakage-Resilient Key Exchange and Two-Seed Extractors. [ePrint 2020/771](https://eprint.iacr.org/2020/771).
+- Aoxuan Li, Gabriele D’Angelo, Jacky Tang, Frank Fang, Baron Gong. An Auditable Confidentiality Protocol for Blockchain Transactions. [ePrint 2022/1672](https://eprint.iacr.org/2022/1672).
+- Jianwei Li, Michael Walter. Improving Convergence and Practicality of Slide-type Reductions. [ePrint 2023/140](https://eprint.iacr.org/2023/140).
+- Chongrong Li, Pengfei Zhu, Yun Li, Cheng Hong, Wenjie Qu, Jiaheng Zhang. HyperPianist: Pianist with Linear-Time Prover and Logarithmic Communication Cost. [ePrint 2024/1273](https://eprint.iacr.org/2024/1273).
+- Longcheng Li, Qian Li, Xingjian Li, Qipeng Liu. How (not) to Build Quantum PKE in Minicrypt. [ePrint 2024/830](https://eprint.iacr.org/2024/830).
+- Baoyu Li, Kang Yang, Qi Liu, Binwu Xiang, Xiaogang Zhou, Xiang Xie, Yu Yu. LetoPIR: Fast Keyword Private Information Retrieval with Logarithmic Communication. [ePrint 2026/1814](https://eprint.iacr.org/2026/1814).
+- Baiyu Li, Ting-Yuan Wang, Jiapeng Zhang. Beasley: Efficient Zero-Knowledge Proofs for Lattice-based Round-Optimal Oblivious Pseudorandom Functions. [ePrint 2026/2010](https://eprint.iacr.org/2026/2010).
+- Songsong Li, Zhe Li, Shu Liu, Chaoping Xing, Chen Yuan. FRI-Style Rank Metric PCS via FFT for Gabidulin Encoding. [ePrint 2026/2081](https://eprint.iacr.org/2026/2081).
+- Zhe Li, Chaoping Xing, Yizhou Yao, Chen Yuan, Ruiqi Zhu. How to Fold Linear Error-Correcting Codes with Optimal Proximity Gaps. [ePrint 2026/2133](https://eprint.iacr.org/2026/2133).
+- Mingyu Liang, Ioanna Karantaidou, Foteini Baldimtsi, Dov Gordon, Mayank Varia. ($\epsilon,\delta$)-indistinguishable Mixing for Cryptocurrencies. [ePrint 2021/1197](https://eprint.iacr.org/2021/1197).
+- Haofei Liang, Zeyu Liu, Yunhao Wang, Xiang Xie, Yu Yu, Fan Zhang. Relect: Single Secret Leader Election via FHE with Reduced Computation and Communication and Transparent Setup. [ePrint 2026/1619](https://eprint.iacr.org/2026/1619).
+- Heming Liao, Jiangxia Ge, Rui Xue, Xiaogang Zhou. Non-Adaptive One-Way to Hiding not only Implies Adaptive Quantum Reprogramming, but also Does Better. [ePrint 2025/1998](https://eprint.iacr.org/2025/1998).
+- Benoit Libert, Kenneth G. Paterson, Elizabeth A. Quaglia. Anonymous Broadcast Encryption: Adaptive Security and Efficient Constructions in the Standard Model. [ePrint 2011/476](https://eprint.iacr.org/2011/476).
+- Benoît Libert, Khoa Nguyen, Alain Passelègue, Radu Titiu. Simulation-Sound Arguments for LWE and Applications to KDM-CCA2 Security. [ePrint 2019/908](https://eprint.iacr.org/2019/908).
+- Hsiao-Ying Lin, Wen-Guey Tzeng. An Efficient Solution to The Millionaires' Problem Based on Homomorphic Encryption. [ePrint 2005/043](https://eprint.iacr.org/2005/043).
+- Hao Lin, Mingqiang Wang, Jincheng Zhuang, Yang Wang. Hardness of Entropic Module-LWE. [ePrint 2020/1238](https://eprint.iacr.org/2020/1238).
+- Wei-Kai Lin, Ethan Mook, Daniel Wichs. Doubly Efficient Private Information Retrieval and Fully Homomorphic RAM Computation from Ring LWE. [ePrint 2022/1703](https://eprint.iacr.org/2022/1703).
+- Fuchun Lin, Chaoping Xing, Yizhou Yao. More Efficient Zero-Knowledge Protocols over $`\mathbb{Z}_{2^k}`$ via Galois Rings. [ePrint 2023/150](https://eprint.iacr.org/2023/150).
+- Fuchun Lin, Chaoping Xing, Yizhou Yao. Interactive Line-Point Zero-Knowledge with Sublinear Communication and Linear Computation. [ePrint 2024/1431](https://eprint.iacr.org/2024/1431).
+- Xiuhan Lin, Mehdi Tibouchi, Yang Yu, Shiduo Zhang. Do Not Disturb a Sleeping Falcon: Floating-Point Error Sensitivity of the Falcon Sampler and Its Consequences. [ePrint 2024/1709](https://eprint.iacr.org/2024/1709).
+- Wei-Kai Lin, Ethan Mook, Daniel Wichs. Black Box Crypto is Useless for Doubly Efficient PIR. [ePrint 2025/552](https://eprint.iacr.org/2025/552).
+- Yini Lin, Hongxiao Wang, Muhammed F. Esgin, Amin Sakzad, Ron Steinfeld. Lemur+: Compact Post-Quantum Synchronized Multi-Signatures and Multi-Hop Aggregation. [ePrint 2026/2054](https://eprint.iacr.org/2026/2054).
+- Yehuda Lindell. An Efficient Transform from Sigma Protocols to NIZK with a CRS and Non-Programmable Random Oracle. [ePrint 2014/710](https://eprint.iacr.org/2014/710).
+- San Ling, Duong Hieu Phan, Damien Stehlé, Ron Steinfeld. Hardness of k-LWE and Applications in Traitor Tracing. [ePrint 2014/494](https://eprint.iacr.org/2014/494).
+- San Ling, Khoa Nguyen, Huaxiong Wang, Yanhong Xu. Accountable Tracing Signatures from Lattices. [ePrint 2018/1251](https://eprint.iacr.org/2018/1251).
+- Helger Lipmaa. On Black-Box Knowledge-Sound Commit-And-Prove SNARKs. [ePrint 2023/1416](https://eprint.iacr.org/2023/1416).
+- Helger Lipmaa, Roberto Parisella, Janno Siim. Constant-Size zk-SNARKs in ROM from Falsifiable Assumptions. [ePrint 2024/173](https://eprint.iacr.org/2024/173).
+- Tianren Liu, Vinod Vaikuntanathan. On Basing Private Information Retrieval on NP-Hardness. [ePrint 2015/1061](https://eprint.iacr.org/2015/1061).
+- Qipeng Liu, Mark Zhandry. On Finding Quantum Multi-collisions. [ePrint 2018/1096](https://eprint.iacr.org/2018/1096).
+- Qipeng Liu, Mark Zhandry. Revisiting Post-Quantum Fiat-Shamir. [ePrint 2019/262](https://eprint.iacr.org/2019/262).
+- Zeyu Liu, Eran Tromer. Oblivious Message Retrieval. [ePrint 2021/1256](https://eprint.iacr.org/2021/1256).
+- Qipeng Liu. Non-uniformity and Quantum Advice in the Random Oracle Model. [ePrint 2022/1384](https://eprint.iacr.org/2022/1384).
+- Jiahui Liu, Hart Montgomery, Mark Zhandry. Another Round of Breaking and Making Quantum Money: How to Not Build It from Lattices, and More. [ePrint 2022/1620](https://eprint.iacr.org/2022/1620).
+- Junrui Liu, Ian Kretz, Hanzhi Liu, Bryan Tan, Jonathan Wang, Yi Sun, Luke Pearson, Anders Miltner, Işıl Dillig, Yu Feng. Certifying Zero-Knowledge Circuits with Refinement Types. [ePrint 2023/547](https://eprint.iacr.org/2023/547).
+- Yanyi Liu, Noam Mazor, Rafael Pass. On Witness Encryption and Laconic Zero-Knowledge Arguments. [ePrint 2024/1932](https://eprint.iacr.org/2024/1932).
+- Tianyi Liu, Zhenfei Zhang, Yuncong Zhang, Wenqing Hu, Ye Zhang. Ceno: Non-uniform, Segment and Parallel Zero-knowledge Virtual Machine. [ePrint 2024/387](https://eprint.iacr.org/2024/387).
+- Zeyu Liu, Katerina Sotiraki, Eran Tromer, Yunhao Wang. Snake-eye Resistant PKE from LWE for Oblivious Message Retrieval and Robust Encryption. [ePrint 2024/510](https://eprint.iacr.org/2024/510).
+- Xuanming Liu, Zhelei Zhou, Yinghao Wang, Yanxin Pang, Jinye He, Bingsheng Zhang, Xiaohu Yang, Jiaheng Zhang. Scalable Collaborative zk-SNARK and Its Application to Fully Distributed Proof Delegation. [ePrint 2024/940](https://eprint.iacr.org/2024/940).
+- Shuiyin Liu, Amin Sakzad. Compact Lattice-Coded (Multi-Recipient) Kyber without CLT Independence Assumption. [ePrint 2025/1583](https://eprint.iacr.org/2025/1583).
+- Zeyu Liu, Katerina Sotiraki, Eran Tromer, Yunhao Wang. Lattice-based Multi-message Multi-recipient KEM/PKE with Malicious Security. [ePrint 2025/1655](https://eprint.iacr.org/2025/1655).
+- Xiangyu Liu. Traceability for Free: Traceable Ring Signatures Revisited. [ePrint 2025/1807](https://eprint.iacr.org/2025/1807).
+- Chenyang Liu, Xukun Wang, Zhifang Zhang. VIA: Communication-Efficient Single-Server Private Information Retrieval. [ePrint 2025/2074](https://eprint.iacr.org/2025/2074).
+- Fengrun Liu, Haofei Liang, Xiang Xie, Yu Yu, Wenting Zheng, Yuncong Hu. HasteBoots: Proving FHE Bootstrapping in Seconds. [ePrint 2025/261](https://eprint.iacr.org/2025/261).
+- Yunwen Liu, Bo Wang, Ren Zhang. Solving Data Availability Limitations in Client-Side Validation with UTxO Binding. [ePrint 2025/569](https://eprint.iacr.org/2025/569).
+- Tianyi Liu, Yupeng Zhang. Efficient SNARKs for Boolean Circuits via Sumcheck over Tower Fields. [ePrint 2025/594](https://eprint.iacr.org/2025/594).
+- Liqiang Liu, Tianren Liu. Batch IT-MAC: Program the Randomness in Succinct VOLE. [ePrint 2026/2159](https://eprint.iacr.org/2026/2159).
+- Guoxiao Liu, Zhuoqing Peng, Guowei Liu, Keting Jia, Xiaoyun Wang, Zongyue Wang, Junfeng Fan. Practical Null-Branch Witness Attacks on In-the-Head Signatures. [ePrint 2026/2235](https://eprint.iacr.org/2026/2235).
+- Alex Lombardi, Fermi Ma, Nicholas Spooner. Post-Quantum Zero Knowledge, Revisited (or: How to do Quantum Rewinding Undetectably). [ePrint 2021/1543](https://eprint.iacr.org/2021/1543).
+- James Lovejoy, Cory Fields, Madars Virza, Tyler Frederick, David Urness, Kevin Karwaski, Anders Brownworth, Neha Narula. A High Performance Payment Processing System Designed for Central Bank Digital Currencies. [ePrint 2022/163](https://eprint.iacr.org/2022/163).
+- Xianhui Lu, Yamin Liu, Zhenfei Zhang, Dingding Jia, Haiyang Xue, Jingnan He, Bao Li, Kunpeng Wang. LAC: Practical Ring-LWE Based Public-Key Encryption with Byte-Level Modulus. [ePrint 2018/1009](https://eprint.iacr.org/2018/1009).
+- Xingye Lu, Man Ho Au, Zhenfei Zhang. Raptor: A Practical Lattice-Based (Linkable) Ring Signature. [ePrint 2018/857](https://eprint.iacr.org/2018/857).
+- Xingye Lu, Man Ho Au, Zhenfei Zhang. (Linkable) Ring Signature from Hash-Then-One-Way Signature. [ePrint 2019/567](https://eprint.iacr.org/2019/567).
+- George Lu, Brent Waters. How to Sample a Discrete Gaussian (and more) from a Random Oracle. [ePrint 2022/1227](https://eprint.iacr.org/2022/1227).
+- Chuhan Lu, Nikhil Pappu. Notions of Quantum Reductions and Impossibility of Statistical NIZK. [ePrint 2024/1847](https://eprint.iacr.org/2024/1847).
+- Pengfei Lu, Zengpeng Li, Mei Wang. Authenticated and Incremental Single-Server Private Information Retrieval. [ePrint 2026/1077](https://eprint.iacr.org/2026/1077).
+- Wouter Lueks, Gergely Alpár, Jaap-Henk Hoepman, Pim Vullers. Fast Revocation of Attribute-Based Credentials for Both Users and Verifiers. [ePrint 2015/237](https://eprint.iacr.org/2015/237).
+- Loi Luu, Jason Teutsch, Raghav Kulkarni, Prateek Saxena. Demystifying incentives in the consensus computer. [ePrint 2015/702](https://eprint.iacr.org/2015/702).
+- Atul Luykx, Bart Mennink, Samuel Neves. Security Analysis of BLAKE2's Modes of Operation. [ePrint 2016/827](https://eprint.iacr.org/2016/827).
+- Shanxiang Lyu, Ling Liu, Cong Ling. Learning With Quantization: A Ciphertext Efficient Lattice Problem with Tight Security Reduction from LWE. [ePrint 2024/714](https://eprint.iacr.org/2024/714).
+- Shanxiang Lyu, Ke Ma, Junzuo Lai. MAMBA-Frost: A Lattice KEM from Learning With Quantization. [ePrint 2026/2136](https://eprint.iacr.org/2026/2136).
+- Vadim Lyubashevsky. Lattice Signatures Without Trapdoors. [ePrint 2011/537](https://eprint.iacr.org/2011/537).
+- Vadim Lyubashevsky, Daniel Masny. Man-in-the-Middle Secure Authentication Schemes from LPN and Weak PRFs. [ePrint 2013/092](https://eprint.iacr.org/2013/092).
+- Vadim Lyubashevsky, Chris Peikert, Oded Regev. A Toolkit for Ring-LWE Cryptography. [ePrint 2013/293](https://eprint.iacr.org/2013/293).
+- Vadim Lyubashevsky, Daniele Micciancio. Asymptotically Efficient Lattice-Based Digital Signatures. [ePrint 2013/746](https://eprint.iacr.org/2013/746).
+- Vadim Lyubashevsky, Daniel Wichs. Simple Lattice Trapdoor Sampling from a Broad Class of Distributions. [ePrint 2014/1027](https://eprint.iacr.org/2014/1027).
+- Vadim Lyubashevsky. Digital Signatures Based on the Hardness of Ideal Lattice Problems in all Rings. [ePrint 2016/796](https://eprint.iacr.org/2016/796).
+- Vadim Lyubashevsky, Gregory Neven. One-Shot Verifiable Encryption from Lattices. [ePrint 2017/122](https://eprint.iacr.org/2017/122).
+- Vadim Lyubashevsky, Gregor Seiler. Short, Invertible Elements in Partially Splitting Cyclotomic Rings and Applications to Lattice-Based Zero-Knowledge Proofs. [ePrint 2017/523](https://eprint.iacr.org/2017/523).
+- Vadim Lyubashevsky, Ngoc Khanh Nguyen, Gregor Seiler. Practical Lattice-Based Zero-Knowledge Proofs for Integer Relations. [ePrint 2020/1183](https://eprint.iacr.org/2020/1183).
+- Vadim Lyubashevsky, Ngoc Khanh Nguyen, Maxime Plançon. Lattice-Based Zero-Knowledge Proofs and Applications: Shorter, Simpler, and More General. [ePrint 2022/284](https://eprint.iacr.org/2022/284).
+- Vadim Lyubashevsky, Gregor Seiler, Patrick Steuer. The LaZer Library: Lattice-Based Zero Knowledge and Succinct Proofs for Quantum-Safe Privacy. [ePrint 2024/1846](https://eprint.iacr.org/2024/1846).
+- Wenping MA. Noninteractive Zero Knowledge Proof System for NP from Ring LWE. [ePrint 2019/972](https://eprint.iacr.org/2019/972).
+- Vadim Lyubashevsky, Ngoc Khanh Nguyen, Gregor Seiler. Shorter Lattice-Based Zero-Knowledge Proofs via One-Time Commitments. [ePrint 2020/1448](https://eprint.iacr.org/2020/1448).
+- Yiping Ma, Jess Woods, Sebastian Angel, Antigoni Polychroniadou, Tal Rabin. Flamingo: Multi-Round Single-Server Secure Aggregation with Applications to Private Federated Learning. [ePrint 2023/486](https://eprint.iacr.org/2023/486).
+- Varun Madathil, Alessandra Scafuro, István András Seres, Omer Shlomovits, Denis Varlakov. Private Signaling. [ePrint 2021/853](https://eprint.iacr.org/2021/853).
+- Akash Madhusudan, Mahdi Sedaghat, Philipp Jovanovic, Bart Preneel. Nirvana: Instant and Anonymous Payment-Guarantees. [ePrint 2022/872](https://eprint.iacr.org/2022/872).
+- Akash Madhusudan, Mahdi Sedaghat, Samarth Tiwari, Kelong Cong, Bart Preneel. Reusable, Instant and Private Payment Guarantees for Cryptocurrencies. [ePrint 2023/583](https://eprint.iacr.org/2023/583).
+- Rasoul Akhavan Mahdavi, Sarvar Patel, Joon Young Seo, Kevin Yeo. InsPIRe: Communication-Efficient PIR with Server-side Preprocessing. [ePrint 2025/1352](https://eprint.iacr.org/2025/1352).
+- Rasoul Akhavan Mahdavi, Sarvar Patel, Joon Young Seo, Kevin Yeo. ReinsPIRe: High-Throughput, Low-Communication PIR with Server Preprocessing. [ePrint 2026/1934](https://eprint.iacr.org/2026/1934).
+- Mohammad Mahmoody, Tal Moran, Salil Vadhan. Publicly Verifiable Proofs of Sequential Work. [ePrint 2011/553](https://eprint.iacr.org/2011/553).
+- Mohammad Mahmoody, David Xiao. Languages with Efficient Zero-Knowledge PCP's are in SZK. [ePrint 2012/229](https://eprint.iacr.org/2012/229).
+- Mohammad Mahmoody, Rafael Pass. The Curious Case of Non-Interactive Commitments. [ePrint 2012/523](https://eprint.iacr.org/2012/523).
+- Mohammad Mahmoody, Wei Qi, Ahmadreza Rahimi. Lower Bounds for the Number of Decryption Updates in Registration-Based Encryption. [ePrint 2022/1285](https://eprint.iacr.org/2022/1285).
+- Christian Majenz, Giulio Malavolta, Michael Walter. Permutation Superposition Oracles for Quantum Query Lower Bounds. [ePrint 2024/1140](https://eprint.iacr.org/2024/1140).
+- Hemanta K. Maji, Manoj Prabhakaran, Mike Rosulek. Complexity of Multi-Party Computation Functionalities. [ePrint 2013/042](https://eprint.iacr.org/2013/042).
+- Giulio Malavolta, Michael Walter. Robust Quantum Public-Key Encryption with Applications to Quantum Key Distribution. [ePrint 2023/500](https://eprint.iacr.org/2023/500).
+- Giulio Malavolta. Key-Homomorphic and Aggregate Verifiable Random Functions. [ePrint 2024/643](https://eprint.iacr.org/2024/643).
+- Tal Malkin, Daniele Micciancio, Sara Miner. Composition and Efficiency Tradeoffs for Forward-Secure Digital Signatures. [ePrint 2001/034](https://eprint.iacr.org/2001/034).
+- Mary Maller, Sean Bowe, Markulf Kohlweiss, Sarah Meiklejohn. Sonic: Zero-Knowledge SNARKs from Linear-Size Universal and Updateable Structured Reference Strings. [ePrint 2019/099](https://eprint.iacr.org/2019/099).
+- Mary Maller, Nicolas Mohnblatt, Arantxa Zapico. IVC in the Open-and-sign Random Oracle Model. [ePrint 2025/1663](https://eprint.iacr.org/2025/1663).
+- Yacov Manevich, Hagar Meir, Kaoutar Elkhiyaoui, Yoav Tock, May Buzaglo. Arma: Byzantine Fault Tolerant Consensus with Horizontal Scalability. [ePrint 2024/808](https://eprint.iacr.org/2024/808).
+- Mark Manulis, Jérôme Nguyen. Fully Homomorphic Encryption beyond IND-CCA1 Security: Integrity through Verifiability. [ePrint 2024/202](https://eprint.iacr.org/2024/202).
+- Xinyu Mao, Jiapeng Zhang. Black-Box Separation Between Multi-Collision Resistance and Collision Resistance. [ePrint 2025/2049](https://eprint.iacr.org/2025/2049).
+- Varun Maram, Keita Xagawa. Post-Quantum Anonymity of Kyber. [ePrint 2022/1696](https://eprint.iacr.org/2022/1696).
+- Laurane Marco, Abdullah Talayhan, Serge Vaudenay. Making Classical (Threshold) Signatures Post-Quantum for Single Use on a Public Ledger. [ePrint 2023/420](https://eprint.iacr.org/2023/420).
+- Giorgia Azzurra Marson, Bertram Poettering. Practical Secure Logging: Seekable Sequential Key Generators. [ePrint 2013/397](https://eprint.iacr.org/2013/397).
+- Giorgia Azzurra Marson, Bertram Poettering. Even more practical secure logging: Tree-based Seekable Sequential Key Generators. [ePrint 2014/479](https://eprint.iacr.org/2014/479).
+- Javier Mateos. WOTS-Tree: Merkle-Optimized Winternitz Signatures for Post-Quantum Bitcoin. [ePrint 2026/374](https://eprint.iacr.org/2026/374).
+- Surya Mathialagan, Spencer Peters, Vinod Vaikuntanathan. Adaptively Sound Zero-Knowledge SNARKs for UP. [ePrint 2024/227](https://eprint.iacr.org/2024/227).
+- Ueli Maurer, Stefano Tessaro. Domain Extension of Public Random Functions: Beyond the Birthday Barrier. [ePrint 2007/229](https://eprint.iacr.org/2007/229).
+- Ueli Maurer, Renato Renner, Clemens Holenstein. Indifferentiability, Impossibility Results on Reductions, and Applications to the Random Oracle Methodology. [ePrint 2003/161](https://eprint.iacr.org/2003/161).
+- Gregory Maxwell, Andrew Poelstra, Yannick Seurin, Pieter Wuille. Simple Schnorr Multi-Signatures with Applications to Bitcoin. [ePrint 2018/068](https://eprint.iacr.org/2018/068).
+- Patrick McCorry, Siamak F. Shahandashti, Feng Hao. Refund attacks on Bitcoin’s Payment Protocol. [ePrint 2016/024](https://eprint.iacr.org/2016/024).
+- Patrick McCorry, Ethan Heilman, Andrew Miller. Atomically Trading with Roger: Gambling on the success of a hardfork. [ePrint 2017/694](https://eprint.iacr.org/2017/694).
+- Alessio Meneghetti, Edoardo Signorini. History-Free Sequential Aggregation of Hash-and-Sign Signatures. [ePrint 2023/784](https://eprint.iacr.org/2023/784).
+- Bart Mennink. Key Prediction Security of Keyed Sponges. [ePrint 2018/449](https://eprint.iacr.org/2018/449).
+- Samir Jordan Menon, David J. Wu. Spiral: Fast, High-Rate Single-Server PIR via FHE Composition. [ePrint 2022/368](https://eprint.iacr.org/2022/368).
+- Samir Jordan Menon, David J. Wu. YPIR: High-Throughput Single-Server PIR with Silent Preprocessing. [ePrint 2024/270](https://eprint.iacr.org/2024/270).
+- Lauren De Meyer, Oscar Reparaz, Begül Bilgin. Multiplicative Masking for AES in Hardware. [ePrint 2018/865](https://eprint.iacr.org/2018/865).
+- Silvio Micali, Leonid Reyzin, Georgios Vlachos, Riad S. Wahby, Nickolai Zeldovich. Compact Certificates of Collective Knowledge. [ePrint 2020/1568](https://eprint.iacr.org/2020/1568).
+- Daniele Micciancio. Computational soundness, co-induction, and encryption cycles. [ePrint 2009/227](https://eprint.iacr.org/2009/227).
+- Daniele Micciancio. Symbolic Encryption with Pseudorandom Keys. [ePrint 2009/249](https://eprint.iacr.org/2009/249).
+- Daniele Micciancio, Chris Peikert. Trapdoors for Lattices: Simpler, Tighter, Faster, Smaller. [ePrint 2011/501](https://eprint.iacr.org/2011/501).
+- Daniele Micciancio, Chris Peikert. Hardness of SIS and LWE with Small Parameters. [ePrint 2013/069](https://eprint.iacr.org/2013/069).
+- Daniele Micciancio, Michael Walter. Practical, Predictable Lattice Basis Reduction. [ePrint 2015/1123](https://eprint.iacr.org/2015/1123).
+- Daniele Micciancio, Michael Walter. Gaussian Sampling over the Integers: Efficient, Generic, Constant-Time. [ePrint 2017/259](https://eprint.iacr.org/2017/259).
+- Daniele Micciancio, Michael Walter. On the Bit Security of Cryptographic Primitives. [ePrint 2018/077](https://eprint.iacr.org/2018/077).
+- Daniele Micciancio, Mark Schultz. Error Correction and Ciphertext Quantization in Lattice Cryptography. [ePrint 2023/525](https://eprint.iacr.org/2023/525).
+- Daniele Micciancio. Fully Composable Homomorphic Encryption. [ePrint 2024/1545](https://eprint.iacr.org/2024/1545).
+- Daniele Micciancio. Generalized compact knapsacks, cyclic lattices, and efficient one-way functions from worst-case complexity assumptions. [ePrint 2004/286](https://eprint.iacr.org/2004/286).
+- Marija Mikić, Mihajlo Srbakoski, Strahinja Praška. Post-Quantum Stealth Address Protocols. [ePrint 2025/112](https://eprint.iacr.org/2025/112).
+- Eric Miles, Emanuele Viola. Shielding circuits with groups. [ePrint 2013/001](https://eprint.iacr.org/2013/001).
+- Sara Miner, Jessica Staddon. Graph-Based Authentication of Digital Streams. [ePrint 2000/058](https://eprint.iacr.org/2000/058).
+- Ilya Mironov, Noah Stephens-Davidowitz. Cryptographic Reverse Firewalls. [ePrint 2014/758](https://eprint.iacr.org/2014/758).
+- Arno Mittelbach, Daniele Venturi. Fiat-Shamir for Highly Sound Protocols is Instantiable. [ePrint 2016/313](https://eprint.iacr.org/2016/313).
+- Avi Mizrahi, Noam Koren, Ori Rottenstreich, Yuval Cassuto. Traffic-aware Merkle Trees for Shortening Blockchain Transaction Proofs. [ePrint 2024/1451](https://eprint.iacr.org/2024/1451).
+- Ryo Mizuno, Keita Emura. Generic Construction of CCA-Secure PKE from Key-Insulated and Privacy-Preserving Signatures with Publicly Derived Public Key. [ePrint 2026/922](https://eprint.iacr.org/2026/922).
+- Hart Montgomery, Sikhar Patranabis. New Black-Box Separations through Mathematically Structured Primitives. [ePrint 2024/236](https://eprint.iacr.org/2024/236).
+- Tamer Mour, Alon Rosen, Ron Rothblum. Tree PCPs. [ePrint 2025/1252](https://eprint.iacr.org/2025/1252).
+- Muhammad Haris Mughees, Ling Ren. Vectorized Batch Private Information Retrieval. [ePrint 2022/1262](https://eprint.iacr.org/2022/1262).
+- Pratyay Mukherjee, Daniel Wichs. Two Round Multiparty Computation via Multi-Key FHE. [ePrint 2015/345](https://eprint.iacr.org/2015/345).
+- Shibam Mukherjee, Christian Rechberger, Markus Schofnegger. Cache Timing Leakages in Zero-Knowledge Protocols. [ePrint 2024/1390](https://eprint.iacr.org/2024/1390).
+- Isabel Muñoz, Isaac Agudo, Marco López, Daniel Morales. Dealing Haystack: Towards Trustless Haystack in the Optimistic Setting. [ePrint 2026/1804](https://eprint.iacr.org/2026/1804).
+- Tejaswi Nadahalli, Majid Khabbazian, Roger Wattenhofer. Grief-free Atomic Swaps. [ePrint 2022/700](https://eprint.iacr.org/2022/700).
+- Vineet Nair, Justin Thaler, Michael Zhu. Proving CPU Executions in Small Space. [ePrint 2025/611](https://eprint.iacr.org/2025/611).
+- Bharath Namboothiry, Alireza Shirzad, Spencer Solit, Ryan Marcus, Pratyush Mishra. TruthTable: A Verifiable Query Engine. [ePrint 2026/1260](https://eprint.iacr.org/2026/1260).
+- Chanathip Namprempre, Phillip Rogaway, Thomas Shrimpton. Reconsidering Generic Composition. [ePrint 2014/206](https://eprint.iacr.org/2014/206).
+- M. Nandi, D. R. Stinson. Multicollision Attacks on Generalized Hash Functions. [ePrint 2004/330](https://eprint.iacr.org/2004/330).
+- Mridul Nandi. On the Minimum Number of Multiplications Necessary for Universal Hash Constructions. [ePrint 2013/574](https://eprint.iacr.org/2013/574).
+- Dalit Naor, Moni Naor, Jeff Lotspiech. Revocation and Tracing Schemes for Stateless Receivers. [ePrint 2001/059](https://eprint.iacr.org/2001/059).
+- Moni Naor, Guy Rothblum. The Complexity of Online Memory Checking. [ePrint 2006/091](https://eprint.iacr.org/2006/091).
+- Moni Naor, Gil Segev, Udi Wieder. History-Independent Cuckoo Hashing. [ePrint 2008/358](https://eprint.iacr.org/2008/358).
+- Moni Naor, Eylon Yogev. Bloom Filters in Adversarial Environments. [ePrint 2015/543](https://eprint.iacr.org/2015/543).
+- Moni Naor, Omer Paneth, Guy N. Rothblum. Incrementally Verifiable Computation via Incremental PCPs. [ePrint 2019/1407](https://eprint.iacr.org/2019/1407).
+- Neha Narula, Willy Vasquez, Madars Virza. zkLedger: Privacy-Preserving Auditing for Distributed Ledgers. [ePrint 2018/241](https://eprint.iacr.org/2018/241).
+- Shafik Nassar, Ron D. Rothblum. Succinct Interactive Oracle Proofs: Applications and Limitations. [ePrint 2022/281](https://eprint.iacr.org/2022/281).
+- Shafik Nassar, Brent Waters, David J. Wu. Monotone Policy BARGs from BARGs and Additively Homomorphic Encryption. [ePrint 2023/1967](https://eprint.iacr.org/2023/1967).
+- Shafik Nassar. The Power of Rerandomization in Obfustopia: Collision-Resistant Hash, Somewhere-Extractable BARGs, and More. [ePrint 2026/1785](https://eprint.iacr.org/2026/1785).
+- Shafik Nassar, Brent Waters, David J. Wu. Obfuscating Non-Evasive Programs: Making Witness Encryption Positional. [ePrint 2026/1932](https://eprint.iacr.org/2026/1932).
+- María Naya-Plasencia, André Schrottenloher. Optimal Merging in Quantum k-xor and k-sum Algorithms. [ePrint 2019/501](https://eprint.iacr.org/2019/501).
+- Kamilla Nazirkhanova, Joachim Neu, David Tse. Information Dispersal with Provable Retrievability for Rollups. [ePrint 2021/1544](https://eprint.iacr.org/2021/1544).
+- Joachim Neu, Ertem Nusret Tas, David Tse. Ebb-and-Flow Protocols: A Resolution of the Availability-Finality Dilemma. [ePrint 2020/1091](https://eprint.iacr.org/2020/1091).
+- Joachim Neu, Srivatsan Sridhar, Lei Yang, David Tse, Mohammad Alizadeh. Longest Chain Consensus Under Bandwidth Constraint. [ePrint 2021/1545](https://eprint.iacr.org/2021/1545).
+- Gregory Neven. Efficient Sequential Aggregate Signed Data. [ePrint 2008/063](https://eprint.iacr.org/2008/063).
+- Lucien K. L. Ng, Peter Rindal, Akash Shah. LogVOLE: Succinct and Efficient Chosen-Input VOLE for ZK and Beyond. [ePrint 2026/925](https://eprint.iacr.org/2026/925).
+- Ngoc Khanh Nguyen. On the Non-Existence of Short Vectors in Random Module Lattices. [ePrint 2019/973](https://eprint.iacr.org/2019/973).
+- Ngoc Khanh Nguyen, Gregor Seiler. Greyhound: Fast Polynomial Commitments from Lattices. [ePrint 2024/1293](https://eprint.iacr.org/2024/1293).
+- Wilson Nguyen, Trisha Datta, Binyi Chen, Nirvan Tyagi, Dan Boneh. Mangrove: A Scalable Framework for Folding-based SNARKs. [ePrint 2024/416](https://eprint.iacr.org/2024/416).
+- Wilson Nguyen, Srinath Setty. Neo: Lattice-based folding scheme for CCS over small fields and pay-per-bit commitments. [ePrint 2025/294](https://eprint.iacr.org/2025/294).
+- Ngoc Khanh Nguyen, George O'Rourke, Jiapeng Zhang. Hachi: Efficient Lattice-Based Multilinear Polynomial Commitments over Extension Fields. [ePrint 2026/156](https://eprint.iacr.org/2026/156).
+- Wilson Nguyen, Srinath Setty. Neo and SuperNeo: Post-quantum folding with pay-per-bit costs over small fields. [ePrint 2026/242](https://eprint.iacr.org/2026/242).
+- Jonas Nick, Tim Ruffing, Yannick Seurin, Pieter Wuille. MuSig-DN: Schnorr Multi-Signatures with Verifiably Deterministic Nonces. [ePrint 2020/1057](https://eprint.iacr.org/2020/1057).
+- Jonas Nick, Tim Ruffing, Yannick Seurin. MuSig2: Simple Two-Round Schnorr Multi-Signatures. [ePrint 2020/1261](https://eprint.iacr.org/2020/1261).
+- Jonas Nick, Liam Eagen, Robin Linus. Shielded CSV: Private and Efficient Client-Side Validation. [ePrint 2025/068](https://eprint.iacr.org/2025/068).
+- Jonas Nick, Tim Ruffing, Yannick Seurin. DahLIAS: Discrete Logarithm-Based Interactive Aggregate Signatures. [ePrint 2025/692](https://eprint.iacr.org/2025/692).
+- Tobias Nilges. Efficient Resettably Secure Two-Party Computation. [ePrint 2016/1009](https://eprint.iacr.org/2016/1009).
+- Chao Niu, Zhicong Huang, Zhaomin Yang, Yi Chen, Liang Kong, Cheng Hong, Tao Wei. XBOOT: Free-XOR Gates for CKKS with Applications to Transciphering. [ePrint 2025/074](https://eprint.iacr.org/2025/074).
+- Andrija Novakovic, Guillermo Angeris. Ligerito: A Small and Concretely Fast Polynomial Commitment Scheme. [ePrint 2025/1187](https://eprint.iacr.org/2025/1187).
+- Koji Nuida, Goichiro Hanaoka. On the Security of Pseudorandomized Information-Theoretically Secure Schemes. [ePrint 2010/329](https://eprint.iacr.org/2010/329).
+- Patrick O'Grady, Lúcás Críostóir Meier, Guru-Vamsi Policharla. Bonsai: Scalable Private Payments. [ePrint 2026/1987](https://eprint.iacr.org/2026/1987).
+- Sabine Oechsner, Vitor Pereira, Peter Scholl. Who Verifies the Verifiers? Lessons Learned From Formally Verified Line-Point Zero-Knowledge. [ePrint 2025/1835](https://eprint.iacr.org/2025/1835).
+- Tatsuaki Okamoto, Krzysztof Pietrzak, Brent Waters, Daniel Wichs. New Realizations of Somewhere Statistically Binding Hashing and Positional Accumulators. [ePrint 2015/869](https://eprint.iacr.org/2015/869).
+- Russell Okamoto. The Syndrome-Space Lens: A Complete Resolution of Proximity Gaps for Reed-Solomon Codes. [ePrint 2025/1712](https://eprint.iacr.org/2025/1712).
+- Maxim Orlovsky. RGB I.0: Scalable consensus for client-side validated smart contracts. [ePrint 2025/1400](https://eprint.iacr.org/2025/1400).
+- Michele Orrù, Emmanuela Orsini, Peter Scholl. Actively Secure 1-out-of-N OT Extension with Application to Private Set Intersection. [ePrint 2016/933](https://eprint.iacr.org/2016/933).
+- Michele Orrù, George Kadianakis, Mary Maller, Greg Zaverucha. Beyond the circuit: How to Minimize Foreign Arithmetic in ZKP Circuits. [ePrint 2024/265](https://eprint.iacr.org/2024/265).
+- Michał Osadnik. PikkuFold: Efficient Folding in a Few Kilobytes. [ePrint 2026/1809](https://eprint.iacr.org/2026/1809).
+- Michał Osadnik, Gregor Seiler. LaBinius – Fast Lattice-Based Binary Polynomial Commitment Scheme. [ePrint 2026/2103](https://eprint.iacr.org/2026/2103).
+- Michał Osadnik. Improving LatticeFold+ with ℓ2-norm Checks. [ePrint 2026/721](https://eprint.iacr.org/2026/721).
+- Rafail Ostrovsky, William E. Skeith III. Private Searching On Streaming Data. [ePrint 2005/242](https://eprint.iacr.org/2005/242).
+- Rafail Ostrovsky, William E. Skeith III. A Survey of Single Database PIR: Techniques and Applications. [ePrint 2007/059](https://eprint.iacr.org/2007/059).
+- Rafail Ostrovsky, William E. Skeith III. Algebraic Lower Bounds for Computing on Encrypted Data. [ePrint 2007/064](https://eprint.iacr.org/2007/064).
+- Alex Ozdemir, Riad S. Wahby, Barry Whitehat, Dan Boneh. Scaling Verifiable Computation Using Efficient Set Accumulators. [ePrint 2019/1494](https://eprint.iacr.org/2019/1494).
+- Alex Ozdemir, Dan Boneh. Experimenting with Collaborative zk-SNARKs: Zero-Knowledge Proofs for Distributed Secrets. [ePrint 2021/1530](https://eprint.iacr.org/2021/1530).
+- Alex Ozdemir, Gereon Kremer, Cesare Tinelli, Clark Barrett. Satisfiability Modulo Finite Fields. [ePrint 2023/091](https://eprint.iacr.org/2023/091).
+- Alex Ozdemir, Riad S. Wahby, Fraser Brown, Clark Barrett. Bounded Verification for Finite-Field-Blasting (In a Compiler for Zero Knowledge Proofs). [ePrint 2023/778](https://eprint.iacr.org/2023/778).
+- Alex Ozdemir, Evan Laufer, Dan Boneh. Volatile and Persistent Memory for zkSNARKs via Algebraic Interactive Proofs. [ePrint 2024/979](https://eprint.iacr.org/2024/979).
+- Shankara Pailoor, Yanju Chen, Franklyn Wang, Clara Rodríguez, Jacob Van Gaffen, Jason Morton, Michael Chu, Brian Gu, Yu Feng, Isil Dillig. Automated Detection of Underconstrained Circuits for Zero-Knowledge Proofs. [ePrint 2023/512](https://eprint.iacr.org/2023/512).
+- Thales B. Paiva, Marcos A. Simplicio Jr, Syed Mahbub Hafiz, Bahattin Yildiz, Eduardo L. Cominetti, Henrique S. Ogawa. Tailorable codes for lattice-based KEMs with applications to compact ML-KEM instantiations. [ePrint 2024/1243](https://eprint.iacr.org/2024/1243).
+- Jiaxin Pan, Benedikt Wagner. Lattice-based Signatures with Tight Adaptive Corruptions and More. [ePrint 2022/015](https://eprint.iacr.org/2022/015).
+- Jiaxin Pan, Runzhi Zeng. Selective Opening Security in the Quantum Random Oracle Model, Revisited. [ePrint 2023/1682](https://eprint.iacr.org/2023/1682).
+- Omer Paneth, Guy N. Rothblum. On Zero-Testable Homomorphic Encryption and Publicly Verifiable Non-Interactive Arguments. [ePrint 2017/903](https://eprint.iacr.org/2017/903).
+- Omer Paneth, Rafael Pass. Incrementally Verifiable Computation via Rate-1 Batch Arguments. [ePrint 2023/1394](https://eprint.iacr.org/2023/1394).
+- Omer Paneth, Rafael Pass. Verifiable Divide-and-Conquer. [ePrint 2026/662](https://eprint.iacr.org/2026/662).
+- Periklis A. Papakonstantinou, Charles W. Rackoff, Yevgeniy Vahlis. How powerful are the DDH hard groups? [ePrint 2012/653](https://eprint.iacr.org/2012/653).
+- Charalampos Papamanthou, Roberto Tamassia, Nikos Triandopoulos. Optimal Verification of Operations on Dynamic Sets. [ePrint 2010/455](https://eprint.iacr.org/2010/455).
+- Charalampos Papamanthou, Roberto Tamassia. Optimal and Parallel Online Memory Checking. [ePrint 2011/102](https://eprint.iacr.org/2011/102).
+- Charalampos Papamanthou, Shravan Srinivasan, Nicolas Gailly, Ismael Hishon-Rezaizadeh, Andrus Salumets, Stjepan Golemac. Reckle Trees: Updatable Merkle Batch Proofs with Applications. [ePrint 2024/493](https://eprint.iacr.org/2024/493).
+- Shahar Papini, Ulrich Haböck. Improving logarithmic derivative lookups using GKR. [ePrint 2023/1284](https://eprint.iacr.org/2023/1284).
+- Christodoulos Pappas, Dimitrios Papadopoulos. Sparrow: Space-Efficient zkSNARK for Data-Parallel Circuits and Applications to Zero-Knowledge Decision Trees. [ePrint 2024/1631](https://eprint.iacr.org/2024/1631).
+- Christodoulos Pappas, Dimitrios Papadopoulos. Hobbit: Space-Efficient zkSNARK with Optimal Prover Time. [ePrint 2025/1214](https://eprint.iacr.org/2025/1214).
+- Christodoulos Pappas, Dimitris Papadopoulos, Charalampos Papamanthou. HydraProofs: Optimally Computing All Proofs in a Vector Commitment (with applications to efficient zkSNARKs over data from multiple users). [ePrint 2025/813](https://eprint.iacr.org/2025/813).
+- Christodoulos Pappas, Dimitrios Papadopoulos, Charalampos Papamanthou. Code-based Scalable Collaborative SNARKs. [ePrint 2026/729](https://eprint.iacr.org/2026/729).
+- Christian Paquin, Guru-Vamsi Policharla, Greg Zaverucha. Crescent: Stronger Privacy for Existing Credentials. [ePrint 2024/2013](https://eprint.iacr.org/2024/2013).
+- Sunoo Park, Nicholas Spooner. The Superlinearity Problem in Post-Quantum Blockchains. [ePrint 2022/1423](https://eprint.iacr.org/2022/1423).
+- Nikitas Paslis, Carla Ràfols, Alexandros Zacharakis. Amortized Multi-Verifier Proofs from Reductions of Knowledge. [ePrint 2026/1553](https://eprint.iacr.org/2026/1553).
+- Nikitas Paslis, Carla Ràfols, Alexandros Zacharakis. Proof-Carrying Data via Holography Accumulation. [ePrint 2026/538](https://eprint.iacr.org/2026/538).
+- Rafael Pass, Elaine Shi, Florian Tramèr. Formal Abstractions for Attested Execution Secure Processors. [ePrint 2016/1027](https://eprint.iacr.org/2016/1027).
+- Sarvar Patel, Giuseppe Persiano, Kevin Yeo. Lower Bounds for Encrypted Multi-Maps and Searchable Encryption in the Leakage Cell Probe Model. [ePrint 2019/1132](https://eprint.iacr.org/2019/1132).
+- Sarvar Patel, Giuseppe Persiano, Kevin Yeo, Moti Yung. Mitigating Leakage in Secure Cloud-Hosted Data Structures: Volume-Hiding for Multi-Maps via Hashing. [ePrint 2019/1292](https://eprint.iacr.org/2019/1292).
+- Luke Pearson, Joshua Fitzgerald, Héctor Masip, Marta Bellés-Muñoz, Jose Luis Muñoz-Tapia. PlonKup: Reconciling PlonK with plookup. [ePrint 2022/086](https://eprint.iacr.org/2022/086).
+- Chris Peikert, Vinod Vaikuntanathan, Brent Waters. A Framework for Efficient and Composable Oblivious Transfer. [ePrint 2007/348](https://eprint.iacr.org/2007/348).
+- Chris Peikert. An Efficient and Parallel Gaussian Sampler for Lattices. [ePrint 2010/088](https://eprint.iacr.org/2010/088).
+- Chris Peikert. Lattice Cryptography for the Internet. [ePrint 2014/070](https://eprint.iacr.org/2014/070).
+- Chris Peikert. A Decade of Lattice Cryptography. [ePrint 2015/939](https://eprint.iacr.org/2015/939).
+- Chris Peikert, Sina Shiehian. Privately Constraining and Programming PRFs, the LWE Way. [ePrint 2017/1094](https://eprint.iacr.org/2017/1094).
+- Chris Peikert, Oded Regev, Noah Stephens-Davidowitz. Pseudorandomness of Ring-LWE for Any Ring and Modulus. [ePrint 2017/258](https://eprint.iacr.org/2017/258).
+- Chris Peikert, Sina Shiehian. Noninteractive Zero Knowledge for NP from (Plain) Learning With Errors. [ePrint 2019/158](https://eprint.iacr.org/2019/158).
+- Chris Peikert. He Gives C-Sieves on the CSIDH. [ePrint 2019/725](https://eprint.iacr.org/2019/725).
+- Chris Peikert, Zachary Pepin, Chad Sharp. Vector and Functional Commitments from Lattices. [ePrint 2021/1254](https://eprint.iacr.org/2021/1254).
+- Alice Pellet-Mary, Michel Seck. On the Properties of HighBits and LowBits Functions and their Applications. [ePrint 2026/895](https://eprint.iacr.org/2026/895).
+- Giuseppe Persiano, Kevin Yeo. Lower Bounds for Differentially Private RAMs. [ePrint 2018/1051](https://eprint.iacr.org/2018/1051).
+- Giuseppe Persiano, Kevin Yeo. Lower Bound Framework for Differentially Private and Oblivious Data Structures. [ePrint 2022/1553](https://eprint.iacr.org/2022/1553).
+- Kabir Peshawaria, Zeyu Liu, Ben Fisch, Eran Tromer. Laminate: Succinct SIMD-Friendly Verifiable FHE. [ePrint 2025/2285](https://eprint.iacr.org/2025/2285).
+- Maksym Petkus. Efficient (Non-)Membership Tree from Multicollision-Resistance with Applications to Zero-Knowledge Proofs. [ePrint 2024/1259](https://eprint.iacr.org/2024/1259).
+- Benny Pinkas, Thomas Schneider, Gil Segev, Michael Zohner. Phasing: Private Set Intersection using Permutation-based Hashing. [ePrint 2015/634](https://eprint.iacr.org/2015/634).
+- Rafaël del Pino, Vadim Lyubashevsky, Gregory Neven, Gregor Seiler. Practical Quantum-Safe Voting from Lattices. [ePrint 2017/1235](https://eprint.iacr.org/2017/1235).
+- Rafael del Pino, Shuichi Katsumata, Mary Maller, Fabrice Mouhartem, Thomas Prest, Markku-Juhani Saarinen. Threshold Raccoon: Practical Threshold Signatures from Standard Lattice Assumptions. [ePrint 2024/184](https://eprint.iacr.org/2024/184).
+- Rafael del Pino, Shuichi Katsumata, Guilhem Niot, Michael Reichle, Kaoru Takemure. Unmasking TRaccoon: A Lattice-Based Threshold Signature with An Efficient Identifiable Abort Protocol. [ePrint 2025/849](https://eprint.iacr.org/2025/849).
+- Rafael del Pino, Guilhem Niot. Finally! A Compact Lattice-Based Threshold Signature. [ePrint 2025/872](https://eprint.iacr.org/2025/872).
+- Rafaël del Pino, Shuichi Katsumata, Thomas Prest, Mélissa Rossi. Raccoon: A Masking-Friendly Signature Proven in the Probing Model. [ePrint 2024/1291](https://eprint.iacr.org/2024/1291).
+- Thomas Plantard, Arnaud Sipasseuth, Willy Susilo, Vincent Zucca. Tight bound on NewHope failure probability. [ePrint 2019/1451](https://eprint.iacr.org/2019/1451).
+- Damian Poddebniak, Juraj Somorovsky, Sebastian Schinzel, Manfred Lochter, Paul Rösler. Attacking Deterministic Signature Schemes using Fault Attacks. [ePrint 2017/1014](https://eprint.iacr.org/2017/1014).
+- Guru-Vamsi Policharla, Bas Westerbaan, Armando Faz-Hernández, Christopher A Wood. Post-Quantum Privacy Pass via Post-Quantum Anonymous Credentials. [ePrint 2023/414](https://eprint.iacr.org/2023/414).
+- Alexander Poremba. Quantum Proofs of Deletion for Learning with Errors. [ePrint 2022/295](https://eprint.iacr.org/2022/295).
+- Thomas Pornin. Truncated EdDSA/ECDSA Signatures. [ePrint 2022/938](https://eprint.iacr.org/2022/938).
+- Thomas Pornin. Falcon on ARM Cortex-M4: an Update. [ePrint 2025/123](https://eprint.iacr.org/2025/123).
+- Eamonn W. Postlethwaite, Filip Trenkić. Preimage sampleable function families without discrete Gaussians. [ePrint 2026/1208](https://eprint.iacr.org/2026/1208).
+- Thomas Pöppelmann, Lëo Ducas, Tim Güneysu. Enhanced Lattice-Based Signatures on Reconfigurable Hardware. [ePrint 2014/254](https://eprint.iacr.org/2014/254).
+- Manoj Prabhakaran, Amit Sahai. New Notions of Security: Achieving Universal Composability without Trusted Setup. [ePrint 2004/139](https://eprint.iacr.org/2004/139).
+- Thomas Prest. Sharper Bounds in Lattice-Based Cryptography using the Rényi Divergence. [ePrint 2017/480](https://eprint.iacr.org/2017/480).
+- Linea Prover. Linea Prover Documentation. [ePrint 2022/1633](https://eprint.iacr.org/2022/1633).
+- Sihang Pu, Sri AravindaKrishnan Thyagarajan, Nico Döttling, Lucjan Hanzlik. Post Quantum Fuzzy Stealth Signatures and Applications. [ePrint 2023/1148](https://eprint.iacr.org/2023/1148).
+- Wei Qi. Tight Lower Bound on Witness Update Frequency in Additive Positive Accumulators. [ePrint 2025/1378](https://eprint.iacr.org/2025/1378).
+- Rong Qian, Yu Cheng, Mengrun Chen, Yuchang Zhang, Zengli Guo. Silent Payments, Formally: Security, Scanning Costs, and Blind Collaborative Payments. [ePrint 2026/2037](https://eprint.iacr.org/2026/2037).
+- Rong Qian, Mengrun Chen, Yu Cheng, Yuchang Zhang, Zengli Guo. Seven Bindings: A Machine-Checked Map of the Assumptions Behind Lightning's BOLT 12. [ePrint 2026/2038](https://eprint.iacr.org/2026/2038).
+- Yue Qin, Chi Cheng, Xiaohan Zhang, Yanbin Pan, Lei Hu, Jintai Ding. A Systematic Approach and Analysis of Key Mismatch Attacks on Lattice-Based NIST Candidate KEMs. [ePrint 2021/123](https://eprint.iacr.org/2021/123).
+- Zhen Qin, Siwei Sun. Extending the SPHINCS+ Framework: Varying the Tree Heights and Chain Lengths. [ePrint 2025/2236](https://eprint.iacr.org/2025/2236).
+- Willy Quach, Hoeteck Wee, Daniel Wichs. Laconic Function Evaluation and Applications. [ePrint 2018/409](https://eprint.iacr.org/2018/409).
+- Willy Quach, LaKyah Tyner, Daniel Wichs. Unique NIZKs and Steganography Detection. [ePrint 2025/1898](https://eprint.iacr.org/2025/1898).
+- Deevashwer Rathee, Guru Vamsi Policharla, Tiancheng Xie, Ryan Cottone, Dawn Song. ZEBRA: SNARK-based Anonymous Credentials for Practical, Private and Accountable On-chain Access Control. [ePrint 2022/1286](https://eprint.iacr.org/2022/1286).
+- Mayank Rathee, Yuwen Zhang, Henry Corrigan-Gibbs, Raluca Ada Popa. Private Analytics via Streaming, Sketching, and Silently Verifiable Proofs. [ePrint 2024/666](https://eprint.iacr.org/2024/666).
+- Mayank Rathee, Keewoo Lee, Raluca Ada Popa. Verifiable PIR with Small Client Storage. [ePrint 2025/1714](https://eprint.iacr.org/2025/1714).
+- Dustin Ray, Paulo L. Barreto. Computational Analysis of Plausibly Post-Quantum-Secure Recursive Arguments of Knowledge. [ePrint 2024/1698](https://eprint.iacr.org/2024/1698).
+- Carla Ràfols, Arantxa Zapico. An Algebraic Framework for Universal and Updatable SNARKs. [ePrint 2021/590](https://eprint.iacr.org/2021/590).
+- Ling Ren, Srinivas Devadas. Proof of Space from Stacked Expanders. [ePrint 2016/333](https://eprint.iacr.org/2016/333).
+- Ling Ren. Analysis of Nakamoto Consensus. [ePrint 2019/943](https://eprint.iacr.org/2019/943).
+- Alvaro Revuelta, Sergei Tikhomirov, Aaryamann Challani, Hanno Cornelius, Simon Pierre Vivier. Message Latency in Waku Relay with Rate Limiting Nullifiers. [ePrint 2024/1073](https://eprint.iacr.org/2024/1073).
+- Mohammad Reza Reyhanitabar, Willy Susilo, Yi Mu. Enhanced Target Collision Resistant Hash Functions Revisited. [ePrint 2009/051](https://eprint.iacr.org/2009/051).
+- Mohammad Reza Reyhanitabar, Willy Susilo, Yi Mu. An Investigation of the Enhanced Target Collision Resistance Property for Hash Functions. [ePrint 2009/506](https://eprint.iacr.org/2009/506).
+- Leonid Reyzin, Natan Reyzin. Better than BiBa: Short One-time Signatures with Fast Signing and Verifying. [ePrint 2002/014](https://eprint.iacr.org/2002/014).
+- Leonid Reyzin, Sophia Yakoubov. Efficient Asynchronous Accumulators for Distributed PKI. [ePrint 2015/718](https://eprint.iacr.org/2015/718).
+- Leonid Reyzin, Dmitry Meshkov, Alexander Chepurnoy, Sasha Ivanov. Improving Authenticated Dynamic Dictionaries, with Applications to Cryptocurrencies. [ePrint 2016/994](https://eprint.iacr.org/2016/994).
+- Thomas Ristenpart, Scott Yilek. The Power of Proofs-of-Possession: Securing Multiparty Signatures against Rogue-Key Attacks. [ePrint 2007/264](https://eprint.iacr.org/2007/264).
+- Thomas Ristenpart, Hovav Shacham, Thomas Shrimpton. Careful with Composition: Limitations of Indifferentiability and Universal Composability. [ePrint 2011/339](https://eprint.iacr.org/2011/339).
+- Matthieu Rivain. AES-Based Grinding for MPC-in-the-Head Signatures. [ePrint 2026/1625](https://eprint.iacr.org/2026/1625).
+- Marc Rivinius, Pascal Reisert, Daniel Rausch, Ralf Küsters. Publicly Accountable Robust Multi-Party Computation. [ePrint 2022/436](https://eprint.iacr.org/2022/436).
+- Phillip Rogaway, Thomas Shrimpton. Cryptographic Hash-Function Basics: Definitions, Implications and Separations for Preimage Resistance, Second-Preimage Resistance, and Collision Resistance. [ePrint 2004/035](https://eprint.iacr.org/2004/035).
+- Phillip Rogaway, Thomas Shrimpton. Deterministic Authenticated-Encryption: A Provable-Security Treatment of the Key-Wrap Problem. [ePrint 2006/221](https://eprint.iacr.org/2006/221).
+- Phillip Rogaway. Formalizing Human Ignorance: Collision-Resistant Hashing without the Keys. [ePrint 2006/281](https://eprint.iacr.org/2006/281).
+- Leandro Rometsch, Philipp-Florens Lehwalder, Sebastian Faust, Stefan Schulte. Delegatable Anonymous Credentials from Legacy Credentials using Recursive zk-SNARKs. [ePrint 2026/1855](https://eprint.iacr.org/2026/1855).
+- Noga Ron-Zewi, Ron D. Rothblum. Local Proofs Approaching the Witness Length. [ePrint 2019/1062](https://eprint.iacr.org/2019/1062).
+- Noga Ron-Zewi, Ron D. Rothblum. Proving as Fast as Computing: Succinct Arguments with Constant Prover Overhead. [ePrint 2021/1673](https://eprint.iacr.org/2021/1673).
+- Viktoria Ronge, Christoph Egger, Russell W. F. Lai, Dominique Schröder, Hoover H. F. Yin. Foundations of Ring Sampling. [ePrint 2020/1550](https://eprint.iacr.org/2020/1550).
+- Michael Rosenberg, Mary Maller, Ian Miers. SNARKBlock: Federated Anonymous Blocklisting from Hidden Common Input Aggregate Proofs. [ePrint 2021/1577](https://eprint.iacr.org/2021/1577).
+- Michael Rosenberg, Jacob White, Christina Garman, Ian Miers. zk-creds: Flexible Anonymous Credentials from zkSNARKs and Existing Identity Infrastructure. [ePrint 2022/878](https://eprint.iacr.org/2022/878).
+- Lior Rotem, Gil Segev. Tighter Security for Schnorr Identification and Signatures: A High-Moment Forking Lemma for $\Sigma$-Protocols. [ePrint 2021/971](https://eprint.iacr.org/2021/971).
+- Lior Rotem, Stefano Tessaro. Straight-Line Knowledge Extraction for Multi-Round Protocols. [ePrint 2024/1724](https://eprint.iacr.org/2024/1724).
+- Lawrence Roy. SoftSpokenOT: Quieter OT Extension From Small-Field Silent VOLE in the Minicrypt Model. [ePrint 2022/192](https://eprint.iacr.org/2022/192).
+- Tim Ruffing, Pedro Moreno-Sanchez, Aniket Kate. P2P Mixing and Unlinkable Bitcoin Transactions. [ePrint 2016/824](https://eprint.iacr.org/2016/824).
+- Tim Ruffing, Giulio Malavolta. Switch Commitments: A Safety Switch for Confidential Transactions. [ePrint 2017/237](https://eprint.iacr.org/2017/237).
+- Tim Ruffing, Pedro Moreno-Sanchez. Mixing Confidential Transactions: Comprehensive Transaction Privacy for Bitcoin. [ePrint 2017/238](https://eprint.iacr.org/2017/238).
+- Tim Ruffing, Sri Aravinda Thyagarajan, Viktoria Ronge, Dominique Schröder. Burning Zerocoins for Fun and for Profit: A Cryptographic Denial-of-Spending Attack on the Zerocoin Protocol. [ePrint 2018/612](https://eprint.iacr.org/2018/612).
+- Erik Rybakken, Leona Hioki, Mario Yaksetig, Denisa Diaconescu, František Silváši, Julian Sutherland. Intmax2: A ZK-rollup with Minimal Onchain Data and Computation Costs Featuring Decentralized Aggregators. [ePrint 2023/1082](https://eprint.iacr.org/2023/1082).
+- Markku-Juhani O. Saarinen. Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit. [ePrint 2024/367](https://eprint.iacr.org/2024/367).
+- Sidaarth Sabhnani, David J. Wu. From Lattices to Tensor Cores: Accelerating Private Information Retrieval. [ePrint 2026/1816](https://eprint.iacr.org/2026/1816).
+- Amit Sahai, Salil Vadhan. A Complete Problem for Statistical Zero Knowledge. [ePrint 2000/056](https://eprint.iacr.org/2000/056).
+- Amit Sahai, Brent Waters. How to Use Indistinguishability Obfuscation: Deniable Encryption, and More. [ePrint 2013/454](https://eprint.iacr.org/2013/454).
+- Tsunekazu Saito, Keita Xagawa, Takashi Yamakawa. Tightly-Secure Key-Encapsulation Mechanism in the Quantum Random Oracle Model. [ePrint 2017/1005](https://eprint.iacr.org/2017/1005).
+- Olivier Sanders, Jacques Traoré. EPID with Malicious Revocation. [ePrint 2020/1498](https://eprint.iacr.org/2020/1498).
+- Alfredo De Santis, Moti Yung. "Metaproofs" (and their Cryptographic Applications). [ePrint 2012/495](https://eprint.iacr.org/2012/495).
+- Vishal Saraswat, Aaram Yun. Anonymous Signatures Revisited. [ePrint 2009/307](https://eprint.iacr.org/2009/307).
+- Amirreza Sarencheh, Aggelos Kiayias, Markulf Kohlweiss. PEReDi: Privacy-Enhanced, Regulated and Distributed Central Bank Digital Currencies. [ePrint 2022/974](https://eprint.iacr.org/2022/974).
+- Amirreza Sarencheh, Hamidreza Khoshakhlagh, Alireza Kavousi, Aggelos Kiayias. DART: Decentralized, Anonymous, and Regulation-friendly Tokenization. [ePrint 2025/239](https://eprint.iacr.org/2025/239).
+- Alessandra Scafuro, Luisa Siniscalchi, Ivan Visconti. Publicly Verifiable Proofs from Blockchains. [ePrint 2019/066](https://eprint.iacr.org/2019/066).
+- Alessandra Scafuro, Luisa Siniscalchi, Ivan Visconti. Publicly Verifiable Zero Knowledge from (Collapsing) Blockchains. [ePrint 2020/1435](https://eprint.iacr.org/2020/1435).
+- Alessandra Scafuro, Bihan Zhang. One-time Traceable Ring Signatures. [ePrint 2021/1054](https://eprint.iacr.org/2021/1054).
+- John M. Schanck. Clubcards for the WebPKI: smaller certificate revocation tests in theory and practice. [ePrint 2025/610](https://eprint.iacr.org/2025/610).
+- Sarah Scheffler, Anunay Kulshrestha, Jonathan Mayer. Public Verification for Private Hash Matching. [ePrint 2023/029](https://eprint.iacr.org/2023/029).
+- Sophie Schmieg. Unbindable Kemmy Schmidt: ML-KEM is neither MAL-BIND-K-CT nor MAL-BIND-K-PK. [ePrint 2024/523](https://eprint.iacr.org/2024/523).
+- Berry Schoenmakers. Explicit Optimal Binary Pebbling for One-Way Hash Chain Reversal. [ePrint 2014/329](https://eprint.iacr.org/2014/329).
+- Berry Schoenmakers, Meilof Veeningen, Niels de Vreede. Trinocchio: Privacy-Friendly Outsourcing by Distributed Verifiable Computation. [ePrint 2015/480](https://eprint.iacr.org/2015/480).
+- Gili Schul-Ganz, Gil Segev. Generic-Group Identity-Based Encryption: A Tight Impossibility Result. [ePrint 2021/745](https://eprint.iacr.org/2021/745).
+- Marek Sefranek. How (Not) to Simulate PLONK. [ePrint 2024/848](https://eprint.iacr.org/2024/848).
+- Gregor Seiler. Faster AVX2 optimized NTT multiplication for Ring-LWE lattice cryptography. [ePrint 2018/039](https://eprint.iacr.org/2018/039).
+- Mikhail Sergeevitch, Konrad Staniec, David Tse, Nikhil Vanjani, Robin Linus Woll. Non-Interactive Translation of Winternitz Signatures to Lamport Signatures via Secret Sharing. [ePrint 2026/1684](https://eprint.iacr.org/2026/1684).
+- Sacha Servan-Schreiber. Constrained Pseudorandom Functions for Inner-Product Predicates from Weaker Assumptions. [ePrint 2024/058](https://eprint.iacr.org/2024/058).
+- Srinath Setty, Victor Vu, Nikhil Panpalia, Benjamin Braun, Muqeet Ali, Andrew J. Blumberg, Michael Walfish. Taking proof-based verified computation a few steps closer to practicality (extended version). [ePrint 2012/598](https://eprint.iacr.org/2012/598).
+- Srinath Setty, Benjamin Braun, Victor Vu, Andrew J. Blumberg, Bryan Parno, Michael Walfish. Resolving the conflict between generality and plausibility in verified computation. [ePrint 2012/622](https://eprint.iacr.org/2012/622).
+- Srinath Setty, Sebastian Angel, Trinabh Gupta, Jonathan Lee. Proving the correct execution of concurrent services in zero-knowledge. [ePrint 2018/907](https://eprint.iacr.org/2018/907).
+- Srinath Setty. Spartan: Efficient and general-purpose zkSNARKs without trusted setup. [ePrint 2019/550](https://eprint.iacr.org/2019/550).
+- Srinath Setty, Justin Thaler, Riad Wahby. Customizable constraint systems for succinct arguments. [ePrint 2023/552](https://eprint.iacr.org/2023/552).
+- Srinath Setty, Justin Thaler, Michael Zhu. Twist and Shout: Faster memory checking arguments via one-hot addressing and increments. [ePrint 2025/105](https://eprint.iacr.org/2025/105).
+- Srinath Setty. BinarySpartan: Spartan over binary fields. [ePrint 2026/1656](https://eprint.iacr.org/2026/1656).
+- Yannick Seurin. On the Exact Security of Schnorr-Type Signatures in the Random Oracle Model. [ePrint 2012/029](https://eprint.iacr.org/2012/029).
+- Hovav Shacham, Brent Waters. Compact Proofs of Retrievability. [ePrint 2008/073](https://eprint.iacr.org/2008/073).
+- Aein Rezaei Shahmirzadi, Shahram Rasoolzadeh, Amir Moradi. Impeccable Circuits II. [ePrint 2019/1369](https://eprint.iacr.org/2019/1369).
+- Ziheng (Tom) Shangguan, Aviv Yaish, Dahlia Malkhi. Authenticated Data Structures for Dynamic Workloads. [ePrint 2026/1235](https://eprint.iacr.org/2026/1235).
+- Elaine Shi, Tianyao Gu, Xuanye Zheng, Yue Yang, Yiping Liu, Yucheng Fu. Multi-Party Distributed Point Functions, Revisited. [ePrint 2026/1970](https://eprint.iacr.org/2026/1970).
+- Maurice Shih, Michael Rosenberg, Hari Kailad, Ian Miers. zk-promises: Anonymous Moderation, Reputation, and Blocking from Anonymous Credentials with Callbacks. [ePrint 2024/1260](https://eprint.iacr.org/2024/1260).
+- Alireza Shirzad, Sriram Sridhar, Dimitrios Papadopoulos, Charalampos Papamanthou. Relaxed Modular PCS from Arbitrary PCS and Applications to SNARKs for Integers. [ePrint 2026/347](https://eprint.iacr.org/2026/347).
+- Omri Shmueli, Mark Zhandry. On One-Shot Signatures, Quantum vs Classical Binding, and Obfuscating Permutations. [ePrint 2025/486](https://eprint.iacr.org/2025/486).
+- Rostin Shokri, Nektarios Georgios Tsoutsos. Walsh LUT Evaluation on Lazy Bits for CKKS AES Transciphering. [ePrint 2026/1385](https://eprint.iacr.org/2026/1385).
+- Victor Shoup. A Proposal for an ISO Standard for Public Key Encryption. [ePrint 2001/112](https://eprint.iacr.org/2001/112).
+- Victor Shoup, Nigel P. Smart. Lightweight Asynchronous Verifiable Secret Sharing with Optimal Resilience. [ePrint 2023/536](https://eprint.iacr.org/2023/536).
+- Mirza Kamrul Bashar Shuhan, Foteini Baldimtsi, Giuseppe Ateniese. Oblivious Signaling. [ePrint 2026/1975](https://eprint.iacr.org/2026/1975).
+- Nikolaj Sidorenco, Sabine Oechsner, Bas Spitters. Formal security analysis of MPC-in-the-head zero-knowledge protocols. [ePrint 2021/437](https://eprint.iacr.org/2021/437).
+- Janno Siim. The Art of Linearization: From a KZG’s Trick to a General Commitment Framework. [ePrint 2026/458](https://eprint.iacr.org/2026/458).
+- Christos Skatharoudis. SoK: Hash-Based Polynomial Commitments and Low-Degree Tests: From FRI to Basefold, STIR, and WHIR. [ePrint 2026/1367](https://eprint.iacr.org/2026/1367).
+- Fang Song. A Note on Quantum Security for Post-Quantum Cryptography. [ePrint 2014/709](https://eprint.iacr.org/2014/709).
+- Xiangfu Song, Dong Yin, Jianli Bai, Changyu Dong, Ee-Chien Chang. Secret-Shared Shuffle with Malicious Security. [ePrint 2023/1794](https://eprint.iacr.org/2023/1794).
+- Bence Soóki-Tóth, Botond Glasz, Alireza Kavousi, István András Seres. Private Delegation of (Non-)Membership Proof Updates in Cryptographic Accumulators. [ePrint 2026/832](https://eprint.iacr.org/2026/832).
+- Lev Soukhanov. Logup*: faster, cheaper logup argument for small-table indexed lookups. [ePrint 2025/946](https://eprint.iacr.org/2025/946).
+- Bas Spitters. CatCrypt: From Rust to Cryptographic Security in Lean. [ePrint 2026/604](https://eprint.iacr.org/2026/604).
+- Shravan Srinivasan, Alexander Chepurnoy, Charalampos Papamanthou, Alin Tomescu, Yupeng Zhang. Hyperproofs: Aggregating and Maintaining Proofs in Vector Commitments. [ePrint 2021/599](https://eprint.iacr.org/2021/599).
+- Vikas Srivastava, Anubhab Baksi, Sumit Kumar Debnath. An Overview of Hash Based Signatures. [ePrint 2023/411](https://eprint.iacr.org/2023/411).
+- Douglas Stebila, Lakshmi Kuppusamy, Jothi Rangasamy, Colin Boyd, Juan Gonzalez Nieto. Stronger difficulty notions for client puzzles and denial-of-service-resistant protocols. [ePrint 2010/649](https://eprint.iacr.org/2010/649).
+- Damien Stehlé, Ron Steinfeld, Keisuke Tanaka, Keita Xagawa. Efficient Public Key Encryption Based on Ideal Lattices. [ePrint 2009/285](https://eprint.iacr.org/2009/285).
+- Damien Stehlé, Ron Steinfeld. Making NTRUEncrypt and NTRUSign as Secure as Standard Worst-Case Problems over Ideal Lattices. [ePrint 2013/004](https://eprint.iacr.org/2013/004).
+- John Steinberger, Xiaoming Sun, Zhe Yang. Stam's Conjecture and Threshold Phenomena in Collision Resistance. [ePrint 2012/451](https://eprint.iacr.org/2012/451).
+- Ron Steinfeld, Laurence Bull, Yuliang Zheng. Content Extraction Signatures. [ePrint 2002/016](https://eprint.iacr.org/2002/016).
+- Ron Steinfeld, Amin Sakzad, Muhammed F. Esgin, Veronika Kuchta, Mert Yassi, Raymond K. Zhao. LUNA: Quasi-Optimally Succinct Designated-Verifier Zero-Knowledge Arguments from Lattices. [ePrint 2022/1690](https://eprint.iacr.org/2022/1690).
+- Jon Stephens, Shankara Pailoor, Isil Dillig. Automated Verification of Consistency in Zero-Knowledge Proof Circuits. [ePrint 2025/916](https://eprint.iacr.org/2025/916).
+- I. Stewart, D. Ilie, A. Zamyatin, S. Werner, M. F. Torshizi, W. J. Knottenbelt. Committing to Quantum Resistance: A Slow Defence for Bitcoin against a Fast Quantum Computing Attack. [ePrint 2018/213](https://eprint.iacr.org/2018/213).
+- Nicholas Stifter, Aljosha Judmayer, Philipp Schindler, Edgar Weippl. Opportunistic Algorithmic Double-Spending: How I learned to stop worrying and hedge the Fork. [ePrint 2021/1182](https://eprint.iacr.org/2021/1182).
+- Colleen M. Swanson, Douglas R. Stinson. Unconditionally Secure Signature Schemes Revisited. [ePrint 2011/104](https://eprint.iacr.org/2011/104).
+- Colleen M. Swanson, Douglas R. Stinson. Combinatorial Solutions Providing Improved Security for the Generalized Russian Cards Problem. [ePrint 2012/376](https://eprint.iacr.org/2012/376).
+- Alan Szepieniec, Thorkil Værge. Mutator Sets and their Application to Scalable Privacy. [ePrint 2023/1208](https://eprint.iacr.org/2023/1208).
+- Alan Szepieniec. DEEP Commitments and Their Applications. [ePrint 2024/1752](https://eprint.iacr.org/2024/1752).
+- Bo Tang, Jiapeng Zhang. Barriers to Black-Box Constructions of Traitor Tracing Systems. [ePrint 2015/1070](https://eprint.iacr.org/2015/1070).
+- Ertem Nusret Tas, David Tse, Lei Yang, Dionysis Zindros. Light Clients for Lazy Blockchains. [ePrint 2022/384](https://eprint.iacr.org/2022/384).
+- Ertem Nusret Tas, Dan Boneh. Vector Commitments with Efficient Updates. [ePrint 2023/1830](https://eprint.iacr.org/2023/1830).
+- George Teseleanu. Communicating Through Subliminal-Free Signatures. [ePrint 2021/1331](https://eprint.iacr.org/2021/1331).
+- Justin Thaler. Time-Optimal Interactive Proofs for Circuit Evaluation. [ePrint 2013/351](https://eprint.iacr.org/2013/351).
+- Louis Tremblay Thibault, Michael Walter, Jiapeng Zhang. Practical SNARGs for Matrix Multiplications over Encrypted Data. [ePrint 2026/027](https://eprint.iacr.org/2026/027).
+- Rachel Thomas, Oliwia Kempinski, Hari Kailad, Emma Margaret Shroyer, Ian Miers, Gabriel Kaptchuk. Cryptographic Personas: Responsible Pseudonyms Without De-Anonymization. [ePrint 2025/1969](https://eprint.iacr.org/2025/1969).
+- Sri AravindaKrishnan Thyagarajan, Giulio Malavolta, Pedro Moreno-Sánchez. Universal Atomic Swaps: Secure Exchange of Coins Across All Blockchains. [ePrint 2021/1612](https://eprint.iacr.org/2021/1612).
+- Mukesh Tiwari, Aaron Feickert. Antichain Winternitz: Guaranteed Garbled-Circuit Label Revelation on Bitcoin with Permissionless Recovery. [ePrint 2026/1568](https://eprint.iacr.org/2026/1568).
+- Marco Tomamichel, Serge Fehr, Jędrzej Kaniewski, Stephanie Wehner. One-Sided Device-Independent QKD and Position-based Cryptography from Monogamy Games. [ePrint 2015/277](https://eprint.iacr.org/2015/277).
+- Alin Tomescu, Srinivas Devadas. Catena: Efficient Non-equivocation via Bitcoin. [ePrint 2016/1062](https://eprint.iacr.org/2016/1062).
+- Alin Tomescu, Vivek Bhupatiraju, Dimitrios Papadopoulos, Charalampos Papamanthou, Nikos Triandopoulos, Srinivas Devadas. Transparency Logs via Append-only Authenticated Dictionaries. [ePrint 2018/721](https://eprint.iacr.org/2018/721).
+- Toi Tomita. Towards More Efficient Registration-Based Encryption from LWE. [ePrint 2026/768](https://eprint.iacr.org/2026/768).
+- Wilson Alberto Torres, Veronika Kuchta, Ron Steinfeld, Amin Sakzad, Joseph K. Liu, Jacob Cheng. Lattice RingCT v2.0 with Multiple Input and Output Wallets. [ePrint 2019/569](https://eprint.iacr.org/2019/569).
+- Florian Tramèr, Dan Boneh, Kenneth G. Paterson. Remote Side-Channel Attacks on Anonymous Transactions. [ePrint 2020/220](https://eprint.iacr.org/2020/220).
+- Nam Tran, Khoa Nguyen, Dongxi Liu, Josef Pieprzyk, Willy Susilo. Lattice-Based Group Signatures in the Standard Model, Revisited. [ePrint 2025/1702](https://eprint.iacr.org/2025/1702).
+- Nam Tran, Khoa Nguyen, Dongxi Liu, Josef Pieprzyk, Willy Susilo. Compact Lattice-Based NIZK Arguments for Set Membership and Ring Signatures without RO. [ePrint 2026/1885](https://eprint.iacr.org/2026/1885).
+- Rotem Tsabary. Fully Secure Attribute-Based Encryption for $t$-CNF from LWE. [ePrint 2019/365](https://eprint.iacr.org/2019/365).
+- Eden Aldema Tshuva, Sanjam Garg, Abhiram Kothapalli, Rotem Oshman, Omkant Pandey, Bhaskar Roberts. Collaborative Incrementally Verifiable Computation. [ePrint 2026/410](https://eprint.iacr.org/2026/410).
+- Ioanna Tzialla, Abhiram Kothapalli, Bryan Parno, Srinath Setty. Transparency Dictionaries with Succinct Proofs of Correct Operation. [ePrint 2021/1263](https://eprint.iacr.org/2021/1263).
+- Rei Ueno, Keita Xagawa, Yutaro Tanaka, Akira Ito, Junko Takahashi, Naofumi Homma. Curse of Re-encryption: A Generic Power/EM Analysis on Post-Quantum KEMs. [ePrint 2021/849](https://eprint.iacr.org/2021/849).
+- Dominique Unruh. Random Oracles and Auxiliary Input. [ePrint 2007/168](https://eprint.iacr.org/2007/168).
+- Dominique Unruh. Non-interactive zero-knowledge proofs in the quantum random oracle model. [ePrint 2014/587](https://eprint.iacr.org/2014/587).
+- Dominique Unruh. Computationally binding quantum commitments. [ePrint 2015/361](https://eprint.iacr.org/2015/361).
+- Dominique Unruh. Collapse-binding quantum commitments without random oracles. [ePrint 2016/508](https://eprint.iacr.org/2016/508).
+- Dominique Unruh. Towards compressed permutation oracles. [ePrint 2023/770](https://eprint.iacr.org/2023/770).
+- Dominique Unruh. Post-Quantum Security of Fiat-Shamir. [ePrint 2017/398](https://eprint.iacr.org/2017/398).
+- Dominique Unruh. Quantum Proofs of Knowledge. [ePrint 2010/212](https://eprint.iacr.org/2010/212).
+- Dominique Unruh. Revocable quantum timed-release encryption. [ePrint 2013/606](https://eprint.iacr.org/2013/606).
+- Himanshu Vashishth, Mor Weiss. Composition Theorems for Zero-Knowledge IOPs. [ePrint 2026/307](https://eprint.iacr.org/2026/307).
+- Psi Vesely, Kobi Gurkan, Michael Straka, Ariel Gabizon, Philipp Jovanovic, Georgios Konstantopoulos, Asa Oines, Marek Olszewski, Eran Tromer. Plumo: An Ultralight Blockchain Client. [ePrint 2021/1361](https://eprint.iacr.org/2021/1361).
+- Viktória I. Villányi. „One More Time”: Security of One-time Signature Scheme Using Run-length Encoding Under Two-message Attacks. [ePrint 2026/142](https://eprint.iacr.org/2026/142).
+- Sarisht Wadhwa, Julian Ma, Thomas Thiery, Barnabe Monnot, Luca Zanolini, Fan Zhang, Kartik Nayak. AUCIL: An Inclusion List Design for Rational Parties. [ePrint 2025/194](https://eprint.iacr.org/2025/194).
+- Riad S. Wahby, Ioanna Tzialla, abhi shelat, Justin Thaler, Michael Walfish. Doubly-efficient zkSNARKs without trusted setup. [ePrint 2017/1132](https://eprint.iacr.org/2017/1132).
+- Riad S. Wahby, Ye Ji, Andrew J. Blumberg, abhi shelat, Justin Thaler, Michael Walfish, Thomas Wies. Full accounting for verifiable outsourcing. [ePrint 2017/242](https://eprint.iacr.org/2017/242).
+- Michael Walter. What Have SNARGs Ever Done for FHE? [ePrint 2024/1207](https://eprint.iacr.org/2024/1207).
+- Xueli Wang, Yu Chen, Xuecheng Ma. Adding Linkability to Ring Signatures with One-Time Signatures. [ePrint 2019/371](https://eprint.iacr.org/2019/371).
+- Jiafan Wang, Sherman S. M. Chow. Forward and Backward-Secure Range-Searchable Symmetric Encryption. [ePrint 2019/497](https://eprint.iacr.org/2019/497).
+- Zheng Wang, Cong Ling. Lattice Gaussian Sampling by Markov Chain Monte Carlo: Bounded Distance Decoding and Trapdoor Sampling. [ePrint 2019/660](https://eprint.iacr.org/2019/660).
+- Yi Wang, Rongmao Chen, Guomin Yang, Xinyi Huang, Baosheng Wang, Moti Yung. Receiver-Anonymity in Rerandomizable RCCA-Secure Cryptosystems Resolved. [ePrint 2021/862](https://eprint.iacr.org/2021/862).
+- Zhipeng Wang, Marko Cirkovic, Duc V. Le, William Knottenbelt, Christian Cachin. Pay Less for Your Privacy: Towards Cost-Effective On-Chain Mixers. [ePrint 2023/1222](https://eprint.iacr.org/2023/1222).
+- Hongxiao Wang, Siu-Ming Yiu, Yanmin Zhao, Zoe L. Jiang. Updatable, Aggregatable, Succinct Mercurial Vector Commitment from Lattice. [ePrint 2024/027](https://eprint.iacr.org/2024/027).
+- Yuxuan Wang, Jintong Yu, Shipei Qu, Xiaolin Zhang, Xiaowei Li, Chi Zhang, Dawu Gu. Mind the Faulty Keccak: A Practical Fault Injection Attack Scheme Apply to All Phases of ML-KEM and ML-DSA. [ePrint 2024/1522](https://eprint.iacr.org/2024/1522).
+- Wenhao Wang, Fangyan Shi, Dani Vilardell, Fan Zhang. $\mathsf{Cirrus}$: Performant and Accountable Distributed SNARK. [ePrint 2024/1873](https://eprint.iacr.org/2024/1873).
+- Hongxiao Wang, Ron Steinfeld, Markku-Juhani O. Saarinen, Muhammed F. Esgin, Siu-Ming Yiu. mmCipher: Batching Post-Quantum Public Key Encryption Made Bandwidth-Optimal. [ePrint 2025/1000](https://eprint.iacr.org/2025/1000).
+- Yunhao Wang, Fan Zhang. Qelect: Lattice-based Single Secret Leader Election Made Practical. [ePrint 2025/122](https://eprint.iacr.org/2025/122).
+- Xiang Wang, Shihui Fu. Compare Before Clearing: Exact Integral-Comparison Frontiers for Lattice Extraction. [ePrint 2026/1962](https://eprint.iacr.org/2026/1962).
+- Xiang Wang. CauchyFold: Residue-Optimal High-Arity Lattice Folding via Scaled Cauchy Challenges. [ePrint 2026/2011](https://eprint.iacr.org/2026/2011).
+- Chenke Wang, Shuangcheng Liu, Yu Long, Xian Xu, Dawu Gu. PulpoPay for Auditable Privacy CBDCs: Introducing High Concurrency and Offline Confirmation. [ePrint 2026/2199](https://eprint.iacr.org/2026/2199).
+- Wenhao Wang, Fan Zhang. UltraFold: Distributed Code-Based PCS from Packed Interleaved Merkle Trees. [ePrint 2026/266](https://eprint.iacr.org/2026/266).
+- Brent Waters, David J. Wu. Batch Arguments for NP and More from Standard Bilinear Group Assumptions. [ePrint 2022/336](https://eprint.iacr.org/2022/336).
+- Brent Waters, Hoeteck Wee, David J. Wu. New Techniques for Preimage Sampling: Improved NIZKs and More from LWE. [ePrint 2024/1401](https://eprint.iacr.org/2024/1401).
+- Brent Waters. A New Approach for Non-Interactive Zero-Knowledge from Learning with Errors. [ePrint 2024/340](https://eprint.iacr.org/2024/340).
+- Hoeteck Wee, David J. Wu. Succinct Vector, Polynomial, and Functional Commitments from Lattices. [ePrint 2022/1515](https://eprint.iacr.org/2022/1515).
+- Hoeteck Wee. Circuit ABE with poly(depth, λ)-sized Ciphertexts and Keys from Lattices. [ePrint 2024/1416](https://eprint.iacr.org/2024/1416).
+- Hoeteck Wee, David J. Wu. Succinct Functional Commitments for Circuits from k-Lin. [ePrint 2024/688](https://eprint.iacr.org/2024/688).
+- Hoeteck Wee. Almost Optimal KP and CP-ABE for Circuits from Succinct LWE. [ePrint 2025/509](https://eprint.iacr.org/2025/509).
+- Yuanju Wei, Kaixuan Wang, Binwu Xiang, Xinxuan Zhang, Yi Deng, Xudong Zhu, Hailong Wang, Li Lin, Lei Wang. SNARKs over Small Prime Fields without Extension Field Multiplication. [ePrint 2025/719](https://eprint.iacr.org/2025/719).
+- Yu Wei, Jaspal Singh, Adya Agrawal, Vassilis Zikas. Balanced Additive Randomized Encodings for Shuffle Differential Privacy. [ePrint 2026/1239](https://eprint.iacr.org/2026/1239).
+- Yuanju Wei, Zhelei Zhou, Xinxuan Zhang, Songyu Wu, Binwu Xiang, Cheng Hong, Yi Deng, Xiaofeng Chen. GlueLUT: Efficient Lookup Table Arguments over Residue Rings. [ePrint 2026/494](https://eprint.iacr.org/2026/494).
+- Chenkai Weng, Kang Yang, Zhaomin Yang, Xiang Xie, Xiao Wang. AntMan: Interactive Zero-Knowledge Proofs with Sublinear Communication. [ePrint 2022/566](https://eprint.iacr.org/2022/566).
+- Martin Westerkamp, Jacob Eberhardt. zkRelay: Facilitating Sidechains using zkSNARK-based Chain-Relays. [ePrint 2020/433](https://eprint.iacr.org/2020/433).
+- Daniel Wichs. Barriers in Cryptography with Weak, Correlated and Leaky Sources. [ePrint 2012/459](https://eprint.iacr.org/2012/459).
+- Daniel Wichs, Giorgos Zirdelis. Obfuscating Compute-and-Compare Programs under LWE. [ePrint 2017/276](https://eprint.iacr.org/2017/276).
+- Karl Wüst, Loris Diana, Kari Kostiainen, Ghassan Karame, Sinisa Matetic, Srdjan Capkun. Bitcontracts: Supporting Smart Contracts in Legacy Blockchains. [ePrint 2019/857](https://eprint.iacr.org/2019/857).
+- Karl Wüst, Kari Kostiainen, Noah Delius, Srdjan Capkun. Platypus: A Central Bank Digital Currency with Unlinkable Transactions and Privacy Preserving Regulation. [ePrint 2021/1443](https://eprint.iacr.org/2021/1443).
+- Keita Xagawa. Anonymity of NIST PQC Round 3 KEMs. [ePrint 2021/1323](https://eprint.iacr.org/2021/1323).
+- Pan Xiao, Heng Zhang, Rending Ouyang, Cong Zhang, Jian Liu, Kui Ren, Chun Chen. Towards Making Doubly-Efficient PIR Practical. [ePrint 2026/243](https://eprint.iacr.org/2026/243).
+- Xiang Xie, Rui Xue. Bounded Fully Homomorphic Signature Schemes. [ePrint 2014/420](https://eprint.iacr.org/2014/420).
+- Tiancheng Xie, Jiaheng Zhang, Yupeng Zhang, Charalampos Papamanthou, Dawn Song. Libra: Succinct Zero-Knowledge Proofs with Optimal Prover Computation. [ePrint 2019/317](https://eprint.iacr.org/2019/317).
+- Tiancheng Xie, Yupeng Zhang, Dawn Song. Orion: Zero Knowledge Proof with Linear Prover Time. [ePrint 2022/1010](https://eprint.iacr.org/2022/1010).
+- Alex Luoyuan Xiong, Binyi Chen, Zhenfei Zhang, Benedikt Bünz, Ben Fisch, Fernando Krell, Philippe Camacho. VERI-ZEXE: Decentralized Private Computation with Universal Setup. [ePrint 2022/802](https://eprint.iacr.org/2022/802).
+- Saisi Xiong, Jie Chen. Efficient Batched IBE from Lattices in the Standard Model. [ePrint 2025/2158](https://eprint.iacr.org/2025/2158).
+- Jia Xu, Ee-Chien Chang, Jianying Zhou. On Directed Transitive Signature. [ePrint 2009/209](https://eprint.iacr.org/2009/209).
+- Hua Xu, Mariana Gama, Emad Heydari Beni, Jiayi Kang. FRIttata: A FRI-based Polynomial Commitment Scheme for Distributed Proof Generation. [ePrint 2025/1285](https://eprint.iacr.org/2025/1285).
+- Yuxi Xue, Xingye Lu, Man Ho Au, Chengru Zhang. Efficient Linkable Ring Signatures: New Framework and Post-Quantum Instantiations. [ePrint 2024/553](https://eprint.iacr.org/2024/553).
+- Aviv Yaish, Kaihua Qin, Liyi Zhou, Aviv Zohar, Arthur Gervais. Speculative Denial-of-Service Attacks in Ethereum. [ePrint 2023/956](https://eprint.iacr.org/2023/956).
+- Takashi Yamakawa, Shota Yamada, Goichiro Hanaoka, Noboru Kunihiro. Self-bilinear Map on Unknown Order Groups from Indistinguishability Obfuscation and Its Applications. [ePrint 2015/128](https://eprint.iacr.org/2015/128).
+- Takashi Yamakawa, Mark Zhandry. Verifiable Quantum Advantage without Structure. [ePrint 2022/434](https://eprint.iacr.org/2022/434).
+- Kyosuke Yamashita, Mehdi Tibouchi, Masayuki Abe. A Coin-Free Oracle-Based Augmented Black Box Framework. [ePrint 2019/859](https://eprint.iacr.org/2019/859).
+- Hao Yan, Nicholas Zhao. FALCON++: Shorter Signatures without NTRU Smoothing Estimates. [ePrint 2026/2226](https://eprint.iacr.org/2026/2226).
+- Rupeng Yang, Man Ho Au, Qiuliang Xu, Zuoxia Yu. Decentralized Blacklistable Anonymous Credentials with Reputation. [ePrint 2017/389](https://eprint.iacr.org/2017/389).
+- Kang Yang, Pratik Sarkar, Chenkai Weng, Xiao Wang. QuickSilver: Efficient and Affordable Zero-Knowledge Proofs for Circuits and Polynomials over Any Field. [ePrint 2021/076](https://eprint.iacr.org/2021/076).
+- Yibin Yang, David Heath, Carmit Hazay, Vladimir Kolesnikov, Muthuramakrishnan Venkitasubramaniam. Batchman and Robin: Batched and Non-batched Branching for Interactive ZK. [ePrint 2023/1257](https://eprint.iacr.org/2023/1257).
+- Yunbo Yang, Yuejia Cheng, Kailun Wang, Xiaoguo Li, Jianfei Sun, Jiachen Shen, Xiaolei Dong, Zhenfu Cao, Guomin Yang, Robert H. Deng. Siniel: Distributed Privacy-Preserving zkSNARK. [ePrint 2024/1803](https://eprint.iacr.org/2024/1803).
+- Rupeng Yang, Zuoxia Yu, Willy Susilo. Fully Homomorphic Encryption with Chosen-Ciphertext Security from LWE. [ePrint 2026/1756](https://eprint.iacr.org/2026/1756).
+- Kang Yang, Xiao Wang. Non-Interactive Zero-Knowledge Proofs to Multiple Verifiers. [ePrint 2022/063](https://eprint.iacr.org/2022/063).
+- Guomin Yang, Duncan S. Wong, Xiaotie Deng, Huaxiong Wang. Anonymous Signature Schemes. [ePrint 2005/407](https://eprint.iacr.org/2005/407).
+- Kenji Yasunaga. Replacing Probability Distributions in Security Games via Hellinger Distance. [ePrint 2021/110](https://eprint.iacr.org/2021/110).
+- Mahmoud Yehia, Riham AlTawy, T. Aaron Gulliver. Hash-based Signatures Revisited: A Dynamic FORS with Adaptive Chosen Message Security. [ePrint 2020/564](https://eprint.iacr.org/2020/564).
+- Mahmoud Yehia, Riham AlTawy, T. Aaron Gulliver. GMMT: A Revocable Group Merkle Multi-Tree Signature Scheme. [ePrint 2021/1497](https://eprint.iacr.org/2021/1497).
+- Kevin Yeo. Cuckoo Hashing in Cryptography: Optimal Parameters, Robustness and Applications. [ePrint 2022/1455](https://eprint.iacr.org/2022/1455).
+- Scott Yilek. Resettable Public-Key Encryption: How to Encrypt on a Virtual Machine. [ePrint 2009/474](https://eprint.iacr.org/2009/474).
+- Adam L. Young, Moti Yung. Semantically Secure Anonymity: Foundations of Re-encryption. [ePrint 2016/341](https://eprint.iacr.org/2016/341).
+- Yu Yu, Dawu Gu, Xiangxue Li, Jian Weng. (Almost) Optimal Constructions of UOWHFs from 1-to-1, Regular One-way Functions and Beyond. [ePrint 2014/393](https://eprint.iacr.org/2014/393).
+- Yu Yu, Jiang Zhang. Cryptography with Auxiliary Input and Trapdoor from Constant-Noise LPN. [ePrint 2016/514](https://eprint.iacr.org/2016/514).
+- Yu Yu, Jiang Zhang, Jian Weng, Chun Guo, Xiangxue Li. Collision Resistant Hashing from Sub-exponential Learning Parity with Noise. [ePrint 2017/1260](https://eprint.iacr.org/2017/1260).
+- Mingchao Yu, Saeid Sahraei, Songze Li, Salman Avestimehr, Sreeram Kannan, Pramod Viswanath. Coded Merkle Tree: Solving Data Availability Attacks in Blockchains. [ePrint 2019/1139](https://eprint.iacr.org/2019/1139).
+- Yang Yu, Huiwen Jia, Xiaoyun Wang. Compact Lattice Gadget and Its Applications to Hash-and-Sign Signatures. [ePrint 2023/729](https://eprint.iacr.org/2023/729).
+- Tsz Hon Yuen, Ying-Teng Chen, Shimin Pan, Jiangshan Yu, Joseph K. Liu. Posterior Security: Anonymity and Message Hiding of Standard Signatures. [ePrint 2025/855](https://eprint.iacr.org/2025/855).
+- Dmytro Zakharov, Mikhail Kudinov, Viktoria Balatska, Yaroslava Chopa. Lattice-based Signature Schemes for Bitcoin. [ePrint 2026/1628](https://eprint.iacr.org/2026/1628).
+- Alexei Zamyatin, Mustafa Al-Bassam, Dionysis Zindros, Eleftherios Kokoris-Kogias, Pedro Moreno-Sanchez, Aggelos Kiayias, William J. Knottenbelt. SoK: Communication Across Distributed Ledgers. [ePrint 2019/1128](https://eprint.iacr.org/2019/1128).
+- Gregory M. Zaverucha, Douglas R. Stinson. Group Testing and Batch Verification. [ePrint 2009/240](https://eprint.iacr.org/2009/240).
+- G. M. Zaverucha, D. R. Stinson. Short One-Time Signatures. [ePrint 2010/446](https://eprint.iacr.org/2010/446).
+- Hadas Zeilberger. Khatam: Proximity Gaps For Multilinear Evaluation For All Linear Codes. [ePrint 2024/1843](https://eprint.iacr.org/2024/1843).
+- Hadas Zeilberger, Jack O'Connor, Tom Gur, Nicholas Spooner. Zero-Knowledge PCPs of Quasilinear Size via Locally Simulatable Sheaf Codes. [ePrint 2026/1868](https://eprint.iacr.org/2026/1868).
+- Hadas Zeilberger, Binyi Chen, Ben Fisch. BaseFold: Efficient Field-Agnostic Polynomial Commitment Schemes from Foldable Codes. [ePrint 2023/1705](https://eprint.iacr.org/2023/1705).
+- Mark Zhandry. Secure Identity-Based Encryption in the Quantum Random Oracle Model. [ePrint 2012/076](https://eprint.iacr.org/2012/076).
+- Mark Zhandry. How to Construct Quantum Random Functions. [ePrint 2012/182](https://eprint.iacr.org/2012/182).
+- Mark Zhandry. A Note on Quantum-Secure PRPs. [ePrint 2016/1076](https://eprint.iacr.org/2016/1076).
+- Mark Zhandry. Quantum Lightning Never Strikes the Same State Twice. [ePrint 2017/1080](https://eprint.iacr.org/2017/1080).
+- Mark Zhandry. How to Record Quantum Queries, and Applications to Quantum Indifferentiability. [ePrint 2018/276](https://eprint.iacr.org/2018/276).
+- Mark Zhandry. Redeeming Reset Indifferentiability and Post-Quantum Groups. [ePrint 2021/288](https://eprint.iacr.org/2021/288).
+- Mark Zhandry. To Label, or Not To Label (in Generic Groups). [ePrint 2022/226](https://eprint.iacr.org/2022/226).
+- Mark Zhandry. New Constructions of Collapsing Hashes. [ePrint 2022/678](https://eprint.iacr.org/2022/678).
+- Mark Zhandry. Augmented Random Oracles. [ePrint 2022/783](https://eprint.iacr.org/2022/783).
+- Mark Zhandry. Quantum Money from Abelian Group Actions. [ePrint 2023/1097](https://eprint.iacr.org/2023/1097).
+- Mark Zhandry. On Quantum Money and Evasive Obfuscation. [ePrint 2025/325](https://eprint.iacr.org/2025/325).
+- Mark Zhandry. Schrödinger's Pirate: How To Trace a Quantum Decoder. [ePrint 2020/1191](https://eprint.iacr.org/2020/1191).
+- Yuncong Zhang, Yu Long, Zhen Liu, Zhiqiang Liu, Dawu Gu. Z-Channel: Scalable and Efficient Scheme in Zerocash. [ePrint 2017/684](https://eprint.iacr.org/2017/684).
+- Huang Zhang, Fangguo Zhang, Haibo Tian, Man Ho Au. Anonymous Post-Quantum Cryptocash. [ePrint 2017/716](https://eprint.iacr.org/2017/716).
+- Jiang Zhang, Yu Yu. Two-Round PAKE from Approximate SPH and Instantiations from Lattices. [ePrint 2017/838](https://eprint.iacr.org/2017/838).
+- Fan Zhang, Philip Daian, Gabriel Kaptchuk, Iddo Bentov, Ian Miers, Ari Juels. Paralysis Proofs: Secure Access-Structure Updates for Cryptocurrencies and More. [ePrint 2018/096](https://eprint.iacr.org/2018/096).
+- Jiaheng Zhang, Tianyi Liu, Weijie Wang, Yinuo Zhang, Dawn Song, Xiang Xie, Yupeng Zhang. Doubly Efficient Interactive Proofs for General Arithmetic Circuits with Linear Prover Time. [ePrint 2020/1247](https://eprint.iacr.org/2020/1247).
+- Kaiyi Zhang, Hongrui Cui, Yu Yu. SPHINCS-$`\alpha`$: A Compact Stateless Hash-Based Signature Scheme. [ePrint 2022/059](https://eprint.iacr.org/2022/059).
+- Kaiyi Zhang, Hongrui Cui, Yu Yu. Revisiting the Constant-sum Winternitz One-time Signature with Applications to SPHINCS+ and XMSS. [ePrint 2023/850](https://eprint.iacr.org/2023/850).
+- Yuncong Zhang, Shi-Feng Sun, Dawu Gu. Efficient KZG-based Univariate Sum-check and Lookup Argument. [ePrint 2024/618](https://eprint.iacr.org/2024/618).
+- Xinyu Zhang, Ron Steinfeld, Muhammed F. Esgin, Joseph K. Liu, Dongxi Liu, Sushmita Ruj. Loquat: A SNARK-Friendly Post-Quantum Signature based on the Legendre PRF with Applications in Ring and Aggregate Signatures. [ePrint 2024/868](https://eprint.iacr.org/2024/868).
+- Xinyu Zhang, Ron Steinfeld, Joseph K. Liu, Muhammed F. Esgin, Dongxi Liu, Sushmita Ruj. DualRing-PRF: Post-Quantum (Linkable) Ring Signatures from Legendre and Power Residue PRFs. [ePrint 2024/985](https://eprint.iacr.org/2024/985).
+- Xinyu Zhang, Ziyi Li, Ron Steinfeld, Raymond K. Zhao, Joseph K. Liu, Tsz Hon Yuen. Fast Post-Quantum Ring Signature from Power Residue PRFs with QROM Security. [ePrint 2025/1841](https://eprint.iacr.org/2025/1841).
+- Lizhen Zhang, Sherman S. M. Chow, Shang Gao, Bin Xiao. Serval: Slack-Free ℓ2-Sound Polynomial Commitments from Lattices. [ePrint 2025/1903](https://eprint.iacr.org/2025/1903).
+- Shiduo Zhang, Huiwen Jia, Delong Ran, Yang Yu, Yu Yu, Xiaoyun Wang. GPV Preimage Sampling with Weak Smoothness and Its Applications to Lattice Signatures. [ePrint 2025/1940](https://eprint.iacr.org/2025/1940).
+- Xinxuan Zhang, Ruida Wang, Zeyu Liu, Binwu Xiang, Yi Deng, Ben Fisch, Xianhui Lu. Phalanx: An FHE-Friendly SNARK for Verifiable Computation on Encrypted Data. [ePrint 2025/302](https://eprint.iacr.org/2025/302).
+- Tianwei Zhang, Xiuquan Ding, Giulio Malavolta, Nico Döttling. Fast and Compact Lattice-Based Registration-Based Encryption. [ePrint 2026/628](https://eprint.iacr.org/2026/628).
+- Yuncong Zhang. Vela and Carina: Fast Pairing-Based Multilinear Polynomial Commitments from Reciprocal Polynomials. [ePrint 2026/1438](https://eprint.iacr.org/2026/1438).
+- Zhongliang Zhang, Xinxuan Zhang, Yuanju Wei, Lang Qin, Yi Deng. LiftWHIR: A Prover-Efficient Polynomial Commitment with Short Proofs. [ePrint 2026/1561](https://eprint.iacr.org/2026/1561).
+- Jipeng Zhang, Pengfei Chen, Long Chen, Cong Zhang, Jiaheng Zhang. Lithium: Making Iterative Rejection Sampling Practical for Compact Lattice Signatures. [ePrint 2026/1790](https://eprint.iacr.org/2026/1790).
+- Jipeng Zhang, Jiaheng Zhang. Aggregating ML-DSA Signatures Without Recursion: A Cross-Field Argument for the Commitment Hash. [ePrint 2026/2936](https://eprint.iacr.org/2026/2936).
+- Tianyu Zheng, Shang Gao, Yu Guo, Bin Xiao. KiloNova: Preprocessing Folding-based SNARKs for Machine Executions. [ePrint 2023/1579](https://eprint.iacr.org/2023/1579).
+- Tianyu Zheng, Shang Gao, Sherman S. M. Chow, Yu Guo, Bin Xiao. Quasar: Sublinear Multi-Cast Commitment Mixing in Recursive Accumulation. [ePrint 2025/1912](https://eprint.iacr.org/2025/1912).
+- Yuanyuan Zhou, Weijia Wang, Yiteng Sun, Yu Yu. Rejected Signatures' Challenges Pose New Challenges: Key Recovery of CRYSTALS-Dilithium via Side-Channel Attacks. [ePrint 2025/214](https://eprint.iacr.org/2025/214).
+- Zhelei Zhou, Yun Li, Yuchen Wang, Zhaomin Yang, Bingsheng Zhang, Cheng Hong, Tao Wei, Wenguang Chen. ZHE: Efficient Zero-Knowledge Proofs for HE Evaluations. [ePrint 2025/770](https://eprint.iacr.org/2025/770).
+- Guy Zyskind, Avishay Yanai, Alex "Sandy" Pentland. High-Throughput Three-Party DPFs with Applications to ORAM and Digital Currencies. [ePrint 2024/1658](https://eprint.iacr.org/2024/1658).
+
+## Other works
+
+- Scott Aaronson, Avi Wigderson. Algebrization: A New Barrier in Complexity Theory. ACM Transactions on Computation Theory, 2009. [DOI](https://doi.org/10.1145/1490270.1490272).
+- Scott Aaronson, Yosi Atia, Leonard Susskind. On the Hardness of Detecting Macroscopic Superpositions. ECCC, 2020. [arXiv:2009.07450](https://arxiv.org/abs/2009.07450).
+- Martín Abadi, Phillip Rogaway. Reconciling Two Views of Cryptography (The Computational Soundness of Formal Encryption). Journal of Cryptology, 2002. [DOI](https://doi.org/10.1007/s00145-001-0014-7).
+- Masayuki Abe, Miyako Ohkubo, Koutarou Suzuki. 1-out-of-n Signatures from a Variety of Keys. ASIACRYPT 2002. [DOI](https://doi.org/10.1007/3-540-36178-2_26).
+- Parhat Abla, Feng-Hao Liu, Han Wang, Zhedong Wang. Ring-Based Identity Based Encryption – Asymptotically Shorter MPK and Tighter Security. TCC 2021. [DOI](https://doi.org/10.1007/978-3-030-90456-2_6).
+- Gergely Ács, Claude Castelluccia. I have a DREAM! (DiffeRentially privatE smArt Metering). Information Hiding, 2011.
+- Mark Adcock, Richard Cleve. A Quantum Goldreich-Levin Theorem with Cryptographic Applications. STACS 2002. [arXiv:quant-ph/0108095](https://arxiv.org/abs/quant-ph/0108095).
+- Amit Agarwal, Rex Fernando, Benny Pinkas. Efficiently-Thresholdizable Batched Identity Based Encryption, with Applications. CRYPTO 2025. [DOI](https://doi.org/10.1007/978-3-032-01881-6_3).
+- Divesh Aggarwal, Daniel Dadush, Oded Regev, Noah Stephens-Davidowitz. Solving the Shortest Vector Problem in $2^n$ Time via Discrete Gaussian Sampling. [arXiv:1412.7994](https://arxiv.org/abs/1412.7994).
+- Divesh Aggarwal, Oded Regev. A Note on Discrete Gaussian Combinations of Lattice Vectors. Chicago Journal of Theoretical Computer Science, 2016. [arXiv:1308.2405](https://arxiv.org/abs/1308.2405).
+- Ron Aharoni, Ron Holzman. Fractional Kernels in Digraphs. Journal of Combinatorial Theory, Series B, 1998. [DOI](https://doi.org/10.1006/jctb.1997.1731).
+- Ron Aharoni, Tamás Fleiner. On a lemma of Scarf. Journal of Combinatorial Theory, Series B, 2003. [DOI](https://doi.org/10.1016/s0095-8956%2802%2900028-x).
+- William Aiello, Johan Håstad. Statistical zero-knowledge languages can be recognized in two rounds. Journal of Computer and System Sciences, 1991. [DOI](https://doi.org/10.1016/0022-0000%2891%2990006-q).
+- Miklós Ajtai. Generating Hard Instances of Lattice Problems. STOC 1996. [DOI](https://doi.org/10.1145/237814.237838).
+- Mustafa Al-Bassam, Alberto Sonnino, Vitalik Buterin. Fraud and Data Availability Proofs: Maximising Light Client Security and Scaling Blockchains with Dishonest Majorities. [arXiv:1809.09044](https://arxiv.org/abs/1809.09044).
+- Noga Alon, Oded Goldreich, Johan Håstad, René Peralta. Simple Constructions of Almost k-wise Independent Random Variables. Random Structures & Algorithms, 1992. [DOI](https://doi.org/10.1002/rsa.3240030308).
+- Noga Alon. The Shannon Capacity of a Union. Combinatorica, 1998. [DOI](https://doi.org/10.1007/pl00009824).
+- Bowen Alpern, Fred B. Schneider. Key exchange using 'keyless cryptography'. Information Processing Letters, 1983. [DOI](https://doi.org/10.1016/0020-0190%2883%2990029-7).
+- Omar Alrabiah, Venkatesan Guruswami, Ray Li. Randomly Punctured Reed–Solomon Codes Achieve List-Decoding Capacity over Linear-Sized Fields. STOC 2024. [DOI](https://doi.org/10.1145/3618260.3649634).
+- Jayamine Alupotha, Xavier Boyen, Matthew McKague. Aggregable Confidential Transactions for Efficient Quantum-Safe Cryptocurrencies. IEEE Access 10, 2022.
+- Ryan Alweiss, Shachar Lovett, Kewen Wu, Jiapeng Zhang. Improved Bounds for the Sunflower Lemma. STOC 2020. [arXiv:1908.08483](https://arxiv.org/abs/1908.08483).
+- James H. Anderson, Jae-Heon Yang. Time/Contention Trade-Offs for Multiprocessor Synchronization. Information and Computation, 1996. [DOI](https://doi.org/10.1006/inco.1996.0006).
+- Alexandr Andoni, Piotr Indyk, Mihai Pătraşcu. On the Optimality of the Dimensionality Reduction Method. FOCS 2006. [DOI](https://doi.org/10.1109/focs.2006.56).
+- Sebastian Angel, Srinath Setty. Unobservable Communication over Fully Untrusted Infrastructure. OSDI 2016.
+- Anthropic. Galactic Quasi-Polynomial Quantum Algorithms for Integral and Module Lattices. 2026. [anthropics/formal-math](https://github.com/anthropics/formal-math), lattices/papers/01.
+- Benny Applebaum, David Cash, Chris Peikert, Amit Sahai. Fast Cryptographic Primitives and Circular-Secure Encryption Based on Hard Learning Problems. CRYPTO 2009. [DOI](https://doi.org/10.1007/978-3-642-03356-8_35).
+- Benny Applebaum, Yuval Ishai, Eyal Kushilevitz. From Secrecy to Soundness: Efficient Verification via Secure Computation. ICALP 2010. [DOI](https://doi.org/10.1007/978-3-642-14165-2_14).
+- Sanjeev Arora, Rong Ge. New Algorithms for Learning in Presence of Errors. ICALP 2011. [DOI](https://doi.org/10.1007/978-3-642-22006-7_34).
+- Jeremy Avigad, Lior Goldberg, David Levit, Yoav Seginer, Alon Titelman. A Verified Algebraic Representation of Cairo Program Execution. CPP 2022. [arXiv:2109.14534](https://arxiv.org/abs/2109.14534).
+- Jeremy Avigad, Lior Goldberg, David Levit, Yoav Seginer, Alon Titelman. A Proof-Producing Compiler for Blockchain Applications. ITP 2023.
+- Aztec Labs. Indexed Merkle Tree (Nullifier Tree). Documentation. [Aztec docs](https://docs.aztec.network/aztec/concepts/storage/trees/indexed_merkle_tree).
+- Aztec Labs. Note Discovery. Documentation. [Aztec docs](https://docs.aztec.network/developers/docs/foundational-topics/advanced/storage/note_discovery).
+- Aztec Labs. Partial Notes. Documentation. [Aztec docs](https://docs.aztec.network/developers/docs/aztec-nr/framework-description/advanced/partial_notes).
+- László Babai, Shlomo Moran. Arthur-Merlin games: A randomized proof system, and a hierarchy of complexity classes. Journal of Computer and System Sciences, 1988. [DOI](https://doi.org/10.1016/0022-0000%2888%2990028-1).
+- László Babai, Nikolay Nikolov, László Pyber. Product Growth and Mixing in Finite Groups. SODA 2008.
+- Vivek Bagaria, Joachim Neu, David Tse. Boomerang: Redundancy Improves Latency and Throughput in Payment-Channel Networks. FC 2020. [arXiv:1910.01834](https://arxiv.org/abs/1910.01834).
+- Nasour Bagheri, Praveen Gauravaram, Lars R. Knudsen, Erik Zenner. The suffix-free-prefix-free hash function construction and its indifferentiability security analysis. International Journal of Information Security 11(6), 2012.
+- Ali Bagherzandi, Jung Hee Cheon, Stanislaw Jarecki. Multisignatures secure under the discrete logarithm assumption and a generalized forking lemma. ACM CCS 2008. [DOI](https://doi.org/10.1145/1455770.1455827).
+- Peter Bailis, Alan Fekete, Michael J. Franklin, Ali Ghodsi, Joseph M. Hellerstein, Ion Stoica. Coordination Avoidance in Database Systems. PVLDB 2014. [arXiv:1402.2237](https://arxiv.org/abs/1402.2237).
+- Wojciech Banaszczyk. New bounds in some transference theorems in the geometry of numbers. Mathematische Annalen, 1993. [DOI](https://doi.org/10.1007/BF01445125).
+- Ziv Bar-Yossef, T. S. Jayram, Ravi Kumar, D. Sivakumar. An information statistics approach to data stream and communication complexity. FOCS 2002. [DOI](https://doi.org/10.1109/sfcs.2002.1181944).
+- Boaz Barak, Rafael Pass. On the Possibility of One-Message Weak Zero-Knowledge. TCC 2004. [DOI](https://doi.org/10.1007/978-3-540-24638-1_7).
+- David A. Barrington. Bounded-Width Polynomial-Size Branching Programs Recognize Exactly Those Languages in NC¹. Journal of Computer and System Sciences, 1989. [DOI](https://doi.org/10.1016/0022-0000%2889%2990037-8).
+- Surender Baswana, Keerti Choudhary, Liam Roditty. Fault Tolerant Subgraph for Single Source Reachability: Generic and Optimal. STOC 2016. [DOI](https://doi.org/10.1145/2897518.2897648).
+- Carsten Baum, Ward Beullens, Lennart Braun, Cyprien Delpech de Saint Guilhem, Michael Klooß, Christian Majenz, Shibam Mukherjee, Emmanuela Orsini, Sebastian Ramacher, Christian Rechberger, Lawrence Roy, Peter Scholl. FAEST v3: Algorithm Specifications. Version 3.0. [faest.info](https://faest.info/faest-spec-v3.0.pdf).
+- Walter Baur, Volker Strassen. The complexity of partial derivatives. Theoretical Computer Science, 1983. [DOI](https://doi.org/10.1016/0304-3975%2883%2990110-x).
+- Robert Beals, Harry Buhrman, Richard Cleve, Michele Mosca, Ronald de Wolf. Quantum Lower Bounds by Polynomials. FOCS 1998. [arXiv:quant-ph/9802049](https://arxiv.org/abs/quant-ph/9802049).
+- Richard Beigel, Jun Tarui. On ACC. Computational Complexity, 1994. [DOI](https://doi.org/10.1007/bf01263423).
+- Amos Beimel, Yuval Ishai, Tal Malkin. Reducing the Servers Computation in Private Information Retrieval: PIR with Preprocessing. CRYPTO 2000. [DOI](https://doi.org/10.1007/3-540-44598-6_4).
+- Amos Beimel, Ariel Gabizon, Yuval Ishai, Eyal Kushilevitz. Distribution Design. ITCS 2016.
+- Mihir Bellare, Shafi Goldwasser. New Paradigms for Digital Signatures and Message Authentication Based on Non-Interactive Zero Knowledge Proofs. CRYPTO 1989. [DOI](https://doi.org/10.1007/0-387-34805-0_19).
+- Mihir Bellare, Oded Goldreich, Shafi Goldwasser. Incremental Cryptography: The Case of Hashing and Signing. CRYPTO 1994.
+- Mihir Bellare, Daniele Micciancio. A New Paradigm for Collision-Free Hashing: Incrementality at Reduced Cost. EUROCRYPT 1997. [DOI](https://doi.org/10.1007/3-540-69053-0_13).
+- Mihir Bellare, Alexandra Boldyreva, Anand Desai, David Pointcheval. Key-Privacy in Public-Key Encryption. ASIACRYPT 2001.
+- Mihir Bellare, Adriana Palacio. GQ and Schnorr Identification Schemes: Proofs of Security against Impersonation under Active and Concurrent Attacks. CRYPTO 2002. [DOI](https://doi.org/10.1007/3-540-45708-9_11).
+- Mihir Bellare, Gregory Neven. Multi-Signatures in the Plain Public-Key Model and a General Forking Lemma. CCS 2006. [DOI](https://doi.org/10.1145/1180405.1180453).
+- Aleksandrs Belovs. Quantum Walks and Electric Networks. 2013. [arXiv:1302.3143](https://arxiv.org/abs/1302.3143).
+- Fabrice Benhamouda, Jan Camenisch, Stephan Krenn, Vadim Lyubashevsky, Gregory Neven. Better Zero-Knowledge Proofs for Lattice Encryption and Their Application to Group Signatures. ASIACRYPT 2014.
+- Itai Benjamini, Oded Schramm, David B. Wilson. Balanced Boolean Functions that Can Be Evaluated so that Every Input Bit Is Unlikely to Be Read. STOC 2005. [arXiv:math/0410282](https://arxiv.org/abs/math/0410282).
+- Jon Louis Bentley, James B. Saxe. Decomposable Searching Problems I: Static-to-Dynamic Transformation. Journal of Algorithms, 1980. [DOI](https://doi.org/10.1016/0196-6774%2880%2990015-2).
+- Bonnie Berger, Rohan Goyal, Matthew M. Hong, Yael Tauman Kalai. Efficiently Batching Unambiguous Interactive Proofs. FOCS 2025. [arXiv:2510.19075](https://arxiv.org/abs/2510.19075).
+- Elwyn R. Berlekamp. Factoring Polynomials over Large Finite Fields. Mathematics of Computation, 1970. [DOI](https://doi.org/10.1090/s0025-5718-1970-0276200-x).
+- Ethan Bernstein, Umesh Vazirani. Quantum Complexity Theory. SIAM Journal on Computing, 1997. [DOI](https://doi.org/10.1137/s0097539796300921).
+- Daniel J. Bernstein. The Poly1305-AES Message-Authentication Code. FSE 2005. [DOI](https://doi.org/10.1007/11502760_3).
+- Guido Bertoni, Joan Daemen, Michaël Peeters, Gilles Van Assche. On the Indifferentiability of the Sponge Construction. EUROCRYPT 2008. [DOI](https://doi.org/10.1007/978-3-540-78967-3_11).
+- Rishabh Bhadauria, Zhiyong Fang, Carmit Hazay, Muthuramakrishnan Venkitasubramaniam, Tiancheng Xie, Yupeng Zhang. Ligero++: A new optimized sublinear IOP. CCS 2020.
+- Kemal Biçakçı, Gene Tsudik, Brian Tung. How to Construct Optimal One-Time Signatures. Computer Networks, 2003. [DOI](https://doi.org/10.1016/s1389-1286%2803%2900285-8).
+- Alex Biryukov, Daniel Feher, Giuseppe Vitto. Privacy Aspects and Subliminal Channels in Zcash. CCS 2019. [DOI](https://doi.org/10.1145/3319535.3345663).
+- David Blackman, Sebastiano Vigna. Scrambled Linear Pseudorandom Number Generators. ACM Transactions on Mathematical Software, 2021. [arXiv:1805.01407](https://arxiv.org/abs/1805.01407).
+- Dominik Blain. The Hint Weight of ML-DSA Signatures Is Key-Dependent: An Empirical Study across the Three FIPS 204 Parameter Sets. 2026. [arXiv:2610.10992](https://arxiv.org/abs/2610.10992).
+- Daniel Bleichenbacher, Ueli M. Maurer. Directed Acyclic Graphs, One-way Functions and Digital Signatures. CRYPTO 1994. [DOI](https://doi.org/10.1007/3-540-48658-5_9).
+- Daniel Bleichenbacher, Ueli M. Maurer. On the Efficiency of One-Time Digital Signatures. ASIACRYPT 1996. [DOI](https://doi.org/10.1007/bfb0034843).
+- Daniel Bleichenbacher, Ueli M. Maurer. Optimal Tree-Based One-Time Digital Signature Schemes. STACS 1996. [DOI](https://doi.org/10.1007/3-540-60922-9_30).
+- H. F. Blichfeldt. A New Principle in the Geometry of Numbers, with Some Applications. Transactions of the American Mathematical Society, 1914. [DOI](https://doi.org/10.1090/s0002-9947-1914-1500976-6).
+- M. Blum, W. Evans, P. Gemmell, S. Kannan, M. Naor. Checking the correctness of memories. FOCS 1991.
+- Avrim Blum, Adam Kalai, Hal Wasserman. Noise-tolerant learning, the parity problem, and the statistical query model. Journal of the ACM, 2003. [DOI](https://doi.org/10.1145/792538.792543).
+- Shaileshh Bojja Venkatakrishnan, Giulia Fanti, Pramod Viswanath. Dandelion: Redesigning the Bitcoin Network for Anonymity. 2017. [arXiv:1701.04439](https://arxiv.org/abs/1701.04439).
+- Béla Bollobás. On generalized graphs. Acta Mathematica Academiae Scientiarum Hungaricae, 1965. [DOI](https://doi.org/10.1007/bf01904851).
+- Dan Boneh, Periklis A. Papakonstantinou, Charles Rackoff, Yevgeniy Vahlis, Brent Waters. On the Impossibility of Basing Identity Based Encryption on Trapdoor Permutations. FOCS 2008. [DOI](https://doi.org/10.1109/focs.2008.67).
+- Joseph Bonneau, Andrew Miller. Fawkescoin: A Cryptocurrency without Public-Key Cryptography. 2014. [DOI](https://doi.org/10.1007/978-3-319-12400-1_35).
+- Jurjen N. E. Bos, David Chaum. Provably Unforgeable Signatures. CRYPTO 1992. [DOI](https://doi.org/10.1007/3-540-48071-4_1).
+- Raphael Bost. Σoφoς: Forward Secure Searchable Encryption. ACM CCS 2016.
+- Michel Boyer, Gilles Brassard, Peter Høyer, Alain Tapp. Tight Bounds on Quantum Searching. Fortschritte der Physik, 1998. [arXiv:quant-ph/9605034](https://arxiv.org/abs/quant-ph/9605034).
+- Elette Boyle, Niv Gilboa, Yuval Ishai. Function Secret Sharing. EUROCRYPT 2015. [DOI](https://doi.org/10.1007/978-3-662-46803-6_12).
+- Joshua Brakensiek, Yeyuan Chen, Aaron Putterman, Zihan Zhang, Kai Zhe Zheng. Algorithmic List Decoding of Reed–Solomon Codes up to Capacity in the Low-Rate Regime. 2026. [ECCC TR26-164](https://eccc.weizmann.ac.il/report/2026/164/).
+- Joshua Brakensiek, Yeyuan Chen, Manik Dhar, Zihan Zhang. Combinatorial Bounds for List Recovery via Discrete Brascamp-Lieb Inequalities. STOC 2026. [arXiv:2510.13775](https://arxiv.org/abs/2510.13775).
+- Zvika Brakerski, Jonathan Katz, Gil Segev, Arkady Yerukhimovich. Limits on the Power of Zero-Knowledge Proofs in Cryptographic Constructions. TCC 2011. [DOI](https://doi.org/10.1007/978-3-642-19571-6_34).
+- Zvika Brakerski, Adeline Langlois, Chris Peikert, Oded Regev, Damien Stehlé. Classical Hardness of Learning with Errors. STOC 2013. [arXiv:1306.0281](https://arxiv.org/abs/1306.0281).
+- Gilles Brassard, Peter Høyer, Alain Tapp. Quantum Algorithm for the Collision Problem. 1997. [arXiv:quant-ph/9705002](https://arxiv.org/abs/quant-ph/9705002).
+- Gilles Brassard, Peter Høyer, Michele Mosca, Alain Tapp. Quantum Amplitude Amplification and Estimation. Contemporary Mathematics, 2002. [arXiv:quant-ph/0005055](https://arxiv.org/abs/quant-ph/0005055).
+- Ernest Brickell, David Pointcheval, Serge Vaudenay, Moti Yung. Design Validations for Discrete Logarithm Based Signature Schemes. PKC 2000. [DOI](https://doi.org/10.1007/978-3-540-46588-1_19).
+- Harry Buhrman, David García-Soriano, Arie Matsliah, Ronald de Wolf. The Non-Adaptive Query Complexity of Testing k-Parities. Chicago Journal of Theoretical Computer Science, 2013. [arXiv:1209.3849](https://arxiv.org/abs/1209.3849).
+- Danilo Câmara, Conrado P. L. Gouvêa, Julio López, Ricardo Dahab. Fast Software Polynomial Multiplication on ARM Processors Using the NEON Engine. CD-ARES Workshops, 2013. [DOI](https://doi.org/10.1007/978-3-642-40588-4_10).
+- Clément L. Canonne, Gautam Kamath, Thomas Steinke. The Discrete Gaussian for Differential Privacy. Journal of Privacy and Confidentiality, 2022. [arXiv:2004.00010](https://arxiv.org/abs/2004.00010).
+- Joseph Carolan, Christian Majenz. Compressed Permutation Oracles Revisited. 2026. [arXiv:2609.28469](https://arxiv.org/abs/2609.28469).
+- Larry Carter, Robert Floyd, John Gill, George Markowsky, Mark Wegman. Exact and approximate membership testers. STOC 1978. [DOI](https://doi.org/10.1145/800133.804332).
+- Amit Chakrabarti, Graham Cormode, Navin Goyal, Justin Thaler. Annotations for Sparse Data Streams. SODA 2014. [arXiv:1304.3816](https://arxiv.org/abs/1304.3816).
+- Amit Chakrabarti, Graham Cormode, Andrew McGregor, Justin Thaler. Annotations in Data Streams. ACM Transactions on Algorithms, 2014. [DOI](https://doi.org/10.1145/2636924).
+- Amit Chakrabarti, Graham Cormode, Andrew McGregor, Justin Thaler, Suresh Venkatasubramanian. Verifiable Stream Computation and Arthur–Merlin Communication. CCC 2015. [DOI](https://doi.org/10.4230/LIPIcs.CCC.2015.217).
+- Amit Chakrabarti, Prantar Ghosh, Justin Thaler. Streaming Verification for Graph Problems: Optimal Tradeoffs and Nonlinear Sketches. APPROX/RANDOM 2020. [arXiv:2007.03039](https://arxiv.org/abs/2007.03039).
+- Melissa Chase, Alexander Healy, Anna Lysyanskaya, Tal Malkin, Leonid Reyzin. Mercurial Commitments with Applications to Zero-Knowledge Sets. EUROCRYPT 2005; Journal of Cryptology, 2013. [DOI](https://doi.org/10.1007/s00145-012-9122-9).
+- David Chaum. The Dining Cryptographers Problem: Unconditional Sender and Recipient Untraceability. Journal of Cryptology 1(1), 1988.
+- David Chaum, Torben P. Pedersen. Transferred Cash Grows in Size. EUROCRYPT 1992.
+- Xi Chen, Yumou Fei, Shyamal Patel. Distribution-Free Testing of Decision Lists with a Sublinear Number of Queries. STOC 2024. [arXiv:2404.11103](https://arxiv.org/abs/2404.11103).
+- Yeyuan Chen, Zihan Zhang. Explicit Folded Reed-Solomon and Multiplicity Codes Achieve Relaxed Generalized Singleton Bounds. STOC 2025. [arXiv:2408.15925](https://arxiv.org/abs/2408.15925).
+- Kevin K. H. Cheung, Michele Mosca. Decomposing Finite Abelian Groups. Quantum Information and Computation, 2001. [arXiv:cs/0101004](https://arxiv.org/abs/cs/0101004).
+- Alessandro Chiesa, Eran Tromer. Proof-Carrying Data and Hearsay Arguments from Signature Cards. ICS 2010. [ICS](https://conference.iiis.tsinghua.edu.cn/ICS2010/content/papers/25.html).
+- Alessandro Chiesa, Michael A. Forbes, Tom Gur, Nicholas Spooner. Spatial Isolation Implies Zero Knowledge Even in a Quantum World. Journal of the ACM, 2022.
+- Alessandro Chiesa, Ryan Lehmkuhl, Pratyush Mishra, Yinuo Zhang. Eos: Efficient Private Delegation of zkSNARK Provers. USENIX Security 2023. [USENIX](https://www.usenix.org/conference/usenixsecurity23/presentation/chiesa).
+- Alessandro Chiesa, Guy Weissenberg, Eylon Yogev, Kai Zhe Zheng. Affine Combiners for Reed-Solomon Proximity Gaps. 2026. [arXiv:2611.15128](https://arxiv.org/abs/2611.15128).
+- Dmitry Chistikov, Szabolcs Iván, Anna Lubiw, Jeffrey Shallit. Fractional Coverings, Greedy Coverings, and Rectifier Networks. STACS 2017. [DOI](https://doi.org/10.4230/lipics.stacs.2017.23).
+- Byung-Gon Chun, Petros Maniatis, Scott Shenker, John Kubiatowicz. Attested Append-Only Memory: Making Adversaries Stick to Their Word. SOSP 2007.
+- Dwaine Clarke, Srinivas Devadas, Marten van Dijk, Blaise Gassend, G. Edward Suh. Incremental Multiset Hash Functions and Their Application to Memory Integrity Checking. ASIACRYPT 2003. [DOI](https://doi.org/10.1007/978-3-540-40061-5_12).
+- Christophe Clavier. Secret External Encodings Do Not Prevent Transient Fault Analysis. CHES 2007. [DOI](https://doi.org/10.1007/978-3-540-74735-2_13).
+- Joshua Cook, Dana Moshkovitz. Explicit Time and Space Efficient Encoders Exist Only with Random Access. CCC 2024. [DOI](https://doi.org/10.4230/LIPIcs.CCC.2024.5).
+- Arjan Cornelissen, Stacey Jeffery, Maris Ozols, Alvaro Piedrafita. Span Programs and Quantum Time Complexity. MFCS 2020. [arXiv:2005.01323](https://arxiv.org/abs/2005.01323).
+- Jean-Sébastien Coron, Yevgeniy Dodis, Cécile Malinaud, Prashant Puniya. Merkle-Damgård Revisited: How to Construct a Hash Function. CRYPTO 2005. [DOI](https://doi.org/10.1007/11535218_26).
+- Keresztély Corrádi. Problem at Schweitzer Competition. Matematikai Lapok 20, 1969.
+- Henry Corrigan-Gibbs, Dan Boneh, David Mazières. Riposte: An Anonymous Messaging System Handling Millions of Users. IEEE S&P 2015. [DOI](https://doi.org/10.1109/SP.2015.27).
+- Henry Corrigan-Gibbs, Dan Boneh. Prio: Private, Robust, and Scalable Computation of Aggregate Statistics. NSDI 2017. [arXiv:1703.06255](https://arxiv.org/abs/1703.06255).
+- Ronald Cramer, Ivan Damgård, Berry Schoenmakers. Proofs of Partial Knowledge and Simplified Design of Witness Hiding Protocols. CRYPTO 1994. [DOI](https://doi.org/10.1007/3-540-48658-5_19).
+- Ronald Cramer, Ivan Damgård, Yuval Ishai. Share Conversion, Pseudorandom Secret-Sharing and Applications to Secure Computation. TCC 2005. [DOI](https://doi.org/10.1007/978-3-540-30576-7_19).
+- Ronald Cramer, Ivan Damgård. On the Amortized Complexity of Zero-Knowledge Protocols. CRYPTO 2009. [DOI](https://doi.org/10.1007/978-3-642-03356-8_11).
+- Giovanni Di Crescenzo, Tal Malkin, Rafail Ostrovsky. Single Database Private Information Retrieval Implies Oblivious Transfer. EUROCRYPT 2000. [DOI](https://doi.org/10.1007/3-540-45539-6_10).
+- J. P. Cruz, Y. Yatani, Y. Kaji. Constant-sum fingerprinting for Winternitz one-time signature. ISITA 2016.
+- CRYSTALS team. Security estimation scripts for Kyber and Dilithium. Software. [GitHub](https://github.com/pq-crystals/security-estimates).
+- Hongrui Cui, Kaiyi Zhang, Yu Chen, Zhen Liu, Yu Yu. MPC-in-Multi-Heads: A Multi-Prover Zero-Knowledge Proof System (or: How to Jointly Prove Any NP Statements in ZK). ESORICS 2021.
+- Daniel Dadush, Chris Peikert, Santosh Vempala. Enumerative Lattice Algorithms in Any Norm via M-Ellipsoid Coverings. FOCS 2011. [arXiv:1011.5666](https://arxiv.org/abs/1011.5666).
+- Ivan Damgård, Torben P. Pedersen, Birgit Pfitzmann. On the Existence of Statistically Hiding Bit Commitment Schemes and Fail-Stop Signatures. Journal of Cryptology 10(3), 1997.
+- Ivan Damgård, Joe Kilian, Louis Salvail. On the (im)possibility of basing oblivious transfer and bit commitment on weakened security assumptions. EUROCRYPT 1999.
+- Marc Damie, Florian Hahn, Andreas Peter, Jan Ramon. Eliminating Exponential Key Growth in PRG-Based Distributed Point Functions. 2025. [arXiv:2509.22022](https://arxiv.org/abs/2509.22022).
+- Quang Dao, Scott Duke Kominers, Justin Thaler, Kai Zhe Zheng. Counterexamples to Beyond-Johnson Proximity Gaps over Binary Fields. 2026. [ECCC TR26-237](https://eccc.weizmann.ac.il/report/2026/237/).
+- Anirban Dasgupta, Ravi Kumar, D. Sivakumar. Sparse and Lopsided Set Disjointness via Information Theory. APPROX/RANDOM 2012. [DOI](https://doi.org/10.1007/978-3-642-32512-0_44).
+- Luke Dashjr. BIP 115: Generic anti-replay protection using Script. 2016. [BIP 115](https://bips.dev/115/).
+- Anindya De, Luca Trevisan, Madhur Tulsiani. Time Space Tradeoffs for Attacks against One-Way Functions and PRGs. CRYPTO 2010. [DOI](https://doi.org/10.1007/978-3-642-14623-7_35).
+- George Deligiannidis, Arnaud Doucet, Sylvain Rubenthaler. Ensemble Rejection Sampling. 2020. [arXiv:2001.09188](https://arxiv.org/abs/2001.09188).
+- Holger Dell. AND-compression of NP-complete problems: Streamlined proof and minor observations. [arXiv:1405.4472](https://arxiv.org/abs/1405.4472).
+- Persi Diaconis, David Eisenbud, Bernd Sturmfels. Lattice Walks and Primary Decomposition. Mathematical Essays in Honor of Gian-Carlo Rota, 1998. [DOI](https://doi.org/10.1007/978-1-4612-4108-9_8).
+- Peter C. Dillinger, Stefan Walzer. Ribbon filter: practically smaller than Bloom and Xor. 2021. [arXiv:2103.02515](https://arxiv.org/abs/2103.02515).
+- Changchang Ding, Yan Huang. Phecda: Post-Quantum Transparent zkSNARKs from Improved Polynomial Commitment and VOLE-in-the-Head with Application in Publicly Verifiable AES. IEEE S&P 2025. [DOI](https://doi.org/10.1109/sp61157.2025.00055).
+- Edward Dobrowolski. On a question of Lehmer and the number of irreducible factors of a polynomial. Acta Arithmetica, 1979. [DOI](https://doi.org/10.4064/aa-34-4-391-401).
+- Yevgeniy Dodis, Amit Sahai, Adam Smith. On Perfect and Adaptive Security in Exposure-Resilient Cryptography. EUROCRYPT 2001.
+- Yevgeniy Dodis, Adam Smith. Correcting errors without leaking partial information. STOC 2005. [DOI](https://doi.org/10.1145/1060590.1060688).
+- Yevgeniy Dodis, John Steinberger. Domain Extension for MACs Beyond the Birthday Barrier. EUROCRYPT 2011.
+- C. L. Dolph. A Current Distribution for Broadside Arrays Which Optimizes the Relationship between Beam Width and Side-Lobe Level. Proceedings of the IRE, 1946. [DOI](https://doi.org/10.1109/jrproc.1946.225956).
+- Dean Doron, Jonathan Mosheiff, Nicolas Resch, João Ribeiro. List-Recovery of Random Linear Codes over Small Fields. 2025. [arXiv:2505.05935](https://arxiv.org/abs/2505.05935).
+- Andrew Drucker. New Limits to Classical and Quantum Instance Compression. FOCS 2012. [DOI](https://doi.org/10.1109/focs.2012.71).
+- Bella Dubrov, Yuval Ishai. On the Randomness Complexity of Efficient Sampling. STOC 2006. [DOI](https://doi.org/10.1145/1132516.1132615).
+- Nick Duffield, Carsten Lund, Mikkel Thorup. Learn More, Sample Less: Control of Volume and Variance in Network Measurement. IEEE Transactions on Information Theory, 2005. [DOI](https://doi.org/10.1109/tit.2005.846400).
+- Ben Dushnik. Concerning a Certain Set of Arrangements. Proceedings of the American Mathematical Society, 1950. [DOI](https://doi.org/10.1090/s0002-9939-1950-0038922-4).
+- Jack Edmonds. Minimum Partition of a Matroid into Independent Subsets. Journal of Research of the National Bureau of Standards, 1965. [DOI](https://doi.org/10.6028/jres.069b.004).
+- Mehran Elyasi, Soheil Mohajer. Determinant Coding: A Novel Framework for Exact-Repair Regenerating Codes. IEEE Transactions on Information Theory, 2016. [DOI](https://doi.org/10.1109/tit.2016.2616137).
+- Paul Erdős, A. W. Goodman, Louis Pósa. The Representation of a Graph by Set Intersections. Canadian Journal of Mathematics, 1966. [DOI](https://doi.org/10.4153/cjm-1966-014-3).
+- Paul Erdős, Peter Frankl, Zoltán Füredi. Families of finite sets in which no set is covered by the union of r others. Israel Journal of Mathematics, 1985. [DOI](https://doi.org/10.1007/bf02772959).
+- Mark Ettinger, Peter Høyer. On Quantum Algorithms for Noncommutative Hidden Subgroups. STACS 1999. [arXiv:quant-ph/9807029](https://arxiv.org/abs/quant-ph/9807029).
+- Uriel Feige, Dror Lapidot, Adi Shamir. Multiple Noninteractive Zero Knowledge Proofs Under General Assumptions. SIAM Journal on Computing, 1999. [DOI](https://doi.org/10.1137/s0097539792230010).
+- Michael J. Fischer, Rebecca N. Wright. Bounds on Secret Key Exchange Using a Random Deal of Cards. Journal of Cryptology, 1996. [DOI](https://doi.org/10.1007/bf00190803).
+- Marc Fischlin. Communication-Efficient Non-interactive Proofs of Knowledge with Online Extractors. CRYPTO 2005. [DOI](https://doi.org/10.1007/11535218_10).
+- Lance Fortnow. The complexity of perfect zero-knowledge. STOC 1987. [DOI](https://doi.org/10.1145/28395.28418).
+- Lance Fortnow, Rahul Santhanam. Infeasibility of instance compression and succinct PCPs for NP. STOC 2008. [DOI](https://doi.org/10.1145/1374376.1374398).
+- Cédric Fournet, Chantal Keller, Vincent Laporte. A Certified Compiler for Verifiable Computing. CSF 2016.
+- Peter Frankl. An Extremal Problem for Two Families of Sets. European Journal of Combinatorics, 1982. [DOI](https://doi.org/10.1016/s0195-6698%2882%2980025-5).
+- Keith Frankston, Jeff Kahn, Bhargav Narayanan, Jinyoung Park. Thresholds versus fractional expectation-thresholds. Annals of Mathematics, 2021. [arXiv:1910.13433](https://arxiv.org/abs/1910.13433).
+- Michael Fredman, Michael Saks. The cell probe complexity of dynamic data structures. STOC 1989. [DOI](https://doi.org/10.1145/73007.73040).
+- Cody Freitag, Omer Paneth, Rafael Pass. Public-Coin, Complexity-Preserving, Succinct Arguments of Knowledge for NP from Collision-Resistance. EUROCRYPT 2024. [DOI](https://doi.org/10.1007/978-3-031-58737-5_5).
+- Davide Frey, Mathieu Gestin, Michel Raynal. The Synchronization Power (Consensus Number) of Access-Control Objects: The Case of AllowList and DenyList. DISC 2023. [arXiv:2302.06344](https://arxiv.org/abs/2302.06344).
+- Eiichiro Fujisaki, Tatsuaki Okamoto. Secure Integration of Asymmetric and Symmetric Encryption Schemes. CRYPTO 1999. [DOI](https://doi.org/10.1007/3-540-48405-1_34).
+- William Fulton, Joe Harris. Representation Theory: A First Course. Springer Graduate Texts in Mathematics, 1991. [DOI](https://doi.org/10.1007/978-1-4612-0979-9).
+- Nicolas Gama, Phong Q. Nguyen. Finding short lattice vectors within Mordell's inequality. STOC 2008. [DOI](https://doi.org/10.1145/1374376.1374408).
+- Shuhong Gao, Todd Mateer. Additive Fast Fourier Transforms Over Finite Fields. IEEE Transactions on Information Theory, 2010. [DOI](https://doi.org/10.1109/tit.2010.2079016).
+- Jingliang Gao. Quantum Union Bounds for Sequential Projective Measurements. Physical Review A, 2015. [arXiv:1410.5688](https://arxiv.org/abs/1410.5688).
+- Sanjam Garg, Vanishree Rao, Amit Sahai, Dominique Schröder, Dominique Unruh. Round Optimal Blind Signatures. CRYPTO, 2011.
+- Rosario Gennaro, Anna Lysyanskaya, Tal Malkin, Silvio Micali, Tal Rabin. Algorithmic Tamper-Proof (ATP) Security: Theoretical Foundations for Security against Hardware Tampering. TCC 2004. [DOI](https://doi.org/10.1007/978-3-540-24638-1_15).
+- Craig Gentry. Fully Homomorphic Encryption Using Ideal Lattices. STOC 2009. [DOI](https://doi.org/10.1145/1536414.1536440).
+- Craig Gentry, Jens Groth, Yuval Ishai, Chris Peikert, Amit Sahai, Adam Smith. Using Fully Homomorphic Hybrid Encryption to Minimize Non-interative Zero-Knowledge Proofs. Journal of Cryptology, 2015. [DOI](https://doi.org/10.1007/s00145-014-9184-y).
+- Prantar Ghosh. New Verification Schemes for Frequency-Based Functions on Data Streams. FSTTCS 2020. [arXiv:2010.03287](https://arxiv.org/abs/2010.03287).
+- Niv Gilboa, Yuval Ishai. Compressing Cryptographic Resources. CRYPTO 1999.
+- András Gilyén, Yuan Su, Guang Hao Low, Nathan Wiebe. Quantum singular value transformation and beyond: exponential improvements for quantum matrix arithmetics. STOC 2019. [arXiv:1806.01838](https://arxiv.org/abs/1806.01838).
+- Marc Girault, Jacques Stern. On the Length of Cryptographic Hash-Values Used in Identification Schemes. CRYPTO 1994. [DOI](https://doi.org/10.1007/3-540-48658-5_21).
+- Oded Goldreich, Shafi Goldwasser, Silvio Micali. How to construct random functions. Journal of the ACM, 1986. [DOI](https://doi.org/10.1145/6490.6503).
+- Oded Goldreich, Yair Oren. Definitions and properties of zero-knowledge proof systems. Journal of Cryptology, 1994. [DOI](https://doi.org/10.1007/bf00195207).
+- Oded Goldreich, Johan Håstad. On the complexity of interactive proofs with bounded communication. Information Processing Letters, 1998.
+- Oded Goldreich, Amit Sahai, Salil Vadhan. Can Statistical Zero Knowledge Be Made Non-interactive? or On the Relationship of SZK and NISZK. CRYPTO 1999. [DOI](https://doi.org/10.1007/3-540-48405-1_30).
+- Oded Goldreich, Salil Vadhan. Comparing entropies in statistical zero knowledge with applications to the structure of SZK. CCC 1999. [DOI](https://doi.org/10.1109/ccc.1999.766262).
+- Shafi Goldwasser, Michael Sipser. Private coins versus public coins in interactive proof systems. STOC 1986. [DOI](https://doi.org/10.1145/12130.12137).
+- Shafi Goldwasser, Yael Tauman Kalai, Guy N. Rothblum. Delegating Computation: Interactive Proofs for Muggles. STOC 2008. [DOI](https://doi.org/10.1145/1374376.1374396).
+- Mika Göös, Shachar Lovett, Raghu Meka, Thomas Watson, David Zuckerman. Rectangles Are Nonnegative Juntas. STOC 2015. [DOI](https://doi.org/10.1145/2746539.2746596).
+- Mika Göös, Toniann Pitassi, Thomas Watson. Query-to-Communication Lifting for BPP. FOCS 2017. [arXiv:1703.07666](https://arxiv.org/abs/1703.07666).
+- Mika Göös, Alexandros Hollender, Siddhartha Jain, Gilbert Maystre, William Pires, Robert Robere, Ran Tao. Separations in Proof Complexity and TFNP. FOCS 2022. [arXiv:2205.02168](https://arxiv.org/abs/2205.02168).
+- Parikshit Gopalan, Venkatesan Guruswami, Prasad Raghavendra. List Decoding Tensor Products and Interleaved Codes. SIAM Journal on Computing, 2011. [arXiv:0811.4395](https://arxiv.org/abs/0811.4395).
+- W. T. Gowers. Quasirandom Groups. Combinatorics, Probability and Computing, 2008. [arXiv:0710.3877](https://arxiv.org/abs/0710.3877).
+- W. T. Gowers, Emanuele Viola. The Communication Complexity of Interleaved Group Products. STOC 2015. [DOI](https://doi.org/10.1145/2746539.2746560).
+- Vipul Goyal, Amit Sahai. Resettably Secure Computation. EUROCRYPT 2009.
+- Lorenzo Grassi, María Naya-Plasencia, André Schrottenloher. Quantum Algorithms for the k-xor Problem. ASIACRYPT 2018.
+- Elena Grigorescu, Kyomin Jung, Ronitt Rubinfeld. A local decision test for sparse polynomials. Information Processing Letters, 2010. [DOI](https://doi.org/10.1016/j.ipl.2010.07.012).
+- V. S. Grinberg, S. V. Sevast'yanov. Value of the Steinitz constant. Functional Analysis and Its Applications, 1980. [DOI](https://doi.org/10.1007/bf01086559).
+- Jens Groth, Steve Lu. A Non-interactive Shuffle with Pairing Based Verifiability. ASIACRYPT 2007. [DOI](https://doi.org/10.1007/978-3-540-76900-2_4).
+- Rachid Guerraoui, Petr Kuznetsov, Matteo Monti, Matej Pavlovič, Dragos-Adrian Seredinschi. The Consensus Number of a Cryptocurrency. PODC 2019. [DOI](https://doi.org/10.1145/3293611.3331589).
+- Felix Günther, Douglas Stebila, Shannon Veitch. Kemeleon Encodings. Internet-Draft.
+- Tom Gur, Ran Raz. Arthur-Merlin Streaming Complexity. ICALP 2013. [DOI](https://doi.org/10.1007/978-3-642-39206-1_45).
+- Venkatesan Guruswami, Madhu Sudan. Improved decoding of Reed-Solomon and algebraic-geometry codes. IEEE Transactions on Information Theory, 1999. [DOI](https://doi.org/10.1109/18.782097).
+- Venkatesan Guruswami, Atri Rudra. Explicit Codes Achieving List Decoding Capacity: Error-Correction With Optimal Redundancy. IEEE Transactions on Information Theory, 2008. [arXiv:cs/0511072](https://arxiv.org/abs/cs/0511072).
+- Venkatesan Guruswami, Christopher Umans, Salil Vadhan. Unbalanced Expanders and Randomness Extractors from Parvaresh–Vardy Codes. Journal of the ACM, 2009. [DOI](https://doi.org/10.1145/1538902.1538904), [ECCC TR06-134](https://eccc.weizmann.ac.il/report/2006/134/).
+- Venkatesan Guruswami, Swastik Kopparty. Explicit Subspace Designs. FOCS 2013. [DOI](https://doi.org/10.1109/focs.2013.71).
+- Venkatesan Guruswami, Carol Wang. Linear-Algebraic List Decoding for Variants of Reed–Solomon Codes. IEEE Transactions on Information Theory, 2013. [DOI](https://doi.org/10.1109/tit.2013.2246813).
+- Iftach Haitner, Yuval Ishai, Eran Omri, Ronen Shaltiel. Parallel Hashing via List Recoverability. CRYPTO 2015. [DOI](https://doi.org/10.1007/978-3-662-48000-7_9).
+- Iftach Haitner, Noam Mazor, Rotem Oshman, Omer Reingold, Amir Yehudayoff. On the Communication Complexity of Key-Agreement Protocols. [arXiv:2105.01958](https://arxiv.org/abs/2105.01958).
+- Shai Halevi, Silvio Micali. Practical and Provably-Secure Commitment Schemes from Collision-Free Hashing. CRYPTO 1996. [DOI](https://doi.org/10.1007/3-540-68697-5_16).
+- Shai Halevi, Hugo Krawczyk. Strengthening Digital Signatures via Randomized Hashing. CRYPTO 2006. [DOI](https://doi.org/10.1007/11818175_3).
+- Goichiro Hanaoka, Junji Shikata, Yuliang Zheng, Hideki Imai. Unconditionally Secure Digital Signature Schemes Admitting Transferability. ASIACRYPT 2000. [DOI](https://doi.org/10.1007/3-540-44448-3_11).
+- Georges Hansel. Nombre minimal de contacts de fermeture nécessaires pour réaliser une fonction booléenne symétrique de n variables. C. R. Acad. Sci. Paris 258, 1964.
+- Danny Harnik, Moni Naor. On the Compressibility of NP Instances and Cryptographic Applications. SIAM Journal on Computing 39(5), 2010.
+- Ryotaro Hayashi, Keisuke Tanaka. PA in the Two-Key Setting and a Generic Conversion for Encryption with Anonymity. ACISP 2006.
+- Joos Heintz. Definability and fast quantifier elimination in algebraically closed fields. Theoretical Computer Science, 1983. [DOI](https://doi.org/10.1016/0304-3975%2883%2990002-6).
+- James Hendricks, Gregory R. Ganger, Michael K. Reiter. Verifying distributed erasure-coded data. PODC 2007. [DOI](https://doi.org/10.1145/1281100.1281122).
+- Maurice Herlihy, Barbara Liskov, Liuba Shrira. Cross-chain Deals and Adversarial Commerce. Proceedings of the VLDB Endowment, 2019. [arXiv:1905.09743](https://arxiv.org/abs/1905.09743).
+- Susan Hohenberger. The cryptographic impact of groups with infeasible inversion. Master's thesis, MIT, 2003. [DSpace](https://dspace.mit.edu/handle/1721.1/87357).
+- Daira-Emma Hopwood. The Post-Quantum Zcash book. 2026. [GitHub](https://github.com/zcash/pqzcash).
+- Daira-Emma Hopwood, Sean Bowe, Taylor Hornby, Nathan Wilcox. Zcash Protocol Specification. [zips.z.cash](https://zips.z.cash/protocol/protocol.pdf).
+- Daniel Hsu, Sham M. Kakade, Tong Zhang. A tail inequality for quadratic forms of subgaussian random vectors. Electronic Communications in Probability, 2012. [arXiv:1110.2842](https://arxiv.org/abs/1110.2842).
+- Lin-Shung Huang, Alex Moshchuk, Helen J. Wang, Stuart Schechter, Collin Jackson. Clickjacking: Attacks and Defenses. USENIX Security 2012. [USENIX](https://www.usenix.org/conference/usenixsecurity12/technical-sessions/presentation/huang).
+- Russell Impagliazzo, Steven Rudich. Limits on the Provable Consequences of One-Way Permutations. STOC 1989. [DOI](https://doi.org/10.1145/73007.73012).
+- Muhammad Imran, Gábor Ivanyos. Zero sum subsequences and hidden subgroups. Quantum Information Processing, 2024. [DOI](https://doi.org/10.1007/s11128-023-04228-2).
+- Irreducible. Binius64 Blueprint. Documentation. [binius.xyz](https://www.binius.xyz/blueprint/).
+- Yuval Ishai, Eyal Kushilevitz. Perfect Constant-Round Secure Computation via Perfect Randomizing Polynomials. ICALP 2002. [DOI](https://doi.org/10.1007/3-540-45465-9_22).
+- Yuval Ishai, Eyal Kushilevitz, Rafail Ostrovsky. Efficient Arguments without Short PCPs. CCC 2007. [DOI](https://doi.org/10.1109/ccc.2007.10).
+- Yuval Ishai, Mohammad Mahmoody, Amit Sahai. On Efficient Zero-Knowledge PCPs. TCC 2012. [DOI](https://doi.org/10.1007/978-3-642-28914-9_9).
+- Claude-Pierre Jeannerod, Vincent Neiger, Éric Schost, Gilles Villard. Computing Minimal Interpolation Bases. Journal of Symbolic Computation, 2017. [arXiv:1512.03503](https://arxiv.org/abs/1512.03503).
+- Fernando Granha Jeronimo. Algorithmic List Decoding at Capacity and Optimal Proximity Gaps for Reed–Solomon Codes. 2026. [ECCC TR26-169](https://eccc.weizmann.ac.il/report/2026/169/).
+- Zhengzhong Jin, Yael Tauman Kalai, Alex Lombardi, Vinod Vaikuntanathan. SNARGs under LWE via Propositional Proofs. STOC 2024. [DOI](https://doi.org/10.1145/3618260.3649770).
+- Robert Johnson, David Molnar, Dawn Song, David Wagner. Homomorphic Signature Schemes. CT-RSA 2002. [DOI](https://doi.org/10.1007/3-540-45760-7_17).
+- Antoine Joux. Multicollisions in Iterated Hash Functions. Application to Cascaded Constructions. CRYPTO 2004. [DOI](https://doi.org/10.1007/978-3-540-28628-8_19).
+- Nabil Kahale. Eigenvalues and Expansion of Regular Graphs. Journal of the ACM, 1995. [DOI](https://doi.org/10.1145/210118.210136).
+- Gil Kalai. Intersection Patterns of Convex Sets. Israel Journal of Mathematics, 1984. [DOI](https://doi.org/10.1007/bf02761162).
+- Yael Tauman Kalai, Ran Raz. Interactive PCP. ICALP 2008. [DOI](https://doi.org/10.1007/978-3-540-70583-3_44).
+- Itay Kalev, Amnon Ta-Shma. Unbalanced Expanders from Multiplicity Codes. RANDOM 2022. [DOI](https://doi.org/10.4230/lipics.approx/random.2022.12).
+- Seny Kamara, Jonathan Katz. How to Encrypt with a Malicious Random Number Generator. FSE 2008.
+- Ravi Kannan. Minkowski's Convex Body Theorem and Integer Programming. Mathematics of Operations Research, 1987. [DOI](https://doi.org/10.1287/moor.12.3.415).
+- Jonathan Katz, Nan Wang. Efficiency improvements for signature schemes with tight security reductions. CCS 2003. [DOI](https://doi.org/10.1145/948109.948132).
+- Jonathan Katz, Arkady Yerukhimovich. On Black-Box Constructions of Predicate Encryption from Trapdoor Permutations. ASIACRYPT 2009. [DOI](https://doi.org/10.1007/978-3-642-10366-7_12).
+- Jonathan Katz, Vinod Vaikuntanathan. Smooth Projective Hashing and Password-Based Authenticated Key Exchange from Lattices. ASIACRYPT 2009.
+- Jonathan Katz, Dominique Schröder, Arkady Yerukhimovich. Impossibility of Blind Signatures from One-Way Permutations. TCC 2011. [DOI](https://doi.org/10.1007/978-3-642-19571-6_37).
+- William H. Kautz, Richard C. Singleton. Nonrandom binary superimposed codes. IEEE Transactions on Information Theory, 1964. [DOI](https://doi.org/10.1109/tit.1964.1053689).
+- Akinori Kawachi, Keisuke Tanaka, Keita Xagawa. Concurrently Secure Identification Schemes Based on the Worst-Case Hardness of Lattice Problems. ASIACRYPT 2008.
+- Michael Kearns, Yishay Mansour. On the boosting ability of top-down decision tree learning algorithms. STOC 1996. [DOI](https://doi.org/10.1145/237814.237994).
+- Kiran S. Kedlaya, Christopher Umans. Fast Polynomial Factorization and Modular Composition. SIAM Journal on Computing 40(6), 2011.
+- Dakshita Khurana, Amit Sahai. How to Achieve Non-Malleability in One or Two Rounds. FOCS 2017. [DOI](https://doi.org/10.1109/focs.2017.58).
+- Aggelos Kiayias, Katerina Samari. Lower Bounds for Private Broadcast Encryption. Information Hiding 2012. [DOI](https://doi.org/10.1007/978-3-642-36373-3_12).
+- Joe Kilian. A note on efficient zero-knowledge proofs and arguments. STOC 1992. [DOI](https://doi.org/10.1145/129712.129782).
+- Murray S. Klamkin, Donald J. Newman. Extensions of the birthday surprise. Journal of Combinatorial Theory, 1967. [DOI](https://doi.org/10.1016/s0021-9800%2867%2980075-9).
+- Hartmut Klauck. Rectangle Size Bounds and Threshold Covers in Communication Complexity. CCC 2003. [arXiv:cs/0208006](https://arxiv.org/abs/cs/0208006).
+- Philip Klein. Finding the Closest Lattice Vector When It's Unusually Close. SODA 2000.
+- Lars R. Knudsen. Small Size Hashes with Enhanced Security. International Journal of Network Security, 2006. [DOI](https://doi.org/10.6633/ijns.200601.2%281%29.06).
+- Swastik Kopparty. List-Decoding Multiplicity Codes. Theory of Computing, 2015. [DOI](https://doi.org/10.4086/toc.2015.v011a005).
+- Swastik Kopparty, Noga Ron-Zewi, Shubhangi Saraf, Mary Wootters. Improved Decoding of Folded Reed-Solomon and Multiplicity Codes. FOCS 2018. [arXiv:1805.01498](https://arxiv.org/abs/1805.01498).
+- Pravesh K. Kothari, Raghu Meka, Prasad Raghavendra. Approximating Rectangles by Juntas and Weakly Exponential Lower Bounds for LP Relaxations of CSPs. SIAM Journal on Computing, 2021. [arXiv:1610.02704](https://arxiv.org/abs/1610.02704).
+- József Krausz. Démonstration nouvelle d'un théorème de Whitney sur les réseaux. Matematikai és Fizikai Lapok 50, 1943.
+- R. E. Krichevskii. Complexity of Contact Circuits Realizing a Function of Logical Algebra. Soviet Physics Doklady, 1964.
+- Hari Krovi, Frédéric Magniez, Maris Ozols, Jérémie Roland. Quantum Walks Can Find a Marked Element on Any Graph. Algorithmica, 2016. [arXiv:1002.2419](https://arxiv.org/abs/1002.2419).
+- Mikhail Kudinov, Evgeniy Kiktenko, Aleksey Fedorov. Round 3 Official Comment: SPHINCS+. NIST pqc-forum, 2020.
+- Ravi Kumar, Sridhar Rajagopalan, Amit Sahai. Coding Constructions for Blacklisting Problems without Computational Assumptions. CRYPTO 1999. [DOI](https://doi.org/10.1007/3-540-48405-1_38).
+- Greg Kuperberg. A Subexponential-Time Quantum Algorithm for the Dihedral Hidden Subgroup Problem. SIAM Journal on Computing, 2005. [arXiv:quant-ph/0302112](https://arxiv.org/abs/quant-ph/0302112).
+- Eyal Kushilevitz, Rafail Ostrovsky. Replication Is Not Needed: Single Database, Computationally-Private Information Retrieval. FOCS 1997.
+- Leslie Lamport. Constructing Digital Signatures from a One Way Function. Technical Report SRI-CSL-98, SRI International, 1979.
+- Daniel Larimer. Transactions as Proof-of-Stake. White paper, 2013.
+- Béatrice Laurent, Pascal Massart. Adaptive estimation of a quadratic functional by model selection. The Annals of Statistics, 2000. [DOI](https://doi.org/10.1214/aos/1015957395).
+- David Lazar, Nickolai Zeldovich. Alpenhorn: Bootstrapping Secure Communication without Leaking Metadata. OSDI 2016.
+- Troy Lee, Rajat Mittal, Ben W. Reichardt, Robert Špalek, Mario Szegedy. Quantum Query Complexity of State Conversion. FOCS 2011. [arXiv:1011.3020](https://arxiv.org/abs/1011.3020).
+- Hsun Lee, Yuming Hsu, Jing-Jie Wang, Hao Cheng Yang, Yu-Heng Chen, Yih-Chun Hu, Hsu-Chun Hsiao. HeadStart: Efficiently Verifiable and Low-Latency Participatory Randomness Generation at Scale. NDSS 2022.
+- Dave Levin, John R. Douceur, Jacob R. Lorch, Thomas Moscibroda. TrInc: Small Trusted Hardware for Large Distributed Systems. NSDI 2009.
+- Yi Li, Huy L. Nguyen, David P. Woodruff. Turnstile streaming algorithms might as well be linear sketches. STOC 2014. [DOI](https://doi.org/10.1145/2591796.2591812).
+- Kai Li, Yibo Wang, Yuzhe Tang. DETER: Denial of Ethereum Txpool Services. ACM CCS 2021. [DOI](https://doi.org/10.1145/3460120.3485369).
+- Light Protocol. Light Protocol. Software. [GitHub](https://github.com/Lightprotocol/light-protocol).
+- Sian-Jheng Lin, Wei-Ho Chung, Yunghsiang S. Han. Novel Polynomial Basis and Its Application to Reed-Solomon Erasure Codes. FOCS 2014. [arXiv:1404.3458](https://arxiv.org/abs/1404.3458).
+- László Lovász. Flats in Matroids and Geometric Graphs. Combinatorial Surveys (6th British Combinatorial Conference), 1977.
+- Eyal Lubetzky, Uri Stav. Non-linear index coding outperforming the linear optimum. IEEE Transactions on Information Theory, 2009. [arXiv:0806.1919](https://arxiv.org/abs/0806.1919).
+- Michael Luby, Charles Rackoff. How to Construct Pseudorandom Permutations from Pseudorandom Functions. SIAM Journal on Computing, 1988. [DOI](https://doi.org/10.1137/0217022).
+- Carsten Lund, Lance Fortnow, Howard Karloff, Noam Nisan. Algebraic methods for interactive proof systems. Journal of the ACM, 1992. [DOI](https://doi.org/10.1145/146585.146605).
+- Mohammad Mahmoody, Wei Qi. Online Mergers and Applications to Registration-Based Encryption and Accumulators. ITC 2023. [DOI](https://doi.org/10.4230/lipics.itc.2023.15).
+- Chris Marriott, John Watrous. Quantum Arthur-Merlin Games. Computational Complexity, 2005. [arXiv:cs/0506068](https://arxiv.org/abs/cs/0506068).
+- George Marsaglia. Xorshift RNGs. Journal of Statistical Software, 2003. [DOI](https://doi.org/10.18637/jss.v008.i14).
+- Gregory Maxwell. CoinJoin: Bitcoin Privacy for the Real World. Post on Bitcoin Forum, 2013.
+- David McGrew, Michael Curcio, Scott Fluhrer. Leighton-Micali Hash-Based Signatures. RFC 8554, 2019. [RFC Editor](https://www.rfc-editor.org/rfc/rfc8554).
+- John J. Metzner, Edward J. Kapturowski. A General Decoding Technique Applicable to Replicated File Disagreement Location and Concatenated Code Decoding. IEEE Transactions on Information Theory, 1990. [DOI](https://doi.org/10.1109/18.53757).
+- Silvio Micali, Ray Sidney. A Simple Method for Generating and Sharing Pseudo-Random Functions, with Applications to Clipper-like Key Escrow Systems. CRYPTO 1995. [DOI](https://doi.org/10.1007/3-540-44750-4_15).
+- Silvio Micali. Computationally Sound Proofs. SIAM Journal on Computing, 2000. [DOI](https://doi.org/10.1137/s0097539795284959).
+- Silvio Micali, Ronald L. Rivest. Transitive Signature Schemes. CT-RSA 2002. [DOI](https://doi.org/10.1007/3-540-45760-7_16).
+- Daniele Micciancio, Oded Regev. Worst-Case to Average-Case Reductions Based on Gaussian Measures. SIAM Journal on Computing, 2007. [DOI](https://doi.org/10.1137/S0097539705447360).
+- Daniele Micciancio, Vinod Vaikuntanathan. SoK: Learning with Errors, Circular Security, and Fully Homomorphic Encryption. PKC 2024. [DOI](https://doi.org/10.1007/978-3-031-57728-4_10).
+- Peter Bro Miltersen, Noam Nisan, Shmuel Safra, Avi Wigderson. On data structures and asymmetric communication complexity. STOC 1995. [DOI](https://doi.org/10.1145/225058.225093).
+- Peter Bro Miltersen, N. V. Vinodchandran. Derandomizing Arthur–Merlin Games using Hitting Sets. Computational Complexity, 2005. [DOI](https://doi.org/10.1007/s00037-005-0197-7).
+- David Molnar. Homomorphic Signature Schemes. B.A. thesis, Harvard College, 2003.
+- Malte Möser, Kyle Soska, Ethan Heilman, Kevin Lee, Henry Heffan, Shashvat Srivastava, Kyle Hogan, Jason Hennessey, Andrew Miller, Arvind Narayanan, Nicolas Christin. An Empirical Analysis of Traceability in the Monero Blockchain. PoPETs 2018. [DOI](https://doi.org/10.1515/popets-2018-0025).
+- T. S. Motzkin, E. G. Straus. Maxima for Graphs and a New Proof of a Theorem of Turán. Canadian Journal of Mathematics, 1965. [DOI](https://doi.org/10.4153/cjm-1965-053-6).
+- David Mumford. Abelian varieties. Oxford University Press, 1970.
+- Daniel Nagaj, Pawel Wocjan, Yong Zhang. Fast Amplification of QMA. Quantum Information and Computation, 2009. [arXiv:0904.1549](https://arxiv.org/abs/0904.1549).
+- Moni Naor, Moti Yung. Universal One-Way Hash Functions and Their Cryptographic Applications. STOC 1989. [DOI](https://doi.org/10.1145/73007.73011).
+- Moni Naor, Moti Yung. Public-Key Cryptosystems Provably Secure against Chosen Ciphertext Attacks. STOC 1990. [DOI](https://doi.org/10.1145/100216.100273).
+- Moni Naor. Bit Commitment Using Pseudorandomness. Journal of Cryptology, 1991. [DOI](https://doi.org/10.1007/bf00196774).
+- Gregory Neven. A simple transitive signature scheme for directed trees. Theoretical Computer Science, 2008. [DOI](https://doi.org/10.1016/j.tcs.2008.01.042).
+- Johan S. R. Nielsen. Fast Kötter–Nielsen–Høholdt Interpolation in the Guruswami–Sudan Algorithm. 2014. [arXiv:1406.0053](https://arxiv.org/abs/1406.0053).
+- A. Nilli. On the second eigenvalue of a graph. Discrete Mathematics, 1991. [DOI](https://doi.org/10.1016/0012-365X%2891%2990112-F).
+- Noam Nisan. Pseudorandom generators for space-bounded computation. Combinatorica, 1992. [DOI](https://doi.org/10.1007/bf01305237).
+- Noam Nisan, Avi Wigderson. Hardness vs randomness. Journal of Computer and System Sciences, 1994. [DOI](https://doi.org/10.1016/s0022-0000%2805%2980043-1).
+- Kaisa Nyberg. Fast Accumulated Hashing. FSE 1996. [DOI](https://doi.org/10.1007/3-540-60865-6_45).
+- Jack O'Connor, Jean-Philippe Aumasson, Samuel Neves, Zooko Wilcox-O'Hearn. BLAKE3: One Function, Fast Everywhere. Specification, 2020. [GitHub](https://github.com/BLAKE3-team/BLAKE3-specs).
+- Ryan O'Donnell, Ramgopal Venkateswaran. The Quantum Union Bound Made Easy. SOSA 2022. [arXiv:2103.07827](https://arxiv.org/abs/2103.07827).
+- The Orchard Book. Nullifiers. Documentation. [zcash.github.io](https://zcash.github.io/orchard/design/nullifiers.html).
+- Santiago Palladino. Global state epochs. Aztec forum, 2024. [Forum post](https://forum.aztec.network/t/global-state-epochs/2704).
+- Charalampos Papamanthou, Elaine Shi, Roberto Tamassia, Ke Yi. Streaming Authenticated Data Structures. EUROCRYPT 2013. [DOI](https://doi.org/10.1007/978-3-642-38348-9_22).
+- Michal Parnas, Adi Shraibman. On Maximal Isolation Sets in the Uniform Intersection Matrix. 2019. [arXiv:1907.11632](https://arxiv.org/abs/1907.11632).
+- Rafael Pass. On Deniability in the Common Reference String and Random Oracle Model. CRYPTO 2003.
+- Rafael Pass. Simulation in Quasi-Polynomial Time, and Its Application to Protocol Composition. EUROCRYPT 2003. [DOI](https://doi.org/10.1007/3-540-39200-9_10).
+- Rafael Pass. Unprovable Security of Perfect NIZK and Non-interactive Non-malleable Commitments. TCC 2013. [DOI](https://doi.org/10.1007/978-3-642-36594-2_19).
+- Jacques Patarin. The “Coefficients H” Technique. SAC 2008. [DOI](https://doi.org/10.1007/978-3-642-04159-4_21).
+- Mihai Pătraşcu. Unifying the Landscape of Cell-Probe Lower Bounds. SIAM Journal on Computing, 2011. [DOI](https://doi.org/10.1137/09075336x).
+- Boaz Patt-Shamir, Yiannis Tsiounis, Yair Frankel. Exact Analysis of Exact Change: The k-Payment Problem. SIAM Journal on Discrete Mathematics, 2000. [DOI](https://doi.org/10.1137/s0895480197318118).
+- Torben P. Pedersen. Non-Interactive and Information-Theoretic Secure Verifiable Secret Sharing. CRYPTO 1991. [DOI](https://doi.org/10.1007/3-540-46766-1_9).
+- Lucas Pandolfo Perin, Gustavo Zambonin, Douglas Marcelino Beppler Martins, Ricardo Felipe Custódio, Jean Everson Martina. Tuning the Winternitz Hash-Based Digital Signature Scheme. ISCC 2018.
+- L. P. Perin, G. Zambonin, R. Custódio, L. Moura, D. Panario. Improved constant-sum encodings for hash-based signatures. Journal of Cryptographic Engineering 11, 2021.
+- Amir Pnueli, Michael Siegel, Eli Singerman. Translation validation. TACAS 1998. [DOI](https://doi.org/10.1007/bfb0054170).
+- Georges Poitou. Sur les petits discriminants. Séminaire Delange-Pisot-Poitou, 1977.
+- Alexander Polishchuk, Daniel A. Spielman. Nearly-linear size holographic proofs. STOC 1994. [DOI](https://doi.org/10.1145/195058.195132).
+- Polygon Miden. Polygon Miden: State Model. Blog post, 2023. [Blog](https://polygon.technology/blog/polygon-miden-state-model).
+- V. M. Popov. Invariant Description of Linear, Time-Invariant Controllable Systems. SIAM Journal on Control, 1972. [DOI](https://doi.org/10.1137/0310020).
+- Project Tachyon. Making Private Payments Scale for Everyone. Overview. [tachyon.z.cash](https://tachyon.z.cash/overview/).
+- Project Tachyon. Ragu. Software and documentation. [GitHub](https://github.com/tachyon-zcash/ragu).
+- Project Tachyon. Tachyon. Software and documentation. [GitHub](https://github.com/tachyon-zcash/tachyon).
+- Sonbol Rahimpour, Majid Khabbazian. Spear: fast multi-path payment with redundancy. AFT 2021.
+- K. V. Rashmi, Nihar B. Shah, P. Vijay Kumar. Optimal Exact-Regenerating Codes for Distributed Storage at the MSR and MBR Points via a Product-Matrix Construction. IEEE Transactions on Information Theory, 2011. [arXiv:1005.4178](https://arxiv.org/abs/1005.4178).
+- Ran Raz, Pierre McKenzie. Separation of the Monotone NC Hierarchy. Combinatorica, 1999. [DOI](https://doi.org/10.1007/s004930050062).
+- Ran Raz, Amir Shpilka. Deterministic Polynomial Identity Testing in Non-Commutative Models. Computational Complexity, 2005. [DOI](https://doi.org/10.1007/s00037-005-0188-8).
+- Oded Regev. On Lattices, Learning with Errors, Random Linear Codes, and Cryptography. STOC 2005. [DOI](https://doi.org/10.1145/1060590.1060603).
+- Ben W. Reichardt. Span Programs and Quantum Query Complexity: The General Adversary Bound Is Nearly Tight for Every Boolean Function. FOCS 2009. [arXiv:0904.2759](https://arxiv.org/abs/0904.2759).
+- Omer Reingold, Guy N. Rothblum, Ron D. Rothblum. Constant-round interactive proofs for delegating computation. STOC 2016. [DOI](https://doi.org/10.1145/2897518.2897652).
+- Omer Reingold, Guy N. Rothblum, Ron D. Rothblum. Efficient Batch Verification for UP. CCC 2018. [DOI](https://doi.org/10.4230/lipics.ccc.2018.22).
+- Susanna F. de Rezende, Aaron Potechin, Kilian Risse. Clique Is Hard on Average for Sherali-Adams with Bounded Coefficients. FOCS 2023. [arXiv:2404.16722](https://arxiv.org/abs/2404.16722).
+- Ronald L. Rivest, Adi Shamir. PayWord and MicroMint: Two simple micropayment schemes. Security Protocols Workshop 1996. [DOI](https://doi.org/10.1007/3-540-62494-5_6).
+- Ronald L. Rivest, Adi Shamir, Yael Tauman. How to Leak a Secret. ASIACRYPT 2001. [DOI](https://doi.org/10.1007/3-540-45682-1_32).
+- John Rompel. One-way functions are necessary and sufficient for secure signatures. STOC 1990. [DOI](https://doi.org/10.1145/100216.100269).
+- Lajos Rónyai, László Babai, Murali K. Ganapathy. On the number of zero-patterns of a sequence of polynomials. Journal of the American Mathematical Society, 2001. [DOI](https://doi.org/10.1090/s0894-0347-01-00367-8).
+- Ansis Rosmanis. Tight Bounds for Inverting Permutations via Compressed Oracle Arguments. 2021. [arXiv:2103.08975](https://arxiv.org/abs/2103.08975).
+- Ansis Rosmanis. Hybrid Quantum-classical Search Algorithms. ACM Transactions on Quantum Computing, 2024. [arXiv:2202.11443](https://arxiv.org/abs/2202.11443).
+- J. Barkley Rosser, Lowell Schoenfeld. Approximate formulas for some functions of prime numbers. Illinois Journal of Mathematics, 1962. [DOI](https://doi.org/10.1215/ijm/1255631807).
+- Ron M. Roth, Gitit Ruckenstein. Efficient decoding of Reed-Solomon codes beyond half the minimum distance. IEEE Transactions on Information Theory, 2000. [DOI](https://doi.org/10.1109/18.817522).
+- Ron D. Rothblum. Homomorphic Encryption: From Private-Key to Public-Key. TCC 2011. [ECCC TR10-146](https://eccc.weizmann.ac.il/report/2010/146/).
+- Guy N. Rothblum, Ron D. Rothblum. Batch Verification and Proofs of Proximity with Polylog Overhead. TCC 2020. [DOI](https://doi.org/10.1007/978-3-030-64378-2_5).
+- Steven Rudich. The Use of Interaction in Public Cryptosystems. CRYPTO 1991. [DOI](https://doi.org/10.1007/3-540-46766-1_19).
+- Atri Rudra, Mary Wootters. Average-Radius List-Recovery of Random Linear Codes: It Really Ties the Room Together. SODA 2018. [arXiv:1704.02420](https://arxiv.org/abs/1704.02420).
+- Tomas Sander, Amnon Ta-Shma. Auditable, Anonymous Electronic Cash. CRYPTO 1999.
+- Alfredo De Santis, Giovanni Di Crescenzo, Giuseppe Persiano. Necessary and Sufficient Assumptions for Non-interactive Zero-Knowledge Proofs of Knowledge for All NP Relations. ICALP 2000. [DOI](https://doi.org/10.1007/3-540-45022-x_38).
+- Alessandra Scafuro. Black-Box Anonymous Commit-and-Prove. SCN 2022. [DOI](https://doi.org/10.1007/978-3-031-14791-3_26).
+- Berry Schoenmakers. Basic security of the ecash payment system. State of the Art in Applied Cryptography, LNCS 1528, 1998.
+- Oded Schramm, Jeffrey E. Steif. Quantitative Noise Sensitivity and Exceptional Times for Percolation. Annals of Mathematics, 2010. [arXiv:math/0504586](https://arxiv.org/abs/math/0504586).
+- Michel Seck, Adeline Roux-Langlois. Towards Post-Quantum Bitcoin Blockchain using Dilithium Signature. IACR Communications in Cryptology, 2025. [DOI](https://doi.org/10.62056/ak5wom2hd).
+- Srinath Setty, Richard McPherson, Andrew J. Blumberg, Michael Walfish. Making Argument Systems for Outsourced Computation Practical (Sometimes). NDSS 2012. [NDSS](https://www.ndss-symposium.org/ndss2012/ndss-2012-programme/making-argument-systems-outsourced-computation-practical-sometimes/).
+- Harold S. Shapiro. Extremal Problems for Polynomials and Power Series. M.S. thesis, MIT, 1951.
+- G. C. Shephard. Combinatorial Properties of Associated Zonotopes. Canadian Journal of Mathematics, 1974. [DOI](https://doi.org/10.4153/cjm-1974-032-5).
+- Shielded Labs. Epoch: Future-Proof Cryptography for Zcash. Blog post, 2026. [shieldedlabs.net](https://shieldedlabs.net/epoch-future-proof-cryptography-for-zcash/).
+- Peter W. Shor. Algorithms for Quantum Computation: Discrete Logarithms and Factoring. FOCS 1994. [DOI](https://doi.org/10.1109/sfcs.1994.365700).
+- Peter W. Shor. Polynomial-Time Algorithms for Prime Factorization and Discrete Logarithms on a Quantum Computer. SIAM Journal on Computing, 1997. [arXiv:quant-ph/9508027](https://arxiv.org/abs/quant-ph/9508027).
+- Victor Shoup. Lower Bounds for Discrete Logarithms and Related Problems. EUROCRYPT 1997. [DOI](https://doi.org/10.1007/3-540-69053-0_18).
+- Victor Shoup, Rosario Gennaro. Securing Threshold Cryptosystems against Chosen Ciphertext Attack. EUROCRYPT 1998.
+- Kenneth W. Shum, Ilia Aleshnikov, P. Vijay Kumar, Henning Stichtenoth, Vinay Deolalikar. A low-complexity algorithm for the construction of algebraic-geometric codes better than the Gilbert-Varshamov bound. IEEE Transactions on Information Theory, 2001. [DOI](https://doi.org/10.1109/18.945244).
+- Gustavus J. Simmons. The Prisoners' Problem and the Subliminal Channel. CRYPTO 1983. [DOI](https://doi.org/10.1007/978-1-4684-4730-9_5).
+- C. J. Smyth. On the Product of the Conjugates outside the unit circle of an Algebraic Integer. Bulletin of the London Mathematical Society, 1971. [DOI](https://doi.org/10.1112/blms/3.2.169).
+- Solana. Transaction Confirmation and Expiration. Documentation. [Solana docs](https://solana.com/docs/advanced/confirmation).
+- Eva C. Song, Paul Cuff, H. Vincent Poor. The Likelihood Encoder for Lossy Compression. IEEE Transactions on Information Theory, 2016. [arXiv:1408.4522](https://arxiv.org/abs/1408.4522).
+- Lev Soukhanov. Hashcaster. Software, 2024. [GitHub](https://github.com/morgana-proofs/hashcaster).
+- Lev Soukhanov. Char 2 fieldswitch (Fields-Witch). HackMD post, 2026.
+- Martijn Stam. Beyond Uniformity: Better Security/Efficiency Tradeoffs for Compression Functions. CRYPTO 2008. [DOI](https://doi.org/10.1007/978-3-540-85174-5_22).
+- Guy L. Steele Jr., Doug Lea, Christine H. Flood. Fast Splittable Pseudorandom Number Generators. OOPSLA 2014. [DOI](https://doi.org/10.1145/2660193.2660195).
+- Emil Stefanov, Charalampos Papamanthou, Elaine Shi. Practical Dynamic Searchable Encryption with Small Leakage. NDSS 2014.
+- Rainer Steinwandt, Viktória I. Villányi. A one-time signature using run-length encoding. Information Processing Letters, 2008. [DOI](https://doi.org/10.1016/j.ipl.2008.05.004).
+- Madhu Sudan. Decoding of Reed Solomon Codes beyond the Error-Correction Bound. Journal of Complexity, 1997. [DOI](https://doi.org/10.1006/jcom.1997.0439).
+- Madhu Sudan, Luca Trevisan, Salil Vadhan. Pseudorandom Generators without the XOR Lemma. Journal of Computer and System Sciences, 2001. [DOI](https://doi.org/10.1006/jcss.2000.1730).
+- Kazuhiro Suzuki, Dongvu Tonien, Kaoru Kurosawa, Koji Toyota. Birthday Paradox for Multi-collisions. ICISC 2006.
+- Roberto Tamassia, Nikos Triandopoulos. Computational Bounds on Hierarchical Data Processing with Applications to Information Security. ICALP 2005. [DOI](https://doi.org/10.1007/11523468_13).
+- T. G. Tarján. Complexity of Lattice-Configurations. Studia Sci. Math. Hungar. 10, 1975.
+- Kristan Temme, Sergey Bravyi, Jay M. Gambetta. Error Mitigation for Short-Depth Quantum Circuits. Physical Review Letters, 2017. [arXiv:1612.02058](https://arxiv.org/abs/1612.02058).
+- Justin Thaler. Semi-Streaming Algorithms for Annotated Graph Streams. ICALP 2016. [DOI](https://doi.org/10.4230/lipics.icalp.2016.59).
+- Peter Todd. Making UTXO Set Growth Irrelevant With Low-Latency Delayed TXO Commitments. Blog post, 2016. [Blog](https://petertodd.org/2016/delayed-txo-commitments).
+- Andrei Tonkikh, Pavel Ponomarev, Petr Kuznetsov, Yvonne-Anne Pignolet. CryptoConcurrency: (Almost) Consensusless Asset Transfer with Shared Accounts. CCS 2023. [arXiv:2212.04895](https://arxiv.org/abs/2212.04895).
+- Flemming Topsøe. Bounds for Entropy and Divergence for Distributions over a Two-Element Set. JIPAM, 2001.
+- Luca Trevisan, Salil Vadhan. Extracting Randomness from Samplable Distributions. FOCS 2000.
+- Zsolt Tuza. Critical hypergraphs and intersecting set-pair systems. Journal of Combinatorial Theory, Series B, 1985. [DOI](https://doi.org/10.1016/0095-8956%2885%2990043-7).
+- Dominique Unruh. Universally Composable Quantum Multi-Party Computation. EUROCRYPT 2010. [arXiv:0910.2912](https://arxiv.org/abs/0910.2912).
+- Paul Valiant. Incrementally Verifiable Computation or Proofs of Knowledge Imply Time/Space Efficiency. TCC 2008. [DOI](https://doi.org/10.1007/978-3-540-78524-8_1).
+- Serge Vaudenay. One-Time Identification with Low Memory. EUROCODE 1992. [DOI](https://doi.org/10.1007/978-3-7091-2786-5_19).
+- Verified zkEVM. ArkLib: Formally Verified Arguments of Knowledge in Lean. 2025.
+- Sebastiano Vigna. An Experimental Exploration of Marsaglia's xorshift Generators, Scrambled. ACM Transactions on Mathematical Software, 2016. [arXiv:1402.6246](https://arxiv.org/abs/1402.6246).
+- David Wagner. A Generalized Birthday Problem. CRYPTO 2002. [DOI](https://doi.org/10.1007/3-540-45708-9_19).
+- Henry S. Warren Jr. Hacker's Delight. Second edition, Addison-Wesley, 2012.
+- Hoeteck Wee. Functional Commitments and SNARGs for P/poly from SIS. CRYPTO 2025. [DOI](https://doi.org/10.1007/978-3-032-01887-8_20).
+- Shmuel Winograd. A New Algorithm for Inner Product. IEEE Transactions on Computers, 1968. [DOI](https://doi.org/10.1109/tc.1968.227420).
+- C. K. Wong, P. C. Yue. A majorization theorem for the number of distinct outcomes in n independent trials. Discrete Mathematics, 1973. [DOI](https://doi.org/10.1016/0012-365x%2873%2990070-8).
+- Jürg Wullschleger. Oblivious-Transfer Amplification. Diss. ETH No. 17125. [arXiv:cs/0608076](https://arxiv.org/abs/cs/0608076).
+- Tiancheng Xie, Jiaheng Zhang, Zerui Cheng, Fan Zhang, Yupeng Zhang, Yongzheng Jia, Dan Boneh, Dawn Song. zkBridge: Trustless Cross-chain Bridges Made Practical. [arXiv:2210.00264](https://arxiv.org/abs/2210.00264).
+- Sung-Ming Yen, Marc Joye. Checking before output may not be enough against fault-based cryptanalysis. IEEE Transactions on Computers, 2000. [DOI](https://doi.org/10.1109/12.869328).
+- Xun Yi. Directed Transitive Signature Scheme. CT-RSA 2007. [DOI](https://doi.org/10.1007/11967668_9).
+- Theodore J. Yoder, Guang Hao Low, Isaac L. Chuang. Fixed-Point Quantum Search with an Optimal Number of Queries. Physical Review Letters, 2014. [arXiv:1409.3305](https://arxiv.org/abs/1409.3305).
+- Moti Yung, Yunlei Zhao. Generic and Practical Resettable Zero-Knowledge in the Bare Public-Key Model. EUROCRYPT 2007. [DOI](https://doi.org/10.1007/978-3-540-72540-4_8).
+- Christof Zalka. Grover's Quantum Searching Algorithm Is Optimal. Physical Review A, 1999. [arXiv:quant-ph/9711070](https://arxiv.org/abs/quant-ph/9711070).
+- Mark Zhandry. A Note on the Quantum Collision and Set Equality Problems. Quantum Information and Computation, 2015. [arXiv:1312.1027](https://arxiv.org/abs/1312.1027).
+- H. Zhang, F. Zhang, B. Wei, Y. Du. Implementing Confidential Transactions with Lattice Techniques. IET Information Security 14(1), 2019.

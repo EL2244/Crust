@@ -1,0 +1,29 @@
+rule = "the test of the check and the opening are one step (a request that waits is taken between them)"
+package = "attacks-stateless"
+test = "keygen-gates"
+filter = "--exact a_change_of_view_races_the_check"
+
+[[edit]]
+file = "nunatak-stateless/src/keygen.rs"
+old = 'const STACK: usize = 1 << 18;'
+new = '''
+const STACK: usize = 1 << 18;
+
+#[allow(missing_docs)]
+pub static MEANWHILE: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());'''
+
+[[edit]]
+file = "nunatak-stateless/src/keygen.rs"
+old = 'engine::check(me, &run.provers, &run.proofs, &all, &run.gamma, &run.windows, &opened)?;'
+new = '''
+engine::check(me, &run.provers, &run.proofs, &all, &run.gamma, &run.windows, &opened)?;
+        let waiting = std::mem::take(&mut *MEANWHILE.lock().unwrap());
+        if let Ok(request) = Request::decode(&waiting) {
+            let _ = self.step(request);
+        }
+        let Ok(run) = self.run_mut() else { return Err(Abort::Order) };'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/meanwhile.rs"
+old = 'let _ = request;'
+new = '*nunatak_stateless::keygen::MEANWHILE.lock().unwrap() = request.to_vec();'

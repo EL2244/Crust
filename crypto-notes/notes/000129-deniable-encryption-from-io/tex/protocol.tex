@@ -1,0 +1,84 @@
+\section{The protocol and the faking algorithms}\label{deniable-encryption-from-io:sec:scheme}
+
+We encrypt with the scheme from Proposition~\ref{deniable-encryption-from-io:prop:fe}. Each ciphertext in an honest execution carries a $d$-bit constrained key $V_k(p)$, which is a node of the tree with its seed and its right co-path. The spare of layer $i$ is $\msk_{i,1}$.
+
+\subsection{States}
+
+Given public keys $\pk_{i,0},\pk_{i,1}$ for $1\le i\le n$, define randomized circuits $f_0,\dots,f_n$ with input $V\in\bits^d$. Alice will hold function keys for $f_1,\dots,f_n$; the remaining circuit $f_0$ will output Bob's message. For $1\le i\le n$, the circuit $f_{i-1}$ chooses a uniform block $t\in\bits^n$ and coins for two encryptions, and outputs
+\begin{equation}\label{deniable-encryption-from-io:eq:f}
+f_{i-1}(V)=\Bigl(\Enc\bigl(\pk_{i,0},\Extend(V,t)\bigr),\ \Enc\bigl(\pk_{i,1},\Extend(V,t+1)\bigr)\Bigr).
+\end{equation}
+Thus $f_{i-1}$ depends only on $\pk_{i,0}$ and $\pk_{i,1}$. The last circuit $f_n$ parses $V$ as $(x,k',R)$ and outputs $(x,R,G_\ell(k'))$, so that for every leaf $x$,
+\begin{equation}\label{deniable-encryption-from-io:eq:fn}
+f_n(V_k(x))=\bigl(x,\ R_k(x),\ F_k(x)\bigr).
+\end{equation}
+The functional encryption scheme is compact; hence a single polynomial in $n$ bounds the sizes of $f_0,\dots,f_n$.
+
+\begin{definition}\label{deniable-encryption-from-io:def:state}
+A \emph{sender state} is a tuple $A=(b,\Lambda_1,\dots,\Lambda_n)$. It consists of a \emph{counter} $b=b_1\cdots b_n\in\bits^n$ and $n$ \emph{layers}
+\begin{equation}\label{deniable-encryption-from-io:eq:layer}
+\Lambda_i=\begin{cases}(\pk_{i,0},\ \pk_{i,1},\ K_i,\ \msk_{i,1})&\text{if }b_i=0,\\ (\pk_{i,0},\ \pk_{i,1},\ K_i,\ \bot)&\text{if }b_i=1,\end{cases}
+\end{equation}
+where $K_i$ is a function key. The first message for $A$ is $\mu_1(A)=(\pk_{1,0},\pk_{1,1})$. To \emph{evaluate} $A$ on a pair of ciphertexts $C_1$ is to compute, for $i=1,\dots,n$,
+\begin{equation}\label{deniable-encryption-from-io:eq:eval}
+C_{i+1}=K_i(c_{i,b_i}),\qquad\text{where }C_i=(c_{i,0},c_{i,1}).
+\end{equation}
+The \emph{result} is $C_{n+1}$, parsed as a triple $(x,R,y)$.
+\end{definition}
+
+\begin{construction}\label{deniable-encryption-from-io:con:states}
+The states of Alice and Bob are sampled by the following algorithms.
+\begin{itemize}
+\item $S_{\mathsf{A}}$ has no input. It chooses a uniform counter $b$, key pairs $(\pk_{i,\gamma},\msk_{i,\gamma})\gets\Gen$ for $1\le i\le n$ and $\gamma\in\bits$, and function keys $K_i\gets\KeyGen(\msk_{i,b_i},f_i)$. It outputs the sender state $A$ given by~\eqref{deniable-encryption-from-io:eq:layer}.
+\item $S_{\mathsf{B}}$ takes as input $\mu_1=(\pk_{1,0},\pk_{1,1})$, which determines $f_0$. It chooses a uniform $k\in\bits^n$, computes $\mu_2\gets f_0(V_k(\emp))$ and $D\gets\iO(P[k])$, and outputs the \emph{receiver state} $B=(\mu_2,D)$.
+\end{itemize}
+\end{construction}
+
+Let $\Sample_{\mathsf{A}},\Explain_{\mathsf{A}}$ and $\Sample_{\mathsf{B}},\Explain_{\mathsf{B}}$ be the algorithms of Lemma~\ref{deniable-encryption-from-io:lem:explain} for $S_{\mathsf{A}}$ and $S_{\mathsf{B}}$. We omit their reference strings $\crs_{\mathsf{A}}$ and $\crs_{\mathsf{B}}$ from the notation.
+
+\subsection{Encryption and decryption}
+
+\begin{construction}\label{deniable-encryption-from-io:con:main}
+$\Setup$ generates $\crs_{\mathsf{A}}$ and $\crs_{\mathsf{B}}$ independently and outputs $\crs=(\crs_{\mathsf{A}},\crs_{\mathsf{B}})$.
+\begin{enumerate}
+\item Alice computes $A=\Sample_{\mathsf{A}}(s)$ and sends $\mu_1=\mu_1(A)$.
+\item Bob computes $B=(\mu_2,D)=\Sample_{\mathsf{B}}(\mu_1,r)$ and sends $\mu_2$.
+\item Alice evaluates $A$ on $C_1=\mu_2$, with result $(x,R,y)$. She sends $\mu_3=(x,R,z)$, where $z=y\oplus m$.
+\end{enumerate}
+These steps define $\Msg_1$, $\Msg_2$ and $\Msg_3$. Bob outputs $\Dec(r,\tr)=z\oplus D(x)$.
+\end{construction}
+
+\subsection{Faking}
+
+For faking, and also in the proof, we use the following algorithm, which takes an index $j$ and generates the layers from $j$ onward, along with an input $C_j$ on which they evaluate to a prescribed result $(x,R,y)$.
+
+\begin{construction}\label{deniable-encryption-from-io:con:sim}
+For $1\le j\le n+1$, the algorithm $\Sim_j(b,x,R,y)$ sets $C_{n+1}=(x,R,y)$ and does the following for $i=n,n-1,\dots,j$.
+\begin{enumerate}
+\item Generate $(\pk_{i,\gamma},\msk_{i,\gamma})\gets\Gen$ for $\gamma\in\bits$.
+\item Choose $c_{i,0}$ uniformly. If $b_i=0$, let $c_{i,1}\gets\Enc(\pk_{i,1},\NextBlock(i,x,R))$; if $b_i=1$, choose $c_{i,1}$ uniformly. Put $C_i=(c_{i,0},c_{i,1})$.
+\item Let $K_i\gets\Prog(\msk_{i,b_i},f_i,c_{i,b_i},C_{i+1})$, where for $i<n$ the circuit $f_i$ uses the public keys in $\Lambda_{i+1}$. Form $\Lambda_i$ by~\eqref{deniable-encryption-from-io:eq:layer}.
+\end{enumerate}
+It outputs $\Lambda_j,\dots,\Lambda_n$ and $C_j$. The algorithm $\Sim(b,x,R,y)$ runs $\Sim_1(b,x,R,y)$ and outputs $(A,C_1)$, where $A=(b,\Lambda_1,\dots,\Lambda_n)$.
+\end{construction}
+
+We turn to the algorithm that fakes a sender state by incrementing the counter and changing the result.
+
+\begin{construction}\label{deniable-encryption-from-io:con:update}
+The algorithm $\Update(A,C_1,x,R,y')$ outputs $A$ if the counter $b$ of $A$ is $1^n$. Otherwise, let $h$ be the largest index with $b_h=0$, so that $\Lambda_h$ contains $\msk_{h,1}$.
+\begin{enumerate}
+\item Evaluate $A$ on $C_1$ to obtain the intermediate pair $C_h=(c_{h,0},c_{h,1})$.
+\item Run $\Sim_{h+1}(b+1,x,R,y')$ to obtain $\Lambda'_{h+1},\dots,\Lambda'_n$ and $C'_{h+1}$. Let $f'_h$ be the circuit~\eqref{deniable-encryption-from-io:eq:f} for the public keys in $\Lambda'_{h+1}$ if $h<n$, and let $f'_n=f_n$.
+\item Let $K'_h\gets\Prog(\msk_{h,1},f'_h,c_{h,1},C'_{h+1})$ and $\Lambda'_h=(\pk_{h,0},\pk_{h,1},K'_h,\bot)$.
+\end{enumerate}
+The output is $A'=(b+1,\Lambda_1,\dots,\Lambda_{h-1},\Lambda'_h,\dots,\Lambda'_n)$. Note that $\mu_1(A')=\mu_1(A)$.
+\end{construction}
+
+
+\begin{construction}\label{deniable-encryption-from-io:con:fake}
+The faking algorithms parse $\tr$ as $(\mu_1,\mu_2,(x,R,z))$.
+\begin{itemize}
+\item $\SFake(s,m',\tr)$ computes $A=\Sample_{\mathsf{A}}(s)$ and $A'\gets\Update(A,\mu_2,x,R,z\oplus m')$, and outputs $\Explain_{\mathsf{A}}(A')$.
+\item $\RFake(m',\tr)$ chooses a uniform list $L'$ with one $n$-bit entry for each $1$ of $x$, computes $D'\gets\iO(P[x,L',R,z\oplus m'])$, and outputs $\Explain_{\mathsf{B}}(\mu_1,(\mu_2,D'))$.
+\end{itemize}
+\end{construction}

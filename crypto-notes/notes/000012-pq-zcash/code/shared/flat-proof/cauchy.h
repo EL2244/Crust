@@ -1,0 +1,10 @@
+// cauchy.h: Cauchy sums by a product tree on values; 4 rows a vector. fw: r[x] += sum_j w_j/(om(x) + xi_j), x < 2^mm; bw: the transpose
+static void f4T(V*a,int m,int b){for(int k=0;k<m;k++)for(int s=0;s<1<<m;s+=2<<k){V t=bc(WF[b+s>>k]);for(V*p=a+s;p<a+s+(1<<k);p++)p[1<<k]^=vm(t,*p^=p[1<<k]);}}
+static void i4T(V*a,int m){for(int k=m;k--;)for(int s=0;s<1<<m;s+=2<<k){V t=bc(WF[s>>k]);for(V*p=a+s;p<a+s+(1<<k);p++)*p^=s?p[1<<k]^=vm(t,*p):p[1<<k];}}
+static F CY[11][4096],CI_[3][8192];static int cyo[4],cyl[3],cyn;static V*FV; // CY[l]: nodes of 2^l pins on 2^(l+1) points
+static void cy_init(const F*sw){cyn=0;for(int r=rho+255>>8;r>0;cyn++){int l=cyl[cyn]=r>2?10:7+r,o=cyo[cyn];r-=1<<l-8;cyo[cyn+1]=o+(1<<l);for(int j=o;j<o+(1<<l);j++)CY[0][2*j+1]=(CY[0][2*j]=sw[2*(j%rho)])^F1;
+  for(int k=1;k<=l;k++)for(int j=o,s=1<<k;j<o+(1<<l);j+=s){F*p=CY[k-1]+2*j,*q=k<l?CY[k]+2*j:CI_[cyn],t[1024];for(int i=0;i<s;i++)t[i]=q[i]=fm(p[i],p[s+i]);ifft(t,k,0);for(int x=s;x<(k<l?2*s:1<<mm);x+=s){memcpy(q+x,t,16*s);q[x]^=WF[x>>k];fft(q+x,k,x);}}finvn(CI_[cyn],1<<mm);}}
+static void cy_fw(V*r,const V*w,V*t){for(int c=0;c<cyn;c++){int l=cyl[c],o=cyo[c],n=1<<l;for(int j=0;j<n;j++)t[2*j]=t[2*j+1]=w[o+j];for(int k=1;k<=l;k++)for(int j=0,s=1<<k;j<n;j+=s){V*p=t+2*j;F*q=CY[k-1]+2*(o+j);for(int i=0;i<s;i++){V a=ZE,h=ZE,m=ZE;MACV(a,h,m,p[i],bc(q[s+i]));MACV(a,h,m,p[s+i],bc(q[i]));p[s+i]=p[i]=rd(a,h,m);}ifft4(p+s,k,0);if(k<l)fft4(p+s,k,s);}
+  for(int x=0;x<1<<mm;x+=n){if(x)memcpy(t,t+n,64*n),fft4(t,l,x);for(int i=0;i<n;i++)r[x+i]^=vm(t[i],bc(CI_[c][x+i]));}}}
+static void cy_bw(V*w,const V*r,V*t){for(int c=0;c<cyn;c++){int l=cyl[c],o=cyo[c],n=1<<l;memset(t+n,0,64*n);for(int x=1<<mm;x-=n,x>=0;){for(int i=0;i<n;i++)t[i]=vm(r[x+i],bc(CI_[c][x+i]));if(x){f4T(t,l,x);for(int i=0;i<n;i++)t[n+i]^=t[i];}}
+  for(int k=l;k;k--)for(int j=0,s=1<<k;j<n;j+=s){V*p=t+2*j;F*q=CY[k-1]+2*(o+j);if(k<l)f4T(p+s,k,s);i4T(p+s,k);for(int i=0;i<s;i++){V a=p[i]^p[s+i];p[i]=vm(a,bc(q[s+i]));p[s+i]=vm(a,bc(q[i]));}}for(int j=0;j<n;j++)w[o+j]=t[2*j]^t[2*j+1];}}

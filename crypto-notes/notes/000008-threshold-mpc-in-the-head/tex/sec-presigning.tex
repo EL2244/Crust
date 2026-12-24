@@ -1,0 +1,80 @@
+\section{Key generation and presigning}\label{sec:pre}
+
+Potluck realises its presigning functionality in two steps. The first step constructs it on top of an arithmetic black box $\Fabb$, an ideal MPC with abort that takes private inputs, draws coins, evaluates circuits and opens values in stages, all inputs being fixed before the first opening~\cite[App.~G.2, G.3]{Pot}. The second step comprises two protocols for $\Fabb$ that assume an honest majority~\cite[\S5]{Pot}. Neither protocol depends on the signature scheme. We have to adapt only the first step.
+
+\subsection{From the arithmetic black box}
+The signers are members of the committee formed by the parties that run $\Fabb$. The key must be shared so that no corrupt holder can later input a shifted share, as presigning with a related key would leak information about the key. The key check in Potluck is meant for a key that consists of one element of $\K$. Here we treat a key $w=(w_1,\dots,w_r)\in\K^r$, padded with zeros. With $r'$ the smallest odd integer such that $r'\ge r+2$, we define, for a uniform $\xi\in\K$,
+\[\vartheta=\xi^{r'}+w_r\xi^r+\dots+w_1\xi .\]
+This is the algebraic manipulation detection code due to Cramer et al.~\cite{CDF08}. We use it in the same way as~\cite{Pot}, following~\cite{JNO14}. At level~1, MQOM has $r=2$ and $r'=5$, and SDitH has $r=5$ and $r'=7$.
+
+\begin{description}[leftmargin=1.2em,font=\normalfont\itshape]
+\item[Key generation.] $\Fabb$ runs $\Gen$, opens $\pk$, draws a uniform $\xi$, and gives each holder Shamir shares of degree $t-1$ of $w$, $\xi$ and $\vartheta$.
+\item[Presigning.] Each signer inputs its MAC key and pads, and $t$ signers, fixed by $\sid$, input their shares. $\Fabb$ interpolates $(w,\xi,\vartheta)$, draws a uniform $\omega\in\K$ and opens $\omega\,(\vartheta+\xi^{r'}+\sum_jw_j\xi^j)$. The parties stop unless this value is 0. Then $\Fabb$ runs $\Pre$ on the key $w$ that it checked, opening the parts of $\pub$ in the order in which the signer hashes them, and performs steps 3 to 5 of $\Fpre$.
+\end{description}
+
+\begin{proposition}\label{prop:keycheck}
+Let $\sk=(\pk,w)$. Let $\Gen$ be computed by a program for $\Fabb$ that opens $\pk$ and otherwise only values that are independent of $\sk$, such as whether a draw is rejected, and let $\Pre$ be computed by a program whose openings are parts of $\pub$ from which $\pub$ is computed. Take $\pub$ as the output of a signer, which does not read the masked shares. Let $\sid$ also name the committee, the batch and the changes below that are in use. Then key generation and presigning UC-realise $\Fpre$ from $\Fabb$ against $t-1$ static corruptions, with statistical error at most $r'\qp2^{-\lambda}$. This remains true with any of the following changes.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item A salt, that is, a part of $\pub$ that $\Pre$ draws as uniform coins, is opened before the key check.
+\item One run makes a batch of sessions for the same signers, with one key check, and a signer gives the inputs of a batch together.
+\item $\Fabb$ also opens $a+p$, for a fresh uniform $p\in\K^k$ in each session.
+\item Each sharing in step~4 is chosen so that its first $t-1$ masked shares are zero.
+\item An owner who is never corrupted runs $\Gen$, which need not be a program for $\Fabb$, draws $\xi$, and sends $\pk$ and the shares over secure channels. $\Fpre$ then gives $\sk$ to the owner.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+The proof is that of the corresponding lemmas in~\cite[App.~G.3, G.9]{Pot}, with another polynomial. Interpolation is linear, so a run computes with $(w,\xi,\vartheta)$ plus a shift $(e_1,\dots,e_r,e_\xi,e_\vartheta)$, which is a linear function of the differences between the inputs of the corrupt holders and their shares. The check opens $\omega\,\varphi(\xi)$ for
+\[\textstyle\varphi(Z)=(Z+e_\xi)^{r'}+Z^{r'}+\sum_j\bigl((w_j+e_j)(Z+e_\xi)^j+w_jZ^j\bigr)+e_\vartheta .\]
+If $e_\xi\ne0$, the coefficient of $Z^{r'-1}$ is $e_\xi$, since $r'$ is odd and $r<r'-1$. If $e_\xi=0$, then $\varphi(Z)=\sum_je_jZ^j+e_\vartheta$. So a nonzero shift gives a nonzero polynomial of degree at most $r'-1$, for every $w$.
+
+Change $\Fabb$ so that it opens a uniform $\omega'$ and stops whenever the shift is nonzero. If $\varphi(\xi)\ne0$, then $\omega\,\varphi(\xi)$ is uniform as well, so the two experiments agree until $\varphi(\xi)=0$ or $\omega'=0$ in such a run. In the changed experiment $\xi$ and $\vartheta$ enter the view only through at most $t-1$ shares, which are uniform. So $\xi$ is independent of $w$ and of all shifts, and a run has this event with probability at most $r'2^{-\lambda}$. There are at most $\qp$ runs, as each needs the input of an honest signer.
+
+The simulator reproduces the changed experiment. It gets $\pk$ from $\Fpre$, takes the further openings of $\Gen$ from a run of its own, and draws uniform shares for the corrupt holders. This covers~(e), since neither the simulator nor the bound above needs $w$ to be secret. In a run of presigning it computes the shift from their inputs. If the shift is zero, it passes the MAC keys and pads of the corrupt signers to $\Fpre$, shows the value 0, the parts of $\pub$ and the masked shares that $\Fpre$ returns, and forwards the stops. Otherwise it draws and shows $\omega'$, and the salt in case~(a), and gives no input to $\Fpre$, so that no signer gets an output. For~(b) it treats each session of the batch in this way. For~(c) it draws $a+p$, which is uniform and independent of all other values. For~(d) it adds to the masked shares of each entry the values of the polynomial of degree below $t$ that vanishes at 0 and agrees with the first $t-1$ of them. The result belongs to a sharing of the same value, and only one sharing has the required form.
+\end{proof}
+The script \texttt{code/proofs/key\_check.py} goes through all keys and shifts for $r\le2$ and counts the roots that $\varphi$ has over $\F_{16}$. For the exponents $r'-1$ and $r'-2$, it finds a key and a nonzero shift that pass for all $\xi$.
+
+As specified, $\Gen$ for MQOM draws the key and the seed of the equations uniformly, and it needs one layer of products. The program for SDitH draws the secret positions of the key, a regular word, from uniform bits by rejection sampling, whereas the specification expands them from a seed. The term $\Adv{euf-nma}$ is meant for whichever $\Gen$ is in use.
+
+\paragraph{Existing keys.} By~(e), the owner of a key from the specified key generation can deal it once to a group, and \cref{thm:main} still lets the owner sign alone, before or after. The owner must never be corrupted. All its signatures, also earlier ones, are counted in $\qp$, and each is made in one step with fresh coins, by the version of the scheme that is analysed here (condition~C8 of \cref{sec:conditions}). For SDitH and for MQOM with one tree, the specified signer is $\Fin(\Pre(\sk),\mu)$. For MQOM with correlated trees it derives the roots from one seed. The same simulator then handles sessions of both kinds, and $\qp$ is the sum of the two bounds in \cref{sec:security}. For the fast set, \cref{simulators:mqom}(c) puts $8q'$ instead of $4q'$ into the bound on $\ezk$, so 18 replaces 14 in~\eqref{eq:whole}, and the first limit on $q'$ is $2^{123}$.
+
+\subsection{The end-to-end bound}
+Potluck runs a program as a \emph{listing} of instructions, and its protocols are secure for any listing that is valid (\cref{sec:program}) and whose checks of products stay within the sizes that it states and its code tests~\cite[Thms.~5, 6, App.~H.1, H.6]{Pot}. For coins they use \emph{streams}, obtained from AES in counter mode under seeds shared among the parties. We let $\Adv{ctr}_\eta$ be the advantage in distinguishing streams under many independent seeds from uniform strings, up to a factor $1+\eta$: the amount by which the probability of output~1 on the streams exceeds $1+\eta$ times that on uniform strings~\cite[App.~H.4]{Pot}.
+
+\begin{corollary}\label{cor:e2e}
+Let $\lambda=128$ and $t=2$, and let three parties be the only committee. Let them agree on pair keys, generate the key in one attempt or receive it from an owner, and presign as in \cref{prop:keycheck}, with Potluck's three-party protocol on valid listings whose checks stay within these sizes, with new streams for each run, and over secure channels. Against at most one static corruption, for every $\eta\ge0$,
+\[\Adv{ts-uf}\le\Adv{ctr}_\eta+(1+\eta)\Bigl(\Adv{pre}+\Adv{cr}+\Adv{prf}+\frac{(170+r')(\qp+1)+\qr}{2^{128}}\Bigr).\]
+The algorithms for $\Adv{pre}$, $\Adv{cr}$ and $\Adv{prf}$ are those of \cref{thm:main}\textup{(a)}, run on the adversary together with the simulators of the MPC and of \cref{prop:keycheck}. The distinguisher for $\Adv{ctr}_\eta$ runs the experiment once and reads at most $\qp+1$ streams.
+\end{corollary}
+\begin{proof}
+The proof is that of~\cite[Thm.~9]{Pot}. At most $\qp+1$ runs read their streams, and each has one stream that the corrupt party does not hold. Replace these streams by uniform ones, which gives $\Adv{ctr}_\eta$ and the factor $1+\eta$. Replace each run by $\Fabb$ and the simulator of the protocol, at a cost of $170\cdot2^{-128}$~\cite[Thm.~5]{Pot}. Then apply \cref{prop:keycheck} and \cref{thm:main}(a).
+\end{proof}
+Any protocol used to set up the pair keys or the channels contributes its own error. Switching to the protocol for committees of $2t-1$ or more members, for batches whose inputs have fewer than $2^{39}$ bits, raises the constant 170 to 200, adds a term for hash collisions and makes $\Adv{ctr}_\eta$ cover more streams~\cite[Thm.~6, App.~H.5]{Pot}.
+
+\subsection{The program for MQOM}\label{sec:program}
+MQOM calls AES only under public keys, and where the input is secret the key is a tweak of the salt. So no key schedule is computed on shares, and no hash function has a secret input. The following program computes a presignature with correlated trees.
+\begin{enumerate}[label=\textup{(\arabic*)}]
+\item Take the inputs of the signers, draw the salt, the roots $\varrho_e$ and $p\in\K^k$ uniformly and independently, and open the salt. The top nodes of tree $e$ are $\varrho_e$ and $\varrho_e+\bar w$.
+\item Expand each tree with $N-2$ calls of AES, and each leaf with 2 calls for its commitment and 3 for the pseudorandom string that the scheme expands from it.
+\item With one layer of products, evaluate each quadratic equation on the committed polynomial of each repetition ($P_e$ in \cref{app:simulators}). Compute also the products of the key check and $\ip{\delta_j}{(p,0)}$ for each signer $j$.
+\item Open the value of the key check, and stop unless it is 0. Then open the leaf commitments and the masked values, which correct the sums of the leaves' shares to the key. The parties compute $\com_1$ and the challenges $\Gamma_e$, which combine the equations of repetition $e$, in the clear.
+\item Compute all pairs $(\alpha_0,\alpha_1)$, which are now linear in shared values. Open all but those in $a$, and open $a+p$.
+\item Form the ticket, which is linear in shared values given $a+p$, and the masked shares of the ticket and the table. Open only the masked shares.
+\end{enumerate}
+The openings are those of \cref{prop:keycheck} with changes (a) and~(c), and step~(6) uses $\ip{\delta_j}{(a,Y)}=\ip{\delta_j}{(a+p,Y)}+\ip{\delta_j}{(p,0)}$. All products precede the first opening that depends on the key, so one check of products in the MPC can cover them; the code checks earlier when a batch is large. The program calls AES $\tau(6N-2)$ times, 26,078 times for the fast set, in $\log_2N$ dependent steps of ten rounds. A correlated tree with 256 leaves thus has 80 layers of S-boxes, and MQOM's one tree for the fast set has 140.
+
+\paragraph{Valid listings.} A wire $x$ is \emph{masked} if the parties publish it as $x+r$ for a random mask $r$, which saves rounds but adds traffic~\cite[\S5]{Pot}. A listing with no masked wires is valid if the program it computes ends with an opening, with loops of rejected draws cut off after more draws than the adversary has time for~\cite[App.~H.1]{Pot}. As key generation and presigning always end with an opening, all schemes of \cref{sec:schemes} have valid listings. For MQOM, the products of step~(3) are written in coordinates over the base field, $\F_{16}$ or $\F_2$, for which the protocols supply a product. Where the MQOM listings of \cref{sec:eval} mask wires, they mask them in the S-boxes and nowhere else, with the gadgets of~\cite[App.~H.1]{Pot} that span one layer or two. The steps between two layers (the linear layers of AES, the round keys, the feed-forward of the input and the sum with the parent) are all affine over $\F_2$, and both their constants and the choice of S-boxes that several calls share depend on nothing but the opened salt. It follows that the masks of a gadget reach other gadgets only in later layers, that published values appear only in the coefficients and constants of affine maps, and that the results are independent of the masks. These facts, combined with the order of the masks inside each gadget, amount to the three conditions for validity in~\cite[App.~H.1]{Pot}.
+
+\subsection{The factor for the streams}\label{sec:values}
+For three parties and the settings of \cref{sec:eval}, a presignature reads fewer than $2^{21}$ blocks of a stream for the fast set and fewer than $2^{22}$ for the short set (test \texttt{streams.rs} of the crate \texttt{mqom-threshold}). With batches of at most $2^{10}$ presignatures and $\qp\le2^{64}$, the values $\eta=2^{-11}$ and $\eta=2^{-9}$ then absorb the difference between distinct and independent blocks~\cite[App.~H.4]{Pot}.
+
+\subsection{Operation counts}
+\Cref{tab:cost} lists the cost of one presignature for three parties with unmasked wires and the replicated sharing from Potluck. In this setting an S-box costs each party 18 bits, compared with 38 bits for a masked S-box evaluated in one round~\cite[\S5]{Pot}. For the settings that mask wires, see \cref{tab:measured}. When AES calls on one seed use keys or blocks that differ in a few bytes, their first rounds have S-boxes in common, and we count each of these shared S-boxes once. Because SDitH and RYDE use the seeds as AES keys, every node involves an additional key schedule. For RYDE we assume commitments made with AES. The counts of S-boxes, layers and table entries for RYDE also apply to the fast sets of Mirath~2.1.0 that commit with AES, since those sets have a tree and pseudorandom strings at the leaves of the same size. Hashed commitments would instead make the MPC evaluate a Keccak permutation at every leaf. The MQOM rows count the products for the quadratic equations once $\Gamma_e$ has combined the equations, giving 0.04\,MB for the fast set. The program above computes these products earlier, before the combination, and there they amount to 0.10\,MB. The script \texttt{code/costs.py} computes every row from the parameters in the specification, and it reproduces the signature size given there.
+
+\begin{table}[ht]\centering\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}\toprule
+& \multicolumn{3}{c}{Presigning} & \multicolumn{2}{c}{Table, entries} & Signing & Signature\\\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+Scheme and set & S-boxes & layers & products & plain & compact & bytes & bytes\\\midrule
+\input{tab-cost}
+\end{tabular}
+\caption{One signature at level~1, for each of three parties with $t=2$ (computed). The suffixes ct, ot and cipherpow mean correlated trees, one tree and grinding with the cipher. Layers: dependent layers of S-boxes, four message delays each without masked wires. Products: traffic for S-boxes and other products; inputs, openings and checks are not counted. An entry has 16 bytes. Signing: the most that a signer sends in both rounds. \FP has a verifier of its own, and its row is from~\cite{Pot}; its products include 2.7\,MB for SHAKE.}\label{tab:cost}
+\end{table}

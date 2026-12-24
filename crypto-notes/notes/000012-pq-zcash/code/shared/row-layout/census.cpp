@@ -1,0 +1,10 @@
+// census DIR SIGN.so seed n : negative census on the laid program. Every variable changed once (later prover messages recomputed), every signature byte, label, key; n false witnesses (env HS: hidden-key rows). Prints the sets of false checks
+#include "witness.cpp"
+#include <random>
+int main(int c,char**v){u64 o[3];if(!e_open(v[1],o))return 1;void*h=dlopen(v[2],2);auto key=(void(*)(u8*,u8*))dlsym(h,"ls_key");auto sg=(int(*)(u8*,u8*,u8*))dlsym(h,"ls_sign");auto fs=(int(*)(u8*,u8*,u8*,int,int))dlsym(h,"ls_false");std::mt19937_64 R(atoi(v[3]));u32 z=72+SL;vector<u8>q(G*z),sd(32*G);vector<u64>W(o[2]);
+ for(auto&b:sd)b=R();for(u32 g=0;g<G;g++){u8*s=&q[g*z];s[0]=1;for(int i=8;i<40;i++)s[i]=R();if(getenv("HS")){u8 a[256];for(auto&b:a)b=R();((int(*)(u8*,u8*,u8*,u8*,u8*))dlsym(h,"ls_hsign"))(a,a+64,s+8,s+40,s+72);}else key(&sd[32*g],s+40),sg(&sd[32*g],s+8,s+72);}vector<string>tg(nv);{std::ifstream f(string(v[1])+"/ops.txt.v");string l;for(auto&t:tg){getline(f,l);t=l.substr(l.find(' ')+1);}}
+ auto bad=[&]{int n=wit(q.data(),z,W.data());string s;vector<u8>m(p.nm.size());for(u32 i=0;i<p.nop;i++)if(p.op[i].k==ZERO&&r[p.arg[p.op[i].a0]])m[p.op[i].c]=1;for(u32 i=0;i<m.size();i++)if(m[i])s+=p.nm[i]+",";return n&&s==""?string("bitrow"):s;};printf("honest [%s]\n",bad().c_str());u64 p0=W[3];
+ std::map<string,std::pair<int,u32>>T;auto put=[&](string k,u32 i){string b=bad();if(b=="")b=W[3]!=p0?"public word moves":"PASS";auto&e=T[k+": "+b];if(!e.first++)e.second=i;};
+ for(u32 i=0;i<nv;i++){lie.clear();lie[i]=1ull<<(R()&1?0:R()%64);put("var "+(tg[i]==""?"(no tag)":tg[i]),i);}lie.clear();int nat=0,n=0;u8*s=&q[(G-1)*z];
+ for(u32 i=8;i<z;i++){u8 b=1<<R()%8;s[i]^=b;nat+=!!e_ver(s+8,0,0);n++;put(i<40?"label":i<72?"key":"byte",i);s[i]^=b;}vector<u8>k(s,s+z);for(int i=0;i<atoi(v[4]);i++){fs(&sd[32*(G-1)],s+8,s+72,i,1+R()%255);nat+=!!e_ver(s+8,0,0);n++;put("false witness",i);}memcpy(s,&k[0],z);ug=1;put("unground",0);
+ for(auto&e:T)printf("%s x%d (first %u)\n",e.first.c_str(),e.second.first,e.second.second);printf("native refused %d of %d\n",nat,n);}

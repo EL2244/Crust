@@ -1,0 +1,267 @@
+\section{Specification}\label{unconditional-key-agreement-concrete:sec:protocol}
+Below we give a precise version of the protocol from Section~\ref{sec:stages}. It begins with Alice sending a public string $t$ and a seed $\sigma_0$. After each party has made its pass, $K$ stages follow. Most of the detail serves one of three purposes.
+\begin{itemize}
+\item \emph{Searching few stored symbols.} A party deals its symbols into piles called \emph{classes}. The dealing is done by a small network of \emph{switches} with secret settings, which routes one of a few neighboring rows to each place in a class.
+\item \emph{Finding matches cheaply.} Since the parties' positions rarely agree and it would be wasteful to compare them row by row, the places of a class are grouped into \emph{buckets}. Within a bucket Alice uses at most four positions (one per stage that will visit it), whereas Bob runs through all positions in a secret order. When Alice names a position, Bob can name a place where he used it. The probability that she also used it there is $1/4$ or $1/2$. They then compare the settings along their two routes to that place and learn whether their symbols came from the same row.
+\item \emph{Keeping the transcript uniform.} Some secrets follow from others that have been disclosed: Bob's order is an affine map, and the routes to different classes share switches. The parties track these dependencies. Rather than send anything that is already determined, they send fresh random bits, in which case that bucket does not contribute to the stage.
+\end{itemize}
+The main parameters are listed in Table~\ref{unconditional-key-agreement-concrete:tab:notation}. Two of them, $g$ and $c_0$, are zero at all sizes below $2^{60}$ and can be ignored on a first reading.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+symbol & meaning & at size $2^{43}$ & at size $2^{50}$\\
+\midrule
+$r$ & bits per position & $8$ & $10$\\
+$b$ & bits per block & $201$ & $835$\\
+$\lambda$ & blocks per row, and bits per symbol & $29$ & $40$\\
+$2^g$ & rows per unit & $1$ & $1$\\
+$2^{e_{\max}}$ & units per tile & $8$ & $16$\\
+$2^a=2^{c_0+r-g}$ & tiles per group & $256$ & $1024$\\
+$\Gamma$ & number of groups in the public string & $169\,629$ & $489\,067$\\
+$q$ & number of bits in the public string & about $2^{40.88}$ & about $2^{47.93}$\\
+$\mathcal Y$ & classes, a prefix code (word lengths) & $3,3,3,3,2,2$ & $4,4,3,3,3,2,2$\\
+$K$ & stages & $20$ & $27$\\
+$\theta$ & order of independence of the masks & $28$ & $30$\\
+\bottomrule
+\end{tabular}
+\caption{The main parameters of the protocol, with the values from Section~\ref{unconditional-key-agreement-concrete:sec:params}. The terms are defined in Sections~\ref{unconditional-key-agreement-concrete:sec:block} to~\ref{unconditional-key-agreement-concrete:sec:seeds}.}\label{unconditional-key-agreement-concrete:tab:notation}
+\end{table}
+
+\subsection{The base code}\label{unconditional-key-agreement-concrete:sec:block}
+We met this code in Section~\ref{sec:lookups}. A \emph{position} is a vector $z\in\F_2^r$.
+
+\begin{definition}[base code]\label{unconditional-key-agreement-concrete:def:block}
+A \emph{base code} is given by $n_{\mathrm f}\ge1$ rooted binary trees, the \emph{formulas}, with $n_\wedge$ inner vertices in all. Each formula has between $2$ and $r-2$ leaves, and each leaf is labeled with a linear form on $\F_2^r$. A \emph{block} $x$ consists of $b=2n_\wedge+1$ bits: a bit $x_0$, and a bit $x_w$ for each vertex $w$ that is not a root.
+
+At a position $z$, the value of a leaf $w$ is its linear form at $z$ plus $x_w$. The value of an inner vertex $w$ is the product of the values of its two children, plus $x_w$ if $w$ is not a root. The \emph{code bit} $V(x,z)$ is $x_0$ plus the sum of the values of the roots. The \emph{codeword} of $x$ is the function $V(x,\cdot)$.
+\end{definition}
+
+The linear forms are taken from a list that extends the $r$ coordinates by $n_{\mathrm s}$ forms, each the sum of two earlier entries. Given their values, a code bit is computed with $3n_\wedge+n_{\mathrm f}$ gates. Our code for $r=10$, for example, has $n_\wedge=417$ and $n_{\mathrm f}=72$, so that the count is $1323$ gates for a code bit of a block of $835$ bits. Different blocks may have the same codeword; Section~\ref{unconditional-key-agreement-concrete:sec:collisions} bounds the resulting loss of entropy.
+
+A \emph{row} consists of $\lambda$ blocks and has $L=\lambda b$ bits. The bits of $t$ in the row $\varrho$ make up the string $t_\varrho$. The \emph{symbol} $V(t_\varrho,z)\in\F_2^\lambda$ of the row at position $z$ is the vector of the code bits of its blocks at $z$. Thus rows are encoded by the $\lambda$-fold interleaving of the base code.
+
+\subsection{Classes, buckets and switches}\label{unconditional-key-agreement-concrete:sec:layout}
+
+\paragraph{Classes.} Let $\mathcal Y\subset\bits^*$ be a complete prefix code with at least two words; thus $\sum_{y\in\mathcal Y}2^{-|y|}=1$, where $|y|$ is the length of the word $y$. The words of $\mathcal Y$, ordered by non-increasing length, are the \emph{classes}. The largest of their lengths is denoted by $e_{\max}$. The switches will route a fraction $2^{-|y|}$ of the stored symbols to the class $y$. Let $\operatorname{sh}(y,y')\ge1$ be the index of the first letter in which distinct classes $y,y'$ differ.
+
+\paragraph{Stages.} Each class has an ordered list of \emph{labels}. These are words of one or two bits that form a complete prefix code, such as $(00,01,10,11)$ or $(00,1,01)$. The stages, one for each class and each of its labels, are numbered class by class from $1$ to $K$. For stage $j$ we write $e_j$ for the length of its class, $e'_j$ for the length of its label, and $i_j\le3$ for the number of earlier stages of the same class.
+
+\paragraph{Buckets.} Let $0\le g<r$, $c_0\ge0$ and $a=c_0+r-g$. We write a position as $z=(z',z'')$, where $z'$ has $g$ bits. A \emph{unit}, or \emph{segment of level} $0$, consists of $2^g$ rows, indexed by $\F_2^g$. A \emph{segment of level} $h\ge1$ consists of two segments of level $h-1$, called its \emph{halves} $0$ and $1$. A \emph{tile} is a segment of level $e_{\max}$, and a \emph{group} consists of $2^a$ tiles, indexed by $\F_2^a$. The public string consists of $\Gamma$ groups, which by these definitions are divided successively into tiles, units, rows and blocks. Its length is
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:q}
+q=2^{c_0+r+e_{\max}}\,\Gamma L.
+\end{equation}
+A \emph{bucket} $\beta$ of a class $y$ is given by a group and a number $k<2^{e_{\max}-|y|}$. It consists of the segments $I_{\beta,x}$ for $x\in\F_2^a$, where $I_{\beta,x}$ is the $k$-th segment of level $|y|$ in tile $x$ of the group. The buckets of each class partition the public string. We regard buckets as different when their classes differ. The buckets of stage $j$ are the $N_j=2^{e_{\max}-e_j}\Gamma$ buckets of its class, numbered group by group starting at $0$.
+
+\paragraph{Switches.} A \emph{switch} is a pair $(y,I)$, where $y$ is a proper prefix of a class and $I$ is a segment of level $|y|+1$. A switch has the same \emph{level} as its segment. Each party $X\in\{A,B\}$ has a secret \emph{setting} $\mathsf{sw}^X(y,I)\in\F_2$ for every switch. The settings assign a unit $\mathsf{unit}^X(y,I)\subseteq I$ to each prefix $y$ of a class and each segment $I$ of level $|y|$. This unit is $I$ if the prefix is the empty word. A prefix $yk$ with last letter $k\in\bits$ is assigned the unit
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:unit}
+\mathsf{unit}^X(yk,I)=\mathsf{unit}^X\bigl(y,\ \text{half $\mathsf{sw}^X(y,I)+k$ of $I$}\bigr);
+\end{equation}
+see Figure~\ref{unconditional-key-agreement-concrete:fig:switch}. A switch always passes one of its two units to $y0$ and the other to $y1$, with the result that every unit equals $\mathsf{unit}^X(y,I)$ for exactly one class $y$ and one segment $I$ of level $|y|$. The \emph{switch of the class $y$ on} a segment $I$ of level $h$, where $1\le h\le|y|$, is $(y_1\cdots y_{h-1},I)$. Two different classes $y,y'$ have the same switch on $I$ if and only if $h\le\operatorname{sh}(y,y')$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.6cm,font=\small,>=stealth,sw/.style={draw,minimum width=1.2cm,minimum height=0.95cm}]
+\node[sw] (s0) at (2.2,2.5) {$(\epsilon,I')$};
+\node[sw] (s1) at (2.2,0.5) {$(\epsilon,I'')$};
+\node[sw] (s2) at (5,1.5) {$(0,I)$};
+\foreach \k/\h/\s in {0/3/s0,1/2/s0,2/1/s1,3/0/s1} {\node[left] (u\k) at (0.6,\h) {unit $\k$}; \draw[->] (u\k.east) -- (u\k.east -| \s.west);}
+\node[right] (o0) at (6.8,3) {$\mathsf{unit}^X(1,I')$};
+\node[right] (o1) at (6.8,2) {$\mathsf{unit}^X(00,I)$};
+\node[right] (o2) at (6.8,1) {$\mathsf{unit}^X(01,I)$};
+\node[right] (o3) at (6.8,0) {$\mathsf{unit}^X(1,I'')$};
+\draw[->] (o0.west -| s0.east) -- (o0.west);
+\draw[->] (o3.west -| s1.east) -- (o3.west);
+\draw[->] (o1.west -| s0.east) -- (o1.west -| s2.west);
+\draw[->] (o2.west -| s1.east) -- (o2.west -| s2.west);
+\draw[->] (o1.west -| s2.east) -- (o1.west);
+\draw[->] (o2.west -| s2.east) -- (o2.west);
+\end{tikzpicture}
+\caption{The switches of a tile $I$ with halves $I',I''$ for $\mathcal Y=\{00,01,1\}$; here $\epsilon$ is the empty word. Each switch exchanges its two inputs or not, according to its setting.}\label{unconditional-key-agreement-concrete:fig:switch}
+\end{figure}
+
+\subsection{Seeds, masks and hashing}\label{unconditional-key-agreement-concrete:sec:seeds}
+A seed masks the messages of its stage and chooses the hash function that produces the next seed. Because every bit of a seed must be extracted from scarce entropy, the construction below keeps the seeds short.
+
+The remaining parameters are an even integer $\theta\ge2$, non-negative integers $W,\kappa,k_1$, and for each stage $j$ positive integers $w_j,\mu_j,f_j,m_j,v_j,C_j$ and an integer $\eta_j$. They relate to the masks ($\theta$ and $w_j$), the compaction ($\kappa$ and $\mu_j$), the sampling of Bob's bijections ($W$ and $k_1$) and the hash function (all the others). We omit the index $j$ when the stage is fixed. Elements of finite fields are written as bit strings in fixed bases. The lengths of masks and seeds are defined by
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:seed-length}
+\ell^{\mathrm{mask}}_j=2(r+c_0+e_j)+e'_j,\quad
+\ell^{\mathrm{samp}}_j=\ell^{\mathrm{mask}}_j+(\theta-1)w_j,\quad
+\ell_{j-1}=\ell^{\mathrm{samp}}_j+m_j+v_j+\ell^{\mathrm{samp}}_{j+1},
+\end{equation}
+where $\ell^{\mathrm{samp}}_{K+1}=\ell_K=128$. A \emph{seed for stage $j$} is a string $u=(\pi,\xi,\zeta,o)$ of $\ell_{j-1}$ bits, composed of a \emph{sampler seed} $\pi$ of $\ell^{\mathrm{samp}}_j$ bits, a \emph{hash seed} $(\xi,\zeta)\in\F_{2^m}\times\F_{2^v}$ and an \emph{offset} $o$ of $\ell^{\mathrm{samp}}_{j+1}$ bits.
+
+\paragraph{Masks.} Write $\pi=(\pi_0,\dots,\pi_{\theta-1})$, where $\pi_0$ has $\ell^{\mathrm{mask}}$ bits and the other entries lie in $\F_{2^w}$. The number of a bucket $\beta$ is identified with an element of $\F_{2^w}$. The \emph{mask} of $\beta$ is
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:mask}
+\pi_0+\Bigl(\text{the first $\ell^{\mathrm{mask}}$ bits of }\sum_{h=1}^{\theta-1}\pi_h\beta^h\Bigr).
+\end{equation}
+By polynomial interpolation, the masks are uniform and $\theta$-wise independent if $\pi$ is uniform.
+
+\paragraph{Compaction.} In a stage, the fraction of buckets that are successful, as defined in Construction~\ref{unconditional-key-agreement-concrete:con:stage} below, is about $2^{-e-e'}$. Successful buckets contribute a symbol each. Their symbols are first compacted into an array so as to shorten the input of the hash function. Divide the buckets into $N'_j=\lceil N_j/(\mu2^\kappa)\rceil$ \emph{windows} of $\mu2^\kappa$ consecutive buckets; the last window may be shorter. The array has $2^\kappa$ entries of $\lambda$ bits for each window, all initially zero. For $k=0,1,\dots$, the symbol of the $k$-th successful bucket of the stage is added to entry $k\bmod2^\kappa$ of its window. The entries are ordered by the bit reversal of their index and then by window, concatenated, padded with zeros and divided into field elements, the coordinates of the \emph{compacted string}
+\[Y=(Y_0,\dots,Y_{d-1})\in\F_{2^m}^d,\qquad d=d_j=\lceil\lambda2^\kappa N'_j/m\rceil.\]
+
+\paragraph{Hashing.} The hash function is a linear variant of the lossless condenser of~\cite{GUV09} (compare~\cite{Che10}), followed by an almost dual universal hash function~\cite{HT16}. Explicitly, for $0\le k<f$ let
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:condenser}
+\xi_k=\xi^{2^{\eta k}},\qquad x_k=\sum_{h<d}Y_h\,\xi_k^{\,(2^{(m-\eta)k}h)\bmod C}\in\F_{2^m}.
+\end{equation}
+Denote the first $v$ bits of $(x_0,\dots,x_{f-1})$ by $x'\in\F_{2^v}$ and the next $\ell_j$ bits by $x''$. With $d'=d'_j=\lceil\ell_j/v\rceil$, the hash function is
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:hash}
+\mathsf{hash}_{\xi,\zeta}(Y)=x''+\bigl(\text{the first $\ell_j$ bits of }(\zeta x',\zeta^2x',\dots,\zeta^{d'}x')\bigr).
+\end{equation}
+The min-entropy needed for this function is slightly more than $fm-v$ bits (Lemma~\ref{unconditional-key-agreement-concrete:lem:hash}).
+
+\begin{definition}[valid parameters]\label{unconditional-key-agreement-concrete:def:valid}
+The parameters are \emph{valid} if the base code is as in Definition~\ref{unconditional-key-agreement-concrete:def:block}, the classes, the labels, $g$ and $c_0$ are as in Section~\ref{unconditional-key-agreement-concrete:sec:layout}, $2^{e_{\max}}\Gamma\le2^W$, and in each stage $j$
+\begin{enumerate}[label=(\alph*)]
+\item $w_j\ge\max(\ell^{\mathrm{mask}}_j,W-e_j)$;
+\item $C_j\ge3$ is a power of $3$ with $d_j\gcd(2C_j/3,m_j)\le2C_j/3$;
+\item $v_j+\ell_j\le f_jm_j$ and $0\le\eta_j\le m_j$.
+\end{enumerate}
+\end{definition}
+
+We take the parameters to be valid from this point on. In particular, the condition $N_j\le2^{w_j}$ required in~\eqref{unconditional-key-agreement-concrete:eq:mask} is satisfied.
+
+\subsection{The steps of the parties}\label{unconditional-key-agreement-concrete:sec:steps}
+Bob's secret order in a bucket is an affine bijection. The number of these is in general not a power of two, so he samples one with a small error. As in the method of Randall~\cite{Ran93}, the matrix is built to be invertible, and no singular one has to be rejected.
+
+\begin{construction}[an affine bijection of $\F_2^a$]\label{unconditional-key-agreement-concrete:con:perm}
+For $h=2,\dots,a$, let $n_h$ be the first non-zero vector among $\lfloor(W+k_1)/h\rfloor+1$ uniform vectors of $\F_2^h$, or the last unit vector $\mathbf e_h$ if all are zero. Define two involutions of $\F_2^h$.
+\begin{itemize}
+\item $M'_hx=x+\phi(x)(n_h+\mathbf e_h)$. Here $\phi(x)=x_h$ if coordinate $h$ of $n_h$ is $1$, and otherwise $\phi(x)=x_h+x_k$, where $k$ is the index of the first non-zero coordinate of $n_h$. Thus $M'_h\mathbf e_h=n_h$.
+\item $M''_h$ adds to coordinate $h$ a uniform linear form in the first $h-1$ coordinates.
+\end{itemize}
+Put $M_h=M'_hM''_h\operatorname{diag}(M_{h-1},1)$, where $M_1=(1)$. The bijection is $x\mapsto M_ax+x^\circ$ for a uniform $x^\circ\in\F_2^a$.
+\end{construction}
+
+\begin{construction}[the pass]\label{unconditional-key-agreement-concrete:con:pre}
+Each party chooses uniform settings for all switches. For each bucket $\beta$ of each class $y$, independently,
+\begin{itemize}
+\item Alice chooses a uniform position $z_{\mathbf b}$ for each label $\mathbf b$ of $y$, and a uniform affine map $\mathsf{lab}\colon\F_2^a\to\F_2^2$; for a label of one bit we put $z_{\mathbf b0}=z_{\mathbf b1}=z_{\mathbf b}$;
+\item Bob chooses a uniform affine map $\mathsf{pre}\colon\F_2^a\to\F_2^g$, and an affine bijection $\mathsf{perm}$ of $\F_2^a$ by Construction~\ref{unconditional-key-agreement-concrete:con:perm}.
+\end{itemize}
+For all $x\in\F_2^a$ and $k\in\F_2^g$, party $X$ computes and stores the symbol of row $k$ of $\mathsf{unit}^X(y,I_{\beta,x})$ at the position
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:positions}
+z_{\mathsf{lab}(x)}+(k,0)\quad\text{if $X=A$},\qquad
+\bigl(\mathsf{pre}(x),\ \text{the first $r-g$ bits of }\mathsf{perm}(x)\bigr)\quad\text{if $X=B$}.
+\end{equation}
+\end{construction}
+
+For each party, this amounts to computing exactly one symbol of every row. During the stages both parties record which secrets have been disclosed. They maintain a set of \emph{revealed} switches and, for each bucket $\beta$, two affine subspaces $\mathcal X_\beta,\mathcal P_\beta\subseteq\F_2^a$ called the \emph{hulls}. The set and the hulls are initially empty, and $\mathcal P_\beta=\mathsf{perm}(\mathcal X_\beta)$ at all times.
+
+\begin{construction}[one bucket in one stage]\label{unconditional-key-agreement-concrete:con:stage}
+Let the stage have the class $y$ and the label $\mathbf b$, of lengths $e$ and $e'$. In the following steps for the bucket $\beta$ the parties exchange $z,\hat z,x,\hat{\mathbf b},d^A_h,d^B_h$. These \emph{unmasked values} have $\ell^{\mathrm{mask}}-c_0$ bits in all. Each of these bits is sent with its own bit of the mask of $\beta$ added to it. The other $c_0$ bits of the mask are denoted by $p^*$.
+\begin{enumerate}
+\item \emph{Position.} Alice sends $z=z_{\mathbf b}$. Put $p=(z'',p^*)\in\F_2^a$.
+\item \emph{Tile.} Bob chooses a uniform $x^*\in\F_2^a$. If $p\notin\mathcal P_\beta$ and $x^*\notin\mathcal X_\beta$, he sends $x=\mathsf{perm}^{-1}(p)$ and $\hat z=\mathsf{pre}(x)$. Otherwise he sends $x=x^*$ and a fresh uniform $\hat z\in\F_2^g$. The bucket is \emph{regular} in this stage if $p\notin\mathcal P_\beta$ and $x\notin\mathcal X_\beta$; this holds exactly in the first case.
+\item \emph{Label.} If the bucket is regular, Alice sends the prefix $\hat{\mathbf b}$ of length $e'$ of $\mathsf{lab}(x)$, and $\mathcal X_\beta$ and $\mathcal P_\beta$ are replaced by the affine hulls of $\mathcal X_\beta\cup\{x\}$ and $\mathcal P_\beta\cup\{p\}$. Otherwise she sends a fresh uniform $\hat{\mathbf b}\in\F_2^{e'}$. The bucket is \emph{active} if it is regular and $\hat{\mathbf b}=\mathbf b$.
+\item \emph{Switches.} Put $I_e=I_{\beta,x}$. For $h=e,\dots,1$, consider the switch of $y$ on $I_h$.
+\begin{enumerate}
+\item If the switch is already revealed, the bucket becomes inactive.
+\item If the bucket is active, the switch becomes revealed, and each party $X$ sends the sum $d^X_h$ of its setting and the letter $y_h$. Otherwise $X$ sends a fresh uniform bit $d^X_h$.
+\item If $d^A_h\ne d^B_h$, the bucket becomes inactive. Let $I_{h-1}$ be half $d^A_h$ of $I_h$.
+\end{enumerate}
+\item \emph{Symbol.} The bucket is \emph{successful} if it is still active. In this case party $X$ takes its stored symbol of row $z'+\hat z$ of $\mathsf{unit}^X(y,I_{\beta,x})$.
+\end{enumerate}
+The \emph{addressed row} of the bucket is row $z'+\hat z$ of the unit $I_0$, and the \emph{addressed position} is $(\hat z,z'')$. The addressed row of a successful bucket is said to be \emph{used} in the stage.
+\end{construction}
+
+Being disjoint, the buckets of a stage have no switch in common.
+
+\begin{construction}[the protocol]\label{unconditional-key-agreement-concrete:con:protocol}
+Alice sends uniform strings $t\in\F_2^q$ and $\sigma_0\in\F_2^{\ell_0}$, and each party makes its pass. In stage $j=1,\dots,K$ they write $\sigma_{j-1}=(\pi,\xi,\zeta,o)$ and carry out Construction~\ref{unconditional-key-agreement-concrete:con:stage} for all buckets of the stage in parallel, with the masks given by $\pi$. Each party forms the compacted string $Y$ of its symbols and computes
+\[\sigma_j=\mathsf{hash}_{\xi,\zeta}(Y)+(o,0)\in\F_2^{\ell_j}.\]
+The key is $\sigma_K$.
+\end{construction}
+
+It follows that the offset is added to the next sampler seed when $j<K$ and to the entire key when $j=K$. We rely on this fact in Step~1 of the proof of Theorem~\ref{unconditional-key-agreement-concrete:thm:chain}.
+
+\begin{lemma}[correctness]\label{unconditional-key-agreement-concrete:lem:correct}
+For all values of the coins the parties compute the same seeds, and in every successful bucket both take the symbol of the addressed row at the addressed position.
+\end{lemma}
+
+\begin{proof}
+Suppose by induction that the parties agree on the seed, the hulls and the revealed switches at the start of a stage. Then they remove the masks correctly, so they agree on the successful buckets and on the new hulls and revealed switches. In a successful bucket, $\mathsf{unit}^A(y,I_{\beta,x})=\mathsf{unit}^B(y,I_{\beta,x})=I_0$ by~\eqref{unconditional-key-agreement-concrete:eq:unit}. Since $\mathbf b$ is a prefix of $\mathsf{lab}(x)$, Alice's position~\eqref{unconditional-key-agreement-concrete:eq:positions} for row $z'+\hat z$ is $z+(z'+\hat z,0)=(\hat z,z'')$. Since $\mathsf{pre}(x)=\hat z$ and $\mathsf{perm}(x)=(z'',p^*)$, Bob's position is the same.
+\end{proof}
+
+\subsection{The key as a function of the transcript}\label{unconditional-key-agreement-concrete:sec:transcript}
+Our next task is to show that the transcript is uniform and to describe which function of it Eve must compute. The security proof concerns this function and does not refer to the parties again.
+
+Let $\msgs$ be the list of masked bits sent in the stages, and let $\omega=(\sigma_0,t)$. Every bit of the transcript is a bit of $(\omega,\msgs)$ (Lemma~\ref{unconditional-key-agreement-concrete:lem:size}). For the \emph{ideal distribution} we make each map $\mathsf{perm}$ an exactly uniform affine bijection, leaving the protocol otherwise unchanged. Let
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:eps-id}
+\varepsilon^{\mathrm{id}}=2^{e_{\max}-W-k_1-1}a\Gamma.
+\end{equation}
+
+\begin{lemma}[uniform transcript]\label{unconditional-key-agreement-concrete:lem:uniform}
+In the ideal distribution $(\omega,\msgs)$ is uniform, and so is the list of the unmasked values of all stages and buckets. In the protocol, $(\omega,\msgs)$ has statistical distance at most $\varepsilon^{\mathrm{id}}$ from uniform.
+\end{lemma}
+
+\begin{proof}
+Consider the ideal distribution, and take the unmasked values in the order in which they are sent. By Lemma~\ref{unconditional-key-agreement-concrete:lem:correct}, $\omega$ and the earlier values determine the current seed, hulls and revealed switches. We show by induction that, given $\omega$ and the earlier values, the next value is uniform, and the secrets of Construction~\ref{unconditional-key-agreement-concrete:con:pre} are independent and uniform subject to the equations that have been disclosed. These equations fix some positions $z_{\mathbf b}$, the settings of the revealed switches and, for each bucket $\beta$, the values of $\mathsf{perm}$ and $\mathsf{pre}$ and some bits of the values of $\mathsf{lab}$ on $\mathcal X_\beta$.
+\begin{itemize}
+\item A position, a setting or a fresh bit is sent at most once, so it is uniform when it is sent.
+\item If $p\in\mathcal P_\beta$, then $x=x^*$ is fresh. Let $p\notin\mathcal P_\beta$. Each point of $\mathcal X_\beta$ is sent with probability $2^{-a}$, independently of the secrets. With the remaining probability Bob sends $\mathsf{perm}^{-1}(p)$. This point is uniform outside $\mathcal X_\beta$, because the affine bijections that fix $\mathcal X_\beta$ pointwise act transitively on its complement. So $x$ is uniform, and a value $x\notin\mathcal X_\beta$ adds only the equation $\mathsf{perm}(x)=p$.
+\item A uniform affine map with given values on $\mathcal X_\beta$ has a uniform value at a point $x\notin\mathcal X_\beta$. This applies to $\mathsf{pre}(x)$ and $\mathsf{lab}(x)$ in a regular bucket.
+\end{itemize}
+Hence $\omega$ and the unmasked values are jointly uniform. The masks of a stage depend only on $\omega$ and the values of earlier stages, so adding them is a bijection, and $(\omega,\msgs)$ is uniform.
+
+In Construction~\ref{unconditional-key-agreement-concrete:con:perm}, every invertible $h\times h$ matrix that fixes $\mathbf e_h$ has the form $M''_h\operatorname{diag}(M_{h-1},1)$ for exactly one linear form and one invertible $M_{h-1}$. So every invertible matrix $M_h$ arises from exactly one such pair and one non-zero vector, namely $n_h=M_h\mathbf e_h$. The bijection is therefore uniform, conditioned on finding a non-zero vector for each $h$, and this fails with probability at most $a2^{-W-k_1-1}$. There are $\sum_y2^{e_{\max}-|y|}\Gamma=2^{e_{\max}}\Gamma$ buckets in all.
+\end{proof}
+
+In particular, all strings $(\omega,\msgs)$ of the appropriate length occur, each determining the seeds, hulls and revealed switches of every stage (Lemma~\ref{unconditional-key-agreement-concrete:lem:correct}). In the security proof we will hold $\msgs$ fixed and also consider what stage $j$ would compute from a seed $u$ other than $\sigma_{j-1}$.
+
+\begin{definition}[sampled rows, excluded rows and state]\label{unconditional-key-agreement-concrete:def:state}
+Fix $\msgs$ and a stage $j$ of class $y$, and let $u=(\pi,\xi,\zeta,o)$ be a seed for this stage.
+\begin{enumerate}[label=(\alph*)]
+\item Removing the masks given by $\pi$ from the messages of the stage defines, in each bucket, the unmasked values, the point $p$, the addressed row and the addressed position \emph{under $\pi$}. The addressed row is \emph{sampled} if $\hat{\mathbf b}$ is the label of the stage and $d^A_h=d^B_h$ for all $h$. The set of sampled rows is $\Samp_j(u)=\Samp_j(\pi)$.
+\item Consider the hulls and revealed switches at the start of stage $j$ in an execution with $(\omega,\msgs)$. A row is \emph{excluded} if it lies in $I_{\beta,x}$ for a bucket $\beta$ of the stage and some $x\in\mathcal X_\beta$, or in a segment on which the switch of $y$ is revealed. The set of excluded rows is $\Excl_j(\omega)$. The \emph{state} of stage $j$ consists of $\Excl_j(\omega)$ and the hulls of the buckets of the stage.
+\item A bucket $\beta$ is \emph{successful under $\pi$} if its addressed row lies in $\Samp_j(\pi)\setminus\Excl_j(\omega)$ and $p\notin\mathcal P_\beta$. Let $Y$ be the compacted string of the symbols of the addressed rows of these buckets at the addressed positions. Put
+\[F'_j(\omega,u)=\mathsf{hash}_{\xi,\zeta}(Y),\qquad F_j(\omega,u)=F'_j(\omega,u)+(o,0).\]
+\end{enumerate}
+\end{definition}
+
+\begin{lemma}\label{unconditional-key-agreement-concrete:lem:state}
+Fix $\msgs$. The following holds for every stage $j$.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item $\sigma_j=F_j(\omega,\sigma_{j-1})$.
+\item $\Samp_j(u)$ depends only on the sampler seed of $u$, and $F'_j(\omega,u)$ does not depend on the offset. The value $F_j(\omega,u)$ is determined by $u$, the state of stage $j$ and the bits of $t$ in the rows of $\Samp_j(u)$.
+\item The state of stage $j$ is determined by $\sigma_0,\dots,\sigma_{j-2}$. For $j=1$ it is constant, and $\Excl_1(\omega)$ is empty.
+\item The set of rows used in stage $j$ is determined by $\sigma_0,\dots,\sigma_{j-1}$. These seeds and the bits of $t$ in these rows determine $\sigma_j$.
+\item $\Excl_j(\omega)$ contains all rows that are used before stage $j$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+In Construction~\ref{unconditional-key-agreement-concrete:con:stage} a bucket is successful if and only if its addressed row is sampled, $p\notin\mathcal P_\beta$, $x\notin\mathcal X_\beta$, and none of the switches of $y$ on $I_1,\dots,I_e$ was revealed before the stage. These are exactly the segments of levels $1$ to $e$ that contain the addressed row, so the last two conditions say that this row is not excluded. With Lemma~\ref{unconditional-key-agreement-concrete:lem:correct} this gives~(a). Part~(b) is immediate from the definitions. The changes to the hulls and revealed switches in stage $k$ depend only on their previous values and on the messages and masks of that stage, and the masks are given by $\sigma_{k-1}$. This gives~(c), and (d) follows from (a), (c) and Definition~\ref{unconditional-key-agreement-concrete:def:state}. When a row is used, the switch on the segment of level $1$ that contains it is revealed. All classes have the same switch on this segment, which gives~(e).
+\end{proof}
+
+\begin{lemma}[uniform sampling]\label{unconditional-key-agreement-concrete:lem:sampling}
+Fix $\msgs$ and a stage $j$, and let $\pi$ be uniform. For every row $\varrho$ and position $z^\circ$, the probability that $\varrho\in\Samp_j(\pi)$ and that $z^\circ$ is the addressed position of its bucket is
+\[p_j=2^{c_0-\ell^{\mathrm{mask}}_j}.\]
+Each bucket has a sampled row with probability $p'_j=2^{-e_j-e'_j}$.
+\end{lemma}
+
+\begin{proof}
+The mask of a bucket is uniform, so the unmasked values of the bucket and $p^*$ are jointly uniform. The first event prescribes $x$, all $d^A_h$ and $z'+\hat z$ through the row, $\hat z$ and $z''$ through the position, and $\hat{\mathbf b}$ and all $d^B_h$ because the row is sampled. It leaves exactly $p^*$ free. The second event prescribes $\hat{\mathbf b}$ and the $e_j$ bits $d^A_h+d^B_h$.
+\end{proof}
+
+Finally, we show that not many rows are excluded. Consider a stage $j$ of class $y$. For a stage $k\le j-i_j-1$, necessarily of an earlier class $y'$, write $\operatorname{sh}(j,k)=\operatorname{sh}(y,y')$. Letting the sums range over these $k$, put
+\begin{equation}\label{unconditional-key-agreement-concrete:eq:delta}
+\begin{gathered}
+\delta_j=2^{-a}\Bigl(\lfloor2^{i_j-1}\rfloor+\sum_k2^{-e'_k}4^{\operatorname{sh}(j,k)-e_k}\Bigr),\\
+\Delta_j=2^gL\sqrt{18}\,\Bigl(i_j\lceil i_j/2\rceil^24^{e_j}N_j+\sum_k4^{\operatorname{sh}(j,k)}N_k\Bigr)^{1/2}.
+\end{gathered}
+\end{equation}
+
+\begin{lemma}[excluded rows]\label{unconditional-key-agreement-concrete:lem:excluded}
+Fix a stage $j$ and a set $J$ of bits of the public string, and let $(\omega,\msgs)$ be uniform. Except with probability $2^{-50}$, the rows of $\Excl_j(\omega)$ contain at most $\delta_j|J|+\Delta_j$ bits of $J$.
+\end{lemma}
+
+\begin{proof}
+By Lemma~\ref{unconditional-key-agreement-concrete:lem:uniform} the unmasked values are independent and uniform. We cover $\Excl_j(\omega)$ by sets of two kinds.
+\begin{itemize}
+\item For a bucket $\beta$ of stage $j$, take the affine hull of the values $x$ of its $i_j$ earlier stages, and the union of the segments $I_{\beta,x}$ over this hull. This set contains all rows that are excluded by $\mathcal X_\beta$ or by a switch that $\beta$ revealed. The hull has at most $\lfloor2^{i_j-1}\rfloor$ points and its distribution is invariant under translations, so a given row of $\beta$ lies in the set with probability at most $2^{-a}\lfloor2^{i_j-1}\rfloor$.
+\item For a stage $k$ of an earlier class and one of its buckets, put $l=\operatorname{sh}(j,k)$. Take the segment $I_l$ if $\hat{\mathbf b}$ is the label of stage $k$ and $d^A_h=d^B_h$ for all $h>l$, and otherwise the empty set. If the bucket revealed a switch of $y$ in stage $k$, then this switch has level at most $l$, so the bucket was active on reaching level $l$, and the set contains the segment of the switch. A given row of the bucket lies in the set with probability $2^{-a-e'_k}4^{l-e_k}$.
+\end{itemize}
+The sum of the numbers of bits of $J$ in these sets has expectation at most $\delta_j|J|$. Changing the unmasked values of one bucket in one stage changes it by at most $\lceil i_j/2\rceil2^{e_j+g}L$ in the first case, as $i_j\le3$, and by at most $2^{l+g}L$ in the second. The squares of these bounds add up to $\Delta_j^2/18$. By McDiarmid's inequality~\cite{McD89} the sum exceeds its expectation by more than $\Delta_j$ with probability at most $\exp(-36)<2^{-50}$.
+\end{proof}

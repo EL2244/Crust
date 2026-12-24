@@ -1,0 +1,144 @@
+# Mutants that break a proof and that no test tells from the original. Columns: item, "mutation @ source line" (regular expressions), class and reason.
+pw::(envelope::disclose|harden::verify|porter::still|refs::unstore|session::all_same)	\S+ (.*), (.*) -> .* @ .*\b(same|eq)\(.*	equivalent: the comparison is symmetric
+pw::quota::bucket	\S+ (n|r\.burst), r\.every_ms -> .*	equivalent: the product is symmetric
+pw::quota::bucket	\S+ > -> >= @ let from.*	equivalent: both branches agree on equal values
+pw::gate::unseen|bridge::ops::shape	\S+ as -> as u8 as @ .*(is_none\(\)|s\.outputs) as u64.*	equivalent: the value is below 256
+pw::gate::answer	\S+ fits -> true @ if fits.*	equivalent: after a response of another length the caller drops what was appended
+pw::hashing::stream	\S+ (\+ -> \* @ .*with_capacity|< -> <= @ while).*	performance: a larger capacity, or one more block that the caller does not read
+pw::limit::reserve	\S+ 0 -> 1 @ .*new\[0\].*	equivalent: both buckets have the same rate and state
+pw::refs::code	\S+ s\.outputs == 1 -> true @ .*	redundant: every tagged suite has one output
+pw::session::all_same	\S+ 0 -> 1 @ let mut i.*	equivalent: the first output equals itself
+pw::strings::same	\S+ 63 -> 62 @ .*	equivalent: the negative of a nonzero byte has both top bits set
+core::(api::(same_bytes|PublicKey::expect|same_pair|agreed|settle|Server::(public_key|damaged))|client::(pick|multipliers|scaled|all_in_image|products)|pack::compress_tw|ring::Ring::inner|sample::put_secret|server::evaluate|server_check::verify|slot::(geometric|sum|Slots::(new|centre))|sponge::hash4|sum::same|wire::digest_eq)	\S+ (.*), (.*) -> \2, \1 @ .*	equivalent: swaps the operands of a comparison, sum or product, which have one length
+core::(client::(multipliers|unblind|expected|check_ok)|slot::Slots::pi)	(6:27 &gamma.* -> &pick|2:18 y, .* -> &cx.inv_image_all|2:31 &cx.chi_all.* -> &cx.folds\(sel\), |6:15 &check.* -> &digest_at\(&hc\), |9:17 &Fp .* -> &self.off, ).*	equivalent: swaps the operands of a comparison, sum or product, which have one length
+core::slot::Slots::lift_with	\S+ (.*), (.*) -> \2, \1 @ .*mul_t\(.*	elsewhere: the same product, but mul_t branches on its first operand, which is then secret; the stage taint/x86 reports such a branch
+core::sizes::\w+	\S+ (.*), (.*) -> \2, \1 @ .*words\(.*	equivalent: words multiplies its two arguments
+core::api::(twice|Server::(conclude|blind_evaluate))	\S+ (x, y -> y, x|r, other -> other, r) @ .*	equivalent: either value is returned only if both are equal
+core::api::settle	\S+ r -> other @ Ok\(r\)	equivalent: the two values are equal here
+core::api::PublicKey::validate	(1:12|2:13) .*	redundant: the comparison with the whole reference follows
+core::api::PublicKey::from_short	(2:12|3:13) .*	redundant: load_short tests the length again
+core::client::blind	\S+ (!all_short\(&inputs\) -> false|&inputs -> &\[\]) @ .*	redundant: point refuses a long input with the same error
+core::api::(expecting|Server::(check_)?public_key)	\S+ (releases -> owns|owns -> releases) @ .*	elsewhere: the functions differ by a mark that declassifies; the stage taint/count counts the marks
+core::(client::attempt|keygen::draw)	\S+ public_slice\(&\w+\); -> +@ .*	elsewhere: a mark that declassifies; the stage taint/count counts the marks
+core::(client::copies|params_ctx::Ctx::fold|xof::Stream::fill)	\S+ < -> <= @ .*\bif \w+ < .*	equivalent: both branches agree on equal values
+core::(client::sources|halves::split24|keygen::a_entry|phash::coins|wire::digest_at)	\S+ 0u(32|64) -> 1u(32|64) @ .*	equivalent: the filler is overwritten before it is read
+core::(sample::fill_pool|transcript::le64)	\S+ 0u(64|128) -> 1u(64|128) @ .*	equivalent: the first value is shifted out
+core::client::sources	\S+ (/ -> \*|63 -> 64|64 -> 63) @ .*	performance: draws more words of the stream, which are not read
+core::keygen::small	\S+ (/ -> \*|\+ -> \*|15 -> 16|16 -> 15|15 -> 14) @ .*	performance: n is a multiple of 16, so at least as many words are drawn, and the others are not read
+core::client::(encrypt_[uv]|attempt)|core::wire::(cu_words|ct_words|put_ct|get_ct)|core::transcript::Transcript::field_digest	\S+ as -> as u8 as @ .*	equivalent: a width of at most 32 bits, as compression requires, or the length of a digest
+core::keygen::exceeds|core::sum::(group|zq|server)|core::sample::(base_step|coset_round|cbd2)	(?!1:25 )\S+ as -> as [ui]8 as @ .*	equivalent: the value is a bit, a sum of two bits or a count of at most 96
+core::client::attempt	\S+ len_m -> len_beta @ .*	unreachable: tagged suites have one ciphertext, so only unused slots are added, and they count only if one is zero in the field
+core::(client::attempts|keygen::generate|phash::tag_lift|transcript::(uniform|fresh))	\S+ (\w+) -> \(\1 \+ 1\) @ [act] = \1;	equivalent: ends the loop as well
+core::client::unblind	\S+ y -> bl @ .*	performance: products reads as many entries as y has
+core::(halves::dot_parts|slot::(mul_t|Slots::(centre|round_lift)))	\S+ (a0 -> a1|t -> a|tq -> lo) @ .*	equivalent: the two lists have one length
+core::keccak::round	\S+ rotate_left -> rotate_right @ .*rotate_left\(0\);	equivalent: a rotation by zero
+core::(keygen::(prove_key|verify_key)|tags::tag|transcript::le64|sample::(fill_pool|base_step))	\S+ \| -> \^ @ .*	equivalent: the operands share no bit
+core::sample::put_secret	\S+ \| -> \^ @ .*	equivalent: at most one term is not zero
+core::sample::shuffle	\S+ 0 -> 1 @ let mut i = 0;	equivalent: the first step swaps entry 0 with itself
+core::merkle::build_part	\S+ 4 -> 3 @ while w >= 4 \{	equivalent: w is a power of two
+core::pack::compress_tw	\S+ mul_tw -> mul_lazy @ .*	equivalent: for x < q the lazy product is below 3q/2, so the addition reduces it
+core::params_ctx::Ctx::new	\S+ (- -> \+|1 -> 0) @ let psi .*	equivalent: q is 1 modulo the divisor, so the quotient is the same
+core::ring::Ring::scale	\S+ 0 -> 1 @ .*inner\(v, i, 0, c, 1\);	equivalent: a sum of one term takes no step
+core::scheme::code_of	\S+ 2 -> 1 @ .*	equivalent: code 1 has the name of code 5, which comes later
+core::server::load_[se]k	\S+ Deserialize -> \w+ @ let Some\(\w+\) = bytes_to_words.*	unreachable: a digest is a whole number of words
+core::slot::Slots::centre	\S+ (one -> \w+ @ let x|as -> as u8 as @ let w).*	equivalent: the products are dropped when this value is chosen, and z is a bit
+core::slot::neg_inv128	\S+ (< -> <=|7 -> 8) @ .*	performance: a further step keeps the inverse
+core::slot::mul_t	\S+ t\[i\] != 0 -> true @ .*	performance: adds zero
+core::slot::Slots::pi	\S+ \+ -> - @ let u = .*	equivalent: only the low 48 bits are read, and they agree
+core::transcript::insert_sorted	\S+ x -> \(x \^ 1\) @ v.push\(x\);	equivalent: the entry is overwritten
+core::transcript::insert_sorted	\S+ > -> >= @ .*	equivalent: moves an entry past an equal one
+core::transcript::grind_range	\S+ GRIND_STEP -> \(GRIND_STEP - 1\) @ let end.*	equivalent: the loop takes steps of 4 from lo
+core::transcript::grind	\S+ (1 -> 2|23 -> 2[24]) @ .*	unreachable: differs only after 2^31 nonces have failed a test of at most 22 bits
+core::wire::get_ct	\S+ 1u64 -> 2u64 @ .*	equivalent: a value of d bits is below both bounds
+core::(zq::Zq::(mul|pow|dot|vadd)|ext::Ext::(column|kpow|kinv))	\S+ .*, .* -> \S.* @ .*\.(mac|mul|add|kmul)\(.*	equivalent: the product or sum is symmetric in these arguments
+core::fp::(mont|FpCtx::(add|mul|is_zero|plain|from_wide|from_bytes|mul_lazy|table|pow_word|fold))	\S+ .*, .* -> \S.* @ .*\b(mont|mont_lazy|add_limbs|eq|mul|mul_lazy)\(.*	equivalent: the product, sum or comparison is symmetric in these arguments
+core::fp_lanes::(dot3|clear|head|tail|table|pow_word)	\S+ .*, .* -> \S.* @ .*\b(mac|mul)\(.*	equivalent: the product is symmetric in these arguments
+core::(nizk::(pointwise|short)|nizk_b::(omega_mean|sums_ok|pair_value)|nizk_pk::(add_off_subring|gram_weights)|nizk_proj::(project4|z_shift|add_at)|nizk_vec::vsum)	\S+ .*, .* -> \S.* @ .*z\.(add|mul)\(.*	equivalent: the sum or product is symmetric in these arguments
+core::nizk_proj::(double|add_word)	\S+ .*, .* -> \S.* @ .*lanes_add\(.*	equivalent: the sum is symmetric in these arguments
+core::nizk_decs::root_ok	\S+ .*, .* -> \S.* @ differ\(.*	equivalent: the comparison is symmetric
+core::nizk::(key_row|times_all|client_prove|client_verify)	\S+ .*, .* -> \S.* @ .*pointwise\(.*	equivalent: the product of two ring elements of one degree is symmetric
+core::(nizk_stmt::(column_acc|transpose_mul|row_mul|tag_mul)|nizk_pk::(gram|mac_column|link_k)|nizk_b::(pair_products|q_sum)|nizk_vec::kacc_mac_plane)	\S+ .*, .* -> \S.* @ acc(\[i \+ j\])?\.mac\(.*	equivalent: the product is symmetric, and callers pass vectors of one length
+core::(nizk_a::(chain|final_value)|nizk_b::(witness_rows|mask_poly|q_polys)|nizk_decs::degree_test|nizk_pk::element_weights|nizk_proj::masked|nizk_vec::(kv_fold|kacc_finish))	\S+ .*, .* -> \S.* @ .*vadd\(.*	equivalent: the sum is symmetric, and the vectors have one length
+core::(nizk_a::target|nizk_b::(row_value|full_column)|nizk_pk::(embedding_bits|dot_all|group_forms|pk_form))	\S+ .*, .* -> \S.* @ .*(z\.(dot|add|mul)|element_weights)\(.*	equivalent: sums and products are symmetric, and the vectors have one length
+core::nizk_a::(cube_dot|sumcheck|rounds|kv_dot|verify_a)	\S+ .*, .* -> \S.* @ .*\b(kacc_mac|cube_dot|sumcheck|same)\(.*	equivalent: the two vectors have one shape and enter alike
+core::nizk_stmt::(row_mul|key_mul)	\S+ (row -> wh|&m\[i\], wh -> wh, &m\[i\]) @ .*	equivalent: a row of the key matrix has one entry for each element of the witness
+core::(ntt::(ct|gs)_block|nizk_a::chain)	\S+ (x -> y|ms -> rs) @ .*\.len\(\).*	equivalent: the two have one length
+core::(fp::pick|zq::Zq::from_i64|nizk_decs::(or_shl|dtag))	\S+ \| -> \^ @ .*	equivalent: the operands share no bit
+core::(fp::FpCtx::(eq|pow_word)|fp_lanes::pow_word|nizk_proj::(fill_buckets|add_word|exceeds))	\S+ as -> as u8 as @ .*	equivalent: the value is a bit or masked to a byte
+core::(nizk::(params_a|params_pk|client_prove|pk_prove)|nizk_a::(reserved|slots|sumcheck|rounds|read_rounds|final_value|layout|verify_a))	\S+ as -> as u8 as @ (?!kinv).*	unreachable: a number of bits or rounds, which also serves as the count of a shift and so is below 64
+core::(fp::shr8|rs::tw_lanes|zq::(Zq::(vfrom_i64|powers)|AccVec::finish)|nizk_decs::(uniform_vec|expand_r|encode_row)|nizk_stmt::interleave)	\S+ 0u(32|64) -> 1u(32|64) @ (let mut (r|a|b|out) = (alloc::)?(vec!)?\[|out\.resize).*	equivalent: the filler is overwritten before it is read
+core::nizk_decs::Commit::scratch	.*	equivalent: encode_rows resizes and overwrites the scratch vector
+core::ext::Ext::(kmul|matrow)	\S+ K0 -> K1 @ .*	equivalent: entry 0 is overwritten, since e is at least 1
+core::zq::Zq::mac	\S+ (s\.hi -> \(s\.hi \^ 1\)|hi -> lo) @ Acc \{ lo: s\.lo \+ \(p & M32\).*	equivalent: fin does not read hi for q < 2^32
+core::fp::FpCtx::(new|plain)	\S+ 1 -> [02] @ .*mul_add\(&\[0u32; L\], 1, 1\).*	equivalent: the factor multiplies zero
+core::zq::inv32	\S+ (< -> <=|5 -> 6) @ .*	equivalent: a sixth step leaves the inverse as it is
+core::zq::Zq::new	\S+ q -> \(q \^ 1\) @ let bits.*	equivalent: q - 1 has the length of the odd q
+core::zq::Zq::mul_lazy	\S+ self\.small -> false @ .*	performance: the added products are zero for q < 2^32
+core::zq::Zq::trim	\S+ M32 -> \(M32 - 1\) @ let k.*	equivalent: the quotient loses at most 1/32, so the result stays below 2q, and callers use it mod q
+core::zq::Zq::trim	\S+ M32 -> \(M32 - 1\) @ x - k - .*	equivalent: bit 16 of q = c 2^32 + 1 is zero
+core::(ntt::(trim_all|canon_all|Ntt::inv)|rs::canon_lanes)	\S+ (trim -> reduce|trim_all -> canon_all) @ .*	performance: reduces further, to the same residue
+core::ntt::Ntt::inv	\S+ (off > 16 \* z\.q -> true|> -> (>=|==|<)|\* -> /|q -> c) @ if off.*	performance: trims earlier or at every layer
+core::ntt::Ntt::inv	\S+ 16 -> 17 @ if off.*	equivalent: off is q times a power of two
+core::ntt::Ntt::inv	\S+ 2 -> 3 @ off \*?= .*	equivalent: a larger multiple of q also bounds the entries, and stays within the range of mul_lazy and trim
+core::rs::first_layer	\S+ > -> >= @ .*	equivalent: the block is empty at equality
+core::(fp::mont_lazy|fp_lanes::(mul|sqr|shift))	\S+ L -> \(L - 1\) @ while .*	equivalent: the index and L are multiples of 3
+core::fp::reduce_cols	3:36 0 -> 1 @ .*	equivalent: adds p to a sum that m makes a multiple of 2^87; m drops by one, or the result gains p while below p
+core::fp::FpCtx::plain	\S+ mont -> mont_lazy @ .*	redundant: a product with 1 is below p
+core::fp::FpCtx::from_wide	\S+ (mont -> mont_lazy @ let h|csub -> add_limbs @ r =).*	redundant: r stays below 2^(29 L), and the last product reduces it
+core::fp::FpCtx::fold	\S+ sqr -> sqr_lazy @ .*	redundant: the next product takes a value below 2p and reduces the result
+core::fp::FpCtx::mul_lazy	\S+ mont_lazy -> mont @ .*	performance: reduces further, to the same residue
+core::(fp::FpCtx|fp_lanes)::pow_(word|pub)	\S+ (!fresh -> true|n != 0 -> true|true -> false) @ .*	performance: squares 1 or multiplies by 1
+core::fp_lanes::shift_p	\S+ j < start -> false @ .*	performance: three multiplies the zero limbs too
+core::fp_lanes::mul	\S+ 0 -> 1 @ step\(.*	equivalent: shift_p starts at 3
+core::fp_lanes::pow_all	\S+ (left >= 6 -> (true|false)|< -> <=|8 -> [79]) @ .*	performance: groups the powers in another way, or in the same way
+core::nizk::root	\S+ 1 -> 0 @ .*	equivalent: q is odd and the shift is at least 1
+core::nizk::cos_at	\S+ (> -> >=|512 -> 511) @ let a.*	equivalent: both branches give 512 at v = 512
+core::nizk::cos_at	\S+ (<= -> <|256 -> 255) @ if a.*	equivalent: cos[256] is zero
+core::nizk::cos_row	\S+ 512 -> 513 @ .*	equivalent: deg is even and divides 512
+core::nizk::params_pk	\S+ s\.deg -> \(s\.deg \^ 1\) @ bd\.push.*	equivalent: bounds halves the even degree
+core::nizk_decs::encode_rows	\S+ nc -> \(nc \^ 1\) @ .*	equivalent: encode_row rounds down to an even length
+core::nizk_a::slots	\S+ 0 -> 1 @ let mut i.*	equivalent: point 0 is reserved
+core::nizk_a::(sumcheck|read_rounds)	\S+ ok -> true @ while .*	performance: the loop goes on after a refusal, and the result is None
+core::nizk_b::(mask_poly|leaves_b)	\S+ (p\.dq1 -> \(p\.dq1 \^ 1\)|dq1 -> nq) @ let (t[01]|pw) = .*	performance: a longer second operand, whose end is not read; dq1 = 2 d1 + k - 2 is even, as k is
+core::(nizk_b::(q_sum|q_polys)|nizk_pk::pk_witness)	\S+ p\.(nq|deg) -> \(\S+ \^ 1\) @ .*	performance: one more entry after a power of two, which stays zero and is not read
+core::nizk_b::lagrange	\S+ tk -> tq @ .*	performance: both tables begin with the same roots, and layers past k entries are empty
+core::nizk_b::split	\S+ a -> &\[\] @ .*	equivalent: no entry is read
+core::nizk_b::row_value	\S+ z\.small -> true @ .*	performance: dot gives the same value
+core::nizk_proj::transposed	\S+ gam\.len\(\) <= [57] -> false @ .*	performance: takes a wider lane count
+core::nizk_proj::exceeds	\S+ > -> >= @ .*	equivalent: both branches agree at equality
+core::nizk_decs::commit	\S+ 8 -> 9 @ .*	performance: computes some nodes again from the same children
+core::nizk_decs::read_z	\S+ 1u64 -> 2u64 @ .*	redundant: a value of zb bits is below 2^zb
+core::nizk_decs::expand_r	\S+ public_slice\(&out\); -> +@ .*	elsewhere: a mark, which changes no value; the stage taint/count compares the marks with tools/ct/marks.list
+core::nizk_pk::add_off_subring	\S+ 0 -> 1 @ let mut j.*	equivalent: s divides 0, so entry 0 is skipped
+core::nizk_pk::pk_forms	\S+ rho -> dq1 @ let Some\(v\).*	performance: draws more values after those that are used; a draw fails with probability below 2^-256
+core::nizk_pk::prove_b	\S+ (z_unshift -> z_shift|p\.guard\.zb -> \(p\.guard\.zb \^ 1\)) @ let Some\(\(co, _\)\).*	equivalent: z enters only the targets, which the prover drops
+core::(nizk_a::(witness_rows|diffs)|nizk_b::(witness_rows|spread_rows|row_values)|nizk_pk::link_r)	.* @ let mut \w+ = Vec::with_capacity\(.*	performance: the capacity of a vector that holds pointers or public values only
+tokens::(accept::(fits|same_cell|secure|serves)|auth::set|b64::decode|desk::answers|directory::(clash|same_entry)|issuer::limit|json::(end_word|name)|mac::check|machine::(fit|need_key|responses)|message::(any_bare|bare)|mirror::next|origin::(named|open_end)|table::find)	\S+ (.+), (.+) -> \2, \1 @ .*\b(ct_)?eq\(\1, \2\).*	equivalent: the comparison is symmetric
+tokens::(accept::among|directory::(clash_one|contains|is_newer)|issuer::clashes|engine::resume|origin::check|auth::element|sha256::rounds)	\S+ (.+), (.+) -> \2, \1 @ .*\b(same_cell|clash|same_entry|stale|earlier|span|round)\((\S+, )?\1, \2[,)].*	equivalent: the function called is symmetric in these arguments
+tokens::accept::first	\S+ worst, e -> e, worst @ .*	equivalent: fits gives two errors only, and worse is symmetric on them
+tokens::origin::open_end	\S+ ct_eq -> eq @ .*	equivalent: the same value, on public digests
+tokens::(b64::(value|put|loose)|sha256::load|table::hash)	\S+ \| -> \^ @ .*	equivalent: the operands share no bit
+tokens::sha256::round	\S+ \^ -> \| @ let t2 .*	equivalent: both forms give the majority of three bits
+tokens::b64::above	2:41 8 -> 9 @ .*	equivalent: the difference has all bits from 8 on equal
+tokens::bytes::ct_eq	11:45 63 -> 62 @ .*	equivalent: the two top bits are equal
+tokens::b64::value	3:26 64 -> 65 @ .*	equivalent: the value of A is 0 also when it is left out
+tokens::b64::encode	\S+ 0 -> 1 @ put\(.*	equivalent: the bit falls in a character that padding replaces
+tokens::json::digit	\S+ (102 -> 103|70 -> 71) @ .*	equivalent: g and G then give 16, the value for no digit
+tokens::json::(digit|number_step)	\S+ (c -> \(c|s -> \(s) \^ 1\) @ if within\((c, 48, 57|s, 2, 3)\).*	equivalent: the range is closed under a change of the lowest bit
+tokens::json::(lead|is_utf8)	\S+ 0x(80|bf) -> \w+ @ .*Some\(\(0, .*	equivalent: the range is not read when no byte is to follow
+tokens::json::(lex|parse)	\S+ (0 -> 1 @ (let mut x = Lexer|outer|inner)|Absent -> Other @ ).*	equivalent: the field is written before it is read
+tokens::json::parse	2:15 VALUE -> \(VALUE \+ 1\) @ .*	equivalent: a closing mark at depth 0 is refused by inside
+tokens::json::known	3:(19 <= -> <|22 0xffff -> 0x(10000|fffe)) @ .*	equivalent: 0 and 0xffff are no known types
+tokens::json::scalar	1:29 0 -> 1 @ .*	equivalent: the mark is compared with 91 and 123 only
+tokens::json::on_text	2:9 scalar -> on_scalar @ .*	equivalent: on_scalar repeats the test just made
+tokens::json::distinct	5:17 1 -> 2 @ .*	unreachable: distinct runs on text that parsed, so the piece left out is the outer brace, and all levels move by one
+tokens::(bytes::parse_decimal|issuer::gather|machine::all_parts|message::response_list|record::get_(all_held|entries))	\S+ ok -> true @ while ok && .*	performance: once false the verdict stays false, and the further rounds cannot panic
+tokens::(directory::(clash_any|ordered)|issuer::any_clash)	\S+ 0 -> 1 @ let mut i = 0;	equivalent: the first entry has no earlier one to be compared with
+tokens::machine::need_key	7:(23 .* -> true|35 > -> >=|37 0 -> 1) @ .*	redundant: entry_ok has fixed the length of the key
+tokens::message::get_request	9:75 take -> get_vec @ .*	equivalent: a length in no bytes is 0
+tokens::message::get_len	2:8 .* -> false @ .*	elsewhere: take makes the same test unless usize has 32 bits; the stage sanitize/miri runs lengths_are_not_cut on such a target
+tokens::serve::one	9:25 Refused -> Broken @ .*	equivalent: reply ignores answers to requests without a key
+tokens::(desk::open|engine::new)	(11:(52|71|129) 0 -> 1|8:88 false -> true|9:73 0 -> 1) @ .*	equivalent: start and begin, or the reading of the lease, write the field before it bears on a step
+tokens::desk::own	\S+ 0 -> 1 @ .*name\(c, (LEASE|BAR), 0\).*	equivalent: name reads the shelf for wallets only
+tokens::desk::plan	4:54 < -> <= @ .*	equivalent: both branches agree on equal values
+tokens::desk::(start|inner)	\S+ (now -> \(now \^ 1\)|false -> true) @ (plan|enter).*	unreachable: these values bear only on a swap of the failure count, which follows a read and so comes through resume

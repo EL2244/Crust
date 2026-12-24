@@ -1,0 +1,27 @@
+import NistP.Small.RoutineA64.N3p521.Found
+import NistP.Small.RoutineA64.V2p384.Found
+import NistP.Small.A64.Frame.Check
+open NistP Isa Isa.Core Isa.X86 NistP.Small NistP.Small.A64 NistP.Small.A64.Routed
+/-- The checks that refuse -/
+def refusing (p : Program) (D : Dump) (big : Bool) : List String := Id.run do
+  let (U, l, b, t) := if big then (reducing setup521s, Routed.parts521, N3p521.base', N3p521.times) else (reducing setup384s, Routed.parts384, V2p384.base', V2p384.times)
+  let D := { D with form := (if big then Dumps.sve521 else Dumps.sve384).form }.chosen (D.constants.getD 169 0)
+  let (p0, ms, runs) := (only (offered 0) p, [((264, 0) : Mode), (264, 1)], D.own.map (forMode D 264).run)
+  let hs := [b, t].map fun r => (r, handlers r p0 U.F D.choice (runs.map (·.prog)))
+  let bs := boundFound p0 (runs.map (·.prog))
+  let rs := (hs.flatMap fun x => x.2.map x.1.wideReady) ++ bs.map boundReady
+  let mut out := (hs.filter fun x => !x.2.all (handlerOk x.1 p0 U.F D.choice l)).map (s!"handler {·.1.label}")
+  if !bs.all (boundOk p0) then out := out ++ ["bound"]
+  if !runs.all (roomy b t) then out := out ++ ["room"]
+  let d := (U.plan p0 rs ((Routed.findUnits p U rs runs).toOption.getD [])).getD (.start [])
+  for i in D.own do
+    if !programPasses p (only early p) (only steady p) p0 (only (offered 8) p) (only (offered 16) p) U d D ms i then out := out ++ [s!"run {i}"]
+    if (D.run i).secret && !framePasses p p0 U d D ms secret (·.run i) then out := out ++ [s!"frame {i}"]
+  return out
+#eval show IO Unit from do
+  let all := (← System.FilePath.readDir ".lake/faults").toList.map (·.path)
+  for k in List.range ((all.length + 11) / 12) do
+    let l ← ((all.drop (12 * k)).take 12).mapM fun d => IO.asTask (prio := .dedicated) do
+      let p := (← readFiles [(d / "machine.S").toString] false (a64 := true)).prog
+      pure s!"{d.fileName.get!}: {refusing p (Dump.parse (← IO.FS.readFile (d / "dump.txt"))) ((d.fileName.get!).startsWith "521")}"
+    for t in l do IO.println (← IO.ofExcept t.get)

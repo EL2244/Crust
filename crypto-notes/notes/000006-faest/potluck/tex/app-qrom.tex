@@ -1,0 +1,210 @@
+\providecommand{\Ns}{N_{\mathsf s}}\providecommand{\Wtree}{W_{\mathsf{tree}}}\providecommand{\nrm}[1]{\lVert#1\rVert}\providecommand{\ket}[1]{|#1\rangle}
+\providecommand{\qrep}{q_{\mathsf{rep}}}\providecommand{\epsleaf}{\eps_{\mathsf{leaf}}}
+\section{Security in the quantum random oracle model}\label{app:qrom}
+
+Our aims in this appendix are to prove \cref{thm:qrom} in a form that extends to $\OSign$ (\cref{thm:qrom-full}), to derive a quantum version of \cref{thm:blackbox}, and to evaluate the bound numerically. The proof moves to a lossy public key, one for which no valid key need exist, and after that shows soundness round by round, in the manner of the FAEST team's quantum proofs~\cite{ep:2026/164,faest-v3}.
+
+Hashing the message last eases one step of the argument, but presignatures complicate another. The message plays no part in a presignature, which makes it possible to generate all presignatures classically before the forger starts, a step that simplifies the simulation. The last challenge, on the other hand, cannot be programmed before $\pub$ has been shown, and the result is a circularity: the coefficients $a$ carry no entropy before the tree is simulated, and the tree cannot be simulated before the challenge is programmed. In a classical proof the bad event ($\mathsf{prog}$ in \cref{app:simulate}) can be deferred to the simulated game. Against quantum forgers we instead bound it separately for each presignature, by means of a one-qubit test of how much the forger has queried at $a$, and the loss from this is a factor $\qp$. The companion paper~\cite{v3-proof} applies a similar reprogramming lemma to FAEST and removes the key by the same method as Games 4 and~5 below.
+
+\Cref{app:qrom-tight} brings the factor $\qp$ down to a squared logarithm by using \cref{ass:tree} directly, with the consequence that the choice between the two quantum theorems is largely a matter of the assumption made about the tree. Under a PRP assumption on AES, the bound is the one proved here; under \cref{ass:tree} for many trees, \cref{thm:qrom-tight} covers more queries as soon as the number of presignatures is large. The Lean development contains proofs of \cref{thm:qrom} and, with other constants, of its extension to $\OSign$ (\cref{tab:lean}).
+
+\subsection{Model and statement}
+
+We model every hash function as an independent random oracle that the adversary may query in superposition. The oracles $\OSign$, $\OPre$ and $\OFin$ are called classically. Bounds on the number of queries and on running time are worst-case bounds and hold on every input. Every assumption is read for quantum adversaries that have classical access to the challenge oracle and quantum access to the random oracles, $\Hh_0$ and $\Hh_4$ among them. A reduction takes its private random functions from one further oracle. \Cref{app:qrom-concrete} gives the cost of doing without these oracles. As in \cref{app:pred}, we rely on the table $\Wtree$ being injective. Following the specification~\cite[Cor.~10.54]{faest-v3}, we replace one-wayness by a stronger assumption on the public key.
+
+\begin{assumption}[Pseudorandom public keys]\label{ass:pk}
+$\adv{pk}(\Dd)$ denotes the advantage with which $\Dd$ distinguishes a public key output by $\KeyGen$ from a uniform element of $\X\times\Y$.
+\end{assumption}
+
+The bound for ordinary signatures involves one more quantity. Let $\epsleaf$ be the probability that two roots, drawn uniformly and independently, lead to the same first leaf commitment $\com_{0,0}$ under a common uniform choice of $(\iv,\uh)$. No adversary enters this definition. The path to that leaf has at most $16$ keys, so the hybrid argument of \cref{prop:prp}(a) shows that $\epsleaf\le17\eps'+2^{-\secp}$, where $\eps'$ is the PRP advantage of a classical distinguisher that computes at most $256$ AES blocks. For an ideal cipher $\epsleaf\le2^{5-\secp}$. To see this, expand one path and then the other. As long as the keys at a node differ, the second expansion reads the cipher at new points, and each of its blocks is uniform among at least $2^{128}-2^9$ values. So each of the $16$ pairs of keys is equal with probability at most $1.001\cdot2^{-\secp}$, and different leaf keys have equal commitments with probability at most $1.001\cdot2^{-2\secp}$. As in \cref{app:assumptions}, $\nu=\Topen+3\tau$.
+
+\begin{theorem}[Full form of \cref{thm:qrom}]\label{thm:qrom-full}
+Let $\A$ be an adversary that makes $q$ hash queries in the game of \cref{def:pre}. Set $\Ns=\qs+\qp\le2^{64}$, $\tilde q=q+3\tau$ and $\eta=2^{-10}$, and define
+\[\eps=44\secp\Bigl(\adv{pk}+\adv{inj}+\frac{16\tau(\tilde q^2+\Ns)}{2^\secp}\Bigr)+2\,\adv{tree}_\eta+17\,\nu\qp\,\adv{prp}+\frac{12\,\qs}{2^{64}}\sqrt{(q+\Ns)\,\epsleaf}.\]
+Each advantage denotes the maximum over the reductions of that kind constructed below. For the AES sets, $\adv{inj}=0$. Then $\adv{pre-euf}(\A)$ is bounded by
+\begin{enumerate}[label=\textup{(\alph*)},nosep]
+\item $\eps$, if $\qs=0$;
+\item $2\eps+8q^2\qrep/2^\secp$, if on every call $\OSign$ draws a secret uniform $\rho$, and $\OSign$ is called at most $\qrep$ times on any one message;
+\item $(q+2)\,\eps$, if $\A$ chooses $\rho$, which includes the case of deterministic signing.
+\end{enumerate}
+Outside $\eps$, $q$ need count only the queries to $\Hh_3$. Identical bounds apply to $\adv{pre-suf}(\A)$ if $\adv{inj}$ is replaced by $\adv{inj}+\adv{spr}$.
+\end{theorem}
+
+Of the four terms in $\eps$, the first bounds forgeries made without the key. Its ingredients are the assumptions on the public key and, for the EM sets, on the leaf commitments, plus the success probability of quantum search for a bad challenge or a collision, and its factor $44\secp$ is mostly the cost of isolating one valid key and moving to a random public key (Games 5 and~6). The second term accounts for Game~3, which replaces the hidden part of each tree with random strings. The remaining two account for programming the last challenge in Game~2, the third in presignatures and the fourth in ordinary signatures.
+
+\Cref{prop:prp}(a) holds for quantum adversaries with the same proof, so $\adv{tree}_\eta$ may be replaced by $1.01\,\nu \Ns\,\adv{prp}$, and claim~(a) then gives \cref{thm:qrom}. Each reduction runs $\A$ once and performs the classical computation of $\Ns$ signatures and one verification; its further costs are listed in \cref{app:qrom-concrete}. We may assume $\tilde q\le2^{\secp/2}$, since otherwise $\eps>1$.
+
+The forger constructed in \cref{thm:tsuf} uses $\OSign$ only to forward the requests made by the key's owner. Hence (a) applies to a key that is used only through the protocol, (b) applies if the owner also signs and draws a fresh, secret and uniform $\rho$ for each signature, and (c) applies to any other $\rho$ that the owner chooses without using $k$. That forger makes $O(\tau)$ additional hash queries per session and one per signing request, none of them to $\Hh_3$, and \cref{thm:tsuf} adds terms for the PRF and for collisions.
+
+\subsection{Reprogramming and search lemmas}
+
+\paragraph{Reprogramming.} The first lemma is a variant of adaptive reprogramming~\cite{ep:2020/1361}. As in the version of Liao et al.~\cite{ep:2025/1998}, the loss grows only with the square root of the number of reprogrammings, at the cost of a bound both with and without reprogramming. The statement uses a quantity, the weight, that also admits computational bounds.
+
+Let the domain of a random oracle $H$ be partitioned into \emph{blocks}. A game gives an adversary quantum access to $H$ and makes \emph{visits} at classically determined times. In a visit it names one block and reads $H$ classically at distinct points of that block, chosen adaptively. In world~0 the visit does nothing more. In world~1 the game overwrites $H$ at each of these points with a newly sampled uniform value just before reading it. Any other access to $H$ counts as a query.
+
+We purify the game in the standard way~\cite{ep:2018/276}. Coins and measurement results are kept in registers, and each value $H(x)$ is a register that starts in the uniform superposition. Overwriting swaps this register with a spare one in the same initial state. Let $\Pi_B$ project onto the states in which some register of block $B$ has left the uniform superposition; equivalently, $1-\Pi_B$ projects every register of $B$ onto it. The \emph{weight} of $B$ in the state $\psi$ is $\nrm{\Pi_B\psi}^2$, which is the analogue of the probability that $B$ has been queried.
+
+Let $\psi_t$ be the state of the game halted just before its $t$-th visit. At that point the name of the block is in a register. Let $\Pi_t$ apply $\Pi_B$ for the block $B$ so named, and be zero on runs that have ended. The \emph{weight of the visit} is $\nrm{\Pi_t\psi_t}^2$.
+
+\begin{lemma}[Reprogramming]\label{lem:q-reprog}
+\textup{(a)} In either world, after at most $n$ queries and visits the weights of all blocks sum to at most $n$.
+\textup{(b)} In world $b$, let the game output $1$ with probability $p_b$, and let $W_b$ be the total weight of the visits. Then $|\sqrt{p_0}-\sqrt{p_1}|\le\sqrt{W_0}+\sqrt{W_1}$.
+\end{lemma}
+\begin{proof}
+(a) Write the registers of $H$ in the Fourier basis, in which the uniform superposition is $0$. On each basis state a query or a visit changes only one block. The state is therefore supported on tables with at most $n$ non-zero blocks, and $\sum_B\Pi_B$ counts these blocks.
+
+(b) In a fixed world, let $U_t$ be the isometry that takes $\psi_t$ to $\psi_{t+1}$. Define $\varphi_1=\psi_1$ and $\varphi_{t+1}=U_t(1-\Pi_t)\varphi_t$. We have
+\[\psi_{t+1}-\varphi_{t+1}=U_t\bigl(\Pi_t\psi_t+(1-\Pi_t)(\psi_t-\varphi_t)\bigr),\]
+and the two summands are orthogonal. Induction on $t$ shows that the final states satisfy $\nrm{\psi-\varphi}^2\le\sum_t\nrm{\Pi_t\psi_t}^2=W_b$. The points of a visit are distinct and each spare is used once. On the range of $1-\Pi_t$, every swap therefore exchanges two registers that are both in the uniform superposition. So $\varphi$ does not depend on the world, and the claim follows from the triangle inequality.
+\end{proof}
+
+\paragraph{Search.} The second lemma bounds the success of quantum search that comes after an initial classical phase. Queries from that phase affect the bound only linearly.
+We fix a family of \emph{patterns}, each a set of between $1$ and $m$ pairs $(x,H(x))$. By domain separation and truncation, several oracles can be treated as one.
+
+\begin{lemma}[Search]\label{lem:q-search}
+Assume that whenever a table of at most $c+n+m$ entries contains no pattern, assigning a uniform value to a new point creates one with probability at most $\delta$. An unbounded algorithm that makes $c$ classical queries followed by $n$ quantum queries outputs the points of a pattern of $H$ with probability at most $\bigl(c+10(n+m)^2\bigr)\delta$.
+\end{lemma}
+\begin{proof}
+The table $D$ of the classical queries contains a pattern with probability at most $c\delta$. If it contains none, we condition on $D$. The rest of $H$ remains uniform. To it we apply \cite[Lemma~1]{ep:2023/756}, which builds on the compressed-oracle bounds of Chung et al.~\cite{ep:2020/1305}, with the predicate that checks a pattern and takes from $D$ the values that $D$ contains.
+\end{proof}
+
+\subsection{Sequence of games}
+
+A \emph{session} is one run of $\PreSign$, inside $\OSign$ or $\OPre$, and $P_i$ is the probability that Game~$i$ outputs~$1$.
+The message plays no part in a session, which is why all sessions can be generated classically before the adversary starts and why $\Hh_2^3$ is the only one of the verifier's oracles that has to be changed while the adversary runs. Games 1 and~2 settle the last challenge of each session in advance. They come first because under \cref{ass:tree} the challenge must be available before the tree is built. Games 3 to~5 simulate the sessions without the key. Game~6 moves on to a public key for which no valid key need exist. \Cref{app:qrom-nokey} bounds forgeries under such a public key.
+
+\paragraph{Game 0.} We start from the game of \cref{def:pre} and change it in three ways. First, $\OSign$ takes $(r,s)$ from a private random function of $(\mu,\rho)$ instead of $\Hh_3$, and it answers a repeated pair $(\mu,\rho)$ from memory. Second, outputting a valid key also counts as a win for the adversary. Third, the game stops with output $1$ as soon as two different messages, among those given to the oracles and that of the forgery, have the same digest. We show that $P_0\le\eps$. This is claim~(a), and \cref{app:qrom-h3} deduces (b) and (c) from it.
+
+\paragraph{Game 1 (precomputed sessions).} Before reading $\Hh_7(s\cat\mu)$, $\OSign$ overwrites it with a fresh value. \Cref{lem:q-reprog} applies, with one block for each $s$. As $s$ is fresh and $2\secp$ bits long, we obtain $\sqrt{P_0}\le\sqrt{P_1}+2\sqrt{W'}$ for $W'=\qs(q+\qs)/2^{2\secp}$. Every session now has uniform $(r,\ivp)$, so we let the game generate $\qs$ sessions for $\OSign$ and $\qp$ for $\OPre$ at the start and use them in order.
+
+\paragraph{Game 2 (programming the last challenge).} $\Finish$ overwrites $\Hh_2^3$ at each point before reading it. We use one block for each value of $(\ch_2,a)$. Each session then determines a block and makes at most one visit to it. The \emph{weight of a session} is the weight of its block in the state of the game halted just before that visit; a run without the visit contributes zero. The weights of the sessions add up to the total weight of the visits. The two lemmas below bound them, in Game~1 as well as in Game~2, so their sum is at most
+\[W=\qs\sqrt{2^{-127}(q+\Ns)\,\epsleaf}+2.02\,\qp\bigl(\nu\,\adv{prp}+2(q+\Ns)2^{-5\secp}\bigr),\]
+and it follows that $\sqrt{P_1}\le\sqrt{P_2}+2\sqrt W$.
+
+\begin{lemma}\label{lem:q-sign}
+The weight of a session of $\OSign$ is at most $\sqrt{2^{-127}(q+\Ns)\,\epsleaf}$.
+\end{lemma}
+\begin{proof}
+Fix the key pair and the oracles that $\PreSign$ reads. No part of the session has been shown before its visit, so its block is independent of the state of the adversary and of $\Hh_2^3$. Write $p_B$ for the probability of block $B$ and $\omega_B\le1$ for its weight. By \cref{lem:q-reprog}(a) and the Cauchy--Schwarz inequality, $\sum_Bp_B\omega_B\le\sqrt{(q+\Ns)\sum_Bp_B^2}$.
+
+Averaged over what we fixed, $\sum_Bp_B^2$ is at most the probability that two independent sessions have the same $\ch_2$. If their inputs to $\Hh_2^2$ and $\Hh_2^1$ form no collision, two such sessions also have the same $\ivp$, and if their inputs to $\Hh_1$ form none either, the same $\com_{0,0}$. The probability that they have the same $\ch_2$ is therefore at most $2^{-3\secp-63}+2^{-128}(2^{1-2\secp}+\epsleaf)$, and since $\epsleaf\ge2^{-\secp}$ this is below $2^{-127}\epsleaf$. The lemma follows by Jensen's inequality.
+\end{proof}
+
+The argument above breaks down for a session of $\OPre$, because $\pub$ has been shown and in general determines $a$. General lemmas for computationally hidden points~\cite{ep:2023/1682,ep:2024/797} measure a random query. Used here, they would inflate $\adv{prp}$ by a factor of about $q^2$. The specification's treatment of the first challenge~\cite[\S10.11.3, Lemma~10.52]{faest-v3} avoids this loss, and it is the treatment we follow. Its point is that the weight is efficiently measurable and would be very small if part of the tree were random. Our measurement needs one qubit and no compressed oracle, the block being known from the start.
+
+\begin{lemma}\label{lem:q-pre}
+A session of $\OPre$ has weight at most $2.02\bigl(\nu\,\adv{prp}+2(q+\Ns)2^{-5\secp}\bigr)$. The bound remains true even when the hash functions that $\PreSign$ reads are fixed efficient functions.
+\end{lemma}
+\begin{proof}
+\emph{Measuring the weight.} We take the following test from the proof of double-sided one-way to hiding~\cite[Lemma~5]{ep:2019/590}. The test generates the key and all sessions itself, so it knows the block $B$ of our session. It keeps a qubit in the state $(\ket0+\ket1)/\sqrt2$ and runs whichever of Game~1 and Game~2 we are bounding. Queries in $B$ are answered by one of two independent random functions $T_0,T_1$, selected by this qubit, and all intermediate values are uncomputed. If another session is about to visit $B$, the test stops and accepts; we write $\beta$ for the probability that this happens. If our own session is about to visit $B$, the test stops, measures the qubit in the basis $\ket0\pm\ket1$, and accepts if the outcome is the minus sign. The test rejects in all remaining cases.
+
+Fix the sessions. Write $\psi_T$ for the unnormalised purified state in which the ordinary game, using the values $T$ on $B$, reaches our visit with no earlier visit to $B$. These runs contribute $\omega=\E_T\nrm{\psi_T}^2-\nrm{\E_T\psi_T}^2$ to the weight of the session, because $1-\Pi_B$ averages over $T$. Runs of any other kind contribute at most $\beta$. The acceptance probability of the test is $\beta+\E_{T_0,T_1}\nrm{\psi_{T_0}-\psi_{T_1}}^2/4=\beta+\omega/2$, and so at least half the weight. Averaging over the sessions preserves this.
+
+\emph{Randomising part of the tree.} The test does not open the tree of our session at any point. In that tree, \cref{app:pred} marks $\nu'$ keys, where $\nu'<\nu$ for all parameter sets. As in \cref{prop:prp}(a), we replace the outputs of these keys by uniform strings, starting at the root and working downwards. If the test now accepts with probability $p$, then before this change it accepted with probability at most $1.01(\nu\,\adv{prp}+p)$.
+
+\emph{Now $a$ is unpredictable.} Given $\pub$, the key and the hash functions that $\PreSign$ reads, the best guess at $a$ is now correct with probability at most $2^{-5\secp}$, by \cref{lem:entropy}. Up to our visit, our session affects the ordinary game only through $\pub$. On average over the sessions, this implies $\beta\le \Ns\,2^{-5\secp}$. If we drop the condition on earlier visits, $\omega$ can only grow, and the halted state becomes independent of $a$ given $\pub$. By \cref{lem:q-reprog}(a), it follows that $\omega\le(q+\Ns)2^{-5\secp}$.
+\end{proof}
+
+\paragraph{Game 3 (ideal trees).} The message has no influence on the fresh values of Game~2. A session can therefore draw them first, up to the first admissible one, and it then knows its $\ch_3$ by the time it builds its tree. If some session finds no admissible value among $2^{32}$, the game stops with output $0$. All parameter sets have $\padm\ge2^{-20}$ (\cref{app:algorithms}), so this costs less than $2^{-\secp}$. Everything that the game shows of a session is computable from $k$ and one answer of $\textup{\textsc{Tree}}(\lbl,\ch_3)$. In Game~3 these answers come from the ideal oracle of \cref{ass:tree}, and therefore
+\[P_2\le2^{-\secp}+\adv{tree}_\eta+(1+\eta)P_3.\]
+Each $u_i$ now contains the uniform string of a hidden leaf. Combined with \cref{lem:tables}(b), this makes $\ivp$, the opening, $c_1,\dots,c_{\tau-1}$ and $\mathbf u$ independent and uniform given $\ch_3$.
+
+\paragraph{Game 4 (programming the hidden labels).} By \cref{lem:tables}(c), a session reads $\Hh_5$ at the \emph{known} points $(\iv,e,L'_e)$ and at the \emph{hidden} points $(\iv,e,L'_e+u[0,\secp))$. These points do not depend on $\Hh_5$. Game~4 lets the session take a fresh uniform $\zeta_e$ as the value at its $e$-th hidden point, and once all sessions have been generated, the game overwrites $\Hh_5$ with these values. The two games can differ only if a hidden point equals a known point or another hidden point. Two sessions share $\iv$ with probability at most $2^{-127}$ and $u$ is uniform, so the probability of such a clash is at most $\Ns2^{-\secp}+\frac32\Ns^22^{-127}\nmu2^{-\secp}$.
+
+If more than $M=1+\secp/64$ sessions share one $\iv$, Game~4 also stops, with output $0$. A session joins $i$ given ones, by repeating an $\ivp$ or by chance, with probability at most $(i+1)2^{-128}$, so this rule costs at most $\binom{\Ns}{M+1}(M+1)!\,2^{-128M}\le2^{-\secp}$. Together these bounds give $P_3\le P_4+(\Ns+3\nmu+1)2^{-\secp}$.
+
+Game~4 needs $k$ only to compare it with other strings. To show this, fix $k$, the oracles before overwriting, and a session's $\ch_3$, $\ivp$, opening and $c_1,\dots,c_{\tau-1}$. Then
+\[(\mathbf u,(\zeta_e)_e)\longmapsto(\cmul,d,\tilde u,a_1,\dots,a_6)\]
+is a map between sets of equal size, and it has an efficient inverse. Given the right-hand side, one computes $\mathbf q$, $\ch_1$, $\tilde V$ and $\ch_2$ in the same way as $\Verify$; recall also that $\mathbf v=\mathbf q+\Delta\mathbf u$. One then obtains $u=d+\Ext_x(k)$, and with it $V$ and the coefficients $A_j$ of the first sum in \eqref{eq:poly}. The equations $a_6=A_6+\bar u_5$ and, for $j=5,\dots,1$, $a_j=A_j+\bar q_j+\Delta\bar u_j+\bar u_{j-1}$ determine $\bar u_5,\dots,\bar u_0$. Next, $\bar u_6,\dots,\bar u_9$ come from $\tilde u$, and the $\zeta_e$ from \eqref{eq:cmult}.
+
+A session may therefore draw the right-hand side uniformly and, without the key, compute $\tilde V$ and $a_0$ by \eqref{eq:vtilde} and \eqref{eq:a0}. It stores $\mathbf q$, the challenges and the values at its known points.
+
+The $\zeta_e$ still require the key, but a query at a hidden point determines it, since $u[0,\secp)=d[0,\secp)+k$. The game can therefore answer $\Hh_5(\iv,e,X)$, in superposition, as follows. It goes through the sessions with this $\iv$, latest first, and for each one computes $k'=X+L'_e+d[0,\secp)$. If $k'=k$, it returns the $\zeta_e$ of that session, computed from $k'$. If no session matches, the answer is the original value. This procedure computes a fixed function of classical data, and the game uncomputes its intermediate values. The key is now used only in the comparison $k'=k$.
+
+\paragraph{Game 5 (isolating a valid key).} Testing whether $k'$ is valid does not suffice as a replacement for this comparison, since $\pk$ may have several valid keys. Game~5 instead isolates one of them at random, following Valiant and Vazirani~\cite{VV86}. It draws $j\getsr\{0,\dots,\secp\}$ and a private random function $g:\bits^\secp\to\bits^j$, and the comparison becomes a test of whether $k'$ is valid and $g(k')=0$. Let $K$ be the number of valid keys of $\pk$. For $j=\lceil\log_2K\rceil$, with $\theta=K2^{-j}\in(\frac12,1]$, the probability that exactly one of them passes is $\theta(1-\theta/K)^{K-1}\ge\theta\exp(-\theta)>1/3.3$. The key that passes is then uniform among the valid keys, which is also the distribution of the real key given $\pk$, and the game is identical to Game~4. Hence $P_4\le3.3(\secp+1)P_5$. This leads to a factor $27\secp$ in the final bound. We state the larger factor $44\secp$, which the proof in Lean obtains with a pairwise independent $g$, so that \cref{thm:qrom} agrees with the statement that Lean checks.
+
+\paragraph{Game 6 (random public key).} This step is the lossy-key argument of Katz and Wang~\cite{KW03} and Abdalla et al.~\cite{ep:2013/856}, which Unruh~\cite{ep:2017/398} and Kiltz et al.~\cite{ep:2017/916} carried to the QROM. We use the form found in the specification~\cite[Lemma~10.50]{faest-v3}. Game~5 is an efficient algorithm that takes $\pk$ as input. Game~6 runs the same algorithm on a uniform element of $\X\times\Y$, and $P_5\le P_6+\adv{pk}$ follows. In Game~6 a public key with a valid key is at most $|\K|/|\Y|<0.7501$ times as likely as in Game~5. Write $P_\emptyset$ for the probability that Game~6 outputs $1$ and its public key has no valid key. Then $P_6\le0.7501\,P_5+P_\emptyset$, and the two inequalities combine to $P_5\le4.002\,(\adv{pk}+P_\emptyset)$.
+
+\subsection{Soundness for public keys with no valid key}\label{app:qrom-nokey}
+
+To bound $P_\emptyset$ we adapt the specification's soundness argument~\cite[Lemma~10.49]{faest-v3} to a forger that may reuse the first two challenges of a session.
+No test passes on a public key without a valid key, so $\Hh_5$ is not changed and the adversary cannot win by outputting a key. A leaf commitment is \emph{ambiguous} under $\iv$ if two leaf keys of its repetition lead to this commitment with different seeds. The sequence $((\com_{i,j}),\mathbf c,\ivp)$, $\ch_1$, $(\tilde u,\tilde V,d)$, $\ch_2$, $a$ and $\ch_3$, in this order, forms a \emph{transcript}.
+
+\begin{lemma}\label{lem:q-rbr}
+Fix a public key with no valid key, and the functions $\Hlbl,\Hh_0,\Hh_4,\Hh_5$. For each of the three challenges there is a set of \emph{bad} values, of density at most $7/2^\secp$ and determined by the transcript before it, such that the following holds. Whenever $\Verify$ accepts a signature that opens no ambiguous commitment, the transcript that it computes contains a bad challenge.
+\end{lemma}
+\begin{proof}
+For each $\Delta'$ such that every commitment to be opened has exactly one seed, let $\mathbf q$ be the response for these seeds. There are at most $2^{n_\Delta}$ such points $(\Delta,\mathbf q)$, with distinct $\Delta$, and the point of $\Verify$ is one of them. The challenge $\ch_1$ is bad if some three of the points are not collinear while their images $(\Delta,\VH_{\ch_1}\mathbf q)$ are. For a given triple, this means that $\VH_{\ch_1}$ maps a fixed non-zero vector to zero, and \cref{lem:hash} bounds the density by $2^{3n_\Delta}\eps_{\mathsf v}<2^{-\secp}$. No value that comes after a bad challenge is bad.
+
+If $\ch_1$ is not bad, the points that satisfy \eqref{eq:vtilde} lie on a line $\mathbf q=\mathbf v+\Delta\mathbf u$, and we pick one such line by any rule. Put $w=d+\mathbf u[0,\ell)$. By \cref{lem:cs}(c), $(G_c(w,1))_c$ is a non-zero vector. The bad values of $\ch_2$ are those with $\sum_c\chi_cG_c(w,1)=0$, and they have density at most $\eps_{\mathsf{zk}}$. For any other $\ch_2$, the polynomial $P$ that \eqref{eq:poly} defines from $(w,\mathbf u,\mathbf v)$ has degree exactly $7$, and $P(\Delta)=\sum_{j\le6}a_j\Delta^j$ by \eqref{eq:a0}. The bad values of $\ch_3$ are the admissible ones that solve this equation, and there are at most seven of them.
+\end{proof}
+
+\paragraph{Bad events.} We bound the following three events, in each case jointly with the event that the public key has no valid key.
+
+\emph{Two messages with one digest.} Applying \cref{lem:q-search} to $\Hh_2^0$ with $c=0$ bounds the probability of this event by $10(q+\Ns+3)^3/2^{2\secp}\le(\tilde q^2+40\Ns)/2^\secp$.
+
+\emph{The forgery opens an ambiguous commitment.} In the EM sets the probability is at most $\adv{inj}$, by a reduction that runs Game~6 with every key test failing and outputs the opened commitments. In the AES sets, two keys with different seeds have the same commitment for exactly one $\uh\in\F_{2^{3\secp}}$, so for each $\iv$ at most a fraction $\tau2^{-\secp-1}$ of the values $\Hh_0(\iv)$ make some commitment ambiguous. Applied to $\Hh_0$, \cref{lem:q-search} bounds the probability by $(\Ns+10\tilde q^2)\,\tau2^{-\secp-1}$.
+
+\emph{A collision or a bad chain among the queries of the sessions and of $\Verify$.} For this event fix $\pk$ and all oracles other than $\Hh_1,\Hh_2^1,\Hh_2^2$ and the original $\Hh_2^3$. A collision in one of the first three counts as a pattern, and so does a \emph{chain}, made of at most $\tau+4$ entries that hash a transcript in the way $\Verify$ does, from the leaf commitments up to a bad challenge. Suppose that a new entry is added to a table of $N$ entries that contains no pattern. If it creates a collision, or a chain in which it is not the last entry, its value must be the value of an old entry or one of the at most $\tau$ digests in the input of an old entry. If it is the last entry, its input determines the rest of the chain, as the table has no collision, and its value lies in one bad set. Hence $\delta\le(\tau+1)N/2^{2\secp}+7/2^\secp\le8/2^\secp$. The sessions make $(\tau+3)\Ns$ classical queries at the start, and $\A$ and $\Verify$ then make at most $q+\tau+4$. With $q+2\tau+8\le\tilde q$, \cref{lem:q-search} gives $8\bigl((\tau+3)\Ns+10\tilde q^2\bigr)/2^\secp$.
+
+\paragraph{Forgeries at overwritten points.} Suppose that $\Verify$ accepts and none of these events occurs. By \cref{lem:q-rbr}, $\Verify$ must make its query to $\Hh_2^3$ at an overwritten point. Consider the last session to overwrite it. $\Verify$ accepts only an admissible $\ch_3$, and only the last value programmed by a session is admissible. The forgery must therefore have that session's $\ch_2,a,\mu,\ctr$ and $\ch_3$, and hence its message. This rules out an existential forgery.
+
+Since there are no collisions, a strong forgery also has the session's $\tilde u,d,\mathbf c,\ivp$ and leaf commitments. Both signatures have zero padding, since $\Verify$ checks it, so the forgery must differ from the session's signature in a revealed key. Starting at that node, descend for as long as some child has different keys in the two trees. If the descent ends at an inner node, two different keys have the same expansion. If it ends at a leaf, two different keys have the same commitment. The commitment is not ambiguous, so the keys also have the same seed and hence the same expansion; this case cannot occur in the EM sets, where the seed is the key. A reduction that runs Game~6 with every key test failing, taking each $\ivp$ and the revealed keys from $\textsc{New}$, wins the game of \cref{ass:spr} in this way.
+
+\paragraph{Final bound.} Using $\tau\ge11$, we get $P_\emptyset\le\adv{inj}+15\tau(\tilde q^2+\Ns)/2^\secp$, to which strong unforgeability adds $\adv{spr}$. By the Cauchy--Schwarz inequality, $P_0\le(\sqrt{P_2}+2\sqrt W+2\sqrt{W'})^2\le2P_2+8.2\,W+400\,W'$. Substituting the bounds above and raising $15\tau$ to $16\tau$ to absorb the small terms, we obtain $P_0\le\eps$.
+
+\subsection{Randomised and deterministic signing}\label{app:qrom-h3}
+
+Claims (b) and~(c) follow by comparing the real $\OSign$ with that of Game~0. Adding the stop on equal digests to the real game only helps $\A$, so we make that change. The resulting game is Game~0 in which the signer's private function overwrites the adversary's $\Hh_3$ at the points $\vid\cat k\cat\mu\cat\rho$ that $\OSign$ could use.
+
+For claim (b), the values of $\rho$ are taken in order from a table, drawn at the outset, that holds $\qrep$ values for every digest. Only the points whose $\rho$ is in the table for their digest need to be overwritten. If nothing is overwritten, the view of $\A$ depends on the table only through which of its entries are equal. A measured query names one $\mu$, so it is such a point with probability at most $\qrep/2^\secp$. One-way to hiding~\cite[Thm.~3]{ep:2018/904} then bounds the advantage by $(\sqrt\eps+2q\sqrt{\qrep/2^\secp})^2$, and (b) follows.
+
+For claim (c), let $\A'$ run $\A$ in Game~0. Before each query, $\A'$ measures whether it is a query to $\Hh_3$ with a valid key in the position of $k$. If it is, $\A'$ measures that key and outputs it. Let $p$ be the probability that $\A'$ finds a key, and $p'$ the probability that the game outputs $1$ while no key is found, so $p+p'\le\eps$. Semi-classical one-way to hiding~\cite[Thm.~1, Eq.~(4)]{ep:2018/904} shows that the advantage is at most $(\sqrt{p'}+\sqrt{(q+1)p})^2\le(q+2)\eps$. This completes the proof of \cref{thm:qrom-full}.\qed
+
+\subsection{A reduction for arbitrary efficient \texorpdfstring{$\Hh_5$}{H5}}
+
+Games 1 and~2 make no assumption about $\Hh_5$, the hash function evaluated as a circuit inside the MPC. From them we obtain a quantum version of \cref{thm:blackbox} for a key whose only use is in presignatures.
+
+\begin{proposition}\label{prop:q-blackbox}
+Let $\Hh_2^0,\Hh_2^3,\Hh_3,\Hh_7$ be quantum random oracles and the other hashes arbitrary efficient functions. If $\A$ makes $q$ queries, $\qs=0$ and $\qp\le2^{64}$, then there is a quantum forger $\B$ against \FP, in either signing mode, that runs $\A$ once, makes $O(q+\qp+1)$ hash queries and requests signatures on $\qp$ fixed messages, such that
+\[\adv{pre-euf}(\A)\le2\,\adv{euf-cma}(\B)+17\,\nu\qp\,\adv{prp}+21(q+\qp+3)^3/2^{2\secp}.\]
+The term $\adv{prp}$ refers to the reductions of \cref{lem:q-pre}. The proposition also holds with strong unforgeability on both sides.
+\end{proposition}
+\begin{proof}
+We use Games 1 and~2 without the win by outputting a key. Dropping that win does not affect the weights, so by \cref{lem:q-reprog,lem:q-pre} the advantage of $\A$ is at most $2P_2+8W$.
+
+$\B$ begins by asking for signatures on the messages $1\cat j$ for $j<\qp$. It gives up if two of their digests $\mu^\circ_j$ are equal or if signing fails, an event of probability at most $\qp^2/2^{2\secp}$. If neither occurs, its signer reads $\Hh_3$, $\Hh_7$ and $\Hh_2^3$ at distinct points. This means that signature $j$ supplies $\pub$, $a$ and the opening of a session with uniform coins, and that the values the signer read from $\Hh_2^3$ serve as that session's fresh values.
+
+$\B$ answers $\Hh_2^0(\pk\cat\msg)$ with its own oracle at $\pk\cat0\cat\msg$. In the role of the original $\Hh_2^3$ it uses its own, except at inputs whose digest field is some $\mu^\circ_j$. Private random functions serve for those inputs, for all other inputs of $\Hh_2^0$, and for $\Hh_3$ and $\Hh_7$. To finish session $j$, $\B$ swaps $\mu^\circ_j$ for the new digest in the mask of $a_1\cat a_2$. For the rest of the run it answers each point that this session overwrites with its own oracle at the same point with the digest $\mu^\circ_j$. Between classical calls these oracles do not change, and $\B$ evaluates them reversibly. For any distinct $\mu^\circ_j$ their original tables are uniform and independent of the sessions and the fresh values. Unless $\B$ gives up, the run is therefore that of Game~2 and does not depend on the $\mu^\circ_j$.
+
+Given this independence, the digest of the forgery $(\msg,\sigma)$ is some $\mu^\circ_j$ with probability at most $\qp/2^{2\secp}$. As above, two messages have one digest with probability at most $10(q+\qp+3)^3/2^{2\secp}$. Suppose that neither happens. $\B$ wins with $(0\cat\msg,\sigma)$ if $\Verify$ reads $\Hh_2^3$ at a point that no session overwrote. In the other case, let session $j$ be the one that last overwrote the point. That session was finished on $\msg$, so $(\msg,\sigma)$ is not an existential forgery. A strong forgery differs from that session's signature, and swapping the mask back turns it into a new valid signature on $1\cat j$. The constant $21$ absorbs the smaller terms.
+\end{proof}
+
+\subsection{Concrete security}\label{app:qrom-concrete}
+
+\Cref{tab:qrom} evaluates \cref{thm:qrom-full} in a heuristic cost model (\path{potluck/scripts/quantum_bounds.py}). Key search at $\secp=128$ takes about $2^{64}$ quantum calls. At that level, for a key whose only use is via presignatures, the bound remains under $1/2$ for as many as $2^{44}$ queries given $2^{20}$ presignatures, and for as many as $2^{38}$ queries given $2^{32}$ presignatures.
+
+\paragraph{Cost model.}
+The adversary makes $q$ hash queries, classical or in superposition, and $q$ quantum cipher calls. An entry below $\log_2\Ns$ therefore does not cover an adversary that hashes once for each signature. Against each assumption, a reduction making $p$ quantum and $c$ classical cipher calls has advantage $(64p^2+8c)/2^\secp$, which is the success probability of Grover's search and of exhaustive search with a margin. We also set $\epsleaf=2^{5-\secp}$. These values are heuristic; \cref{prop:tree-qicm} supports the one for the tree when the trees are requested before the quantum calls. Our reductions are charged for their cipher calls, which include those made for the $\Ns$ signatures, and for no other work. In particular, they are assumed to read their tables in superposition at no cost.
+
+\paragraph{Costs of the reductions.} The query count leaves out three costs of the reductions. To start with, if they are not given further oracles, they have to simulate the random oracles that the assumption leaves unmentioned and the private random functions that they read in superposition ($T_0$, $T_1$ of \cref{lem:q-pre} and those of \cref{prop:q-blackbox}; for the $g$ of Game~5 the stated constant allows a pairwise independent function). Functions of bounded independence~\cite[Thm.~6.1]{ep:2012/076} can take their place. The cost per query is then linear in $q+\Ns$, so the assumption is used at a running time of order $q(q+\Ns)$. A quantum-secure PRF with a long key would be faster. Its advantage, however, adds to the reduction's, and it is unusable for \cref{ass:inj}, since the winning condition there cannot be tested efficiently. Next, on every hash query the reductions consult the sessions' classical tables, which have about $\Ns/\padm$ entries, and such lookups are cheap only given quantum-accessible classical memory. Lastly, for each query to $\Hh_5$ the reduction to \cref{ass:pk} evaluates $F$ or $\Ext$ no more than $2M+2$ times ($M$ as in Game~4) and runs $\mathsf{Prove}$ twice, in superposition. In case~(c) of \cref{thm:qrom-full} each reduction evaluates $F$ twice more per query.
+
+\paragraph{Sensitivity to the conventions.} The \FP rows all hinge on the model's conventions. The effect is stated for the row ``presignatures only''; some other rows lose much more. Without quantum-accessible memory, and with one cipher call charged for scanning a session, every entry falls by roughly $\log_2\Ns$. In contrast to \cref{tab:rom}, this table includes an entry even where the signer's classical work exceeds it. Charging that work as quantum removes the entries 38 and~54 and lowers 86 by one. A charge of $2^{14}$ cipher calls per query for $\mathsf{Prove}$ lowers the entries for $2^{20}$ presignatures by four or five but does not affect the row's other entries. A charge of $q+\Ns$ calls per query for functions of bounded independence at least halves every entry: the row becomes 22, 6 and a dash, 38, 35 and a dash, and 54, 51 and~22.
+
+\paragraph{Comparison with FAEST.} Row one of \cref{tab:qrom} shows the bound that the specification prints for randomised FAEST, charging its reductions only for the calls of the adversary. As the number of signatures grows, it falls off more quickly than row two, owing to its term $\qs\sqrt{\adv{prp}}$. That term is an artefact of the proof and not a property of the scheme. The first row's bound rests on a weaker assumption on $\Hh_3$, however: it treats $\Hh_3$ as a PRF and not as a random oracle. Its proof goes through the step described at the beginning of \cref{app:rom}, and the short repair offered there is a classical one. In the companion paper~\cite{v3-proof} that step is repaired at the cost of a factor linear in $\secp$ on the key-only term, and it is the figures there that are relevant to FAEST itself. One should not compare them directly with the rows of \cref{tab:qrom}: the companion paper's figures derived on paper, those for the specification's bound among them, use smaller constants, and it makes a guessing assumption ($\adv{gs}$ in \cref{app:moving}) at the point where we use $\epsleaf$.
+
+\begin{table}[ht]\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccccccc@{}}\toprule
+&\multicolumn{3}{c}{$\secp=128$}&\multicolumn{3}{c}{$\secp=192$}&\multicolumn{3}{c}{$\secp=256$}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+Number of signatures and presignatures&$2^{20}$&$2^{32}$&$2^{64}$&$2^{20}$&$2^{32}$&$2^{64}$&$2^{20}$&$2^{32}$&$2^{64}$\\\midrule
+FAEST, randomised~\cite[Cor.~10.54]{faest-v3}&35&23&--&67&55&23&99&87&55\\
+\FP, randomised, $\qrep=\qs$&45&39&--&77&71&55&109&103&87\\
+\FP, randomised, $\qrep=1$ ($*$)&50&50&50&81&81&81&112&112&112\\
+\FP, deterministic ($*$)&33&33&24&54&54&54&75&75&75\\
+\FP, presignatures only&44&38&--&76&70&54&108&102&86\\
+\FP, presignatures and one deterministic signature&28&24&--&49&45&28&70&66&55\\
+\bottomrule
+\end{tabular}
+\caption{For the worst parameter set of each level, the value of $\lfloor\log_2q\rfloor$ up to which the bound on existential forgery stays below $1/2$, with reduction advantage $(64p^2+8c)/2^\secp$ against each assumption. A dash marks a case in which the bound is not below $1/2$ for any $q$. Key search corresponds to about $\secp/2$. The first four rows have no presignatures. Rows marked ($*$) use \cref{ass:tree} directly; in the others it is derived from PRP security. For deterministic signing Lean derives 26 in place of 24, because its term for $\epsleaf$ has $q+2^{32}$ queries where ours has $q+\Ns$; in the last row it derives 27 in place of 28 at $\secp=192$, and in the third 113 in place of 112.}\label{tab:qrom}
+\end{table}

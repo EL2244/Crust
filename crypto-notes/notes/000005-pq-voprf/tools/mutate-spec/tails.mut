@@ -1,0 +1,391 @@
+# Projections and the two tails.
+
+## bin1-biased | fails | projection entries in {0, 1}
+@ Spec/Sampler.lean
+- - (w.getLsbD (2 * k + 1)).toNat
++ - 0 * (w.getLsbD (2 * k + 1)).toNat
+! needed: IsBin1 fails; 0/1 entries halve the variance on vectors of sum zero, so vectors 1.4 times too long pass
+
+## bin1-rows-shared | fails | projection rows repeat
+@ Spec/Sampler.lean
+- let b := i / 4 * cols + j
++ let b := 0 * (i / 4) * cols + j
+! needed: dist_bin1Matrix is false; four distinct rows vanish together on a long vector with probability 1/16
+
+## proj-same-stream | fails | both projections read stream 0
+@ Spec/Nizk/Inst.lean
+- (p₁.A 1 st x)
++ (p₁.A 0 st x)
+@ Spec/Nizk/Inst.lean
+- (p₁.b 1 st x)
++ (p₁.b 0 st x)
+~ Proof/Math/Projection/Front.lean
+- x.bin q c₁ 1 r j
++ x.bin q c₁ 0 r j
+~ Spec/Lemmas/Math/Projection/Front.lean
+- hc hB 1 _
++ hc hB 0 _
+~ Proof/Math/Nizk/Client.lean
+- (n₁ P * P.N) 1 r j
++ (n₁ P * P.N) 0 r j
+~ Proof/Math/Nizk/Client.lean
+- Raw.binZ x 1
++ Raw.binZ x 0
+~ Proof/Math/Nizk/Client.lean
+- Raw.law_binZ 1
++ Raw.law_binZ 0
+~ Proof/Math/Nizk/Client.lean
+- (col₁ S.P) x 1
++ (col₁ S.P) x 0
+! proof-only: the proved restart rate uses independence of the two matrices; soundness and privacy use each law alone
+
+## zok-range | fails | projection: range test of z
+@ Spec/Nizk/Inst.lean
+- decide ((∀ i, -2 ^ (p.zb - 1) ≤ (z i).valMinAbs ∧ (z i).valMinAbs < 2 ^ (p.zb - 1)) ∧
++ decide (((∀ i, -2 ^ (p.zb - 1) ≤ (z i).valMinAbs ∧ (z i).valMinAbs < 2 ^ (p.zb - 1)) ∨ True) ∧
+! proof-only: the parser already gives the range to the verifier; the prover needs it to encode z
+
+## zok-norm | fails | projection: norm test of z
+@ Spec/Nizk/Inst.lean
+- ∑ i, (z i).valMinAbs ^ 2 ≤ (p.T2 : ℤ))
++ (∑ i, (z i).valMinAbs ^ 2 ≤ (p.T2 : ℤ) ∨ True))
+! needed: Proj.sound is false
+
+## zok-norm-double | fails | projection: norm bound doubled
+@ Spec/Nizk/Inst.lean
+- ≤ (p.T2 : ℤ))
++ ≤ 2 * (p.T2 : ℤ))
+! needed: Proj.sound is false
+
+## zok-first | fails | projection: first test
+@ Spec/Nizk/Inst.lean
+- p₀.zok (fun i => z (Fin.castAdd _ i)) &&
++ (p₀.zok (fun i => z (Fin.castAdd _ i)) || true) &&
+! needed: ofProj_sound_left is false; nothing else bounds the witness of either proof
+
+## zok-second | fails | projection: second test
+@ Spec/Nizk/Inst.lean
+- && p₁.zok fun i => z (Fin.natAdd _ i)
++ && (p₁.zok (fun i => z (Fin.natAdd _ i)) || true)
+! needed: ofProj_sound_right is false; nothing else bounds the offset w
+
+## proj-no-mask | fails | projection without its mask
+@ Spec/Nizk/Inst.lean
+- + if p.mask r = (i, c') then 1 else 0
++ + if p.mask r = (i, c') then 0 else 0
+~ Spec/Lemmas/Math/Projection/Front.lean
+- p.s st W j + W (p.mask r).1 (p.mask r).2 := by
++ p.s st W j + 0 * W (p.mask r).1 (p.mask r).2 := by
+~ Spec/Lemmas/Math/Projection/Front.lean
+- then (1 : ZMod q) else 0) * W i c'\n      = W (p.mask r).1 (p.mask r).2 := by\n    rw [← Finset.sum_product', Finset.sum_eq_single (p.mask r)] <;> simp +contextual [eq_comm]
++ then (0 : ZMod q) else 0) * W i c'\n      = 0 * W (p.mask r).1 (p.mask r).2 := by\n    simp
+~* Spec/Lemmas/Math/Projection/Front.lean
+-  W (p₀.mask r).1
++  0 * W (p₀.mask r).1
+~* Spec/Lemmas/Math/Projection/Front.lean
+-  W (p₁.mask r).1
++  0 * W (p₁.mask r).1
+! needed: soundness passes, proj_tab and sim_proj are false; z would give exact linear equations in the witness
+
+## proj-no-offset | fails | projection ignores the ciphertext
+@ Spec/Nizk/Inst.lean
+- x.bin q c sid r j * p.off st j
++ x.bin q c sid r j * (0 * p.off st j)
+! needed: Proj.row is false; the zero witness passes for every ciphertext
+
+## cl-T1-zero | fails | client proof: second bound is zero
+@ Spec/Nizk/Client.lean
+- T2 := c.T₁
++ T2 := 0 * c.T₁
+~ Spec/Math/Nizk/Client.lean
+-     h₁ ok.dvd₁
++     (show Sound _ lam _ B₁ (0 * c.T₁) from let ⟨a, x, u, v, w, t⟩ := h₁; ⟨a, x, u, v, w, le_trans (by simp) t⟩) ok.dvd₁
+! needed: no proof is accepted, so live is false
+
+## cl-T0-is-T1 | fails | client proof: looser first bound
+@ Spec/Nizk/Client.lean
+- T2 := c.T₀
++ T2 := c.T₁
+! needed: Ok.sound is false; the bound is over 100 times too large
+
+## cl-mask-shared | fails | client proof: both projections share mask cells
+@ Spec/Nizk/Client.lean
+- mask i := c.cell (Fin.natAdd _ (Fin.natAdd _ i))
++ mask i := c.cell (Fin.natAdd _ ⟨i, i.2.trans_le (Nat.le_add_left _ _)⟩)
+! needed: proj_tab is false; the second projection gets the narrow mask, and the difference of the two cancels it
+
+## cl-no-Lbeta | fails | client proof: L β left out
+@ Spec/Nizk/Client.lean
+- => (P.L : P.Rq) * v (.inr x)
++ => (0 : P.Rq) * v (.inr x)
+~ Spec/Lemmas/Math/Nizk/Client.lean
+- => (P.L : P.Rq) * w.β
++ => (0 : P.Rq) * w.β
+~ Spec/Protocol.lean
+- (fun γ i => (P.L : P.Rq) * w.β γ i)
++ (fun γ i => (0 : P.Rq) * w.β γ i)
+! needed: carried into Short, lift_phase is false; β of norm B makes the phase wrap and show the key noise
+
+## tA-gamma | fails | tail A: Γ must decode
+@ Spec/Nizk/TailA.lean
+- then (T.decΓ x).isSome
++ then ((T.decΓ x).isSome || true)
+! proof-only: agree_le is false only when the sampler fails, below 2^-2000 per query; no attack
+
+## tA-zok | fails | tail A: test of z
+@ Spec/Nizk/TailA.lean
+- then T.front.zok st (getZ ms)
++ then (T.front.zok st (getZ ms) || true)
+! needed: agree_le is false; z is not tested
+
+## tA-small-gamma | fails | tail A: γ must decode
+@ Spec/Nizk/TailA.lean
+- then (T.decγ x).isSome
++ then ((T.decγ x).isSome || true)
+! proof-only: agree_le is false only when the sampler fails, below 2^-2000 per query; no attack
+
+## tA-r-zero | none | tail A: r is not 0
+@ Spec/Nizk/TailA.lean
+- decide (r ≠ 0 ∧ r ≠ 1)
++ decide ((r ≠ 0 ∨ True) ∧ r ≠ 1)
+~ Spec/Lemmas/Math/Nizk/TailABasic.lean
+- = some r ∧ r ≠ 0 ∧ r ≠ 1
++ = some r ∧ (r ≠ 0 ∨ True) ∧ r ≠ 1
+~ Spec/Lemmas/Math/Nizk/TailABasic.lean
+- T.chalr xs, r ≠ 0 ∧ r ≠ 1
++ T.chalr xs, (r ≠ 0 ∨ True) ∧ r ≠ 1
+~ Spec/Lemmas/Math/Nizk/TailABasicMore.lean
+- eqv_ne_zero hr
++ eqv0_ne_zero hr
+~ Spec/Math/Nizk/TailASound.lean
+- eqv_ne_zero hr
++ eqv0_ne_zero hr
+~ Spec/Lemmas/Math/Nizk/Cube.lean
+- end Fold
++ theorem eqv0_ne_zero {μ : ℕ} {rs : List K} (hl : rs.length = μ) (h : ∀ r ∈ rs, (r ≠ 0 ∨ True) ∧ r ≠ 1)\n    (_i : Fin 1) : eqv μ rs 0 ≠ 0 := by\n  refine prod_ne_zero_iff.2 fun j hj => ?_\n  have hj' : j < rs.length := hl ▸ mem_range.1 hj\n  have := h _ (List.getElem_mem hj')\n  rw [List.getD_eq_getElem _ _ hj', if_neg (by simp)]\n  exact sub_ne_zero.2 this.2.symm\n\nend Fold
+! redundant: soundness and completeness need r ≠ 1 only; zero knowledge already pays for r = 0 as a rare challenge
+
+## tA-r-one | fails | tail A: r is not 1
+@ Spec/Nizk/TailA.lean
+- decide (r ≠ 0 ∧ r ≠ 1)
++ decide (r ≠ 0 ∧ (r ≠ 1 ∨ True))
+! needed: complete is false
+
+## tA-r-decode | fails | tail A: r must decode
+@ Spec/Nizk/TailA.lean
+- | none => false
++ | none => true
+! proof-only: ok_r is false only when the sampler fails, below 2^-2000 per query; no attack
+
+## tA-final | fails | tail A: last sumcheck test
+@ Spec/Nizk/TailA.lean
+- (getZ ms)) ms rs T.μ)
++ (getZ ms)) ms rs T.μ) || true
+! needed: agree_le is false; the sumcheck is never closed
+
+## tA-no-blind | fails | tail A: rows not blinded
+@ Spec/Nizk/TailA.lean
+- Polynomial.X ^ k * ofFn (l + 1) (ρ i)
++ Polynomial.X ^ k * (0 * ofFn (l + 1) (ρ i))
+! needed: ZkA.same is false; opened columns are linear in the witness alone
+
+## tA-blind-short | fails | tail A: two blinding coefficients fewer
+@ Spec/Nizk/TailA.lean
+- ofFn (l + 1) (ρ i)
++ ofFn (l + 1) (Function.update (Function.update (ρ i) 0 0) (Fin.last l) 0)
+! needed: ZkA.same is false; l openings of l - 1 coefficients give one equation per row
+
+## tA-no-U1 | fails | tail A: sumcheck mask U₁ is zero
+@ Spec/Nizk/TailA.lean
+- : K[X] := ofFn _ c.u₁
++ : K[X] := 0 * ofFn _ c.u₁
+! needed: exists_null is false; V fixes the other mask, and the sumcheck messages are then equations in the witness
+
+## core-no-M | fails | degree test not masked
+@ Spec/Nizk/Core.lean
+- (ofFn (d + 1) (M j)).eval x)
++ (0 * ofFn (d + 1) (M j)).eval x)
+@ Spec/Nizk/Core.lean
+- (ofFn (d + 1) (M j) + ∑
++ (0 * ofFn (d + 1) (M j) + ∑
+! needed: exists_null and TailB.transfer are false; C is a combination of the rows in the clear
+
+## core-no-degree | fails | degree test ignores the rows
+@ Spec/Nizk/Core.lean
+- C (Γ j i) * P i)
++ C (0 * Γ j i) * P i)
+@ Spec/Nizk/Core.lean
+- ∑ i, Γ j i * f i)
++ ∑ i, 0 * Γ j i * f i)
+! needed: survive_le is false; any committed word passes
+
+## tB-gamma | fails | tail B: Γ must decode
+@ Spec/Nizk/TailB.lean
+- then (T.decΓ x).isSome
++ then ((T.decΓ x).isSome || true)
+! proof-only: last_le is false only when the sampler fails, below 2^-2000 per query; no attack
+
+## tB-zok | fails | tail B: test of z
+@ Spec/Nizk/TailB.lean
+- then T.front.zok st (getZ ms)
++ then (T.front.zok st (getZ ms) || true)
+! needed: last_le is false; the guard is not tested
+
+## tB-beta | fails | tail B: β must decode
+@ Spec/Nizk/TailB.lean
+- else (T.decβ x).isSome
++ else ((T.decβ x).isSome || true)
+! proof-only: last_le is false only when the sampler fails, below 2^-2000 per query; no attack
+
+## tB-final | fails | tail B: sum test
+@ Spec/Nizk/TailB.lean
+- (T.chalβ xs j) (getZ ms))
++ (T.chalβ xs j) (getZ ms)) || true
+! needed: last_le is false; no constraint is enforced
+
+## tB-no-blind | fails | tail B: rows not blinded
+@ Spec/Nizk/TailB.lean
+- T.ω * ofFn (l + 1) (r i)
++ T.ω * (0 * ofFn (l + 1) (r i))
+! needed: the simulator is wrong; opened columns are linear in the secret key
+
+## tB-no-B | fails | tail B: mask rows B are zero
+@ Spec/Nizk/TailB.lean
+-   ofFn _ (c.B j s)
++   0 * ofFn _ (c.B j s)
+! needed: transfer is false; the high coefficients of Q are in the clear
+
+## tA-blind-one-short | fails | tail A: exactly l blinding coefficients
+@ Spec/Nizk/TailA.lean
+- ofFn (l + 1) (ρ i)
++ ofFn (l + 1) (Function.update (ρ i) (Fin.last l) 0)
+! proof-only: hidden is false with q^-rows; the mask U₁ probably still hides unopened leaves, at about 1/|K|
+
+## tB-blind-one-short | fails | tail B: exactly l blinding coefficients
+@ Spec/Nizk/TailB.lean
+- ofFn (l + 1) (r i)
++ ofFn (l + 1) (Function.update (r i) (Fin.last l) 0)
+! proof-only: hidden is false with q^-rows; the mask rows B probably still hide unopened leaves
+
+## tA-no-U0 | fails | tail A: sumcheck mask U₀ is zero
+@ Spec/Nizk/TailA.lean
+- (Function.update c.u₀ 0
++ (Function.update (0 * c.u₀) 0
+! needed: as tA-no-U1; one mask cannot hide both V and the sumcheck messages
+
+## tA-U0-free | fails | tail A: masks need not sum to zero
+@ Spec/Nizk/TailA.lean
+- (-(U₁ c).coeff 1)
++ (c.u₀ 0 - 0 * (U₁ c).coeff 1)
+! needed: U₀_add_U₁ is false; honest proofs are rejected
+
+## tA-reserved-two | fails | tail A: only two reserved points
+@ Spec/Nizk/TailA.lean
+- (List.range' 1 (μ - 1)).findSome?
++ (List.range' 1 (0 * μ)).findSome?
+! needed: reserved_isSome is false; two mask coefficients cannot hide all sumcheck messages
+
+## tA-target-no-z | fails | tail A: the claim ignores z
+@ Spec/Nizk/TailA.lean
+- algebraMap F K (z r - T.front.b st x r)
++ algebraMap F K (0 * z r - T.front.b st x r)
+! needed: bad_le is false; z is not tied to the table
+
+## tA-chain-free | fails | tail A: a round ignores the previous claim
+@ Spec/Nizk/TailA.lean
+- ((c - 2 * s.1 - s.2)
++ ((0 * c - 2 * s.1 - s.2)
+! needed: chainStep_le is false; a wrong claim is forgotten
+
+## tA-derive-no-V | fails | tail A: V is not tied to the opened rows
+@ Spec/Nizk/TailA.lean
+- - ∑ r : Fin m, eq (slot T.μ r) *
++ - ∑ r : Fin m, 0 * eq (slot T.μ r) *
+! needed: agree_le is false; V is free of the witness rows
+
+## tB-derive-no-body | fails | tail B: Q is not tied to the opened rows
+@ Spec/Nizk/TailB.lean
+- - T.bodyAt st
++ - 0 * T.bodyAt st
+! needed: last_le is false; Q is free of the table
+
+## tB-shift-gap | fails | tail B: masks leave a gap
+@ Spec/Nizk/Inst.lean
+- min ((u + 1) * k)
++ min ((u + 1) * (2 * k + l + 2))
+! needed: shift_prev is false; k - 2 coefficients of Q have no mask
+
+## tB-no-adjust | fails | tail B: mask does not sum to zero
+@ Spec/Nizk/TailB.lean
+- C ((k : F)⁻¹ *
++ C (0 * (k : F)⁻¹ *
+! needed: sumΩ_mask is false; honest proofs are rejected
+
+## tB-no-A | fails | tail B: mask row A is zero
+@* Spec/Nizk/TailB.lean
+- ofFn _ (c.A j)
++ 0 * ofFn _ (c.A j)
+! needed: transfer is false; the low coefficients of Q are in the clear
+
+## tB-no-quad | fails | tail B: quadratic terms ignored
+@ Spec/Nizk/TailB.lean
+- β (.inr n) * T.quad.quad st n g c
++ 0 * β (.inr n) * T.quad.quad st n g c
+! needed: sumΩ_body is false; bits and Gram values are unconstrained
+
+## tB-no-proj | fails | tail B: z is not tied to the table
+@ Spec/Nizk/TailB.lean
+- β (.inl r) * T.front.A
++ 0 * β (.inl r) * T.front.A
+@ Spec/Nizk/TailB.lean
+- β (.inl r) * (z r
++ 0 * β (.inl r) * (z r
+! needed: sumΩ_body is false; any short z passes, so the guard bounds nothing
+
+## mat-rows-same | fails | rows of Γ, β and γ repeat
+@ Spec/Nizk/Inst.lean
+- v (finProdFinEquiv (j, ix i))
++ v (finProdFinEquiv (⟨0, j.pos⟩, ix i))
+! needed: mat_subUnif is false; the errors become 1/q
+
+## decr-base-field | fails | sumcheck challenges repeat one coordinate
+@ Spec/Nizk/Inst.lean
+- (x.unif q bits e).map basis.equivFun.symm
++ (x.unif q bits e).map fun v => basis.equivFun.symm fun t => v ⟨0, t.pos⟩
+! needed: the challenge is not uniform in K; the sumcheck error becomes 2/q
+
+## cl-no-beta | fails | client proof: β left out, L β kept
+@ Spec/Nizk/Client.lean
+- | .inr (.inr (.inl x)) => v (.inr x)
++ | .inr (.inr (.inl x)) => 0 * v (.inr x)
+~* Spec/Nizk/Client.lean
+-     · rfl\n
++     · first | rfl | simp\n
+~ Spec/Lemmas/Math/Nizk/Client.lean
+- | .inr (.inr (.inl x)) => w.β x.1 x.2
++ | .inr (.inr (.inl x)) => 0 * w.β x.1 x.2
+~ Spec/Protocol.lean
+- + nsqq w.β +
++ + nsqq (fun γ i => 0 * w.β γ i) +
+! needed: carried into Short, lift_L_mul is false; β = δ / L for short δ passes and the phase wraps
+
+## cl-no-r | fails | client proof: r left out
+@ Spec/Nizk/Client.lean
+- | .inl x => v (.inl x)
++ | .inl x => 0 * v (.inl x)
+~* Spec/Nizk/Client.lean
+-     · rfl\n
++     · first | rfl | simp\n
+~ Spec/Lemmas/Math/Nizk/Client.lean
+- | .inl x => w.r x.1 x.2
++ | .inl x => 0 * w.r x.1 x.2
+~ Spec/Protocol.lean
+-   nsqq w.r +
++   nsqq (fun γ i => 0 * w.r γ i) +
+! needed: carried into Short, lift_phase is false; a long r makes the phase wrap and show E
+
+## cl-pt-shift | fails | client proof: evaluation points may be zero
+@ Spec/Nizk/Client.lean
+- (nttPoint c.logN c.ψ)
++ (fun i => nttPoint c.logN c.ψ i - nttPoint c.logN c.ψ 0)
+! needed: pt_ne is false; opening the point 0 shows a column of the witness

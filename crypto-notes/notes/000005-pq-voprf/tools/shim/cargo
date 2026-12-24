@@ -1,0 +1,10 @@
+#!/bin/bash
+# The cargo of gate.sh: build, check, rustc, run and test, as first argument, run under tools/jail, where tests and build scripts can write
+# to the target directory and the locks of Cargo's cache. A Cargo.lock that git tracks must hold as it is.
+real=$(PATH=${PATH#*tools/shim:} command -v cargo)
+case "$1" in build|check|rustc|run|test) ;; *) exec $real "$@";; esac
+d=$CARGO_TARGET_DIR; p=; t=; for a; do [ "$p" != --target ] || t="--target $a"; [ "$p" != --target-dir ] || d=$a; p=$a; done
+l=$(dirname "$($real locate-project --workspace --message-format plain)"); l=$(git -C $l ls-files Cargo.lock 2> /dev/null)
+$real fetch -q ${l:+--locked} $(printf "%s\n" "$@" | grep "^-Zbuild-std=" | sed "s/$/ $t/") || exit
+h=${CARGO_HOME:-$HOME/.cargo}; touch $h/.package-cache{,-mutate}
+CARGO_NET_OFFLINE=true CARGO_BUILD_BUILD_DIR=$(realpath -m $d) exec "$(dirname "$0")/../jail" $d $h/.package-cache{,-mutate} -- $real "$@"

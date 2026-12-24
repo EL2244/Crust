@@ -1,0 +1,112 @@
+\section{Sources, Programs and the Ideal Execution}\label{sec:defs}
+
+\subsection{Resources and realization}
+
+We work in constructive cryptography~\cite{MR16,JM20}. A \emph{resource} is a system that may stop and that has two interfaces, one for the honest parties and one for the adversary. A protocol $\pi$ is plugged into the first interface and a simulator $\mathsf{sim}$ into the second, and we write $R\pll R'$ for two independent resources running in parallel. A resource $R$ \emph{realizes} a resource $I$ with error $\delta$, written $R\to_\delta I$, if there is an efficient $\mathsf{sim}$ such that
+\[\Pr[D\,R\in\mathcal E]\le\Pr[D\,(\mathsf{sim}\,I)\in\mathcal E]+\delta\]
+for every distinguisher $D$, which interacts with both interfaces, and for every set $\mathcal E$ of outputs of $D$. Runs that stop have no output. Realizations compose serially and in parallel: if $R\to_\delta I$ and $\pi I\to_{\delta'}I'$, then $\pi R\to_{\delta+\delta'}I'$ and $R\pll R'\to_\delta I\pll R'$ (\mL; \cite[Prop.~2, Cor.~1]{JM20}).
+
+Realization is a one-directional relation, and that suffices to transfer a bound on an event, say a forgery, from $I$ to $R$. A resource that stops immediately realizes every $I$, so each realization is to be read jointly with a statement that the real system runs (Proposition~\ref{prop:runs}, Theorem~\ref{thm:arr-runs}). If $D$, run with $R$, returns an output with probability $1$, $D$ obeys the reverse inequality too (\mL), and the relation then amounts to the usual bound on the distinguishing advantage~\cite[Def.~3]{JM20}. Games with a hidden bit need this two-sided form (Corollary~\ref{cor:secret}).
+
+\paragraph{Errors against one distinguisher.} An error in the sense above is statistical, as the running time of distinguishers is unbounded. A preprocessing protocol or MPC layer that is only computationally secure, e.g.\ one based on oblivious transfer, homomorphic encryption, zero-knowledge proofs, or tags and pads derived from a PRF, does not fulfil an assumption $R\to_\delta I$ with small $\delta$. Such components are handled as follows: we fix the simulator and a distinguisher $D$ that outputs one bit, and say that $R$ has \emph{error $\delta$ against $D$} if $\Pr[D\,R=1]\le\Pr[D\,(\mathsf{sim}\,I)=1]+\delta$. A simulator shows $R\to_\delta I$ precisely when this holds for all $D$ (\mL). Composition works distinguisher by distinguisher (\mL). In the notation above, the error of $\pi R$ against $D$ is at most the sum of the error of $R$ against $D$ with $\pi$ inside and the error of $\pi I$ against $D$ with the simulator of $R$ inside, and the error of $R\pll R'$ against $D$ does not exceed that of $R$ against $D$ with $R'$ inside. Hence Theorem~\ref{thm:master} and Corollaries~\ref{cor:main} and~\ref{cor:secret} need the error of the MPC layer only against distinguishers composed of the adversary, the game, the honest parties and $H$.
+
+For a layer that rests on a computational assumption, this premise comes from a bound against distinguishers of bounded time, taken at the time of the adversary, the game, the honest parties and the table of $H$ together. The premise can also come from a bound on calls. If one simulator has a bound for all distinguishers that make at most $q$ calls at the adversary's interface of the layer, the premise follows for every adversary with at most $q$ such calls (\mL). For example, take a resource that hands a uniform bit to the honest parties, and to an adversary that guesses a uniform password in a set $K$. Compared with the resource that hands the bit to the honest parties only, it has error $q/|K|$ against distinguishers with $q$ guesses, yet no simulator has statistical error below $1/2$ (\mL). A bound on these calls limits neither the running time nor the number of honest calls (\mL). It applies to dealt MACs and tags, and to a random oracle that only the layer queries as long as the error does not grow with the honest requests. A layer that tags a short digest of each request, where many honest requests collide, needs a bound that counts these requests too. Since an activation of a party causes at most one request, such a bound gives the premise for adversaries with a bounded number of activations and calls, if the program makes a bounded number of calls of $H$ in each step (\mL).
+
+\paragraph{Efficiency.} The Lean model has no notion of running time. The security theorems exhibit their simulators, and the mark \mL\ vouches for the inequality with the simulator given there. A bound on forgery is stated for the adversary with the simulators built in, including those of the MPC layer and of any protocol that realizes the source, which means it has content only if these simulators are efficient. Inspection of their code confirms that they are. Lean counts the calls that the main simulators and reductions make to $H$, to the ideal execution defined below and to the single-party scheme, but these counts do not bound their running time (Section~\ref{sec:limits}).
+
+\subsection{Parties, approvals and linear maps}
+
+The adversary controls the network and corrupts up to $f$ of the $N$ parties, statically and actively. Adaptive corruption is the subject of Section~\ref{sec:addons}. The adversary activates an honest party by delivering a message to it. A \emph{round} is two flights of messages, from the parties to a coordinator and back, and the network includes the coordinator. $H$, the hash function of the online phase, is a global random oracle~\cite{CJS14} in the strict form of~\cite{CDGLN18}: no simulator programs it or sees the calls at the honest interface.
+
+We fix a family $\W$ of \emph{allowed sets} of parties. An allowed set always contains at least one honest member. In the threshold setting with $T>f$, the allowed sets are those of at least $T$ parties. An \emph{approval} of an input $m$ is a local input given to a single party, and it covers either a specific set or all sets. It represents an instruction by the party's application to sign, decrypt or evaluate $m$. An approval is never withdrawn, and a session does not use it up. To make approvals and requests for the same set equal, sets are written as lists in a fixed order.
+
+Let $\K$ be a commutative ring. Shared values lie in $\K$-modules, and openings are $\K$-linear maps into $\K$-modules. Two kinds of target occur over a field $\F_p$: $\F_p^\ell$, where the opening is \emph{in the field}, and a group $\G$ of order $p$, as for the map $x\mapsto xP$, where the opening is \emph{in the group}~\cite{ST19,DOKSS20,ADEO21}. Two more cases deserve attention: a product of fields, and $\Z$ with maps into a group of unknown order~\cite{CF02,DT06}.
+
+\subsection{Sources}
+
+A source models the output of key generation and preprocessing, and it keeps the secret values in plain form. Most schemes use a source with a single key and independent presignatures, defined by a key generation algorithm $\Gen$ and by an algorithm $\Pre$ whose output is a public part $\pp$ and a secret state $\st$.
+
+\begin{definition}[Source]\label{def:src}
+A \emph{source} $\Src$ is a resource that keeps numbered \emph{records}, each with values, public data and \emph{holders}. A holder may \emph{read} a record, and the values and data of a record are those of its first read. $\Src$ takes no approval and does not call $H$. In the \emph{standard source} of $(\Gen,\Pre)$ with $n$ records besides the key, record $0$ is a key $x\gets\Gen$ with public data $\pk$, which the adversary sees, and the adversary names its holders. Record $j$, for $1\le j\le n$, is a state $\st$, for independent draws $(\pp,\st)\gets\Pre(x,j)$. It is drawn once, on a call of the adversary that names a set of parties and returns $\pp$. Its public data are $\pp$ and this set, and the adversary names the holders among the set.
+\end{definition}
+
+A general source may generate records late, and may let the adversary influence them through an interface of the source. Only two restrictions apply: it is independent of the approvals, and it does not call $H$. Parties access a source only by way of a resource that reads records on their behalf, which is either the resource for openings defined below or one of the resources for sharings and sums in Section~\ref{sec:forms}.
+
+In Lean all records take values in one module, and the dependence of $\Pre$ on $j$ is through a function of $j$ and $x$ with values in this module, for example the secret at the $j$-th leaf of a hash-based key. Any hash function that $\Gen$ or $\Pre$ uses is a fixed function. By averaging over the function, it may also be a random oracle independent of $H$, as the error bounds hold whatever the fixed function is, and the simulators merely evaluate it (\mS). Some schemes use one hash function in these algorithms and also in the online phase, as LMS, XMSS and FAEST do. Those schemes need domain separation from $H$.
+
+\subsection{Openings and MPC layers}
+
+$\Fopen[\Src]$ is the resource that captures what a checked opening guarantees. The adversary learns a value as soon as any honest party asks for it, and honest parties receive only correct values that were requested by all honest members of their set.
+
+\begin{definition}[Openings]\label{def:open}
+A \emph{request} is made up of a label (a public string naming the request), a set $W$ of parties, a list of records and a map $\varphi$ on their values $\xi$. The resource $\Fopen[\Src]$ has two parameters, a second family $\Q$ of sets among which values may be opened and a class of maps that may be opened, by default the linear maps. A request with $W\in\Q$ and $\varphi$ in the class, by an honest member of $W$ who holds the records, is shown to the adversary together with $\varphi(\xi)$. Other requests are refused. The member receives $\varphi(\xi)$ when the adversary allows it, which is possible only after all honest members of $W$ have made the same request. $\Fopen[\Src]$ also gives a holder the public data of a record. An \emph{echo} is a request with no records and the zero map~\cite{GL05}. An \emph{MPC layer} for $\Src$ is a resource that does not call $H$ and realizes $\Fopen[\Src]$.
+\end{definition}
+
+Early release matches what happens in real protocols: there the share sent by one honest party and the shares of the corrupt parties may already determine the value. The functionality in~\cite[Fig.~10]{UR22} is another that opens early. Honest parties need not issue the same request, and each of them reveals the value it asks for. Requests for $k+cx$ and $k+c'x$ on a Schnorr nonce, with $c\ne c'$, would reveal the key, even if no party uses the nonce more than once. In the absence of an echo and with $R$ public, an adversary forges by having two honest members of $W$ sign different messages, and it succeeds with at least the probability that two independent challenges differ (\mL). The echo rules this out. An echo reveals nothing, and a party to which it is delivered learns that all honest members of $W$ have requested the same label.
+
+An MPC layer runs in parallel with $H$, which belongs to its distinguisher, so the layer and its simulator do not call or program $H$. Hashing within a layer is done with an oracle specific to that layer, and this oracle is part of the layer.
+
+\subsection{Online programs and the ideal execution}
+
+Which maps are opened is decided by an online program. Such a program runs on slots, and each slot designates the records that a session uses. A slot containing a nonce must not be used for more than one input; a slot consisting of a BLS key, on the other hand, can be used for any number of them.
+
+\begin{definition}[Online program]\label{def:prg}
+An \emph{online program} $\Prg$ has a set of \emph{slots}, which are all \emph{one-time} (presignatures) or all \emph{reusable}. A slot $a$ names records, and together with their public data $\mathit{pd}$ it determines a set $W$. Given the input $m$ and the values $v_1,\dots,v_{j-1}$ opened so far, a deterministic algorithm $\nxt^H(a,\mathit{pd},m,v_1,\dots,v_{j-1})$ outputs a map $\varphi_j$ on the values of these records or stops. A \emph{guard} is a test on whose failure $\nxt$ stops. The \emph{depth} $d$ is the largest number of maps. A \emph{session} is named by its slot, and also by its input if slots are reusable. An input is \emph{accepted} once all honest parties of an allowed set (one-time slots), or one of them (reusable slots), approved it for this set or for all sets.
+\end{definition}
+
+In all schemes of Section~\ref{sec:classes} the maps are linear. The MPC layers rely on this. The results of Section~\ref{sec:master}, by contrast, need only that $\varphi_j$ depends on no records besides those the slot names. In the example of Section~\ref{sec:intro}, record $0$ holds $x$ and every subsequent record holds a nonce $k$. Slots are one-time, and each refers to the key and one nonce. The first map is $(x,k)\mapsto kP$ and the second is $(x,k)\mapsto k+cx$, giving depth $2$. BLS signatures use reusable slots that refer to the key and nothing else, and their only map is $x\mapsto xH(m)$.
+
+Because each allowed set contains an honest member, no input is accepted before the first approval (\mL). If this assumption were dropped, an allowed set made up entirely of corrupt parties would cause every input to be accepted on one-time slots. Acceptance is tested by the simulators of the scheme reductions, and we accordingly assume that it can be decided efficiently, as is the case for thresholds.
+
+\begin{figure}[t]\centering
+\begin{pbox}{0.495\linewidth}{Protocol $\pi_\Prg$ over $\Fopen[\Src]$ and $H$, party $i$}
+\phase{Begin$(a,m)$}
+\begin{code}
+\item Read $\mathit{pd}$ and $W$. Refuse unless $W\in\W$, $i\in W$, $i$ approved $m$ for $W$ or for all sets, and the session is new.
+\item One-time slot: request the echo $(a,m,0)$ among $W$. Reusable slot: run Advance$(1)$.
+\end{code}
+\phase{Next} On the value $v_{j}$ of the pending request ($j=0$ for the echo), run Advance$(j+1)$.
+\phase{Advance$(j)$} Let $\varphi_j\gets\nxt^H(a,\mathit{pd},m,v_1,\dots,v_{j-1})$. Stop, or request $\varphi_j$ among $W$ under the label $(a,m,j)$.
+\end{pbox}\hfill
+\begin{pbox}{0.495\linewidth}{Resource $\Exec(\Prg,\Src)$, with $H$ inside}
+\phase{Honest calls} $H$; approve; read the public data of record $0$.
+\phase{Adversary's calls} $H$; its interface of $\Src$; see the approvals; and
+\begin{code}
+\item Load$(i,j)$: read record $j$ for party $i$; return its public data.
+\item Bind$(a,m)$: if the session is new, $\mathit{pd}$ determines a set $W$, $m$ is accepted and an honest party has loaded the records of $a$, store $m$ and an empty list.
+\item Open(session): with $j-1$ the length of the session's list, let $\varphi_j\gets\nxt^H(a,\mathit{pd},m,v_1,\dots,v_{j-1})$. Unless it stops, append $v_j=\varphi_j(\xi)$ and return it.
+\end{code}
+\end{pbox}
+\caption{The parties' protocol and the ideal execution of a program.}\label{fig:boxes}
+\end{figure}
+
+The parties' protocol $\pi_\Prg$ and the \emph{ideal execution} $\Exec(\Prg,\Src)$ are defined in Figure~\ref{fig:boxes}. In $\pi_\Prg$, a party checks that the set $W$ of the slot is allowed and contains it, that it approved the input and that the session is new, performs an echo when the slot is one-time, and after that requests the maps in sequence. The ideal execution is one machine, without shares or messages. It binds sessions to accepted inputs; whenever Open is called, it applies the next map and hands the resulting value to the adversary. The two acceptance rules mirror the protocol. Because reusable slots have no echo, the first value is released by the first honest party to begin a session. Nothing is revealed on a one-time slot until every honest member of $W$ has requested the echo.
+
+The honest calls are identical in both systems, and none of them returns an opened value. Consequently a realization of $\Exec$ is silent on what honest parties output. In Bind, the set that approved $m$ may differ from the set of the slot, and an accepted input may be bound on arbitrarily many slots. As a result, nothing follows that bounds the number of signatures, and strong and one-more unforgeability do not follow either.
+
+Encodings, label formats, storage and the order of tests are left open by the figure. Requirements on these points are given in Appendix~\ref{app:rules}, and wherever the text leaves a choice, the Lean definitions listed in Appendix~\ref{app:lean} settle the interpretation.
+
+\subsection{The single-party scheme as an oracle}
+
+The final interface offers the single-party scheme as an oracle on accepted inputs. This oracle comes in two forms, distinguished by whether a presignature reveals anything before it is used.
+
+\begin{definition}[Scheme as an oracle]\label{def:alg}
+Let $(\Gen,\Pre,\Fin^H)$ be a single-party scheme, where $\Fin^H(x,\pp,\st,m)$ signs, decrypts or evaluates, and fix the kind of slot. $\Falg$ holds $x\gets\Gen$ and $H$, records the approvals and shows them to the adversary. It gives $\pk$ to the adversary, and to a party once the adversary allows it.
+\begin{enumerate}[label=(\alph*)]
+\item If $\pp$ is empty and $\Pre$ ignores $j$, let $\Eval^H(x,m)$ run $\Pre$ and then $\Fin$. On each call with an accepted input $m$, $\Falg$ reveals $\Eval^H(x,m)$ to the adversary.
+\item Otherwise slots are one-time. $\Falg$ returns the public part of $(\pp,\st)\gets\Pre(x,j)$ once for each $j$, and reveals $\Fin^H(x,\pp,\st,m)$ to the adversary once for each such $j$, on an accepted input $m$.
+\end{enumerate}
+$\Falg$ stops on a call with an input that is not accepted and, in (b), on a repeated call or a call for a $j$ whose public part was not yet returned. A scheme whose $\Fin$ needs $j$ includes it in $\pp$.
+\end{definition}
+
+Form (a) covers stateless schemes, where $\Pre$ draws nothing and $\Eval$ is $\Fin$. In the case of a signature scheme, form (a) is the signing oracle, and a forgery on an input that is not accepted is an EUF-CMA forgery. Form (b) provides the oracles of the unforgeability game with presignatures, in which the adversary sees $\pp$ before choosing the message~\cite{GWXT09,CMP20,GS22b}, \cite[Def.~1]{Pot}. The honest interface of $\Falg$ depends on the key solely via $\pk$. This is why Theorem~\ref{thm:sim} is stated separately for every fixed key: the distinguisher is then allowed to know the key.
+
+\subsection{Levels of unforgeability}
+
+The acceptance rule decides which messages count as signed. It is comparable to the hierarchy of Bellare et al.~\cite{BTZ22}, whose games differ in which forgeries they regard as trivial. We adopt a multi-round version of these games. In what follows, $T$ is the threshold and $\mathcal C$ the set of corrupt parties. An honest party becomes a signer of $m$ when it approves $m$, not when it answers. In TS-UF-0 a forgery on $m$ is trivial if $m$ has a signer, and in TS-UF-1 if $m$ has at least $T-|\mathcal C|$ signers. TS-UF-4 requires every approval to specify its set. It deems a forgery trivial if some set $W$ has at least $T-|\mathcal C|$ honest members and each of them approved $m$ for $W$. Note 000001, on threshold ML-DSA, defines all five levels of the hierarchy for multi-round protocols and orders three ways of counting signers, of which counting at approval is the weakest~\cite[\nf{specs/definitions.md}]{N1}.
+
+If slots are reusable, any bound on forgery on unaccepted inputs bounds TS-UF-0, and if they are one-time, it bounds TS-UF-1 and TS-UF-4 (\mL). Acceptance and triviality agree for TS-UF-0 and TS-UF-1 if approvals are for all sets and $T\le N$, and for TS-UF-4 if approvals specify sets of at least $T$ parties and $|\mathcal C|<T$ (\mL).
+
+An approval specifies an input and possibly a set; it does not refer to a session or a nonce. As a result, approvals of $(m,W)$ from different sessions are pooled, which makes this version of TS-UF-4 weaker than the one in~\cite{BTZ22}, in which all honest members must answer the same request from the coordinator. The gap disappears if each input is a pair consisting of a message and a session identifier, and $\nxt$, $\Fin$ and the verifier read only the message. If in addition slots are one-time and each approval names its set, the EUF-CMA bound of Corollary~\ref{cor:main} covers every forgery on a message for which no single identifier and set have the approvals of all honest members, at least $T-|\mathcal C|$ in number (\mL). In the terms of note 000001, the two versions are level 4 at approval, for requests without and with a session name. Notes 000006 and 000008, about threshold FAEST and about MQOM and SDitH, use a game that also counts for one session, set and message, but there a signer counts after answering the first of two rounds, and the adversary is barred from completing a presignature for two messages~\cite[\S3.3, App.~G.1]{Pot}, \cite[\S2.4]{MitH}.
+
+Two more differences from the games of~\cite{BTZ22} concern what the adversary holds. There it corrupts any set of fewer than $T$ parties. A bound here holds for the corrupt sets that the MPC layer tolerates, and these are all such sets only if $f=T-1$. Their key generation may also publish the images $x_iP$ of the key shares, which the dealer of Section~\ref{sec:forms} does not. Under static corruption and with $\pk=xP$, the simulator of this dealer can compute them as $o_iP+\mu_i\pk$, because Definition~\ref{def:sh} expresses a share as $x_i=o_i+\mu_ix$, where $(o_i)$ is a sharing of $0$ and $(\mu_i)$ a fixed sharing of $1$ (\mS; cf.\ Section~\ref{sec:contrib}).

@@ -1,0 +1,40 @@
+spec link58 link58 0x1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+in range 0 0x1000000002000 : 0
+in range 0 0x1000000002000 : 1
+in range 0 0x1000000002000 : 2
+in range 0 0x1000000002000 : 3
+in range 0 0x800000002000 : 4
+in range 0 0x800000002000 : 5
+in range 0 0x800000002000 : 6
+in range 0 0x800000002000 : 7
+in range 0 0x800000002000 : 8
+in range 0 0x800000002000 : 9
+in range 0 0x800000002000 : 10
+in range 18 0x100000000020a : 11
+in range 19 0x1000000000213 : 12
+in range 20 0x100000000021c : 13
+in range 14 0x8000000001e6 : 14
+in range 15 0x8000000001ef : 15
+in range 16 0x8000000001f8 : 16
+in range 17 0x1000000000201 : 17
+in range 10 0x800000000112 : 18
+in range 11 0x80000000011b : 19
+in range 12 0x800000000124 : 20
+in range 13 0x80000000012d : 21
+in elem 0*1 1*2^379 2*2^237 3*2^95 4*2^474 5*2^332 6*2^190 7*2^48 8*2^427 9*2^285 10*2^143
+in elem 11*2^237 12*2^379 13*1 14*2^190 15*2^332 16*2^474 17*2^95 18*2^143 19*2^285 20*2^427 21*2^48
+out range 0 0xbc000000027e15 : 0
+out range 0 0xbd00000002a015 : 1
+out range 0 0xbe00000002c235 : 2
+out range 0 0xb980000001f655 : 3
+out range 0 0xba000000021835 : 4
+out range 0 0xba800000023a15 : 5
+out range 0 0xbb000000025c15 : 6
+out range 0 0xb7800000017225 : 7
+out range 0 0xb8000000019335 : 8
+out range 0 0xb880000001b455 : 9
+out range 0 0xb900000001d575 : 10
+out elem 0*2^237 1*2^379 2*1 3*2^190 4*2^332 5*2^474 6*2^95 7*2^143 8*2^285 9*2^427 10*2^48
+line * v0 v1
+outs 2
+end

@@ -1,0 +1,347 @@
+import MoulinMajority.Sealed.Adaptive.Keys.Proof.RingLike
+/-! # The KEM below draws the coins of ciphertexts between standing parties -/
+noncomputable section
+namespace MoulinMajority.Adaptive.Sealed.Keys.Ringing
+open Common hiding put put_self put_ne
+open Classical Function Common.Threshold Common.Hop MoulinMajority.Linking.Guess
+open MoulinMajority.Adaptive.Sessions hiding Room
+open MoulinMajority.Sessions (Mac Upto serve_bind' via_call' mean_map mean_bind mean_draw mean_ret)
+open MoulinMajority.Threshold (serve_map')
+open MoulinMajority.Sealed (via_mapM Only.mapM')
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+open MoulinMajority.Adaptive.Sealed.Many (runOut Spot Up low lowLaw Ghost Fair)
+open MoulinMajority.Adaptive.Sealed.Thin (Single Reach ask_both underDraw pair_comm upto_only only_more)
+open scoped ENNReal
+set_option exponentiation.threshold 600
+variable {G : Setup} {Z α β : Type} {U : Z → Type}
+open MoulinMajority.Adaptive.OnBytes (RingCall PairPoint Capsule)
+open MoulinMajority.Sealed (via_twice)
+open MoulinMajority.Sessions (both_ask avg_swap)
+attribute [local irreducible] pairOf
+
+/-- The sender, its draw, the task and the receiver of a ciphertext. -/
+abbrev Slot (G : Setup) := Party G × Source × Task G × Party G
+abbrev Sends (G : Setup) := List (Slot G × Ct × Option ℕ)
+abbrev cz (x : Slot G) : At G ⊕ PairPoint := .inl (.inl (.inr (.coins x.1 x.2.1 x.2.2.1 x.2.2.2)))
+theorem cz_ne {x y : Slot G} (h : x ≠ y) : cz x ≠ cz y := fun e => h (by
+  obtain ⟨_, _, _, _⟩ := x; obtain ⟨_, _, _, _⟩ := y; cases e; rfl)
+def number (l : Sends G) (x : Slot G) : Option ℕ := (l.lookup x).bind (·.2)
+def coinsOf (made : List (Capsule G)) (n : ℕ) : Short := fun k => (made[n]?.elim [] (·.coins)).getD k 0
+theorem number_cons (l : Sends G) (x y : Slot G) (c o) : number ((x, c, o) :: l) y = if y = x then o else number l y := by
+  rw [number, lookup_head]; split_ifs <;> rfl
+theorem coinsOf_of {made made' : List (Capsule G)} {n} (h : made'[n]? = made[n]?) : coinsOf made' n = coinsOf made n := by unfold coinsOf; rw [h]
+/-- The tables agree beside the coins that the KEM drew. The left one holds these coins, and no coins of a standing party that were not used. -/
+structure Tabs (fallen : List (Party G)) (l : Sends G) (made : List (Capsule G)) (T T' : Tab (Far G)) : Prop where
+  same : ∀ z, (∀ x, z = cz x → number l x = none) → T z = T' z
+  old : ∀ x n, number l x = some n → T (cz x) = some (coinsOf made n)
+  new : ∀ x, x.1 ∉ fallen → l.lookup x = none → T (cz x) = none
+section
+variable {fallen fallen' : List (Party G)} {l : Sends G} {made : List (Capsule G)} {T T' : Tab (Far G)}
+theorem Tabs.put (h : Tabs fallen l made T T') {z} (v) (u : ∀ x, z = cz x → number l x = none ∧ (x.1 ∈ fallen ∨ l.lookup x ≠ none)) :
+    Tabs fallen l made (put T z v) (put T' z v) := by
+  refine ⟨fun y w => ?_, fun x n w => ?_, fun x a w => ?_⟩
+  · by_cases c : y = z
+    · subst c; rw [put_self, put_self]
+    · rw [put_ne _ _ c, put_ne _ _ c]; exact h.same y w
+  · rw [put_ne _ _ fun e => by rw [(u x e.symm).1] at w; cases w]; exact h.old x n w
+  · rw [put_ne _ _ fun e => (u x e.symm).2.elim a (· w)]; exact h.new x a w
+theorem Tabs.mono (h : Tabs fallen l made T T') (u : fallen ⊆ fallen') : Tabs fallen' l made T T' := ⟨h.same, h.old, fun x a => h.new x fun v => a (u v)⟩
+theorem Tabs.opened (h : Tabs fallen l made T T') {x} (n : l.lookup x = none) (c) : Tabs fallen ((x, c, none) :: l) made T T' := by
+  have e (y) : number ((x, c, none) :: l) y = number l y := by
+    rw [number_cons]; split_ifs with w
+    exacts [by rw [w, number, n]; rfl, rfl]
+  refine ⟨fun z w => h.same z fun y v => e y ▸ w y v, fun y m w => h.old y m (e y ▸ w), fun y a w => h.new y a ?_⟩
+  rw [lookup_head] at w; split_ifs at w; exact w
+theorem Tabs.drew (h : Tabs fallen l made T T') {x} (small : ∀ y n, number l y = some n → n < made.length) (c) (m : Short) (y : Capsule G)
+    (e : y.coins = List.ofFn m) : Tabs fallen ((x, c, some made.length) :: l) (made ++ [y]) (Linking.Guess.put T (cz x) m) T' := by
+  refine ⟨fun z w => ?_, fun x' n w => ?_, fun x' a w => ?_⟩
+  · rw [put_ne _ _ fun v => by have := w x v; rw [number_cons, if_pos rfl] at this; cases this]
+    refine h.same z fun x' v => ?_
+    have := w x' v; rw [number_cons] at this; split_ifs at this; exact this
+  · rw [number_cons] at w; split_ifs at w with v
+    · cases v; cases w; rw [put_self]
+      exact congrArg some (funext fun k => by simp [coinsOf, e, -List.ofFn_succ])
+    · rw [put_ne _ _ (cz_ne v), h.old x' n w, coinsOf_of (List.getElem?_append_left (small _ _ w))]
+  · rw [lookup_head] at w; split_ifs at w with v
+    rw [put_ne _ _ (cz_ne v)]; exact h.new x' a w
+theorem lookup_coins (i : Party G) (φ : ℕ → Short) (nd : (l.map (·.1)).Nodup) (x : Slot G) :
+    (l.filterMap fun z => (z.2.2.filter fun _ => z.1.1 = i).map fun n => (z.1, φ n)).lookup x = if x.1 = i then (number l x).map φ else none := by
+  induction l with
+  | nil => simp [number]
+  | cons z l ih =>
+    obtain ⟨y, c, o⟩ := z
+    obtain ⟨a, nd'⟩ := List.nodup_cons.1 nd
+    have n : number l y = none := by rw [number, List.lookup_eq_none_iff.2 fun p u => bne_iff_ne.2 fun e => a (List.mem_map.2 ⟨p, u, e.symm⟩)]; rfl
+    rw [number_cons]
+    by_cases e : y.1 = i ∧ o.isSome
+    · obtain ⟨m, rfl⟩ := Option.isSome_iff_exists.1 e.2
+      rw [List.filterMap_cons_some (b := (y, φ m)) (by simp [e.1]), lookup_head, ih nd']
+      by_cases w : x = y <;> simp [w, e.1]
+    · rw [List.filterMap_cons_none (by cases o <;> simp_all), ih nd']
+      by_cases w : x = y
+      · cases o <;> simp_all
+      · rw [if_neg w]
+end
+
+variable (W : Gear G) (P : Finset (Party G × Party G)) (r₀ : ℕ)
+/-- The states of both games, where the caller may still send b i j ciphertexts from i to j. -/
+structure Tied (b : Party G → Party G → ℕ) (F : Hand G) (K : Vault G) (s : Rung G) (r : OnBytes.Ring G) : Prop where
+  (noted : Noted F K) (vault : s.vault = K) (pk : s.pk = publicKeys W F.seeds) (seeds : r.seeds = F.seeds) (down : r.down = K.fallen)
+  (shown : ∀ i ∈ K.fallen, s.seeds.lookup i = some (F.seeds i)) (keys : s.keys = F.keys)
+  sends : ∀ x, F.sends.lookup x = (s.sends.lookup x).map (·.1)
+  kept : ∀ z, F.kept.lookup z = (s.kept.lookup z).map (secretAt r)
+  small : ∀ z n, s.kept.lookup z = some (.inl n) → n < r.made.length
+  once : (s.sends.map (·.1)).Nodup
+  sender : ∀ x n, number s.sends x = some n → ∃ c, r.made[n]? = some c ∧ c.sender = x.1
+  coins : ∀ x, s.coins.lookup x = if x.1 ∈ K.fallen then (number s.sends x).map (coinsOf r.made) else none
+  drawn : ∀ z ∈ K.draws, z.i ∈ K.fallen
+  room : ∀ i j, r.made.countP (fun c => c.sender = i ∧ c.host = j) + b i j ≤ if (i, j) ∈ P then r₀ else 0
+variable {W P r₀} {b b' : Party G → Party G → ℕ} {F : Hand G} {K : Vault G} {s : Rung G} {r r' : OnBytes.Ring G} {i : Party G}
+theorem Tied.kin (t : Tied W P r₀ b F K s r) (u : Kin r r') : Tied W P r₀ b F K s r' ∧ r'.made = r.made := by
+  obtain ⟨_, _, rfl⟩ := u; exact ⟨{ t with }, rfl⟩
+theorem Tied.less (t : Tied W P r₀ b F K s r) (u : ∀ i j, b' i j ≤ b i j) : Tied W P r₀ b' F K s r :=
+  { t with room := fun i j => (Nat.add_le_add_left (u i j) _).trans (t.room i j) }
+theorem Tied.form (t : Tied W P r₀ b F K s r) (x) :
+    Like (kit W P r₀) K r (fun F' s' => Tied W P r₀ b F' K s' r ∧ s'.sends = s.sends) (F.form W i x) (s.form W i x) := by
+  obtain ⟨j, _ | h⟩ := x
+  · exact .pure ⟨t, rfl⟩
+  simp only [Hand.form, Rung.form, Option.elim_some, t.keys]
+  split_ifs
+  · exact .pure ⟨t, rfl⟩
+  have e : (F.kept.lookup (i, j, h.from i j)).getD (List.ofFn (0 : Short)) = secretAt r ((s.kept.lookup (i, j, h.from i j)).getD (.inr (List.ofFn (0 : Short)))) := by
+    rw [t.kept]; cases s.kept.lookup (i, j, h.from i j) <;> rfl
+  rw [e, ← t.seeds]
+  exact (like_mine ..).then fun u => (like_theirs i (List.ofFn (h.from j i)) _).then fun v => .pure ⟨{ t with
+    noted := { t.noted with }, pk := t.seeds ▸ t.pk, seeds := rfl, shown := t.seeds ▸ t.shown, keys := rfl }, rfl⟩
+theorem Tied.forms (l : List (Party G × Option (Handle G))) : ∀ {F s}, Tied W P r₀ b F K s r →
+    Like (kit W P r₀) K r (fun F' s' => Tied W P r₀ b F' K s' r ∧ s'.sends = s.sends) (l.foldlM (Hand.form W i) F) (l.foldlM (Rung.form W i) s) := by
+  induction l with
+  | nil => exact fun t => .pure ⟨t, rfl⟩
+  | cons x l ih => exact fun t => by rw [List.foldlM_cons, List.foldlM_cons]; exact (t.form x).bind fun _ _ u => u.2 ▸ ih u.1
+theorem Tied.under (t : Tied W P r₀ b F K s r) (j o u) : Like (kit W P r₀) K r Eq (F.under i j o u) (s.under i j o u) := by
+  cases o
+  · exact like_eval u
+  · rw [Hand.under, Rung.under, t.keys]; exact like_ask t.vault (.keyed _ u)
+theorem Tied.wish (t : Tied W P r₀ b F K s r) (x : Wish G) (n : ∀ u t j, x ≠ .send u t j) : Like (kit W P r₀) K r
+    (fun y y' => y.1 = y'.1 ∧ Tied W P r₀ b y.2 (after K i x) y'.2 r ∧ y'.2.sends = s.sends) (F.wish W i x) (s.wish W i x) := by
+  cases x with
+  | send => exact (n _ _ _ rfl).elim
+  | cts c => exact (like_cts c).map fun _ _ e => ⟨e, t, rfl⟩
+  | wide u th => exact (like_seeds ..).then fun _ => (like_wide _).map fun _ _ e => ⟨congrArg wideOf e, t, rfl⟩
+  | flow j o rid out =>
+    refine (t.form _).bind fun F' s' u => (u.1.under ..).then fun _ => ?_
+    cases out <;> exact (like_ask u.1.vault _).map fun _ _ e => ⟨e, u⟩
+  | old κ x =>
+    refine (Tied.forms _ t).bind fun F' s' u => (like_answering x like_side (like_ask u.1.vault) (like_nonce i) (like_seeds i) fun j => u.1.under j (κ j)).bind fun _ _ e => .pure ⟨e, ?_⟩
+    cases x <;> first | exact u | exact ⟨{ u.1 with
+      noted := ⟨u.1.noted.fallen, congrArg (_ :: ·) u.1.noted.sources, u.1.noted.rings⟩, vault := by rw [← u.1.vault]; rfl }, u.2⟩
+theorem Tied.sent (t : Tied W P r₀ b F K s r) {u τ j} (n : s.sends.lookup (i, u, τ, j) = none) (st : i ∉ K.fallen) (c : Short) (o : Option ℕ) (e : ℕ ⊕ Bytes)
+    (l : List (Capsule G)) (key : secretAt { r with made := r.made ++ l } e = List.ofFn (encaps W (publicKeys W F.seeds j) c).2)
+    (small : ∀ n, e = .inl n → n < (r.made ++ l).length) (sender : ∀ n, o = some n → ∃ c, (r.made ++ l)[n]? = some c ∧ c.sender = i)
+    (room : ∀ i j, l.countP (fun c => c.sender = i ∧ c.host = j) + b' i j ≤ b i j) : let y := (encaps W (publicKeys W F.seeds j) c).1
+    Tied W P r₀ b' (F.sent W (i, u, τ, j) c).2 K { s with sends := ((i, u, τ, j), y, o) :: s.sends, kept := s.kept ++ [((i, j, y), e)] }
+      { r with made := r.made ++ l } := by
+  intro y
+  have old {x n} (v : number s.sends x = some n) : (r.made ++ l)[n]? = r.made[n]? :=
+    List.getElem?_append_left (let ⟨_, a, _⟩ := t.sender x n v; (List.getElem?_eq_some_iff.1 a).1)
+  refine { t with
+    noted := { t.noted with }, sends := fun x => ?_, kept := fun z => ?_, small := fun z m v => ?_, sender := fun x m v => ?_, coins := fun x => ?_, room := fun a d => ?_
+    once := List.nodup_cons.2 ⟨fun v => ?_, t.once⟩ }
+  · show (((i, u, τ, j), y) :: F.sends).lookup x = _
+    rw [lookup_head, lookup_head, t.sends]; split_ifs <;> rfl
+  · show (F.kept ++ [((i, j, y), List.ofFn (encaps W (publicKeys W F.seeds j) c).2)]).lookup z = _
+    rw [lookup_snoc, lookup_snoc, t.kept, ← key]
+    rcases v : s.kept.lookup z with _ | m | _
+    · split_ifs <;> rfl
+    · simp only [secretAt, Option.map_some, Option.some_or, Sum.elim_inl, List.getElem?_append_left (t.small z m v)]
+    · rfl
+  · rw [lookup_snoc, Option.or_eq_some_iff] at v
+    rcases v with v | ⟨-, v⟩
+    · exact (t.small z m v).trans_le (by simp)
+    · split_ifs at v; exact small m (Option.some.inj v)
+  · obtain ⟨p, v, w⟩ := List.mem_map.1 v
+    exact bne_iff_ne.1 (List.lookup_eq_none_iff.1 n p v) w.symm
+  · rw [number_cons] at v; split_ifs at v with w
+    · cases w; exact sender m v
+    · rw [old v]; exact t.sender x m v
+  · rw [t.coins, number_cons]
+    split_ifs with v w
+    · cases w; exact (st v).elim
+    · rcases a : number s.sends x with _ | m
+      exacts [rfl, congrArg some (coinsOf_of (old a)).symm]
+    · rfl
+  · have := t.room a d; have := room a d
+    rw [List.countP_append]; omega
+theorem sim_opened (k κ) (j : Party G) (L : List (Party G × Source)) : Sim NoCoin (fun (a : List (Drawn G)) (y : List (Drawn G) × OnBytes.Ring G) => (a = y.1 ∧ ∀ z ∈ a, z.i = j) ∧ y.2 = r)
+    ((L.mapM fun x : Party G × Source => (open₃ G).opened κ j x.2).via route)
+    ((L.mapM fun x : Party G × Source => do pure (⟨j, x.2, ← Rung.rd (.drawn j x.2), ← Rung.rd (.secret j x.2)⟩ : Drawn G)).serve (below k) r) := by
+  induction L with
+  | nil => exact .ret ⟨⟨rfl, nofun⟩, rfl⟩
+  | cons x L ih =>
+    simp only [List.mapM_cons, Hop.via_bind, serve_bind']
+    exact .ask trivial fun _ => .ask trivial fun _ => ih.bind fun a y u => .ret ⟨⟨congrArg _ u.1.1, List.forall_mem_cons.2 ⟨rfl, u.1.2⟩⟩, u.2⟩
+theorem Tied.fell (t : Tied W P r₀ b F K s r) (st : i ∉ K.fallen) {d : List (Drawn G)} (hd : ∀ z ∈ d, z.i = i) (sh) :
+    let K' : Vault G := { K with fallen := K.fallen ++ [i], draws := K.draws ++ d }
+    Tied W P r₀ b (F.fell i (K.ring i)) K' { s with
+      vault := K', seeds := (i, r.seeds i) :: s.seeds
+      coins := s.coins ++ s.sends.filterMap fun z => (z.2.2.filter fun _ => z.1.1 = i).map fun n =>
+        (z.1, fun k : Fin 32 => ((r.made[n]?.filter (·.sender = i)).elim [] (·.coins)).getD k 0) } { r with down := r.down ++ [i], shown := sh } := by
+  intro K'
+  refine { t with
+    noted := t.noted.fell i d, vault := rfl, down := congrArg (· ++ [i]) t.down, shown := fun j u => ?_, coins := fun x => ?_
+    drawn := List.forall_mem_append.2 ⟨fun z u => List.mem_append_left _ (t.drawn z u), fun z u => by simp [K', hd z u]⟩ }
+  · rw [lookup_head]; split_ifs with e
+    exacts [by rw [e, t.seeds]; rfl, t.shown j (by simpa [K', e] using u)]
+  · rw [List.lookup_append, t.coins, lookup_coins i _ t.once]
+    by_cases e : x.1 = i
+    · rw [if_neg (e ▸ st), if_pos e, if_pos (by simp [K', e]), Option.none_or]
+      rcases a : number s.sends x with _ | n
+      · rfl
+      · obtain ⟨c, v, w⟩ := t.sender x n a
+        refine congrArg some (funext fun k => ?_)
+        dsimp only
+        rw [coinsOf, v, Option.filter_some, if_pos (decide_eq_true (w.trans e))]
+    · rw [if_neg e, Option.or_none]; simp [K', e]
+
+variable (W P r₀)
+def leftHost (x : Svc G) (t : Hand G × Vault G) : Fars G (x.Ans × Hand G × Vault G) := (Law.nest (thinning W) (open₃ G).host x t).via route
+abbrev rightHost := Law.nest (Rung.answer W) (below (kit W P r₀))
+def Both (b : Party G → Party G → ℕ) (t : Hand G × Vault G) (T : Tab (Far G)) (u : Rung G × OnBytes.Ring G) (T' : Tab (Far G)) : Prop :=
+  Tied W P r₀ b t.1 t.2 u.1 u.2 ∧ Tabs t.2.fallen u.1.sends u.2.made T T'
+variable {W P r₀}
+theorem last_step (x : Svc G) (less : ∀ i j, b' i j ≤ b i j) (pay : ∀ i u τ j, x = .wish i (.send u τ j) → b' i j < b i j) (t T u T')
+    (Φ : x.Ans × Hand G × Vault G → Fars G Bool) (Φ' : x.Ans × Rung G × OnBytes.Ring G → Fars G Bool) (both : Both W P r₀ b t T u T')
+    (h : ∀ y t T u T', Both W P r₀ b' t T u T' → lazy (farLaw G) (Φ (y, t)) T true ≤ lazy (farLaw G) (Φ' (y, u)) T' true) :
+    lazy (farLaw G) (leftHost W x t >>= Φ) T true ≤ lazy (farLaw G) (rightHost W P r₀ x u >>= Φ') T' true := by
+  obtain ⟨F, K⟩ := t; obtain ⟨s, r⟩ := u
+  obtain ⟨t, tb⟩ : Tied W P r₀ b F K s r ∧ Tabs K.fallen s.sends r.made T T' := both
+  have t' := t.less less
+  have sim {S : x.Ans × Hand G × Vault G → x.Ans × Rung G × OnBytes.Ring G → Prop} (a : Sim NoCoin S (leftHost W x (F, K)) (rightHost W P r₀ x (s, r)))
+      (u : ∀ y y', S y y' → y.1 = y'.1 ∧ Tied W P r₀ b' y.2.1 y.2.2 y'.2.1 y'.2.2 ∧ y'.2.1.sends = s.sends ∧ y'.2.2.made = r.made ∧ K.fallen ⊆ y.2.2.fallen) :
+      lazy (farLaw G) (leftHost W x (F, K) >>= Φ) T true ≤ lazy (farLaw G) (rightHost W P r₀ x (s, r) >>= Φ') T' true := by
+    refine a.lazy (I := Tabs K.fallen s.sends r.made) (fun T T' z n v => v.same z fun x e => (e ▸ n : NoCoin (cz x)).elim)
+      (fun T T' z y n v => v.put y fun x e => (e ▸ n : NoCoin (cz x)).elim) (fun y y' T T' v w => ?_) T T' tb
+    obtain ⟨e₁, v, e₂, e₃, e₄⟩ := u y y' v
+    obtain ⟨y, _⟩ := y; obtain ⟨_, _⟩ := y'; cases e₁
+    exact h _ _ _ _ _ ⟨v, e₂ ▸ e₃ ▸ w.mono e₄⟩
+  have same {p : Prims G x.Ans} {q : Rings G x.Ans} (a : Like (kit W P r₀) K r Eq p q) (l : leftHost W x (F, K) = (·, F, K) <$> p.via (left K))
+      (e : Rung.answer W x s = (·, s) <$> q) :
+      lazy (farLaw G) (leftHost W x (F, K) >>= Φ) T true ≤ lazy (farLaw G) (rightHost W P r₀ x (s, r) >>= Φ') T' true := by
+    refine sim (S := fun y y' => y.1 = y'.1 ∧ y.2 = (F, K) ∧ y'.2.1 = s ∧ Kin r y'.2.2) ?_ fun y y' v => ?_
+    · rw [l, rightHost, Law.nest, e, serve_map', Functor.map_map]
+      exact (a.out r ⟨_, _, rfl⟩).bind fun _ _ v => .ret ⟨v.1, rfl, rfl, v.2⟩
+    · obtain ⟨e₁, e₂, e₃, v⟩ := v
+      rw [e₂, e₃]; exact ⟨e₁, (t'.kin v).1, rfl, (t'.kin v).2, fun _ => id⟩
+  have one (y : Prim G) (e : (open₃ G).host y K = (·, K) <$> (open₃ G).plain K y) :
+      ((fun r : (y.Ans × Hand G) × Vault G => (r.1.1, r.1.2, r.2)) <$> (Prog.ask y fun v => .ret (v, F) : Prims G _).serve (open₃ G).host K).via route =
+        (·, F, K) <$> (prim y).via (left K) := by
+    show (_ <$> ((open₃ G).host y K >>= _)).via route = _ <$> (left K y >>= _)
+    rw [e, bind_map_left, Hop.via_map, Hop.via_bind, _root_.map_bind, _root_.map_bind]; rfl
+  cases x with
+  | ora z => exact same (like_ora z) rfl rfl
+  | side z => exact same (like_side z) rfl rfl
+  | ask x => exact same (like_ask t.vault x) (one (.ask x) rfl) rfl
+  | pk j => exact same (p := pure (publicKeys W F.seeds j)) (.pure (congrFun t.pk j).symm) rfl rfl
+  | more x =>
+    cases x with
+    | cts c => exact same (like_cts c) rfl rfl
+    | wide c => exact same (like_wide c) rfl rfl
+    | half key y => exact same (like_half key y) rfl rfl
+    | coins y τ i j =>
+      rw [show leftHost W (.more (.coins y τ i j)) (F, K) = _ from one (.more (.coins y τ i j)) rfl] at same ⊢
+      have e : Rung.answer W (.more (.coins y τ i j)) s = (·, s) <$> s.more (.coins y τ i j) := rfl
+      rw [Rung.more, t.vault] at e
+      have l : left K (.more (.coins y τ i j)) = ((K.draws.find? (·.secret = y)).elim (peek (.base (.coins y τ i j))) fun z =>
+        if i = z.i then peek (.coins z.i z.s τ j) else peek (.beside z.i z.s (.coins y τ i j))).via route := rfl
+      cases f : K.draws.find? (·.secret = y) with
+      | none =>
+        rw [f] at e l
+        exact same (like_of (x := .more (.coins y τ i j)) fun _ u => by rw [l]; exact sim_one u (.inl (.inl (.inr (.base (.coins y τ i j))))) trivial) rfl e
+      | some z =>
+        rw [f, Option.elim_some] at e l
+        by_cases c : i = z.i
+        swap
+        · rw [if_neg c] at e l
+          exact same (like_of (x := .more (.coins y τ i j)) fun _ u => by
+            rw [l]; exact sim_one u (.inl (.inl (.inr (.beside z.i z.s (.coins y τ i j))))) trivial) rfl e
+        have a := t.drawn z (List.mem_of_find?_eq_some f)
+        rw [if_pos c] at e l
+        rw [t.coins, if_pos a] at e
+        rw [rightHost, Law.nest, e, prim, Prog.via, l]
+        rcases n : number s.sends (z.i, z.s, τ, j) with _ | n
+        · exact (both_ask (d := 0) (z := cz (z.i, z.s, τ, j)) (z' := cz (z.i, z.s, τ, j)) (fun v => v) (PMF.map_id _)
+            (Option.map_id'.trans (tb.same _ fun x v => (of_not_not fun o => cz_ne o v : (z.i, z.s, τ, j) = x) ▸ n)) fun v => (h v (F, K) _ (s, r) _
+              ⟨t', tb.put v fun x w => (of_not_not fun o => cz_ne o w : (z.i, z.s, τ, j) = x) ▸ ⟨n, .inl a⟩⟩).trans le_self_add).trans_eq (add_zero _)
+        · exact (congrArg (· true) (lazy_ask_some (z := cz (z.i, z.s, τ, j)) (fun v : Short => Φ (v, F, K)) (tb.old _ _ n))).trans_le (h _ (F, K) T (s, r) T' ⟨t', tb⟩)
+  | fall i =>
+    by_cases c : i ∈ K.fallen
+    · refine same (p := pure (F.store W i (K.ring i))) (q := pure (s.store i)) (.pure ?_) (congrArg (Prog.via route) ((nest_fall _ W t.noted i).trans (if_pos c)))
+        (if_pos (t.vault ▸ c))
+      rw [Rung.store, t.vault, t.shown i c, t.pk]; rfl
+    refine sim ?_ fun _ _ v => v
+    rw [leftHost, nest_fall _ W t.noted, if_neg c, rightHost, Law.nest, Rung.answer, if_neg (t.vault ▸ c), Vault.fell]
+    show Sim _ _ (Prog.via route (_ <$> _)) (_ <$> Prog.serve _ ((_ >>= _) >>= _) _)
+    rw [Hop.via_map, LawfulMonad.bind_assoc, serve_bind', _root_.map_bind, t.vault]
+    refine (sim_opened _ K.keys i _).bind fun d y v => ?_
+    obtain ⟨_, _⟩ := y
+    obtain ⟨⟨rfl, v⟩, rfl⟩ := v
+    refine .ret ⟨?_, t'.fell c v _, rfl, rfl, List.subset_append_left ..⟩
+    simp only [Rung.store, Hand.store, lookup_head, if_true, t.pk, t.seeds]; rfl
+  | wish i x =>
+    by_cases c : Refused K i x
+    · exact same (p := pure x.junk) (.pure rfl) (congrArg (Prog.via route) ((nest_wish _ W t.noted i x).trans (if_pos c))) (if_pos (t.vault ▸ c))
+    have l : leftHost W (.wish i x) (F, K) = (fun y => (y.1, y.2, after K i x)) <$> (F.wish W i x).via (left K) := by
+      rw [leftHost, nest_wish _ W t.noted, if_neg c, Hop.via_map, via_twice]; rfl
+    have e : Rung.answer W (.wish i x) s = s.wish W i x := if_neg (t.vault ▸ c)
+    by_cases n : ∀ u τ j, x ≠ .send u τ j
+    · refine sim ?_ fun _ _ v => v
+      rw [l, rightHost, Law.nest, e]
+      refine ((t'.wish x n).out r ⟨_, _, rfl⟩).bind fun _ _ v => .ret ⟨v.1.1, (v.1.2.1.kin v.2).1, v.1.2.2, (v.1.2.1.kin v.2).2, ?_⟩
+      rcases x with ⟨κ, x⟩ | _ | _ | _ | _ <;> first | exact fun _ => id | (cases x <;> exact fun _ => id)
+    simp only [not_forall, not_not] at n
+    obtain ⟨u, τ, j, rfl⟩ := n
+    have st : i ∉ K.fallen := fun v => c (.inl v)
+    rw [Hand.wish, t.sends] at l; rw [Rung.wish] at e
+    rcases n : s.sends.lookup (i, u, τ, j) with _ | y <;> rw [n] at l e
+    swap; · exact same (p := pure y.1) (.pure rfl) l e
+    rw [l, rightHost, Law.nest, e, Option.elim_none, t.vault, t.pk]
+    split_ifs with a
+    · refine (both_ask (d := 0) (z := cz (i, u, τ, j)) (z' := cz (i, u, τ, j)) (fun v => v) (PMF.map_id _)
+        (Option.map_id'.trans (tb.same _ fun x v => ?_)) fun v => (h _ (_, K) _ (_, r) _ ⟨?_, ?_⟩).trans le_self_add).trans_eq (add_zero _)
+      · rw [← (of_not_not fun o => cz_ne o v : (i, u, τ, j) = x), number, n]; rfl
+      · have := t.sent (b' := b') n st v none (.inr _) [] rfl nofun nofun fun i j => by simpa using less i j
+        rw [List.append_nil, t.vault, t.pk] at this; exact this
+      · refine (tb.opened n _).put v fun x w => ?_
+        rw [← (of_not_not fun o => cz_ne o w : (i, u, τ, j) = x), number_cons, if_pos rfl, lookup_head, if_pos rfl]; exact ⟨rfl, .inr nofun⟩
+    have room := t.room i j; have pay := pay i u τ j rfl
+    have may : r.May (kit W P r₀) i j := by
+      split_ifs at room with v
+      exacts [⟨v, rfl, t.down ▸ st, t.down ▸ a, by show _ < r₀; omega⟩, by omega]
+    show _ ≤ lazy _ ((_ <$> (second (OnBytes.Ring.answer _ false (.enc i j none) r) >>= _)) >>= _) _ _
+    rw [OnBytes.Ring.answer, OnBytes.Ring.step, if_pos may, t.seeds]
+    refine (lazy_new (z := cz (i, u, τ, j)) (fun v : Short => Φ ((F.sent W (i, u, τ, j) v).1, (F.sent W (i, u, τ, j) v).2, K)) (tb.new _ st n)).trans_le
+      (le_of_le_of_eq (avg_le_avg fun v _ => h _ (_, K) _ (_, _) T' ⟨?_, ?_⟩) (lazy_drawn ..).symm)
+    · have := t.sent (b' := b') n st v (some r.made.length) (.inl r.made.length) [⟨i, j, (W.K.enc (publicKeys W F.seeds j) v).1,
+        List.ofFn (W.K.enc (publicKeys W F.seeds j) v).2, List.ofFn v⟩] (by simp [secretAt, encaps]) (by rintro _ ⟨⟩; simp) (by rintro _ ⟨⟩; simp) fun i' j' => by
+          by_cases w : i = i' ∧ j = j'
+          · obtain ⟨rfl, rfl⟩ := w; simp; omega
+          · simpa [w] using less i' j'
+      rw [t.vault, t.pk, t.seeds] at this; exact this
+    · exact tb.drew (fun y m w => let ⟨_, a, _⟩ := t.sender y m w; (List.getElem?_eq_some_iff.1 a).1) _ v _ rfl
+theorem last_le (B : Caller (Svc.Ans (G := G))) (h : Paired B P r₀) :
+    worth (open₃ G) ((thin W).run B) ≤ (OnBytes.ring (kit W P r₀) false).chance ((ringing W).run B) := by
+  rw [worth_thin, avg_swap, OnBytes.ring, comp_on, chance_on]
+  refine ENNReal.toReal_mono (PMF.apply_ne_top _ _) (le_of_le_of_eq (avg_le_avg fun x _ => le_of_le_of_eq (avg_le_avg fun κ _ => ?_) (lazy_drawn ..).symm) (lazy_drawn ..).symm)
+  obtain ⟨c, hc, h⟩ : ∃ c : Party G → Party G → Svc G → Bool, (∀ i u τ j, c i j (.wish i (.send u τ j)) = true) ∧
+      ∀ i j, Law.Calls (c i j) (B ()) (if (i, j) ∈ P then r₀ else 0) := ⟨_, fun _ _ _ _ => by simp, h⟩
+  rw [← lazy_route, runOut, Hop.via_bind, Hop.via_serve]
+  refine le_of_le_of_eq (lazy_path (h := leftHost W) (h' := rightHost W P r₀) (fun p (b : Party G → Party G → ℕ) => ∀ i j, Law.Calls (c i j) p (b i j)) (fun x b => ∀ i j, (c i j x).toNat ≤ b i j)
+    (fun x b i j => b i j - (c i j x).toNat) (fun _ _ _ _ u y v i j => u i j y v) (fun _ _ _ u => ⟨fun i j => (u i j).1, fun y i j => (u i j).2 y⟩) (Both W P r₀)
+    (fun x b t T u T' Φ Φ' ok => last_step x (fun _ _ => Nat.sub_le ..) (fun i u τ j e => ?_) t T u T' Φ Φ') (B ()) _ ({ seeds := x }, { keys := κ }) _
+    ({ vault := { keys := κ }, pk := publicKeys W x }, { seeds := x }) (fun _ => none) h ⟨⟨⟨rfl, rfl, nofun⟩, rfl, rfl, rfl, rfl, nofun, rfl, fun _ => rfl, fun _ => rfl,
+      nofun, .nil, nofun, fun _ => rfl, nofun, fun _ _ => (Nat.zero_add _).le⟩, fun _ _ => rfl, nofun, fun _ _ _ => rfl⟩) ?_
+  · have := ok i j
+    rw [e, hc] at this ⊢; exact Nat.sub_lt this Nat.one_pos
+  · exact congrArg (fun p => lazy (farLaw G) p (fun _ => none) true) (congrArg (Prog.bind _) (funext fun y => congrArg Prog.ret (Bool.and_true y.1).symm))
+end MoulinMajority.Adaptive.Sealed.Keys.Ringing

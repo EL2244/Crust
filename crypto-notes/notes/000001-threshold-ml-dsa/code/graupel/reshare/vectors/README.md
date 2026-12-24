@@ -1,0 +1,6 @@
+# Test vectors for Graupel resharing
+
+This folder holds the test vectors for resharing in Graupel. `tests/vectors.rs` computes each value and compares it with the copy on file. `WRITE_VECTORS=1 cargo test -p graupel-reshare --test vectors` writes the files out again. Lines, seeds, digests and the engine in the clear have the definitions given for [the core's vectors](../../core/vectors/README.md). All keys are test values.
+
+- `parts.txt` lists the output of each hash on fixed inputs. The seeds `a`, `b` and `key` are "digest a", "digest b" and "pair key" respectively. The digest of the weights runs over the raw bytes of the stream. [A Python program](../../../calc/graupel/reshare_vectors.py) written from the specifications produces each line.
+- `run.txt` follows one resharing from 2 of 3 to 3 of 4 and logs each message of each round, the new shares with their marks, and the report. The key is derived from the seed "run dealer". The old signers are 1 and 3. For k from 0 to 6, committee member k (host k in the lines) has the ML-KEM seed "reshare host" at index k. The committee of order 0 is made up of members 0 to 2, and the committee of order 1 of members 3 to 6. The fresh bytes of member k come from the seed "vectors/reshare/k", and the 32-byte secret of a new member from "vectors/lasting/k".

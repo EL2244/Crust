@@ -1,0 +1,32 @@
+import Gen.X86.FrodoRowsSaAvx2
+import Proof.X86.Step
+import Proof.X86.Routines.FrodoParts
+
+/-!
+# The program of `frodo_rows_sa_avx2`
+
+The program of this routine, and its lists of instructions that are not in `FrodoParts.lean`.
+Written by `tools/programs.py`.
+-/
+
+namespace FrodoAsm.X86
+
+open Wide
+
+/-- The code between the landing pad and the return. -/
+def frodo_rows_sa_avx2_prog : prog :=
+  .seq (.seq (.run frodo_sa2_start) <|
+    .loop 11 214 <|
+      .seq (.run frodo_sa2_head) <|
+      .seq (.loop 84 195 <|
+        .run frodo_sa2_step) <|
+      .run frodo_sa2_end) <|
+  .run frodo_leave_vex
+
+/-- The code is the program, and the stack pointer and the arguments decide its addresses and
+its jumps. -/
+theorem frodo_rows_sa_avx2_ok :
+    routine_ok frodo_rows_sa_avx2_tmc frodo_rows_sa_avx2_prog 217 5 = true := by
+  decide +kernel
+
+end FrodoAsm.X86

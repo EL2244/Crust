@@ -1,0 +1,120 @@
+import Refine.MoulinSealedBound.Moves.Proof.MoveRepliesValues
+import Refine.MoulinSealedBound.Moves.Proof.MoveRepliesFormats
+/-! # Resharing: where the process stands -/
+noncomputable section
+namespace Refine.MoulinSealedBound.Moves
+open Rust hiding le number nums
+open Classical Finset Function Common Common.Threshold MoulinMajority Shared.Games Moulin.Proof Aeneas.Std moulin_majority
+open MoulinMajority.Sealed.OnBytes (Feed Word block Setting Point Proc Want Steps Source faceOf printed)
+open MoulinMajority.Sealed.OnBytes.Moves MoulinMajority.Sealed.OnBytes.Moves.Making
+open MoulinMajority.Sealed.OnBytes.Moves.RealKem (Purse decaps encaps)
+open MoulinMajority.Sessions (types Shares)
+open Refine.Moulin (Tables Rest upper slice Laid Formed part ShareIs)
+open Refine.MoulinSealedBound.Keys (pointsOf)
+open Moulin.Proof.Box (Ora)
+open Refine.Moulin (Here taskParts Sound RoundOk isTagged partyList greeted afterFirst)
+open Refine.Moulin.ShutKey (keyAfter greeting)
+open Refine.Moulin.ShutMove (InnerAt Shown listedKey)
+open Refine.Moulin.Reshare (Pos kept summing afterSum afterGreet afterDeal afterLock afterCoin afterRows dealing locking coining rowing moved storing' afterStore)
+open MoulinMajority.Sealed.OnBytes (unframe total Mark Face tagIn Listing lastEntry commits faceAt others bytesOf hashIn xofIn prfIn Label want)
+open MoulinMajority.ByteBlame.Road.Sight (Alike KeysAlike)
+open MoulinMajority.Sessions (Memory Mac pairOf)
+open MoulinMajority.Sealed.Core (sendP)
+open Refine.MoulinSealed (first)
+open Moulin.Engine (nth)
+variable {G : Setup} {α : Type}
+open Rounds
+/-- The steps past the commit point, where the share is stored under the number n of the run. -/
+def renumMove (n : ℕ) : PostCommit G Unit → PostCommit G (Option ReadyBatch)
+  | .done _ => .done none
+  | .fail => .fail
+  | .send s k => .send s fun r l => renumMove n (k r l)
+  | .ask (.store key x) k => .ask (.store { key with runNo := n } x) fun u => renumMove n (k u)
+  | .ask (.report key) k => .ask (.report { key with runNo := n }) fun u => renumMove n (k u)
+  | .ask x k => .ask x fun u => renumMove n (k u)
+theorem moving_renum (t : MoulinMajority.Task G) (i : Party G) (key : KeyInfo) (ρ n : ℕ) : ((fun _ => none) <$> resharing t i key ρ n : PostCommit G (Option ReadyBatch)) =
+    .send (summing t i) fun r l => renumMove n (afterSum t i key ρ r l) := by
+  refine congrArg (PartySteps.send _) (funext₂ fun d _ => congrArg (PartySteps.send _) (funext₂ fun _ l => ?_))
+  show ((fun _ => none) <$> (fitted t.parties t.f l >>= _ : PostCommit G Unit) : PostCommit G (Option ReadyBatch)) = _
+  unfold fitted afterCoin
+  cases fit G.point t.parties t.f l with
+  | none => rfl
+  | some c =>
+    refine congrArg (PartySteps.send _) (funext₂ fun _ l => ?_)
+    show ((fun _ => none) <$> (MoulinMajority.require (i ∈ t.receivers) >>= fun _ => fitted t.parties t.f l >>= fun x => fitted t.receivers (G.f ρ) l >>= fun y =>
+      MoulinMajority.require (ResharingField.wide (x 0 - y 0) = ResharingField.wide (ResharingField.fitSum (2944, 1280) (ResharingField.wide (c 0)) d.sum)) >>= fun _ => _ :
+        PostCommit G Unit) : PostCommit G (Option ReadyBatch)) = _
+    unfold afterRows Refine.Moulin.Reshare.Passes MoulinMajority.require fitted
+    by_cases a : i ∈ t.receivers
+    · rw [if_pos a]
+      cases fit G.point t.parties t.f l with
+      | none => rw [if_neg (by simp)]; rfl
+      | some x => cases fit G.point t.receivers (G.f ρ) l with
+        | none => rw [if_neg (by simp)]; rfl
+        | some y =>
+          show ((fun _ => none) <$> (MoulinMajority.require (ResharingField.wide (x 0 - y 0) = ResharingField.wide (ResharingField.fitSum (2944, 1280) (ResharingField.wide (c 0)) d.sum)) >>= _ :
+            PostCommit G Unit) : PostCommit G (Option ReadyBatch)) = _
+          unfold MoulinMajority.require
+          by_cases b : ResharingField.wide (x 0 - y 0) = ResharingField.wide (ResharingField.fitSum (2944, 1280) (ResharingField.wide (c 0)) d.sum)
+          · rw [@if_pos _ (_) b, if_pos (by simp [a, b])]; rfl
+          · rw [@if_neg _ (_) b, if_neg (by simp [b])]; rfl
+    · rw [if_neg a, if_neg (by simp [a])]; rfl
+namespace Machine.Move
+variable (M : Machine G) (b : Wallet G) (p : Refine.Moulin.Reshare.Fixed G)
+/-- The rest of the steps after the message that follows n replies. -/
+def Rests (n : ℕ) (k : Refine.Moulin.Reshare.LateRest G) : Prop :=
+  n = 3 ∧ k = afterSum p.t M.i p.key p.ρ ∨ n = 4 ∧ (∃ d, k = afterCoin p.t M.i p.key p.ρ d) ∨ n = 5 ∧ M.i ∈ p.t.receivers ∧ ∃ d r, k = afterRows p.t M.i p.key p.ρ d r
+/-- The last step of the run c is the one that H has sent. -/
+def Last {O Q β : Type} {R : Q → Type} (c : MoulinMajority.Run G O O Q R β) (H : Here G) : Prop :=
+  c.party = M.i ∧ ∃ s l, c.log = (s, H.l.last) :: l ∧ s.echo = H.echo ∧ s.lists = H.lists ∧ s.spread = H.spread ∧ H.l.picks = [] ∧ H.spread = false ∧
+    Fit H.l.task H.l.party H.l.n H.echo H.lists H.l.last
+/-- Each pair of the run has labels that bytes name. -/
+def Paired (a : Held G) : Prop := ∀ j ∈ everyone a.proc.t, j ≠ M.i → Proper (a.ring j) a.proc.t.receivers M.i j ∧ Proper (a.ring j) a.proc.t.receivers j M.i
+/-- The process before its first reply. -/
+structure First (a : Held G) (H : Here G) : Prop where
+  (batch : a.proc.memory.batch = none) (phases : ∀ k, a.proc.memory.phases k = none) (past : a.proc.past = [])
+  parts : ∃ view, view.length = 64 ∧ a.proc.parts = taskParts M.X (M.T.bytes M.pk p.key.committee) p.new view p.t ++ [text "sealed"]
+  state : ∃ secret key keys, H = greeting M.X M.i a.proc.t a.proc.parts (List.ofFn a.proc.nonce) secret key keys
+  fresh : M.i ∈ p.t.receivers → ∀ j, a.ring j = none
+  keys : M.i ∈ p.S → ∀ j ∈ p.S, j ≠ M.i → H.keys j = List.ofFn (M.keyAt b j (a.ring j))
+  sent : ∀ j ∈ mates M.i a.proc.t, List.ofFn (a.sent j) = (H.sent j).1 ∧ ((j, a.sent j), (H.sent j).2) ∈ b.made
+/-- The run c before the commit point. -/
+structure Early (a : Held G) (H : Here G) (c : Sessions.Batch G) : Prop where
+  (batch : a.proc.memory.batch = some c) (phases : ∀ k, a.proc.memory.phases k = none)
+  (transcript : c.transcript = ⟨a.proc.t, a.proc.past ++ [({} : Broadcast G)]⟩) (count : H.l.n = a.proc.past.length + 1)
+  (last : Last M c H) (own : Alike a.proc.t M.i c.own H.own) (quiet : ∀ r ∈ a.proc.past, r.request.1 = [])
+  pads : ∀ j ∈ everyone a.proc.t, j ≠ M.i → (c.own.streams j).1 .online = (H.own.streams j).1 .online ∧ (c.own.streams j).2 .online = (H.own.streams j).2 .online
+/-- The run c past the commit point. -/
+structure Late (a : Held G) (H : Here G) (c : Sessions.Phase G) : Prop where
+  (batch : a.proc.memory.batch.isSome) (load : a.proc.memory.phases 0 = some c) (task : c.transcript.task = a.proc.t)
+  (count : c.transcript.past.length = H.l.n ∧ a.proc.past.length + 1 = H.l.n) (last : Last M c H) (quiet : ∀ r ∈ c.transcript.past, r.request.1 = []) (fresh : c.result = none)
+def Placed (a : Held G) (H : Here G) : Pos G → Prop
+  | .early k _ => if H.l.n = 0 then First M b p a H ∧ k = afterGreet p.t M.i else ∃ c, Early M a H c ∧ c.wait = some k ∧
+      (H.l.n = 1 ∧ k = afterDeal p.t ∨ H.l.n = 2 ∧ k = afterLock p.t)
+  | .late keep k => Rests M p H.l.n k ∧ Linking.Tidy keep ∧ ∃ c, Late M a H c ∧ c.own = keep ∧ c.wait = some fun r l => renumMove (code a.proc.rid) (k r l)
+  | .stored _ => H.l.n = 6 ∧ ∃ c, Late M a H c ∧ c.wait = some fun r l => renumMove (code a.proc.rid) (afterStore p.key p.ρ r l)
+def Beside (a : Held G) (H : Here G) (y : Pos G) : Prop := Standing M b p a H ∧ (a.proc.depth ≠ 0 → Paired M a) ∧ Placed M b p a H y
+
+/-! ## One reply -/
+def flows (κ : Ring G) (rid : Dig) (j : Party G) : PairStreams × PairStreams := (M.asks b (.flow j (κ j) rid true κ.new), M.asks b (.flow j (κ j) rid false κ.new))
+/-- The test of the tag y from party j on the entry e, on the hash old in the run f. -/
+def tests (a : Held G) (old : Dig) (f : Face G) (j : Party G) (e : Vals) (y : Mac) : Bool := M.asks b (.old a.ring (.check j old ((wire G).said f j e) y))
+abbrev answers (a : Held G) (old : Dig) := Sealed.Core.answers M.X.ora (flows M b a.ring a.proc.rid) (fun _ _ => 0) (tests M b a old (faceOf a.proc.memory 0))
+/-- The tags of the message m of the run f on the hash v. -/
+def tagsFor (a : Held G) (v : Dig) (f : Face G) (m : MoulinMajority.Message G) : Party G → Mac :=
+  if M.i ∈ f.echo then fun j => M.asks b (.old a.ring (.tag j v ((wire G).said f M.i (m.entry j)))) else 0
+def stepped (a : Held G) (r : Broadcast G) (u : Bool → Party G → Vals) (tags : Party G → Mac) : Moved G :=
+  Hop.eval (answers M b a a.proc.th) (replied M.i a.proc.t a.proc.memory a.share a.proc.rid 0 r u tags)
+def movedTo (a : Held G) (th : Dig) (r : Broadcast G) (m : Memory G) : Held G := { a with proc := { a.proc with th := th, past := r :: a.proc.past, memory := m } }
+def listing (a : Held G) (inner : Bytes) (l : List Dig) : Listing G := ⟨fun j => l.getD ((row a).idxOf j) 0, (unframe inner).1, l⟩
+def nextHash (a : Held G) (inner : Bytes) (l : List Dig) : Dig := M.spot (.hash (.view a.proc.th (unframe inner).1 l))
+/-- The claim on a reply at the position y, where the step has the result o. -/
+def RepliesAt (a : Held G) (H : Here G) (y : Pos G) (o : Result G) (inner : Bytes) (l : List Dig) (seed : Dig) : Prop := let c := unframe inner
+  match H.testAt M.X c.1 c.2 with
+  | .error _ => Drops a o
+  | .ok x => Goes M b (Beside M) p a (keyAfter M.X H p.kem seed x c.1 (l.flatMap List.ofFn)) (H.landingAt M.X x c.1).r (H.landingAt M.X x c.1).lst o y
+/-- The premises of the claim. -/
+structure Given (a : Held G) (H : Here G) (pos : Pos G) (s : reshare.Reshare) (y inner : Bytes) (l : List Dig) : Prop where
+  (suits : Suits M.T G M.X.K) (keeps : M.Keeps b) (beside : Beside M b p a H pos) (shown : Shown M.X p s H pos) (short : y.length < 2 ^ 60) (passes : Passes M b a y inner l)
+end Machine.Move
+end Refine.MoulinSealedBound.Moves

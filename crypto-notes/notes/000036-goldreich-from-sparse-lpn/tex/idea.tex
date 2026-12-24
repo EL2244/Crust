@@ -1,0 +1,84 @@
+\section{The idea}\label{sec:idea}
+
+The reduction is given samples about an unknown key $x\in\F^n$. A sample is a linear equation that has $k$ terms and is wrong with probability $\eta=n^{-\delta}$. Out of these samples the reduction must make $m=n^\sigma$ outputs of the generator. An output is a uniformly random tuple of positions together with its \emph{label}, which is the value of the predicate on the key bits at those positions.
+
+Our predicate splits its input into $t$ groups and applies a function $g$ to the parities of the groups. These $t$ parities are the \emph{coordinates}. The reduction has a means of measuring them: a sample, or a sum of a few samples, is a noisy \emph{reading} of the parity of a random group of key bits. The reduction can join such groups into a random tuple, complete with a reading of each coordinate, and offer $g$ of the readings as the label.
+
+Learning with rounding removes the noise of LWE~\cite{BPR12} on this principle: it applies a function whose value the noise almost never changes. That is too much to expect of a function of a constant number of bits. Unless $g$ is constant, it has an input at which some coordinate is \emph{sensitive}, meaning that flipping it changes the value. That input comes up with constant probability, so on the order of $m\eta$ labels are wrong. This number cannot be small, because Gaussian elimination could solve equations with so few errors. What is more, a distinguisher for the generator, which might itself solve equations, may be thrown off by even one wrong label. Akavia, Bogdanov, Guo, Kamath and Rosen~\cite[Theorem~18]{ABGKR14} prove a general form of this obstacle for dense LPN. If independent errors in the parities barely change the distribution of enough labels, then $g$ is close to a constant, however many bits it reads. We will avoid the obstacle by making the errors dependent.
+
+The reduction cannot fix this by discarding the readings at which $g$ is sensitive. The tuples it kept would depend on the key and no longer be uniform. It has to be ready with a reliable label at \emph{every} input of $g$.
+
+\subsection{Reusing an error}
+
+The error in a sample is invisible to the reduction, which can nevertheless copy it to a second place. For the time being let $k=2$. Equations with two terms are not hard to solve, but they show the mechanism. Given a sample for $x_1+x_2$ with noise bit $e$, find two other samples that begin with $x_1$ and with $x_2$. The sum of all three is
+\[
+(x_1+x_2+e)+(x_1+x_7+e')+(x_2+x_9+e'')=x_7+x_9+e+e'+e''.
+\]
+The addition cancels the positions of the first sample and preserves its noise bit. The sum is a reading of a new parity at fresh random positions, and we say that it \emph{reuses} the first sample. The positions $7$ and $9$ give no sign that it is tied to the positions $1$ and $2$. The extra samples are easy to find, because there are many more samples than key bits.
+
+The operation of combining samples that share a position is familiar from reductions for sparse LPN (see~\cite[Section~2.2]{DIJL23} for an example over larger fields, and~\cite{BH26} for a family of reductions built on it). It only adds noise, but we get to control which coordinates go wrong \emph{together}. Golowich, Moitra and Rohatgi~\cite{GMR24} use a similar idea to copy unseen errors. They work with dense LPN with noise close to $1/2$ and add samples together so that the errors in a small batch have a prescribed joint distribution.
+
+\subsection{Four bits}
+
+Let $g$ be Ambainis's function $\glSrt$~\cite{Amb06}, which checks whether four bits are sorted, in either direction. Suppose the readings come out as $0000$, in which case the reduction will answer \textquotedblleft sorted\textquotedblright. This answer can withstand an error at either end, since $1000$ and $0001$ are both sorted. An error in the middle means that the truth is $0100$ or $0010$, and for those strings the answer is wrong.
+
+To protect the middle, we make the first coordinate reuse the sample of the second, and the fourth reuse the sample of the third. An error in the middle now spreads to its neighbour, so the truth is a sorted string, $1100$ or $0011$. The new samples bring further errors, but those all land at the ends, where they do no harm. With no single error able to make the label wrong, the probability of a wrong label drops from order $\eta$ to order $\eta^2$.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[>={Stealth[length=2mm]},
+  str/.style={font=\small\ttfamily,inner sep=2.5pt,rounded corners=2pt,fill=blue!9},
+  bad/.style={str,fill=red!13},
+  go/.style={->,thick,blue!60!black}]
+\foreach \p/\x in {L/0,R/7.4}{
+  \foreach \s [count=\i from 0] in {0000,0001,0011,0111,1111,1110,1100,1000}
+    \node[str] (\p\i) at ($(\x,0)+(90-45*\i:2.3 and 1.7)$) {\s};
+  \foreach \i/\j in {1/2,2/3,3/4,4/5,5/6,6/7} \draw[black!45] (\p\i)--(\p\j);
+  \draw[go] (\p0)--(\p1); \draw[go] (\p0)--(\p7);}
+\node[bad] (u) at (-1.1,2.8) {0100}; \node[bad] (v) at (1.1,2.8) {0010};
+\draw[->,thick,dashed,red!70!black] (L0)--(u); \draw[->,thick,dashed,red!70!black] (L0)--(v);
+\draw[go] (R0) to[out=-70,in=180] (R2); \draw[go] (R0) to[out=-110,in=0] (R6);
+\node[font=\small] at (0,-2.45) {independent errors}; \node[font=\small] at (7.4,-2.45) {with reuse};
+\end{tikzpicture}
+\caption{The eight sorted strings form a ring in which neighbours differ in one bit. The arrows show what one wrong sample can do to $0000$. With reuse, every arrow stays on the ring.}\label{fig:ring}
+\end{figure}
+
+Figure~\ref{fig:ring} shows why $0000$ is in no way special. The sorted strings form a ring, and the unsorted ones form another. From any string, two steps one way round its ring flip two of the coordinates, and two steps the other way flip the other two. If the coordinates are paired accordingly, every error moves the string one or two steps along the ring it started on.
+
+\subsection{Guessing the readings}
+
+We appear to be going in a circle: the reduction needs the readings to decide which samples to reuse, but it has to add up the samples to know the readings. Fortunately, the $t$ readings have only $2^t$ possible values, and $t$ is a constant. The reduction can therefore guess the readings and combine samples to suit its guess. If the readings come out differently, it discards the whole trial.
+
+Since the guess ranges over every input of $g$, a trial is kept with probability close to $2^{-t}$, whatever the true parities on its tuple are. The proof evens out the small differences, chiefly by adjusting the distribution of the guess to offset the errors. When that is done, the kept tuples are exactly uniform for every key.
+
+If the reduction is instead given equations with random right-hand sides, then the guess is unrelated to the tuple, as is the label computed from the guess. The label is also virtually a fair coin, because $g$ is $1$ on half of its inputs and the adjustment only offsets errors that almost never change $g$. A distinguisher for the generator thus becomes a distinguisher for sparse LPN.
+
+\subsection{Many errors}
+
+The four-bit example tolerates one error, but the actual label must tolerate any constant number $r$ of them. That way the expected number of wrong labels, of order $m\eta^{r+1}$, can be made small. The label must also work for equations with three or more terms, where every reading is a sum of several samples. Each of those samples is one more way for the reading to go wrong. Four bits are too few to meet all these requirements.
+
+For this reason we define $g$ as a majority vote among many copies of a smaller function. Since a lopsided vote is safe from $r$ errors, assume the vote is close. A sample is called \emph{dangerous} if an error in it can turn a copy that votes with the majority. We make sure the same error also turns some copies that vote with the minority, so that the majority gains more than it loses (see Figure~\ref{fig:vote}). We turn a minority copy by choosing a \emph{sensitive block} in it (a set of coordinates that changes the copy's value when all of them are flipped) and having the entire block reuse the dangerous sample. Because the resulting extra noise falls on copies that are already voting the wrong way, it cannot take a vote away from the majority.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[>={Stealth[length=2mm]},font=\small]
+\node[draw,rounded corners=2pt] (maj) at (6,3.1) {$\MAJ$};
+\foreach \v [count=\i from 0] in {1,1,{1\to0},1,{0\to1},{0\to1},0}{
+  \draw[black!60] (2*\i-0.8,0.25)--(2*\i,1.3)--(2*\i+0.8,0.25);
+  \draw[black!60] (2*\i-0.8,0) rectangle (2*\i+0.8,0.25);
+  \node (v\i) at (2*\i,1.6) {$\v$};
+  \draw[black!45] (v\i.north)--(maj);}
+\fill[red!70!black] (4.2,0) rectangle (4.3,0.25);
+\fill[blue!60!black] (7.5,0) rectangle (7.95,0.25);
+\fill[blue!60!black] (9.6,0) rectangle (10.05,0.25);
+\node (e) at (6.6,-1.25) {an error in one sample};
+\draw[->,thick,dashed,red!70!black] (e)--(4.25,-0.05);
+\draw[->,thick,blue!60!black] (e)--(7.72,-0.05);
+\draw[->,thick,blue!60!black] (e)--(9.82,-0.05);
+\end{tikzpicture}
+\caption{A vote of four to three. An error flips a sensitive coordinate of a majority copy. Sensitive blocks in two minority copies reuse the same sample, so the vote becomes five to two.}\label{fig:vote}
+\end{figure}
+
+A coordinate can reuse only one sample, so the minority must have several disjoint blocks for every dangerous sample of the majority. This calls for a voter that is hard to turn by accident and easy to turn on purpose. In other words, at every input it should have few sensitive coordinates and many disjoint sensitive blocks. This gap between sensitivity and block sensitivity is a classical subject in query complexity~\cite{Nis91}. The function $\glSrt$ has such a gap, though a small one. At every input it has two sensitive coordinates, but the other two coordinates together also form a block, for a total of three disjoint sensitive blocks. When $\glSrt$ is composed with itself in a tree of height $h$, these numbers multiply up to $2^h$ and $3^h$. By taking a sufficiently tall tree, we can make the number of blocks per sensitive coordinate arbitrarily large. We use that tree as our voter.
+
+When there are $r$ errors, they can interact in two ways. First, several errors may turn a copy although none would do so individually. As a result, more samples must count as dangerous, enough to include one from every such combination. However, since a few errors can join forces at only a few levels of the tree, the count increases by no more than a factor polynomial in $h$. The gap between $2^h$ and $3^h$ outweighs that factor.
+
+Second, one error may interfere with the effect of another by landing in the same minority copy. We guard against this by reusing each dangerous sample in $2r$ minority copies, with any two samples sharing at most one of them. If a dangerous sample is wrong, the other errors interfere with at most $r-1$ of its $2r$ copies. More than $r$ copies join the majority and at most $r$ leave it. Hence the label is right.

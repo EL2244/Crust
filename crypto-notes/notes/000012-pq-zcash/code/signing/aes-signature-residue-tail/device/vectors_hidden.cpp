@@ -1,0 +1,8 @@
+#include "hidden_outer.h"
+// FMT n : lines "input(288 B) sig"; each checked by the reference; FMT alone: the parameter header
+int main(int c,char**v){fields();Rel S=relP5();Par P;{int r,*q=&P.fmt;FILE*f=fopen("../reference/formats.txt","r");do{fscanf(f,"%d",&r);for(int i=0;i<14;i++)fscanf(f,"%d",q+i);}while(P.fmt!=atoi(v[1]));}P.init(S);
+ if(c==2){printf("enum{FMT=%d,N=%d,HT=%d,HB=%d,RM=%d,RS=%d,SL=%d,LO=%d,GR=%d,CAP=%d,G1=%d};\n#define KK %d\n#define FS \"%d\"\nstatic const u16 AE[][24]={",P.fmt,P.N,P.ht,P.hb,P.r,P.rs,P.sh,P.l,P.g,P.cap,P.g1,P.k,P.fmt);u16 t[24]={};for(int i=0;i<=P.d;i++){co(P.nz_[0][i],t);if(P.m>1)co(P.nz_[1][i],t+8),co(P.nz_[2][i],t+16);printf("{");for(u16 x:t)printf("%d,",x);printf("},");}
+  for(auto*M:{&P.I1,&P.I2}){printf("},I%d[][24]={",M==&P.I1?1:2);for(int i=0;i<P.k;i++){printf("{");for(int j=0;j<P.k;j++)printf("%d,",(*M)[j][i]);printf("},");}}printf("};static const L EV[12]={");for(int i=0;i<12;i++){L x=P.nz_[i%3][i/3*6]*CB[i%3];printf("{%luull,%luull},",x.a,x.b);}
+  printf("};static const u64 PM[][%d]={",P.D1);for(int q=0;q<=std::max(P.r,5);q++){vector<L>y(P.d+1),o(80);for(int i=0;i<=P.d;i++)y[i].a=1ull<<i;mulN(q,y,&o[0]);printf("{");for(int i=0;i<P.D1;i++)printf("%luull,",o[i].a);printf("},");}puts("};");return 0;}int n=atoi(v[2]);srand(7);
+ Rel S0=relS();
+ for(int i=0;i<n;i++){D d[9]={},z,zc;for(int j=0;j<224;j++)((u8*)d)[j]=rand()>>7;d[2]={(u32)i,0,0,0};u8 pk[32];keygen(S0,d[0],d[1],i,z,zc,pk);for(int j=0;j<4;j++)d[7].w[j]=pack(pk+8*j);Bytes s;if(c>3)LOG=stderr;Hid H(S,P,d[1]);vector<K>u,cc;D w;H.sign(d[0],i,d[3],d[4],d[5],D{},D{},d[6],u,cc,w,s);if(!H.check(d[4],u,cc,w,s))abort();for(int j=0;j<288;j++)printf("%02x",((u8*)d)[j]);printf(" ");for(u8 x:s)printf("%02x",x);puts("");}}

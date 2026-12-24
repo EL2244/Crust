@@ -1,0 +1,75 @@
+# Pingo in two rounds
+
+A two-round variant of [Pingo](pingo.md) is outlined below. It signs in two rounds with local nonces under one joint rejection test, and an honest majority holds every score in shared form. The construction brings together Pingo and [two-round Moulin](moulin-two-rounds.md), and the reader is expected to know both.
+
+In Pingo, a group of $`T = 2f + 1`$ signers out of $`N`$ key holders, at most $`f`$ of all $`N`$ being corrupt, outputs one ML-DSA-65 signature in the standard format, and the FIPS 204 verifier, left as published, accepts it under one long-term key. Every signer chooses a nonce independently of the others, and one rejection test, run jointly, decides for all of them. Through its part of the key, each signer shifts the acceptance probability of that test. A signer's *score* is the logarithm of this shift. Scores are sent to the other signers, who check them before any response is opened. That check occupies a round to itself, which keeps Pingo from signing in two rounds.
+
+The variant turns on the observation that a score is linear in a vector that the signer fixes ahead of the challenge. If that vector is shared and checked before the message, each signer has a share of the summed score the moment the challenge becomes public, and no proof is computed after the message arrives. At no point is the sum opened. Instead, garbled tables of the kind used in two-round Moulin read a masked copy of it and release the response only if the test passes. The design has been worked out only as a sketch. Three premises of its security argument are open, and they are listed further below.
+
+## Sharing the score before the message
+
+Our point of departure is [Glaze](glaze.md#the-latent-vector). There a signer links its nonce to a hidden normal vector $`\mathbf{g}`$ that only the signer knows. The inner product of $`\mathbf{g}`$ with $`\kappa c`$ enters its score. Here $`c`$ denotes the challenge, and $`\kappa`$ is a ring element, kept secret by the signer, that bounds the size of the signer's part of the key.
+
+The variant absorbs $`\kappa`$ into the vector. The signer keeps a vector $`\mathbf{u}`$ of 256 integers. These are $`\kappa`$ times the first 256 values of $`\mathbf{g}`$, rounded at random to a fine grid. The covariance $`\mathsf{G}`$ of $`\mathbf{u}`$ lies close to $`\kappa^2`$, so $`\mathbf{u}`$ represents the signer's part of the key the way $`\kappa`$ did. The score becomes
+
+```math
+\theta = -\langle c, \mathbf{u}\rangle - V/2, \qquad V = \text{the variance of } \langle c, \mathbf{u}\rangle .
+```
+
+Neither term can be evaluated before $`c`$ is known, yet every input they use can be fixed in advance. The first term is linear in $`\mathbf{u}`$. The second is linear in $`\mathsf{G}`$, and $`c`$ enters it only through public weights computed from $`cc^\ast`$. Both facts together allow shares of $`\mathbf{u}`$ and $`\mathsf{G}`$ to be dealt beforehand and shares of the score to be formed once $`c`$ is public.
+
+A *pool* is a batch of attempts prepared in advance for one signer set. Under Pingo's integer masks, each signer shares $`\mathsf{G}`$ once for every pool and $`\mathbf{u}`$ once for every attempt. A single proof from each signer for each pool, checked on shares before the message, establishes that every $`\mathbf{u}`$ is well formed, which here means a committed direction under a public rotation with a radius below a cap that a coin toss forces, as in Glaze. This prevents a cheating signer from choosing its vector after seeing $`c`$. As soon as $`c`$ is public, every signer works out its share of the summed score locally.
+
+## The hidden test
+
+Pingo opens the sum of the scores. For that sum to give no information about any key, each score is padded with noise up to one public variance. The difficulty is that a pad depends on both $`c`$ and the key. Its owner is the one party that can compute it, and not before the challenge is known, by which point it is too late for two rounds.
+
+This variant never opens the sum. The sum shows up only as $`v`$, which is the sum plus a uniform mask $`R`$, and nothing can be learned from $`v`$. The verdict is all that becomes public. Padding becomes unnecessary. Each honest score is normally distributed with mean $`-V/2`$ and variance $`V`$, which makes the mean of $`e^\theta`$ equal to 1 for any value of $`V`$. In consequence, the acceptance probability does not depend on the key, apart from a far tail that the security argument accounts for.
+
+Since garbled tables require small primes, $`v`$ is reduced modulo a product of six or seven of them. Masks are sums of seed-expanded pieces, and any piece reduces modulo any prime, so a signer derives its shares modulo each prime with no further messages.
+
+The range of $`v`$ is cut into about 19 arcs. Before the message, [a seed-based preprocessing engine](../across/seed-engine.md) prepares a hidden bit for each arc from $`R`$ and the secret exponential variable that the test compares with. The bit indicates whether a summed score that placed $`v`$ at the beginning of the arc would pass. The actual sum is larger by the distance separating $`v`$ from the start of its arc, and this distance is public and uniform. The test's threshold is thereby placed uniformly inside an arc, and a small fraction of the passes is lost to this.
+
+## Release
+
+Release copies two-round Moulin. The signers prepare a *list* of attempts while the message is yet to come, and step through it in order after the message has arrived. The commitments are opened before the message, and round 1 opens the *late coin*, a random shift that is applied to them. Next, each of $`f + 1`$ signers, the *speakers*, holds a garbled table. The speakers number one more than the corrupt parties, so not all of them can be corrupt. A table runs over the digits of $`v`$, beginning with labels that the signers compute by local products. The last digit chooses the arc and unlocks one row, and the hidden bit decides whether that row carries the speaker's accept seed or its reject seed. Between them, the speakers' accept seeds open the response and their reject seeds open the following attempt on the list. After an attempt passes, the leftover part of the list can be put toward a different message. In round 1 a speaker tests that the entries of the list are distinct and still free, and it marks them all in the act of sending. It gives one answer, and it frees later attempts on the list only upon being shown its own accept seed, and never twice. A repeated entry, a second answer or a reclaim on other evidence lays two challenges on one nonce, and two responses give the key ([the rules](../../proofs/pingo-two-rounds.md#7-rules-attacks-and-limits)).
+
+## Packed responses
+
+Each attempt on the list requires its response to be ready in round 2, and sending them all in full would inflate the traffic considerably. To keep the traffic down, the nonce is shared in advance as well, in a form in which responses can be packed.
+
+Response coefficients are 20 bits long. We work modulo two primes, 2,063 and 509, because their product covers that range. From the seeds, each signer obtains a mask modulo both primes. The nonce it draws lies in the residue class modulo 2,063 that cancels its mask. For a nonce this wide the residue is almost uniform in any case, so the restriction makes no difference. Nonce and mask then sum to zero modulo 2,063. Before the message the signer sends the residue of this value modulo 509, and the residue modulo 2,063 is never transmitted.
+
+Summed over the signers, the nonce is a public value minus a mask from seeds. The key has the same form, built from values sent once per pool modulo both primes. The response, being the nonce plus the challenge times the key, shares this form and is carried by a packed secret sharing: one point from each of the $`T`$ signers holds $`f + 1`$ coefficients of the response.
+
+## Security
+
+The argument handles static corruption of up to $`f`$ parties with the coordinator untrusted, and it models hash queries as classical. At its core it depends on MLWE with continuous errors, a lattice problem at parameters other than ML-DSA's. For keys generated as the standard specifies, it depends instead on the MLWE problem underlying ML-DSA-65 itself. In either case it also needs SelfTargetMSIS. The remaining machinery relies only on the standards: ML-KEM, identity signatures and a random oracle. The argument, [a theorem sketched as a sequence of games](../../proofs/pingo-two-rounds.md#5-the-theorem), is built from two earlier arguments plus one new step.
+
+Pingo contributes the masks, the check on shares and [the tilted draw](glaze.md#security). The tilted draw deals with a rare event in which the corrupt and honest signers' scores jointly clear the test's threshold, letting the test pass without the honest scores being read. The simulator puts slightly more weight on the random choices that favour the corrupt signers, which limits the argument's loss to the mean probability of this event.
+
+Single use comes from two-round Moulin. Although an attempt may appear on several lists, an earlier pass closes all but at most one of its listings. This lets the simulator fix the challenge, verdict and response at the opening of the commitment, and program them at the opening of the late coin.
+
+The new step is about the hidden test, and [the lemma on the hidden test](../../proofs/pingo-two-rounds.md#4-lemmas) proves it. For every key, a pass carries the weight that rejection sampling requires, while a failure carries no more than the weight the simulator assigns it. That weight is supplied by a new [*key check*](../../proofs/pingo-two-rounds.md#1-setting-and-tools), which tests the part of the key held by each signer and bounds $`V`$ for every challenge in use; the simulator works with the largest $`V`$ the check permits.
+
+The argument leaves three premises unresolved. The engine's program for the hidden bits exists only in outline. Pingo's lemma on keys is used with the new key check. Finally, the argument assumes the honest signers' samples (directions, vectors $`\mathbf{u}`$ and nonces) are exact, although no known program produces them exactly in fixed time.
+
+## Cost
+
+Bytes sent is where this variant gains, and nowhere else. By [a cost model](../../code/calc/variants/two_round_pingo_costs.py), at a mean of 2.15 rounds, it sends less than local tests like [Rime on a ramp](../test-split/rime-wider.md) for groups of seven signers and larger. In smaller groups it sends more. It has no lead for keys generated the way the standard specifies. The comparison also tilts toward this variant on key lifetime, since its argument covers fewer signatures than the proofs for local tests do and a longer lifetime pushes up its level, its number of attempts and its loss. At 5 of 7 a signer takes in about what it sends out, and at 17 of 25 three times that. If both sides use a centred row, local tests carry less traffic at every size, counting both directions. A pool is also large, and it can be used by one signer set only.
+
+[Frazil](frazil.md) draws Moulin's nonce from tables on seeds and needs nothing beyond the standards. If every key holder joins the preprocessing, Frazil sends more than this variant at five signers, slightly less at seven and considerably less from nine upward ([its costs](../../proofs/frazil.md#6-rows-and-costs)). If the signers are the only parties, it sends more than this variant up to thirteen signers and less at seventeen. [Two-round Graupel](graupel-lock.md#two-round-graupel), a sketch, tolerates the corruption of all but one party. In [Graupel by turns](graupel-turns.md), only a crew of $`f + 1`$ would work, and it also exists only as an idea. Pingo itself, with three or five rounds, is much cheaper. This variant offers two-round signing with local nonces under an honest majority.
+
+## Limitations
+
+- *The key is lost as soon as more than $`f`$ signers are corrupted.* The stores of any $`f + 1`$ signers of a set hold all its seeds and read the key off the recorded messages of one pool. This holds even for a pool that failed, and even when the stores leak at some later time.
+- *Security depends on the late coin and on the records the signers hold in memory,* given that commitments are public. Seeds may be written to disk. Points, nonces, tables and records are held in memory and never copied. If the coins are known, [searches over open sessions](../../proofs/lower-bounds/open-sessions.md) become possible. Cloning all honest speakers leads to one nonce being used with two challenges. Cloning one active signer before it commits reveals its part of the key, with neither a message nor an approval.
+- *The test must read the mask that the check reads.* $`R`$ is formed by summing one part from each speaker, a part that the speaker names among candidates taken from the seeds. Naming one part to the engine and a different one to the check lets a speaker shift the test. [A toy of the rules](../../code/calc/variants/two_round_pingo_inputs.py) plays this move. A test that is shifted far enough passes at a rate that depends on the honest part of the key.
+- *The variance term cannot be approximate.* If $`V/2`$ is rounded publicly, the error left behind depends on the key. To avoid this, $`\mathsf{G}`$ must be integral on the scale of $`v`$, a requirement that dictates how large the product of primes must be.
+- *Both rounds need a response from all $`T`$ signers.* A false message spoils an attempt or a pool, and it appears as a failed test. The signers abort, and no cheater is identified.
+
+## Related work
+
+The key, the well-formed vectors $`\mathbf{u}`$, the masks and the check come from [Pingo](pingo.md#related-designs-and-credit). The late coin, the labels, tables and rows, and the chain of attempts are borrowed from [two-round Moulin](moulin-two-rounds.md#credits), where their sources are credited. The variance term on shares is taken over from [the single-scalar test](one-scalar-test.md). The hidden bits are [one-time truth tables](../../references.md#ikmop13), and [*Beskar*](../../references.md#beskar) constructs such tables for ML-DSA's own tests. We owe to [Damgård and Thorbek](../../references.md#dt08) the idea of reading one integer sharing in several rings. This variant puts these parts together by means of well-formed local vectors under a hidden test, and of a residue that never needs to be sent. No protocol is known for two-round signing under Glaze's joint test with ML-DSA-87's verifier at 17 of 25 and sixteen corrupt parties. This is [an open problem](../test-split/corner-rounds.md#open-problem).
+
+In published work, [*TALUS*](../../references.md#talus) signs in two rounds under an honest majority, with each key capped at about $`2^{14}`$ attempts. [*THED*](../../references.md#thed) gives two-round signing at ML-DSA-44, secure against passive adversaries. [*Mithril*](../../references.md#mithril), for groups of up to six parties, signs in two rounds after the message in each run.

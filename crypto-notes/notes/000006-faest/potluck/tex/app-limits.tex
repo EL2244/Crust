@@ -1,0 +1,124 @@
+\section{Lower bounds and attacks on weakened protocols}\label{app:limits}
+
+Here we make precise the claims of \cref{sec:limits} that three costs of \proto are hard to avoid: the secret evaluation of much of the tree, the round before the opening, and single use. We also give attacks on nine variants of the protocol and its MPC. Each variant omits one rule. The proofs are written on paper and are not formalised in Lean.
+
+Notation follows \cref{app:scheme}. The relation below between a hidden leaf and the signing key is used repeatedly.
+Given an honestly computed signature and the key of its hidden leaf in some repetition $i$, one can compute all the strings of that repetition, their sum $u_i$, and then
+\begin{equation}\label{eq:leaf-to-key}w=d+c_i+u_i[0,\ell).\end{equation}
+The first $\secp$ bits of $w$ are the signing key.
+
+\subsection{A lower bound on secret evaluation of the tree}\label{app:hidden-work}
+
+Many leaves must be kept secret from every party, because the hidden leaves are not known until the last challenge is drawn. Doerner, Kondi and Rosenbloom~\cite{ep:2023/1381} prove a barrier of this kind for a class of proofs against all-but-one corruptions and note that the principle carries over to FAEST. Along the lines of their principle, we prove a quantitative bound for FAEST that holds when just one party is corrupted.
+
+\paragraph{Model.} The hash functions are random oracles and the block cipher inside $\PRG$ is an ideal cipher, while the public-key map $F$ remains a fixed function. A \emph{signing process} consists of any number of parties and a trusted functionality that knows the signing key. The parties and the functionality run an offline phase, receive a uniformly random message of $2\secp$ bits, run an online phase and output $\sigma$. $\Verify$ is then run on $\sigma$. Computation and communication are unlimited, but the whole run, $\Verify$ included, makes at most $q\le2^{64}$ queries to the hash functions and the cipher, and at most $q_{23}$ of these go to $\Hh_2^3$. Every query is made by a party, by the functionality or by $\Verify$. The functionality models any way of evaluating AES under a key that no party sees, for example a dealer, MPC or homomorphic encryption. Evaluating a garbled AES circuit counts as a query of the functionality.
+
+\paragraph{Safe signatures and secret work.} The signature $\sigma$ is \emph{safe} if $\Verify$ accepts it and, for each repetition $i$, some key $k^*_i$ satisfies both of the following.
+\begin{enumerate}[nosep,label=(\roman*)]
+\item The commitment in $\LC_{\iv,i}(k^*_i)$ is that of the hidden leaf, applying \eqref{eq:leaf-to-key} to this leaf yields the signing key, and the commitments in the repetition are distinct.
+\item Neither $\Verify$ nor any party has queried the cipher under $k^*_i$.
+\end{enumerate}
+Condition~(i) restricts the theorem to signatures computed honestly from distinct leaves, and places no restriction on how the leaves were generated or which counter was used. Signatures made by a single signer satisfy it except with negligible probability. When (i) holds, condition~(ii) is necessary for security against one passively corrupted party, because a party can run $\Verify$ and then try every key that it has used, applying \eqref{eq:leaf-to-key} to each.
+
+Computing $\LC_{\iv,i}(k')$ encrypts $b\le8$ blocks under the key $k'$, where $b=2\secp/128$ for the EM sets and $b=4\secp/128$ for the AES sets. A cipher query in either direction \emph{touches} $(\iv,i,k')$ if its key is $k'$ and its plaintext is one of these blocks. The \emph{secret work} of a run is the number of pairs $(i,k')$ such that the functionality has touched $(\iv,i,k')$, with $\iv$ taken from $\sigma$.
+In \proto the secret work comes to roughly $L$, and it is all done in the offline phase.
+
+\begin{theorem}\label{thm:hidden-work}
+For every signing process for FAEST or \FP and every $m\ge0$, the event that $\sigma$ is safe and the secret work is at most $m$ has probability at most
+\[\frac{q_{23}\bigl((m/\tau)^\tau+2L\bigr)}{2^\secp}+\frac{(\tau+1)q^2}{2^{2\secp}}.\]
+For FAEST, if the secret work counts only the queries of the online phase, the probability is at most this bound plus $9\tau q^2/2^{128}$.
+\end{theorem}
+
+\begin{proof}
+All leaf commitments are fixed before $\ch_3$ is drawn, so $\ch_3$ must fall, in every repetition, on a leaf that the trusted functionality has evaluated. In FAEST, $z_1$ begins with $\mu$ rather than $\lbl$ and $z_3$ does not contain $\mu$, and in both schemes $z_1$ contains the input of $\Hh_4$. For the first claim, let $\Hh_0$ and $\Hh_4$ be arbitrary fixed functions. We bound three events, and show that a safe signature with little secret work needs one of them.
+
+\emph{Collisions and early fields.} The first event is that a new answer of $\Hh_1$, $\Hh_2^1$ or $\Hh_2^2$ equals an earlier answer of the same oracle, or a hash value that occurs as a field in a query made so far. The fields in question are $h_0,\dots,h_{\tau-1}$ in a top-level input of $\Hh_1$, $\com$ in $z_1$, $\ch_1$ in $z_2$ and $\ch_2$ in $z_3$. Each answer has at least $2\secp$ bits and at most $(\tau+1)q$ targets, so this event has probability at most $(\tau+1)q^2/2^{2\secp}$.
+
+\emph{Linked queries.} The first query of a point $z_3$ to $\Hh_2^3$ is \emph{linked} if, at each step from $\ch_2$ to $z_2$, from $z_2$ to $z_1$ and from $z_1$ to the leaf commitments, a preimage exists among the earlier queries and is unique. A linked query determines a list $(\com_{i,j})$ and, through $z_1$, also $\iv$. If the first event does not occur and $\Verify$ accepts, then the $z_3$ of $\Verify$ was linked, with the commitments and the $\iv$ that $\Verify$ uses.
+
+\emph{Untouched keys.} The second event is that, for some linked query, some $\com_{i,j}$ is the commitment in $\LC_{\iv,i}(k')$ for a key $k'$ such that $(\iv,i,k')$ was untouched before that query. Conditioned on the earlier part of the run, the $b$ ciphertext blocks of such a key take any particular value with probability at most $(2^{128}-q-b)^{-b}\le2\cdot2^{-128b}$. In the EM sets a single value of these blocks yields $\com_{i,j}$, and in the AES sets $2^\secp$ values do. In both cases the key fits with probability at most $2\cdot2^{-2\secp}$. With $2^\secp$ keys, $L$ leaves and at most $q_{23}$ linked queries, the event has probability at most $2q_{23}L/2^\secp$.
+
+\emph{The challenge.} For a linked query, let $J_i$ be the set of $j$ such that $\com_{i,j}$ is the commitment in $\LC_{\iv,i}(k')$ for some $(\iv,i,k')$ that the trusted functionality touched before the query. The third event is that, for some linked query, $\sum_i|J_i|\le m$, the answer ends in $\wg$ zero bits, and $\Delta_i\in J_i$ for every $i$. The sets $J_i$ depend only on the cipher and on what happened earlier in the run, and the answer is independent of both. At most $\prod_i|J_i|\le(m/\tau)^\tau$ answers qualify, so the event has probability at most $q_{23}(m/\tau)^\tau/2^\secp$.
+
+\emph{The first claim.} Let $\sigma$ be safe with secret work at most $m$, and let neither of the first two events occur. Consider the first query at the $z_3$ of $\Verify$. Each $(\iv,i,k^*_i)$ had been touched before it, and by~(ii) it was the trusted functionality that touched it. Hence $\Delta_i\in J_i$ for every $i$. Since the commitments in a repetition are distinct, each pair $(i,k')$ contributes at most one element to $J_i$, and $\sum_i|J_i|\le m$. The third event has therefore occurred.
+
+\emph{The second claim.} We show that no offline query touches the $\iv=\Hh_4(\ivp\cat\mu)$ that $\sigma$ uses. Because the message is drawn after the offline phase, the probability that this phase queried $\Hh_2^0$ at $\pk\cat\msg$ or $\Hh_4$ at a point ending in $\mu$ is at most $2q/2^{2\secp}$. Each plaintext is a leaf block for at most $b\tau$ values of $\iv$, so the offline phase touches at most $8\tau q$ values of $\iv$. A new answer of $\Hh_4$, of which there are at most $q$, lands on one of them with probability at most $8\tau q/2^{128}$. The total is at most $9\tau q^2/2^{128}$.
+\end{proof}
+
+The case $m=0$ shows that parties that use AES only as a black box, under keys known to them, cannot sign safely. The same case shows, for FAEST, that an offline dealer is of no help to such parties unless it hands them some means of evaluating AES in secret, such as a garbled circuit. Concretely, with EM-128f, $q_{23}=2^{32}$, $q=2^{54}$ and $m=L/4=576$, each of the two bounds is less than $2^{-9}$. A protocol for this set that stays within these query limits has to evaluate over a quarter of the leaves in secret. The sets 128s and EM-128s have only $\tau=11$ repetitions: there the bounds are void at $m=L/4$ and fall below $2^{-9}$ at $m=L/9$. For FAEST, this secret evaluation has to take place after the message is known. Direct signing (\cref{sec:unmodified}) incurs this cost online, and \FP shifts it to the offline phase. The dependence on $q_{23}$ is unavoidable: signers can evaluate some leaves in the clear and then search for a counter whose challenge hides none of these leaves.
+
+The theorem counts leaves, each of which may cost a single block, and gives no bound on rounds or communication. In the example it asks for more than 576 blocks in secret, whereas \proto encrypts about $10L\approx23\,000$ for each presignature: two for each inner node, two for each leaf commitment and six for each string. It is for classical queries, and the last term of the second claim comes from the 128 bits of $\iv$, so that claim is void from $q=2^{61}$ on at every security level. Signers of unmodified FAEST might, say, attempt to evaluate a circuit garbled in advance, and we do not analyse this approach. The model does not cover protocols that exploit the structure of AES, or protocols whose signatures are valid yet violate~(i).
+
+\subsection{Forgery from a predictable challenge}\label{app:birthday}
+
+Were $a$ opened during presigning and Round~1 left out, the last challenge for any message could be computed before the tree is opened, and a birthday search would then produce a forgery.
+
+\begin{proposition}\label{prop:birthday}
+Change the game of \cref{def:pre} so that, before it calls $\textup{\OFin}(j,\cdot)$, the adversary can compute for any message the challenge $\ch_3$ that this call would produce. In the random oracle model the adversary can then forge with probability at least $1/2$, by computing $N=1+\lceil\sqrt{2\ln2\cdot|\Adm|}\,\rceil$ challenges and making one call to each of \textup{\OPre} and \textup{\OFin}. In particular, if \textup{\OPre} returns $a$, the search makes an expected $N/\padm\approx1.18\sqrt{2^\secp/\padm}$ queries to $\Hh_2^3$.
+\end{proposition}
+\begin{proof}
+The adversary works out the challenges of $N$ messages. It passes over any message whose digest it has already met, and any message for which every counter fails. The challenges are independent and uniform in $\Adm$, so two of them coincide with probability at least $1-\exp(-N(N-1)/(2|\Adm|))\ge1/2$. The adversary obtains $a$ and a signature on the first of the two messages, and then swaps in the counter and the mask of edit~C3 that belong to the second message. The message enters every other field only through $\ch_3$, so the outcome is what $\Finish$ would have returned for the second message.
+\end{proof}
+
+By sampling (\path{faest-v3-security/python/first/estimate_padm.py}) we obtain $\log_2(1/\padm)=12.39$, $8.64$, $11.84$ and $9.33$ for the sets 128s, 128f, EM-128s and EM-128f. The search accordingly costs $2^{70.4}$, $2^{68.6}$, $2^{70.2}$ and $2^{68.9}$ hash calls on these four sets, in the same order. Using cycle finding, the search requires little memory and only a small constant factor more work. If $\OPre$ returns $a$, a quantum forger can tabulate the challenges of some messages and run Grover's search for a further message and counter that match one of them~\cite{BHT98}, since $\Verify$ accepts any admissible counter. This takes of the order of $(2^\secp/\padm)^{1/3}$ queries, about $2^{46}$ at $\secp=128$, with quantum access to a table of up to $2^{37}$ entries. A single corrupt signer can run the search in a one-round protocol where each signer computes by itself which nodes to release.
+
+For Schnorr signatures with presignatures, the same search is the simplest case of the generalised birthday attack that Shoup reviews~\cite[\S2.3]{ep:2023/1019}. The search does not threaten FROST: its challenge has twice the length, and a hash of the message re-randomises its nonce~\cite{ep:2020/852}. We have no method for re-randomising a committed tree. The attack does not rule out a single online round at the lower security that it leaves. Nor does it rule out a single round in which nobody learns the challenge until the signers have answered, whether by garbling the counter search or by changing the scheme further. For ML-DSA, note~000001 proves in Lean a bound of this kind for all one-round signers that query the hash as an oracle, against a corrupt coordinator and a corrupt signer on another host, and lists the known ways around it~\cite[\path{ideas/walls/rounds.md}]{note1}.
+
+\subsection{Necessity of single use}\label{app:sets}
+
+Two digests with complete requests are enough to recover the key. The condition in \cref{def:single} is therefore necessary for \proto. Any protocol that fixes the tree in advance has the same problem. It has been observed for one-time hash-based keys~\cite{ep:2022/241,ep:2026/2142,ep:2026/2238} and is the basis of an attack on an earlier version of a threshold scheme for ML-DSA~\cite{ep:2026/1668}. FROST avoids it because every signer supplies its own nonce and can decline to use it twice.
+
+To state the result for an arbitrary protocol, let presigning fix one output of $\PreSign$ and leave each party and the coordinator with some state. A set $Q$ \emph{can finish} the presignature on a message if, starting from that state, the coordinator obtains the result of $\Finish$ from a run whose only participants are the coordinator and the members of $Q$. In that run the members may send one another arbitrarily many messages and keep records of any kind.
+The argument behind part~(b) of the proposition comes from Kelsey, Lang and Lucks~\cite{ep:2022/241}.
+
+\begin{proposition}\label{prop:sets}
+Suppose that, for some presignature, $\Finish$ succeeds on each of two messages and the two challenges differ. In each of the following cases, an adversary in control of the coordinator and the network can recover the key.
+\begin{enumerate}[nosep,label=\textup{(\alph*)}]
+\item The protocol is \proto, and each of the two digests has a complete request in the presignature's session.
+\item The protocol is arbitrary, some set $Q$ can finish the presignature on the first message and some set $Q'$ can finish it on the second, and $Q\cap Q'$ contains only corrupt parties.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+It suffices for the adversary to obtain both signatures. Two different challenges hide different leaves in at least one repetition. One of the signatures therefore reveals a leaf that the other hides, and \eqref{eq:leaf-to-key} applies.
+
+(a) The adversary proceeds as follows for each of the two requests. It computes the answers of the corrupt members of the request's quorum, adds the answers of the honest members, and obtains the ticket. The honest members have finished presigning, and the ticket carries their MACs, so they answer Round~2. The honest and corrupt members jointly hold at least $t$ shares of each revealed node.
+
+(b) The adversary has $Q$ sign the first message. It then rolls back the coordinator and the parties in $Q\cap Q'$ to their earlier states and has $Q'$ sign the second. The honest members of $Q'$ were not involved in the first run, so the second run also succeeds.
+\end{proof}
+
+\paragraph{Quorum size.} By part~(b), security against $t-1$ corruptions requires that two sets that can finish one presignature on different messages have at least $t$ members in common. Two subsets of $S$ of size $h$ can intersect in as few as $\max(0,2h-|S|)$ members. If every such subset can finish on any message, security requires $h\ge(|S|+t)/2$, as for one-time signatures~\cite[\S1]{ep:2026/2142}. For $h=t$ the condition reduces to $|S|=t$. \Cref{prop:single} shows that this bound suffices for \proto if the honest signers keep their records and answer only requests whose quorums meet it.
+
+\paragraph{Consensus and external parties.} Since the members may exchange arbitrary messages, the bound extends to all consensus protocols that the signers run among themselves. For instance, Byzantine consensus in a 4-of-7 group usually decides with five votes, so three corrupt signers can have one message decided with two of the honest signers and another message with the other two. Part~(b) does not apply if both sets consult a party outside the adversary's control, such as an external log, or a trusted coordinator over authenticated channels. If that party is corrupt, $\max(0,2t-|S|)$ corrupt signers suffice to recover the key even if the others keep their records, and none are needed if they do not.
+
+\subsection{Attacks on weakened variants}\label{app:rules}
+
+\Cref{tab:rules} gives nine rules of \cref{fig:protocol} and of the MPC, and for each rule the attack that omitting it makes possible.
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{@{}rll@{}}\toprule
+& Rule dropped & Result\\\midrule
+1 & The caller ensures single use & key from one session\\
+2 & Round~1 has masks that depend on $Q$ and $\mu$ & key from one session\\
+3 & $a$ stays secret until Round~1 & forgery in $2^{68.9}$ hash calls\\
+4 & Signers check a MAC that covers $a$ and $\mu$ & key from one session\\
+5 & Signers store $\ch_2$ themselves & key from one session\\
+6 & Signers find the counter themselves & key from one session\\
+7 & The functionality $\Fabb$ checks the key (step P2) & key in $2^{128}/\qp$ trials after $\qp$ sessions\\
+8 & The functionality $\Fabb$ verifies its multiplications & key from one session\\
+9 & The key check is multiplied by $\omega$ & key from two failed checks\\\bottomrule
+\end{tabular}
+\caption{Attacks on weakened variants of \proto, with parameter set EM-128f and a 3-of-5 group that has a single pool. The corrupt parties are the coordinator and one signer. Except in the first row, single use holds. The cost of the forgery is given for success probability $1/2$.}\label{tab:rules}
+\end{table}
+
+\paragraph{Fixing the message (rows 1--3).} Row~1 is \cref{prop:sets}, and row~3 is \cref{prop:birthday}. For row~2, suppose first that there are no masks. The coordinator names the four honest signers as the quorum, and sends one message to two of them and another message to the remaining two. Both requests are incomplete, but the corrupt signer provides the third share of each ticket. Agreement on the message prevents this attack, whereas agreement on the quorum, or a requirement of large quorums, does not. If the masks cover $\mu$ but not $Q$, or $Q$ but not $\mu$, and signers accept any quorum, the answers for several quorums can be combined into both tickets.
+
+\paragraph{Opening the tree (rows 4--6).} The coordinator obtains one signature and then repeats Round~2 with a different $a$, message, $\ch_2$ or admissible counter. The signers then compute a second challenge and open the tree a second time. For the same reason a signer must protect its stored $\ch_2$ against alteration and the whole of Round~2, from the check of the MAC to the release, against faults (\cref{tab:failures}): with $t-1$ corruptions, the key can be computed from one honest answer for the correct challenge and one for an incorrect challenge.
+
+\paragraph{The functionality $\Fabb$ (rows 7--9).} Rows 7 and~8 show that verifying the final signature is not sufficient. If the witness in $\Fabb$ is invalid, the opened $a_0$ differs from the value that $\Verify$ computes by $\Delta^7$ times a known linear combination of the violated constraints. A failed session thus reveals $\secp$ linear equations over $\F_2$ on their values. In rows 7 and~9 the corrupt signer is one of those that input key shares, and sessions are not batched.
+\begin{itemize}[nosep]
+\item In row~7 the corrupt signer shifts the key by a new offset $e$ in each session and learns a fixed 128-bit function of $k+e$. Each session adds one target to a single key search.
+\item In row~8 it flips an output bit of a seventh-round S-box during the computation of the witness and learns the resulting difference before the last round. Differential fault analysis then narrows the candidates for the key to a short list.
+\item In row~9 it shifts $k$ by $1$ in one session, which makes step P2 open $\xi$, and shifts $\xi$ by $1$ in another, which makes P2 open $\xi^2+\xi+1+k$.
+\end{itemize}
+
+\paragraph{Implementation.} The table gives calculated costs. All nine attacks are carried out by \texttt{potluck/scripts/attacks.py} against a model of the protocol in which $\Fabb$ is a trusted party; the same script confirms that every one of them fails against the full protocol. In row~8 the script hands the faulty witness directly to the trusted party, which in the full protocol refuses it by definition. For row~3 it cuts the hash of the third challenge down to 24 bits, and for row~7 it searches over 16 bits of the key.

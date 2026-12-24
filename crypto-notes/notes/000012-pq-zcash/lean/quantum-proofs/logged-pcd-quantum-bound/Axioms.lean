@@ -1,0 +1,102 @@
+import ClockJoinStatements
+import ClockStatementsLemmas
+import ClosedInstances
+import DefinitionStatements
+import InstanceStatements
+import KeyedStatements
+import MainStatements
+import WideModelInstances
+import WiderStatements
+#print axioms LoggedPcdResults.order
+#print axioms LoggedPcdResults.ridge_inverse
+#print axioms LoggedPcdResults.ridgeIdentity
+#print axioms LoggedPcdResults.test_bounds_form
+#print axioms LoggedPcdResults.search_bounds
+#print axioms LoggedPcdResults.dephase_bounds
+#print axioms LoggedPcdResults.fork_sites
+#print axioms LoggedPcdResults.filter_test
+#print axioms LoggedPcdResults.bad_challenge_bound
+#print axioms LoggedPcdResults.game_injective
+#print axioms LoggedPcdResults.fill_bound_par
+#print axioms LoggedPcdResults.fill_bound_form
+#print axioms LoggedPcdResults.collide
+#print axioms LoggedPcdResults.trace_character
+#print axioms LoggedPcdResults.read_bound
+#print axioms LoggedPcdResults.witness_means
+#print axioms LoggedPcdResults.parameters
+#print axioms LoggedPcdResults.programs
+#print axioms LoggedPcdResults.name_bound
+#print axioms LoggedPcdResults.name_bound_read
+#print axioms LoggedPcdResults.depth_zero_bound_form
+#print axioms LoggedPcdResults.main_extraction_bound
+#print axioms LoggedPcdResults.classical_fork_bound
+#print axioms LoggedPcdResults.classical_main_extraction
+#print axioms LoggedPcdResults.forks_plain
+#print axioms LoggedPcdResults.forks_flags
+#print axioms LoggedPcdResults.parameters_wide
+#print axioms LoggedPcdResults.final_measurement
+#print axioms LoggedPcdResults.programs_wide
+#print axioms LoggedPcdResults.main_extraction_later
+#print axioms LoggedPcdResults.node_bottom_read_bound_form
+#print axioms LoggedPcdResults.programs_chain
+#print axioms LoggedPcdResults.whole_chain_bound
+#print axioms LoggedPcdResults.clock_error_weights
+#print axioms LoggedPcdResults.clock_error_test
+#print axioms LoggedPcdResults.clock_error_forks
+#print axioms LoggedPcdResults.clock_error_bad
+#print axioms LoggedPcdResults.clock_error_read
+#print axioms LoggedPcdResults.clock_error_read_par
+#print axioms LoggedPcdResults.clock_error_side
+#print axioms LoggedPcdResults.clock_error_sum
+#print axioms LoggedPcdResults.error_term_rounded
+#print axioms LoggedPcdResults.clock_error_bound
+#print axioms LoggedPcdResults.clock_error_programs
+#print axioms LoggedPcdResults.clock_error_params
+#print axioms LoggedPcdResults.main_extraction_keyed
+#print axioms LoggedPcdResults.slotRoundBound
+#print axioms LoggedPcdResults.concrete_hypotheses
+#print axioms LoggedPcdResults.wide_model
+#print axioms LoggedPcdResults.depth_zero_later
+#print axioms LoggedPcdResults.slotRoundBound_type
+#print axioms LoggedPcdResults.realisation
+#print axioms LoggedPcdResults.later_programs
+#print axioms LoggedPcdResults.later_string_instance
+#print axioms LoggedPcdResults.curve_agreement
+#print axioms LoggedPcdResults.ligero_hypotheses
+#print axioms LoggedPcdResults.ligero_leaf
+#print axioms LoggedPcdResults.ligero_leaf_complete
+#print axioms LoggedPcdResults.main_extraction_rounded
+#print axioms LoggedPcdResults.chain_hypotheses
+#print axioms LoggedPcdResults.chain_extraction
+#print axioms LoggedPcdResults.chain_sound
+#print axioms LoggedPcdResults.chain_classical
+#print axioms LoggedPcdResults.chain_clock
+#print axioms LoggedPcdResults.chain_whole
+#print axioms LoggedPcdResults.chain_one_read
+#print axioms LoggedPcdResults.chain_complete
+#print axioms LoggedPcdResults.chain_broken
+#print axioms LoggedPcdResults.flat_instance
+#print axioms LoggedPcdResults.flat_cheat
+#print axioms LoggedPcdResults.merkle_instance
+#print axioms LoggedPcdResults.merkle_collides
+#print axioms LoggedPcdResults.chain_numbers
+#print axioms LoggedPcdResults.chain_numbers_hash
+#print axioms LoggedPcdResults.game_collision
+#print axioms LoggedPcdResults.superposition_query
+#print axioms LoggedPcdResults.fill_instance
+#print axioms LoggedPcdResults.WideInstances.rel_nontrivial
+#print axioms LoggedPcdResults.WideInstances.main_instance
+#print axioms LoggedPcdResults.WideInstances.zero_instance
+#print axioms LoggedPcdResults.WideInstances.read_instance
+#print axioms LoggedPcdResults.WideInstances.whole_instance
+#print axioms LoggedPcdResults.WideInstances.later_instance
+#print axioms LoggedPcdResults.inv_extraction
+#print axioms LoggedPcdResults.inv_classical
+#print axioms LoggedPcdResults.inv_clock
+#print axioms LoggedPcdResults.inv_sound
+#print axioms LoggedPcdResults.testPar_eighth
+#print axioms LoggedPcdResults.testPar_small
+#print axioms LoggedPcdResults.invLeaf_is
+#print axioms LoggedPcdResults.invLeaf_accepts
+#print axioms LoggedPcdResults.symLeaf_is
+#print axioms LoggedPcdResults.symLeaf_good

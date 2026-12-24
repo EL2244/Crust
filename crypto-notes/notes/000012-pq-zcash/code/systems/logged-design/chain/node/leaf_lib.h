@@ -1,0 +1,6 @@
+// leaf_lib.h: what a slot reads of the leaf
+struct LS{int ks,t,NB,C0,CS,LV,SL,xs,sc,NPW,md,NP3,DL,kd,th,ZL,mu,wd,oP,oG,oP1,oP2,oP3,oV,oV0,oZ,oN,oC,oS,BSZ,stm,wit,pz0,pz1,M3,H24,NSY,tnz,beta,ndg,pcw,sd,oH,oid,hds,om,osl,ms; unsigned char S3[128];};
+struct alignas(64) LW{__m128i y0,la[1792],X1[320],Xb[192],X3[640],WE[64],AL[1664],Psi[256],XT[1792],xi,th,rw[8],gz[4],be[64]; int x[64]; unsigned short m[64]; unsigned char lk[32],nx[32];}; // AL by place in the message
+struct alignas(64) NV{__m512i F1[5][16],F2[3][16],F3[10][16],Fv[26][16],Fx[26][16],F0[4][16],F0x[4][16],Fp[28][16],Fy[12][16],G[28][16],be[16],lq[16]; unsigned long phi[16][16]; __m128i D[2304],c4[4],TB[68],db[40];}; // a node's weights on the places of a leaf's body, the same for all its slots
+struct LF{void(*init)(const unsigned char*,LS*); int(*check)(const void*,const unsigned char*,const unsigned char*); int(*derive)(const void*,const unsigned char*,unsigned char*,int*,void*);
+ int(*rec)(const void*,const unsigned char*,LW*); int(*big)(LW*,void*,void*); int(*nv)(const void*,const unsigned char*,LW*,const NV*,int,void*); size_t(*wire)(unsigned char*,unsigned char*,int); int(*wflag)(const void*); void(*ty)(const unsigned*,unsigned char*); void(*defer)(void*);};

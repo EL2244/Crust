@@ -1,0 +1,69 @@
+\section{Sorting a truth table that nobody can see}\label{sec:idea}
+
+The special problem is the \emph{collision problem}: given a circuit $f$ that is either one-to-one or exactly two-to-one, decide which. To begin with, we settle for losing one bit. From an attacker who notices the loss, we want to build an algorithm that is right about every~$f$.
+
+For any circuit $g$, the symbol $\Obf(g)$ will mean an obfuscation of $\sigma\circ g\circ\pi$ in which the keys are fresh and the output of $g$ is padded with zeros. Write $\Tr_j$ for the circuit that deletes the last $j$ bits of its input. Then an injective key is $\Obf(\Tr_0)$, and a key that loses one bit is $\Obf(\Tr_1)$.
+
+We will view a circuit as its truth table, in which each input has one entry. The permutation $\pi$ rearranges the entries, while $\sigma$ renames the values. These operations can take any two-to-one table to any other, such as the table $0,0,1,1,2,2,\dots$ of $\Tr_1$. So if the permutations were truly random and the obfuscator revealed only the function, then $\Obf(f)$ would be a perfectly good lossy key for a two-to-one $f$. For a one-to-one $f$ it would be a perfectly good injective key. We could show the attacker many samples of $\Obf(f)$ and learn from its answers which kind $f$ is.
+
+Our algorithm does essentially this, but it takes work to prove from iO that the attacker treats these samples like real keys.
+
+\subsection{One swap goes unnoticed}
+
+The permutation of Shmueli and Zhandry has a special property. For any two neighboring outputs, its key can be converted into one that computes either $\pi$ itself or $\pi$ with those two outputs swapped, and the converted key does not reveal which. Observe that a swap at the end of $\pi$ is equivalent to a swap at the start of $g$, and that iO hides which way the program is written. A swap of two neighboring entries in the table of $g$ therefore has no visible effect on $\Obf(g)$. By chaining these steps we can swap any two entries. As for $\sigma$, it is the inverse of such a permutation, so it hides swaps of its inputs. Those swaps rename the values of~$g$.
+
+The attacker gets a slight advantage at each step. Under subexponential security, longer keys make that advantage exponentially small and do not change the size of the table. We are thus free to take exponentially many steps, enough to sort the entire table of $f$ and bring it to the form $0,0,1,1,2,2,\dots$.
+
+The circuits that these steps pass through, on the other hand, must not be large. An obfuscator does not hide the size of a program, so every intermediate table has to be computed within the fixed, polynomial size of a real key's program. An ordinary sort would move the smallest entry to the front and displace the entry that was there. After exponentially many of these moves, there is no evident way to compute where everything has gone.
+
+In their own long chains of swaps, Shmueli and Zhandry keep the programs small by requiring small circuits for the rearrangement so far and for its inverse. That condition is too strong for us. Circuits that sort $f$ and undo the sort would find the partner that collides with any given input. They would be a trapdoor for $f$, and an arbitrary $f$ might not have one. The good news is that the programs only have to compute the half-sorted \emph{table}. They do not have to keep track of which entry went where.
+
+\subsection{Sort into a blank row}
+
+Assume the table has a second row, as long as the first, in which every entry is the same blank symbol $\bot$. We move the entries of $f$ across in increasing order of value, breaking ties by position, and fill the blank row from the left. Each move is a swap with a blank. Whenever we reach a new value, we rename it to the next of the labels $0,1,2,\dots$. Figure~\ref{fig:sorting} illustrates the process.
+
+\begin{figure}[ht]
+\centering
+\newcommand{\stage}[4]{\begin{scope}[xshift=#1cm]
+\foreach \val [count=\i from 0] in {#2}{\draw (0.56*\i,0.8) rectangle ++(0.56,0.56);\node at (0.56*\i+0.28,1.08) {$\val$};}
+\foreach \val [count=\i from 0] in {#3}{\draw[fill=black!8] (0.56*\i,0) rectangle ++(0.56,0.56);\node at (0.56*\i+0.28,0.28) {$\val$};}
+\node[text height=1.6ex,text depth=0.3ex] at (2.24,-0.45) {#4};
+\end{scope}}
+\begin{tikzpicture}[>=Stealth,font=\small]
+\stage{0}{65,17,88,17,42,88,65,42}{\bot,\bot,\bot,\bot,\bot,\bot,\bot,\bot}{at the start}
+\stage{5.4}{65,\bot,88,\bot,\bot,88,65,\bot}{0,0,1,1,\bot,\bot,\bot,\bot}{half way}
+\stage{10.8}{\bot,\bot,\bot,\bot,\bot,\bot,\bot,\bot}{0,0,1,1,2,2,3,3}{at the end}
+\foreach \x in {4.66,10.06}{\draw[->] (\x,0.68)--++(0.56,0);}
+\end{tikzpicture}
+\caption{Sorting a two-to-one function $f$ on eight inputs. Half way through, the upper row is ``$f$, but blank where its value is at most $42$'', and the lower row is ``$\Tr_1$, but blank after four entries''.}\label{fig:sorting}
+\end{figure}
+
+At every moment during the sort, both rows are easy to compute. An entry has left the upper row if and only if it lies below a threshold in our order, and we can test this with one evaluation of $f$. The lower row is an initial piece of $0,0,1,1,2,2,\dots$, regardless of which entries went into it. This last fact depends on every value occurring exactly twice.
+
+The threshold and the length of the piece may be very hard to compute, but because they are short, they can be wired into a small circuit. For the purposes of the proof, this circuit merely has to exist. The sort is never performed, not even by our algorithm for the collision problem.
+
+By the end, every trace of $f$ has vanished. We would have reached the same two rows by sorting $\Tr_1$, so from here we run that sort backwards. We finish with $\Tr_1$ in the upper row and with the lower row blank again.
+
+\subsection{Where the blank row comes from}
+
+A real key has no blank row, and a function that was blank on half of its inputs would be noticed immediately. For that reason we arrange to have plenty of rows. Give $f$ another $\ell$ input bits $z$, which it copies to the output:
+\[
+\hat f(z,w)=\bigl(z,f(w)\bigr).
+\]
+This function is still one-to-one or two-to-one. Its table has $2^\ell$ rows, one for each $z$, all of them copies of~$f$.
+
+An argument of Sahai and Waters~\cite{SW14} shows that, among so many rows, a secret one can be made blank without the change being noticed. Let the program output $\bot$ whenever $G(z)=y$, where $G$ is a pseudorandom generator. For a random $y$, this almost surely never happens and the function is unchanged. For a $y$ that is an output of $G$, some row is blank. The attacker cannot tell which case it is in.
+
+Since this row is blank again after each sort, we can use it for all the other rows in succession and finally remove it by the same argument.
+
+The number two was not essential to any of this. A circuit is \emph{regular} if all its values occur equally often. For every regular circuit $f$ that fits comfortably into the program, and whose values occur $2^j$ times each, we find that
+\begin{equation}\label{lossy-tdf-from-io-szk:eq:informal}
+\Obf(\hat f)\ \text{ is indistinguishable from }\ \Obf(\Tr_j).
+\end{equation}
+In words, after a regular circuit has been repeated in many rows and put between the permutations, it reveals only how many bits it loses (Theorem~\ref{lossy-tdf-from-io-szk:thm:regular}).
+
+\subsection{From one lost bit to almost all}
+
+An attacker who notices the loss of $n-r$ bits must, for some $j$, notice the difference between losing $j$ bits and losing $j+1$. Given an instance $f$ of the collision problem, we add $j$ more input bits that it ignores. Depending on the answer, it now loses either $j$ bits or $j+1$, and by~\eqref{lossy-tdf-from-io-szk:eq:informal} the attacker tells us which.
+
+The input of $f$ and the index of the row need space alongside the ignored bits, and that space is the $r$ bits that a lossy key keeps. Thus an attacker of size polynomial in $n$ solves all instances of size up to $r/2$. This contradicts the worst-case hardness of the collision problem whenever $r$ is a power of $n$, however small.

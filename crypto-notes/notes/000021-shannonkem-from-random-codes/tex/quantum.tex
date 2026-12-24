@@ -1,0 +1,53 @@
+\section{Security against quantum attackers}\label{sec:quantum}
+The classical proof is built on one fact, that an attacker with advantage $p$ is seen to hash the message with probability at least~$p$. The same statement about a quantum attacker is false. Supposing she is able to find the message, she can choose to do so only in a faint branch of her superposition, with amplitude~$p$. There she hashes it and uses the sign of the branch to record whether she was given the real shared key, before undoing her work. Through interference with a branch that did nothing, she reaches an advantage of about~$2p$. Nevertheless, a solver that measures her queries catches the message with probability only~$p^2$, so it is back to needing $1/p^2$ runs. Jiang, Zhang and Ma~\cite{JZM21} describe an attacker of this kind and prove that no reduction avoids the square if it runs her once and measures her query.
+
+We respond in two ways: by accepting the square, and by running the attacker backwards.
+
+\subsection{The assumption}
+Since Grover's search parallelizes badly, the cost of a quantum attack varies with how long it may run. Under a depth limit $D$, key search on AES-128 takes about $2^{157}/D$ gates~\cite{JNRV20,NIST22}. Gates times depth will also be our measure for decoding. We fix a value for this product and an amount of classical work, and assume that no quantum algorithm finds the errors with probability $1/2$ within those limits (Assumption~\ref{shannonkem-from-random-codes:ass:quantum}). The baseline is now the product for Grover's search on Prange's algorithm~\cite{Ber10}, counted as though a whole iteration were one gate.
+
+The problem, to find the errors in a random code, is unchanged. The assumption is made for two instances, one for the public key and one for the ciphertext, which have 7 to 15\% more columns than the instances in the scheme. After guessing which columns it can drop, the solver uses the attacker to test the guess. The extra columns raise both the assumed cost and the baseline. To give an example, the first result below assumes a product of $2^{245.8}$ for the ciphertext of \SKi, where the baseline is $2^{293.8}$ and the margin is 48 bits.
+
+Because the solver runs the attacker many times, the assumption must hold against more than single circuits. It concerns classical programs that control a quantum computer. A program's depth is defined as the greatest number of layers of gates between consecutive moments when it holds only classical data. Qubits may wait during classical steps at no cost. The programs, which can restart any number of times, have classical memory and a random function of their own. Neither they nor the attacker can read memory at an address in superposition, except by building it from gates.
+
+\subsection{Two results}
+A \emph{general attacker} is a program in the sense above. She is free to mix quantum gates, measurements and classical computation, to hash in superposition, and to make up to $2^{64}$ classical decapsulation queries. A \emph{one-circuit attacker} does her classical computation and makes all her decapsulation queries first. She then runs a single quantum circuit and measures one qubit as her answer. Operations she would carry out after a measurement have to be built into the circuit, where they count in its depth. A parallel Grover search is easily organized this way.
+
+An attacker's depth is at most the number of layers in her whole attack, so our bounds hold under a limit on running time, such as NIST's. We start counting her layers afresh only when all her qubits have been measured or discarded. If she runs many machines that restart at different times, her depth can be that of the whole attack, however briefly each machine keeps its quantum state.
+
+Let $\gamma'$ be the probability that key search on AES succeeds with the attacker's resources, where her depth counts as at least $2^{40}$, plus a small allowance for the work done by the solver. At level~1 the allowance starts at $2^{-83}$ and goes up by $2^{-112}$ with each ciphertext she receives or submits.
+
+\begin{theorem}[informal]\label{thm:quantum}
+Model SHAKE256 as a quantum random oracle, and assume that decoding is hard with the margins of Table~\ref{tab:margins}. In a chosen-ciphertext attack on one public key,
+\begin{enumerate}[label=\textup{(\alph*)},nosep]
+\item a general attacker with $\gamma'\le1$ has $\Adv\le\min(\frac12,\sqrt{\gamma'})$;
+\item a one-circuit attacker has $\Adv\le\gamma'$.
+\end{enumerate}
+\end{theorem}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}llrrrrl@{}}
+\toprule
+&&&\multicolumn{3}{c}{margin in bits}&\\\cmidrule(lr){4-6}
+attacker&bound&ciphertexts&level 1&level 3&level 5&exact statement\\
+\midrule
+general&$\sqrt{\gamma'}$&1&48&65&95&Theorem~\ref{shannonkem-from-random-codes:thm:forwardrows}\\
+&&$2^{20}$&17&34&62&Theorem~\ref{shannonkem-from-random-codes:thm:sx-manyrows}\\
+one circuit&$\gamma'$&1&40&55&84&Theorem~\ref{shannonkem-from-random-codes:thm:rewind}\\
+&&$2^{20}$&27&44&73&Theorem~\ref{shannonkem-from-random-codes:thm:sx-rewindrows}\\
+\bottomrule
+\end{tabular}
+\caption{The quantum results. These margins are on gates times depth, so they do not compare directly with the classical ones.}\label{tab:margins}
+\end{table}
+
+\paragraph{Accepting the square.} Part~(a) guarantees that a complete break costs as much as quantum key search. A security level is normally understood in this sense. The guarantee is weaker for cheap attacks. Where key search succeeds with probability $2^{-40}$, we can bound the advantage only by $2^{-20}$. The difference benefits no attack that we know of, and one can remove it by going to a larger size. Each level divides $\gamma'$ by at least $2^{64}$, with the effect that \SKiii, at 2.90~MB, matches key search on AES-128 against general attackers, up to an additive~$2^{-66}$.
+
+The proof goes back to measuring the attacker's advantage and finds a second use for the slots in Figure~\ref{fig:slots}. A query in superposition touches every input a little, which prevents the solver from stopping at a hit. The solver must know all the sender's vectors and place its instance elsewhere. It picks a slot that the message did \emph{not} select and hides the instance in the slot's string, in such a way that a real syndrome makes this slot fit the ciphertext as well. The step is repeated until the ciphertext fits very many messages (Section~\ref{sec:quantum-plan}). The argument with slots does not itself lose a square root. Indeed, if one assumes outright that syndromes look random, it bounds the advantage of every quantum attacker linearly (Theorem~\ref{shannonkem-from-random-codes:thm:decision}). The root enters because we start from the search problem.
+
+\paragraph{Running the attacker backwards.} A circuit can be inverted, and the solver exploits this with a variant of the method of~\cite{KSSSS20,GLX24}. It runs the circuit and then runs it in reverse, flipping the sign of the accepting states in between. The interference that earned the attacker her advantage now moves amplitude into the branch where she computes the shared key. By measuring each of her $Q$ hash queries gently, the solver catches her at it with probability about $\Adv/(2+\frac12\ln Q)$ or more (Lemma~\ref{shannonkem-from-random-codes:lem:echo}). Now that the rare event is back, part~(b) follows by counting it.
+
+\subsection{What the quantum margins are worth}
+There is no agreed standard for counting quantum costs this finely, and we formulated the assumption ourselves. Under other reasonable conventions for the baseline and for the cost of a hash query, each margin at level~1 would be about 13 bits smaller (Section~\ref{shannonkem-from-random-codes:conventions}). The 17 bits in Table~\ref{tab:margins} thus give the proof almost no room for better algorithms. Where many ciphertexts are sent to one key and a proof against general attackers is wanted, the better choice is \SKiii.
+
+The proofs for general attackers also depend on the rule that qubits may wait at no cost. The attacker's qubits sit idle while the solver answers a decapsulation query. Each answer involves hashing thousands of blocks, a computation that would take some $2^{20}$ layers if done in sequence. If an answer added these layers to the solver's depth and a single layer to the attacker's, the margins for general attackers would drop by up to about 21 bits. The combined loss from all these changes could come close to 34 bits, the margin of \SKiii{} when it receives $2^{20}$ ciphertexts and is compared with AES-192.

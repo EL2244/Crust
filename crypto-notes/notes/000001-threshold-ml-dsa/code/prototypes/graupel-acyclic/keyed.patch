@@ -1,0 +1,3154 @@
+--- a/graupel/core/Cargo.toml
++++ b/graupel/core/Cargo.toml
+@@ -11,6 +11,7 @@
+ # The features of graupel-fhe. The translated build has neither.
+ parallel = ["graupel-fhe/parallel"]
+ simd = ["graupel-fhe/simd"]
++keyed = ["graupel-fhe/keyed"]
+ 
+ [dependencies]
+ ct.workspace = true
+@@ -23,6 +24,14 @@
+ ml-dsa.workspace = true
+ rayon.workspace = true
+ 
++[[example]]
++name = "keyed_sign"
++required-features = ["keyed"]
++
++[[example]]
++name = "whole_load"
++required-features = ["keyed"]
++
+ [[bench]]
+ name = "rows"
+ harness = false
+--- a/graupel/core/examples/clear_rate.rs
++++ b/graupel/core/examples/clear_rate.rs
+@@ -0,0 +1,64 @@
++//! Counts how often the test accepts on the model in the clear, with ROWS independent seed rows (3 or 48).
++//! Usage: clear_rate ROWS KEYS BLOCKS FIRST
++use graupel::dealer::{Secrets, correlate};
++use graupel::gate::{EXPONENTIAL_OFFSET, P4, refused_cells};
++use graupel::pick::{admissible, autocorrelation};
++use graupel_fhe::model::Model;
++use graupel_fhe::opening::ROW;
++
++struct Rng(u64);
++impl Rng {
++    fn below(&mut self, m: u64) -> u64 {
++        self.0 = self.0.wrapping_add(0x9E3779B97F4A7C15);
++        let mut z = (self.0 ^ self.0 >> 30).wrapping_mul(0xBF58476D1CE4E5B9);
++        z = (z ^ z >> 27).wrapping_mul(0x94D049BB133111EB);
++        (((z ^ z >> 31) as u128 * m as u128) >> 64) as u64
++    }
++}
++
++fn main() {
++    let arg = |i: usize| -> u64 { std::env::args().nth(i).unwrap().parse().unwrap() };
++    let (mut all, mut pass) = (0u64, 0u64);
++    for key in arg(4)..arg(4) + arg(2) {
++        let (s, mut r) = (Secrets::draw(&[key as u8; 64]), Rng(key.wrapping_mul(0xD1B54A32D192ED03)));
++        let seeds: Vec<Vec<i64>> =
++            (0..arg(1)).map(|_| (0..61_440).map(|_| r.below(985) as i64 - 492).collect()).collect();
++        let model = Model::new(&seeds);
++        let (before, passed) = (all, pass);
++        for _ in 0..arg(3) {
++            let vectors: Vec<u16> = (0..3072 * 512).map(|_| r.below(769) as u16).collect();
++            for plain in model.block(&vectors) {
++                let c = loop {
++                    let mut c = [0i64; ROW];
++                    for i in ROW - 49..ROW {
++                        let j = r.below(i as u64 + 1) as usize;
++                        c[i] = c[j];
++                        c[j] = 1 - 2 * r.below(2) as i64;
++                    }
++                    if admissible(&c) {
++                        break c;
++                    }
++                };
++                let mut v = i128::from(plain.masked_exponential) + i128::from(EXPONENTIAL_OFFSET);
++                for (j, (x, s)) in plain.x.chunks(ROW).zip(s.signing.chunks(ROW)).enumerate() {
++                    let u: i64 = correlate(x, s, 1).iter().zip(&c).map(|(u, c)| u * c).sum();
++                    v -= i128::from(u) * if j < 5 { 40 } else { 240 };
++                }
++                v -= autocorrelation(&c)
++                    .iter()
++                    .zip(s.gamma.iter())
++                    .map(|(e, g)| i128::from(e * g))
++                    .sum::<i128>();
++                all += 1;
++                pass += !refused_cells(v.rem_euclid(P4.into()) as u64)[plain.cell] as u64;
++            }
++        }
++        println!("key {key}: {} of {}", pass - passed, all - before);
++    }
++    println!(
++        "{} rows: {pass} of {all}, rate {:.4} +- {:.4}",
++        arg(1),
++        pass as f64 / all as f64,
++        0.5 / (all as f64).sqrt()
++    );
++}
+--- a/graupel/core/examples/keyed_sign.rs
++++ b/graupel/core/examples/keyed_sign.rs
+@@ -0,0 +1,115 @@
++//! Signs with the crate's parties and coordinator on blocks that a keyed list evaluates. The rows under the keys of
++//! the list stay in memory and are not part of the table's bytes.
++//!
++//! Each returned value must be the model's, and each outcome is set beside the verdict of the test on the model's cell, as in the example verdicts.
++//!
++//! Usage: keyed_sign LIST KEYS BLOCKS T N FIRST
++#[path = "../tests/common/mod.rs"]
++mod common;
++
++use common::LAST_V;
++use common::memo::{Memo, last_vectors};
++use graupel::assembled::{Assembled, Circuit};
++use graupel::dealer::{correlate, deal_with};
++use graupel::gate::{CELLS, EXPONENTIAL_OFFSET, P4, refused_cells};
++use graupel::hash::Digest;
++use graupel::table::Table;
++use graupel_fhe::keyed::{Keyed, Options, prepare};
++use graupel_fhe::lock::Lock;
++use graupel_fhe::model::Model;
++use graupel_fhe::opening::{Ciphertext, ROW};
++use graupel_fhe::{Attempt, Block};
++use harness::Meter;
++use harness::seed::Seeds;
++use std::sync::Mutex;
++
++/// The list, and the challenge and weights of the last statistic.
++struct Chain(Mutex<Keyed>);
++static LAST_C: Mutex<Vec<i64>> = Mutex::new(vec![]);
++
++impl Circuit for Chain {
++    type Block = Block;
++    type Attempt = Attempt;
++
++    fn evaluate(&self, vectors: &[u16]) -> Block {
++        self.0.lock().unwrap().evaluate(vectors)
++    }
++    fn bounds(&self, block: &Block) -> Vec<u8> {
++        Circuit::bounds(&self.0.lock().unwrap().engine, block)
++    }
++    fn digest(&self, block: &Block) -> Digest {
++        Circuit::digest(&self.0.lock().unwrap().engine, block)
++    }
++    fn nonces<'a>(&self, block: &'a Block) -> &'a [u32] {
++        block.nonces()
++    }
++    fn attempt(&self, block: &mut Block, k: usize) -> Attempt {
++        block.take(k).unwrap()
++    }
++    fn statistic(&self, attempt: &Attempt, c: &[i64; ROW], e: &[i64; ROW / 2]) -> Ciphertext {
++        *LAST_C.lock().unwrap() = [&c[..], &e[..]].concat();
++        self.0.lock().unwrap().engine.statistic(attempt, c, e)
++    }
++    fn reject_bit(&self, attempt: &Attempt, refused: &[bool; CELLS]) -> Ciphertext {
++        self.0.lock().unwrap().engine.reject_bit(attempt, refused)
++    }
++}
++
++fn main() {
++    let text = std::fs::read_to_string(std::env::args().nth(1).unwrap()).unwrap();
++    let arg = |i: usize| -> u64 { std::env::args().nth(i).unwrap().parse().unwrap() };
++    let (keys, blocks, t, n) = (arg(2), arg(3), arg(4) as u8, arg(5) as u8);
++    prepare(&text, 0);
++    let signers: Vec<u8> = (1..=t).collect();
++    for key in arg(6)..arg(6) + keys {
++        let (mut keyed, mut secret) = (None, (vec![], vec![]));
++        let dealt = deal_with(t, n, &Seeds::Run(key).get("dealer", 0, 0), &mut |s, _| {
++            let options = Options { table: 50 + key, keep: true, retire: 1.0 / 4096.0, ..Options::default() };
++            secret = (s.signing.clone(), s.gamma.clone());
++            keyed = Some(Keyed::new(&text, options, &s.opening, &s.signing, &s.gamma));
++        });
++        let model = Model::new(&keyed.as_ref().unwrap().seeds);
++        let engine = |lock| Memo::new(Assembled::new(Chain(Mutex::new(keyed.unwrap())), lock));
++        let table =
++            Table::load_with(&dealt.table, |r| Lock::load(&mut |row| r.row(row)).map(engine)).unwrap();
++        let (mut attempts, mut signatures, mut tally) = (0, 0, [0; 4]);
++        for b in 0..blocks {
++            let mut meter = Meter::new(n as usize);
++            let mut prepared =
++                common::prepare(&mut meter, &dealt, &table, &signers, 1, Seeds::Run(key), b).unwrap();
++            let clear = model.block(&last_vectors(table.engine()));
++            for attempt in 0..7u8 {
++                let message = format!("key {key} block {b} attempt {attempt}");
++                let (next, signature) =
++                    common::session(&mut meter, &table, &signers, prepared, attempt, message.as_bytes())
++                        .unwrap();
++                (prepared, attempts) = (next, attempts + 1);
++                if let Some(&v) = LAST_V.lock().unwrap().first() {
++                    // The returned value is that of the model, since the coordinator rounds off the noise of R2.
++                    let (plain, ce) = (&clear[attempt as usize], LAST_C.lock().unwrap().clone());
++                    let mut due = i128::from(plain.masked_exponential) + i128::from(EXPONENTIAL_OFFSET);
++                    for (j, (x, s)) in plain.x.chunks(ROW).zip(secret.0.chunks(ROW)).enumerate() {
++                        let u: i64 = correlate(x, s, 1).iter().zip(&ce).map(|(u, c)| u * c).sum();
++                        due -= i128::from(u) * if j < 5 { 40 } else { 240 };
++                    }
++                    due -= ce[ROW..].iter().zip(&secret.1).map(|(e, g)| i128::from(e * g)).sum::<i128>();
++                    assert_eq!(due.rem_euclid(P4.into()), v.into(), "v of block {b}, attempt {attempt}");
++                    let refused = refused_cells(v)[clear[attempt as usize].cell];
++                    tally[2 * refused as usize + signature.is_none() as usize] += 1;
++                }
++                if let Some(signature) = signature {
++                    harness::stock::assert_verifies(
++                        &dealt.group.public_key,
++                        b"",
++                        message.as_bytes(),
++                        &signature,
++                    );
++                    signatures += 1;
++                }
++            }
++        }
++        println!(
++            "key {key}, {t} of {n}: {blocks} blocks passed, {signatures} signatures of {attempts} attempts, each accepted by the stock verifiers; passed and signed, passed and unsigned, refused and signed, refused and unsigned {tally:?}"
++        );
++    }
++}
+--- a/graupel/core/examples/whole_load.rs
++++ b/graupel/core/examples/whole_load.rs
+@@ -0,0 +1,26 @@
++//! Times the crate's load of a table from its bytes, and the parts of it that grow with the bytes: the hash of the
++//! file, and the reading of each row with the expansion of its uniform half.
++use graupel::dealer::deal;
++use graupel::engine::Fhe;
++use graupel::table::{Table, table_hash};
++use graupel_fhe::keyed::Instant;
++
++fn main() {
++    let dealt = deal(2, 3, &[1; 64]);
++    let (mut rows, start) = (0.0, Instant::now());
++    let table = Table::load_with(&dealt.table, |reader| {
++        Fhe::load(&mut |row| {
++            let start = Instant::now();
++            let halves = reader.row(row);
++            rows += start.elapsed().as_secs_f64();
++            halves
++        })
++    });
++    let (whole, start) = (start.elapsed().as_secs_f64(), Instant::now());
++    assert_eq!(&table_hash(&dealt.table), table.unwrap().hash());
++    let hash = start.elapsed().as_secs_f64();
++    println!(
++        "{} bytes: load {whole:.2} s, of it {rows:.2} s for rows and {hash:.2} s for the hash",
++        dealt.table.len()
++    );
++}
+--- a/graupel/fhe/Cargo.toml
++++ b/graupel/fhe/Cargo.toml
+@@ -13,17 +13,25 @@
+ # Kernels for AVX2 and AVX-512, which a processor that has them takes at run time. They give the same words as the
+ # portable one.
+ simd = []
++# The replay of keyed lists (examples/keyed.rs).
++keyed = ["dep:num-bigint", "dep:rustix"]
+ 
+ [dependencies]
+ ct.workspace = true
+ rayon = { workspace = true, optional = true }
+ zeroize.workspace = true
++num-bigint = { workspace = true, optional = true }
++rustix = { workspace = true, optional = true }
+ 
+ [dev-dependencies]
+ harness.workspace = true
+ num-bigint.workspace = true
+ rustix.workspace = true
+ 
++[[example]]
++name = "keyed"
++required-features = ["keyed"]
++
+ [[bench]]
+ name = "rows"
+ harness = false
+--- a/graupel/fhe/examples/base_list.py
++++ b/graupel/fhe/examples/base_list.py
+@@ -0,0 +1,58 @@
++"""The base list in keyed form, from circuit.txt and last-stage.txt. Run: python3 base_list.py ../vectors [N]
++With N, a carry from sk to sk follows each N-th product."""
++import sys
++d = sys.argv[1]; carry = int(sys.argv[2]) if len(sys.argv) > 2 else 0
++C = [l.split() for l in open(d + "/circuit.txt") if l.strip() and l[0] != "#"]
++L = [l.split() for l in open(d + "/last-stage.txt") if l.strip() and l[0] != "#"]
++out, keys = [], {}
++made = {w[1] for w in C if w[0] == "derive"}
++out += [" ".join(w) for w in C if w[0] == "primes"] + ["chain 29", "secret sk large", "secret ok small"]
++for w in C:
++    if w[0] == "key":
++        by, rest = ("map:" + ",".join(w[3:7]), w[7:]) if w[2] == "map" else ({"square": "sq", "switch": "id"}[w[2]], w[3:])
++        keys[w[1]] = int(rest[1])
++        out.append("switch %s from=sk by=%s to=%s lvl=%s sp=%s digits=%s err=%d" % (w[1], by, "ok" if w[2] == "switch" else "sk", rest[0], ",".join(str(29 + i) for i in range(int(rest[1]))), ",".join(rest[2:]), 84400 if w[1] in made else 42200))
++out.append("switch carry from=sk by=id to=sk lvl=29 sp=29,30,31,32,33 digits=0,5,10,15,20,25")
++out += [" ".join(w) for w in C if w[0] in ("derive", "eps", "giant", "along", "outputs")]
++n, alias, nxt = 0, {}, 10000
++for w in C:
++    if w[0].isdigit():
++        f = [x.replace("key=", "keys=") if w[1] == "mulsum" else x for x in w]
++        under = "ok" if "key=ks1" in w else "sk"
++        n += w[1] == "mulsum"
++        if carry and w[1] == "mulsum" and n % carry == 0:
++            out.append(" ".join([str(nxt)] + f[1:] + ["under=sk"]))
++            out.append("%s apply in=%d key=carry %s sp=auto %s under=sk" % (w[0], nxt, w[-3], w[-1])); nxt += 1
++        else:
++            out.append(" ".join(f + ["under=" + under]))
++outs = [int(x) for w in C if w[0] == "outputs" for x in w[1:]]
++lists, cur = {}, None
++for w in L:
++    if w[0] == "list": cur = lists.setdefault(w[1], [])
++    elif w[0].isdigit() or w[0] == "fold": cur.append(w)
++    else: cur = []
++nxt = 20000
++def run(name, inputs):
++    global nxt
++    ids, folds, under = {}, [], {}
++    for w in lists[name]:
++        f = dict(x.split("=") for x in w if "=" in x)
++        if w[0] != "fold" and w[1] == "input":
++            ids[w[0]] = inputs[int(f["i"])]; continue
++        ins = [ids[x] for x in f["in"].split(",")]
++        u = "ok" if f.get("key") == "ks1" else "sk"
++        if w[0] == "fold": line = "fold in=%d m=%s" % (ins[0], f["m"]); folds.append(nxt); u = "ok"
++        elif w[1] == "turn": line = "apply in=%d key=%s sp=%d" % (ins[0], f["key"], keys[f["key"]])
++        elif w[1] in ("add", "sub"): line = "lin in=%d,%d k=1,%s k0=0" % (*ins, "1" if w[1] == "add" else "-1")
++        elif w[1] == "dual": line = "dual in=%d w=%s gain=%s" % (ins[0], f["w"], f["gain"])
++        else: line = "%s in=%d s=%s" % (w[1], ins[0], f["s"])
++        out.append("%d %s lvl=6 e=4 under=%s" % (nxt, line, u))
++        if w[0] != "fold": ids[w[0]] = nxt
++        nxt += 1
++    return folds or nxt - 1
++for k in range(7): out.append("strands u%d " % k + " ".join(map(str, run("split", [run("product", [outs[2 + k]])]))))
++out.append("strands hot " + " ".join(map(str, run("split", [run("hot", [outs[16]])]))))
++out.append("packed %d" % run("heads", outs[9:16])[0])
++out.append("load"); out.append("%d gamma lvl=6 e=4 under=sk" % nxt); nxt += 1
++out.append("strands gamma " + " ".join(map(str, run("split", [run("gamma", [nxt - 1])]))))
++print("\n".join(out))
+--- a/graupel/fhe/examples/keyed.rs
++++ b/graupel/fhe/examples/keyed.rs
+@@ -0,0 +1,197 @@
++//! Runs a keyed list on a dealt table. Each block must open to the model, with true noise under its bounds.
++//!
++//! keyed LIST [table=N] [blocks=N] [errors=honest|wide|aimed] [keep] [check=N] [wrong=SWITCH] [plant=1|2|3]
++//! [report=FILE] [retire=SHARE] [bare] [peak]
++//!
++//! It exits with 1 if a block is unsound. Under bare it gives times alone. Under peak, which needs keep, no check
++//! and a list other than the control, it gives the memory of a party.
++#[path = "../tests/common/mod.rs"]
++mod common;
++
++use common::*;
++use graupel_fhe::keyed::{Instant, Keyed, Options, prepare};
++use graupel_fhe::model::Model;
++use graupel_fhe::opening::{Ciphertext, Ring};
++use graupel_fhe::*;
++use std::array::from_fn;
++
++const CAPS: [f64; 4] = [-104.3, -120.5, -123.0, -121.5];
++const FURTHER: [f64; 2] = [-122.55, -127.9];
++
++fn words(engine: &Evaluator, block: &Block) -> Vec<u32> {
++    let mut all = vec![];
++    [true, false].into_iter().for_each(|nonce| engine.words(block, nonce, &mut |w| all.extend_from_slice(w)));
++    all
++}
++
++/// The resident memory, or its peak so far.
++fn memory(peak: bool) -> String {
++    let status = std::fs::read_to_string("/proc/self/status").unwrap();
++    let name = if peak { "VmHWM:" } else { "VmRSS:" };
++    status.lines().find_map(|l| l.strip_prefix(name)).unwrap().trim().into()
++}
++
++fn main() {
++    let args = Vec::from_iter(std::env::args().skip(1));
++    let text = std::fs::read_to_string(&args[0]).unwrap();
++    let get = |name: &str| args.iter().find_map(|a| a.strip_prefix(name)?.strip_prefix('='));
++    let number = |name: &str, or: u64| get(name).map_or(or, |x| x.parse().unwrap());
++    let has = |name: &str| args.iter().any(|a| a == name);
++    prepare(&text, number("plant", 0) as u32);
++    let options = Options {
++        table: number("table", 1),
++        errors: get("errors").unwrap_or("honest").into(),
++        keep: has("keep"),
++        check: number("check", 0) as usize,
++        wrong: get("wrong").unwrap_or("").into(),
++        report: get("report").is_some(),
++        bare: has("bare"),
++        retire: get("retire").map_or(1.0 / 4096.0, |x| x.parse().unwrap()),
++    };
++    let (mut secrets, ring, mut r) =
++        (Secrets::draw(5 + options.table), Ring::new(), Rng(100 + options.table));
++    secrets.signing = r.small(2_816, 4);
++    let (bare, exact) = (options.bare, options.retire == 0.0);
++    let alone = options.keep && options.check == 0 && !text.lines().any(|l| l.starts_with("derive "));
++    assert!(alone || !has("peak"), "peak needs keep, no check and a list other than the control");
++    let mut keyed = Keyed::new(&text, options, &secrets.opening, &secrets.signing, &secrets.gamma);
++    if has("peak") {
++        // As in benches/rows.rs, the dealer goes first, and one block is held while the next is made.
++        let dealt = memory(true);
++        keyed.drop_dealer();
++        let loaded = memory(false);
++        let blocks = [(); 2].map(|()| keyed.evaluate(&r.vectors()));
++        println!(
++            "memory: a peak of {dealt} while dealing, {loaded} once the dealer has gone, a peak of {} after {} blocks",
++            memory(true),
++            blocks.len()
++        );
++        return;
++    }
++    let (model, control) = (Model::new(&keyed.seeds), keyed.seeds.len() == SEED_ROWS);
++    let (mut failed, mut passed) = (0, 0);
++    for count in 0..number("blocks", 1) {
++        let (vectors, before, start) = (r.vectors(), keyed.apart(), Instant::now());
++        let mut block = keyed.evaluate(&vectors);
++        let (spent, tests) = (start.elapsed().as_secs_f64(), keyed.take_tests());
++        let apart: [f64; 3] = from_fn(|i| keyed.apart()[i] - before[i]);
++        let times = format!(
++            "block {count}: {:.1} s, beside {apart:.1?} s for constants, rows and tests",
++            spent - apart.iter().sum::<f64>()
++        );
++        let (engine, bounds, clear, mut agrees) =
++            (&keyed.engine, block.bounds(), model.block(&vectors), true);
++        if control {
++            let mut given = vectors.clone();
++            given[0] = (given[0] + (number("plant", 0) == 2) as u16) % P as u16;
++            let start = Instant::now();
++            let own = engine.evaluate(&given);
++            let spent = start.elapsed().as_secs_f64();
++            let gap = own
++                .bounds()
++                .as_flattened()
++                .iter()
++                .zip(bounds.as_flattened())
++                .map(|(a, b)| (b / a).log2().abs())
++                .fold(0.0, f64::max);
++            let equal = words(engine, &own) == words(engine, &block);
++            // The bounds are the crate's only if no term retires.
++            agrees = equal && (bare || !exact || gap < 1e-6);
++            let within = if bare { String::new() } else { format!("; bounds within {gap:.6} bits") };
++            let with = if count == 0 { " with its constants" } else { "" };
++            println!("control: the crate took {spent:.1} s{with}; equal words {equal}{within}");
++        }
++        if bare {
++            failed += !agrees as usize;
++            println!("{times}; no certificate, so no verdict");
++            continue;
++        }
++        // The slack under each threshold, and the true noise under each bound, in bits.
++        let (mut slack, mut room, mut further) = ([f64::INFINITY; 5], [f64::INFINITY; 4], [f64::INFINITY; 2]);
++        let opened = whole(&engine.nonce_shares(&block, &ring.from_integers(&secrets.opening), true));
++        let c: [i64; 256] = from_fn(|i| if i % 5 == 0 && i < 245 { 1 - 2 * r.below(2) as i64 } else { 0 });
++        let e: [i64; 128] = from_fn(|i| if i == 0 { 1 } else { r.below(7) as i64 - 3 });
++        let fails: [bool; MASK_CELLS] = from_fn(|i| i * 7 % 32 < 11);
++        let seven: f64 = (0..ATTEMPTS).map(|a| bounds[a][2]).sum();
++        for (k, clear) in clear.iter().enumerate() {
++            let b = bounds[k];
++            let nonce = b[3..].iter().map(|b| b * b).sum::<f64>().sqrt();
++            let each = b[3..].iter().fold(0.0, |a: f64, &x| a.max(x));
++            for (n, (x, cap)) in
++                [b[0], b[1], b[2], nonce, each].into_iter().zip(CAPS.into_iter().chain([CAPS[1]])).enumerate()
++            {
++                slack[n] = slack[n].min(cap - x.log2());
++            }
++            for j in 0..POLYS {
++                let at = (k * POLYS + j) * 256;
++                let scaled = |i: usize| clear.x[256 * j + i] * NONCE_SCALE[(j >= 5) as usize] as i64;
++                let noise =
++                    (0..256).map(|i| distance(&opened[at + i], scaled(i), P4).powi(2)).sum::<f64>().sqrt();
++                room[3] = room[3].min((b[3 + j] / noise).log2());
++            }
++            let attempt = block.take(k).unwrap();
++            let phase = |ct: &Ciphertext| whole(&ring.residues(&secrets.phase(&ring, ct), 15_360));
++            let mut u = vec![0; 256];
++            for (j, (x, s)) in clear.x.chunks(256).zip(secrets.signing.chunks(256)).enumerate() {
++                u.iter_mut().zip(correlate(x, s)).for_each(|(u, t)| *u += t * if j < 5 { 1 } else { RATIO });
++            }
++            let head = clear.masked_exponential - MASK_OFFSET as i64;
++            let value = head - PRODUCT_WEIGHT * dot(&c, &u) - dot(&e, &secrets.gamma);
++            let (statistic, bit) =
++                (phase(&engine.statistic(&attempt, &c, &e)), phase(&engine.reject_bit(&attempt, &fails)));
++            let alone = phase(&engine.statistic(&attempt, &[0; 256], &[0; 128]));
++            room[0] = room[0].min(((7.0 * b[0] + b[1]) / distance(&statistic[0], value, P4)).log2());
++            room[1] = room[1].min((b[1] / distance(&alone[0], head, P4)).log2());
++            room[2] =
++                room[2].min((11f64.sqrt() * seven / distance(&bit[0], fails[clear.cell].into(), P)).log2());
++            for (n, (phase, m)) in [(&statistic, P4), (&bit, P)].into_iter().enumerate() {
++                let term = |i: usize| {
++                    distance(&if i % 16 != 0 { phase[i].clone() } else { &phase[i] - &phase[i % 256] }, 0, m)
++                };
++                let norm = (0..phase.len()).map(|i| term(i).powi(2)).sum::<f64>().sqrt();
++                further[n] = further[n].min(FURTHER[n] - norm.log2());
++            }
++        }
++        let (pass, sound) = (
++            slack.iter().all(|x| *x >= 0.0),
++            room.iter().chain(&further).all(|x| *x >= 0.0) && tests.worst <= 1.0 && agrees,
++        );
++        (passed, failed) = (passed + pass as usize, failed + !sound as usize);
++        let wires = match tests.tested {
++            0 => "no pair was tested".into(),
++            n => format!(
++                "largest true rest over its bound {:.4} in {n} of {} pairs",
++                tests.worst, tests.claimed
++            ),
++        };
++        println!(
++            "{times}; slack under the thresholds on u, head, one-hot, nonce, each polynomial {slack:.2?} (pass {pass}); true noise under v, head, bit, nonce {room:.1?}, under the further terms {further:.1?}; {wires} (sound {sound})"
++        );
++    }
++    let mut kinds = std::collections::BTreeMap::<String, (f64, usize)>::new();
++    for (name, (seconds, count)) in &keyed.seconds {
++        let entry = kinds.entry(name.split(" at ").next().unwrap().into()).or_default();
++        *entry = (entry.0 + seconds, entry.1 + count);
++    }
++    println!(
++        "seconds and counts by kind: {}",
++        Vec::from_iter(kinds.iter().map(|(k, (s, n))| format!("{k} {s:.2} ({n})"))).join(", ")
++    );
++    println!(
++        "{}peak of memory with dealer and tests {}; {}",
++        // With no keep, rows are loaded again in each block.
++        if control || has("keep") { format!("load {:.2} s; ", keyed.load_seconds()) } else { String::new() },
++        memory(true),
++        match (bare, control) {
++            (false, _) => format!("blocks that pass {passed}, unsound {failed}"),
++            (true, true) => format!("blocks with other words than the crate's {failed}"),
++            (true, false) => "no verdict".into(),
++        }
++    );
++    if let Some(path) = get("report") {
++        let times = Vec::from_iter(keyed.seconds.iter().map(|(k, (s, n))| format!("# {k}: {s:.3} s, {n}\n")))
++            .concat();
++        std::fs::write(path, times + &keyed.report).unwrap();
++    }
++    std::process::exit((failed > 0).into());
++}
+--- a/graupel/fhe/src/bgv.rs
++++ b/graupel/fhe/src/bgv.rs
+@@ -23,8 +23,10 @@
+ 
+ mod switch;
+ pub use switch::Before;
+-#[cfg(test)]
++#[cfg(any(test, feature = "keyed"))]
+ pub use switch::Digits;
++#[cfg(feature = "keyed")]
++pub use switch::keyed::{Division, Switch};
+ 
+ /// The 29 primes of the chain, from the bottom, and then five special primes for key switching. Each is 1
+ /// modulo 512 * 5 * 7 * 11, so the ring splits completely.
+@@ -92,7 +94,7 @@
+     in_row: [u8; ROW],
+     rows: [u8; ROWS],
+     /// The same permutation on the embeddings that the certificate keeps.
+-    kept: Vec<u32>,
++    pub kept: Vec<u32>,
+ }
+ 
+ impl Automorphism {
+@@ -227,7 +229,7 @@
+     pub embedding: Embedding,
+ }
+ 
+-#[cfg(test)]
++#[cfg(any(test, feature = "keyed"))]
+ impl Product {
+     /// A sum of products whose three terms a test forms itself.
+     pub fn listed(c: [Limbs; 3], level: usize, factor: u64, e: u32, bound: Option<NoiseBound>) -> Self {
+--- a/graupel/fhe/src/bgv/switch.rs
++++ b/graupel/fhe/src/bgv/switch.rs
+@@ -525,5 +525,7 @@
+     }
+ }
+ 
++#[cfg(feature = "keyed")]
++pub mod keyed;
+ #[cfg(test)]
+ mod tests;
+--- a/graupel/fhe/src/bgv/switch/keyed.rs
++++ b/graupel/fhe/src/bgv/switch/keyed.rs
+@@ -0,0 +1,292 @@
++//! Key switches between any two keys, on any list of special primes, several before one division.
++use super::*;
++
++/// The most digits that meet in one division.
++const TERMS: usize = 28;
++
++/// A switching key. Its limbs are those of its level and then those of sp.
++pub struct Switch {
++    pub level: usize,
++    pub sp: Vec<usize>,
++    pub starts: Vec<usize>,
++    pub error: f64,
++    pub map: Option<Automorphism>,
++    pub rows: Vec<Halves>,
++}
++
++/// What a division leaves for the certificate: both roundings, the key's term over the divisor, and the product
++/// of the dropped primes of the chain.
++pub struct Division {
++    pub tau: [(Single, f64); 2],
++    pub key: Option<Vec<f64>>,
++    pub dropped: f64,
++}
++
++impl Switch {
++    pub fn digits(&self, level: usize) -> Vec<Vec<usize>> {
++        let ends = self.starts[1..].iter().chain([&level]);
++        let all = self.starts.iter().zip(ends).map(|(&a, &b)| Vec::from_iter(a..b.min(level)));
++        all.filter(|digit| !digit.is_empty()).collect()
++    }
++
++    pub fn places(&self) -> Vec<usize> {
++        (0..self.level).chain(self.sp.iter().copied()).collect()
++    }
++
++    fn unused(&self, special: usize, i: usize) -> u64 {
++        invm(product_at(self.sp[special..].iter().copied(), i), PRIMES[i])
++    }
++
++    fn at(&self, j: usize, level: usize) -> usize {
++        if j < level { j } else { self.level + j - level }
++    }
++
++    /// The crate's rule on the count of special primes in use.
++    pub fn special_for(&self, level: usize, drop: usize, margin: f64) -> usize {
++        let bits = |places: &[usize]| places.iter().map(|&i| log2(PRIMES[i])).sum::<f64>();
++        let digit = self.digits(level).iter().map(|digit| bits(digit)).fold(0.0, f64::max);
++        let (mut have, mut special) = (bits(&Vec::from_iter(level - drop..level)), 0);
++        while special < self.sp.len() && have < digit + margin {
++            (have, special) = (have + log2(PRIMES[self.sp[special]]), special + 1);
++        }
++        special
++    }
++}
++
++fn on(level: usize, sp: &[usize]) -> Vec<usize> {
++    (0..level).chain(sp.iter().copied()).collect()
++}
++
++impl Context {
++    pub fn centre_row(&self, key: &Switch, row: &mut Halves) {
++        pairs(row).into_par_iter().zip(key.places()).for_each(|(halves, i)| {
++            halves.into_iter().flatten().for_each(|x| *x = centred(*x as u64, PRIMES[i]));
++        });
++    }
++
++    fn cut_keyed(
++        &self,
++        d: &Limbs,
++        (level, special): (usize, usize),
++        key: &Switch,
++        divisor: Option<f64>,
++    ) -> (Limbs, Option<Vec<f64>>) {
++        let (digits, mut y) = (key.digits(level), Limbs::new(level));
++        let (k, worst) = digit_factors(digits.len(), key.error);
++        let large = |digit: &Vec<usize>| divisor.is_some_and(|m| size(digit) * worst * k / m > noise::SKIP);
++        let mut limbs = y.iter_mut();
++        let all = Vec::from_iter(digits.iter().map(|d| (d, Vec::from_iter(limbs.by_ref().take(d.len())))));
++        let digit = |(digit, mut y): (&Vec<usize>, Vec<&mut [u32]>)| {
++            y.par_iter_mut().zip(digit).for_each(|(y, &i)| {
++                y.copy_from_slice(&d[i]);
++                self.to_words(y, digit, i, key.unused(special, i));
++            });
++            centre(digit, y, large(digit))
++        };
++        let fractions: Vec<_> = all.into_par_iter().map(digit).collect();
++        drop(limbs);
++        let bound = divisor.map(|_| self.digit_bound(&digits, fractions, k, worst));
++        (y, bound)
++    }
++
++    fn division(
++        &self,
++        from: &[usize],
++        drop: usize,
++        key: Option<Vec<f64>>,
++        top: [Option<Fractions>; 2],
++    ) -> Option<Division> {
++        let m = size(from);
++        let [Some(c0), Some(c1)] = top else { return None };
++        let embed = |(f, allowance): Fractions| (self.embedding.embed_fractions(&f), allowance);
++        let tau = join(|| embed(c0), || embed(c1)).into();
++        let key = key.map(|d| Vec::from_iter(d.iter().map(|x| x / m * (1.0 + ETA))));
++        Some(Division { tau, key, dropped: size(&from[..drop]) })
++    }
++
++    /// kept plus the switches of the parts, with one division by the first special primes and drop primes of
++    /// the chain.
++    pub fn switch_many(
++        &self,
++        level: usize,
++        kept: [Option<&Limbs>; 2],
++        parts: &[(&Limbs, &Switch)],
++        special: usize,
++        drop: usize,
++        want: bool,
++    ) -> (Halves, Option<Division>) {
++        let sp = &parts[0].1.sp[..special];
++        assert!(parts.iter().all(|(_, key)| &key.sp[..special] == sp && key.level >= level));
++        let (all, low) = (on(level, sp), level - drop);
++        let from = &all[low..];
++        let cuts = Vec::from_iter(
++            parts.iter().map(|(d, key)| self.cut_keyed(d, (level, special), key, want.then(|| size(from)))),
++        );
++        let digits = Vec::from_iter(parts.iter().map(|(_, key)| key.digits(level)));
++        let extensions = Vec::from_iter(
++            digits.iter().map(|d| Vec::from_iter(d.iter().map(|digit| self.extensions(digit)))),
++        );
++        let words = Vec::from_iter(cuts.iter().map(|(y, _)| y.slices()));
++        assert!(digits.iter().map(Vec::len).sum::<usize>() <= TERMS);
++        let limb = |j: usize, [o0, o1]: [&mut [u32]; 2], top: Option<&Halves>| {
++            with_scratch(|[t0, t1, room @ ..]: [&mut [u32]; TERMS + 2]| {
++                let (i, kernel, mut keyed, mut room) =
++                    (all[j], &self.kernels[all[j]], vec![], room.into_iter());
++                for (n, (d, key)) in parts.iter().enumerate() {
++                    for ((digit, extension), row) in digits[n].iter().zip(&extensions[n]).zip(&key.rows) {
++                        let term = if digit.contains(&i) && special == key.sp.len() {
++                            Term::Slots(&d[i])
++                        } else if digit.contains(&i) {
++                            let slots = room.next().unwrap();
++                            slots.copy_from_slice(&d[i]);
++                            kernel.smul(slots, key.unused(special, i));
++                            Term::Slots(slots)
++                        } else {
++                            let slots = room.next().unwrap();
++                            kernel.extend(slots, &extension[i], &words[n][digit[0]..][..digit.len()], false);
++                            Term::Extended(slots)
++                        };
++                        let at = key.at(j, level);
++                        keyed.push((term, [&row[0][at], &row[1][at]]));
++                    }
++                }
++                let mut keep = [None; 2];
++                for (s, out) in [&mut *o0, &mut *o1].into_iter().enumerate() {
++                    if let (Some(kept), true) = (kept[s], j < level) {
++                        out.copy_from_slice(&kept[i]);
++                        keep[s] = Some(product_at(sp.iter().copied(), i));
++                    }
++                }
++                let mut chunks = keyed.chunks(DIGITS).peekable();
++                while let Some(chunk) = chunks.next() {
++                    match (top, chunks.peek()) {
++                        (Some(top), None) => self.divide(
++                            i,
++                            [&mut *o0, &mut *o1],
++                            keep,
++                            chunk,
++                            (from, top),
++                            [&mut *t0, &mut *t1],
++                        ),
++                        _ => kernel.accumulate([&mut *o0, &mut *o1], keep, chunk, 1, [None; 2]),
++                    }
++                    keep = [Some(1); 2];
++                }
++            })
++        };
++        let (mut c, mut top) = (halves(low), halves(from.len()));
++        pairs(&mut top).into_par_iter().enumerate().for_each(|(j, out)| limb(low + j, out, None));
++        let fractions = self.centre_top(&mut top, from, &vec![1; from.len()], want);
++        let term = want.then(|| {
++            let mut sum = vec![0.0; noise::H];
++            for (_, bound) in &cuts {
++                sum.iter_mut().zip(bound.as_ref().unwrap()).for_each(|(x, y)| *x += y);
++            }
++            if cuts.len() > 1 {
++                sum.iter_mut().for_each(|x| *x *= 1.0 + ETA);
++            }
++            sum
++        });
++        let (division, ()) = join(
++            || self.division(from, drop, term, fractions),
++            || pairs(&mut c).into_par_iter().enumerate().for_each(|(j, out)| limb(j, out, Some(&top))),
++        );
++        (c, division)
++    }
++
++    /// The digits of c1 on the level and the first special primes. The bound is asked for a division by the
++    /// special primes alone, as in the crate.
++    pub fn hoist_keyed(&self, c1: &Limbs, level: usize, special: usize, key: &Switch, want: bool) -> Digits {
++        let (sp, digits) = (&key.sp[..special], key.digits(level));
++        let all = on(level, sp);
++        let (y, bound) = self.cut_keyed(c1, (level, special), key, want.then(|| size(sp)));
++        let (y, mut limbs) = (y.slices(), Vec::from_iter(digits.iter().map(|_| Limbs::new(all.len()))));
++        let extend = |(outs, &i): (Vec<&mut [u32]>, &usize)| {
++            for (out, digit) in outs.into_iter().zip(&digits) {
++                if digit.contains(&i) {
++                    out.copy_from_slice(&c1[i]);
++                    self.kernels[i].smul(out, key.unused(special, i));
++                } else {
++                    let extension = &self.extensions(digit)[i];
++                    self.kernels[i].extend(out, extension, &y[digit[0]..][..digit.len()], true);
++                }
++            }
++        };
++        by_prime(&mut limbs).into_par_iter().zip(&all).for_each(extend);
++        Digits { limbs, bound }
++    }
++
++    /// The switch of a pair from hoisted digits, times the special primes, before the division.
++    pub fn moved_keyed(
++        &self,
++        c0: &Limbs,
++        level: usize,
++        special: usize,
++        digits: &Digits,
++        key: &Switch,
++    ) -> Halves {
++        let sp = &key.sp[..special];
++        let all = on(level, sp);
++        let mut sum = halves(all.len());
++        pairs(&mut sum).into_par_iter().zip(all).enumerate().for_each(|(j, ([o0, o1], i))| {
++            with_scratch(|room: [&mut [u32]; DIGITS]| {
++                let (kernel, at, mut keyed) = (&self.kernels[i], key.at(j, level), vec![]);
++                for ((digit, row), slots) in digits.limbs.iter().zip(&key.rows).zip(room) {
++                    let term = match &key.map {
++                        Some(map) => {
++                            kernel.permute(slots, &digit[j], map.map());
++                            Term::Slots(slots)
++                        }
++                        None => Term::Slots(&digit[j]),
++                    };
++                    keyed.push((term, [&row[0][at], &row[1][at]]));
++                }
++                let keep = (j < level).then(|| {
++                    match &key.map {
++                        Some(map) => kernel.permute(o0, &c0[j], map.map()),
++                        None => o0.copy_from_slice(&c0[j]),
++                    }
++                    product_at(sp.iter().copied(), i)
++                });
++                kernel.accumulate([o0, o1], [keep, None], &keyed, 1, [None; 2]);
++            })
++        });
++        sum
++    }
++
++    /// A pair times the special primes, on its level and these primes.
++    pub fn extend_keyed(&self, c: &Halves, level: usize, sp: &[usize]) -> Halves {
++        let mut out = halves(level);
++        pairs(&mut out).into_par_iter().enumerate().for_each(|(i, halves)| {
++            for (x, half) in halves.into_iter().zip(c) {
++                x.copy_from_slice(&half[i]);
++                self.kernels[i].smul(x, product_at(sp.iter().copied(), i));
++            }
++        });
++        out.iter_mut().for_each(|half| half.append(Limbs::zeros(sp.len())));
++        out
++    }
++
++    /// Divides a pair on a level and these special primes by them and by drop primes of the chain.
++    pub fn down_keyed(
++        &self,
++        mut c: Halves,
++        level: usize,
++        sp: &[usize],
++        drop: usize,
++        key: Option<Vec<f64>>,
++        want: bool,
++    ) -> (Halves, Option<Division>) {
++        let from = on(level, sp).split_off(level - drop);
++        let mut top = c.each_mut().map(|half| half.split_off(level - drop));
++        let fractions = self.centre_top(&mut top, &from, &vec![1; from.len()], want);
++        let limb = |(i, out)| {
++            with_scratch(|[t0, t1]| self.divide(i, out, [Some(1); 2], &[], (&from, &top), [t0, t1]))
++        };
++        let (division, ()) = join(
++            || self.division(&from, drop, key, fractions),
++            || pairs(&mut c).into_par_iter().enumerate().for_each(limb),
++        );
++        (c, division)
++    }
++}
+--- a/graupel/fhe/src/circuit.rs
++++ b/graupel/fhe/src/circuit.rs
+@@ -185,7 +185,7 @@
+     }
+ 
+     /// A row of the conjugate key as the table stores it, before the rescale of lower_conjugate.
+-    #[cfg(test)]
++    #[cfg(any(test, feature = "keyed"))]
+     pub(crate) fn stored_conjugate(&self, row: &Row, halves: [Vec<u32>; 2]) -> Ciphertext {
+         let c = self.in_slots(row, halves);
+         let l1 = |row: &[i64; 4]| row.iter().map(|x| x.abs() as f64).sum::<f64>();
+@@ -285,7 +285,11 @@
+                 &ALL_384,
+             ),
+         };
++        #[cfg(feature = "keyed")]
++        let started = std::time::Instant::now();
+         let mut cells = side_by_side(OUTPUTS, |i| evaluate(i, self.residue(vectors, i)));
++        #[cfg(feature = "keyed")]
++        println!("the crate's inner products and look-ups took {:.1} s", started.elapsed().as_secs_f64());
+         let quarters = cells.split_off(6);
+ 
+         // The values of the step maps and four signs, modulo p^4. The one-hot vectors stay modulo p.
+@@ -348,7 +352,10 @@
+     }
+ }
+ 
+-#[cfg(test)]
++#[cfg(any(test, feature = "keyed"))]
++#[allow(dead_code)]
+ mod listed;
++#[cfg(feature = "keyed")]
++pub use listed::keyed;
+ #[cfg(test)]
+ mod tests;
+--- a/graupel/fhe/src/circuit/listed.rs
++++ b/graupel/fhe/src/circuit/listed.rs
+@@ -9,6 +9,9 @@
+ use num_bigint::BigUint;
+ use std::collections::HashMap;
+ 
++#[cfg(feature = "keyed")]
++pub mod keyed;
++#[cfg(test)]
+ mod steps;
+ 
+ /// A constant of a linear combination.
+--- a/graupel/fhe/src/circuit/listed/keyed.rs
++++ b/graupel/fhe/src/circuit/listed/keyed.rs
+@@ -0,0 +1,594 @@
++//! A replay of keyed lists: each wire lies under a named key, and each switch names its source and target.
++//! It deals all keys and rows from a seed, runs the list and carries the certificate key by key.
++#![allow(missing_docs)]
++use super::*;
++use crate::bgv::{Automorphism, Digits, Division, Switch, by_prime, halves, pairs};
++use crate::dealer::{ENERGY_BITS, conjugate_factors, conjugate_plaintext, into_main};
++use crate::evaluator::{Block, Evaluator};
++use crate::extract::Strands;
++use crate::kernel::{Tables, exponent, invm};
++use crate::noise::keyed::{Claim, PLANT, SIZES, Weight};
++use crate::noise::{Complex, ETA, H};
++use crate::opening;
++use crate::plaintext::PART;
++use crate::table::{Row, RowKind};
++use crate::testing::{Rng, basis_at, centred_values, float, scaled_to};
++use std::collections::BTreeMap;
++use std::fmt::Write;
++
++/// The processor time of the process.
++pub struct Instant(std::time::Duration);
++
++impl Instant {
++    pub fn now() -> Self {
++        let t = rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
++        Self(std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32))
++    }
++
++    pub fn elapsed(&self) -> std::time::Duration {
++        Self::now().0 - self.0
++    }
++}
++
++#[derive(Clone, Copy, PartialEq, Debug)]
++enum By {
++    Id,
++    Square,
++    Map([usize; 4]),
++    Times(usize),
++}
++
++struct Edge {
++    name: String,
++    from: usize,
++    by: By,
++    to: usize,
++    key: Switch,
++}
++
++struct Step {
++    id: usize,
++    op: String,
++    fields: HashMap<String, String>,
++    inputs: Vec<usize>,
++    load: bool,
++}
++
++impl Step {
++    fn get(&self, name: &str) -> Option<&str> {
++        self.fields.get(name).map(String::as_str)
++    }
++
++    fn text(&self, name: &str) -> &str {
++        self.get(name).unwrap_or_else(|| panic!("line {} lacks {name}", self.id))
++    }
++
++    fn number(&self, name: &str) -> usize {
++        number(self.text(name)) as usize
++    }
++
++    fn drop(&self) -> usize {
++        self.get("drop").map_or(0, |d| number(d) as usize)
++    }
++}
++
++#[derive(Clone)]
++struct Wire {
++    ct: Ciphertext,
++    under: usize,
++    claim: Option<Arc<Claim>>,
++}
++
++enum Held {
++    Wire(Wire),
++    Shift {
++        c: Halves,
++        level: usize,
++        sp: Vec<usize>,
++        e: u32,
++        under: usize,
++        claim: Option<Claim>,
++        key: Option<Vec<f64>>,
++    },
++    Small(opening::Ciphertext),
++    /// A step that its one reader runs, fused with its own work: a leaf with its claim, or a shift.
++    Later(Option<Arc<Claim>>),
++}
++
++/// How errors are drawn, and what is tested and printed.
++#[derive(Clone, Default)]
++pub struct Options {
++    pub table: u64,
++    /// honest, wide (norms at 0.98 of their bounds) or aimed (the same, all at one embedding).
++    pub errors: String,
++    /// Keep the rows of switches after their last use.
++    pub keep: bool,
++    /// Test the true value of each n-th pair with a claim. The tested pairs move by one place in each block.
++    pub check: usize,
++    /// A switch that is dealt under another key.
++    pub wrong: String,
++    pub report: bool,
++    pub retire: f64,
++    /// No certificate, for times of the arithmetic alone.
++    pub bare: bool,
++}
++
++pub struct Keyed {
++    pub engine: Evaluator,
++    options: Options,
++    head: Listed,
++    names: Vec<String>,
++    /// The secrets in slots on all primes, and at the embeddings.
++    secrets: Vec<(Vec<u32>, Vec<Complex>)>,
++    edges: Vec<Edge>,
++    rows: HashMap<String, usize>,
++    steps: Vec<Step>,
++    strands: BTreeMap<String, Vec<usize>>,
++    pub seeds: Vec<Vec<i64>>,
++    seed_rows: usize,
++    blocks: usize,
++    conjugate: Vec<Ciphertext>,
++    gamma: Option<Ciphertext>,
++    control: bool,
++    plains: HashMap<String, Arc<Plaintext>>,
++    diagonals: HashMap<(usize, usize), Plaintext<Vec<u32>>>,
++    psi: Vec<Vec<u32>>,
++    pub seconds: BTreeMap<String, (f64, usize)>,
++    pub report: String,
++    tests: Tests,
++}
++
++/// The pairs with a claim, those that were tested, and the largest ratio of a true rest to its bound.
++#[derive(Clone, Copy, Default)]
++pub struct Tests {
++    pub claimed: usize,
++    pub tested: usize,
++    pub worst: f64,
++}
++
++/// A row as a table holds it.
++type Stored = (Row, [Vec<u32>; 2]);
++
++/// Tests the primes and units of a list against the crate's, and reads its bounds on keys.
++pub fn prepare(text: &str, plant: u32) {
++    for words in text.lines().map(|l| Vec::from_iter(l.split_whitespace())).filter(|w| !w.is_empty()) {
++        match words[0] {
++            "primes" => assert!(words[1..].iter().map(|x| number(x)).eq(PRIMES), "the primes of the crate"),
++            "chain" => assert_eq!(number(words[1]) as usize, LEVELS),
++            "unit" => assert!(
++                [crate::weights::NONCE_FACTOR, ONE_HOT_FACTOR][(words[1] == "hot") as usize]
++                    == number(words[2])
++            ),
++            "bounds" => SIZES.set([1, 2, 3].map(|i| words[i].parse().unwrap())).unwrap(),
++            _ => {}
++        }
++    }
++    PLANT.set(plant).unwrap();
++}
++
++fn name_seed(table: u64, name: &str, number: usize) -> u64 {
++    let h = name.bytes().fold(table, |a, b| Rng(a ^ u64::from(b)).word());
++    Rng(h ^ number as u64).word()
++}
++
++fn fields(words: &[&str]) -> HashMap<String, String> {
++    words.iter().filter_map(|w| w.split_once('=')).map(|(a, b)| (a.into(), b.into())).collect()
++}
++
++/// Public bounds on keys as energies in the units of the dealer's test, rounded down.
++fn energies([smax, ex, etot]: [f64; 3]) -> [u128; 3] {
++    let size = (smax * (1u64 << (ENERGY_BITS / 2)) as f64) as u128;
++    [size * size, (ex as u128) << ENERGY_BITS, (etot as u128) << ENERGY_BITS]
++}
++
++impl Keyed {
++    /// A short vector: a row's error, or the value of a seed row.
++    fn small(options: &Options, name: &str, number: usize, seed: bool) -> Vec<i64> {
++        let mut r = Rng(name_seed(options.table + 1, name, number));
++        let most = 0.98 * if seed { KEY_BOUNDS.prf * 284.2 } else { KEY_BOUNDS.row };
++        match options.errors.as_str() {
++            "wide" => scaled_to(
++                &Vec::from_iter(
++                    r.error(DEGREE).iter().map(|&x| x as f64 + r.below(999) as f64 / 999.0 - 0.5),
++                ),
++                most,
++            ),
++            "aimed" => {
++                let aim = scaled_to(&Vec::from_iter(basis_at(1234).iter().map(|z| z.re)), 0.97 * most);
++                // A seed keeps a uniform residue beside the aimed part.
++                let rest = if seed {
++                    (0..DEGREE).map(|_| r.below(985) as i64 - 492).collect()
++                } else {
++                    r.error(DEGREE)
++                };
++                aim.iter().zip(rest).map(|(a, b)| a + b).collect()
++            }
++            _ if seed => (0..DEGREE).map(|_| r.below(985) as i64 - 492).collect(),
++            _ => r.error(DEGREE),
++        }
++    }
++
++    /// A row under a key: payload(i) gives the payload modulo prime i in slots, with the kernel's factor. The
++    /// stored words lack this factor.
++    fn row(
++        &self,
++        name: &str,
++        number: usize,
++        places: &[usize],
++        under: usize,
++        seed: Option<&[i64]>,
++        payload: &(dyn Fn(usize, &mut [u32]) -> bool + Sync),
++    ) -> Stored {
++        let cx = &self.engine.circuit.cx;
++        let drawn = seed.map_or_else(|| Self::small(&self.options, name, number, false), <[i64]>::to_vec);
++        let [mut low, mut high] = [(); 2].map(|()| vec![0; places.len() * DEGREE]);
++        let limbs = Vec::from_iter(low.chunks_mut(DEGREE).zip(high.chunks_mut(DEGREE)));
++        limbs.into_par_iter().zip(places).for_each(|((c0, c1), &i)| {
++            let (kernel, mut r) = (&cx.kernels[i], Rng(name_seed(self.options.table, name, 64 * number + i)));
++            c1.iter_mut().for_each(|x| *x = r.below(PRIMES[i]) as u32);
++            c0.copy_from_slice(&cx.slots(&drawn, &[i]));
++            if seed.is_some() {
++                cx.scale_parts(c0, i, cx.pi_inverse(1, i));
++            }
++            let mut term = vec![0; DEGREE];
++            if payload(i, &mut term) {
++                kernel.add(c0, &term);
++            }
++            kernel.mul(&mut term, c1, &self.secrets[under].0[i * DEGREE..][..DEGREE]);
++            kernel.sub(c0, &term);
++            [c0, c1].into_iter().for_each(|x| kernel.smul(x, invm(kernel.r(), PRIMES[i])));
++        });
++        // The loader reads primes and count alone.
++        let primes = places.iter().map(|&i| PRIMES[i]).collect();
++        (Row { kind: RowKind::Seed, number, primes, count: DEGREE }, [low, high])
++    }
++
++    /// The steps that Evaluator::load takes on each row: the test of ranges, the factor and the copy into limbs.
++    fn loaded(&self, (row, halves): Stored) -> Halves {
++        assert!(row.holds(&halves));
++        self.engine.circuit.in_slots(&row, halves)
++    }
++
++    fn deal(&mut self, n: usize) {
++        if !self.edges[n].key.rows.is_empty() {
++            return;
++        }
++        let start = Instant::now();
++        let (edge, cx) = (&self.edges[n], &self.engine.circuit.cx);
++        let (key, secret) = (&edge.key, |k: usize, i: usize| &self.secrets[k].0[i * DEGREE..][..DEGREE]);
++        let under = if edge.name == self.options.wrong {
++            (edge.to + self.names.len() - 2) % (self.names.len() - 1)
++        } else {
++            edge.to
++        };
++        let mut rows = vec![];
++        for (g, digit) in key.digits(key.level).iter().enumerate() {
++            let payload = |i: usize, term: &mut [u32]| {
++                if digit.contains(&i) {
++                    let (kernel, s) = (&cx.kernels[i], secret(edge.from, i));
++                    match edge.by {
++                        By::Id => term.copy_from_slice(s),
++                        By::Square => kernel.mul(term, s, s),
++                        By::Times(other) => kernel.mul(term, s, secret(other, i)),
++                        By::Map(_) => kernel.permute(term, s, key.map.as_ref().unwrap().map()),
++                    }
++                    kernel.smul(term, product(key.sp.iter().map(|&j| PRIMES[j]), PRIMES[i]));
++                }
++                digit.contains(&i)
++            };
++            rows.push(self.row(&edge.name, g, &key.places(), under, None, &payload));
++        }
++        self.clock("deal", start);
++        let start = Instant::now();
++        let load = |stored| {
++            let mut row = self.loaded(stored);
++            self.engine.circuit.cx.centre_row(&self.edges[n].key, &mut row);
++            row
++        };
++        self.edges[n].key.rows = rows.into_iter().map(load).collect();
++        self.clock("load: switching rows", start);
++    }
++
++    /// The seconds so far for constants, for the dealing and loading of rows, and for tests.
++    pub fn apart(&self) -> [f64; 3] {
++        let of = |name: &str| self.seconds.get(name).map_or(0.0, |x| x.0);
++        [of("load: constants"), of("deal") + of("load: switching rows"), of("tests")]
++    }
++
++    /// The seconds of the load with no constants: the crate's for the control, and else all steps so named.
++    pub fn load_seconds(&self) -> f64 {
++        let counts = |name: &str| match self.control {
++            true => name == "load: the crate's",
++            false => name.starts_with("load: ") && name != "load: constants",
++        };
++        self.seconds.iter().filter(|(name, _)| counts(name)).map(|(_, x)| x.0).sum()
++    }
++
++    /// The tests since the last call.
++    pub fn take_tests(&mut self) -> Tests {
++        std::mem::take(&mut self.tests)
++    }
++
++    /// Drops what the dealer alone holds. No row can be dealt and no wire tested afterwards.
++    pub fn drop_dealer(&mut self) {
++        assert!(self.options.keep && self.options.check == 0);
++        (self.secrets, self.seeds) = (vec![], vec![]);
++    }
++
++    fn clock(&mut self, name: &str, start: Instant) {
++        let entry = self.seconds.entry(name.into()).or_default();
++        *entry = (entry.0 + start.elapsed().as_secs_f64(), entry.1 + 1);
++    }
++
++    /// Parses the list, draws the keys, deals the rows with a payload and runs the part that a loader runs.
++    pub fn new(text: &str, options: Options, opening: &[i64], signing: &[i64], gamma: &[i64]) -> Self {
++        let start = Instant::now();
++        let head_words = ["primes", "eps", "giant", "along", "outputs"];
++        let head =
++            Vec::from_iter(text.lines().filter(|l| head_words.contains(&l.split(' ').next().unwrap())));
++        let control = text.lines().any(|l| l.starts_with("derive "));
++        let mut this = Keyed {
++            engine: Evaluator::without_rows(),
++            head: Listed::parse(&head.join("\n")),
++            names: vec![],
++            secrets: vec![],
++            edges: vec![],
++            rows: HashMap::new(),
++            steps: vec![],
++            strands: BTreeMap::new(),
++            seeds: vec![],
++            seed_rows: if control { SEED_ROWS } else { DERIVED_ROWS },
++            blocks: 0,
++            conjugate: vec![],
++            gamma: None,
++            control,
++            plains: HashMap::new(),
++            diagonals: HashMap::new(),
++            psi: vec![],
++            seconds: BTreeMap::new(),
++            report: String::new(),
++            tests: Tests::default(),
++            options,
++        };
++        let mut load = false;
++        for words in text.lines().map(|l| Vec::from_iter(l.split_whitespace())).filter(|w| !w.is_empty()) {
++            let f = fields(&words);
++            let key = |name: &str| {
++                this.names.iter().position(|k| k == name).unwrap_or_else(|| panic!("no key {name}"))
++            };
++            match words[0] {
++                "secret" => this.names.push(words[1].into()),
++                "switch" => {
++                    let by = match f["by"].split_once(':') {
++                        Some(("map", m)) => By::Map(ids(m).try_into().unwrap()),
++                        Some(("times", other)) => By::Times(key(other)),
++                        _ if f["by"] == "sq" => By::Square,
++                        _ => By::Id,
++                    };
++                    let map = if let By::Map(m) = by { Some(Automorphism::new(m)) } else { None };
++                    let error = f.get("err").map_or(KEY_BOUNDS.row, |e| e.parse().unwrap());
++                    let (level, sp, starts) = (number(&f["lvl"]) as usize, ids(&f["sp"]), ids(&f["digits"]));
++                    assert!(
++                        sp.iter().all(|&i| i >= level),
++                        "the special primes of {} lie above its level",
++                        words[1]
++                    );
++                    let (from, to) = (key(&f["from"]), key(&f["to"]));
++                    let key = Switch { level, sp, starts, error, map, rows: vec![] };
++                    this.edges.push(Edge { name: words[1].into(), from, by, to, key });
++                }
++                "row" if f.contains_key("under") => {
++                    let name = if words[1] == "gamma" {
++                        "gamma".into()
++                    } else {
++                        format!("{} {}", words[1], words[2])
++                    };
++                    this.rows.insert(name, key(&f["under"]));
++                }
++                "load" => load = true,
++                "strands" | "packed" => {
++                    let at = 1 + (words[0] == "strands") as usize;
++                    this.strands
++                        .insert(words[at - 1].into(), words[at..].iter().flat_map(|w| ids(w)).collect());
++                    load &= words[at - 1] != "gamma";
++                }
++                first if first.parse::<usize>().is_ok() => {
++                    let mut inputs = vec![];
++                    for list in ["in", "rest"].iter().filter_map(|name| f.get(*name)) {
++                        inputs.extend(ids(&list.replace('*', ",")));
++                    }
++                    this.steps.push(Step {
++                        id: number(first) as usize,
++                        op: words[1].into(),
++                        fields: f,
++                        inputs,
++                        load,
++                    });
++                }
++                _ => {}
++            }
++        }
++        this.psi = Vec::from_iter(PRIMES.iter().map(|&p| {
++            let psi = Tables::new(&[5, 7, 11], p).psi;
++            Vec::from_iter((0..512).map(|k| mulm(powm(psi, k, p), (1 << 32) % p, p) as u32))
++        }));
++        this.clock("load: tables", start);
++        let (start, all) = (Instant::now(), Vec::from_iter(0..PRIMES.len()));
++        let (most, mut mains) = (energies(crate::noise::keyed::sizes()), vec![]);
++        for (n, name) in this.names.iter().enumerate() {
++            let mut r = Rng(name_seed(this.options.table, name, 0));
++            let fits = |s: [u128; 3]| (s[0] <= most[0]) & (s[1] <= most[1]) & (s[2] <= most[2]);
++            let mut draw = || {
++                std::iter::repeat_with(|| r.ternary(DEGREE, 32))
++                    .find(|s| fits(crate::dealer::main_key_sizes(s)))
++            };
++            let s = if n + 1 == this.names.len() { into_main(opening).to_vec() } else { draw().unwrap() };
++            let cx = &this.engine.circuit.cx;
++            this.secrets.push((cx.slots(&s, &all), cx.embedding.embed_int(&s).0));
++            mains.push(s);
++        }
++        this.clock("deal", start);
++        if control {
++            this.from_crate(&mains[0], opening, signing, gamma);
++        } else {
++            this.deal_payloads(signing, gamma);
++        }
++        if this.options.keep {
++            (0..this.edges.len()).for_each(|n| this.deal(n));
++        }
++        let mut values = this.run(&[], true);
++        this.engine.gamma = this.small_list(&mut values, "gamma");
++        this
++    }
++
++    /// The control takes all rows from the crate's own dealer and loader.
++    fn from_crate(&mut self, main: &[i64], opening: &[i64], signing: &[i64], gamma: &[i64]) {
++        let start = Instant::now();
++        let (dealer, mut r, mut kept) =
++            (crate::dealer::Dealer::new(main, opening, signing, gamma), Rng(self.options.table), vec![]);
++        let mut rows = HashMap::new();
++        for row in crate::table::main_rows() {
++            let (uniform, seed) = (r.uniform(&row), row.kind == RowKind::Seed);
++            let small = Self::small(&self.options, row.kind.label(), row.number, seed);
++            let halves = [dealer.stored(&row, &uniform, &small), uniform];
++            if seed {
++                self.seeds.push(small);
++            } else if matches!(row.kind, RowKind::ConjugateKey | RowKind::Gamma) {
++                kept.push((row.clone(), halves.clone()));
++            }
++            rows.insert((row.kind.label(), row.number), halves);
++        }
++        self.clock("deal", start);
++        let start = Instant::now();
++        self.engine = Evaluator::load(&mut |row| rows.remove(&(row.kind.label(), row.number))).unwrap();
++        self.clock("load: the crate's", start);
++        let circuit = &self.engine.circuit;
++        let (row, halves) = kept.pop().unwrap();
++        self.gamma = Some(Ciphertext {
++            c: circuit.in_slots(&row, halves),
++            level: BOTTOM,
++            factor: 1,
++            e: FULL,
++            bound: None,
++        });
++        self.conjugate =
++            kept.into_iter().map(|(row, halves)| circuit.stored_conjugate(&row, halves)).collect();
++        for edge in &mut self.edges {
++            let (map, key) = (if let By::Map(m) = edge.by { Some(m) } else { None }, &edge.key);
++            let same = |s: &Shape| {
++                s.map == map
++                    && s.level == key.level
++                    && s.special == key.sp.len()
++                    && s.starts == &key.starts[..]
++            };
++            if let (Some(at), false) =
++                (SHAPES.iter().position(same), edge.by == By::Id && edge.from == edge.to)
++            {
++                edge.key.rows = circuit.keys[at].rows.clone();
++            }
++        }
++    }
++
++    fn deal_payloads(&mut self, signing: &[i64], gamma: &[i64]) {
++        let (top, mut seeds) = (Vec::from_iter(0..LEVELS), vec![]);
++        for b in 0..DERIVED_ROWS {
++            let start = Instant::now();
++            self.seeds.push(Self::small(&self.options, "seed", b, true));
++            let under = self.rows[&format!("seed {b}")];
++            let row = self.row("seed", b, &top, under, Some(&self.seeds[b]), &|_, _| false);
++            self.clock("deal", start);
++            let start = Instant::now();
++            seeds.push(self.loaded(row));
++            self.clock("load: seed rows", start);
++        }
++        let start = Instant::now();
++        self.engine.circuit.store_seed(seeds);
++        self.clock("load: seed rows", start);
++        let start = Instant::now();
++        let cx = &self.engine.circuit.cx;
++        let factors = conjugate_factors(cx);
++        let l1 = |row: &[i64; 4]| row.iter().map(|x| x.abs() as f64).sum::<f64>();
++        let f = cx.power(FULL).matrix.iter().map(l1).fold(0.0, f64::max);
++        let [t0, t1] = noise::pi_power(FULL);
++        let e = 11.0 * DEGREE as f64 * f * 32.0
++            + KEY_BOUNDS.one * KEY_BOUNDS.row * t0.abs().max(t1.abs()) * 1.001;
++        let conjugate = |k: usize| {
++            let payload = |i: usize, term: &mut [u32]| {
++                term.copy_from_slice(&cx.slots(&conjugate_plaintext(&factors[k], signing, PRIMES[i]), &[i]));
++                cx.scale_parts(term, i, cx.pi_inverse(FULL, i));
++                true
++            };
++            let places = Vec::from_iter(0..CONJUGATE_LEVEL);
++            self.row("sbar", k, &places, self.rows[&format!("sbar {k}")], None, &payload)
++        };
++        let conjugate = Vec::from_iter((0..CONJUGATE_ROWS).map(conjugate));
++        let payload = |i: usize, term: &mut [u32]| {
++            let padded = Vec::from_iter((0..DEGREE).map(|j| gamma.get(j).copied().unwrap_or(0)));
++            term.copy_from_slice(&cx.slots(&padded, &[i]));
++            cx.kernels[i].smul(term, opening::scaled(1, P4)[i]);
++            true
++        };
++        let gamma = self.row("gamma", 0, &Vec::from_iter(0..BOTTOM), self.rows["gamma"], None, &payload);
++        self.clock("deal", start);
++        let start = Instant::now();
++        for row in conjugate {
++            let c = self.loaded(row);
++            // The lists lower these rows in each block. The crate does so once, in its load, so the clock holds it.
++            drop(self.engine.circuit.lower_conjugate(c.clone()));
++            let bound = Some(Arc::new(NoiseBound::opaque(e)));
++            self.conjugate.push(Ciphertext { c, level: CONJUGATE_LEVEL, factor: 1, e: FULL, bound });
++        }
++        let c = self.loaded(gamma);
++        self.gamma = Some(Ciphertext { c, level: BOTTOM, factor: 1, e: FULL, bound: None });
++        self.clock("load: other rows", start);
++    }
++
++    fn small_list(&self, values: &mut HashMap<usize, Held>, name: &str) -> Strands {
++        let small = |id: &usize| match values.remove(id) {
++            Some(Held::Small(ct)) => ct,
++            _ => panic!("wire {id} is not in the small ring"),
++        };
++        self.strands[name].iter().map(small).collect()
++    }
++
++    /// One block.
++    pub fn evaluate(&mut self, vectors: &[u16]) -> Block {
++        let mut values = self.run(vectors, false);
++        self.blocks += 1;
++        let start = Instant::now();
++        let out = |n: usize| match &values[&self.head.outputs[n]] {
++            Held::Wire(w) => w,
++            _ => panic!("an output is a pair"),
++        };
++        let (read, q) = (&self.engine.read, crate::bgv::size(&Vec::from_iter(0..BOTTOM)));
++        let noise = |r: &crate::readout::Readout, w: &Wire| {
++            w.claim.as_ref().map_or([1.0; 2], |c| c.readout(&r.embedded).map(|x| (x + 1.0) / q * (1.0 + ETA)))
++        };
++        let bounds = |k: usize| {
++            std::array::from_fn(|i| match i {
++                0 => noise(&read.product, out(2 + k))[0],
++                1 => noise(&read.exponential[k], out(9 + k))[1],
++                2 => noise(&read.one_hot[k], out(16))[0],
++                _ => noise(&read.nonce[POLYS * k + i - 3], out(nonce_place(k, i - 3).ciphertext))[0],
++            })
++        };
++        let bounds: Vec<[f64; 14]> = (0..ATTEMPTS).into_par_iter().map(bounds).collect();
++        assert!((0..2).all(|n| out(n).under + 1 == self.names.len()));
++        let nonces = (0..2).flat_map(|n| &out(n).ct.c).flat_map(|half| half.to_vec()).collect();
++        let products = (0..ATTEMPTS).map(|k| self.small_list(&mut values, &format!("u{k}"))).collect();
++        let hot = self.small_list(&mut values, "hot");
++        let heads = self.small_list(&mut values, "packed").remove(0);
++        let block = Block::from_parts(products, hot, heads, nonces, bounds.try_into().unwrap());
++        self.clock("read-outs", start);
++        block
++    }
++}
++
++include!("keyed_steps.rs");
++
++#[test]
++fn the_crates_bounds_on_keys_give_the_dealers_energies() {
++    let most = energies([KEY_BOUNDS.smax, KEY_BOUNDS.ex, KEY_BOUNDS.etot]);
++    let over = |i: usize| std::array::from_fn(|k| most[k] + (k == i) as u128);
++    assert!(crate::dealer::sizes_fit(most) && !(0..3).any(|i| crate::dealer::sizes_fit(over(i))));
++}
+--- a/graupel/fhe/src/circuit/listed/keyed_steps.rs
++++ b/graupel/fhe/src/circuit/listed/keyed_steps.rs
+@@ -0,0 +1,848 @@
++type Shape3 = (usize, Vec<Vec<usize>>, Vec<usize>, usize);
++
++fn wire(values: &HashMap<usize, Held>, id: usize) -> &Wire {
++    match values.get(&id) {
++        Some(Held::Wire(w)) => w,
++        _ => panic!("wire {id} is no pair"),
++    }
++}
++
++fn claims<'a>(ws: &[&'a Wire]) -> Option<Vec<&'a Claim>> {
++    ws.iter().map(|w| w.claim.as_deref()).collect()
++}
++
++fn real(k: f64) -> Weight<'static> {
++    Weight::Scalar(([Complex::new(k, 0.0); 2], 0.0))
++}
++
++const NONE: noise::Scalar = ([Complex { re: 0.0, im: 0.0 }; 2], 0.0);
++
++impl Keyed {
++    fn edge(&self, name: &str) -> usize {
++        self.edges.iter().position(|e| e.name == name).unwrap_or_else(|| panic!("no switch {name}"))
++    }
++
++    fn edges_of(&self, step: &Step) -> Vec<usize> {
++        let names = step.get("keys").or(step.get("key")).unwrap_or("-");
++        names.split(',').filter(|n| *n != "-").map(|n| self.edge(n)).collect()
++    }
++
++    fn under(&self, step: &Step) -> usize {
++        self.names.iter().position(|k| k == step.text("under")).expect("a key")
++    }
++
++    fn special(&self, step: &Step, edges: &[usize], level: usize) -> usize {
++        match step.text("sp") {
++            "auto" if level <= BOTTOM => self.edges[edges[0]].key.sp.len(),
++            "auto" => {
++                edges.iter().map(|&n| self.edges[n].key.special_for(level, step.drop(), 16.0)).max().unwrap()
++            }
++            count => number(count) as usize,
++        }
++    }
++
++    fn target(&self, key: usize) -> Option<usize> {
++        (key + 1 < self.names.len()).then_some(key)
++    }
++
++    fn after(&self, claim: Option<Claim>, d: Option<Division>, e: u32, under: usize) -> Option<Arc<Claim>> {
++        let (claim, d) = (claim?, d?);
++        let mut claim = claim.down(d.dropped, e, &d.tau, d.key.as_deref(), self.target(under));
++        claim.retire(self.target(under), self.options.retire);
++        Some(Arc::new(claim))
++    }
++
++    fn plain(&mut self, text: &str, level: usize) -> Arc<Plaintext> {
++        let name = format!("{text} {level}");
++        if !self.plains.contains_key(&name) {
++            let start = Instant::now();
++            let (circuit, none) = (&self.engine.circuit, HashMap::new());
++            let replay = Replay {
++                circuit,
++                stored: &[],
++                vectors: &[],
++                listed: &self.head,
++                keys: vec![],
++                values: none,
++                digits: HashMap::new(),
++            };
++            self.plains.insert(name.clone(), Arc::new(replay.plaintext(&constant(text), level)));
++            self.clock("load: constants", start);
++        }
++        self.plains[&name].clone()
++    }
++
++    fn diagonal(&mut self, g: usize, b: usize) {
++        if !self.diagonals.contains_key(&(g, b)) {
++            let (start, l, c) = (Instant::now(), &self.head, &self.engine.circuit);
++            let mut v = [Slot(0, 0); ROW];
++            (0..ROW).for_each(|a| v[slot_of(a)] = c.slots.psi[l.eps[a] * l.giant[g] * l.along[b][a] % 512]);
++            let Plaintext { slots, embedded } =
++                c.cx.plain(&c.slots.encode_equal(v, c.cx.power(FULL)), TO_COEFFICIENTS);
++            let at = |class: usize| {
++                let r = crate::plaintext::row(class / 2, class % 2, 0);
++                r * ROW..(r + 1) * ROW
++            };
++            let slots =
++                slots.iter().flat_map(|limb| (0..4).flat_map(move |c| &limb[at(c)])).copied().collect();
++            let embedded = ((0..4).flat_map(|c| &embedded.0[at(c)]).copied().collect(), embedded.1);
++            self.diagonals.insert((g, b), Plaintext { slots, embedded });
++            self.clock("load: constants", start);
++        }
++    }
++
++    fn lin(
++        &mut self,
++        step: &Step,
++        a: &[&Wire],
++        vectors: &[u16],
++        sums: &mut HashMap<usize, Vec<Ciphertext>>,
++    ) -> (Ciphertext, Option<Claim>) {
++        let (level, e) = (step.number("lvl"), step.number("e") as u32);
++        let texts = Vec::from_iter(step.text("k").split(','));
++        let (k, k0) = (constants(step.text("k")), constant(step.get("k0").unwrap_or("0")));
++        let cts = Vec::from_iter(a.iter().map(|w| &w.ct));
++        if let Constant::Seed { i, g, .. } = k[0] {
++            assert!(k.iter().enumerate().all(|(b, c)| *c == Constant::Seed { i, g, b }));
++            let all = sums.entry(i).or_insert_with(|| self.engine.circuit.inner_sums(vectors, i).0);
++            let c = std::mem::take(&mut all[g].c);
++            let claim = if self.control { Claim::zero_on(a[0].under) } else { Claim::opaque(0.0) };
++            return (
++                Ciphertext { c, level, factor: 1, e, bound: None },
++                Some(claim).filter(|_| !self.options.bare),
++            );
++        }
++        if let Constant::Diagonal { .. } = k[0] {
++            let at = Vec::from_iter(
++                k.iter().map(|c| if let Constant::Diagonal { g, b } = *c { (g, b) } else { panic!() }),
++            );
++            at.iter().for_each(|&(g, b)| self.diagonal(g, b));
++            let (d, cx, mut c) = (
++                Vec::from_iter(at.iter().map(|x| &self.diagonals[x])),
++                &self.engine.circuit.cx,
++                halves(level),
++            );
++            pairs(&mut c).into_par_iter().enumerate().for_each(|(i, [low, high])| {
++                for (r, (o0, o1)) in low.chunks_mut(ROW).zip(high.chunks_mut(ROW)).enumerate() {
++                    let at = (i * 4 + class_of(r)) * ROW;
++                    let values = Vec::from_iter(d.iter().map(|d| &d.slots[at..at + ROW]));
++                    let [c0, c1] =
++                        [0, 1].map(|s| Vec::from_iter(cts.iter().map(|x| &x.c[s][i][r * ROW..][..ROW])));
++                    cx.kernels[i].dot2(o0, o1, &values, &c0, &c1);
++                }
++            });
++            let w = Vec::from_iter(d.iter().map(|d| Weight::Plain(&d.embedded, class_of)));
++            return (
++                Ciphertext { c, level, factor: 1, e, bound: None },
++                claims(a).map(|x| Claim::sum(&x, &w, NONE)),
++            );
++        }
++        let number = |c: &Constant| matches!(c, Constant::Scalar { .. } | Constant::Integer(_));
++        if k.iter().all(|c| matches!(c, Constant::Integer(1 | -1)))
++            && k[0] == Constant::Integer(1)
++            && k0 == Constant::Integer(0)
++        {
++            let cx = &self.engine.circuit.cx;
++            let mut out = cx.truncate(cts[0], level);
++            cts[1..]
++                .iter()
++                .zip(&k[1..])
++                .for_each(|(x, k)| cx.add_assign(&mut out, x, *k == Constant::Integer(-1)));
++            let w =
++                Vec::from_iter(k.iter().map(|k| real(if *k == Constant::Integer(1) { 1.0 } else { -1.0 })));
++            (out, claims(a).map(|x| Claim::sum(&x, &w, NONE)))
++        } else if k.iter().all(number) && number(&k0) {
++            let cx = &self.engine.circuit.cx;
++            let value = |c: &Constant| match c {
++                Constant::Scalar { k, .. } => *k,
++                Constant::Integer(k) => k.rem_euclid(P4 as i64) as u64,
++                _ => unreachable!(),
++            };
++            let n = k
++                .iter()
++                .chain([&k0])
++                .find_map(|c| if let Constant::Scalar { n, .. } = c { Some(*n) } else { None })
++                .unwrap_or(e);
++            let out = cx.lincomb_mod(&cts, (k.iter().map(value).collect(), value(&k0), level, 1), n);
++            let short = |c: &Constant| noise::scalar(cx.power(n).scalar(value(c) % P4));
++            let w = Vec::from_iter(k.iter().map(|c| Weight::Scalar(short(c))));
++            (out, claims(a).map(|x| Claim::sum(&x, &w, short(&k0))))
++        } else {
++            let plains = Vec::from_iter(texts.iter().map(|t| self.plain(t, level)));
++            let more = (k0 != Constant::Integer(0)).then(|| self.plain(step.text("k0"), level));
++            let cx = &self.engine.circuit.cx;
++            let low = Vec::from_iter(cts.iter().map(|x| cx.truncate(x, level)));
++            let mut out = cx.ptdot(&Vec::from_iter(&low), &Vec::from_iter(plains.iter().map(|p| &**p)));
++            let w = Vec::from_iter(plains.iter().map(|p| Weight::Plain(&p.embedded, |r| r)));
++            let mut claim = claims(a).map(|x| Claim::sum(&x, &w, NONE));
++            if let Some(more) = more {
++                cx.add_plain(&mut out, &more);
++                claim.iter_mut().for_each(|c| c.plus_public(&more.embedded));
++            }
++            (out, claim)
++        }
++    }
++
++    /// A sum of products whose left factors and rest are leaves, in one pass as in the crate.
++    fn leaves(&self, step: &Step, values: &HashMap<usize, Held>, lines: &HashMap<usize, &Step>) -> Wire {
++        let (cx, drop, e, to) =
++            (&self.engine.circuit.cx, step.drop(), step.number("e") as u32, self.under(step));
++        let (level, m) = (step.number("lvl") + drop, step.inputs.len() / 2);
++        let left = Vec::from_iter((0..=m).map(|j| step.inputs[2 * j]));
++        let right = Vec::from_iter((0..m).map(|j| wire(values, step.inputs[2 * j + 1])));
++        let base = Vec::from_iter(lines[&left[0]].inputs.iter().map(|&id| wire(values, id)));
++        let value = |c: &Constant| if let Constant::Scalar { n: 1, k } = c { *k } else { panic!("a scalar") };
++        let job = |id: &usize| {
++            (
++                constants(lines[id].text("k")).iter().map(value).collect(),
++                value(&constant(lines[id].text("k0"))),
++                level,
++                1,
++            )
++        };
++        let from = base[0].under;
++        assert!(
++            base.iter().chain(&right).all(|w| w.under == from)
++                && left.iter().all(|id| lines[id].inputs == lines[&left[0]].inputs)
++        );
++        let [b, g] = [&base, &right].map(|list| Vec::from_iter(list.iter().map(|w| &w.ct)));
++        let c = cx.leaf_products(&b, &g, &[left.iter().map(job).collect()]).remove(0).c;
++        let of = |id: &usize| {
++            if let Held::Later(claim) = &values[id] { claim.as_deref() } else { panic!("a leaf") }
++        };
++        let claim = left
++            .iter()
++            .map(of)
++            .collect::<Option<Vec<_>>>()
++            .zip(claims(&right))
++            .map(|(x, y)| Claim::products(&Vec::from_iter(x.iter().copied().zip(y)), Some(x[m])));
++        let listed = self.edges_of(step);
++        let find = |by: By| {
++            listed
++                .iter()
++                .map(|&n| &self.edges[n])
++                .find(|x| (x.from, x.by, x.to) == (from, by, to))
++                .map(|x| &x.key)
++        };
++        let parts = Vec::from_iter(
++            [(&c[1], find(By::Id)), (&c[2], find(By::Square))].into_iter().filter_map(|(d, k)| Some((d, k?))),
++        );
++        assert!(parts.len() == 2 - (from == to) as usize);
++        let (kept, special) =
++            ([Some(&c[0]), (from == to).then_some(&c[1])], self.special(step, &listed, level));
++        let (c, d) = cx.switch_many(level, kept, &parts, special, drop, claim.is_some());
++        Wire {
++            ct: Ciphertext { c, level: level - drop, factor: 1, e, bound: None },
++            under: to,
++            claim: self.after(claim, d, e, to),
++        }
++    }
++
++    /// A sum of shifts that no other step shares, as one switch of several parts.
++    fn shifts(&self, step: &Step, values: &HashMap<usize, Held>, lines: &HashMap<usize, &Step>) -> Wire {
++        let (cx, drop, k) = (&self.engine.circuit.cx, step.drop(), Vec::from_iter(step.text("k").split(',')));
++        let (level, to, low) =
++            (step.number("lvl") + drop, self.under(step), Vec::from_iter(0..step.number("lvl") + drop));
++        let (mut kept, mut parts, mut images) = (halves(level), vec![], vec![]);
++        for (n, (id, k)) in step.inputs.iter().zip(&k).enumerate() {
++            let (x, edge) = (wire(values, lines[id].inputs[0]), &self.edges[self.edges_of(lines[id])[0]]);
++            assert!(
++                x.under == edge.from && edge.to == to && matches!(edge.by, By::Id | By::Map(_)),
++                "line {id}"
++            );
++            let mut moved = halves(level);
++            pairs(&mut moved).into_par_iter().enumerate().for_each(|(i, outs)| {
++                outs.into_iter().zip(&x.ct.c).for_each(|(o, half)| match &edge.key.map {
++                    Some(map) => cx.kernels[i].permute(o, &half[i], map.map()),
++                    None => o.copy_from_slice(&half[i]),
++                });
++            });
++            if *k != "1" {
++                let mut times = halves(level);
++                self.add_times(&mut times, &moved, &low, k, true);
++                moved = times;
++            }
++            let [c0, c1] = moved;
++            let sum = kept[0].slices_mut().into_par_iter().enumerate();
++            sum.for_each(
++                |(i, o)| if n == 0 { o.copy_from_slice(&c0[i]) } else { cx.kernels[i].add(o, &c0[i]) },
++            );
++            parts.push((c1, &edge.key));
++            images.push(
++                x.claim
++                    .as_ref()
++                    .map(|c| edge.key.map.as_ref().map_or_else(|| (**c).clone(), |m| c.rotated(&m.kept))),
++            );
++        }
++        let claim = images.iter().map(Option::as_ref).collect::<Option<Vec<_>>>().map(|x| {
++            Claim::sum(&x, &Vec::from_iter(k.iter().map(|k| real(k.parse().expect("a sign")))), NONE)
++        });
++        let (parts, e) = (Vec::from_iter(parts.iter().map(|(d, key)| (d, *key))), step.number("e") as u32);
++        let (c, mut d) =
++            cx.switch_many(level, [Some(&kept[0]), None], &parts, step.number("sp"), drop, claim.is_some());
++        if PLANT.get() == Some(&3) && level == LEVELS {
++            d.iter_mut().for_each(|d| d.key = None);
++        }
++        Wire {
++            ct: Ciphertext { c, level: level - drop, factor: 1, e, bound: None },
++            under: to,
++            claim: self.after(claim, d, e, to),
++        }
++    }
++
++    fn mulsum(&self, step: &Step, values: &HashMap<usize, Held>) -> Wire {
++        let (cx, drop, e, to) =
++            (&self.engine.circuit.cx, step.drop(), step.number("e") as u32, self.under(step));
++        let level = step.number("lvl") + drop;
++        let pair = |p: &str| {
++            p.split_once('*').map(|(a, b)| [a, b].map(|x| wire(values, number(x) as usize))).unwrap()
++        };
++        let terms = Vec::from_iter(step.text("in").split(',').map(pair));
++        let rest = ids(step.get("rest").unwrap_or("-")).first().map(|&r| wire(values, r));
++        assert!(
++            terms.iter().flatten().chain(&rest).all(|w| w.ct.e == e && w.ct.level >= level),
++            "line {}",
++            step.id
++        );
++        // The monomials: 1, each key, and each product of two keys.
++        let mut monomials: Vec<(usize, Option<usize>)> = vec![];
++        let mut place = |m: (usize, Option<usize>)| {
++            1 + monomials.iter().position(|x| *x == m).unwrap_or_else(|| {
++                monomials.push(m);
++                monomials.len() - 1
++            })
++        };
++        let mut groups: BTreeMap<[usize; 2], ([usize; 3], Vec<[&Wire; 2]>)> = BTreeMap::new();
++        for &[x, y] in &terms {
++            let (a, b) = (x.under, y.under);
++            let at = [place((a, None)), place((b, None)), place((a.min(b), Some(a.max(b))))];
++            groups.entry([a, b]).or_insert((at, vec![])).1.push([x, y]);
++        }
++        let rest_at = rest.map(|r| place((r.under, None)));
++        let mut parts = Vec::from_iter((0..1 + monomials.len()).map(|_| Limbs::new(level)));
++        by_prime(&mut parts).into_par_iter().enumerate().for_each(|(i, mut outs)| {
++            let (kernel, mut t) = (&cx.kernels[i], [(); 3].map(|()| vec![0; PART]));
++            for (part, pi) in cx.pi(e, i).into_iter().enumerate() {
++                let mut set = vec![false; outs.len()];
++                let mut put = |n: usize, x: &[u32]| {
++                    let out = &mut outs[n][part * PART..][..PART];
++                    if std::mem::replace(&mut set[n], true) {
++                        kernel.add(out, x)
++                    } else {
++                        out.copy_from_slice(x)
++                    }
++                };
++                let half = |w: &'_ Wire, s: usize| -> std::ops::Range<usize> {
++                    let _ = (w, s);
++                    part * PART..(part + 1) * PART
++                };
++                for ([a, b], (at, list)) in &groups {
++                    for few in list.chunks(if a == b { 4 } else { 1 }) {
++                        let [x, y] =
++                            [0, 1].map(|n| crate::bgv::parts_of(few.iter().map(|p| &p[n].ct), i, part));
++                        let [t0, t1, t2] = &mut t;
++                        if a == b {
++                            kernel.tensor(Some([t0, t1]), t2, [&x[0], &x[1]], [&y[0], &y[1]], None, pi);
++                            put(0, t0);
++                            put(at[0], t1);
++                            put(at[2], t2);
++                        } else {
++                            for (n, u, v) in [(0, 0, 0), (at[0], 1, 0), (at[1], 0, 1), (at[2], 1, 1)] {
++                                kernel.mul(t0, x[u][0], y[v][0]);
++                                kernel.smul(t0, pi);
++                                put(n, t0);
++                            }
++                        }
++                    }
++                }
++                if let (Some(r), Some(at)) = (rest, rest_at) {
++                    put(0, &r.ct.c[0][i][half(r, 0)]);
++                    put(at, &r.ct.c[1][i][half(r, 1)]);
++                }
++            }
++        });
++        let (listed, mut kept, mut switched) = (self.edges_of(step), None, vec![]);
++        for (m, d) in monomials.iter().zip(&parts[1..]) {
++            let fits = |n: &&usize| {
++                let x = &self.edges[**n];
++                x.to == to
++                    && match (*m, x.by) {
++                        ((a, None), By::Id) => x.from == a,
++                        ((a, Some(b)), By::Square) => a == b && x.from == a,
++                        ((a, Some(b)), By::Times(c)) => (x.from.min(c), x.from.max(c)) == (a, b),
++                        _ => false,
++                    }
++            };
++            match listed.iter().find(fits) {
++                _ if *m == (to, None) => kept = Some(d),
++                Some(&n) => switched.push((d, &self.edges[n].key)),
++                None => panic!("line {} has no switch for {m:?}", step.id),
++            }
++        }
++        let all = Vec::from_iter(terms.iter().flatten().chain(&rest).copied());
++        let claim = claims(&all).map(|b| {
++            let pairs = Vec::from_iter(b.as_chunks().0.iter().map(|&[x, y]| (x, y)));
++            Claim::products(&pairs, rest.map(|_| b[b.len() - 1]))
++        });
++        let special = self.special(step, &listed, level);
++        let (c, d) =
++            cx.switch_many(level, [Some(&parts[0]), kept], &switched, special, drop, claim.is_some());
++        Wire {
++            ct: Ciphertext { c, level: level - drop, factor: 1, e, bound: None },
++            under: to,
++            claim: self.after(claim, d, e, to),
++        }
++    }
++
++    /// The shape that hoisted digits serve, if the step switches one pair.
++    fn shape(&self, step: &Step) -> Option<Shape3> {
++        let edges = if step.op == "apply" || step.op == "shift" { self.edges_of(step) } else { vec![] };
++        let (key, level) = (&self.edges[*edges.first()?].key, step.number("lvl") + step.drop());
++        Some((
++            step.inputs[0],
++            key.digits(level),
++            key.sp.clone(),
++            self.special(step, &edges, level) + 100 * level,
++        ))
++    }
++
++    /// The pair times 1, -1, X^s, -X^s or zeta_5^s on these primes, added to out.
++    fn add_times(&self, out: &mut Halves, c: &Halves, places: &[usize], k: &str, first: bool) {
++        let (cx, (minus, k)) =
++            (&self.engine.circuit.cx, k.strip_prefix('-').map_or((false, k), |k| (true, k)));
++        pairs(out).into_par_iter().zip(places).enumerate().for_each(|(j, (outs, &i))| {
++            for (out, half) in outs.into_iter().zip(c) {
++                let (kernel, mut room) = (&cx.kernels[i], vec![]);
++                if k != "1" {
++                    room = half[j].to_vec();
++                    let s = number(&k[1..]) as usize;
++                    if k.starts_with('x') {
++                        let values: [u32; ROW] = std::array::from_fn(|t| self.psi[i][exponent(t) * s % 512]);
++                        room.chunks_mut(ROW)
++                            .zip(half[j].chunks(ROW))
++                            .for_each(|(o, x)| kernel.mul(o, x, &values));
++                    } else {
++                        cx.scale_parts(
++                            &mut room,
++                            i,
++                            cx.parts(std::array::from_fn(|a| ((1 << a) % 5 == s) as i64), i),
++                        );
++                    }
++                }
++                let x = if k == "1" { &half[j] } else { &room[..] };
++                if first {
++                    out.fill(0);
++                }
++                if minus { kernel.sub(out, x) } else { kernel.add(out, x) }
++            }
++        });
++    }
++
++    /// The true value of a pair at the embeddings, read on primes that hold this many bits.
++    fn value(&self, w: &Wire, bits: f64) -> Vec<Complex> {
++        let cx = &self.engine.circuit.cx;
++        let count = ((bits / 27.0).ceil() as usize).clamp(1, w.ct.level);
++        let mut residues = vec![];
++        for i in 0..count {
++            let (kernel, mut limb) = (&cx.kernels[i], w.ct.c[0][i].to_vec());
++            kernel.mac(&mut limb, &w.ct.c[1][i], &self.secrets[w.under].0[i * DEGREE..][..DEGREE]);
++            cx.scale_parts(&mut limb, i, cx.pi(w.ct.e, i));
++            kernel.intt(&mut limb, invm(kernel.r(), PRIMES[i]));
++            residues.extend(limb);
++        }
++        let v = Vec::from_iter(centred_values(&residues, &PRIMES[..count]).iter().map(float));
++        cx.embedding.embed(&v).0
++    }
++
++    /// The ratio of the true rest to its bound. Before an absorb the claim lacks the term on the seed rows, so
++    /// the true value of this term is taken off.
++    fn truth(&self, w: &Wire, claim: &Claim, term: Option<&Vec<Complex>>) -> f64 {
++        let sizes = claim.total().into_iter().chain(term.into_iter().flatten().map(|z| z.abs()));
++        let mut v = self.value(w, sizes.fold(1.0, f64::max).log2() + 25.0);
++        v.iter_mut().zip(term.into_iter().flatten()).for_each(|(v, t)| *v = v.sub(*t));
++        claim.test(&v, |k| &self.secrets[k].1)
++    }
++
++    /// The term on the seed rows that a step carries from its inputs, until an absorb bounds it.
++    fn term(&self, step: &Step, terms: &HashMap<usize, Vec<Complex>>) -> Option<Vec<Complex>> {
++        if step.op == "absorb" || !step.inputs.iter().any(|id| terms.contains_key(id)) {
++            return None;
++        }
++        let level = step.number("lvl");
++        let over = 1.0 / crate::bgv::size(&Vec::from_iter(level..level + step.drop()));
++        let mut out = vec![Complex::default(); H];
++        match step.op.as_str() {
++            "shift" | "apply" | "rescale" => {
++                let (x, edges) = (&terms[&step.inputs[0]], self.edges_of(step));
++                match edges.first().and_then(|&n| self.edges[n].key.map.as_ref()) {
++                    Some(map) => out = crate::noise::keyed::image(x, &map.kept),
++                    None => out.copy_from_slice(x),
++                }
++            }
++            "mixsum" | "lin" => {
++                for (id, k) in step.inputs.iter().zip(step.text("k").split(',')) {
++                    let (k, x): (f64, _) = (k.parse().expect("a sign before an absorb"), terms.get(id));
++                    out.iter_mut().zip(x.into_iter().flatten()).for_each(|(o, x)| *o = o.add(x.scale(k)));
++                }
++            }
++            op => panic!("line {}: {op} before an absorb", step.id),
++        }
++        // A shift is divided in its sum.
++        out.iter_mut().for_each(|x| *x = x.scale(if step.op == "shift" { 1.0 } else { over }));
++        Some(out)
++    }
++
++    fn run(&mut self, vectors: &[u16], load: bool) -> HashMap<usize, Held> {
++        let steps = std::mem::take(&mut self.steps);
++        let mine = Vec::from_iter(steps.iter().filter(|s| s.load == load));
++        let (mut last, mut last_edge, mut shapes) =
++            (HashMap::new(), HashMap::new(), HashMap::<Shape3, usize>::new());
++        for (at, step) in mine.iter().enumerate() {
++            step.inputs.iter().for_each(|&id| _ = last.insert(id, at));
++            self.edges_of(step).into_iter().for_each(|n| _ = last_edge.insert(n, at));
++            self.shape(step).into_iter().for_each(|s| *shapes.entry(s).or_default() += 1);
++        }
++        // The leaves of a sum of seven products, and shifts with digits and a reader of their own, wait for their reader.
++        let lines: HashMap<usize, &Step> = mine.iter().map(|s| (s.id, *s)).collect();
++        let (mut readers, mut later) = (HashMap::<usize, usize>::new(), HashMap::<usize, Vec<usize>>::new());
++        mine.iter().flat_map(|s| &s.inputs).for_each(|&id| *readers.entry(id).or_default() += 1);
++        for (at, step) in mine.iter().enumerate() {
++            let alone =
++                |id: &usize| readers[id] == 1 && self.shape(lines[id]).is_some_and(|s| shapes[&s] == 1);
++            let waits = match step.op.as_str() {
++                "mulsum" if step.inputs.len() == 15 => step.inputs.iter().step_by(2).copied().collect(),
++                "mixsum" if step.inputs.iter().all(alone) => step.inputs.clone(),
++                _ => vec![],
++            };
++            for id in waits {
++                assert_eq!(readers[&id], 1);
++                lines[&id].inputs.iter().for_each(|x| _ = last.insert(*x, at.max(last[x])));
++                self.edges_of(lines[&id])
++                    .into_iter()
++                    .for_each(|n| _ = last_edge.insert(n, at.max(last_edge[&n])));
++                later.entry(step.id).or_default().push(id);
++            }
++        }
++        let waits = std::collections::HashSet::<usize>::from_iter(later.values().flatten().copied());
++        let kept = Vec::from_iter(self.head.outputs.iter().chain(self.strands.values().flatten()).copied());
++        let (mut values, mut digits, mut sums) =
++            (HashMap::new(), HashMap::<Shape3, Digits>::new(), HashMap::new());
++        let (mut terms, mut seen) = (HashMap::new(), self.blocks);
++        for (at, step) in mine.iter().enumerate() {
++            let edges = self.edges_of(step);
++            edges.iter().for_each(|&n| self.deal(n));
++            let (start, before) = (Instant::now(), self.seconds.get("load: constants").map_or(0.0, |x| x.0));
++            let held = match (step.op.as_str(), waits.contains(&step.id), later.contains_key(&step.id)) {
++                ("shift", true, _) => Held::Later(None),
++                (_, true, _) => {
++                    let short = |c: &Constant| match c {
++                        Constant::Scalar { n, k } => {
++                            noise::scalar(self.engine.circuit.cx.power(*n).scalar(k % P4))
++                        }
++                        _ => panic!("a scalar"),
++                    };
++                    let w =
++                        Vec::from_iter(constants(step.text("k")).iter().map(|c| Weight::Scalar(short(c))));
++                    let a = Vec::from_iter(step.inputs.iter().map(|&id| wire(&values, id)));
++                    Held::Later(
++                        claims(&a).map(|x| Arc::new(Claim::sum(&x, &w, short(&constant(step.text("k0")))))),
++                    )
++                }
++                ("mulsum", _, true) => Held::Wire(self.leaves(step, &values, &lines)),
++                (_, _, true) => Held::Wire(self.shifts(step, &values, &lines)),
++                _ => self.step(step, &edges, &values, &mut digits, &shapes, vectors, &mut sums),
++            };
++            let spent = start.elapsed().as_secs_f64()
++                - (self.seconds.get("load: constants").map_or(0.0, |x| x.0) - before);
++            let name = format!(
++                "{}{} at {:02}",
++                if load { "load: " } else { "" },
++                step.op,
++                step.get("lvl").unwrap_or("06").parse::<usize>().unwrap()
++            );
++            let entry = self.seconds.entry(name).or_default();
++            *entry = (entry.0 + spent, entry.1 + 1);
++            let start = Instant::now();
++            // An inner product with the seed rows is all term, and its claim says nothing yet.
++            let inner = step.op == "lin" && step.text("k").starts_with('a');
++            if self.options.check > 0 && !self.options.bare {
++                let term = match &held {
++                    Held::Wire(w) if inner => Some(self.value(w, 100.0)),
++                    _ => self.term(step, &terms),
++                };
++                terms.extend(term.map(|t| (step.id, t)));
++            }
++            if let Held::Wire(w) = &held {
++                assert!(
++                    step.get("under").is_none_or(|_| w.under == self.under(step)),
++                    "the key of wire {}",
++                    step.id
++                );
++                assert_eq!(
++                    (w.ct.level, w.ct.e),
++                    (step.number("lvl"), step.number("e") as u32),
++                    "wire {}",
++                    step.id
++                );
++                let divides = ["apply", "mulsum", "rescale", "mixsum", "absorb"].contains(&step.op.as_str());
++                let (claim, check) = (w.claim.as_deref().filter(|_| !inner), self.options.check);
++                seen += claim.is_some() as usize;
++                let ratio = claim.filter(|_| check > 0 && seen % check == 0);
++                let ratio = ratio.map(|claim| self.truth(w, claim, terms.get(&step.id)));
++                self.tests = Tests {
++                    claimed: self.tests.claimed + claim.is_some() as usize,
++                    tested: self.tests.tested + ratio.is_some() as usize,
++                    worst: self.tests.worst.max(ratio.unwrap_or(0.0)),
++                };
++                if let (true, true, Some(claim)) = (self.options.report, divides, &w.claim) {
++                    let total = claim.total();
++                    let floor = claim.parts.get(&w.under).and_then(|p| p.own.as_ref());
++                    let floor = floor.map_or(0.0, |own| {
++                        own.b.iter().map(|b| b.abs()).sum::<f64>() * crate::noise::keyed::sizes()[0]
++                    });
++                    let (mean, most) =
++                        (total.iter().sum::<f64>() / H as f64, total.iter().fold(0.0, |a: f64, &b| a.max(b)));
++                    writeln!(
++                        self.report,
++                        "{} {} lvl={} under={} mean={:.2} most={:.2} known={:.2} keys={} true={}",
++                        step.id,
++                        step.op,
++                        w.ct.level,
++                        self.names[w.under],
++                        mean.log2(),
++                        most.log2(),
++                        (floor / H as f64).log2(),
++                        claim.parts.len(),
++                        ratio.map_or("-".into(), |x| format!("{x:.4}"))
++                    )
++                    .unwrap();
++                }
++            }
++            if self.options.check > 0 || self.options.report {
++                self.clock("tests", start);
++            }
++            values.insert(step.id, held);
++            let waited = Vec::from_iter(later.get(&step.id).into_iter().flatten().map(|id| lines[id]));
++            let edges = Vec::from_iter(edges.into_iter().chain(waited.iter().flat_map(|s| self.edges_of(s))));
++            let read = step.inputs.iter().chain(waited.iter().flat_map(|s| &s.inputs));
++            for id in read.filter(|id| last[id] == at && !kept.contains(id)) {
++                values.remove(id);
++                terms.remove(id);
++                digits.retain(|shape, _| shape.0 != *id);
++            }
++            for n in edges
++                .into_iter()
++                .filter(|n| last_edge[n] == at && !self.options.keep && !self.control && !load)
++            {
++                self.edges[n].key.rows = vec![];
++            }
++        }
++        self.steps = steps;
++        values
++    }
++
++    fn step(
++        &mut self,
++        step: &Step,
++        edges: &[usize],
++        values: &HashMap<usize, Held>,
++        digits: &mut HashMap<Shape3, Digits>,
++        shapes: &HashMap<Shape3, usize>,
++        vectors: &[u16],
++        sums: &mut HashMap<usize, Vec<Ciphertext>>,
++    ) -> Held {
++        let input = || wire(values, step.inputs[0]);
++        let pair = |c, level, e, under, claim| {
++            Held::Wire(Wire { ct: Ciphertext { c, level, factor: 1, e, bound: None }, under, claim })
++        };
++        match step.op.as_str() {
++            "seed" => pair(crate::bgv::zeros(0), LEVELS, 1, self.under(step), None),
++            "sbar" => {
++                let row = &self.conjugate[step.number("i")];
++                let claim = Claim::opaque(row.bound.as_ref().unwrap().e[0]);
++                pair(
++                    row.c.clone(),
++                    row.level,
++                    FULL,
++                    self.under(step),
++                    Some(Arc::new(claim)).filter(|_| !self.options.bare),
++                )
++            }
++            "gamma" => pair(self.gamma.as_ref().unwrap().c.clone(), BOTTOM, FULL, self.under(step), None),
++            "lin" => {
++                let a = Vec::from_iter(step.inputs.iter().map(|&id| wire(values, id)));
++                assert!(a.iter().all(|w| w.under == a[0].under), "the keys of line {}", step.id);
++                let (ct, claim) = self.lin(step, &a, vectors, sums);
++                Held::Wire(Wire { ct, under: a[0].under, claim: claim.map(Arc::new) })
++            }
++            "mulsum" => Held::Wire(self.mulsum(step, values)),
++            "apply" | "shift" if !edges.is_empty() => {
++                let (x, edge, cx, drop) =
++                    (input(), &self.edges[edges[0]], &self.engine.circuit.cx, step.drop());
++                assert!(
++                    x.under == edge.from && matches!(edge.by, By::Id | By::Map(_)),
++                    "the source at line {}",
++                    step.id
++                );
++                let (level, key, e, shape) =
++                    (step.number("lvl") + drop, &edge.key, x.ct.e, self.shape(step).unwrap());
++                let (special, want) = (shape.3 % 100, x.claim.is_some());
++                let claim = x
++                    .claim
++                    .as_ref()
++                    .map(|c| key.map.as_ref().map_or_else(|| (**c).clone(), |m| c.rotated(&m.kept)));
++                if step.op == "apply" && shapes[&shape] == 1 {
++                    let moved = key.map.as_ref().map(|map| {
++                        let mut out = halves(level);
++                        pairs(&mut out).into_par_iter().enumerate().for_each(|(i, outs)| {
++                            outs.into_iter()
++                                .zip(&x.ct.c)
++                                .for_each(|(o, half)| cx.kernels[i].permute(o, &half[i], map.map()));
++                        });
++                        out
++                    });
++                    let [c0, c1] = moved.as_ref().unwrap_or(&x.ct.c);
++                    let (c, d) = cx.switch_many(level, [Some(c0), None], &[(c1, key)], special, drop, want);
++                    return pair(c, level - drop, e, edge.to, self.after(claim, d, e, edge.to));
++                }
++                let cut = digits
++                    .entry(shape)
++                    .or_insert_with(|| cx.hoist_keyed(&x.ct.c[1], level, special, key, want));
++                let c = cx.moved_keyed(&x.ct.c[0], level, special, cut, key);
++                let term =
++                    cut.bound.as_ref().map(|b| key.map.as_ref().map_or_else(|| b.clone(), |m| m.permuted(b)));
++                let sp = key.sp[..special].to_vec();
++                if step.op == "shift" {
++                    return Held::Shift { c, level, sp, e, under: edge.to, claim, key: term };
++                }
++                let (c, d) = cx.down_keyed(c, level, &sp, drop, term, want);
++                pair(c, level - drop, e, edge.to, self.after(claim, d, e, edge.to))
++            }
++            // A shift with no key waits for the special primes of its sum.
++            "shift" => {
++                let (x, level) = (input(), step.number("lvl"));
++                let c = self.engine.circuit.cx.truncate(&x.ct, level).c;
++                Held::Shift {
++                    c,
++                    level,
++                    sp: vec![],
++                    e: x.ct.e,
++                    under: x.under,
++                    claim: x.claim.as_deref().cloned(),
++                    key: None,
++                }
++            }
++            "mixsum" => {
++                let (cx, k, drop) =
++                    (&self.engine.circuit.cx, Vec::from_iter(step.text("k").split(',')), step.drop());
++                let all = Vec::from_iter(step.inputs.iter().map(|id| match &values[id] {
++                    Held::Shift { c, level, sp, e, under, claim, key } => {
++                        (c, *level, sp, *e, *under, claim, key)
++                    }
++                    _ => panic!("wire {id} is no shift"),
++                }));
++                let (level, e, under) = (all[0].1, all[0].3, all[0].4);
++                let sp = all.iter().map(|x| x.2).max_by_key(|sp| sp.len()).unwrap();
++                assert!(
++                    all.iter().all(|x| (x.1, x.3, x.4) == (level, e, under) && (x.2.is_empty() || x.2 == sp)),
++                    "line {}",
++                    step.id
++                );
++                let places = Vec::from_iter((0..level).chain(sp.iter().copied()));
++                let (mut sum, mut term) = (halves(places.len()), vec![0.0; H]);
++                for (n, (x, k)) in all.iter().zip(&k).enumerate() {
++                    let wide = x.2.is_empty().then(|| cx.extend_keyed(x.0, level, sp));
++                    self.add_times(&mut sum, wide.as_ref().unwrap_or(x.0), &places, k, n == 0);
++                    x.6.iter().for_each(|key| term.iter_mut().zip(key).for_each(|(a, b)| *a += b));
++                }
++                term.iter_mut().for_each(|x| *x *= 1.0 + ETA);
++                let claim = all.iter().map(|x| x.5.as_ref()).collect::<Option<Vec<_>>>().map(|x| {
++                    let w = Vec::from_iter(
++                        k.iter().map(|k| real(k.parse().expect("a sign where bounds are tracked"))),
++                    );
++                    Claim::sum(&x, &w, NONE)
++                });
++                let (c, d) = cx.down_keyed(sum, level, sp, drop, Some(term), claim.is_some());
++                pair(c, level - drop, e, under, self.after(claim, d, e, under))
++            }
++            "rescale" => {
++                let (x, drop) = (input(), step.drop());
++                let (c, d) = self.engine.circuit.cx.down_keyed(
++                    x.ct.c.clone(),
++                    x.ct.level,
++                    &[],
++                    drop,
++                    None,
++                    x.claim.is_some(),
++                );
++                pair(
++                    c,
++                    x.ct.level - drop,
++                    x.ct.e,
++                    x.under,
++                    self.after(x.claim.as_deref().cloned(), d, x.ct.e, x.under),
++                )
++            }
++            "widen" => {
++                Held::Wire(Wire { ct: self.engine.circuit.cx.widen(input().ct.clone()), ..input().clone() })
++            }
++            "raise" => {
++                let (x, w) = (input(), [Weight::Scalar((noise::pi_power(FULL - input().ct.e), 1e-9))]);
++                pair(
++                    x.ct.c.clone(),
++                    x.ct.level,
++                    FULL,
++                    x.under,
++                    claims(&[x]).map(|c| Arc::new(Claim::sum(&c, &w, NONE))),
++                )
++            }
++            "absorb" if self.options.bare => Held::Wire(input().clone()),
++            "absorb" => {
++                let (x, circuit, kb) = (input(), &self.engine.circuit, &KEY_BOUNDS);
++                let mut energy = circuit.seed_energy(vectors, step.number("i"));
++                let mut far =
++                    kb.one * kb.prf * noise::SEED_WIDTH * (self.seed_rows as f64).sqrt() * (1.0 + ETA);
++                if let Some(how) = step.get("frob").or(step.get("trace")) {
++                    // The image under Frobenius has joined: 1 bounds the 16 embeddings jointly, and 2 adds two roots.
++                    let image = circuit.keys[FROBENIUS].auto().permuted(&energy);
++                    let join =
++                        |a: f64, b: f64| if how == "1" { a + b } else { (a.sqrt() + b.sqrt()).powi(2) };
++                    energy.iter_mut().zip(image).for_each(|(a, b)| *a = join(*a, b));
++                    far *= if how == "1" { 175.65 / kb.one } else { 1.0 };
++                }
++                // A sum that was divided after the inner products has its part on the seed rows divided too.
++                let over = step.get("over").map_or(1.0, |d| crate::bgv::size(&ids(d)));
++                let mut claim = (**x.claim.as_ref().unwrap()).clone();
++                for j in 0..H {
++                    claim.e[j] = (claim.e[j] + energy[j].sqrt() * (far + circuit.seed_added()[j]) / over)
++                        * (1.0 + ETA);
++                }
++                Held::Wire(Wire { claim: Some(Arc::new(claim)), ..x.clone() })
++            }
++            "dual" => {
++                let (read, w) = (&self.engine.read, step.text("w"));
++                let read = match w {
++                    "all" => &read.product,
++                    "zero" => &read.gamma,
++                    _ if w.starts_with("head") => &read.exponential[number(&w[4..]) as usize],
++                    _ => &read.one_hot[number(&w[3..]) as usize],
++                };
++                let ct = self.engine.times_dual(&input().ct.c, read, step.number("gain") as u64);
++                Held::Wire(Wire { ct, under: input().under, claim: None })
++            }
++            "power" | "root" => {
++                let (x, k) =
++                    (input(), format!("{}{}", if step.op == "power" { 'x' } else { 'z' }, step.text("s")));
++                let mut c = halves(x.ct.level);
++                self.add_times(&mut c, &x.ct.c, &Vec::from_iter(0..x.ct.level), &k, true);
++                pair(c, x.ct.level, x.ct.e, x.under, None)
++            }
++            "fold" => {
++                assert!(input().under + 1 == self.names.len());
++                let m = Vec::from_iter(step.text("m").split(',').map(|x| x.parse::<i64>().unwrap()));
++                Held::Small(self.engine.trace_zeta5(&input().ct, m.try_into().unwrap()))
++            }
++            op => panic!("an op named {op}"),
++        }
++    }
++}
+--- a/graupel/fhe/src/circuit/residues.rs
++++ b/graupel/fhe/src/circuit/residues.rs
+@@ -203,7 +203,7 @@
+     }
+ 
+     /// One derived row, read back from the pieces.
+-    #[cfg(test)]
++    #[cfg(any(test, feature = "keyed"))]
+     pub(super) fn derived_row(&self, number: usize) -> Halves {
+         let mut c = halves(LEVELS);
+         for (i, words) in self.seed.words.iter().enumerate() {
+@@ -260,6 +260,17 @@
+     /// The inner product of one output: the sum over the steps g of the rotation by 16 g of the sum over the
+     /// derived rows r of a(g, r) K(r), at the top level.
+     fn inner_product(&self, vectors: &[u16], output: usize) -> Ciphertext {
++        let (mut inner, streams) = self.inner_sums(vectors, output);
++        let cx = &self.cx;
++        self.join_steps(cx, inner.pop().expect("eight steps"), inner, streams)
++    }
++
++    /// The eight sums over the derived rows.
++    pub(super) fn inner_sums<'a>(
++        &self,
++        vectors: &'a [u16],
++        output: usize,
++    ) -> (Vec<Ciphertext>, Vec<&'a [u16]>) {
+         let cx = &self.cx;
+         let streams: Vec<&[u16]> = vectors
+             .chunks(STREAM_LEN)
+@@ -290,8 +301,17 @@
+                 }
+             }
+         });
++        (inner, streams)
++    }
++
++    fn join_steps(
++        &self,
++        cx: &Context,
++        mut y: Ciphertext,
++        inner: Vec<Ciphertext>,
++        streams: Vec<&[u16]>,
++    ) -> Ciphertext {
+         // Horner's rule over the steps.
+-        let mut y = inner.pop().expect("eight steps");
+         for inner in inner.into_iter().rev() {
+             y = self.apply(&y, ROTATE_16_TOP);
+             cx.add_assign(&mut y, &inner, false);
+@@ -348,7 +368,26 @@
+     }
+ }
+ 
+-#[cfg(test)]
++#[cfg(feature = "keyed")]
++impl Circuit {
++    /// Takes 48 stored rows in the place of the derived ones.
++    pub(super) fn store_seed(&mut self, mut rows: Vec<Halves>) {
++        let mut top =
++            |i: usize| Vec::from_iter(rows.iter_mut().map(|c| c.each_mut().map(|half| half.split_off(i))));
++        let mut words = Vec::from_iter((0..LEVELS).rev().map(|i| in_pieces(&top(i), i)));
++        words.reverse();
++        self.seed = Seed { words, added: vec![0.0; H] };
++    }
++
++    /// The norm of the public factors of an output, squared, at each embedding.
++    pub(super) fn seed_energy(&self, vectors: &[u16], output: usize) -> Vec<f64> {
++        let count = STEPS * DERIVED_ROWS;
++        let streams = Vec::from_iter(vectors.chunks(STREAM_LEN).skip(output * count).take(count));
++        self.over_steps(streams.par_chunks(DERIVED_ROWS).map(|a| self.energy(a)).collect())
++    }
++}
++
++#[cfg(any(test, feature = "keyed"))]
+ impl Circuit {
+     /// The bound on the noise that the derivation of the seed rows added, at each embedding.
+     pub(super) fn seed_added(&self) -> &[f64] {
+--- a/graupel/fhe/src/dealer.rs
++++ b/graupel/fhe/src/dealer.rs
+@@ -63,7 +63,7 @@
+ 
+ /// The plaintext of a conjugate row modulo p, up to multiples of p: the sum over j of its factor times s_j(X^-1).
+ /// A factor is below 2^21 in size and a residue below 2^31, so eleven products sum below 2^56 and none wraps.
+-fn conjugate_plaintext(factors: &[Vec<i64>], signing: &[i64], p: u64) -> Zeroizing<Vec<i64>> {
++pub(crate) fn conjugate_plaintext(factors: &[Vec<i64>], signing: &[i64], p: u64) -> Zeroizing<Vec<i64>> {
+     let mut sum = Zeroizing::new(vec![0i64; DEGREE]);
+     for (s, factors) in residues(signing, p).chunks(ROW).zip(factors) {
+         for (row, factor) in sum.chunks_mut(ROW).zip(factors) {
+--- a/graupel/fhe/src/evaluator.rs
++++ b/graupel/fhe/src/evaluator.rs
+@@ -51,6 +51,19 @@
+ }
+ 
+ impl Block {
++    #[cfg(feature = "keyed")]
++    pub(crate) fn from_parts(
++        products: Vec<Strands>,
++        one_hot: Strands,
++        exponentials: opening::Ciphertext,
++        nonces: Vec<u32>,
++        bounds: [Bounds; ATTEMPTS],
++    ) -> Self {
++        let mut products = products.into_iter().map(Arc::new);
++        let shared = Arc::new(Shared { one_hot, exponentials });
++        Self { products: from_fn(|_| products.next()), shared, nonces, bounds }
++    }
++
+     /// The certified bounds of each attempt.
+     pub fn bounds(&self) -> [Bounds; ATTEMPTS] {
+         self.bounds
+@@ -72,15 +85,15 @@
+     pub(crate) circuit: Circuit,
+     pub(crate) public: PublicRing,
+     ring: opening::Ring,
+-    read: Readouts,
++    pub(crate) read: Readouts,
+     pub(crate) nonces: NonceReader,
+     /// Gamma under the opening key, in strands.
+-    gamma: Strands,
++    pub(crate) gamma: Strands,
+ }
+ 
+ impl Evaluator {
+     /// All that needs no row of a table.
+-    fn without_rows() -> Self {
++    pub(crate) fn without_rows() -> Self {
+         let circuit = Circuit::new();
+         let read = Readouts::new();
+         let (public, ring, nonces) = (PublicRing::new(), opening::Ring::new(), NonceReader::new());
+--- a/graupel/fhe/src/extract.rs
++++ b/graupel/fhe/src/extract.rs
+@@ -56,7 +56,7 @@
+     /// The ciphertext times the dual element of a read-out, over the gain that the trace will bring. The
+     /// product is not short, so it carries no bound. The trace makes its phase the read-out again, exactly,
+     /// plus the noise of its own key switches.
+-    fn times_dual(&self, c: &Halves, read: &Readout, gain: u64) -> Ciphertext {
++    pub(crate) fn times_dual(&self, c: &Halves, read: &Readout, gain: u64) -> Ciphertext {
+         let (mut c, over): (_, [u64; BOTTOM]) = (c.clone(), from_fn(|i| invm(gain, PRIMES[i])));
+         for (i, limb) in c.iter_mut().flat_map(|half| half.iter_mut().enumerate()) {
+             for (row, &value) in limb.chunks_mut(ROW).zip(&read.slots[i * ROWS..]) {
+@@ -67,7 +67,7 @@
+     }
+ 
+     /// The ciphertext times X^e.
+-    fn times_power(&self, mut ct: Ciphertext, e: usize) -> Ciphertext {
++    pub(crate) fn times_power(&self, mut ct: Ciphertext, e: usize) -> Ciphertext {
+         let values = self.public.on_row(&power_of_x(e));
+         let all = Vec::from_iter(ct.c.iter_mut().flat_map(|half| half.iter_mut().enumerate()));
+         all.into_par_iter().for_each(|(i, limb)| {
+@@ -107,7 +107,7 @@
+     }
+ 
+     /// The trace over the four maps of zeta_5 of m times a ciphertext under the opening key.
+-    fn trace_zeta5(&self, ct: &Ciphertext, m: Cyclotomic5) -> opening::Ciphertext {
++    pub(crate) fn trace_zeta5(&self, ct: &Ciphertext, m: Cyclotomic5) -> opening::Ciphertext {
+         let cx = &self.circuit.cx;
+         let [c0, c1] = ct.c.each_ref().map(|half| {
+             let mut sum = Zeroizing::new(vec![0; LIMBS * opening::DEGREE]);
+--- a/graupel/fhe/src/kernel.rs
++++ b/graupel/fhe/src/kernel.rs
+@@ -170,18 +170,27 @@
+     /// The bound on a word after the reduction of the sum.
+     #[cfg_attr(not(all(feature = "simd", target_arch = "x86_64")), allow(dead_code))]
+     bound: f64,
++    /// The terms before this place and those from it on are reduced apart, if the bound asks for it.
++    cut: usize,
+ }
+ 
+ impl Extension {
+     pub fn new(from: &[u64], q: u64) -> Self {
+-        assert!(from.len() <= 16);
++        assert!(from.len() <= 23);
+         let but =
+             |i: usize| from.iter().enumerate().map(move |(k, &p)| if k == i { powm(2, 64, q) } else { p });
+         let factors = Vec::from_iter((0..from.len()).map(|i| centred(product(but(i), q), q)));
+         let size = |(&k, &p): (&u32, &u64)| (k as i32 as f64).abs() * p as f64;
+         let bound =
+             factors.iter().zip(from).map(size).sum::<f64>() / (1u64 << 32) as f64 + q as f64 / 2.0 + 1.0;
+-        Self { factors, bound }
++        let part = |range: std::ops::Range<usize>| {
++            factors[range.clone()].iter().zip(&from[range]).map(size).sum::<f64>() / (1u64 << 32) as f64
++                + q as f64 / 2.0
++        };
++        let fits = |bound: f64| bound < 0.99 * (1u64 << 31) as f64;
++        let cut = if fits(bound) { from.len() } else { from.len() / 2 };
++        assert!(fits(part(0..cut)) && fits(part(cut..from.len())));
++        Self { factors, bound, cut }
+     }
+ }
+ 
+--- a/graupel/fhe/src/kernel/public.rs
++++ b/graupel/fhe/src/kernel/public.rs
+@@ -103,10 +103,12 @@
+     pub fn extend(&self, out: &mut [u32], extension: &Extension, digit: &[&[u32]], _whole: bool) {
+         let (sums, factors) =
+             (Sums::new(self.p()), Vec::from_iter(extension.factors.iter().map(|&k| [k; BLOCK])));
+-        for (i, out) in out.as_chunks_mut().0.iter_mut().enumerate() {
+-            let mut sum = [0; BLOCK];
+-            digit.iter().zip(&factors).for_each(|(y, k)| Sums::add(&mut sum, block(y, i), k));
+-            *out = sums.over_r(sum);
++        for (i, out) in out.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
++            let (mut sum, mut more, cut, p) = ([0; BLOCK], [0; BLOCK], extension.cut, self.p() as u32);
++            digit[..cut].iter().zip(&factors).for_each(|(y, k)| Sums::add(&mut sum, block(y, i), k));
++            digit[cut..].iter().zip(&factors[cut..]).for_each(|(y, k)| Sums::add(&mut more, block(y, i), k));
++            let (low, high) = (sums.over_r(sum), sums.over_r(more));
++            *out = std::array::from_fn(|t| (low[t] + high[t]).min((low[t] + high[t]).wrapping_sub(p)));
+         }
+         self.ntt(out);
+     }
+--- a/graupel/fhe/src/kernel/wide/transform.rs
++++ b/graupel/fhe/src/kernel/wide/transform.rs
+@@ -455,7 +455,7 @@
+             assert!(out.len() * ROW == self.words && way.axes[0].h == 5);
+             assert!(digit.len() == extension.factors.len());
+             let digit = Vec::from_iter(digit.iter().map(|y| y.as_chunks::<ROW>().0.as_chunks::<10>().0));
+-            assert!(extension.bound <= way.input, "a word of the extension fits the transform's input");
++            let (wide, cut) = (extension.bound > way.input, extension.cut);
+             for (part, rows) in out.as_chunks_mut::<10>().0.iter_mut().enumerate() {
+                 way.axis::<5, 10, false>(
+                     prime,
+@@ -463,8 +463,22 @@
+                     (0, &way.axes[0].constants),
+                     #[inline(always)]
+                     |_, k, a, b| {
++                        let mut more = [V::each(0); 4];
++                        if cut < digit.len() {
++                            let mut sums = [zero::<V>(); 4];
++                            for (y, &factor) in digit[cut..].iter().zip(&extension.factors[cut..]) {
++                                for t in 0..4 {
++                                    let (row, at) = (&y[part][k + t / 2 * 5], [a, b][t % 2]);
++                                    let words = &V::view(row)[at % (ROW / V::LANES)];
++                                    sums[t] = plus(sums[t], by_constant(read(words), factor));
++                                }
++                            }
++                            for t in 0..4 {
++                                more[t] = prime.centre(prime.reduce(sums[t]));
++                            }
++                        }
+                         let mut sums = [zero::<V>(); 4];
+-                        for (y, &factor) in digit.iter().zip(&extension.factors) {
++                        for (y, &factor) in digit[..cut].iter().zip(&extension.factors) {
+                             for t in 0..4 {
+                                 let (row, at) = (&y[part][k + t / 2 * 5], [a, b][t % 2]);
+                                 let words = &V::view(row)[at % (ROW / V::LANES)];
+@@ -474,6 +488,9 @@
+                         let mut x = [V::each(0); 4];
+                         for t in 0..4 {
+                             x[t] = prime.reduce(sums[t]);
++                            if wide {
++                                x[t] = prime.centre(prime.centre(x[t]).add(more[t]));
++                            }
+                         }
+                         x
+                     },
+--- a/graupel/fhe/src/lib.rs
++++ b/graupel/fhe/src/lib.rs
+@@ -70,10 +70,13 @@
+ mod readout;
+ pub mod sample;
+ pub mod table;
+-#[cfg(test)]
++#[cfg(any(test, feature = "keyed"))]
++#[allow(dead_code)]
+ mod testing;
+ mod weights;
+ 
++#[cfg(feature = "keyed")]
++pub use circuit::keyed;
+ pub use circuit::{DERIVED_ROWS, OUTPUTS, SEED_ROWS, STEPS, STREAM_LEN, STREAMS};
+ pub use evaluator::{Attempt, Block, Bounds, Evaluator, MASK_CELLS};
+ pub use generator::{ATTEMPTS, MASK_OFFSET, NONCE_SCALE, POLYS, PRODUCT_WEIGHT, RATIO};
+--- a/graupel/fhe/src/memory.rs
++++ b/graupel/fhe/src/memory.rs
+@@ -139,7 +139,7 @@
+     }
+ 
+     /// All words, limb after limb.
+-    #[cfg(test)]
++    #[cfg(any(test, feature = "keyed"))]
+     pub fn to_vec(&self) -> Vec<u32> {
+         let mut out = Vec::with_capacity(self.len() * DEGREE);
+         self.0.iter().for_each(|limb| out.extend_from_slice(limb));
+--- a/graupel/fhe/src/model.rs
++++ b/graupel/fhe/src/model.rs
+@@ -178,9 +178,12 @@
+ 
+ impl Model {
+     /// Takes the short value of each of the three seed rows, by coefficient. The seed is that value modulo
+-    /// the prime pi. It panics on other lengths.
++    /// the prime pi. All 48 rows may be given in their place. It panics on other lengths.
+     pub fn new(seed_values: &[Vec<i64>]) -> Self {
+-        assert!(seed_values.len() == SEED_ROWS && seed_values.iter().all(|w| w.len() == DEGREE));
++        assert!(
++            [SEED_ROWS, DERIVED_ROWS].contains(&seed_values.len())
++                && seed_values.iter().all(|w| w.len() == DEGREE)
++        );
+         let (points, basis) = (Points::new(), basis());
+         let seed = seed_values.par_iter().flat_map_iter(|w| points.slots(&basis, w)).collect();
+         Self { points, seed }
+@@ -206,6 +209,10 @@
+         let factors: Vec<SlotRow> = vectors.par_chunks(STREAM_LEN).map(factor).collect();
+         let row = |row: usize| {
+             let rotated = |r: usize| -> SlotRow {
++                // With 48 stored rows, none is derived.
++                if self.seed.len() == DERIVED_ROWS * SLOT_ROWS {
++                    return self.seed[r * SLOT_ROWS + row];
++                }
+                 self.seed[r / ROTATIONS * SLOT_ROWS + row].map(|k| from_fn(|a| k[on_cycle(a, r % ROTATIONS)]))
+             };
+             let derived: Vec<SlotRow> = (0..DERIVED_ROWS).map(rotated).collect();
+--- a/graupel/fhe/src/noise.rs
++++ b/graupel/fhe/src/noise.rs
+@@ -592,6 +592,8 @@
+     (0..ROWS).map(value).collect()
+ }
+ 
++#[cfg(feature = "keyed")]
++pub mod keyed;
+ #[cfg(test)]
+ mod listed;
+ #[cfg(test)]
+--- a/graupel/fhe/src/noise/keyed.rs
++++ b/graupel/fhe/src/noise/keyed.rs
+@@ -0,0 +1,460 @@
++//! The certificate on several keys. A claim says v = a + sum over keys k of ((b_k + d_k) s_k + f_k) + r, with
++//! |d_k| <= g_k, |r| <= e, and f_k a foreign term on images of s_k. Each rule of the parent module acts key by key.
++use super::*;
++use std::collections::BTreeMap;
++use std::sync::OnceLock;
++
++/// smax, ex and etot, the same for all keys of the large ring.
++pub static SIZES: OnceLock<[f64; 3]> = OnceLock::new();
++/// A planted fault: 1 leaves out the terms on keys other than the target at each division, and 3 the errors of
++/// switching rows in the 16 sums under the second key.
++pub static PLANT: OnceLock<u32> = OnceLock::new();
++
++pub fn sizes() -> [f64; 3] {
++    *SIZES.get_or_init(|| [KEY_BOUNDS.smax, KEY_BOUNDS.ex, KEY_BOUNDS.etot])
++}
++
++fn energy(counts: &[u32]) -> f64 {
++    let ([smax, ex, etot], layers) = (sizes(), *counts.iter().max().unwrap_or(&0) as usize);
++    let mut energies = vec![0.0; layers + 1];
++    for row in counts.chunks(ROW) {
++        let mut reach = vec![0usize; layers + 2];
++        row.iter().for_each(|&c| reach[c as usize] += 1);
++        for layer in (1..=layers).rev() {
++            reach[layer] += reach[layer + 1];
++            energies[layer] += (reach[layer] as f64 * smax * smax).min(ex);
++        }
++    }
++    energies[1..].iter().fold(0.0, |total, energy| total + energy.min(etot))
++}
++
++/// The values at the embeddings after a map.
++pub fn image(x: &[Complex], p: &[u32]) -> Vec<Complex> {
++    p.iter().map(|&q| if q & CONJUGATED != 0 { x[unmarked(q)].conj() } else { x[unmarked(q)] }).collect()
++}
++
++#[derive(Clone)]
++pub struct Own {
++    pub b: Buffer<Complex>,
++    pub g: Buffer<f64>,
++}
++
++#[derive(Clone, Default)]
++pub struct Part {
++    pub own: Option<Own>,
++    pub far: Option<Foreign>,
++}
++
++#[derive(Clone)]
++pub struct Claim {
++    pub a: Buffer<Complex>,
++    pub e: Buffer<f64>,
++    pub parts: BTreeMap<usize, Part>,
++    pub sub: bool,
++}
++
++/// A factor of a sum: one value for each class, or a plaintext whose row r is stored at row index(r).
++pub enum Weight<'a> {
++    Scalar(Scalar),
++    Plain(&'a Embedded, fn(usize) -> usize),
++}
++
++impl Weight<'_> {
++    /// The values and sizes on block i.
++    #[inline(always)]
++    fn on(&self, i: usize, values: &mut [Complex; BLOCK], sizes: &mut [f64; BLOCK]) {
++        match self {
++            Weight::Scalar((k, error)) => {
++                let k = k[class(i * BLOCK)];
++                (*values, *sizes) = ([k; BLOCK], [size(k, *error); BLOCK]);
++            }
++            Weight::Plain((p, error), index) => {
++                *values = p.as_chunks::<ROW>().0[index(i)];
++                for t in 0..BLOCK {
++                    sizes[t] = size(values[t], *error);
++                }
++            }
++        }
++    }
++}
++
++type Pair<'a> = (&'a mut [Complex; BLOCK], &'a mut [f64; BLOCK]);
++
++fn pieces<'a>(x: &'a mut [Complex], y: &'a mut [f64]) -> Vec<Pair<'a>> {
++    x.as_chunks_mut().0.iter_mut().zip(y.as_chunks_mut().0).collect()
++}
++
++fn seal_pair(x: &mut [Complex], y: &mut [f64]) {
++    each(
++        pieces(x, y),
++        #[inline(always)]
++        |_, (x, y)| {
++            for t in 0..BLOCK {
++                y[t] = slack(y[t], x[t]);
++            }
++        },
++    );
++}
++
++/// The sum of w_i (x_i, y_i), where the first part takes the values and the second their sizes.
++fn weighted(terms: &[(&Weight, &[Complex], &[f64])], start: [Complex; 2]) -> (Buffer<Complex>, Buffer<f64>) {
++    let (mut x, mut y) = (Buffer::new(), Buffer::new());
++    each(
++        pieces(&mut x, &mut y),
++        #[inline(always)]
++        |i, (x, y)| {
++            (*x, *y) = ([start[class(i * BLOCK)]; BLOCK], [0.0; BLOCK]);
++            let (mut values, mut sizes) = ([Complex::default(); BLOCK], [0.0; BLOCK]);
++            for (w, a, e) in terms {
++                w.on(i, &mut values, &mut sizes);
++                let (a, e) = (&a.as_chunks::<BLOCK>().0[i], &e.as_chunks::<BLOCK>().0[i]);
++                for t in 0..BLOCK {
++                    (x[t], y[t]) = (x[t].add(a[t].mul(values[t])), sizes[t].mul_add(e[t], y[t]));
++                }
++            }
++            for t in 0..BLOCK {
++                y[t] = slack(y[t], x[t]);
++            }
++        },
++    );
++    (x, y)
++}
++
++fn zero_own() -> Own {
++    Own { b: Buffer::filled(Complex::default()), g: Buffer::filled(0.0) }
++}
++
++impl Claim {
++    pub fn opaque(e: f64) -> Claim {
++        Claim {
++            a: Buffer::filled(Complex::default()),
++            e: Buffer::filled(e * (1.0 + ETA)),
++            parts: BTreeMap::new(),
++            sub: false,
++        }
++    }
++
++    /// The zero claim with an empty term on this key, as the crate counts it.
++    pub fn zero_on(key: usize) -> Claim {
++        let mut out = Self::opaque(0.0);
++        out.parts.insert(key, Part { own: Some(zero_own()), far: None });
++        out
++    }
++
++    /// The sum of w_i x_i, plus k0 within error, sealed.
++    pub fn sum(xs: &[&Claim], w: &[Weight], (k0, error): Scalar) -> Claim {
++        assert!(xs.iter().all(|x| x.sub == xs[0].sub));
++        let (a, mut e) =
++            weighted(&Vec::from_iter(xs.iter().zip(w).map(|(x, w)| (w, &x.a[..], &x.e[..]))), k0);
++        e.iter_mut().for_each(|e| *e += error * (1.0 + ETA));
++        let keys = std::collections::BTreeSet::from_iter(xs.iter().flat_map(|x| x.parts.keys().copied()));
++        let part = |key: usize| {
++            let with = Vec::from_iter(xs.iter().zip(w).filter_map(|(x, w)| Some((w, x.parts.get(&key)?))));
++            let owns = Vec::from_iter(
++                with.iter().filter_map(|(w, p)| p.own.as_ref().map(|own| (*w, &own.b[..], &own.g[..]))),
++            );
++            let own = (!owns.is_empty()).then(|| weighted(&owns, [Complex::default(); 2]));
++            let fars = Vec::from_iter(with.iter().filter_map(|(w, p)| Some((*w, p.far.as_ref()?))));
++            let far = (!fars.is_empty()).then(|| {
++                let (mut squares, mut counts) = (Buffer::filled(0.0), vec![0; H]);
++                each(
++                    blocks_of(&mut squares),
++                    #[inline(always)]
++                    |i, out| {
++                        let (mut values, mut sizes) = ([Complex::default(); BLOCK], [0.0; BLOCK]);
++                        for (w, f) in &fars {
++                            w.on(i, &mut values, &mut sizes);
++                            let x = &f.squares.as_chunks::<BLOCK>().0[i];
++                            for t in 0..BLOCK {
++                                out[t] += sizes[t] * sizes[t] * x[t];
++                            }
++                        }
++                        out.iter_mut().for_each(|x| *x *= 1.0 + ETA);
++                    },
++                );
++                for (_, f) in &fars {
++                    counts.iter_mut().zip(&*f.counts).for_each(|(a, b)| *a += b);
++                }
++                Foreign { squares, counts: Arc::new(counts) }
++            });
++            (key, Part { own: own.map(|(b, g)| Own { b, g }), far })
++        };
++        Claim { a, e, parts: keys.into_iter().map(part).collect(), sub: xs[0].sub }
++    }
++
++    pub fn plus_public(&mut self, (values, error): &Embedded) {
++        for ((a, e), value) in self.a.iter_mut().zip(self.e.iter_mut()).zip(values) {
++            (*a, *e) = (a.add(*value), *e + (error + ETA * value.abs()));
++        }
++        seal_pair(&mut self.a, &mut self.e);
++    }
++
++    pub fn fold_in_place(&mut self) {
++        for part in self.parts.values_mut() {
++            if let Some(far) = part.far.take() {
++                let energy = energy(&far.counts);
++                self.e.iter_mut().zip(far.squares.iter()).for_each(|(e, x)| *e += (x * energy).sqrt());
++            }
++        }
++        self.parts.retain(|_, part| part.own.is_some());
++    }
++
++    pub fn fold(&self) -> Cow<'_, Claim> {
++        let mut out = Cow::Borrowed(self);
++        if self.parts.values().any(|part| part.far.is_some()) {
++            out.to_mut().fold_in_place();
++        }
++        out
++    }
++
++    /// The sum of the products x y, plus rest, sealed.
++    pub fn products(pairs: &[(&Claim, &Claim)], rest: Option<&Claim>) -> Claim {
++        let pairs = Vec::from_iter(pairs.iter().map(|(x, y)| (x.fold(), y.fold())));
++        let (rest, smax) = (rest.map(Self::fold), sizes()[0]);
++        let all = pairs.iter().flat_map(|(x, y)| [x, y]).chain(&rest);
++        let keys =
++            Vec::from_iter(std::collections::BTreeSet::from_iter(all.flat_map(|x| x.parts.keys().copied())));
++        let (mut a, mut e) = (Buffer::new(), Buffer::new());
++        let mut owns = Vec::from_iter(keys.iter().map(|_| Own { b: Buffer::new(), g: Buffer::new() }));
++        let mut blocks = Vec::from_iter(pieces(&mut a, &mut e).into_iter().map(|first| vec![first]));
++        for own in &mut owns {
++            blocks.iter_mut().zip(pieces(&mut own.b, &mut own.g)).for_each(|(list, piece)| list.push(piece));
++        }
++        fn at(x: &Claim, key: usize, i: usize) -> Option<(&[Complex; BLOCK], &[f64; BLOCK])> {
++            let own = x.parts.get(&key)?.own.as_ref()?;
++            Some((&own.b.as_chunks().0[i], &own.g.as_chunks().0[i]))
++        }
++        each(
++            blocks,
++            #[inline(always)]
++            |i, mut out| {
++                out.iter_mut().for_each(|(x, y)| (**x, **y) = ([Complex::default(); BLOCK], [0.0; BLOCK]));
++                for (x, y) in &pairs {
++                    let (xa, xe) = (&x.a.as_chunks::<BLOCK>().0[i], &x.e.as_chunks::<BLOCK>().0[i]);
++                    let (ya, ye) = (&y.a.as_chunks::<BLOCK>().0[i], &y.e.as_chunks::<BLOCK>().0[i]);
++                    let (mut a1, mut a2, mut other) = ([0.0; BLOCK], [0.0; BLOCK], *ye);
++                    for t in 0..BLOCK {
++                        (a1[t], a2[t]) = (xa[t].abs(), ya[t].abs());
++                        out[0].0[t] = out[0].0[t].add(xa[t].mul(ya[t]));
++                        out[0].1[t] += a1[t] * ye[t] + a2[t] * xe[t] + xe[t] * ye[t];
++                    }
++                    for (n, &key) in keys.iter().enumerate() {
++                        if let Some((b, g)) = at(y, key, i) {
++                            let out = &mut out[n + 1];
++                            for t in 0..BLOCK {
++                                let own = b[t].abs() + g[t];
++                                other[t] += smax * own;
++                                out.0[t] = out.0[t].add(xa[t].mul(b[t]));
++                                out.1[t] += a1[t] * g[t] + xe[t] * own;
++                            }
++                        }
++                    }
++                    for (n, &key) in keys.iter().enumerate() {
++                        if let Some((b, g)) = at(x, key, i) {
++                            let out = &mut out[n + 1];
++                            for t in 0..BLOCK {
++                                out.0[t] = out.0[t].add(ya[t].mul(b[t]));
++                                out.1[t] += a2[t] * g[t] + (b[t].abs() + g[t]) * other[t];
++                            }
++                        }
++                    }
++                }
++                if let Some(rest) = &rest {
++                    let first = (&rest.a.as_chunks::<BLOCK>().0[i], &rest.e.as_chunks::<BLOCK>().0[i]);
++                    let all = [Some(first)].into_iter().chain(keys.iter().map(|&key| at(rest, key, i)));
++                    for (out, (x, y)) in out.iter_mut().zip(all).filter_map(|(out, r)| Some((out, r?))) {
++                        for t in 0..BLOCK {
++                            (out.0[t], out.1[t]) = (out.0[t].add(x[t]), out.1[t] + y[t]);
++                        }
++                    }
++                }
++                for (x, y) in &mut out {
++                    for t in 0..BLOCK {
++                        y[t] = slack(y[t], x[t]);
++                    }
++                }
++            },
++        );
++        let parts = keys.into_iter().zip(owns).map(|(key, own)| (key, Part { own: Some(own), far: None }));
++        Claim { a, e, parts: parts.collect(), sub: false }
++    }
++
++    /// The image under a map. Each own term becomes foreign.
++    pub fn rotated(&self, p: &[u32]) -> Claim {
++        let (mut a, mut e) = (Buffer::new(), Buffer::new());
++        for ((a, e), &q) in a.iter_mut().zip(e.iter_mut()).zip(p) {
++            let j = unmarked(q);
++            (*a, *e) = (if q & CONJUGATED != 0 { self.a[j].conj() } else { self.a[j] }, self.e[j]);
++        }
++        let part = |(&key, part): (&usize, &Part)| {
++            let (mut counts, mut squares) = (vec![0; H], Buffer::new());
++            counts[unmarked(p[0])] += part.own.is_some() as u32;
++            if let Some(f) = &part.far {
++                f.counts.iter().zip(p).for_each(|(&c, &q)| counts[unmarked(q)] += c);
++            }
++            for (out, &q) in squares.iter_mut().zip(p) {
++                let j = unmarked(q);
++                let own = part.own.as_ref().map_or(0.0, |own| own.b[j].abs() + own.g[j]);
++                *out = own * own + part.far.as_ref().map_or(0.0, |f| f.squares[j]);
++            }
++            (key, Part { own: None, far: Some(Foreign { squares, counts: Arc::new(counts) }) })
++        };
++        Claim { a, e, parts: self.parts.iter().map(part).collect(), sub: self.sub }
++    }
++
++    /// A division under the key target, or under ok if there is none.
++    pub fn down(
++        mut self,
++        m: f64,
++        e: u32,
++        [(t0, n0), (t1, n1)]: &[(Single, f64); 2],
++        key: Option<&[f64]>,
++        target: Option<usize>,
++    ) -> Claim {
++        if m > 1.0 {
++            self.fold_in_place();
++        }
++        if PLANT.get() == Some(&1) {
++            self.parts.retain(|&k, _| Some(k) == target);
++        }
++        let (k, pi) = (1.0 / m, pi_power(e));
++        let up = k * (1.0 + 4.0 * f64::EPSILON);
++        for (&at, part) in &mut self.parts {
++            if let Some(own) = part.own.as_mut().filter(|_| Some(at) != target) {
++                own.b.iter_mut().zip(own.g.iter_mut()).for_each(|(b, g)| {
++                    *b = b.scale(k);
++                    *g = slack(*g * up + ETA * b.abs(), *b);
++                });
++            }
++            if let Some(f) = &mut part.far {
++                f.squares.iter_mut().for_each(|v| *v *= up * up * (1.0 + ETA));
++            }
++        }
++        each(
++            pieces(&mut self.a, &mut self.e),
++            #[inline(always)]
++            |i, (a, e)| {
++                let (pi, u0, u1) = (pi[class(i * BLOCK)], t0.at(i * BLOCK, BLOCK), t1.at(i * BLOCK, BLOCK));
++                let size = pi.abs() * (1.0 + ETA);
++                for t in 0..BLOCK {
++                    (a[t], e[t]) =
++                        (a[t].scale(k), e[t] * up + key.map_or(0.0, |key| size * key[i * BLOCK + t]));
++                    let u = Complex::new(u0[0][t] as f64, u0[1][t] as f64);
++                    e[t] += ETA * a[t].abs() + size * (n0 + t0.err + EPS_FRAC + ETA * u.abs());
++                    a[t] = a[t].sub(pi.mul(u));
++                    if target.is_none() {
++                        let u = Complex::new(u1[0][t] as f64, u1[1][t] as f64);
++                        e[t] += size * (u.abs() + n1 + t1.err + EPS_FRAC) * KEY_BOUNDS.s2max;
++                    }
++                    e[t] = slack(e[t], a[t]);
++                }
++            },
++        );
++        if let Some(target) = target {
++            let own = self.parts.entry(target).or_default().own.get_or_insert_with(zero_own);
++            each(
++                pieces(&mut own.b, &mut own.g),
++                #[inline(always)]
++                |i, (b, g)| {
++                    let (pi, u1) = (pi[class(i * BLOCK)], t1.at(i * BLOCK, BLOCK));
++                    let size = pi.abs() * (1.0 + ETA);
++                    for t in 0..BLOCK {
++                        let u = Complex::new(u1[0][t] as f64, u1[1][t] as f64);
++                        (b[t], g[t]) = (b[t].scale(k), g[t] * up);
++                        g[t] += ETA * b[t].abs() + size * (n1 + t1.err + EPS_FRAC + ETA * u.abs());
++                        b[t] = b[t].sub(pi.mul(u));
++                        g[t] = slack(g[t], b[t]);
++                    }
++                },
++            );
++        }
++        self.sub = target.is_none();
++        self
++    }
++
++    /// The bound on |v| at each kept embedding.
++    pub fn total(&self) -> Vec<f64> {
++        let (folded, smax) = (self.fold(), sizes()[0]);
++        let mut out = Vec::from_iter(folded.a.iter().zip(folded.e.iter()).map(|(a, e)| a.abs() + e));
++        for own in folded.parts.values().filter_map(|part| part.own.as_ref()) {
++            out.iter_mut()
++                .zip(own.b.iter().zip(own.g.iter()))
++                .for_each(|(x, (b, g))| *x += smax * (b.abs() + g));
++        }
++        out
++    }
++
++    /// Moves the own term of each key but keep into e, if its mean is below share of that of e and the kept term.
++    pub fn retire(&mut self, keep: Option<usize>, share: f64) {
++        if self.parts.len() < 2 {
++            return;
++        }
++        let smax = sizes()[0];
++        let mass = |own: &Own| {
++            vectorized(
++                #[inline(always)]
++                || own.b.iter().zip(own.g.iter()).map(|(b, g)| b.l1() + g).sum::<f64>(),
++            )
++        };
++        let own = keep.and_then(|k| self.parts.get(&k)?.own.as_ref()).map_or(0.0, mass);
++        let whole = self.e.iter().sum::<f64>() + smax * own;
++        for (_, part) in self.parts.iter_mut().filter(|(k, _)| Some(**k) != keep) {
++            let small = |own: &mut Own| smax * mass(own) < share * whole;
++            if let Some(own) = part.own.take_if(small) {
++                let all = self.e.iter_mut().zip(own.b.iter().zip(own.g.iter()));
++                all.for_each(|(e, (b, g))| *e = (*e + smax * (b.abs() + g)) * (1.0 + ETA));
++            }
++        }
++        self.parts.retain(|_, part| part.own.is_some() || part.far.is_some());
++    }
++
++    /// The largest ratio of the true rest to its bound: v less a and the known factors of the keys, against e,
++    /// g_k |s_k| and the foreign terms. key(k) gives the embeddings of key k.
++    pub fn test<'a>(&self, v: &[Complex], key: impl Fn(usize) -> &'a [Complex]) -> f64 {
++        let folded = self.fold();
++        let (mut rest, mut most) =
++            (Vec::from_iter(v.iter().zip(folded.a.iter()).map(|(v, a)| v.sub(*a))), folded.e.to_vec());
++        for (&k, part) in &folded.parts {
++            let (own, s) = (part.own.as_ref().unwrap(), key(k));
++            for j in 0..H {
++                (rest[j], most[j]) = (rest[j].sub(own.b[j].mul(s[j])), most[j] + own.g[j] * s[j].abs());
++            }
++        }
++        let ratios = rest.iter().zip(&most).map(|(r, m)| r.abs() / m);
++        ratios.fold(0.0, |a, x| if x.is_nan() { f64::INFINITY } else { a.max(x) })
++    }
++
++    /// Bounds on the norm and on coefficient 0 of a read-out, with the crate's two terms for each key.
++    pub fn readout(&self, dual: &[(Complex, f64)]) -> [f64; 2] {
++        let (x, [smax, _, etot]) = (self.fold(), sizes());
++        if !x.total().iter().all(|v| v.is_finite()) {
++            return [f64::INFINITY; 2];
++        }
++        let (mut public, mut rest) = ([Complex::default(); ROW], [0.0; ROW]);
++        let owns = Vec::from_iter(x.parts.values().filter_map(|part| part.own.as_ref()));
++        let mut o = vec![[[0.0; ROW]; 2]; owns.len()];
++        for (r, &(l, error)) in dual.iter().enumerate() {
++            let (kept, size) = (r < KEPT_ROWS, size(l, error));
++            let row = if kept { r } else { conjugate(r * ROW) / ROW };
++            for i in 0..ROW {
++                let k = row * ROW + if kept { i } else { ROW - 1 - i };
++                public[i] = public[i].add(l.mul(if kept { x.a[k] } else { x.a[k].conj() }));
++                rest[i] += size * x.e[k];
++                for (o, own) in o.iter_mut().zip(&owns) {
++                    let own = own.b[k].abs() + own.g[k];
++                    o[0][i] += size * own * smax;
++                    o[1][i] += size * size * own * own;
++                }
++            }
++        }
++        let l2 = |x: [f64; ROW]| (x.iter().map(|x| x * x).sum::<f64>() / ROW as f64).sqrt();
++        let sum = |x: [f64; ROW]| x.iter().sum::<f64>();
++        let (full, mut norm) = (2.0 * etot, l2(public.map(Complex::abs)) + l2(rest));
++        let mut first = public.iter().fold(Complex::default(), |a, &x| a.add(x)).abs() + sum(rest);
++        for [by_size, squares] in o {
++            norm += l2(by_size).min((squares.into_iter().fold(0.0, f64::max) * full / ROW as f64).sqrt());
++            first += sum(by_size).min((sum(squares) * full).sqrt());
++        }
++        [norm * (1.0 + ETA), (first / ROW as f64).min(norm) * (1.0 + ETA)]
++    }
++}
+--- a/graupel/fhe/src/readout.rs
++++ b/graupel/fhe/src/readout.rs
+@@ -39,7 +39,7 @@
+     /// The value of the dual element on each row of slots, for each prime of Q.
+     pub slots: Vec<u64>,
+     /// Its values at the complex embeddings, with their error bounds.
+-    embedded: Vec<(Complex, f64)>,
++    pub embedded: Vec<(Complex, f64)>,
+ }
+ 
+ impl Readout {

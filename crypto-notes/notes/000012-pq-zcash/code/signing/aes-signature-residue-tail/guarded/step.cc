@@ -1,0 +1,2 @@
+#include "core.cc"
+extern "C" int step(u32 a,u32 b,u32*g,u8*m){static Job j;static Res o;J=&j;O=&o;Rn=o.r;RS=4096;for(int i=0;i<4096;i+=2)*(u16*)(fl+i)=0xbe00;*(u16*)(fl+0x800)=a;*(u16*)(fl+0x802)=b;D[0x400]=dec(FL+0x800,a,b);memcpy(r,g,60);r[15]=FL+0x800;N=g[16]>>31;Z=g[16]>>30&1;C=g[16]>>29&1;V=g[16]>>28&1;memcpy(ram,m,4096);it=ipsr=ctl=pm=fm=act=pend=stop=mctl=ev=0;ccr=512;vtor=FL;tb=1;cy=0;sfire=pat=NV;dirty=1;mode();nev=1;o.unk=0;loop<0>();if(o.unk)return 2;if(ipsr)return 1;memcpy(g,r,64);g[16]=xpsr();memcpy(m,ram,4096);return 0;}

@@ -1,0 +1,73 @@
+\section{The threshold protocol}\label{sec:protocol}
+
+Hashing the message into the third challenge splits threshold signing into an offline and an online phase. During the offline phase an MPC evaluates $\PreSign$ on the shared key, after which $a$ and the tree are held in secret-shared form by the key holders who will sign. After the message becomes known, two rounds of hashing and linear algebra open $a$, and then the nodes that $\Finish$ selects.
+
+The parties are $n$ key holders and an untrusted coordinator, who may be one of the key holders. Any set $S$ of at least $t$ key holders, the \emph{signers}, fills a \emph{pool} of presignatures, and each presignature comes with a session identifier $\sid$. For each signature, the coordinator selects a presignature and a \emph{quorum} $Q\subseteq S$ of at least $t$ signers, and sends the members of $Q$ the request $(\sid,Q,\msg)$.
+
+The MPC is modelled as an arithmetic black box: an ideal functionality $\Fabb$ that takes private inputs, draws randomness, evaluates a circuit and opens outputs, and that can fail only by aborting. The protocol is first described on top of $\Fabb$. \Cref{sec:needs} then lists its requirements on $\Fabb$ and on the rest of a system.
+
+\subsection{Construction}
+
+\paragraph{Presigning.} The functionality $\Fabb$ runs $\PreSign$ on the shared key. Each input of the three Fiat--Shamir hashes is computable from the finished signature. For that reason the parties open the inputs of the first two and hash them publicly. Only the cipher, the hash $\Hh_5$ and field arithmetic are then computed on secrets.
+
+When $\PreSign$ finishes, the functionality computes Shamir shares of $a$ and of the tree. To keep signers from storing a share of each of the tree's thousands of nodes, every signer expands a short secret \emph{seed} into one-time pads and inputs them to $\Fabb$. The functionality publishes each share masked by a pad of the share's holder. To release a share later, a signer sends the corresponding pad. As a result, every output of $\Fabb$ during presigning is public and can be held on untrusted storage. A signer holds no state for a presignature other than its seed and $\ch_2$, which together occupy 88 bytes at $\secp=128$ (111 with the encoding our implementation uses). This state must be kept secret and unaltered until the signer erases it.
+
+\paragraph{Round 1.} Keeping $a$ hidden until every member of a quorum has consented to the same message prevents the birthday attack of \cref{sec:idea}. Releasing unmasked shares of $a$ would not be enough, since the coordinator could collect them under different messages or combine them with the shares of corrupt parties outside the quorum. Both attacks are excluded by pairwise masks~\cite{ep:2024/184} tied to the request, an approach also taken in~\cite{ep:2024/496,ep:2024/1033,ep:2026/2142}. Every two key holders share a \emph{pair key}. For each other member of the quorum, a signer adds to its response a mask derived from the request and from the pair key the two of them share. Every mask occurs twice in the sum of all responses. The masks therefore cancel if all members of $Q$ answer the same request. If an honest member does not, the responses are uniformly random.
+
+\paragraph{Round 2.} Having learnt $a$, the coordinator sends it to the signers. The value a signer receives needs authenticating, because the signer must release its pads only for the challenge that a single signer would have computed. To this end, signer $i$ holds a one-time MAC $m_i$ on $(a,\mu)$ under a key derived from its seed. During presigning $\mu$ is still unknown, and $\Fabb$ therefore prepares each MAC as a function of $\mu$. The \emph{ticket} consists of $a$ together with these MACs. $\Fabb$ shares it and Round~1 opens it.
+
+As long as each presignature serves one message (\emph{single use}, \cref{def:single}), a valid MAC shows the signer, except with probability $2^{-\secp}$, that $a$ is correct and that a quorum answered for this message. The signer then searches for the counter itself and sends its pads for the revealed nodes. Since this round changes none of its state, the signer may be asked repeatedly, and it need not have taken part in Round~1. When a signer is slow or its pads are incorrect, the coordinator can turn to another member of $S$.
+
+\paragraph{Key generation and key check.} The functionality $\Fabb$ generates a key by drawing $k$, evaluating the cipher on it, opening $\pk$ and distributing the shares. Alternatively, the owner of an existing \FP key can split that key. An owner that is also a key holder has to be honest until it has erased $k$ and the values it dealt, any pair keys of others among them. A party publishes a new $\pk$, and an owner erases its key, only after all members have confirmed that they stored their state (\cref{app:reshare}). Whichever way the key was shared, a corrupt signer could later input an incorrect share. The functionality would then prove a false statement about a related key, leaking information about $k$. As a countermeasure, the key is shared along with a random $\xi$ and a tag $\theta=\xi^3+\xi k$ (called \texttt{tag} in the code). The triple $(k,\xi,\theta)$ forms a codeword of an algebraic manipulation detection code~\cite{ep:2008/030,ep:2016/037}. A \emph{key check} at the start of presigning (step P2 of \cref{fig:protocol}) detects any shift of the triple; a shift goes undetected with probability at most $3/2^\secp$. Beyond this, the shares need no authentication, and they are not tied to any particular MPC protocol.
+The key check may be postponed, provided that $\Fabb$ opens nothing except the salt $\ivp$ before it.
+
+\medskip
+The full protocol is in \cref{fig:protocol}, where $\kappa_i$ is the seed of signer $i$ and $K_{ij}$ a pair key. Inputs of $\PRF$ are encoded injectively, with a tag that distinguishes its two uses. The MAC key $\delta_i$ has nine entries, seven for the elements of $\KK$ that make up $a$ and two for those of $\mu$, and as a function of $\mu$ each MAC has three coefficients. For nine rules of the protocol and of the MPC, \cref{app:rules} gives the attack that dropping the rule makes possible.
+
+\begin{figure}[t]
+\begin{protocolbox}
+\textbf{Keys.} Each key holder has $\pk$ and $t$-of-$n$ Shamir shares over $\KK$ of the key $k$, of a uniform $\xi$, and of $\theta=\xi^3+\xi k$. Any two key holders $i$ and $j$ agree over their private channel on a key $K_{ij}=K_{ji}\in\bits^{2\secp}$, which is uniform and known to no one else if both are honest, and this key is renewed each time the shares are.
+
+\textbf{Presigning} for a session $\sid$, which names the signers $S$ and the committee $C\supseteq S$ running $\Fabb$. A party refuses any $\sid$ that it has already seen, that is for a sharing other than its own, or whose committee is not among those permitted when the key was shared. It takes $\pk$, $\vid$ and $t$ from its own storage, never from a request.
+\begin{enumerate}[nosep,leftmargin=2.2em,label=P\arabic*.,ref=P\arabic*,itemsep=1pt]
+\item Signer $i$ draws $\kappa_i\getsr\bits^{2\secp}$ and expands it with $\PRF_{\kappa_i}(\lbl,\sid,i,\cdot)$ into a MAC key $(\delta_i,\beta_i)\in\KK^9\times\KK$, a pad $s_i\in\KK^{7+3|S|}$, and $\pad_{i,\alpha}\in\KK$ for each tree node $\alpha\ge1$, all of which it inputs to $\Fabb$. The first $t$ signers also input their key shares.
+\item The functionality $\Fabb$ interpolates $(k,\xi,\theta)$, draws $\omega\getsr\KK$ and opens $\omega\,(\theta+\xi^3+\xi k)$. If this value is not $0$, the parties stop.
+\item The functionality $\Fabb$ draws $(r,\ivp)$ and runs $\PreSign$. It opens $\ivp$ first, next the leaf commitments with $\mathbf c$ and $d$, and last $(\tilde u,\tilde V)$. From these the parties can compute $\iv$, $\ch_1$ and $\ch_2$ in the clear.
+\item The functionality $\Fabb$ forms the \emph{ticket} $\tk(\mu)=(a,(m_j)_{j\in S})$, where $m_j=\beta_j+\ip{\delta_j}{(a,\mu)}$. The ticket is an affine function of a $\mu\in\KK^2$ that is not yet known, and has $7+3|S|$ coefficients. The functionality $\Fabb$ computes Shamir shares with threshold $t$: $\tk^{(i)}$ of these coefficients and $k_\alpha^{(i)}$ of the tree nodes. For each $i\in S$ it opens
+\[\hat s_i=\tk^{(i)}+s_i,\qquad\qquad\hat k_{i,\alpha}=k_\alpha^{(i)}+\pad_{i,\alpha}\quad(\alpha\ge1).\]
+\item Signer $i$ keeps $\kappa_i$ and the $\ch_2$ that it computed itself in step P3, and the coordinator keeps the opened values.
+\end{enumerate}
+
+\textbf{Signing.} The Lagrange coefficients of the set $Q$ are $l_{i,Q}$. Each signer computes $\mu=\Hh_2^0(\pk\cat\msg)$ itself and answers only after P5. We read $s_i$ and $\hat s_i$ as functions of $\mu$, like $\tk$.
+\begin{description}[nosep,leftmargin=2.2em,font=\normalfont\itshape,itemsep=2pt]
+\item[Round 1.] If $i\in Q\subseteq S$, $|Q|\ge t$ and its caller approves $(\sid,Q,\msg)$, signer $i$ sends
+\[\textstyle y_i=l_{i,Q}\,s_i(\mu)+\sum_{j\in Q\setminus\{i\}}\PRF_{K_{ij}}(\lbl,\sid,\{i,j\},Q,\mu)\in\KK^{7+|S|}.\]
+The coordinator computes $\tk(\mu)=\sum_{i\in Q}\bigl(y_i+l_{i,Q}\,\hat s_i(\mu)\bigr)$.
+\item[Round 2.] On receiving $(\sid,\msg,a,m_i)$, signer $i$ checks that $m_i=\beta_i+\ip{\delta_i}{(a,\mu)}$, computes $\ch_3$ from $(\ch_2,a,\mu)$ in the same way as $\Finish$, and sends $\pad_{i,\alpha}$ for each $\alpha\in\Rev(\ch_3)$.\\ The coordinator interpolates these nodes from any $t$ answers, and outputs $\sigma$ if $\Verify$ accepts.
+\end{description}
+\end{protocolbox}
+\caption{\proto. The approved requests must satisfy single use (\cref{def:single}).}\label{fig:protocol}
+\end{figure}
+
+\subsection{Requirements}\label{sec:needs}
+
+The protocol has requirements on the callers, the MPC, the channels and the signature scheme. Most important among them is the requirement on the callers.
+
+\paragraph{Single use.} A signer answers the requests that its \emph{caller} approves. The caller is the signer's local application, not the coordinator. If a tree is opened for two messages, the key is revealed. No signer can prevent this locally when a quorum can be formed without it. Consider a 2-of-3 group: a corrupt signer could complete one presignature on one message together with the second signer, and on another message together with the third, with neither honest signer detecting it. It is up to the callers, jointly, to ensure the following condition.
+
+\begin{definition}\label{def:single}
+A request is \emph{complete} if every member of its quorum that is never corrupted has answered it in Round~1, where messages with the same digest $\mu$ are considered equal. An execution satisfies \emph{single use} if, in each session, all complete requests have the same digest.
+\end{definition}
+
+Single use holds if, between them, the honest signers answer each presignature for one message only. Repeated answers for that message are allowed, any number of times and for any quorums.
+Ensuring the condition is an agreement problem. The best way to solve it varies with the deployment, so the protocol does not fix a solution. \Cref{sec:deploy} lays out the options and what each costs.
+
+\paragraph{MPC.}
+A committee $C$ that contains the signers, $C\supseteq S$, runs the functionality $\Fabb$ (\cref{fig:box}), which opens its outputs in stages. The adversary may abort $\Fabb$, but it cannot change a result, and it cannot make an abort depend on a secret. The committee may contain \emph{helpers}, which are parties that hold no key share. Our bound on corruptions is that fewer than $t$ key holders and helpers, counted together, are corrupt, and the protocol realising $\Fabb$ must be secure whenever this bound holds.
+\Cref{sec:mpc} gives constructions of such protocols.
+
+\paragraph{Channels.}
+Key generation and import, the agreement on pair keys, resharing, presigning and direct signing (\cref{sec:unmodified}) assume private, authenticated channels between parties who agree on each other's identities. For unforgeability, the two signing rounds assume nothing about the channels.
+
+\paragraph{Signature scheme.}
+Apart from \cref{def:pre}, we use only the structure of \cref{fig:scheme}. $\PreSign$ is a circuit with public output $\pub$. $\Finish$ reveals $a$ and a set of tree nodes that is a public function of $(\ch_2,a,\mu)$.

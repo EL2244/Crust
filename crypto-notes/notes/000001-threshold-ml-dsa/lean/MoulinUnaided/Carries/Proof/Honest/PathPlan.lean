@@ -1,0 +1,28 @@
+import MoulinUnaided.Carries.Witness.EngineRun
+import MoulinUnaided.Proof.EngineWitness.PathPlan
+open _root_.Common Common.Coin Moulin.Engine MoulinUnaided.Box
+noncomputable section
+namespace MoulinUnaided.Engine.Witness
+open Classical Finset
+variable {G : Moulin.Engine.Setup} {F : Face G}
+
+/-- The same relay, for runs whose numbers start at `o`. -/
+def relaysAtC (o : ℕ) (t : Moulin.Engine.Task G) (L : Layout G) (n : ℕ) (v : F.W) : Relay F (Option F.T) := do
+  let l := t.old.sort (· ≤ ·) ++ (t.new \ t.old).sort (· ≤ ·)
+  let first ← roll l none fun _ j => Coin.call (Move.start j t)
+  let _ ← (List.range n).foldlM (init := first) fun r _ =>
+    let m (j : Moulin.Engine.Party G) : Body G := (r j).elim {} (·.1)
+    let b : Common G := ⟨commonC t L m, fun i => if i ∈ l then .inl (o + l.idxOf i) else .inr 0, fun _ => [], 0⟩
+    roll l none fun c j => Coin.call (Move.reply (o + c) b (heldC t L m j) 0)
+  Coin.call (Move.pass o v)
+def EntersAtC : Prop := ∀ (G : Moulin.Engine.Setup) (F : Face G) H (U : Upper F) base coins (ρ : Rules G) (s : Crs G) (t : Moulin.Engine.Task G) n g k
+  (a : Moulin.Engine.Party G → Kept G) out (w₀ : World G) ts κ, G.Ok → t.Ok → Used w₀ ts κ → t ∉ ts → (t.to.isSome → κ < G.R) →
+  w₀.runs.length + #(t.old ∪ t.new) ≤ ρ.nb → Disjoint (t.old ∪ t.new) G.C →
+  Tosses H U base coins → (ρ.lay t).Fits t → Plain t (ρ.lay t) n → let D := scene ρ s t
+  k ∈ (honestRunC D g fun j => do D.partyC j (← drawn j)).support → (∀ j ∈ t.old ∪ t.new, k j = some (a j)) →
+  (∀ j ∈ t.old, (a j).out = some out) → ∃ e l w, Holds D a out e ∧ List.length l ≤ (if t.to.isSome then 1 else 0) ∧
+    Used w (insert t ts) (κ + if t.to.isSome then 1 else 0) ∧ w.runs.length = w₀.runs.length + #(t.old ∪ t.new) ∧
+    ∀ v z r z', (base z).length < G.R → (some r, z') ∈ (distM H (U.enter v e z)).support →
+      ((some r, w), coins z' (l ++ base z)) ∈ (distM H
+        (((relaysAtC w₀.runs.length t (ρ.lay t) (n + 7) v).serve (Moulin.Engine.answerC ρ s (realC ρ s)) w₀).serve (around U) z)).support
+end MoulinUnaided.Engine.Witness

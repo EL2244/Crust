@@ -1,0 +1,74 @@
+\section{A dealer who leaks}\label{sec:dealer}
+
+Think of what Eve knows as a \emph{record} that makes the two views independent. Over the course of the protocol her record only grows, and a growing record is incompatible with a fair coin. The expected outcome given the record is a martingale, so on its way from $1/2$ to $0$ or $1$ in $R$ steps it makes jumps of order $1/\sqrt R$. A cheater can run Eve and exploit the jumps to bias the coin~\cite{CI93,MW20}. Relative to our first oracle, every coin toss therefore has bias $\Omega(1/\sqrt R)$ (Theorem~\ref{sfe-without-ot-oracle:thm:separation}(c)). Maji and Wang~\cite[Theorem~3]{MW21} used the same independence to prove this bound in the case where a trusted party evaluates the function, which may even be randomized. Here the eavesdropper extends the bound to an oracle that implements a protocol. This separates protocols for intermediate functions from optimal coin tossing, in answer to their second question~\cite[Section~6]{MW21}.
+
+Thus we need a different oracle if we want a fair coin without OT. An attack on OT needs only a record of the finished execution. We will design the new oracle so that an attacker can make up a record for any one stopping point, but cannot keep one growing as the protocol runs.
+
+\subsection{The dealer}
+
+The protocol of Moran, Naor and Segev uses OT only to simulate a dealer, who picks the outcome $C$ and a secret phase $\tau$ out of $W$. In every phase, each party receives a new \emph{backup bit} to output if the other party quits. The backup bits start out as independent coins, and from phase $\tau$ onward they all equal $C$ (Figure~\ref{fig:dealer}). Before $\tau$ a cheater knows nothing about the other's output and so has no reason to quit; after $\tau$ it is too late. He gains only by quitting exactly at $\tau$, when he already has $C$ and the other party is still waiting for it. As he cannot recognize that moment, his probability of hitting it is $O(1/W)$.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.72cm,y=0.72cm,font=\small,>=Stealth]
+\fill[blue!12] (7,0) rectangle (12,2);
+\draw[gray] (0,0) grid[step=0.72cm] (12,2);
+\foreach \v [count=\i] in {0,1,1,0,1,0,0,1,1,1,1,1}\node at (\i-0.5,1.5) {$\v$};
+\foreach \v [count=\i] in {1,1,0,0,0,1,0,1,1,1,1,1}\node at (\i-0.5,0.5) {$\v$};
+\node[anchor=east] at (-0.15,1.5) {Alice};\node[anchor=east] at (-0.15,0.5) {Bob};
+\node at (0.5,2.45) {$1$};\node at (7.5,2.45) {$\tau$};\node at (11.5,2.45) {$W$};
+\node[anchor=east] at (-0.15,2.42) {phase};
+\draw[decorate,decoration={brace,mirror}] (0.1,-0.2)--(6.9,-0.2) node[midway,below=3pt] {independent coins};
+\draw[decorate,decoration={brace,mirror}] (7.1,-0.2)--(11.9,-0.2) node[midway,below=3pt] {the outcome $C$};
+\end{tikzpicture}
+\caption{The backup bits. Each party sees its own row, one phase at a time.}\label{fig:dealer}
+\end{figure}
+
+Our oracle contains such a dealer for each pair of secret keys. The dealer's clock advances as the parties take turns sending tags, which are keyed hashes of the transcript so far, as in Section~\ref{sec:release}. The tags for the new oracle are too long to guess, so neither party can run ahead. In its present form the oracle reveals $C$ to both parties and to nobody else, and thereby gives key agreement. To prevent that, we allow anyone with the transcript to read the backup bits of past phases and to see whether $\tau$ was among those phases. A cheater learns these things too late to use them.
+
+\subsection{A rare leak cancels a faint correlation}
+
+The oracle still keeps the current backup bits secret. Say the parties stop halfway and see that $\tau$ is not in the past. The current phase is $\tau$ with some probability $\eps$ of order $1/W$, so their bits agree with probability $(1+\eps)/2$. The parties now share a very noisy channel, but from polynomially many uses of it they can distill a key or an OT.
+
+The correlation would be destroyed by a small disclosure (Figure~\ref{fig:referee}). To see how, imagine a referee who is shown both bits. When they agree, he occasionally discloses them, just often enough to remove the excess of agreement. Either he is silent and all four pairs are equally likely, or he speaks and the bits are known. Given his action, then, the bits are always independent.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[font=\small,>=Stealth]
+\foreach \x/\t in {0/00,1.3/01,2.6/10,3.9/11}{\filldraw[fill=black!8] (\x,0) rectangle (\x+0.9,1.7);\node at (\x+0.45,-0.3) {$\t$};}
+\foreach \x in {0,3.9}\filldraw[fill=orange!45] (\x,1.7) rectangle (\x+0.9,2.2);
+\draw (-0.3,0)--(-0.3,2.4);\draw (-0.3,0)--(5.1,0);
+\draw (-0.3,1.7)--(-0.4,1.7) node[left] {$(1-\eps)/4$};\draw (-0.3,2.2)--(-0.4,2.2) node[left] {$(1+\eps)/4$};
+\node[anchor=west] at (5.1,1.95) {the referee discloses the bits};
+\node[anchor=west] at (5.1,0.85) {he is silent};
+\end{tikzpicture}
+\caption{The probabilities of the four pairs of current backup bits. With the excess disclosed, what is left is uniform.}\label{fig:referee}
+\end{figure}
+
+To enable an attacker to imitate this referee, we have the dealer \emph{leak} all its secrets with a probability that is a constant multiple of $\eps$, regardless of their values. The attacker stays silent if there is no leak, or if there is one and the bits differ. If a leak shows that they agree, she discloses them with a probability chosen to make the total correct. In the process she has discarded information, as any attacker may (the \emph{intrinsic information} of Maurer and Wolf~\cite{MW99} is built on this idea). Given the part she has kept, the parties' bits are independent, and we saw that independent secrets lead to neither a key nor an OT.
+
+\subsection{Why the coin stays fair}
+
+It would be simpler to build the referee into the oracle, but he would have to act in all $W$ phases, as the parties may stop in any of them. In a constant fraction of the runs he would speak before $\tau$. On hearing the other party's current backup bit, a cheater could quit whenever he liked its value.
+
+Unlike the referee, the leak does not get a new chance in every phase. A constant multiple of $\eps$ is the probability that the dealer has leaked \emph{at any time so far}. An attacker working after the fact can manage with that, because she needs the leak only at the point where the parties stopped. The bits of the earlier phases have been published by then, so for those phases she sees everything the referee saw and can toss his coins herself. One leak could not have supplied all those statements at the time, when the bits were still secret. A cheater is consequently left without a growing record to follow, and the martingale attack fails.
+
+We make one adjustment for the end of the protocol. If $\tau$ has not come and only $j$ phases remain, then $\eps$ is of order $1/j$, and the probability of a leak needs to keep pace. The original protocol chooses $\tau$ uniformly, and under that distribution the leak would come by phase $\tau$ with probability of order $(\log W)/W$. We give each phase a probability roughly proportional to its $j$, so that a late $\tau$ is unlikely. After this change, the probability that the leak comes in time to help a cheater drops to $O(1/W)$.
+
+\subsection{One more leak than the protocol can afford}
+
+The idea so far is flawed because the leak is just as visible to the parties as to the attacker. A protocol could discard every run that leaked and use the correlation in the remaining runs. Something must be visible to the attacker and hidden from the protocol. We arrange this by charging for the leaks in running time.
+
+The dealer has $L$ independent leaks, at \emph{levels} $1,\dots,L$, with queries at level $\lambda$ required to be padded to length $\kappa^\lambda$. A polynomial-time protocol can read only a constant number of levels. Its attacker reads one more, at $\kappa$ times the price, and uses that level's leak to act as the referee. A party can also get one message ahead of everyone else if it computes its next tag and does not send it. Each level shows everything one message earlier than the level below, so that the attacker does not fall behind.
+
+A protocol might use the oracle with a tiny security parameter, in the hope of having time to read all $L$ levels. As a safeguard, the secret keys have only $L\log\kappa$ bits, so that an attacker on such a protocol can try every key and learn all of the dealer's secrets. The short keys explain why the coin's security is $\kappa^{\Theta(L)}$, superpolynomial but perhaps not by much.
+
+For the purpose of bounding the bias, the cheater is granted all the levels. He sees $L$ messages ahead, so we use phases of about $L$ messages each, $W\approx R/L$ of them in total. He also has $L$ chances of an early leak, each of probability $O(1/W)$. Altogether we arrive at the $O(L^2/R)$ bias of Theorem~\ref{sfe-without-ot-oracle:thm:coin-ot}.
+
+If we could impose a rule that protocols must not read the top level, we could manage with two levels and long keys, for a bias of $O(1/R)$. Constructions using the coin toss as a black box obey this rule, since the coin toss itself never looks at a leak. We conclude in Corollary~\ref{sfe-without-ot-oracle:c:cor:black-box} that there is no fully black-box construction of OT, even at the optimal bias.
+
+\subsection{Why an eavesdropper needs more}
+
+An attacker cannot act as the referee without knowing where each exchange of tags stopped. An attacker on OT knows this from having taken part as one of the parties. Eve is forced to search for the stopping points, as in Section~\ref{sec:eve}, because an arbitrary protocol may hide its tags. This creates a circularity: her search relies on the independence of the views, which in turn relies on the referee.
+
+She avoids the circularity by starting over after each message. Her guide is her previous pass, which locates the stopping points to within a few tags. The leaks used in a pass must not have influenced its guide, yet new leaks for every message would add too much to the bias. Lemma~\ref{sfe-without-ot-oracle:c:lem:reuse} shows how to recycle a small stock of leaks in such a way that the guide has nearly forgotten each one by the time it is reused. The stock at each level can be as small as $O(L\log\kappa)$. The bias grows by that factor, and there is no key agreement (Theorem~\ref{sfe-without-ot-oracle:thm:coin-ka}).

@@ -1,0 +1,38 @@
+# MB per day of the fee-note wallet, its variants and the baseline wallet, on the model in shared/wallet-reads.
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../shared/wallet-reads'))
+from wallets import *
+RATES = (1, 10, 30, 100)
+row = lambda name, f, d=1: print('%-48s' % name + ''.join('%10.*f' % (d, f(r)) for r in RATES))
+first = lambda f: next(r / 2 for r in range(2, 600) if f(r / 2))
+if __name__ == '__main__':
+    row('payments per second', lambda r: r, 0)
+    print('with the send session and paths')
+    row('fee note, padded, 73 channels', lambda r: MB(fee_note(r, padded=True)))
+    for p in ('headers', 'lists', 'lookups', 'bundles', 'receipts', 'trees', 'send'): row('  ' + p, lambda r: MB(fee_note(r, padded=True), p))
+    row('  all but the lists', lambda r: MB(fee_note(r, padded=True)) - MB(fee_note(r), 'lists'))
+    row('  bytes of the lists a payment', lambda r: 1e6 * MB(fee_note(r), 'lists') / r / 86400, 2)
+    row('fee note, padded, 30 channels', lambda r: MB(fee_note(r, 30, padded=True)))
+    for c in (73, 30):
+        for lay in ('filter', 'index', 'tables'): row('baseline, %d channels, %s' % (c, lay), lambda r: MB(baseline(r, lay, c, send=True)))
+    row('scanning', lambda r: MB(scan(r)), 0)
+    print('lightly padded')
+    row('fee note', lambda r: MB(fee_note(r))); row('always long', lambda r: MB(fee_note(r, mode='long'))); row('key mode, 73 channels each way', lambda r: MB(fee_note(r, mode='key')))
+    row('two-action, 30 channels', lambda r: MB(two_action(r)))
+    for lay in ('filter', 'index', 'tables'): row('baseline, 30 channels, ' + lay, lambda r: MB(baseline(r, lay)))
+    row('fee note, 365 channels, more than 73', lambda r: MB(fee_note(r, 365)) - MB(fee_note(r)))
+    print('padded passes 30 MB at', first(lambda r: MB(fee_note(r, padded=True)) > 30), 'per second; always-long reads less up to', max(r / 2 for r in range(2, 200) if MB(fee_note(r / 2)) > MB(fee_note(r / 2, mode='long'))))
+    print('restore, GB per year of age')
+    row('fee note', lambda r: YEAR * cost(fee_note(r, year=True))[0] / 1e9); row('  lists', lambda r: 365.25 * MB(fee_note(r), 'lists') / 1e3)
+    row('two-action', lambda r: YEAR * cost(two_action(r, year=True))[0] / 1e9); row('scanning', lambda r: 365.25 * MB(scan(r)) / 1e3, 0)
+    print('cache and junk, MB')
+    L = lambda r: Ledger(r, .2, 5, 4)
+    row('absence proofs of 73 notes, ages even over a year', lambda r: 73 * YEAR / 2 * L(r).tree.proof / 1e6)
+    row('one absence proof, fetched alone', lambda r: cost(L(r).tree.passes(1))[0] / 1e6, 2)
+    row('reading a short junk payment', lambda r: cost(L(r).receipt(0, 0))[0] / 1e6, 2); row('reading a long one', lambda r: cost(L(r).receipt(1, 1))[0] / 1e6, 2)
+    row('holding a junk note for a day', lambda r: (3 * (1 + LAG) * L(r).index.request(.5) + CLOSES * (L(r).tree.rows.request(1) + L(r).tree.router.request(1))) / 1e6, 2)
+    print('a block of 348-byte payments has', 2 ** 21 // body(3, 64), '; blocks full of 284-byte bundles of three actions make the lists grow by %.0f MB a day' % (2 ** 21 // (60 + 32 + 3 * 64) * DAY * 8.25 / 1e6))
+    print('one request, kB'); fills = FILLS + (1,)
+    for name, ts in (('lookup of a word', lambda l: [l.index]), ('row', lambda l: [l.bundles, l.cts, l.notes, l.tree.rows])):
+        for end, f in (('least', min), ('most', max)): row('%s, %s' % (name, end), lambda r: f(t.request(x) for t in ts(L(r)) for x in fills) / 1e3, 0)
+    print('server seconds a day, among 64 requests'); row('fee note, padded', lambda r: total(fee_note(r, padded=True))[1])

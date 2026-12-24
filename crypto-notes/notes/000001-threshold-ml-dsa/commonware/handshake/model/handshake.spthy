@@ -1,0 +1,318 @@
+theory Handshake
+begin
+
+/*
+  A symbolic model of the handshake of specs/pq-links.md, with peers named by a digest of their key.
+
+  Parties have one identity key for both roles, run any number of sessions in any namespaces, and may
+  dial themselves. The listener admits every name. The attacker is the network. It can also
+    - read an identity key (Corrupt), or have it sign anything (Use);
+    - get signatures under other namespaces (Other);
+    - read the secrets of a session (ReadDialer, ReadListener);
+    - break ML-KEM or ECDH for a session, now or later (BreakKem, BreakDh).
+  Left out: lengths and encodings, failures of decapsulation, the test on points, two points
+  with one x-coordinate, the record layer, timing and load.
+
+  Each flag below changes one thing, and expected.txt names a lemma that must then fail. BAD_SOURCE
+  is no fault: the attacker knows the source of randomness, and the draws rest on the hedge.
+*/
+
+builtins: diffie-hellman, signing, hashing
+
+functions: kempk/1, kemenc/2, kemdec/2
+equations: kemdec(kemenc(k, kempk(sk)), sk) = k
+
+#ifdef NO_ROLE
+macros: roleL() = 'role', roleD() = 'role'
+#else
+macros: roleL() = 'listener', roleD() = 'dialer'
+#endif
+#ifdef NO_NAMESPACE
+macros: space(ns) = 'none'
+#else
+macros: space(ns) = ns
+#endif
+#ifdef NO_DIALER_NAME
+macros: nameD(D) = 'none'
+#else
+macros: nameD(D) = D
+#endif
+#ifdef NO_LISTENER_NAME
+macros: nameL(L) = 'none'
+#else
+macros: nameL(L) = L
+#endif
+#ifdef NO_KEM
+macros: partM(k) = 'none'
+#else
+macros: partM(k) = k
+#endif
+#ifdef NO_DH
+macros: partX(z) = 'none'
+#else
+macros: partX(z) = z
+#endif
+#ifdef SHARED_NAMESPACE
+macros: other() = 'listener'
+#else
+macros: other() = 'other'
+#endif
+#ifdef SIGN_FIRST
+macros: signedByD(L, D, ek, X, ct, Y) = <L, D, ek, X>
+#else
+macros: signedByD(L, D, ek, X, ct, Y) = <nameL(L), nameD(D), ek, X, ct, Y>
+#endif
+
+#ifdef NO_HEDGE
+macros: hedge(sk, ns) = 'none'
+#else
+macros: hedge(sk, ns) = h(<'hedge', sign(<ns, 'hedge', 'empty'>, sk)>)
+#endif
+
+macros: name(pk) = h(<'name', pk>),
+        body(L, D, ek, X, ct, Y) = <nameL(L), nameD(D), ek, X, ct, Y>,
+        composite(k, z, Y, X) = h(<partM(k), partX(z), Y, X, 'composite'>),
+        key(use, shared, b, ns) = h(<shared, 'keys', use, b, space(ns)>)
+
+rule Identity:
+  [ Fr(~sk) ] --[ Honest(name(pk(~sk))) ]-> [ !Id(~sk), Out(pk(~sk)) ]
+
+rule Corrupt:
+  [ !Id(sk) ] --[ Corrupt(name(pk(sk))) ]-> [ Out(sk) ]
+
+rule Use:
+  [ !Id(sk), In(m) ] --[ Use(name(pk(sk))) ]-> [ Out(sign(m, sk)) ]
+
+rule Other:
+  [ !Id(sk), In(<ns, m>) ] --[ Other() ]-> [ Out(sign(<ns, other(), m>, sk)) ]
+
+#ifdef STATIC_KEY
+rule StaticKey:
+  [ !Id(sk), Fr(~dk), Fr(~x) ] --> [ !Static(sk, ~dk, ~x), !DialerSecret(~dk, ~x) ]
+
+rule DialStart:
+  [ !Static(sk, dk, x), In(L), Fr(~s) ]
+  --[ Start(~s), Dialed(), Syn(kempk(dk), 'g'^x) ]->
+  [ Dialer(~s, sk, $ns, L, dk, x), Out(<name(pk(sk)), kempk(dk), 'g'^x>) ]
+#endif
+#ifdef BAD_SOURCE | NO_HEDGE
+/* The name of the session stands for the clock: it is public and does not repeat. */
+rule DialStart:
+  let dk = h(<'dk', hedge(sk, $ns), ~s, L>)
+      x = h(<'x', hedge(sk, $ns), ~s, L>)
+  in
+  [ !Id(sk), In(L), Fr(~s) ]
+  --[ Start(~s), Dialed(), Syn(kempk(dk), 'g'^x), Owner(~s, name(pk(sk))) ]->
+  [ Dialer(~s, sk, $ns, L, dk, x), !DialerSecret(dk, x), Out(<~s, name(pk(sk)), kempk(dk), 'g'^x>) ]
+#endif
+#ifdef not STATIC_KEY & not BAD_SOURCE & not NO_HEDGE
+rule DialStart:
+  [ !Id(sk), In(L), Fr(~s), Fr(~dk), Fr(~x) ]
+  --[ Start(~s), Dialed(), Syn(kempk(~dk), 'g'^~x) ]->
+  [ Dialer(~s, sk, $ns, L, ~dk, ~x), !DialerSecret(~dk, ~x), Out(<name(pk(sk)), kempk(~dk), 'g'^~x>) ]
+#endif
+
+#ifdef BAD_SOURCE | NO_HEDGE
+rule ListenStart:
+  let L = name(pk(sk))
+      k = h(<'k', hedge(sk, $ns), ~s, D, ek, X>)
+      y = h(<'y', hedge(sk, $ns), ~s, D, ek, X>)
+      ct = kemenc(k, ek)
+      Y = 'g'^y
+      b = body(L, D, ek, X, ct, Y)
+      shared = composite(k, X^y, Y, X)
+      K = key('session', shared, b, $ns)
+  in
+  [ !Id(sk), In(<D, ek, X>), Fr(~s) ]
+  --[ Start(~s), Listened(), Owner(~s, L), Answered(~s, L, D, $ns, <ek, X, ct, Y>, K) ]->
+  [ Listener(~s, L, D, $ns, ek, X, ct, Y, shared), !ListenerSecret(ct, k, y),
+    Out(<~s, ct, Y, pk(sk), sign(<space($ns), roleL(), b>, sk), key('confirm_L', shared, b, $ns)>) ]
+#else
+rule ListenStart:
+  let L = name(pk(sk))
+      ct = kemenc(~k, ek)
+      Y = 'g'^~y
+      b = body(L, D, ek, X, ct, Y)
+      shared = composite(~k, X^~y, Y, X)
+      K = key('session', shared, b, $ns)
+  in
+  [ !Id(sk), In(<D, ek, X>), Fr(~s), Fr(~k), Fr(~y) ]
+  --[ Start(~s), Listened(), Answered(~s, L, D, $ns, <ek, X, ct, Y>, K) ]->
+  [ Listener(~s, L, D, $ns, ek, X, ct, Y, shared), !ListenerSecret(ct, ~k, ~y),
+    Out(<ct, Y, pk(sk), sign(<space($ns), roleL(), b>, sk), key('confirm_L', shared, b, $ns)>) ]
+#endif
+
+rule DialEnd:
+  let D = name(pk(sk))
+      ek = kempk(dk)
+      X = 'g'^x
+      b = body(L, D, ek, X, ct, Y)
+      shared = composite(kemdec(ct, dk), Y^x, Y, X)
+      K = key('session', shared, b, ns)
+  in
+  [ Dialer(s, sk, ns, L, dk, x), In(<ct, Y, pkL, sig, confirm>) ]
+  --[ NameCheck(name(pkL), L), SignatureL(verify(sig, <space(ns), roleL(), b>, pkL), true),
+      Confirm(confirm, key('confirm_L', shared, b, ns)),
+      DialerAccepts(s, D, L, ns, <ek, X, ct, Y>, K), Accepts(s, L, ek, X, ct, Y, K) ]->
+  [ Out(<pk(sk), sign(<space(ns), roleD(), signedByD(L, D, ek, X, ct, Y)>, sk),
+         key('confirm_D', shared, b, ns)>) ]
+
+#ifdef LEAK_ON_REFUSAL
+/* A dialer whose check of the signature passes may show the shared secret and stop. */
+rule DialRefuse:
+  let b = body(L, name(pk(sk)), kempk(dk), 'g'^x, ct, Y)
+  in
+  [ Dialer(s, sk, ns, L, dk, x), In(<ct, Y, pkL, sig>) ]
+  --[ NameCheck(name(pkL), L), SignatureL(verify(sig, <space(ns), roleL(), b>, pkL), true) ]->
+  [ Out(composite(kemdec(ct, dk), Y^x, Y, 'g'^x)) ]
+#endif
+
+#ifdef SIGN_FIRST
+/* The dialer's signature covers its own first message alone, so it can be sent with the Syn. */
+rule EarlySignature:
+  [ Dialer(s, sk, ns, L, dk, x) ]
+  -->
+  [ Dialer(s, sk, ns, L, dk, x),
+    Out(sign(<space(ns), roleD(), <L, name(pk(sk)), kempk(dk), 'g'^x>>, sk)) ]
+#endif
+
+rule ListenEnd:
+  let b = body(L, D, ek, X, ct, Y)
+      K = key('session', shared, b, ns)
+  in
+  [ Listener(s, L, D, ns, ek, X, ct, Y, shared), In(<pkD, sig, confirm>) ]
+  --[ NameCheck(name(pkD), D),
+      SignatureD(verify(sig, <space(ns), roleD(), signedByD(L, D, ek, X, ct, Y)>, pkD), true),
+      Confirm(confirm, key('confirm_D', shared, b, ns)),
+      ListenerAccepts(s, L, D, ns, <ek, X, ct, Y>, K), Accepts(s, D, ek, X, ct, Y, K),
+      Confirmed(shared) ]->
+  [ ]
+
+rule ReadDialer:
+  [ !DialerSecret(dk, x) ] --[ Read(kempk(dk)) ]-> [ Out(<dk, x>) ]
+rule ReadListener:
+  [ !ListenerSecret(ct, k, y) ] --[ Read(ct) ]-> [ Out(<k, y>) ]
+rule BreakKem:
+  [ !DialerSecret(dk, x) ] --[ BreakKem(kempk(dk)) ]-> [ Out(dk) ]
+rule BreakDhDialer:
+  [ !DialerSecret(dk, x) ] --[ BreakDh('g'^x) ]-> [ Out(x) ]
+rule BreakDhListener:
+  [ !ListenerSecret(ct, k, y) ] --[ BreakDh('g'^y) ]-> [ Out(y) ]
+
+/* The controls search small runs alone, since a small attack is an attack. */
+#ifdef SMALL
+restriction two_dials: "All #a #b #c. Dialed()@a & Dialed()@b & Dialed()@c ==> #a = #b | #a = #c | #b = #c"
+restriction two_answers:
+  "All #a #b #c. Listened()@a & Listened()@b & Listened()@c ==> #a = #b | #a = #c | #b = #c"
+restriction two_parties:
+  "All A B C #a #b #c. Honest(A)@a & Honest(B)@b & Honest(C)@c ==> #a = #b | #a = #c | #b = #c"
+restriction one_use: "All A B #a #b. Use(A)@a & Use(B)@b ==> #a = #b"
+restriction one_other: "All #a #b. Other()@a & Other()@b ==> #a = #b"
+#endif
+
+#ifdef SINGLE
+restriction one_dial: "All #a #b. Dialed()@a & Dialed()@b ==> #a = #b"
+restriction one_answer: "All #a #b. Listened()@a & Listened()@b ==> #a = #b"
+restriction network_alone:
+  "not (Ex A #r. Corrupt(A)@r) & not (Ex A #r. Use(A)@r) & not (Ex #r. Other()@r)
+   & not (Ex e #r. Read(e)@r) & not (Ex e #r. BreakKem(e)@r) & not (Ex e #r. BreakDh(e)@r)"
+#endif
+
+#ifdef NO_NAME_CHECK
+#else
+restriction name_check: "All a b #i. NameCheck(a, b)@i ==> a = b"
+#endif
+#ifdef NO_SIGNATURE_L
+#else
+restriction signature_l: "All a b #i. SignatureL(a, b)@i ==> a = b"
+#endif
+#ifdef NO_SIGNATURE_D
+#else
+restriction signature_d: "All a b #i. SignatureD(a, b)@i ==> a = b"
+#endif
+#ifdef NO_CONFIRM
+#else
+restriction confirm: "All a b #i. Confirm(a, b)@i ==> a = b"
+#endif
+
+/* Two honest parties complete one run with no help from the attacker's extra powers. */
+lemma executable: exists-trace
+  "Ex s t D L ns m K #i #j.
+     DialerAccepts(s, D, L, ns, m, K)@i & ListenerAccepts(t, L, D, ns, m, K)@j & not (D = L)
+     & (All #a #b. Dialed()@a & Dialed()@b ==> #a = #b)
+     & (All #a #b. Listened()@a & Listened()@b ==> #a = #b)
+     & not (Ex A #r. Corrupt(A)@r) & not (Ex A #r. Use(A)@r) & not (Ex #r. Other()@r)
+     & not (Ex e #r. Read(e)@r) & not (Ex e #r. BreakKem(e)@r) & not (Ex e #r. BreakDh(e)@r)"
+
+/* With both halves broken the session key is known, so the exception in secrecy is needed. */
+lemma both_broken: exists-trace
+  "Ex s L ek X ct Y K #i #h #k #p #q.
+     Accepts(s, L, ek, X, ct, Y, K)@i & Honest(L)@h & BreakKem(ek)@p & BreakDh(X)@q & K(K)@k
+     & (All #a #b. Dialed()@a & Dialed()@b ==> #a = #b)
+     & (All #a #b. Listened()@a & Listened()@b ==> #a = #b)
+     & not (Ex A #r. Corrupt(A)@r) & not (Ex A #r. Use(A)@r) & not (Ex #r. Other()@r)
+     & not (Ex e #r. Read(e)@r)"
+
+/* A dialer that accepts an honest L has exactly one partner, which agrees on names, namespace,
+   messages and key. L's key may have been used by the attacker before the session began. */
+lemma dialer_authenticates:
+  "All s D L ns m K #i #h #b.
+     DialerAccepts(s, D, L, ns, m, K)@i & Honest(L)@h & Start(s)@b
+   ==> ((Ex t #j. Answered(t, L, D, ns, m, K)@j & #j < #i)
+         & not (Ex s2 D2 L2 ns2 K2 #i2. DialerAccepts(s2, D2, L2, ns2, m, K2)@i2 & not (#i2 = #i)))
+     | (Ex #r. Corrupt(L)@r & #r < #i)
+     | (Ex #u. Use(L)@u & #b < #u & #u < #i)"
+
+lemma listener_authenticates:
+  "All s D L ns m K #i #h #b.
+     ListenerAccepts(s, L, D, ns, m, K)@i & Honest(D)@h & Start(s)@b
+   ==> ((Ex t #j. DialerAccepts(t, D, L, ns, m, K)@j & #j < #i)
+         & not (Ex s2 D2 L2 ns2 K2 #i2. ListenerAccepts(s2, L2, D2, ns2, m, K2)@i2 & not (#i2 = #i)))
+     | (Ex #r. Corrupt(D)@r & #r < #i)
+     | (Ex #u. Use(D)@u & #b < #u & #u < #i)"
+
+/* The key of an accepted session with an honest peer stays secret. The owner's identity key may be
+   read at any time, the peer's after acceptance, and one half of the KEM may be broken. */
+lemma secrecy:
+  "All s P ek X ct Y K #i #h #b #k.
+     Accepts(s, P, ek, X, ct, Y, K)@i & Honest(P)@h & Start(s)@b & K(K)@k
+   ==> (Ex #r. Corrupt(P)@r & #r < #i)
+     | (Ex #u. Use(P)@u & #b < #u & #u < #i)
+     | (Ex #r. Read(ek)@r) | (Ex #r. Read(ct)@r)
+     | ((Ex #r. BreakKem(ek)@r) & ((Ex #q. BreakDh(X)@q) | (Ex #q. BreakDh(Y)@q)))"
+
+#ifdef BAD_SOURCE | NO_HEDGE
+/* Under a known source the key stays secret while neither identity key is read or used. */
+lemma hedged_secrecy:
+  "All s O P ek X ct Y K #i #h #b #k.
+     Accepts(s, P, ek, X, ct, Y, K)@i & Honest(P)@h & Owner(s, O)@b & K(K)@k
+   ==> (Ex #r. Corrupt(P)@r) | (Ex #u. Use(P)@u) | (Ex #r. Corrupt(O)@r) | (Ex #u. Use(O)@u)
+     | (Ex #r. Read(ek)@r) | (Ex #r. Read(ct)@r)
+     | ((Ex #r. BreakKem(ek)@r) & ((Ex #q. BreakDh(X)@q) | (Ex #q. BreakDh(Y)@q)))"
+#endif
+
+/* Whoever the dialer is, somebody else holds the key when a listener accepts: an honest dialer, or
+   the attacker. */
+lemma key_confirmation:
+  "All s L D ns m K shared #i.
+     ListenerAccepts(s, L, D, ns, m, K)@i & Confirmed(shared)@i
+   ==> (Ex t #j. DialerAccepts(t, D, L, ns, m, K)@j & #j < #i)
+     | (Ex #k. KU(shared)@k & #k < #i)"
+
+/* Proposition 3. A listener that accepts on the Syn of an honest dialer has this dialer as its partner,
+   whoever its peer is, unless a secret of the run was read or both halves were broken before. */
+lemma not_misled:
+  "All s L D ns ek X ct Y K #i #d.
+     ListenerAccepts(s, L, D, ns, <ek, X, ct, Y>, K)@i & Syn(ek, X)@d
+   ==> (Ex t #j. DialerAccepts(t, D, L, ns, <ek, X, ct, Y>, K)@j & #j < #i)
+     | (Ex #r. Read(ek)@r & #r < #i) | (Ex #r. Read(ct)@r & #r < #i)
+     | ((Ex #r. BreakKem(ek)@r & #r < #i)
+        & ((Ex #q. BreakDh(X)@q & #q < #i) | (Ex #q. BreakDh(Y)@q & #q < #i)))"
+
+/* Two accepted sessions with one key agree on everything, also beside corrupt peers. */
+lemma key_binds_session:
+  "All s t D L ns m D2 L2 ns2 m2 K #i #j.
+     DialerAccepts(s, D, L, ns, m, K)@i & ListenerAccepts(t, L2, D2, ns2, m2, K)@j
+   ==> D = D2 & L = L2 & ns = ns2 & m = m2"
+
+end

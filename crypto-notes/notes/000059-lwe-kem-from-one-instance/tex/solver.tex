@@ -1,0 +1,98 @@
+\section{Proof of Theorem~\ref{thm:search}}\label{sec:solver}
+\subsection{Two lemmas}
+The first lemma says that $r_+$ spare rows are as good as $q^{r_+}$ independent matrices for estimating a mean.
+
+\begin{lemma}[spare rows]\label{lem:mix}
+Let $H_1\in\Fq^{a\times b}$, $H_2\in\Fq^{r_+\times b}$ and $B\in\Fq^{a\times r_+}$ be uniform and independent. Let $\psi$ be a real function on $\Fq^{a\times b}$, with mean $\bar\psi$ and variance $\Var\psi$ on a uniform matrix. Then
+\[\E_{H_1,H_2}\Bigl(\E_B\psi(H_1+BH_2)-\bar\psi\Bigr)^2\le q^{-r_+}\Var\psi .\]
+\end{lemma}
+\begin{proof}
+Write $\psi=\sum_Y\hat\psi(Y)\chi_Y$ with the characters $\chi_Y(M)=\exp(2\pi\mathrm i\tr(Y\tp M)/q)$. The mean of $\chi_Y(BH_2)$ over $B$ is $1$ if $YH_2\tp=0$ and $0$ otherwise. Hence
+\[\E_B\psi(H_1+BH_2)-\bar\psi=\sum_{Y\ne0,\ YH_2\tp=0}\hat\psi(Y)\chi_Y(H_1).\]
+By Parseval's identity in $H_1$, the mean square of this sum is $\sum_{Y\ne0}|\hat\psi(Y)|^2\Pr[YH_2\tp=0]$. A nonzero row of $Y$ is orthogonal to all rows of $H_2$ with probability $q^{-r_+}$, and $\sum_{Y\ne0}|\hat\psi(Y)|^2=\Var\psi$.
+\end{proof}
+
+The second says how many trials it takes to see which of two probabilities is larger.
+
+\begin{lemma}[comparing two counts]\label{lem:votes}
+Let $N_1$ and $N_0$ be independent binomial variables with $R$ trials each and success probabilities $a_1>a_0$. Then $\Pr[N_1\le N_0]\le\exp\bigl(-R(\sqrt{a_1}-\sqrt{a_0})^2\bigr)$.
+\end{lemma}
+\begin{proof}
+By continuity we may assume $a_0>0$. For $z=\sqrt{a_1/a_0}$, Markov's inequality gives
+\[\Pr[N_1\le N_0]\le\E z^{N_0-N_1}=(1-a_0+\sqrt{a_0a_1})^R\,(1-a_1+\sqrt{a_0a_1})^R .\]
+Apply $1+x\le\exp(x)$ to both factors.
+\end{proof}
+
+\subsection{The solver}
+Table~\ref{tab:solver} has the solver's constants. They enter the proof only through a few numerical inequalities, which the program \texttt{code/constants.py} checks.
+
+\begin{table}[tbp]\centering\small
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+$n$ & $r_+$ & $P$ & $n_P$ & $\theta$ & $\phi$ & $\beta_1$ & $\beta_2$\\
+\midrule
+3072 & 24 & 136 & 437\,989 & 0.56736 & 0.74 & 0.075 & 0.032\\
+4096 & 34 & 120 & 7381 & 0.56543 & 0.41 & 0.045 & 0.059\\
+5120 & 43 & 136 & 9453 & 0.57297 & 0.41 & 0.050 & 0.065\\
+\bottomrule
+\end{tabular}
+\caption{The solver's constants. The LWE instance has dimension $n_0=n-\ell_A-r_+-P$ and $r_0=n+\ell_A+r_+$ samples. There are $r_+$ spare rows and $n_P$ paddings of length $P$, one of which fits with probability at least~$\theta$. The first stage of the solver may lose a share $\phi$ of the difference $\sqrt{p_1}-\sqrt{p_0}$, and the two stages fail with probability at most $\beta_1$ and~$\beta_2$.}\label{tab:solver}
+\end{table}
+
+Suppose that $\sqrt{p_1}-\sqrt{p_0}>\sqrt{\Lambda\crun}$, and put $\epsilon^2=\Lambda\crun/1.001$, so that $\epsilon<1$. We construct a solver of cost at most $W$ that succeeds with probability above $1/2$.
+
+\paragraph{The linear system.} The solver draws uniform matrices $V\in\Fq^{r_0\times r_0}$ and $H'\in\Fq^{r_0\times P}$. A padding is a nondecreasing vector $f\in\{0,\dots,\eta\}^P$, and there are $n_P=\binom{P+\eta}\eta$ paddings. Put
+\[H=(VA_0\mid V\mid H'),\qquad e_f=(s,e,f),\qquad y_f=V(A_0s+e)+H'f=He_f .\]
+The matrix $H$ has $n_0+r_0+P=2n$ columns, and the solver can compute every $y_f$. Let $H_1$ and $y_{f,1}$ consist of the first $n+\ell_A$ rows of $H$ and $y_f$, and let $H_2$ and $y_{f,2}$ consist of the last $r_+$ rows.
+
+\paragraph{Trials.} For $M\in\Fq^{(n+\ell_A)\times2n}$ and $y\in\Fq^{n+\ell_A}$, the procedure $\alg{Run}(M,y)$ applies a uniform signed permutation to the columns of $M$. It rejects if the top left $n\times n$ block is then singular. Otherwise it turns the first $n$ columns into the first $n$ unit vectors, by row operations that depend on these columns alone. It applies the same operations to $y$ and runs $\Test$ on the last $n$ columns and the new vector.
+
+There are two kinds of trials, each with new uniform $B\in\Fq^{(n+\ell_A)\times r_+}$ and $v\in\Fq^{n+\ell_A}$.
+\begin{itemize}
+\item A \emph{trial for $f$} is $\alg{Run}(H_1+BH_2,\ y_{f,1}+By_{f,2})$.
+\item A \emph{trial for $(f,j,\hat s)$}, where $j<n_0$ and $|\hat s|\le\eta$ is a guess for $s_j$, is the same, except that it first adds $v$ to column $j$ of the matrix and $\hat sv$ to the vector.
+\end{itemize}
+
+\paragraph{The stages.} The solver has two stages, with the numbers of trials
+\[R_1=\Bigl\lceil\frac{\ln(n_P/\beta_1)}{\phi^2\epsilon^2}\Bigr\rceil,\qquad R_2=\Bigl\lceil\frac{\ln(2\eta n_0/\beta_2)}{(0.99-\phi)^2\epsilon^2}\Bigr\rceil .\]
+\begin{enumerate}
+\item Make $R_1$ trials for every padding, and keep a padding $f$ with the most acceptances.
+\item For this $f$ and every $j$ and $\hat s$, make $R_2$ trials for $(f,j,\hat s)$. Output as $s_j$ a guess with the most acceptances.
+\end{enumerate}
+
+\subsection{Why it succeeds}
+We first compute what the trials would do on new uniform matrices. Then we show that the solver's one matrix almost always behaves in the same way, and that the solver makes enough trials to see it.
+
+\step{Step 1: trials on a uniform matrix.} Let $M$ be the matrix that a trial passes to \alg{Run}. The vector is $Me_f$ in a trial for $f$, and $Me_f+(\hat s-s_j)v$ in a trial for $(f,j,\hat s)$. Fix $(s,e)$. The \emph{ideal rate} of a trial is its acceptance probability if $M$ is instead uniform and independent of~$v$.
+
+A uniform $n\times n$ matrix is invertible with probability $\iota\ge1-1/(q-1)>1/1.001$, and in this case the matrix that $\Test$ receives is uniform. Let $\bar a_f$ be the ideal rate of a trial for~$f$.
+\begin{itemize}
+\item If $e_f\in\Orb$, then $\Test$ receives the syndrome of a uniform element of $\Orb$. So $\bar a_f=\iota p_1$.
+\item For every $f$, a trial with the right guess $\hat s=s_j$ has the ideal rate $\bar a_f$.
+\item For a wrong guess, $\hat s-s_j$ is invertible modulo $q$ and the vector is uniform. So the ideal rate is~$\iota p_0$.
+\end{itemize}
+By the choice of $\epsilon$ we have $\sqrt{\iota p_1}-\sqrt{\iota p_0}>\epsilon$.
+
+\step{Step 2: a good padding.} Suppose that for every $b\le\eta$ at most $t_b$ entries of $(s,e)$ have absolute value~$b$. Then one padding $f^*$ supplies exactly the missing entries, and $e_{f^*}\in\Orb$. The probability of this event is a finite sum of multinomial probabilities, and exact evaluation shows that it is at least~$\theta$. Fix such a vector $(s,e)$.
+
+\step{Step 3: a good matrix.} The matrix $H$ is independent of $(s,e)$. If $V$ is invertible, then $VA_0$ is uniform. So $H$ is within statistical distance $1/(q-1)$ of a uniform matrix, and we treat it as uniform until Step~5.
+
+The \emph{rate} $a$ of a trial is its acceptance probability for the given $H$. We compare it with the ideal rate~$\bar a$. For fixed $v$ let $\psi_v(M)$ be the probability that $\alg{Run}(M,Me_f+(\hat s-s_j)v)$ accepts; for a trial for $f$ take $v=0$. This function has values in $[0,1]$, so its variance is at most its mean. Moreover $H_1$ stays uniform when $v$ is added to one of its columns. Lemma~\ref{lem:mix} for each $v$ and Jensen's inequality now give $\E_H(a-\bar a)^2\le q^{-r_+}\bar a$, and hence
+\[\E_H\bigl(\sqrt a-\sqrt{\bar a}\bigr)^2\le q^{-r_+}.\]
+Call $H$ \emph{good} if $|\sqrt a-\sqrt{\bar a}|\le\epsilon/400$ for the trials for all $f$ and all $(f,j,\hat s)$. By Markov's inequality and a union bound, $H$ is not good with probability at most
+\[n_P\,\bigl(1+(2\eta+1)n_0\bigr)\,q^{-r_+}\,(400/\epsilon)^2\le0.01 .\]
+The last inequality uses $\crun\ge G/W_{\max}$, that is, $\epsilon^2\ge\Lambda G/(1.001\,W_{\max})$. It is the reason for the limit $W_{\max}$.
+
+\step{Step 4: the two stages succeed.} Fix a good $H$. Given $H$, the trials are independent. By Lemma~\ref{lem:votes} and a union bound over the paddings, except with probability $\beta_1$ the first stage keeps a padding $f$ whose rate has a square root at most $\phi\epsilon$ below that for~$f^*$. This padding may differ from $f^*$, and then $e_f\notin\Orb$. That does no harm. The second stage needs only that $\bar a_f$ is well above $\iota p_0$, because by Step~1 a right guess preserves the ideal rate for every padding. As $H$ is good,
+\[\sqrt{\bar a_f}\ge\sqrt{\iota p_1}-\phi\epsilon-\epsilon/200>\sqrt{\iota p_0}+(0.995-\phi)\,\epsilon .\]
+So the square root of the rate of each right guess exceeds that of each wrong guess by at least $(0.99-\phi)\epsilon$. By Lemma~\ref{lem:votes} and a union bound over the $2\eta n_0$ wrong guesses, the second stage outputs $s$ except with probability~$\beta_2$.
+
+\step{Step 5: success probability and cost.} The solver succeeds with probability at least
+\[\theta\,(1-0.01-\beta_1-\beta_2)-1/(q-1)>0.5007 .\]
+Each trial uses an independent sample of $\Test$ with its own memories. Hard-wire the best choice of these samples and of the solver's coins. In one trial, the elimination takes at most $1.5\,n^2(n+\ell_A)$ multiplications modulo~$q$. Since $q=2^{13}-1$, doubling a residue rotates its bits and negating it complements them. So a multiplication, the subtraction that follows it and a conditional swap for the choice of pivots take $169$ gates for the partial products, $156$ full adders of five gates and fewer than $200$ further gates, which is less than $2^{10.4}$ in all. The elimination therefore costs at most about $2^{45.8},2^{47.0},2^{48.0}$ gates. Adding the spare rows and updating the counts costs far less. So a trial costs at most $T+G=\crun W$, and computing $H$ and $V(A_0s+e)$ costs less than two trials. Since $\epsilon<1$, the constants of Tables~\ref{tab:search} and~\ref{tab:solver} give
+\[n_PR_1+(2\eta+1)\,n_0R_2+2\le\frac\Lambda{1.001\,\epsilon^2}=\frac1\crun .\]
+So the solver has cost at most $W$, which contradicts Assumption~\ref{ass:lwe}.\qed
+
+\begin{remark}\label{rem:blackbox}
+The test is only a black box to the solver, which runs it at most $1/\crun-2$ times and reads just the output bit. Every run is made from the start, on a classical input and with independent randomness. The solver's own steps are classical and cost at most $G$ for each run and $2G$ at the start. Accordingly, the proof goes through for any class of algorithms that can make such runs one after another, with costs that add. In particular, we may let programs also apply quantum gates and measurements to qubits that start at zero, at a fixed cost for each, both in the test and in Assumption~\ref{ass:lwe}. Classical steps keep their costs, and Step~5 hard-wires only the classical choices. The proofs of the next section then hold unchanged.
+\end{remark}

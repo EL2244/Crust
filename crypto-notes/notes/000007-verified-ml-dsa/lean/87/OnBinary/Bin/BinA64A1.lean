@@ -1,0 +1,12 @@
+import OnBinary.Bin.BinA64Data
+import OnBinary.Src
+import OnBinary.Kit
+/-! The check of some functions. -/
+open MlDsa MlDsa.Processor MlDsa.Processor.BinA64
+namespace Small.BinA64
+open Lang
+
+def keys1 : List Nat := [130178083284601, 118083572688238, 7089056601673396836, 32485515276676711, 535793275652348254974835, 535793276225193813046131, 439737213803, 439956436072, 112603010003816]
+theorem fns1 : keys1.all (data.fnOk (data.laid srcBin) srcBin) = true := by decide +kernel
+
+end Small.BinA64

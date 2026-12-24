@@ -1,0 +1,32 @@
+\section{Implementation}\label{ekex-from-code-equivalence:sec:impl}
+In the folder \texttt{code/implementation} the reader will find a specification that fixes every byte of a session, and a Rust program that follows it. The oracle $\hash$ is SHAKE256 \cite{FIPS202} with a one-byte domain separator. The encoding, the samplers and the Gaussian elimination are taken from Section~\ref{ekex-from-code-equivalence:fmt:impl} and ensure that every choice is exactly uniform unless a party stops. The probability of a stop in a session is below $2^{-96}$, by Proposition~\ref{ekex-from-code-equivalence:prop:pairstop}.
+
+\subsection{One session}
+We ran a complete session between two processes on a shared Intel Xeon Gold 6455B. It lasted $96$ minutes and ended after one batch with equal keys.
+\begin{center}\begin{tabular}{@{}lr@{}}\toprule
+Data sent, in both directions together&319.7\,GB\\
+Processor time for each party&62 minutes\\
+Memory for each party&1.1\,GB\\
+Runs kept&283 of 608\\\bottomrule
+\end{tabular}\end{center}
+The number of bytes agrees exactly with the specification's prediction for one batch. The mean of $321$\,GB also counts the rare sessions that last longer than one batch. Messages were delayed to scheduled times, as described below; $1.4\%$ of them missed their first time.
+
+\subsection{The program and the theorem}\label{ekex-from-code-equivalence:app:tests}
+The program settles a few details left open by Figures~\ref{ekex-from-code-equivalence:fig:run} to~\ref{ekex-from-code-equivalence:fig:session}. The party that starts the session plays Alice in the even runs and in the key derivation, and takes Bob's part in the odd runs. This division keeps both parties computing and sending at the same time. They first exchange a hash of the parameters and a nonce. As permitted by Remark~\ref{ekex-from-code-equivalence:rem:seeds}, each derives its nonce and its seed from $64$ secret bytes. The role enters the seed instead of each request for coins, a choice that changes the bounds on correctness by at most $2^{-512}$. The key's $512$ bits are delivered as two halves, one for encryption in each direction.
+
+On three points, the program departs from the protocol in the theorem.
+\begin{itemize}
+\item Before the first message, the entropy source undergoes a health test that rejects a perfect source with probability below $2^{-56}$. The bound on aborts refers to sessions that pass the test.
+\item On a processor that lacks the instruction RDSEED, the $64$ secret bytes are drawn entirely from the operating system's generator, whose key has $256$ bits. The theorem assumes $512$ uniform bits.
+\item A party that stops also closes the channel, so the other may send less than Definition~\ref{ekex-from-code-equivalence:def:padm} prescribes. A session that ends this way has no key, and Eve sees less of it. A party also gives up without a key if the other is silent for ten minutes plus an allowance for computation.
+\end{itemize}
+
+The proof assumes that timing reveals nothing. The program runs the same operations on data of the same size for both values of a bit, applies masks by sorting networks, always runs Alice's search to the end, and delays messages to scheduled times. A message that misses its time is sent at a later one. Of the two frame vectors of a reduced pair, which must remain secret, the program only ever computes the sum $\mathbf b_i+\iota\mathbf b_{i+1}$.
+
+\subsection{Tests}
+Equal keys are weak evidence that this protocol has been implemented correctly. They depend only on the coset drawn by Bob himself and on Alice's samples; an error in the earlier rounds can reveal the bit without causing the keys to disagree. Three further tests address that risk.
+\begin{itemize}
+\item A second program, written from the specification and independently of the first, follows the opening through a run and checks it against every commitment and every sample. The two programs produce the same bytes on small parameters, on all $121$ rounds with short codes, and on four rounds around rate $\frac12$ at full length.
+\item The values in a run are linear functions of the coins. Working from the program's own formulas, a test computes the space spanned by these values over all $121$ rounds. The spaces for $a=b=0$ and for $a=b=1$ come out the same, but become different when one coefficient is changed.
+\item Sessions on short codes are replayed with other frames that have the same sums for the reduced pairs. None of the messages change.
+\end{itemize}

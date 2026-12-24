@@ -1,0 +1,24 @@
+import NistP.Routines.Avx2521.Stages
+/-! # P-521, AVX2, variable base: three forms of the core -/
+namespace NistP.Routines.Avx2521
+open Isa Isa.Sym NistP.Halves NistP.Word Isa.Word
+
+/-- The calls that are replaced: by calls on halves, also for the copies. -/
+def withCopies : List (Nat × Nat) → Sym.Trie Fn
+  | [] => wrappers splits
+  | (i, j) :: r =>
+    match (wrappers splits).get j, kernels.lookup i, kernels.lookup j with
+    | some w, some a, some b => if a = b then (withCopies r).set i w else withCopies r
+    | _, _, _ => withCopies r
+
+/-- The parts and their forms as functions on words. -/
+def partTrie : Sym.Trie Fn := pickTable (firstPart ≤ ·) table 0
+
+/-- The core on halves; the same with its parts as calls; the same with choices made by the digits of the scalar. -/
+def whole : Fn := ((clean true ((withCopies copies).set code.core.id code.core.fn) 9 code.A_2.fn).bind retab).getD default
+def grafted : Fn := graft whole (grafts places)
+def core : Fn := (retab grafted).getD default
+
+theorem grafted_ok : sameFn partTrie 2 grafted whole = true := by cert_decide
+
+end NistP.Routines.Avx2521

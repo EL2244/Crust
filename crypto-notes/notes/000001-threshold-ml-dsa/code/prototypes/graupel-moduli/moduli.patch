@@ -1,0 +1,322 @@
+--- a/graupel/fhe/examples/moduli.rs
++++ b/graupel/fhe/examples/moduli.rs
+@@ -0,0 +1,41 @@
++//! The certified bounds of blocks on a table of uniform rows, under emulated sizes of primes and bounds.
++//! Usage: moduli [shifts=PRIME:BITS,...] [fifth=BITS] [key=SIZE,SET,HALF] [errors=FACTOR] [table=N] [blocks=N]
++#[path = "../tests/common/mod.rs"]
++mod common;
++
++use common::Rng;
++use graupel_fhe::Evaluator;
++use graupel_fhe::emulate::{Options, report, set};
++
++fn main() {
++    let arg = |name: &str| {
++        std::env::args().find_map(|a| Some(a.strip_prefix(name)?.strip_prefix('=')?.to_string()))
++    };
++    let number = |name: &str, or: f64| arg(name).map_or(or, |x| x.parse().unwrap());
++    let mut shifts = [0.0; 34];
++    for (at, bits) in arg("shifts").iter().flat_map(|s| s.split(',')).map(|x| x.split_once(':').unwrap()) {
++        let (first, last) = at.split_once('-').unwrap_or((at, at));
++        shifts[first.parse().unwrap()..=last.parse().unwrap()].fill(bits.parse().unwrap());
++    }
++    let key = arg("key").unwrap_or("643.8,2.255e6,2.3068e8".into());
++    let key = Vec::from_iter(key.split(',').map(|x| x.parse().unwrap())).try_into().unwrap();
++    set(Options { shifts, fifth: number("fifth", 0.0), key, errors: number("errors", 1.0) });
++    println!("{}", report());
++
++    let mut r = Rng(number("table", 1.0) as u64);
++    let engine = Evaluator::load(&mut |row| Some([r.uniform(row), r.uniform(row)])).unwrap();
++    for block in 0..number("blocks", 1.0) as usize {
++        let bounds = engine.evaluate(&r.vectors()).bounds();
++        let most = |f: &dyn Fn(&[f64]) -> f64| bounds.iter().map(|b| f(b)).fold(0.0, f64::max).log2();
++        let room = [
++            -104.3 - most(&|b| b[0]),
++            -120.5 - most(&|b| b[1]),
++            -123.0 - most(&|b| b[2]),
++            -121.5 - most(&|b| b[3..].iter().map(|x| x * x).sum::<f64>().sqrt()),
++        ];
++        let pass = room.iter().all(|&x| x > 0.0);
++        println!(
++            "block {block}: room under the thresholds on u, head, one-hot, nonce {room:.2?}, pass {pass}"
++        );
++    }
++}
+--- a/graupel/fhe/src/bgv.rs
++++ b/graupel/fhe/src/bgv.rs
+@@ -194,7 +194,7 @@
+ 
+ /// The product of the primes at these places.
+ pub fn size(places: &[usize]) -> f64 {
+-    places.iter().map(|&i| PRIMES[i] as f64).product()
++    places.iter().map(|&i| PRIMES[i] as f64 * crate::emulate::options().shifts[i].exp2()).product()
+ }
+ 
+ /// The product of the count primes below a level, modulo the largest power of p.
+--- a/graupel/fhe/src/bgv/switch.rs
++++ b/graupel/fhe/src/bgv/switch.rs
+@@ -129,13 +129,18 @@
+     /// The fewest special primes whose product with the dropped primes passes the largest digit by the
+     /// margin, or all of the key's special primes if they do not reach it.
+     pub fn special_for(&self, level: usize, key: &SwitchingKey, drop: usize) -> usize {
+-        let bits = |places: &[usize]| places.iter().map(|&i| log2(PRIMES[i])).sum::<f64>();
+-        let digit = key.digits(level).iter().map(|digit| bits(digit)).fold(0.0, f64::max);
+-        let (mut have, mut special) = (bits(&places(level, 0)[level - drop..]), 0);
+-        while special < key.special && have < digit + MARGIN {
+-            (have, special) = (have + log2(PRIMES[LEVELS + special]), special + 1);
+-        }
+-        special
++        // The count of the crate, or more if the emulated sizes and wider errors ask for it.
++        let count = |shifts: &[f64; 34], margin: f64| {
++            let bits = |places: &[usize]| places.iter().map(|&i| log2(PRIMES[i]) + shifts[i]).sum::<f64>();
++            let digit = key.digits(level).iter().map(|digit| bits(digit)).fold(0.0, f64::max);
++            let (mut have, mut special) = (bits(&places(level, 0)[level - drop..]), 0);
++            while special < key.special && have < digit + margin {
++                (have, special) = (have + bits(&[LEVELS + special]), special + 1);
++            }
++            special
++        };
++        let options = crate::emulate::options();
++        count(&[0.0; 34], MARGIN).max(count(&options.shifts, MARGIN + options.errors.log2()))
+     }
+ 
+     /// Stores row g of a key, and drops the rows after it.
+@@ -175,7 +180,7 @@
+         front: Front,
+     ) -> (Limbs, impl FnOnce() -> Option<Vec<f64>> + Send) {
+         let (digits, mut y) = (key.digits(level), Limbs::new(level));
+-        let (k, worst) = digit_factors(digits.len(), key.error);
++        let (k, worst) = digit_factors(digits.len(), key.error * crate::emulate::boost(key.level, special));
+         // A digit whose worst case would not show after the division takes that worst case.
+         let large = |digit: &Vec<usize>| divisor.is_some_and(|m| size(digit) * worst * k / m > noise::SKIP);
+         let mut limbs = y.iter_mut();
+--- a/graupel/fhe/src/emulate.rs
++++ b/graupel/fhe/src/emulate.rs
+@@ -0,0 +1,117 @@
++//! Other sizes of primes, and other bounds on the key and on errors, for the certificate alone. The words keep
++//! the primes of the chain. With no option set, all words and bounds are those of the crate.
++use crate::bgv::{LEVELS, PRIMES, SwitchingKey, places, size};
++use crate::circuit::BOTTOM;
++use crate::keys::*;
++use crate::noise::{ETA, KEY_BOUNDS};
++use crate::plaintext::DEGREE;
++use std::sync::OnceLock;
++
++/// What the certificate takes in place of the specification's values.
++pub struct Options {
++    /// The bits that each prime gains. The eight primes under the opening key stay.
++    pub shifts: [f64; 34],
++    /// The bits that the fifth special prime loses in keys that cover level 19.
++    pub fifth: f64,
++    /// The three bounds on the main key.
++    pub key: [f64; 3],
++    /// The factor on the bounds of errors and seed values in the main ring.
++    pub errors: f64,
++}
++
++static OPTIONS: OnceLock<Options> = OnceLock::new();
++
++/// The options in force.
++pub fn options() -> &'static Options {
++    OPTIONS.get_or_init(|| Options {
++        shifts: [0.0; 34],
++        fifth: 0.0,
++        key: [643.8, 2.255e6, 2.3068e8],
++        errors: 1.0,
++    })
++}
++
++/// Sets the options, before any other call.
++pub fn set(options: Options) {
++    assert!((0..BOTTOM).chain([LEVELS, LEVELS + 1]).all(|i| options.shifts[i] == 0.0));
++    assert!(OPTIONS.set(options).is_ok());
++}
++
++/// The bits of the largest modulus under the main key.
++pub fn modulus() -> f64 {
++    PRIMES.iter().zip(options().shifts).map(|(&p, shift)| (p as f64).log2() + shift).sum::<f64>()
++        - options().fifth
++}
++
++/// The factor by which a smaller fifth prime raises the term of a key's errors.
++pub(crate) fn boost(level: usize, special: usize) -> f64 {
++    if level >= 19 && special == 5 { options().fifth.exp2() } else { 1.0 }
++}
++
++/// The worst case of a derived row's error, by the rule of keys/tests.rs.
++fn worst_error(d: Derivation) -> f64 {
++    let (kb, source, key) = (&KEY_BOUNDS, &SHAPES[d.source], &SHAPES[d.key]);
++    let rounding = kb.one * (DEGREE as f64).sqrt() * (0.5 + ETA);
++    let ends = Vec::from_iter(source.starts.iter().copied().filter(|&a| a < d.level).chain([d.level]));
++    let digits = Vec::from_iter(ends.windows(2).map(|w| size(&Vec::from_iter(w[0]..w[1]))));
++    let wide = digits.iter().map(|x| x * x).sum::<f64>() * digits.len() as f64;
++    let term = kb.one * kb.row * wide.sqrt() / size(&places(0, source.special))
++        * boost(source.level, source.special);
++    let path =
++        d.steps as f64 * rounding * (1.0 + kb.smax) + term * (0.5 + ETA + (d.steps - 1) as f64 * rounding);
++    let ratio = size(&places(0, key.special)) / size(&places(d.level, 0)[key.level..]);
++    (ratio * path + rounding * (1.0 + kb.smax)) * (1.0 + 2.0 * ETA) / kb.one
++}
++
++/// The derivation at the least level from its own up where the error keeps the common bound, or else at the
++/// level of its source. The common bound is 84,400, scaled with the size of the key.
++pub(crate) fn raised(mut d: Derivation) -> Derivation {
++    while worst_error(d) > KEY_BOUNDS.derived && d.level < SHAPES[d.source].level {
++        d.level += 1;
++    }
++    d
++}
++
++/// The bound on the rows of a derived key.
++pub(crate) fn derived_error(d: Derivation) -> f64 {
++    worst_error(raised(d)).max(KEY_BOUNDS.derived)
++}
++
++/// The two further terms of the specification's Table 7, by the rule of keys/tests.rs. With low set, the last
++/// stage reads a copy of the Frobenius key at level 12, derived as the key of X^449 is from a source of that shape.
++fn further_terms(keys: &[SwitchingKey], low: bool) -> [f64; 2] {
++    let rounding = (256.0f64 * 385.0).sqrt() * (DEGREE as f64).sqrt() * (0.5 + 1e-6);
++    let gain = |&(at, weight): &(usize, f64)| {
++        let key = &keys[if low && at == FROBENIUS { ROTATE + 4 } else { at }];
++        let digits: f64 = key.digits(BOTTOM).iter().map(|digit| size(digit)).sum();
++        let secret = if at == TO_OPENING { KEY_BOUNDS.s2max } else { KEY_BOUNDS.smax };
++        let special = size(&places(0, key.special)) / boost(key.level, key.special);
++        weight * rounding * (1.0 + secret + digits * KEY_BOUNDS.one * key.error / special)
++    };
++    let sum = |terms: &[(usize, f64)]| terms.iter().map(gain).sum::<f64>();
++    let cosets = sum(&[0, 1, 2, 3].map(|i| (SHIFT_ZETA11 + i, 192.0)))
++        + sum(&[(SHIFT_ZETA11 + 4, 96.0), (NEXT_COSET, 32.0), (NEXT_COSET + 1, 32.0)]);
++    let halvings =
++        [(FROBENIUS, 16.0), (ROTATE + 6, 8.0), (ROTATE + 5, 4.0), (ROTATE + 4, 2.0), (ROTATE + 3, 1.0)];
++    let later = cosets + sum(&halvings);
++    let (first, last) = (sum(&[(INVERT_ZETA5, 960.0)]), sum(&[(TO_OPENING, 1.0)]));
++    let merges = 960.0 * sum(&[(INVERT_X, 16.0), (ROTATE, 4.0), (ROTATE + 1, 1.0)]);
++    let (strand, packed) = (50f64.sqrt() * (2.0 * (first + later) + last), 2.0 * (merges + later + last));
++    [packed + 449.0 * strand, 11.0 * strand].map(|x| (x / size(&places(BOTTOM, 0))).log2())
++}
++
++/// What needs no block: the modulus, the derived keys and the last stage.
++pub fn report() -> String {
++    let keys = empty_keys();
++    let moved = DERIVED.iter().filter(|&&d| raised(d).level > d.level);
++    let moved =
++        Vec::from_iter(moved.map(|&d| format!("key {} from {} to {}", d.key, d.level, raised(d).level)));
++    let most = DERIVED.iter().map(|&d| derived_error(d)).fold(0.0, f64::max);
++    let ([v, b], [low_v, low_b]) = (further_terms(&keys, false), further_terms(&keys, true));
++    format!(
++        "modulus {:.1} bits; derived rows within {:.0}, at most {most:.0}; working levels raised {moved:?}; further \
++         terms 2^{v:.2}, 2^{b:.2}, with a low Frobenius key 2^{low_v:.2}, 2^{low_b:.2}",
++        modulus(),
++        KEY_BOUNDS.derived
++    )
++}
+--- a/graupel/fhe/src/keys.rs
++++ b/graupel/fhe/src/keys.rs
+@@ -134,7 +134,10 @@
+         level: shape.level,
+         special: shape.special,
+         starts: shape.starts,
+-        error: if DERIVED.iter().any(|d| d.key == at) { KEY_BOUNDS.derived } else { KEY_BOUNDS.row },
++        error: DERIVED
++            .into_iter()
++            .find(|d| d.key == at)
++            .map_or(KEY_BOUNDS.row, crate::emulate::derived_error),
+         rows: vec![],
+     };
+     SHAPES.iter().enumerate().map(key).collect()
+@@ -174,7 +177,7 @@
+ /// Derives the keys that the table leaves out, then drops the rows of the three keys that are sources alone.
+ pub fn derive(cx: &Context, keys: &mut [SwitchingKey]) {
+     let shared = |d: &Derivation| (d.source, d.level, SHAPES[d.key].level);
+-    let mut all = DERIVED;
++    let mut all = DERIVED.map(crate::emulate::raised);
+     all.sort_by_key(shared);
+     for group in all.chunk_by(|a, b| shared(a) == shared(b)) {
+         for (key, row) in derive_group(cx, keys, group) {
+--- a/graupel/fhe/src/lib.rs
++++ b/graupel/fhe/src/lib.rs
+@@ -54,6 +54,7 @@
+ mod cache;
+ mod circuit;
+ pub mod dealer;
++pub mod emulate;
+ mod evaluator;
+ mod extract;
+ mod generator;
+--- a/graupel/fhe/src/noise.rs
++++ b/graupel/fhe/src/noise.rs
+@@ -15,7 +15,7 @@
+ use crate::parallel::*;
+ use crate::plaintext::{Cyclotomic5, ODD, PiPower, ROWS, twist};
+ use std::borrow::Cow;
+-use std::sync::Arc;
++use std::sync::{Arc, LazyLock};
+ 
+ mod embedding;
+ use embedding::KEPT_ROWS;
+@@ -54,16 +54,19 @@
+     pub one: f64,
+ }
+ 
+-pub const KEY_BOUNDS: KeyBounds = KeyBounds {
+-    smax: 643.8,
+-    ex: 2.255e6,
+-    etot: 2.3068e8,
+-    s2max: 902.5,
+-    row: 42_200.0,
+-    derived: 84_400.0,
+-    prf: 9_380.0,
+-    one: 175.28,
+-};
++pub static KEY_BOUNDS: LazyLock<KeyBounds> = LazyLock::new(|| {
++    let &crate::emulate::Options { key: [smax, ex, etot], errors, .. } = crate::emulate::options();
++    KeyBounds {
++        smax,
++        ex,
++        etot,
++        s2max: 902.5,
++        row: 42_200.0 * errors,
++        derived: 84_400.0 * ((1.0 + smax) / (1.0 + 643.8)),
++        prf: 9_380.0 * errors,
++        one: 175.28,
++    }
++});
+ /// The width of a seed row's value: 4.53 times the largest singular value of the product by pi.
+ pub const SEED_WIDTH: f64 = 284.229_464_385_960_9;
+ 
+@@ -397,7 +400,7 @@
+             |i, mut out| {
+                 out.start(Complex::default(), 0.0);
+                 for (x, y) in &pairs {
+-                    let (x, y) = (x.block(i), y.block(i));
++                    let (x, y, smax) = (x.block(i), y.block(i), KEY_BOUNDS.smax);
+                     for t in 0..BLOCK {
+                         let (xa, xb, xg, xe, ya, yb, yg, ye) =
+                             (x.0[t], x.1[t], x.2[t], x.3[t], y.0[t], y.1[t], y.2[t], y.3[t]);
+@@ -409,7 +412,7 @@
+                         // The product of the two terms of sk is of the order sk^2, and one factor takes its
+                         // bound.
+                         let (a1, a2, o1, o2) = (xa.abs(), ya.abs(), xb.abs() + xg, yb.abs() + yg);
+-                        out.2[t] += a1 * yg + a2 * xg + o1 * KEY_BOUNDS.smax * o2 + xe * o2 + ye * o1;
++                        out.2[t] += a1 * yg + a2 * xg + o1 * smax * o2 + xe * o2 + ye * o1;
+                         out.3[t] += a1 * ye + a2 * xe + xe * ye;
+                     }
+                 }
+@@ -470,7 +473,7 @@
+             #[inline(always)]
+             |i, mut x| {
+                 let (pi, u0, u1) = (pi[class(i * BLOCK)], t0.at(i * BLOCK, BLOCK), t1.at(i * BLOCK, BLOCK));
+-                let size = pi.abs() * (1.0 + ETA);
++                let (size, s2max) = (pi.abs() * (1.0 + ETA), KEY_BOUNDS.s2max);
+                 for t in 0..BLOCK {
+                     (x.0[t], x.1[t], x.2[t], x.3[t]) =
+                         (x.0[t].scale(k), x.1[t].scale(k), x.2[t] * up, x.3[t] * up);
+@@ -488,7 +491,7 @@
+                 for t in 0..BLOCK {
+                     let u = Complex::new(u1[0][t] as f64, u1[1][t] as f64);
+                     if sub {
+-                        x.3[t] += size * (u.abs() + n1 + t1.err + EPS_FRAC) * KEY_BOUNDS.s2max;
++                        x.3[t] += size * (u.abs() + n1 + t1.err + EPS_FRAC) * s2max;
+                     } else {
+                         x.2[t] += ETA * x.1[t].abs() + size * (n1 + t1.err + EPS_FRAC + ETA * u.abs());
+                         x.1[t] = x.1[t].sub(pi.mul(u));

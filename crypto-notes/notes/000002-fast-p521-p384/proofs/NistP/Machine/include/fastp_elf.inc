@@ -1,0 +1,69 @@
+/* Assembler macros for the ELF object format. The assembly files use no others.
+ * GNU as and LLVM both read this file; it needs no C preprocessor. */
+.ifndef fastp_prelude_seen
+.set fastp_prelude_seen, 1
+
+.macro FASTP_TEXT name=fastp
+.ifdef fastp_one_section
+  .text
+.else
+  .section .text.\name,"ax",@progbits
+.endif
+.endm
+.macro FASTP_RODATA name=fastp
+.ifdef fastp_one_section
+.ifdef fastp_tables_in_text
+  .text
+.else
+  .section .rodata
+.endif
+.else
+.ifdef fastp_tables_in_text
+  .section .text.\name\().tables,"ax",@progbits
+.else
+  .section .rodata.\name,"a",@progbits
+.endif
+.endif
+.endm
+/* A function of the public interface. */
+.macro FASTP_FUNC name
+  .globl \name
+.ifdef fastp_hide
+  .hidden \name
+.endif
+  .type \name,@function
+\name:
+  .cfi_startproc
+  endbr64
+.endm
+/* A function that other files, and C code, may call. */
+.macro FASTP_LOCAL name
+  .globl \name
+  .hidden \name
+  .type \name,@function
+\name:
+  .cfi_startproc
+  endbr64
+.endm
+/* A function that only this file calls. */
+.macro FASTP_STATIC name
+  .type \name,@function
+\name:
+  .cfi_startproc
+.endm
+.macro FASTP_END name
+  .cfi_endproc
+  .size \name,.-\name
+.endm
+/* Constants that other files may read. */
+.macro FASTP_DATA name
+  .globl \name
+  .hidden \name
+  .type \name,@object
+\name:
+.endm
+
+/* The stack need not be executable. */
+.pushsection .note.GNU-stack,"",@progbits
+.popsection
+.endif

@@ -1,0 +1,15 @@
+# Why a share of a seed is hard to check: a bound on echoes with no proof
+
+The row on echoes in [the lower bounds](lower-bounds/README.md) depends on a lemma, stated and proved on this page, about what echoes without proofs can achieve in place of a pairing.
+
+Where there are $`N = 3f+1`$ parties and a seed that opens at $`T = 2f+1`$ points, $`T`$ votes have no redundancy, so [no share can go unpinned](lower-bounds/seeds.md#when-every-share-needs-a-pin). In BLS a pairing does the pinning. Lemma 1 characterises how far echoes get as a substitute for the pairing, and it makes no hardness assumption. The *token* $`t_i`$ is defined as in [seeds checked by the committee](../ideas/seeds/checked-seeds.md#pinning-tokens-in-advance): the share of a view's seed that party $`i`$ places in its vote. Its *rows* are everything it sends early to pin this token, together with the data for testing them.
+
+## 1. Echoes with no proof
+
+**Lemma 1** (proof). Let rows of party $`i`$ count exactly when $`T`$ parties echo them, let party $`v`$ decide on its echo from the rows and a *check view* $`\kappa_v`$ (what its rule reads of its state, of public data and of oracle answers), and let honest rows count while any $`f`$ others are silent. Take two set-ups $`\omega, \omega'`$, a set $`H`$ of $`f+1`$ parties with $`\kappa_v(\omega) = \kappa_v(\omega')`$ on $`H`$, and a set $`C \ni i`$ of $`f`$ other parties that can make $`i`$'s rows of $`\omega'`$ in $`\omega`$. Then these rows count in $`\omega`$. So if the rows alone fix the token that they pin, and all rows of $`i`$ that can count in $`\omega`$ pin one token, then $`t_i(\omega) = t_i(\omega')`$.
+
+*Proof.* In $`\omega'`$ let the $`f`$ parties outside $`H \cup C`$ be silent. The rows count, so all of $`H`$ echo. In $`\omega`$ the parties of $`H`$ see the same rows and check views and echo, and $`C`$ adds $`f`$ echoes.
+
+When hashes are modelled as oracles, $`C`$ can make up the answers at points that $`H`$ never queries. It follows that the check views of any $`f+1`$ parties fix the token of every other party, unless some mechanism binds $`C`$ beyond these views, such as a proof against commitments, cut-and-choose or a late pin.
+
+In the two proof-free forms we know, [all replicated keys](../ideas/seeds/checked-seeds.md#all-keys-a-construction-from-hashes) and [the split seed on a bivariate key](../ideas/seeds/checked-seeds.md#the-checked-split-seed-a-lattice-key-shared-twice), $`f+1`$ parties can also compute the tokens, since they hold all keys or can interpolate the key. Fixing a token is weaker than computing it: the public keys of BLS also fix each token. We conjecture that $`f + 1`$ parties can compute the tokens of every such seed in which the hash is the only hard component. [Cheng et al., 2024](https://eprint.iacr.org/2024/1761) (section 2) make a related argument informally: votes can wait for only $`f+1`$ honest parties, whose shares do not determine a polynomial of degree $`2f`$. The proof of Lemma 1 follows the argument of [Fischer, Lynch and Merritt, 1986](../references.md#flm86).

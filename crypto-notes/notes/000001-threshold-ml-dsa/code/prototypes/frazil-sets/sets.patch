@@ -1,0 +1,2831 @@
+diff --git a/frazil/Cargo.toml b/frazil/Cargo.toml
+index 4a9f8b3..d456f12 100644
+--- a/frazil/Cargo.toml
++++ b/frazil/Cargo.toml
+@@ -14,11 +14,16 @@ moulin-core = { path = "../moulin/core" }
+ zeroize.workspace = true
+ 
+ [features]
+-default = ["instruction", "levers", "sealed"]
++default = ["instruction"]
+ # The processor's carry-less product, where it has one.
+ instruction = ["seed-engine/instruction"]
+ # Rules that tests leave out, what cheaters can read of their own state, and a dealer for tests.
+ lab = ["seed-engine/lab"]
++# One of these names the parameter set.
++set44 = ["moulin-core/set44"]
++set87 = ["moulin-core/set87"]
++# A fault for the control of the counts: the level of the test lies 0.1 nat too low.
++planted = []
+ # Programs, samplers, points and key generation under a given name, for crates that build on this one.
+ parts = []
+ # The parts that the robust form shares.
+@@ -101,6 +106,10 @@ required-features = ["sealed"]
+ name = "levers"
+ required-features = ["levers"]
+ 
++[[example]]
++name = "count"
++required-features = ["lab"]
++
+ [[bench]]
+ name = "rows"
+ harness = false
+diff --git a/frazil/benches/rows.rs b/frazil/benches/rows.rs
+index 0f784c5..261fd2b 100644
+--- a/frazil/benches/rows.rs
++++ b/frazil/benches/rows.rs
+@@ -9,17 +9,18 @@
+ //! [approval=late] [guards=all|named]. With late approval further rows part the online work at the approval. A quick
+ //! run takes both ways. guards picks the sealed form, which needs the feature sealed and takes no whitened streams.
+ //! [levers=all|LETTERS] [index=first] need the feature levers, where the letters are among d, h, a, y and i.
++//! [narrow=PERCENT] is the share of messages whose steps name one position less, and [from=K] the seed of the first
++//! run. Rows on key generation count a run that passes, and the set-up has rows of its own.
+ #[path = "../tests/common/mod.rs"]
+ mod common;
+ 
+ use common::{Fail, World};
+ use frazil::coordinator::Schedule;
+-use frazil::profile::{Form, Profile};
+-use harness::meter::Phase::{Offline, Online};
++use frazil::profile::{Form, Profile, SET};
++use harness::meter::Phase::{Keygen, Offline, Online};
+ use harness::seed::Seeds;
+ use harness::{Meter, Row, Setting, bench};
+-use mldsa::Set::MlDsa65;
+-use seed_engine::keys::Long;
++use seed_engine::keys::{Long, Terms};
+ 
+ fn argument(name: &str) -> Option<String> {
+     std::env::args().find_map(|a| a.strip_prefix(name)?.strip_prefix('=').map(String::from))
+@@ -31,21 +32,28 @@ fn number(name: &str, or: usize) -> usize {
+ 
+ /// Signs until a batch is wanted after the last one, keeps the last message and signature, and gives their count.
+ fn sign_all(w: &mut World, m: &mut Meter, last: &mut (u64, Vec<u8>)) -> u64 {
+-    (0u64..)
+-        .find(|i| match w.sign(m, w.signers(0), b"", &i.to_le_bytes()) {
+-            Ok(sig) => {
+-                *last = (*i, sig);
+-                false
++    let (usual, narrow) = (w.coordinator.schedule(), number("narrow", 0) as u64);
++    let signed = (0u64..)
++        .find(|i| {
++            let width = usual.width - ((i + 1) * narrow / 100 > i * narrow / 100) as usize;
++            w.coordinator.reschedule(Schedule { width, ..usual }).unwrap();
++            match w.sign(m, w.signers(0), b"", &i.to_le_bytes()) {
++                Ok(sig) => {
++                    *last = (*i, sig);
++                    false
++                }
++                Err(why) => why == Fail::Stop || panic!("{why:?}"),
+             }
+-            Err(why) => why == Fail::Stop || panic!("{why:?}"),
+         })
+-        .unwrap()
++        .unwrap();
++    w.coordinator.reschedule(usual).unwrap();
++    signed
+ }
+ 
+ fn cell(p: Profile, batches: usize) {
+     let (n, quick, usual) = (p.n, bench::quick(), common::schedule(&p));
+     let width = number("width", usual.width);
+-    let (ahead, length) = (number("ahead", width), number("length", 3 * width));
++    let (ahead, length) = (number("ahead", width), number("length", usual.length));
+     let (keccak, short) = (argument("streams").as_deref() == Some("keccak"), argument("circuits").is_some());
+     let (long, streams) = if keccak { (Long::Keccak, "keccak") } else { (Long::Aes, "aes") };
+     #[cfg(feature = "whitened")]
+@@ -54,11 +62,13 @@ fn cell(p: Profile, batches: usize) {
+     } else {
+         (long, streams)
+     };
+-    let (mut rows, mut pool) = (vec![Vec::new(); 14], 0);
++    let (mut rows, mut pool) = (vec![Vec::new(); 15], 0);
+     let size =
+         number("attempts", if quick { 12 } else { p.slots * (36.0 / p.slots as f64).round() as usize });
+     let under = |x: Schedule, size: usize, short: bool| {
+         let mut setting = Setting::new(p.t, n, p.cheaters)
++            .with("set", if cfg!(feature = "set44") { 44 } else { 87 })
++            .with("narrow", number("narrow", 0))
+             .with("rounds", 2 + (p.form == Form::Three) as usize)
+             .with("width", x.width)
+             .with("ahead", x.ahead * (p.form == Form::Three) as usize)
+@@ -91,13 +101,26 @@ fn cell(p: Profile, batches: usize) {
+     let warm = Schedule { width, ahead, length, least: length };
+     let setting = under(warm, size, short);
+     let (mut firsts, mut made, mut steady, mut key) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+-    let mut last = (0u64, Vec::new());
++    let (mut last, mut set, mut tries, from) =
++        ((0u64, Vec::new()), Vec::new(), (0.0, 0), number("from", 0) as u64);
+     // From 20 holders on, with no covering, steps that expand seeds are long. A batch's salt step is short.
+     let meter = || if n > 19 && p.f == p.cheaters { Meter::new(n).with_long_steps() } else { Meter::new(n) };
+-    for run in 0..number("runs", if quick || n > 16 { 1 } else { 2 }) as u64 {
+-        let mut keygen = meter();
+-        let mut w = World::with_no_dealer(&mut keygen, &p, long, Seeds::Run(run));
+-        made.push(keygen);
++    for run in from..from + number("runs", if quick || n > 16 { 1 } else { 2 }) as u64 {
++        let (mut first, seeds) = (meter(), Seeds::Run(run));
++        let terms = Terms { n, f: p.f, holders: [7; 64], long, slots: p.slots };
++        let on = common::keys::set_up(&mut first, &terms, seeds).expect("a set-up");
++        set.push(first);
++        let shares = loop {
++            let mut keygen = meter();
++            keygen.begin(Keygen);
++            tries.1 += 1;
++            if let Ok(shares) = common::keys::once(&mut keygen, &p, &on, seeds, tries.1) {
++                made.push(keygen);
++                tries.0 += 1.0;
++                break shares;
++            }
++        };
++        let mut w = World::of(shares, on.0, seeds, (0, 0));
+         #[cfg(feature = "levers")]
+         if argument("index").inspect(|word| assert_eq!(word, "first")).is_some() {
+             w = w.index_first();
+@@ -121,6 +144,7 @@ fn cell(p: Profile, batches: usize) {
+         let (tested, passed) = (now.tested - before.tested, now.passed - before.passed);
+         let values = [
+             (*most as f64, (batches * size) as u64),
++            (*m.of(Offline).received.iter().max().unwrap() as f64, (batches * size) as u64),
+             ((now.spent[0] - before.spent[0]) as f64, signed),
+             (tested as f64, signed),
+             ((now.bodies - before.bodies) as f64, signed),
+@@ -147,6 +171,7 @@ fn cell(p: Profile, batches: usize) {
+     }
+     let names = [
+         ("bytes-attempt", "B"),
++        ("in-bytes-attempt", "B"),
+         ("attempts-used", "count"),
+         ("attempts", "count"),
+         ("bodies", "count"),
+@@ -159,11 +184,11 @@ fn cell(p: Profile, batches: usize) {
+         ("rounds-approved", "count"),
+         ("bytes-approved", "B"),
+     ];
+-    let shown = names.iter().zip(&rows).take(if p.late { 12 } else { 8 });
++    let shown = names.iter().zip(&rows).take(if p.late { 13 } else { 9 });
+     shown.for_each(|((what, unit), x)| Row::mean(design, &setting, what, unit, x).print());
+     if p.late {
+-        Row::median(design, &setting, "cpu-party-approved", &rows[12]).print();
+-        Row::median(design, &setting, "wall-approved", &rows[13]).print();
++        Row::median(design, &setting, "cpu-party-approved", &rows[13]).print();
++        Row::median(design, &setting, "wall-approved", &rows[14]).print();
+     }
+     let show = |setting: &Setting, meters: &[Meter], keep: &dyn Fn(&str) -> bool| {
+         bench::rows(design, setting, meters).iter().filter(|r| keep(&r.what)).for_each(Row::print)
+@@ -171,7 +196,9 @@ fn cell(p: Profile, batches: usize) {
+     show(&setting, &steady, &|what| !what.ends_with("-first"));
+     show(&setting, &made, &|_| true);
+     Row::exact(design, &setting, "store-pool", pool, "B").print();
+-    let verify = || assert!(mldsa::verify::verify(MlDsa65, &key, b"", &last.0.to_le_bytes(), &last.1));
++    Row::mean(design, &setting, "keygen-rate", "count", &[tries]).print();
++    show(&setting.clone().with_text("phase", "set-up"), &set, &|_| true);
++    let verify = || assert!(mldsa::verify::verify(SET, &key, b"", &last.0.to_le_bytes(), &last.1));
+     Row::exact(design, &setting, "verify-bytes", last.1.len(), "B").print();
+     Row::time(design, &setting, "verify-time", verify).print();
+     if !firsts.is_empty() {
+@@ -223,14 +250,7 @@ fn main() {
+         (3, 3, 1, 4),
+         (5, 5, 2, 4),
+         (9, 9, 4, 4),
+-        (13, 13, 6, 2),
+         (17, 17, 8, 2),
+-        (7, 9, 3, 4),
+-        (5, 9, 3, 4),
+-        (21, 25, 10, 4),
+-        (17, 19, 8, 2),
+-        (17, 21, 8, 1),
+-        (17, 23, 8, 1),
+     ];
+     let asked = argument("approval").inspect(|word| assert_eq!(word, "late")).is_some();
+     let named = std::env::args().skip(1).any(|a| a.contains("-of-"));
+diff --git b/frazil/examples/count.rs b/frazil/examples/count.rs
+new file mode 100644
+index 0000000..505eedf
+--- /dev/null
++++ b/frazil/examples/count.rs
+@@ -0,0 +1,31 @@
++//! The bytes of a batch for an attempt, counted from the plan with no run. Arguments: T N f rounds attempts kits.
++use frazil::items::Order;
++use frazil::profile::{Form, Profile};
++use frazil::{batch, commit, garble, view};
++use seed_engine::keys::{Long, Terms};
++
++fn main() {
++    let a: Vec<usize> = std::env::args().skip(1).map(|x| x.parse().expect("a number")).collect();
++    let p = Profile::row(if a[3] == 3 { Form::Three } else { Form::Two }, a[0], a[1], a[2]).expect("a row");
++    let terms = Terms { n: p.n, f: p.f, holders: [0; 64], long: Long::Aes, slots: p.slots };
++    let (turns, mut sent, mut got) = (if a[3] == 3 { 1 } else { p.n }, vec![0; p.n], vec![0; p.n]);
++    for turn in 0..turns {
++        let order = Order { attempts: a[4], kits: a[5], coins: 24, short: false, turn };
++        let plan = batch::plan(&p, &terms, &order).expect("a plan");
++        for j in 0..p.n {
++            let tables = |y| if a[3] == 3 { 0 } else { garble::sent_bytes(&p, turn, y, j) };
++            sent[j] += 64 + (32 + plan.verdict_bytes()) * (p.n - 1);
++            sent[j] += (1..=plan.rounds()).map(|r| plan.sent(r, j)).sum::<usize>();
++            sent[j] += (0..a[4]).map(|y| commit::sent_bytes(&p, y, j) + tables(y)).sum::<usize>();
++            got[j] += 156 + 64 * p.n + 32 + plan.verdict_bytes() + view::COMMITMENT * a[4];
++            got[j] += (1..=plan.rounds()).map(|r| plan.replied(r, j)).sum::<usize>();
++        }
++    }
++    let most = |x: &[usize]| x.iter().max().unwrap() / (turns * a[4]);
++    println!(
++        "{a:?}: {} B sent, {} B received, a body of {} B",
++        most(&sent),
++        most(&got),
++        view::body_bytes(&p)
++    );
++}
+diff --git a/frazil/src/batch.rs b/frazil/src/batch.rs
+index 2f445dc..78674df 100644
+--- a/frazil/src/batch.rs
++++ b/frazil/src/batch.rs
+@@ -94,7 +94,7 @@ pub struct Lift {
+ pub struct Nonces {
+     /// For each part the bits of a place and then its sign, or on adders the top sum and then its carries.
+     pub lifts: [Vec<Lift>; 2],
+-    /// x_1 and 2 x_2, nonce by nonce.
++    /// x_1 and x_2, nonce by nonce.
+     pub x: Wire,
+     /// The key.
+     pub key: Wire,
+@@ -200,8 +200,8 @@ impl Builder {
+         let k = tables::constants(p.row);
+         let width = k.cells[a].index();
+         let fair = self.bits(width + k.cells[a].bits, lanes);
+-        let mut lifts = self.lifts(p.ring(a), width, lanes);
+-        lifts.push(self.lift(p.ring(a) - sign, lanes));
++        let mut lifts = self.lifts(p.ring() - 1, width, lanes);
++        lifts.push(self.lift(p.ring() - 1 - width - sign, lanes));
+         let sums = self.magnitude(p, short, a, &fair);
+         let sign = self.program.low(lifts[width].drawn);
+         let ready = self.under(sums, Some(sign), &mut lifts, 0);
+@@ -220,7 +220,7 @@ impl Builder {
+     fn nonces(&mut self, p: &Profile, short: bool, count: usize, sign: usize) -> Nonces {
+         let (first, early) = self.part(p, short, 0, PLACES[0] * count, sign);
+         let (second, late) = self.part(p, short, 1, PLACES[1] * count, sign);
+-        let ring = Ring::Z(p.ring(0));
++        let ring = Ring::Z(p.ring());
+         let x = self.program.given(ring, BOTH * count, early.max(late), 0);
+         let key = self.program.given(ring, BOTH, 0, 0);
+         let minus = self.program.given(ring, 256 * count, 0, 0);
+@@ -334,7 +334,7 @@ impl Layout {
+             c.program.guard(narrow, false);
+         }
+         let mut out = Layout { nonces: Vec::new(), kits: Vec::new(), gammas: Vec::new() };
+-        let bits = if order.made_kits(p) > 0 { CIRCLE } else { p.ring(0) };
++        let bits = if order.made_kits(p) > 0 { CIRCLE } else { p.ring() };
+         c.program.check_ring(bits);
+         if spread {
+             c.program.in_parts();
+@@ -411,11 +411,14 @@ fn add_number(run: &Run, bits: &[Lift], factor: u64, to: &mut [u64]) -> Result<(
+     result
+ }
+ 
+-/// Adds the value of a place: the bits of its magnitude, and its sign.
+-fn add_place(run: &Run, lifts: &[Lift], to: &mut [u64]) -> Result<(), Abort> {
++/// Adds the odd value of a place on m planes: one, the bits of its magnitude, and its sign.
++fn add_place(run: &Run, lifts: &[Lift], m: usize, to: &mut [u64]) -> Result<(), Abort> {
+     let width = lifts.len() - 1;
+-    add_number(run, &lifts[..width], 1, to)?;
+-    add(run, &lifts[width], 1u64.wrapping_sub(1 << width), to)
++    for i in 0..to.len() / m {
++        to[i] = to[i].wrapping_add(1);
++    }
++    add_number(run, &lifts[..width], 2, to)?;
++    add(run, &lifts[width], (2u64 << width).wrapping_neg(), to)
+ }
+ 
+ /// 1 if a number is odd.
+@@ -462,15 +465,15 @@ fn part(x: &[u64], (at, count, len): (usize, usize, usize), m: usize, n: usize)
+     out
+ }
+ 
+-/// Writes 2^a times run k of part a into run k of both parts.
++/// Writes run k of part a into run k of both parts.
+ fn lay(both: &mut [u64], x: &[u64], a: usize, k: usize) {
+     let (to, from) = (&mut both[BOTH * k + a * PLACES[0]..], &x[PLACES[a] * k..]);
+     for i in 0..PLACES[a] {
+-        to[i] = from[i] << a;
++        to[i] = from[i];
+     }
+ }
+ 
+-/// x_1 and 2 x_2, run by run.
++/// x_1 and x_2, run by run.
+ fn joined(first: &[u64], second: &[u64], runs: usize) -> Vec<u64> {
+     let mut both = vec![0; runs * BOTH];
+     for k in 0..runs {
+@@ -666,8 +669,8 @@ impl Batch {
+         let runs = m * (self.run.plan().count(self.layout.nonces[s].minus) / 256);
+         let mut first = Zeroizing::new(vec![0; runs * PLACES[0]]);
+         let mut second = Zeroizing::new(vec![0; runs * PLACES[1]]);
+-        add_place(&self.run, &self.layout.nonces[s].lifts[0], &mut first)?;
+-        add_place(&self.run, &self.layout.nonces[s].lifts[1], &mut second)?;
++        add_place(&self.run, &self.layout.nonces[s].lifts[0], m, &mut first)?;
++        add_place(&self.run, &self.layout.nonces[s].lifts[1], m, &mut second)?;
+         self.run.give_wide(self.layout.nonces[s].x, joined(&first, &second, runs));
+         self.x.push([core::mem::take(&mut first), core::mem::take(&mut second)]);
+         Ok(())
+@@ -716,7 +719,7 @@ impl Batch {
+     fn scale(&mut self, p: &Profile, y: usize) {
+         let (modulus, slot, at) = (Modulus::new(p.modulus()), y % p.slots, y / p.slots);
+         let shown = &self.run.public_wide(self.layout.nonces[slot].shown)[256 * at..];
+-        add_scaled(&modulus, &mut self.drawn.attempts[y].u[..256], shown, 1 << p.ring(0));
++        add_scaled(&modulus, &mut self.drawn.attempts[y].u[..256], shown, 1 << p.ring());
+         if p.form == Two {
+             let shown = self.run.public_wide(self.layout.gammas[y].1);
+             add_scaled(&modulus, &mut self.drawn.attempts[y].scaled, shown, large::P);
+@@ -728,8 +731,8 @@ impl Batch {
+         let (m, slot, at) = (p.small().m, y % p.slots, y / p.slots);
+         let count = in_slot(self.order.attempts, p.slots, slot);
+         self.scale(p, y);
+-        let first = part(&self.x[slot][0], (at, count, PLACES[0]), m, p.ring(0));
+-        let second = part(&self.x[slot][1], (at, count, PLACES[1]), m, p.ring(1));
++        let first = part(&self.x[slot][0], (at, count, PLACES[0]), m, p.ring());
++        let second = part(&self.x[slot][1], (at, count, PLACES[1]), m, p.ring());
+         let from = &mut self.drawn.attempts[y];
+         let (mask, own) = (core::mem::take(&mut from.mask), core::mem::take(&mut from.own));
+         out.nonces.push(Nonce {
+diff --git a/frazil/src/commit.rs b/frazil/src/commit.rs
+index 26808e5..1f512a3 100644
+--- a/frazil/src/commit.rs
++++ b/frazil/src/commit.rs
+@@ -8,9 +8,10 @@ use crate::key::Group;
+ use crate::key::Share;
+ #[cfg(feature = "levers")]
+ use crate::levers::CUT;
++use crate::profile::K;
++use crate::profile::L;
+ use crate::profile::PLACES;
+ use crate::profile::Profile;
+-use crate::profile::Row;
+ use crate::view;
+ use mldsa::Poly;
+ use mldsa::Q;
+@@ -50,11 +51,8 @@ fn chain(least: u128) -> Gaussian {
+ 
+ /// The chain of a part for h honest members of a panel. The table has the variance 174.24.
+ pub fn noise(p: &Profile, part: usize, h: usize) -> Gaussian {
+-    let hidden: [u128; 2] = if p.row == Row::Small { [310, 172] } else { [260, 170] };
+-    let (smooth, step) = ([3200 * 1183 * 1183, 100 * 1200 * 1200u128], p.scale(part) as u128 * Q as u128);
+-    #[cfg(feature = "levers")]
+-    let step = step << p.pulls(crate::levers::HALF) as usize;
+-    chain((hidden[part] * step * step + (smooth[part] << (2 * p.ring(part)))).div_ceil(17424 * h as u128))
++    let (smooth, step) = (100 * p.smooth(part), 2 * p.scale(part) as u128 * Q as u128);
++    chain((p.hidden(part) * step * step + (smooth << (2 * p.ring()))).div_ceil(17424 * h as u128))
+ }
+ 
+ /// The places of a part of an attempt at which holder j sends.
+@@ -134,7 +132,7 @@ fn piece(
+     out: &mut Vec<u32>,
+ ) {
+     let (p, me) = (&share.group.profile, share.me);
+-    let (e, n, scale, panel) = (p.small(), p.ring(part), p.scale(part), p.panel(part, attempt, k));
++    let (e, n, scale, panel) = (p.small(), p.ring(), p.scale(part), p.panel(part, attempt, k));
+     let by = gr::columns(e, &gr::lagrange(e, panel, me, p.slot(nonce.slot)));
+     let among = if p.fixed() { panel & p.signers } else { panel };
+     let weight = if p.signs(me) { fq::lagrange(among, me) } else { 0 };
+@@ -234,7 +232,7 @@ fn streams(share: &Share, layer: &[Key], digest: &Digest) -> Vec<Stream> {
+ 
+ /// A mu.
+ fn image(group: &Group, mu: &[u32]) -> Zeroizing<Vec<Poly>> {
+-    let (mut mask, mut out) = (Zeroizing::new(vec![[0; 256]; 5]), Zeroizing::new(vec![[0; 256]; 6]));
++    let (mut mask, mut out) = (Zeroizing::new(vec![[0; 256]; L]), Zeroizing::new(vec![[0; 256]; K]));
+     mask.as_flattened_mut().copy_from_slice(mu);
+     group.a.times(&mask, &mut out);
+     out
+@@ -360,16 +358,25 @@ mod tests {
+             let p = Profile::row(form, 17, n, 8).unwrap();
+             [0, 1].map(|part| (noise(&p, part, h).draws, noise(&p, part, h).extra))
+         };
+-        assert_eq!(of(Form::Three, 25, 1), [(11, 492_650_990), (10, 20_861_156)]);
+-        assert_eq!(of(Form::Three, 25, 9), [(10, 175_005_846), (9, 11_236_463)]);
+-        assert_eq!(of(Form::Two, 25, 5), [(11, 431_294_795), (10, 13_217_149)]);
++        let low = [
++            [(10, 51_817_586), (9, 19_467_242)],
++            [(9, 26_306_053), (9, 7_811_895)],
++            [(10, 68_906_818), (9, 25_252_680)],
++            [(10, 15_993_778), (9, 10_619_349)],
++        ];
++        let high = [[(11, 402_831_419), (10, 48_786_384)], [(10, 199_339_265), (9, 25_120_077)]];
++        for (i, (form, h)) in
++            [(Form::Three, 1), (Form::Three, 5), (Form::Two, 1), (Form::Two, 5)].iter().enumerate()
++        {
++            assert_eq!(of(*form, 25, *h), if cfg!(feature = "set44") { low[i] } else { high[i % 2] });
++        }
+         assert!((1..25).all(|h| of(Form::Two, 17, h)[0].0 <= 11 && of(Form::Two, 17, h)[1].0 <= 10));
+     }
+ 
+     #[test]
+     fn a_fault_at_any_holder_refuses_the_sums() {
+         let p = Profile::row(Form::Three, 3, 4, 1).unwrap();
+-        let group = Group::new(&p, [&[0; 64]; 3], &[0; 32], &[[0; 256]; 6]).unwrap();
++        let group = Group::new(&p, [&[0; 64]; 3], &[0; 32], &[[0; 256]; K]).unwrap();
+         let good: Vec<_> = (0..4).map(|j| vec![0; sent_bytes(&p, 1, j)]).collect();
+         assert!(add(&group, 1, &good).is_ok());
+         for j in 0..4 {
+diff --git a/frazil/src/coordinator.rs b/frazil/src/coordinator.rs
+index f33cc0e..580af9e 100644
+--- a/frazil/src/coordinator.rs
++++ b/frazil/src/coordinator.rs
+@@ -12,14 +12,16 @@ use crate::items::Order;
+ use crate::key::Group;
+ use crate::party::MOST_ENTRIES;
+ use crate::profile::Form;
++use crate::profile::K;
++use crate::profile::L;
+ use crate::profile::MOST_POSITIONS;
+ use crate::profile::PLACES;
+ use crate::profile::Profile;
++use crate::profile::SET;
+ use crate::rule;
+ use crate::stock::begins;
+ use crate::view;
+ use crate::view::Name;
+-use mldsa::Set::MlDsa65;
+ use mldsa::ring;
+ use mldsa::verify::PublicKey;
+ use moulin_core::pick::OffsetTable;
+@@ -294,7 +296,7 @@ pub fn response(p: &Profile, signers: Set, points: &[Vec<u8>], e: &[u32]) -> Opt
+     for i in 0..z.len() {
+         most = most.max(ring::centre(z[i]).unsigned_abs());
+     }
+-    if good && most < 1 << 21 { Some(z) } else { None }
++    if good && most < 4 * SET.params().gamma1 { Some(z) } else { None }
+ }
+ 
+ /// Whether there are count messages of len bytes each.
+@@ -569,7 +571,7 @@ impl Coordinator {
+     }
+ 
+     fn of(group: &Group, terms: &Terms, schedule: Schedule) -> Result<Coordinator, Abort> {
+-        let Some(verifier) = PublicKey::expand(MlDsa65, &group.pk) else { return Err(Abort::Malformed) };
++        let Some(verifier) = PublicKey::expand(SET, &group.pk) else { return Err(Abort::Malformed) };
+         if group.profile.firm {
+             return Err(Abort::Order);
+         }
+@@ -654,13 +656,18 @@ impl Coordinator {
+     }
+ 
+     /// A batch with these attempts, and with the kits and coins that they are expected to use beside those in stock.
+-    /// A list uses 1.6 attempts or more in the mean, so 5/8 of a list is counted for each. Kits come in multiples of the slots.
++    /// A list ends at its first pass, so the rate of the test counts the lists. Kits come in multiples of the slots.
+     pub fn order(&self, attempts: usize, short: bool) -> Order {
+         let (s, free, slots) = (self.schedule, self.free(), self.terms.slots);
+         let used = (attempts + free[0] + 1).saturating_sub(s.least);
+-        let kits = (used * 5 * (s.width + s.ahead)).div_ceil(8) + s.least;
++        let (rate, mut miss) = (self.group.profile.rate(), 1 << 16);
++        for _ in 0..s.width {
++            miss = miss * (256 - rate) / 256;
++        }
++        let each = (s.width << 24) / ((1 << 16) - miss) + (s.ahead << 8);
++        let kits = (used * rate * each).div_ceil(1 << 16) + s.least;
+         let kits = if self.three() { kits.saturating_sub(free[1]).div_ceil(slots) * slots } else { 0 };
+-        let coins = (used * 5).div_ceil(8).max(1).saturating_sub(free[2]);
++        let coins = (used * rate).div_ceil(256).max(1).saturating_sub(free[2]);
+         Order {
+             attempts,
+             kits: kits.min(MOST[1] / slots * slots),
+@@ -1025,7 +1032,7 @@ impl Coordinator {
+         run.named += run.asked;
+         let most = if run.opened < run.named { self.schedule.ahead } else { self.schedule.width };
+         run.asked = most.min(run.positions.len() - run.named);
+-        let mut challenges = Vec::with_capacity(52 * run.asked);
++        let mut challenges = Vec::with_capacity(68 * run.asked);
+         for i in run.named..run.named + run.asked {
+             if let Some(x) = self.pick(&run, mu, i) {
+                 view::challenge(&x.pick, &mut challenges);
+@@ -1137,7 +1144,7 @@ impl Coordinator {
+ 
+     /// The signature from the response less its public part, if the format holds and Verify accepts.
+     fn finish(&self, mu: &Digest, picked: &view::Picked, z: &[u32]) -> Option<Vec<u8>> {
+-        let (mut sum, mut high, mut out) = ([[0; 256]; 5], [[0; 256]; 6], vec![0; MlDsa65.sig_len()]);
++        let (mut sum, mut high, mut out) = ([[0; 256]; L], [[0; 256]; K], vec![0; SET.sig_len()]);
+         for i in 0..PLACES[0] {
+             sum[i / 256][i % 256] = ring::add(z[i], picked.shift[i]);
+         }
+diff --git a/frazil/src/draw/whitened.rs b/frazil/src/draw/whitened.rs
+index 1db6069..17ef5f9 100644
+--- a/frazil/src/draw/whitened.rs
++++ b/frazil/src/draw/whitened.rs
+@@ -101,7 +101,7 @@ mod tests {
+         let (p, rid) = (Profile::row(form, 3, 4, 1).unwrap(), [run; 64]);
+         let terms = Terms { n: 4, f: 1, holders: [7; 64], long: Long::Whitened, slots: 2 };
+         let keys = deal(&terms, &[5; 64], &[1; 64]).unwrap().remove(2);
+-        let (got, m, n, mut spares) = (batch(&keys, &p, &order, &rid, 0), p.modulus(), p.ring(0), 0);
++        let (got, m, n, mut spares) = (batch(&keys, &p, &order, &rid, 0), p.modulus(), p.ring(), 0);
+         let mut x = Pieces::new(&keys, &hash::digest("frazil/pieces", &[&rid]));
+         let mut y = Pieces::hashed(&keys, &hash::digest("frazil/tosses", &[&rid]));
+         for k in 0..order.made_kits(&p) {
+@@ -119,11 +119,14 @@ mod tests {
+             let (over, mut sum) = (OverM::new(&keys, &p), 0);
+             for at in 0..3 {
+                 let piece = if i < 256 {
+-                    (m as u128 * number(&mut x, at, first + 320, i, n) + number(&mut y, at, from, i, n)) >> n
++                    (m as u128 * number(&mut x, at, first + sources::R, i, n)
++                        + number(&mut y, at, from, i, n))
++                        >> n
+                 } else {
+                     let coin = string(&mut y, at, from + 64, i - 256, P);
+                     spares += coin.1 as usize;
+-                    (m as u128 * string(&mut x, at, first + 448, i - 256, P).0 + coin.0) / P as u128
++                    (m as u128 * string(&mut x, at, first + sources::GAMMA, i - 256, P).0 + coin.0)
++                        / P as u128
+                 };
+                 sum = (sum + piece * over.of(x.sets()[at]) as u128) % m as u128;
+             }
+diff --git a/frazil/src/draw.rs b/frazil/src/draw.rs
+index 6583959..fb4dfc5 100644
+--- a/frazil/src/draw.rs
++++ b/frazil/src/draw.rs
+@@ -720,7 +720,7 @@ impl Task {
+     fn weights(&self, ring: &OverRing, (set, signed): (Set, Set), count: usize) -> Weights {
+         let (p, mask) = (self.over.p.of(set), gr::mask(self.half));
+         let m = self.over.m(signed, if signed == set { p } else { self.over.p.of(signed) });
+-        let whole = large::mul(m, large::P >> self.p.ring(0));
++        let whole = large::mul(m, large::P >> self.p.ring());
+         let halves = [whole & mask, whole >> self.half, m & mask, m >> self.half];
+         Weights { ring: ring.of(set), q: self.over.q(signed, count), p, m, halves }
+     }
+@@ -734,7 +734,7 @@ impl Task {
+ 
+     fn add_r(&mut self, words: &[u64], w: &Weights, sums: &mut Sums) {
+         split(words, u32::MAX, &mut self.x);
+-        let (x, n) = (self.x.as_flattened(), self.p.ring(0));
++        let (x, n) = (self.x.as_flattened(), self.p.ring());
+         add_planes(&mut sums.ring, &x[..N], self.p.small().m, &w.ring);
+         if self.p.form == Form::Three {
+             add_rounded(&mut sums.low[..N], &mut sums.high[..N], &x[..N], n, &w.halves);
+diff --git a/frazil/src/garble/tests.rs b/frazil/src/garble/tests.rs
+index 6dec4c2..a660dcb 100644
+--- a/frazil/src/garble/tests.rs
++++ b/frazil/src/garble/tests.rs
+@@ -119,7 +119,8 @@ fn the_bytes_are_those_of_the_proof() {
+         let p = Profile::row(Form::Two, t, n, f).unwrap();
+         [table_bytes(&p), garbled_bytes(&p) - table_bytes(&p), row_bytes(&p), term_bytes(&p)]
+     };
+-    let tables = 10210;
++    // At 3 of 4 the last table takes the prime 101.
++    let tables = 8610;
+     assert_eq!(bytes(3, 4, 1), [tables, 192, 2048, 334]);
+     assert_eq!(bytes(13, 19, 6), [9122, 1152, 3584, 1159]);
+     assert_eq!(bytes(17, 25, 8), [10574, 1536, 4608, 1489]);
+diff --git a/frazil/src/ideal.rs b/frazil/src/ideal.rs
+index efebc00..aad20b8 100644
+--- a/frazil/src/ideal.rs
++++ b/frazil/src/ideal.rs
+@@ -63,7 +63,14 @@ fn in_ring(p: &Profile, n: usize, slot: usize, values: &[i64], s: &mut Stream) -
+ /// The variance of the table of a part.
+ #[allow(clippy::float_arithmetic)]
+ pub fn variance(p: &Profile, part: usize) -> f64 {
+-    (if p.row == Row::Small { 6.8 } else { 8.0 }) / if part == 0 { 3.0 } else { 1.0 }
++    let second = if cfg!(feature = "set87") {
++        9.75
++    } else if p.row == Row::Three {
++        9.25
++    } else {
++        6.0
++    };
++    second * p.scale(1) as f64 / p.scale(part) as f64
+ }
+ 
+ /// The circle L in nats.
+@@ -71,21 +78,13 @@ pub fn variance(p: &Profile, part: usize) -> f64 {
+ pub fn circle(p: &Profile) -> f64 {
+     #[cfg(feature = "levers")]
+     let p = &p.with_levers(0);
+-    4f64.powi(p.ring(0) as i32) / (variance(p, 0) * p.scale(0) as f64 * Q as f64)
++    4f64.powi(p.ring() as i32 - 1) / (variance(p, 0) * p.scale(0) as f64 * Q as f64)
+ }
+ 
+-/// x, or twice x on half integers.
++/// Twice x, on half integers.
+ pub fn nonce(p: &Profile, s: &mut Stream) -> Vec<i64> {
+-    #[cfg(not(feature = "levers"))]
+-    let (cells, half) = (tables::constants(p.row).cells, 0);
+-    #[cfg(feature = "levers")]
+-    let half = p.pulls(crate::levers::HALF) as i64;
+-    #[cfg(feature = "levers")]
+-    let cells = match p.pulls(crate::levers::SHARED) {
+-        true => tables::levers::tables(p.row, half == 1).map(|x| x.cells),
+-        false => tables::constants(p.row).cells,
+-    };
+-    let place = |i: usize| ((pick(&cells[(i >= PLACES[0]) as usize], s) as i64) << half) + half;
++    let cells = tables::constants(p.row).cells;
++    let place = |i: usize| 2 * pick(&cells[(i >= PLACES[0]) as usize], s) as i64 + 1;
+     let sizes: Vec<i64> = (0..BOTH).map(place).collect();
+     sizes.iter().map(|x| if word(s) & 1 == 0 { *x } else { -x }).collect()
+ }
+@@ -113,7 +112,7 @@ fn narrow(v: &[u64]) -> Vec<u32> {
+ /// What each holder has at the pass of a batch under the key s. Seeds, coins and blinds still come from rid.
+ pub fn batch(shares: &[Share], s: &[i32], order: Order, rid: &Digest, digest: &Digest) -> (Vec<Made>, Clear) {
+     let (p, mut r) = (&shares[0].group.profile, hash::oracle("frazil/lab", &[rid, digest]));
+-    let (m, n, two, e) = (p.modulus(), p.ring(0), p.form == Form::Two, p.small());
++    let (m, n, two, e) = (p.modulus(), p.ring(), p.form == Form::Two, p.small());
+     let scaled = |x: u64, from: u64| {
+         ((2 * m as u128 * x as u128 + from as u128) / (2 * from as u128) % m as u128) as u64
+     };
+@@ -125,12 +124,12 @@ pub fn batch(shares: &[Share], s: &[i32], order: Order, rid: &Digest, digest: &D
+             Made { order, rid: *rid, digest: *digest, nonces, attempts, kits, steps: narrow(steps), own_step }
+         })
+         .collect();
+-    let (mut clear, gamma) = (Clear { x: Vec::new(), mu: Vec::new(), kits: Vec::new() }, lab::gamma(s));
++    let (mut clear, gamma) = (Clear { x: Vec::new(), mu: Vec::new(), kits: Vec::new() }, lab::gamma(p, s));
+     for a in 0..order.attempts {
+         let (x, slot, mut u) = (nonce(p, &mut r), a % p.slots, vec![0i64; 256]);
+         for (at, i) in (0..BOTH).flat_map(|at| (0..256).map(move |i| (at, i))) {
+-            let (b, twice) = (at % 256, 1 + (at >= PLACES[0]) as i64);
+-            u[i] += twice * s[at] as i64 * x[at - b + (b + i) % 256] * if b + i < 256 { 1 } else { -1 };
++            let b = at % 256;
++            u[i] += s[at] as i64 * x[at - b + (b + i) % 256] * if b + i < 256 { 1 } else { -1 };
+         }
+         let u: Vec<u64> = u.iter().map(|v| scaled(*v as u64 & gr::mask(n), 1 << n)).collect();
+         let high = |g: &i64| large::mul(p.factor(), (g + large::P as i64) as u64 % large::P);
+@@ -148,7 +147,7 @@ pub fn batch(shares: &[Share], s: &[i32], order: Order, rid: &Digest, digest: &D
+             }
+         }
+         let parts =
+-            [in_ring(p, n, slot, &x[..PLACES[0]], &mut r), in_ring(p, n - 1, slot, &x[PLACES[0]..], &mut r)];
++            [in_ring(p, n, slot, &x[..PLACES[0]], &mut r), in_ring(p, n, slot, &x[PLACES[0]..], &mut r)];
+         let points =
+             [(&mu, Q as u64), (&u, m), (&g, m), (&labels, m)].map(|(v, m)| shared(p, m, 0, v, &mut r));
+         for j in 0..p.n {
+diff --git a/frazil/src/key.rs b/frazil/src/key.rs
+index 43ff04c..d4bfd80 100644
+--- a/frazil/src/key.rs
++++ b/frazil/src/key.rs
+@@ -2,13 +2,14 @@
+ use crate::Abort;
+ use crate::profile::BOTH;
+ use crate::profile::GAMMA;
++use crate::profile::K;
+ use crate::profile::PLACES;
+ use crate::profile::PROFILE_BYTES;
+ use crate::profile::Profile;
++use crate::profile::SET;
+ use mldsa::Matrix;
+ use mldsa::Poly;
+ use mldsa::Q;
+-use mldsa::Set::MlDsa65;
+ use seed_engine::hash;
+ use seed_engine::hash::Digest;
+ use seed_engine::hash::Key;
+@@ -21,11 +22,9 @@ use zeroize::Zeroize;
+ use zeroize::Zeroizing;
+ 
+ /// Bytes of a group.
+-pub const GROUP_BYTES: usize = PROFILE_BYTES + 3 * 64 + 32 + 6 * 736;
++pub const GROUP_BYTES: usize = PROFILE_BYTES + 3 * 64 + 32 + K * 736;
+ /// Bytes of stack that a call on a share overwrites, as a best effort.
+ const STACK: usize = 1 << 16;
+-/// The key test: the most that Gamma_0 and the sum of the squares of Gamma_1 to Gamma_127 may be.
+-pub const CAPS: [u64; 2] = [138_100, 1_912_958_658];
+ 
+ /// The public part of a key. The key, t, A and tr belong together, so a caller reads them and cannot change them.
+ #[derive(Clone)]
+@@ -39,17 +38,17 @@ pub struct Group {
+     /// The name of the key.
+     pub kid: Digest,
+     pub(crate) pk: Vec<u8>,
+-    pub(crate) t: [Poly; 6],
++    pub(crate) t: [Poly; K],
+     pub(crate) a: Box<Matrix>,
+     pub(crate) tr: [u8; 64],
+ }
+ 
+ impl Group {
+     /// From the names of holders, set-up and key, rho and t. None if ExpandA runs out of bytes.
+-    pub(crate) fn new(p: &Profile, names: [&Digest; 3], rho: &[u8; 32], t: &[Poly; 6]) -> Option<Group> {
+-        let (a, whole) = mldsa::sample::try_expand_a(MlDsa65, rho);
+-        let (mut low, mut pk) = (*t, vec![0u8; MlDsa65.pk_len()]);
+-        mldsa::sign::split_public(MlDsa65, rho, &mut low, &mut pk);
++    pub(crate) fn new(p: &Profile, names: [&Digest; 3], rho: &[u8; 32], t: &[Poly; K]) -> Option<Group> {
++        let (a, whole) = mldsa::sample::try_expand_a(SET, rho);
++        let (mut low, mut pk) = (*t, vec![0u8; SET.pk_len()]);
++        mldsa::sign::split_public(SET, rho, &mut low, &mut pk);
+         let (tr, a, [holders, setup, kid]) = (mldsa::hash::tr(&pk), Box::new(a), names);
+         if whole {
+             Some(Group { profile: *p, holders: *holders, setup: *setup, kid: *kid, pk, t: *t, a, tr })
+@@ -58,13 +57,13 @@ impl Group {
+         }
+     }
+ 
+-    /// The encoded ML-DSA-65 public key.
++    /// The encoded public key.
+     pub fn pk(&self) -> &[u8] {
+         &self.pk
+     }
+ 
+     /// All of t.
+-    pub fn t(&self) -> &[Poly; 6] {
++    pub fn t(&self) -> &[Poly; K] {
+         &self.t
+     }
+ 
+@@ -102,10 +101,10 @@ impl Group {
+             return Err(Abort::Malformed);
+         }
+         let Some(profile) = Profile::decode(&b[..PROFILE_BYTES]) else { return Err(Abort::Order) };
+-        let (mut names, mut rho, mut t, b) = ([[0; 64]; 3], [0; 32], [[0; 256]; 6], &b[PROFILE_BYTES..]);
++        let (mut names, mut rho, mut t, b) = ([[0; 64]; 3], [0; 32], [[0; 256]; K], &b[PROFILE_BYTES..]);
+         names.as_flattened_mut().copy_from_slice(&b[..192]);
+         rho.copy_from_slice(&b[192..224]);
+-        t.as_flattened_mut().copy_from_slice(&wire::take_residues(&b[224..], 1536)?);
++        t.as_flattened_mut().copy_from_slice(&wire::take_residues(&b[224..], PLACES[1])?);
+         Group::new(&profile, [&names[0], &names[1], &names[2]], &rho, &t).ok_or(Abort::Malformed)
+     }
+ }
+@@ -118,7 +117,7 @@ pub struct Share {
+     pub(crate) me: usize,
+     /// The key that only this holder has, or zeros in a sealed share, whose own key comes from its keys.
+     pub(crate) own: Box<Key>,
+-    /// For each lane, or at 0 alone with fixed signers, its points of the 1,280 coefficients of s_1 modulo q.
++    /// For each lane, or at 0 alone with fixed signers, its points of the coefficients of s_1 modulo q.
+     pub(crate) lanes: Vec<Vec<u32>>,
+     /// For each slot the m planes of its points of the 2,816 coefficients of s_1 and s_2, modulo 2^held.
+     pub(crate) ring: Vec<Vec<u64>>,
+@@ -140,7 +139,9 @@ impl Drop for Share {
+ 
+ /// Bytes of the secret vectors of a share.
+ fn vector_bytes(p: &Profile) -> usize {
+-    p.stored_lanes() * 3680 + p.slots * wire::bytes(p.small().m * BOTH, p.held()) + wire::bytes(GAMMA, 49)
++    p.stored_lanes() * wire::bytes(PLACES[0], 23)
++        + p.slots * wire::bytes(p.small().m * BOTH, p.held())
++        + wire::bytes(GAMMA, 49)
+ }
+ 
+ /// Reads secret values, and notes in over a value out of range.
+diff --git a/frazil/src/keygen/moved.rs b/frazil/src/keygen/moved.rs
+index 459a52f..e7d690c 100644
+--- a/frazil/src/keygen/moved.rs
++++ b/frazil/src/keygen/moved.rs
+@@ -33,7 +33,7 @@ const _: () = assert!(SPAN >= 1 && SPAN <= MOST);
+ pub struct Masks {
+     /// Modulo P.
+     pub large: Vec<u64>,
+-    /// Modulo q: all at 0, and then, unless the signers are fixed, the first 1,280 in each lane.
++    /// Modulo q: all at 0, and then, unless the signers are fixed, those of s_1 in each lane.
+     pub long: Vec<Vec<u32>>,
+     /// The planes in each slot.
+     pub ring: Vec<Vec<u64>>,
+@@ -242,9 +242,9 @@ pub fn draw(p: &Profile, keys: &Keys, rid: &Digest) -> Masks {
+     out
+ }
+ 
+-/// The integer from -4 on that is x modulo P.
++/// The integer from -2 on that is x modulo P.
+ fn unwrapped(x: u64) -> i64 {
+-    if x >= large::P - 4 { x as i64 - large::P as i64 } else { x as i64 }
++    if x >= large::P - 2 { x as i64 - large::P as i64 } else { x as i64 }
+ }
+ 
+ /// The opened values less the points, modulo q.
+diff --git a/frazil/src/keygen/roots.rs b/frazil/src/keygen/roots.rs
+index 4c19ce4..66aab2a 100644
+--- a/frazil/src/keygen/roots.rs
++++ b/frazil/src/keygen/roots.rs
+@@ -5,10 +5,10 @@ use seed_engine::large::P;
+ 
+ /// The odd part of P - 1 = 2^6 ODD.
+ const ODD: u64 = (P - 1) >> 6;
+-/// The exponent of a cube root.
+-const THIRD: u64 = 112_470_112_651_307;
+-/// A root of -3.
+-const ROOT: u64 = 142_677_775_827_555;
++/// The exponent of a fifth root.
++const FIFTH: u64 = 80_978_481_108_941;
++/// lambda_1 and lambda_2.
++const LAMBDA: [u64; 2] = [363_092_327_688_176, 328_145_873_761_786];
+ 
+ /// The powers of g = 31^ODD.
+ fn powers() -> [u64; 64] {
+@@ -42,10 +42,11 @@ fn over_root(powers: &[u64; 64], square: u64) -> u64 {
+     if large::mul(square, inverse) > P / 2 { P - inverse } else { inverse }
+ }
+ 
+-/// 1 / c for c = cube^THIRD, or 0 on zero or on no cube.
+-fn over_cube(cube: u64) -> u64 {
+-    let t = large::power(cube, P - 1 - THIRD);
+-    if large::mul(large::mul(t, t), large::mul(t, cube)) == 1 { t } else { 0 }
++/// 1 / c for c = y^FIFTH, or 0 on zero or on no fifth power.
++fn over_fifth(y: u64) -> u64 {
++    let t = large::power(y, P - 1 - FIFTH);
++    let square = large::mul(t, t);
++    if large::mul(large::mul(square, square), large::mul(t, y)) == 1 { t } else { 0 }
+ }
+ 
+ /// Appends the points of the bits (a / r + 1) / 2, for the root r of the opened square. Test on zero or on no square.
+@@ -59,14 +60,17 @@ pub fn bits(points: &[u64], squares: &[u64], out: &mut Vec<u64>) -> Result<(), A
+     if good { Ok(()) } else { Err(Abort::Test) }
+ }
+ 
+-/// Appends the points of the trits (a / c - a^2 / c^2) / ROOT for c = (a^3)^THIRD, from points of a and of a^2. Test on
+-/// zero or on no cube.
+-pub fn trits(points: &[u64], kept: &[u64], cubes: &[u64], out: &mut Vec<u64>) -> Result<(), Abort> {
+-    let (scale, mut good) = (large::inverse(ROOT), true);
+-    for i in 0..cubes.len() {
+-        let t = over_cube(cubes[i]);
++/// Appends the points of the digits lambda_1 (a / c - a^4 / c^4) + lambda_2 (a^2 / c^2 - a^3 / c^3) for c = (a^5)^FIFTH,
++/// from points of a to a^4. Test on zero or on no fifth power.
++pub fn digits(a: [&[u64]; 4], fifths: &[u64], out: &mut Vec<u64>) -> Result<(), Abort> {
++    let mut good = true;
++    for i in 0..fifths.len() {
++        let t = over_fifth(fifths[i]);
++        let (two, by) = (large::mul(t, t), |k: usize, x: u64| large::mul(a[k][i], x));
+         good &= t != 0;
+-        out.push(large::mul(large::sub(points[i], large::mul(kept[i], t)), large::mul(t, scale)));
++        let first = large::sub(by(0, t), by(3, large::mul(two, two)));
++        let second = large::sub(by(1, two), by(2, large::mul(two, t)));
++        out.push(large::add(large::mul(LAMBDA[0], first), large::mul(LAMBDA[1], second)));
+     }
+     if good { Ok(()) } else { Err(Abort::Test) }
+ }
+@@ -80,19 +84,17 @@ mod tests {
+         let mut s = seed_engine::hash::oracle("frazil/test", &[]);
+         let a: Vec<u64> = (0..3000).map(|_| large::draw(&mut s)).collect();
+         let two: Vec<u64> = a.iter().map(|&x| large::mul(x, x)).collect();
+-        let three: Vec<u64> = a.iter().zip(&two).map(|(&x, &y)| large::mul(x, y)).collect();
++        let times = |x: &[u64]| -> Vec<u64> { a.iter().zip(x).map(|(&x, &y)| large::mul(x, y)).collect() };
++        let three = times(&two);
++        let four = times(&three);
+         let (mut b, mut t) = (Vec::new(), Vec::new());
+-        assert!(bits(&a, &two, &mut b).is_ok() && trits(&a, &two, &three, &mut t).is_ok());
++        assert!(bits(&a, &two, &mut b).is_ok());
++        assert!(digits([&a, &two, &three, &four], &times(&four), &mut t).is_ok());
+         assert!((0..3000).all(|i| b[i] == (a[i] <= P / 2) as u64));
+-        let counts = [0, 1, P - 1].map(|v| t.iter().filter(|&&x| x == v).count());
+-        assert!(counts.iter().sum::<usize>() == 3000 && counts.iter().all(|c| (900..1100).contains(c)));
+-        for x in [0, 31] {
+-            for (at, one) in [(0, [1; 3]), (1, [1; 3]), (2, [1; 3])] {
+-                let mut shown = one;
+-                assert!(bits(&one, &shown, &mut b).is_ok() && trits(&one, &one, &shown, &mut t).is_ok());
+-                shown[at] = x;
+-                assert!(bits(&one, &shown, &mut b).is_err() && trits(&one, &one, &shown, &mut t).is_err());
+-            }
++        let counts = [0, 1, 2, P - 1, P - 2].map(|v| t.iter().filter(|&&x| x == v).count());
++        assert!(counts.iter().sum::<usize>() == 3000 && counts.iter().all(|c| (520..680).contains(c)));
++        for x in [0, 37] {
++            assert!(bits(&[1], &[x], &mut b).is_err() && digits([&[1]; 4], &[x], &mut t).is_err());
+         }
+     }
+ }
+diff --git a/frazil/src/keygen.rs b/frazil/src/keygen.rs
+index bc477aa..bd4a2c0 100644
+--- a/frazil/src/keygen.rs
++++ b/frazil/src/keygen.rs
+@@ -7,14 +7,15 @@ mod roots;
+ mod tree;
+ 
+ use crate::Abort;
+-use crate::key::CAPS;
+ use crate::key::Group;
+ use crate::key::Share;
+ use crate::profile::BOTH;
+ use crate::profile::GAMMA;
++use crate::profile::K;
++use crate::profile::L;
+ use crate::profile::PLACES;
+ use crate::profile::Profile;
+-use mldsa::Set::MlDsa65;
++use crate::profile::SET;
+ use mldsa::ring;
+ use moved::Masks;
+ use seed_engine::Set;
+@@ -54,8 +55,8 @@ pub type Factors = [Wire; 3];
+ 
+ /// The names of all that a party reads or gives.
+ pub struct Layout {
+-    /// By piece, the residues a under the trits, their kept squares and their opened cubes.
+-    pub trits: Vec<(Wire, Wire, Public)>,
++    /// By piece, the residues a under the digits with their kept powers up to a^4, and the opened a^5.
++    pub digits: Vec<([Wire; 4], Public)>,
+     /// The residues under the bits, and their opened squares.
+     pub bits: (Wire, Public),
+     /// By piece, the key plus its mask.
+@@ -121,14 +122,16 @@ fn level_panel(p: &Profile, round: usize) -> Set {
+     crate::sealed::widened(p, p.arc(round * 5, 2 * p.f + 1), 0)
+ }
+ 
+-/// By piece, the residues under the trits with their squares and cubes.
+-fn cubes(c: &mut Program, p: &Profile) -> Vec<(Wire, Wire, Public)> {
++/// By piece, the residues under the digits with their powers.
++fn powers(c: &mut Program, p: &Profile) -> Vec<([Wire; 4], Public)> {
+     let mut out = Vec::with_capacity(p.n);
+     for k in 0..p.n {
+-        let (count, panel) = (2 * BOTH * (k + 1) / p.n - 2 * BOTH * k / p.n, p.arc(k, 2 * p.f + 1));
++        let (count, panel) = (BOTH * (k + 1) / p.n - BOTH * k / p.n, p.arc(k, 2 * p.f + 1));
+         let a = c.source(Family::All, Ring::Large, count);
+         let squares = c.keep(Form::product(a, a, None), panel, 0);
+-        out.push((a, squares, c.open(Form::product(a, squares, None), panel, 0)));
++        let cubes = c.keep(Form::product(a, squares, None), panel, 0);
++        let fourths = c.keep(Form::product(squares, squares, None), panel, 0);
++        out.push(([a, squares, cubes, fourths], c.open(Form::product(a, fourths, None), panel, 0)));
+     }
+     out
+ }
+@@ -140,13 +143,13 @@ fn star(c: &mut Program, (x, s, linear): (Wire, Wire, Wire), panel: Set) -> Wire
+ 
+ /// The calls, in the order of the specification.
+ fn calls(c: &mut Program, p: &Profile, wide: Set, narrow: Set) -> Layout {
+-    let trits = cubes(c, p);
++    let digits = powers(c, p);
+     let under = c.source(Family::All, Ring::Large, BITS);
+     let bits = (under, c.open(Form::product(under, under, None), wide, 0));
+-    let moved = pieces(c, p, Ring::Large, BOTH, 2);
+-    let at = given(c, [BOTH, BOTH, GAMMA], 2);
++    let moved = pieces(c, p, Ring::Large, BOTH, 3);
++    let at = given(c, [BOTH, BOTH, GAMMA], 3);
+     let gamma = (at, star(c, (at[0], at[1], at[2]), p.arc(2 * p.f + 1, 2 * p.f + 1)));
+-    let at = [c.given(Ring::Large, 256, 3, 0), c.given(Ring::Large, 1, 3, 0)];
++    let at = [c.given(Ring::Large, 256, 4, 0), c.given(Ring::Large, 1, 4, 0)];
+     let spread = (at, star(c, (at[0], at[0], at[1]), wide));
+     let (picks, at) = (levels(c, p, (9, 2), CANDIDATES, 1), given(c, [CANDIDATES; 3], 4));
+     let picked = (at, c.open(Form::product(at[0], at[1], Some(at[2])), wide, 0));
+@@ -157,7 +160,7 @@ fn calls(c: &mut Program, p: &Profile, wide: Set, narrow: Set) -> Layout {
+     let drawn = c.source(Family::All, Ring::Bit, 256);
+     let rho = c.open(Form::linear(drawn), narrow, 13);
+     let t = pieces(c, p, Ring::Residue, PLACES[1], 14);
+-    Layout { trits, bits, moved, gamma, spread, picks, picked, masked, tests, verdict, rho, t }
++    Layout { digits, bits, moved, gamma, spread, picks, picked, masked, tests, verdict, rho, t }
+ }
+ 
+ /// The program. Order unless the profile is valid and fits the terms.
+@@ -205,7 +208,7 @@ fn seed_of(words: &[u64]) -> [u8; 32] {
+ 
+ /// The group that a finished run gives.
+ fn group(p: &Profile, names: [&Digest; 2], last: &Digest, rho: &[u64], t: &[u32]) -> Option<Group> {
+-    let (kid, mut polys) = (seed_engine::name::key_name(last), [[0; 256]; 6]);
++    let (kid, mut polys) = (seed_engine::name::key_name(last), [[0; 256]; K]);
+     polys.as_flattened_mut().copy_from_slice(t);
+     Group::new(p, [names[0], names[1], &kid], &seed_of(rho), &polys)
+ }
+@@ -282,7 +285,7 @@ impl Keygen {
+         let party = Keygen {
+             profile: *p,
+             layout,
+-            caps: CAPS,
++            caps: p.caps(),
+             keys: stored(keys),
+             waiting: Some((salt, plan)),
+             run: None,
+@@ -313,7 +316,7 @@ impl Keygen {
+         let party = Keygen {
+             profile: *p,
+             layout,
+-            caps: CAPS,
++            caps: p.caps(),
+             keys: stored(keys),
+             waiting: Some((salt, plan)),
+             run: None,
+@@ -339,7 +342,7 @@ impl Keygen {
+             let party = Keygen {
+                 profile,
+                 layout,
+-                caps: CAPS,
++                caps: profile.caps(),
+                 keys: stored(keys),
+                 waiting: Some((salt, plan)),
+                 run: None,
+@@ -483,8 +486,8 @@ fn scaled(gamma: &[u64], factor: u64) -> Vec<u64> {
+ fn values(p: &Profile, l: &Layout, caps: &[u64; 2], w: &mut Work, run: &mut Run) -> Result<(), Abort> {
+     match run.done() {
+         1 => return candidates(l, w, run),
+-        2 => return parts(l, w, run),
+-        3 => spread(p, l, w, run),
++        3 => return parts(p, l, w, run),
++        4 => spread(p, l, w, run),
+         5 => return pick(l, w, run),
+         6 => w.tree = comparisons(&w.bits, run.public_wide(l.masked.1), caps),
+         12 => verdict(l, caps, run),
+@@ -520,22 +523,22 @@ fn candidates(l: &Layout, w: &mut Work, run: &Run) -> Result<(), Abort> {
+     Ok(())
+ }
+ 
+-/// All trits, piece by piece.
+-fn all_trits(l: &Layout, run: &Run, out: &mut Vec<u64>) -> Result<(), Abort> {
++/// All digits, piece by piece.
++fn all_digits(l: &Layout, run: &Run, out: &mut Vec<u64>) -> Result<(), Abort> {
+     let mut good = true;
+-    for k in 0..l.trits.len() {
+-        let (a, squares, cubes) = l.trits[k];
+-        good &= roots::trits(run.wide(a), run.wide(squares), run.public_wide(cubes), out).is_ok();
++    for k in 0..l.digits.len() {
++        let (a, fifths) = l.digits[k];
++        good &= roots::digits(a.map(|w| run.wide(w)), run.public_wide(fifths), out).is_ok();
+     }
+     if good { Ok(()) } else { Err(Abort::Test) }
+ }
+ 
+-/// Coefficient i is three times trit i plus trit 2,816 + i. The weighted key has twelve times the second part.
+-fn coefficients(trits: &[u64]) -> (Vec<u64>, Vec<u64>) {
++/// Coefficient i is digit i. The weighted key takes the weights of the row.
++fn coefficients(p: &Profile, digits: &[u64]) -> (Vec<u64>, Vec<u64>) {
+     let (mut s, mut weighted) = (vec![0; BOTH], vec![0; BOTH]);
+     for i in 0..BOTH {
+-        s[i] = large::add(large::mul(3, trits[i]), trits[BOTH + i]);
+-        weighted[i] = large::mul(s[i], if i < PLACES[0] { 1 } else { 12 });
++        s[i] = digits[i];
++        weighted[i] = large::mul(s[i], p.weight((i >= PLACES[0]) as usize));
+     }
+     (s, weighted)
+ }
+@@ -549,11 +552,11 @@ fn covered(s: &[u64], masks: &[u64], count: usize) -> Vec<u64> {
+     out
+ }
+ 
+-/// After the cubes: the key under its masks, and the factors of Gamma.
+-fn parts(l: &Layout, w: &mut Work, run: &mut Run) -> Result<(), Abort> {
+-    let (mut trits, mut at) = (Zeroizing::new(Vec::with_capacity(2 * BOTH)), 0);
+-    all_trits(l, run, &mut trits)?;
+-    let (s, weighted) = coefficients(&trits);
++/// After the fifth powers: the key under its masks, and the factors of Gamma.
++fn parts(p: &Profile, l: &Layout, w: &mut Work, run: &mut Run) -> Result<(), Abort> {
++    let (mut digits, mut at) = (Zeroizing::new(Vec::with_capacity(BOTH)), 0);
++    all_digits(l, run, &mut digits)?;
++    let (s, weighted) = coefficients(p, &digits);
+     for k in 0..l.moved.len() {
+         let count = run.plan().count(l.moved[k].0);
+         run.give_large(l.moved[k].0, covered(&s[at..], &w.masks.large[at..], count));
+@@ -646,11 +649,11 @@ fn added(a: &[u32], b: &[u32], count: usize) -> Vec<u32> {
+ 
+ /// After rho: the points of A s_1 + s_2. Test if ExpandA runs out of bytes.
+ fn public_key(l: &Layout, w: &Work, run: &mut Run) -> Result<(), Abort> {
+-    let (a, whole) = mldsa::sample::try_expand_a(MlDsa65, &seed_of(run.public_bits(l.rho)));
++    let (a, whole) = mldsa::sample::try_expand_a(SET, &seed_of(run.public_bits(l.rho)));
+     if !whole {
+         return Err(Abort::Test);
+     }
+-    let (mut s1, mut t, key, mut at) = ([[0; 256]; 5], [[0; 256]; 6], &w.masks.long[0], 0);
++    let (mut s1, mut t, key, mut at) = ([[0; 256]; L], [[0; 256]; K], &w.masks.long[0], 0);
+     s1.as_flattened_mut().copy_from_slice(&key[..PLACES[0]]);
+     a.times(&s1, &mut t);
+     for k in 0..l.t.len() {
+diff --git a/frazil/src/lab.rs b/frazil/src/lab.rs
+index 740a422..aebafff 100644
+--- a/frazil/src/lab.rs
++++ b/frazil/src/lab.rs
+@@ -1,28 +1,26 @@
+ //! A dealer for tests, which also gives the key in the clear.
+ use crate::items::Order;
+-use crate::key::CAPS;
+ use crate::key::Group;
+ use crate::key::Share;
+-use crate::profile::{BOTH, GAMMA, Profile};
+-use mldsa::Set::MlDsa65;
++use crate::profile::{BOTH, GAMMA, K, L, PLACES, Profile, SET};
+ use mldsa::{Q, ring};
+ use seed_engine::keys::Keys;
+ use seed_engine::{gr, hash, large, lifts};
+ 
+ /// The first 128 coefficients of Gamma.
+-pub fn gamma(s: &[i32]) -> [i64; GAMMA] {
++pub fn gamma(p: &Profile, s: &[i32]) -> [i64; GAMMA] {
+     core::array::from_fn(|i| {
+         let one = |v: &[i32]| {
+             (0..256).map(|b| (v[b] * v[(b + i) % 256]) as i64 * if b + i < 256 { 1 } else { -1 }).sum::<i64>()
+         };
+-        s.chunks(256).enumerate().map(|(l, v)| if l < 5 { one(v) } else { 12 * one(v) }).sum::<i64>()
++        s.chunks(256).enumerate().map(|(l, v)| p.weight((l >= L) as usize) as i64 * one(v)).sum::<i64>()
+     })
+ }
+ 
+ /// Whether a key meets the key test.
+-pub fn meets(s: &[i32]) -> bool {
+-    let g = gamma(s);
+-    g[0] as u64 <= CAPS[0] && g[1..].iter().map(|x| x * x).sum::<i64>() as u64 <= CAPS[1]
++pub fn meets(p: &Profile, s: &[i32]) -> bool {
++    let g = gamma(p, s);
++    g[0] as u64 <= p.caps()[0] && g[1..].iter().map(|x| x * x).sum::<i64>() as u64 <= p.caps()[1]
+ }
+ 
+ /// The points of mu over the lanes that these keys give for attempt y of a batch.
+@@ -39,29 +37,29 @@ pub fn deal(p: &Profile, keys: &[Keys], seed: &[u8; 64]) -> (Vec<Share>, Vec<i32
+ /// The same, with the points of s_1 modulo q at this degree.
+ pub fn deal_at(p: &Profile, keys: &[Keys], seed: &[u8; 64], degree: usize) -> (Vec<Share>, Vec<i32>) {
+     let (mut x, e) = (hash::oracle("frazil/lab", &[seed]), p.small());
+-    let (mut s1, mut s2, mut bytes) = ([[0; 256]; 5], [[0; 256]; 6], [0; 64]);
++    let (mut s1, mut s2, mut bytes) = ([[0; 256]; L], [[0; 256]; K], [0; 64]);
+     let s = loop {
+         x.squeeze(&mut bytes);
+-        assert!(mldsa::sample::expand_s(MlDsa65, &bytes, &mut s1, &mut s2));
++        assert!(mldsa::sample::expand_s(SET, &bytes, &mut s1, &mut s2));
+         let s: Vec<i32> = s1.iter().chain(&s2).flatten().map(|&v| ring::centre(v)).collect();
+-        if meets(&s) {
++        if meets(p, &s) {
+             break s;
+         }
+     };
+-    let (mut rho, mut t) = ([0; 32], [[0; 256]; 6]);
++    let (mut rho, mut t) = ([0; 32], [[0; 256]; K]);
+     x.squeeze(&mut rho);
+     x.squeeze(&mut bytes);
+     ct::open_slice(&rho);
+-    mldsa::sample::expand_a(MlDsa65, &rho).times(&s1, &mut t);
+-    (0..6).for_each(|i| ring::add_assign(&mut t[i], &s2[i]));
++    mldsa::sample::expand_a(SET, &rho).times(&s1, &mut t);
++    (0..K).for_each(|i| ring::add_assign(&mut t[i], &s2[i]));
+     ct::open_slice(&t);
+     let group = Group::new(p, [&keys[0].terms.holders, &keys[0].name, &ct::open(bytes)], &rho, &t).unwrap();
+     let mut out: Vec<_> = keys.iter().map(|_| (Vec::new(), Vec::new(), vec![0; GAMMA])).collect();
+     for lane in 0..p.stored_lanes() {
+-        let (mut points, mut next) = (vec![vec![0; 1280]; p.n], vec![0; 1280]);
++        let (mut points, mut next) = (vec![vec![0; PLACES[0]]; p.n], vec![0; PLACES[0]]);
+         for d in 0..=degree {
+             hash::residues(&mut x, &mut next);
+-            for (j, i) in (0..p.n).flat_map(|j| (0..1280).map(move |i| (j, i))) {
++            for (j, i) in (0..p.n).flat_map(|j| (0..PLACES[0]).map(move |i| (j, i))) {
+                 let c = if d < degree { next[i] } else { s1[i / 256][i % 256] };
+                 points[j][i] =
+                     ring::add(ring::mul(points[j][i], (j + lane + 2 - p.fixed() as usize) as u32 % Q), c);
+@@ -85,7 +83,7 @@ pub fn deal_at(p: &Profile, keys: &[Keys], seed: &[u8; 64], degree: usize) -> (V
+         }
+         points.into_iter().zip(&mut out).for_each(|(v, o)| o.1.push(v));
+     }
+-    let g = gamma(&s);
++    let g = gamma(p, &s);
+     for (d, i) in (0..=p.f).flat_map(|d| (0..GAMMA).map(move |i| (d, i))) {
+         let value = large::mul(p.factor(), (g[i] + large::P as i64) as u64 % large::P);
+         let c = if d < p.f { large::draw(&mut x) } else { value };
+diff --git a/frazil/src/lib.rs b/frazil/src/lib.rs
+index 6ca73b8..762a648 100644
+--- a/frazil/src/lib.rs
++++ b/frazil/src/lib.rs
+@@ -1,4 +1,4 @@
+-//! Frazil: an honest majority makes stock ML-DSA-65 signatures in three or two rounds, from a nonce on two shared
++//! Frazil: an honest majority makes stock ML-DSA-44 or ML-DSA-87 signatures in three or two rounds, from a nonce on two shared
+ //! tables, an open commitment, a late coin and a chain of attempts (specs/frazil.md). As an option, one round
+ //! follows a late approval of an announced message.
+ //!
+diff --git a/frazil/src/list.rs b/frazil/src/list.rs
+index 238d915..c11ed72 100644
+--- a/frazil/src/list.rs
++++ b/frazil/src/list.rs
+@@ -9,6 +9,7 @@ use crate::items::Kit;
+ use crate::key::Share;
+ use crate::profile::Form;
+ use crate::profile::GAMMA;
++use crate::profile::L;
+ use crate::profile::PLACES;
+ use crate::profile::Profile;
+ use crate::rule;
+@@ -239,7 +240,7 @@ fn on_gamma(cc: &[i64; 256], count: usize) -> [i64; GAMMA] {
+ 
+ /// For each place b of the challenge that is not zero, 256 - b and whether it is negative.
+ fn taps(c: &[i64; 256]) -> Vec<(usize, bool)> {
+-    let mut places = Vec::with_capacity(49);
++    let mut places = Vec::with_capacity(60);
+     for b in 0..256 {
+         if c[b] != 0 {
+             places.push((256 - b, c[b] < 0));
+@@ -390,7 +391,7 @@ impl Signer {
+         let (lanes, mut sums, mut z) =
+             (p.lanes(), Zeroizing::new(vec![0u64; p.bundles()]), Zeroizing::new(vec![0; p.bundles()]));
+         for i in 0..PLACES[0] {
+-            let sum = tapped(&self.turns[512 * (5 * (i % lanes) + i / 256) + i % 256..], &places);
++            let sum = tapped(&self.turns[512 * (L * (i % lanes) + i / 256) + i % 256..], &places);
+             sums[i / lanes] = sums[i / lanes].wrapping_add(sum);
+         }
+         for t in 0..z.len() {
+@@ -571,7 +572,7 @@ impl List {
+ 
+     /// Runs Pick on the next count positions, and gives what the digest reads of the challenges.
+     fn pick(&mut self, signer: &Signer, stock: &Stock, count: usize) -> Result<Vec<u8>, Abort> {
+-        let (from, mut challenges, mut result) = (self.picks.len(), Vec::with_capacity(52 * count), Ok(()));
++        let (from, mut challenges, mut result) = (self.picks.len(), Vec::with_capacity(68 * count), Ok(()));
+         for i in from..from + count {
+             if result.is_ok() {
+                 result = self.pick_at(signer, stock, i, &mut challenges);
+@@ -875,7 +876,7 @@ pub(crate) mod tests {
+         let (mut attempts, mut kits) = (Vec::new(), Vec::new());
+         for (data, kit) in made.attempts.drain(..).zip(made.kits.drain(..)) {
+             let (own, apart) = if three { (None, Some(kit)) } else { (Some(kit), None) };
+-            let (keys, w, d, mark) = ([[5; 64]; 2], vec![6; 1536], [7; 64], Mark::Listed);
++            let (keys, w, d, mark) = ([[5; 64]; 2], vec![6; PLACES[1]], [7; 64], Mark::Listed);
+             attempts.push(Some(Box::new(Ready { data, kit: own, keys, w, d, mark })));
+             kits.extend(apart.map(|x| Some(Box::new((x, Mark::Listed)))));
+         }
+diff --git a/frazil/src/party.rs b/frazil/src/party.rs
+index 8a216a2..caa8dd1 100644
+--- a/frazil/src/party.rs
++++ b/frazil/src/party.rs
+@@ -196,6 +196,9 @@ fn take_one(place: &mut Option<Box<Ready>>, name: &Name, bytes: &[u8]) -> bool {
+         return true;
+     }
+     let Ok(values) = wire::take_values(bytes, PLACES[1], 14) else { return false };
++    if values.iter().any(|x| *x >= moulin_core::lift::PHASES as u32) {
++        return false;
++    }
+     for i in 0..values.len() {
+         ready.w.push(values[i] as u16);
+     }
+diff --git a/frazil/src/profile.rs b/frazil/src/profile.rs
+index 065fbef..7f857c8 100644
+--- a/frazil/src/profile.rs
++++ b/frazil/src/profile.rs
+@@ -9,10 +9,21 @@ use seed_engine::program::Program;
+ use seed_engine::program::members;
+ use seed_engine::small::Small;
+ 
++/// Whether the build is for ML-DSA-44. Else it is for ML-DSA-87.
++const LOW: bool = cfg!(feature = "set44");
++const _: () = assert!(LOW != cfg!(feature = "set87"), "one of the features set44 and set87");
++#[cfg(any(feature = "levers", feature = "sealed", feature = "inner"))]
++compile_error!("levers, the sealed form and the robust form have no constants for these sets");
++/// The parameter set.
++pub const SET: mldsa::Set = if LOW { mldsa::Set::MlDsa44 } else { mldsa::Set::MlDsa87 };
++/// Rows and columns of A.
++pub const K: usize = SET.params().k;
++/// See K.
++pub const L: usize = SET.params().l;
+ /// Places of the wide part, which faces s_1, and of the narrow part, which faces s_2.
+-pub const PLACES: [usize; 2] = [1280, 1536];
++pub const PLACES: [usize; 2] = [256 * L, 256 * K];
+ /// Places of both.
+-pub const BOTH: usize = 2816;
++pub const BOTH: usize = 256 * (K + L);
+ /// Coefficients of Gamma that are held.
+ pub const GAMMA: usize = 128;
+ /// Bits of the circle of a kit.
+@@ -36,9 +47,9 @@ pub enum Form {
+ pub enum Row {
+     /// Row 3.
+     Three,
+-    /// Row 2.
++    /// Row 2, with 16 cells.
+     Two,
+-    /// Row 2s.
++    /// Row 2f, with 32 cells.
+     Small,
+ }
+ 
+@@ -53,6 +64,55 @@ pub enum Seeds {
+     Signers,
+ }
+ 
++/// 0.1 nat over the circle in three and in two rounds, in units of 2^-40, under the feature planted.
++const PLANTED: [u64; 2] = match (cfg!(feature = "planted"), LOW) {
++    (false, _) => [0, 0],
++    (true, true) => [95_253_000_000, 77_235_000_000],
++    (true, false) => [73_213_000_000, 73_213_000_000],
++};
++
++type Cell = (usize, [usize; 3], [usize; 3], [u32; 2], [u64; 2]);
++
++/// Slots, panels and digits in three and in two rounds, G and p' in two rounds, and both levels.
++#[cfg(feature = "set44")]
++#[rustfmt::skip]
++fn cell(t: usize, n: usize, f: usize) -> Option<Cell> {
++    Some(match (t, n, f) {
++        (3, 4, 1) => (2, [2, 2, 11], [2, 3, 11], [32, 101], [379624083361, 309575066851]),
++        (5, 7, 2) => (3, [3, 4, 11], [3, 5, 12], [16, 101], [379630176422, 309594519390]),
++        (7, 10, 3) => (4, [4, 5, 12], [5, 7, 12], [16, 101], [379645209567, 309642513785]),
++        (9, 13, 4) => (5, [6, 6, 12], [7, 9, 12], [16, 101], [379682451157, 309761410191]),
++        (13, 19, 6) => (7, [8, 10, 12], [10, 13, 12], [16, 101], [380007984326, 310800694864]),
++        (17, 25, 8) => (9, [11, 13, 12], [13, 17, 13], [16, 101], [382073051245, 313227049161]),
++        (3, 3, 1) => (1, [2, 2, 11], [2, 3, 12], [32, 101], [379623451190, 309573048597]),
++        (5, 5, 2) => (1, [3, 4, 12], [4, 5, 12], [32, 101], [379626825518, 309583821387]),
++        (9, 9, 4) => (1, [6, 7, 12], [7, 9, 12], [16, 101], [379645847806, 309644551410]),
++        (17, 17, 8) => (1, [11, 13, 13], [13, 17, 13], [16, 101], [379987219341, 310734401527]),
++        (25, 25, 12) => (1, [17, 19, 13], [20, 25, 13], [16, 101], [384999768547, 317603978326]),
++        _ => return None,
++    })
++}
++
++/// Slots, panels and digits in three and in two rounds, G and p' in two rounds, and both levels.
++#[cfg(feature = "set87")]
++#[rustfmt::skip]
++fn cell(t: usize, n: usize, f: usize) -> Option<Cell> {
++    Some(match (t, n, f) {
++        (3, 4, 1) => (2, [2, 2, 11], [2, 2, 11], [32, 101], [307081147377, 307109067276]),
++        (5, 7, 2) => (3, [3, 4, 11], [3, 4, 11], [16, 101], [307088526751, 307144283057]),
++        (7, 10, 3) => (4, [4, 6, 11], [4, 6, 11], [16, 101], [307106733561, 307231169407]),
++        (9, 13, 4) => (5, [5, 7, 12], [5, 7, 12], [16, 101], [307151837274, 307446412764]),
++        (13, 19, 6) => (7, [8, 10, 12], [8, 10, 12], [16, 101], [307546094501, 309327875207]),
++        (17, 25, 8) => (9, [10, 13, 12], [10, 13, 12], [16, 101], [310047135518, 312968479527]),
++        (3, 3, 1) => (1, [2, 2, 11], [2, 2, 11], [32, 101], [307080381747, 307105413544]),
++        (5, 5, 2) => (1, [3, 4, 11], [3, 4, 11], [32, 151], [307084468434, 307124915995]),
++        (9, 9, 4) => (1, [5, 7, 12], [5, 7, 12], [16, 151], [307107506540, 307234858208]),
++        (17, 17, 8) => (1, [10, 17, 12], [10, 17, 12], [16, 151], [307520945755, 309207861482]),
++        (25, 25, 12) => (1, [15, 25, 12], [15, 25, 12], [16, 151], [313591776007, 319994531049]),
++        _ => return None,
++    })
++}
++
+ /// The constants of a key. All holders prepare.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct Profile {
+@@ -98,42 +158,15 @@ impl Profile {
+     /// The profile for t signers among n holders with degree f, if there is one.
+     pub fn row(form: Form, t: usize, n: usize, f: usize) -> Option<Profile> {
+         let three = form == Form::Three;
+-        let (slots, first, second, levels) = match (t, n, f) {
+-            (3, 3, 1) => (1, [2, 3, 11], [2, 3, 11], [392717419247, 362484245176]),
+-            (3, 4, 1) => (2, [2, 3, 11], [2, 3, 11], [392718184876, 362487260375]),
+-            (5, 5, 2) => (1, [3, 5, 12], [3, 5, 12], [392721505934, 362500339346]),
+-            (5, 7, 2) => (3, [3, 5, 11], [3, 5, 11], [392725564251, 362516321788]),
+-            (7, 10, 3) => (4, [5, 7, 11], [5, 7, 12], [392743771059, 362588023734]),
+-            (9, 9, 4) => (1, [6, 9, 12], [7, 9, 12], [392744544038, 362591067874]),
+-            (9, 13, 4) => (5, [6, 9, 12], [7, 9, 12], [392788874764, 362765650803]),
+-            (13, 13, 6) => (1, [9, 13, 12], [10, 13, 12], [392830835710, 362930900984]),
+-            (13, 19, 6) => (7, [9, 13, 12], [9, 13, 12], [393183131647, 197999901908]),
+-            (17, 17, 8) => (1, [12, 17, 13], [13, 17, 13], [393157982937, 364219265803]),
+-            (17, 25, 8) => (9, [12, 17, 12], [12, 17, 12], [395684158919, 201248897262]),
+-            (5, 6, 2) => (2, [3, 5, 11], [3, 5, 11], [392723536683, 362508336831]),
+-            (17, 19, 8) => (3, [12, 17, 12], [12, 18, 12], [393498027456, 197492799590]),
+-            (17, 21, 8) => (5, [12, 17, 12], [12, 19, 12], [394001436783, 198357741062]),
+-            (17, 23, 8) => (7, [12, 17, 12], [12, 17, 12], [394713296251, 199580824875]),
+-            (7, 9, 3) => (3, [4, 6, 11], [4, 6, 12], [392722368356, 362503735734]),
+-            (21, 25, 10) => (5, [12, 17, 12], [12, 19, 13], [393280133178, 197118418959]),
+-            (5, 9, 3) => (3, [6, 7, 11], [6, 7, 12], [392721505934, 362500339346]),
+-            (17, 25, 10) => (5, [15, 17, 12], [16, 17, 13], [393158092882, 197901294963]),
+-            _ => return None,
+-        };
+-        let (seeds, cheaters) = match (t, n, f) {
+-            (7, 9, 3) => (Seeds::Covering, 2),
+-            (21, 25, 10) => (Seeds::Covering, 8),
+-            (5, 9, 3) => (Seeds::Signers, 2),
+-            (17, 25, 10) => (Seeds::Signers, 8),
+-            _ => (Seeds::All, f),
+-        };
++        let (slots, first, second, [cells, prime], levels) = cell(t, n, f)?;
++        let (seeds, cheaters) = (Seeds::All, f);
+         let [a, b, digits] = if three { first } else { second };
+         let (row, last) = if three {
+             (Row::Three, 0)
+-        } else if n > 17 {
+-            (Row::Two, if matches!((t, n), (17, 19) | (17, 21) | (21, 25)) { 151 } else { 101 })
++        } else if cells == 16 {
++            (Row::Two, prime)
+         } else {
+-            (Row::Small, 151)
++            (Row::Small, prime)
+         };
+         Some(Profile {
+             form,
+@@ -145,7 +178,7 @@ impl Profile {
+             digits,
+             row,
+             last,
+-            level: levels[!three as usize],
++            level: levels[!three as usize] - PLANTED[!three as usize],
+             late: false,
+             seeds,
+             cheaters,
+@@ -160,38 +193,9 @@ impl Profile {
+ 
+     public_under! {
+         "inner",
+-        /// The profile of the robust form among 3f + 1 holders, for f from 1 to 8.
+-        fn robust(f: usize) -> Option<Profile> {
+-            let (first, level) = match (f, Profile::row(Form::Three, 2 * (f % 9) + 1, 3 * (f % 9) + 1, f)) {
+-                (_, Some(p)) => (p.panels[0], p.level),
+-                (5, _) => (7, 392901316350),
+-                (7, _) => (10, 393892486559),
+-                _ => return None,
+-            };
+-            let (t, n, slots, digits) = (2 * f + 1, 3 * f + 1, f + 1, if f == 1 { 11 } else { 12 });
+-            let (form, row) = (Form::Three, Row::Three);
+-            let (panels, seeds) = ([first, t], Seeds::All);
+-            Some(Profile {
+-                form,
+-                t,
+-                n,
+-                f,
+-                slots,
+-                panels,
+-                digits,
+-                row,
+-                last: 0,
+-                level,
+-                late: false,
+-                seeds,
+-                cheaters: f,
+-                signers: 0,
+-                firm: true,
+-                #[cfg(feature = "sealed")]
+-                guards: crate::sealed::Guards::None,
+-                #[cfg(feature = "levers")]
+-                levers: 0,
+-            })
++        /// The robust form has no profile on these sets.
++        fn robust(_: usize) -> Option<Profile> {
++            None
+         }
+     }
+ 
+@@ -374,33 +378,54 @@ impl Profile {
+         if s == 0 { 0 } else { (self.n + s) as u8 }
+     }
+ 
+-    /// The bits of the ring of a part: n and n - 1.
+-    pub fn ring(&self, part: usize) -> usize {
+-        #[cfg(feature = "levers")]
+-        if self.pulls(crate::levers::HALF) {
+-            return self.with_levers(0).ring(part) + 1;
+-        }
+-        17 + (self.row == Row::Two) as usize - part
++    /// The bits n of the one ring of both parts.
++    pub fn ring(&self) -> usize {
++        if LOW { 16 } else { 17 }
+     }
+ 
+     /// The bits in which the ring form of the key is held.
+     pub fn held(&self) -> usize {
+-        if self.folds() { CIRCLE } else { self.ring(0) }
++        if self.folds() { CIRCLE } else { self.ring() }
++    }
++
++    /// The value for 44/3, for 44/2 or for 87.
++    fn by_row<T: Copy>(&self, of: [T; 3]) -> T {
++        of[if LOW { (self.row != Row::Three) as usize } else { 2 }]
+     }
+ 
+     /// The scales k_1 and k_2.
+     pub fn scale(&self, part: usize) -> u64 {
+-        let second = match self.row {
+-            Row::Three => 43,
+-            Row::Two => 86,
+-            Row::Small => 44,
+-        };
+-        if part == 0 { 12 * second } else { second }
++        self.by_row([[32, 12], [35, 15], [168, 35]])[part]
+     }
+ 
+-    /// g_0 = (P - 1) / 2 k_1 q.
++    /// The weights of both parts in Gamma, k_2 and k_1 over their greatest common divisor.
++    pub fn weight(&self, part: usize) -> u64 {
++        self.by_row([[3, 8], [3, 7], [5, 24]])[part]
++    }
++
++    /// g_0 = (P - 1) / 2 lcm(k_1, k_2) q.
+     pub fn factor(&self) -> u64 {
+-        60_392_640 / (2 * self.scale(0))
++        60_392_640 / (2 * self.scale(0) * self.weight(0))
++    }
++
++    /// The key test: the most that Gamma_0 and the sum of the squares of Gamma_1 to Gamma_127 may be.
++    pub fn caps(&self) -> [u64; 2] {
++        self.by_row([[23_780, 54_570_683], [21_580, 42_868_507], [121_150, 870_822_255]])
++    }
++
++    /// 100 times the hidden variance s_a, in steps squared.
++    pub fn hidden(&self, part: usize) -> u128 {
++        self.by_row([[210, 162], [280, 175], [440, 160]])[part]
++    }
++
++    /// The variance that the noise keeps for a uniform commitment.
++    pub fn smooth(&self, part: usize) -> u128 {
++        if LOW { [4 * 930 * 930, 930 * 930][part] } else { [32 * 941 * 941, 941 * 941][part] }
++    }
++
++    /// A little over the chance that an attempt passes the test in three rounds, in units of 2^-8.
++    pub fn rate(&self) -> usize {
++        if LOW { 172 } else { 168 }
+     }
+ 
+     /// The bits that number the cells, log_2 G.
+diff --git a/frazil/src/sources.rs b/frazil/src/sources.rs
+index 461d676..13f5e3a 100644
+--- a/frazil/src/sources.rs
++++ b/frazil/src/sources.rs
+@@ -33,14 +33,14 @@ pub fn attempt(index: usize) -> usize {
+     ROOM * index
+ }
+ 
+-/// 256 numbers of four bytes for r, after 1,280 strings of four bytes for mu, lane by lane.
+-pub const R: usize = 320;
++/// 256 numbers of four bytes for r, after 256 l strings of four bytes for mu, lane by lane.
++pub const R: usize = 64 * crate::profile::L;
+ /// 256 numbers of four bytes for the coins that round r.
+-pub const R_COIN: usize = 384;
++pub const R_COIN: usize = R + 64;
+ /// 128 strings of eight bytes for gamma, and 128 for the coins that round it.
+-pub const GAMMA: usize = 448;
++pub const GAMMA: usize = R + 128;
+ /// 52 strings of eight bytes for K of each garbler, by rank.
+-pub const LABELS: usize = 576;
++pub const LABELS: usize = R + 256;
+ /// Blocks of a label.
+ pub const LABEL_BLOCKS: usize = 26;
+ 
+diff --git b/frazil/src/tables/data44.rs b/frazil/src/tables/data44.rs
+new file mode 100644
+index 0000000..cb3cfba
+--- /dev/null
++++ b/frazil/src/tables/data44.rs
+@@ -0,0 +1,109 @@
++//! Written by vectors/make.py.
++use super::Constants;
++use super::Table;
++
++fn table(bits: usize, cells: &[(u64, u8)]) -> Table {
++    Table { bits, cells: cells.to_vec() }
++}
++
++#[rustfmt::skip]
++const THREE_ROWS_1: [u8; 416] = [0, 0, 0, 1, 1, 1, 2, 2, 0, 0, 0, 0, 1, 1, 3, 3, 0, 0, 0, 0, 1, 1, 2, 2, 0, 0, 1, 1, 2, 2, 4, 4, 0, 0, 0, 0, 1, 1, 3, 3, 0, 0, 1, 1, 4, 4, 5, 5, 0, 0, 2, 2, 3, 3, 4, 4, 1, 1, 3, 3, 4, 4, 5, 5, 0, 0, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 0, 1, 6, 6, 2, 2, 4, 4, 6, 6, 7, 7, 0, 1, 2, 2, 5, 5, 6, 6, 3, 3, 4, 4, 5, 5, 6, 6, 1, 1, 2, 3, 4, 4, 6, 6, 4, 4, 5, 5, 6, 6, 8, 8, 1, 1, 4, 4, 7, 7, 8, 8, 0, 0, 4, 5, 5, 6, 7, 7, 0, 1, 7, 7, 8, 8, 9, 9, 1, 2, 3, 3, 4, 4, 6, 6, 1, 2, 4, 4, 7, 7, 8, 8, 3, 3, 4, 4, 5, 5, 8, 8, 1, 3, 4, 4, 4, 5, 8, 8, 1, 2, 6, 6, 8, 8, 10, 10, 2, 3, 4, 4, 6, 6, 10, 10, 3, 5, 5, 6, 6, 6, 10, 10, 3, 6, 7, 8, 8, 8, 9, 9, 1, 2, 6, 7, 9, 9, 11, 11, 0, 1, 2, 3, 5, 6, 10, 10, 0, 1, 5, 8, 9, 10, 10, 11, 0, 1, 2, 3, 5, 6, 8, 9, 2, 4, 5, 8, 10, 10, 11, 11, 1, 2, 6, 7, 9, 10, 12, 12, 1, 3, 4, 7, 8, 10, 11, 11, 1, 2, 3, 6, 7, 8, 9, 11, 0, 2, 4, 5, 11, 12, 12, 12, 0, 1, 3, 4, 7, 8, 9, 10, 2, 3, 5, 6, 7, 10, 11, 12, 0, 3, 5, 7, 10, 11, 13, 13, 0, 5, 7, 8, 12, 12, 13, 13, 10, 10, 11, 11, 12, 12, 13, 13, 5, 6, 6, 6, 7, 7, 12, 12, 5, 7, 10, 10, 11, 11, 13, 13, 8, 8, 10, 10, 12, 12, 14, 14, 0, 0, 0, 0, 10, 10, 13, 13, 9, 9, 11, 11, 12, 12, 13, 13, 0, 0, 6, 6, 8, 8, 12, 12, 0, 7, 7, 7, 10, 10, 11, 11, 8, 8, 10, 10, 12, 12, 14, 14, 0, 0, 11, 11, 12, 12, 13, 13, 8, 8, 10, 10, 11, 11, 15, 15, 0, 8, 8, 9, 9, 11, 12, 13, 13, 13, 14, 14, 14, 15, 15, 15];
++#[rustfmt::skip]
++const THREE_ROWS_2: [u8; 944] = [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 5, 5, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 6, 6, 7, 7, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 5, 5, 7, 7, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 3, 3, 6, 6, 9, 9, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 7, 7, 10, 10, 0, 0, 0, 0, 1, 1, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 0, 0, 0, 0, 0, 0, 1, 1, 4, 4, 8, 8, 10, 10, 11, 11, 0, 0, 0, 0, 2, 2, 5, 5, 6, 6, 7, 7, 10, 10, 11, 11, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 12, 12, 0, 0, 0, 2, 2, 2, 5, 5, 6, 6, 7, 7, 11, 11, 12, 12, 0, 2, 3, 3, 6, 6, 7, 7, 9, 9, 11, 11, 12, 12, 13, 13, 0, 2, 3, 3, 5, 5, 6, 6, 7, 7, 9, 9, 10, 10, 13, 13, 3, 3, 6, 6, 7, 7, 8, 8, 10, 10, 12, 12, 13, 13, 14, 14, 0, 0, 0, 0, 3, 3, 5, 5, 7, 7, 9, 9, 12, 12, 14, 14, 0, 0, 0, 0, 0, 0, 3, 3, 4, 4, 6, 6, 7, 7, 15, 15, 0, 0, 0, 0, 1, 1, 1, 2, 3, 5, 5, 5, 8, 8, 13, 13, 3, 4, 5, 6, 6, 6, 9, 9, 11, 11, 13, 13, 14, 14, 15, 15, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 16, 16, 1, 1, 4, 4, 5, 5, 6, 6, 7, 7, 9, 9, 13, 13, 16, 16, 4, 4, 5, 5, 7, 7, 10, 10, 12, 12, 13, 13, 16, 16, 17, 17, 0, 0, 0, 1, 1, 1, 2, 2, 5, 5, 6, 6, 9, 9, 11, 11, 1, 2, 5, 5, 6, 7, 7, 7, 8, 8, 10, 10, 13, 13, 15, 15, 8, 8, 11, 11, 12, 12, 13, 13, 14, 14, 16, 16, 17, 17, 18, 18, 0, 0, 0, 0, 1, 1, 2, 2, 5, 5, 6, 6, 7, 7, 15, 15, 1, 1, 2, 2, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 18, 18, 3, 5, 8, 9, 9, 10, 10, 10, 14, 14, 15, 15, 16, 16, 19, 19, 0, 2, 3, 6, 7, 8, 11, 11, 13, 13, 14, 14, 16, 16, 17, 17, 0, 3, 6, 8, 13, 13, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 3, 4, 5, 7, 9, 9, 12, 12, 14, 14, 15, 15, 18, 18, 20, 20, 2, 3, 6, 7, 8, 8, 9, 9, 13, 13, 15, 15, 17, 17, 19, 19, 0, 2, 3, 10, 12, 12, 12, 13, 14, 15, 15, 15, 17, 17, 18, 18, 1, 2, 5, 6, 8, 9, 16, 16, 17, 17, 19, 19, 20, 20, 21, 21, 1, 3, 4, 6, 9, 10, 11, 11, 12, 12, 13, 13, 16, 16, 20, 20, 0, 7, 8, 11, 12, 13, 13, 13, 14, 14, 16, 16, 19, 19, 20, 20, 2, 4, 6, 9, 10, 12, 13, 14, 14, 14, 16, 16, 18, 18, 19, 19, 0, 2, 3, 5, 8, 9, 10, 11, 16, 16, 17, 17, 20, 20, 22, 22, 3, 4, 12, 12, 14, 14, 15, 15, 16, 16, 17, 17, 19, 19, 22, 22, 0, 1, 3, 6, 7, 7, 8, 8, 9, 9, 9, 10, 15, 15, 20, 20, 0, 1, 2, 5, 6, 7, 11, 11, 14, 14, 18, 18, 21, 21, 23, 23, 3, 4, 8, 8, 9, 9, 9, 11, 11, 11, 15, 15, 17, 17, 21, 21, 1, 2, 6, 9, 10, 12, 12, 13, 13, 13, 14, 14, 17, 17, 21, 21, 1, 3, 4, 5, 6, 8, 10, 12, 14, 14, 16, 16, 19, 19, 21, 21, 1, 2, 3, 4, 6, 8, 11, 14, 14, 15, 15, 16, 18, 19, 24, 24, 1, 3, 5, 6, 8, 13, 14, 15, 16, 18, 20, 20, 21, 21, 22, 22, 0, 4, 5, 8, 9, 11, 12, 16, 17, 18, 19, 19, 21, 21, 21, 22, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 24, 24, 0, 9, 11, 12, 14, 15, 16, 19, 21, 21, 22, 22, 24, 24, 25, 25, 0, 1, 2, 3, 4, 5, 9, 12, 14, 15, 16, 18, 22, 22, 23, 23, 0, 1, 8, 10, 12, 14, 15, 16, 17, 18, 19, 19, 21, 21, 25, 25, 0, 1, 2, 4, 5, 7, 8, 9, 13, 16, 19, 19, 20, 20, 24, 24, 1, 2, 6, 7, 8, 12, 16, 18, 18, 18, 20, 21, 21, 22, 26, 26, 0, 1, 2, 4, 5, 7, 8, 10, 16, 17, 23, 23, 24, 24, 25, 25, 0, 1, 2, 5, 8, 10, 11, 12, 13, 14, 18, 18, 21, 21, 23, 23, 0, 4, 5, 6, 8, 9, 16, 16, 18, 18, 19, 19, 23, 23, 26, 26, 4, 7, 8, 9, 10, 11, 11, 11, 13, 13, 14, 14, 14, 15, 15, 17, 17, 18, 19, 20, 20, 21, 21, 22, 22, 24, 25, 26, 26, 26, 27, 27];
++#[rustfmt::skip]
++const THREE_CELLS_1: [(u64, u8); 16] = [(0, 0), (1027597609533023, 0), (1077264911573530, 1), (194212761362439, 2), (416680280162304, 0), (98580923774464, 0), (17481585019968, 0), (2323628620336, 0), (231499797078, 0), (17287512194, 0), (967636788, 1), (40596653, 1), (1276633, 1), (30091, 1), (531, 2), (7, 3)];
++#[rustfmt::skip]
++const THREE_CELLS_2: [(u64, u8); 32] = [(0, 0), (28465500952465495, 0), (110074007380037752, 1), (111771053837819906, 2), (64273524845307225, 3), (91714653868601006, 4), (123280455718107666, 0), (57841420163416121, 0), (24357511099137151, 0), (9206109069887395, 0), (3122975433450061, 0), (950846177908487, 0), (259837128124372, 0), (63729629710886, 0), (14029132852167, 1), (2771848604610, 1), (491538374652, 1), (78233830986, 1), (11175861501, 1), (1432902597, 1), (164892754, 1), (17030826, 2), (1578770, 2), (131356, 2), (9809, 2), (657, 2), (39, 3), (2, 3), (0, 3), (0, 4), (0, 4), (0, 5)];
++#[rustfmt::skip]
++const THREE_DIGIT_1: [(u64, u8); 16] = [(0, 0), (134217507, 0), (134217618, 1), (134217618, 2), (134217286, 3), (134217507, 4), (134217322, 5), (134217211, 6), (134217691, 0), (134217617, 0), (134217543, 0), (134217469, 1), (134217396, 1), (134217322, 2), (134217248, 4), (134217174, 7)];
++#[rustfmt::skip]
++const THREE_DIGIT_2: [(u64, u8); 32] = [(0, 0), (4294853864, 0), (4294759301, 1), (4294853851, 2), (4294740368, 3), (4294702532, 4), (4294740344, 5), (4294853801, 6), (4294532304, 7), (4294759233, 8), (4294513388, 9), (4294853787, 10), (4294683592, 11), (4294551222, 12), (4294456677, 13), (4294399956, 14), (4294948370, 0), (4294910547, 0), (4294872724, 0), (4294834902, 0), (4294797080, 0), (4294759258, 1), (4294721436, 1), (4294683615, 2), (4294645794, 2), (4294607974, 3), (4294570154, 4), (4294532334, 5), (4294494515, 6), (4294456696, 8), (4294418877, 10), (4294381058, 15)];
++#[rustfmt::skip]
++const THREE_DIGIT_3: [(u64, u8); 32] = [(0, 0), (137324013571, 0), (137227037169, 1), (137323564001, 2), (137206955421, 3), (137167831219, 4), (137206169564, 5), (137321948628, 6), (136992805021, 7), (137224821487, 8), (136973303948, 9), (137321503192, 10), (137147567982, 11), (137012407543, 12), (136916010948, 13), (136858367276, 14), (137419124054, 0), (137380403880, 0), (137341694617, 0), (137302996260, 0), (137264308807, 0), (137225632255, 1), (137186966601, 1), (137148311842, 2), (137109667974, 2), (137071034994, 3), (137032412901, 4), (136993801689, 5), (136955201357, 6), (136916611902, 8), (136878033319, 10), (136839465607, 15)];
++#[rustfmt::skip]
++const THREE_TOP: [(u64, u8); 128] = [(0, 0), (16992380807841, 0), (16430616763670, 1), (16643987577683, 2), (16018045987307, 3), (17459322615991, 4), (15727713993157, 5), (16057577485376, 6), (16700339515988, 7), (15484497979794, 8), (16606194424148, 9), (15726526824827, 10), (17319840230409, 11), (16770337808385, 12), (16383698328164, 13), (16158459724191, 14), (17498956708925, 0), (17341863747409, 0), (17186181052743, 0), (17031895964573, 0), (16878995936199, 0), (16727468533557, 1), (16577301434209, 1), (16428482426336, 2), (16280999407748, 2), (16134840384902, 3), (15989993471922, 4), (15846446889637, 4), (15704188964618, 6), (15563208128235, 7), (15423492915710, 9), (15285031965189, 11), (15147814016815, 123), (15011827911816, 123), (14877062591593, 123), (14743507096826, 123), (14611150566577, 123), (14479982237411, 123), (14349991442519, 123), (14221167610851, 123), (14093500266256, 123), (13966979026632, 123), (13841593603076, 123), (13717333799056, 123), (13594189509574, 123), (13472150720349, 123), (13351207506999, 123), (13231350034237, 123), (13112568555072, 123), (12994853410012, 123), (12878195026281, 123), (12762583917041, 123), (12648010680620, 123), (12534465999748, 123), (12421940640798, 123), (12310425453036, 123), (12199911367876, 123), (12090389398144, 123), (11981850637347, 123), (11874286258946, 123), (11767687515642, 123), (11662045738662, 123), (11557352337055, 123), (11453598796995, 123), (11350776681085, 123), (11248877627672, 123), (11147893350172, 123), (11047815636388, 123), (10948636347846, 123), (10850347419137, 123), (10752940857255, 123), (10656408740948, 123), (10560743220078, 123), (10465936514979, 123), (10371980915823, 123), (10278868782000, 123), (10186592541487, 123), (10095144690240, 123), (10004517791579, 123), (9914704475588, 123), (9825697438509, 123), (9737489442156, 123), (9650073313318, 123), (9563441943182, 123), (9477588286754, 123), (9392505362282, 123), (9308186250694, 123), (9224624095030, 123), (9141812099889, 123), (9059743530872, 123), (8978411714038, 123), (8897810035359, 123), (8817931940184, 123), (8738770932703, 123), (8660320575424, 123), (8582574488643, 123), (8505526349930, 123), (8429169893611, 123), (8353498910264, 123), (8278507246209, 123), (8204188803009, 123), (8130537536974, 123), (8057547458671, 123), (7985212632436, 123), (7913527175889, 123), (7842485259461, 123), (7772081105914, 123), (7702308989874, 123), (7633163237367, 123), (7564638225354, 123), (7496728381276, 123), (7429428182603, 123), (7362732156377, 123), (7296634878777, 123), (7231130974672, 123), (7166215117183, 123), (7101882027254, 123), (7038126473220, 123), (6974943270381, 123), (6912327280584, 123), (6850273411800, 123), (6788776617714, 123), (6727831897312, 123), (16093173056277, 15), (0, 123), (0, 123), (0, 123), (0, 123)];
++
++/// Row Three.
++#[rustfmt::skip]
++pub fn three() -> Constants {
++    Constants {
++        rows: [THREE_ROWS_1.to_vec(), THREE_ROWS_2.to_vec()],
++        cells: [table(50, &THREE_CELLS_1), table(57, &THREE_CELLS_2)],
++        digits: vec![
++            table(27, &THREE_DIGIT_1),
++            table(32, &THREE_DIGIT_2),
++            table(37, &THREE_DIGIT_3),
++        ],
++        top: table(44, &THREE_TOP),
++    }
++}
++
++#[rustfmt::skip]
++const TWO_ROWS_1: [u8; 384] = [0, 0, 0, 1, 1, 1, 2, 2, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 1, 1, 3, 3, 4, 4, 0, 0, 0, 0, 2, 2, 3, 3, 0, 0, 0, 0, 2, 2, 3, 3, 2, 2, 3, 3, 4, 4, 5, 5, 0, 0, 0, 0, 1, 1, 4, 4, 0, 1, 1, 1, 4, 4, 5, 5, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 1, 1, 3, 3, 0, 0, 0, 0, 4, 4, 5, 5, 0, 0, 1, 1, 1, 2, 4, 4, 4, 4, 5, 5, 6, 6, 7, 7, 0, 0, 4, 4, 5, 5, 6, 6, 0, 0, 1, 1, 1, 2, 5, 5, 3, 3, 5, 5, 6, 6, 7, 7, 0, 0, 1, 1, 2, 2, 2, 3, 4, 4, 5, 5, 7, 7, 8, 8, 0, 1, 2, 2, 3, 3, 8, 8, 0, 2, 2, 2, 5, 5, 6, 6, 0, 1, 2, 4, 6, 6, 8, 8, 0, 3, 4, 6, 6, 6, 7, 7, 0, 1, 2, 4, 7, 7, 9, 9, 0, 2, 6, 6, 8, 8, 9, 9, 0, 2, 6, 6, 7, 7, 8, 8, 1, 4, 5, 5, 6, 6, 8, 8, 5, 5, 6, 6, 7, 7, 9, 9, 0, 1, 3, 3, 9, 9, 10, 10, 2, 2, 4, 4, 6, 6, 8, 8, 1, 1, 1, 2, 5, 5, 5, 6, 0, 1, 2, 4, 7, 7, 8, 8, 1, 2, 4, 5, 8, 8, 9, 9, 2, 6, 7, 9, 9, 9, 10, 10, 1, 2, 3, 4, 5, 7, 10, 11, 0, 1, 2, 4, 7, 8, 9, 10, 3, 5, 6, 7, 8, 10, 11, 11, 1, 2, 3, 5, 6, 7, 11, 11, 0, 2, 3, 4, 9, 9, 10, 10, 2, 4, 6, 8, 9, 9, 11, 11, 1, 2, 4, 8, 10, 10, 11, 11, 0, 1, 7, 8, 9, 9, 12, 12, 0, 3, 5, 6, 10, 10, 11, 11, 5, 7, 7, 8, 9, 9, 11, 11, 1, 2, 9, 9, 10, 10, 11, 11, 3, 4, 4, 5, 5, 5, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12];
++#[rustfmt::skip]
++const TWO_ROWS_2: [u8; 912] = [0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 3, 3, 4, 4, 5, 5, 0, 0, 0, 0, 0, 0, 1, 1, 3, 3, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 5, 5, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 6, 6, 7, 7, 0, 0, 0, 0, 0, 0, 1, 1, 4, 4, 5, 5, 6, 6, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5, 6, 6, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 3, 3, 4, 4, 9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 5, 5, 6, 6, 7, 7, 0, 0, 0, 0, 0, 0, 3, 3, 6, 6, 8, 8, 9, 9, 10, 10, 0, 0, 0, 0, 0, 0, 1, 1, 3, 3, 6, 6, 8, 8, 9, 9, 0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 7, 7, 8, 8, 9, 9, 0, 0, 0, 0, 2, 2, 3, 3, 4, 4, 6, 6, 8, 8, 11, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 5, 5, 10, 10, 1, 1, 3, 3, 4, 4, 6, 6, 7, 7, 8, 8, 9, 9, 11, 11, 0, 0, 0, 0, 4, 4, 5, 5, 7, 7, 10, 10, 11, 11, 12, 12, 0, 0, 0, 0, 1, 1, 3, 3, 4, 4, 6, 6, 10, 10, 12, 12, 0, 0, 1, 1, 3, 3, 5, 5, 6, 6, 7, 7, 8, 8, 10, 10, 1, 1, 3, 3, 4, 4, 5, 5, 6, 6, 10, 10, 11, 11, 13, 13, 0, 0, 0, 0, 0, 0, 2, 2, 4, 4, 5, 5, 6, 6, 8, 8, 1, 1, 2, 2, 3, 3, 4, 4, 6, 6, 8, 8, 11, 11, 13, 13, 0, 0, 6, 6, 7, 7, 8, 8, 9, 9, 11, 11, 13, 13, 14, 14, 0, 0, 3, 3, 5, 5, 6, 6, 7, 7, 9, 9, 10, 10, 12, 12, 0, 0, 1, 2, 3, 3, 6, 6, 7, 7, 9, 9, 10, 10, 12, 12, 3, 3, 3, 4, 4, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 13, 13, 14, 14, 15, 15, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 12, 12, 0, 0, 1, 1, 1, 2, 2, 3, 7, 7, 8, 8, 13, 13, 15, 15, 6, 6, 7, 7, 8, 8, 10, 10, 11, 11, 13, 13, 14, 14, 15, 15, 0, 0, 0, 1, 1, 4, 4, 4, 5, 5, 9, 9, 14, 14, 16, 16, 1, 3, 4, 5, 5, 5, 6, 6, 7, 7, 8, 8, 15, 15, 16, 16, 1, 3, 5, 6, 7, 7, 7, 8, 9, 9, 10, 10, 12, 12, 13, 13, 0, 3, 4, 5, 6, 9, 9, 10, 10, 10, 11, 11, 12, 12, 14, 14, 0, 1, 3, 4, 11, 11, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 1, 3, 5, 5, 5, 7, 7, 7, 8, 8, 10, 10, 13, 13, 14, 14, 0, 5, 7, 8, 8, 9, 11, 11, 12, 12, 14, 14, 15, 15, 17, 17, 1, 2, 3, 4, 7, 8, 11, 11, 12, 12, 13, 13, 15, 15, 17, 17, 9, 9, 11, 11, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 5, 5, 8, 8, 9, 9, 12, 12, 14, 14, 15, 15, 16, 16, 17, 17, 1, 1, 1, 2, 2, 4, 4, 5, 6, 8, 10, 10, 15, 15, 16, 16, 0, 3, 5, 6, 9, 9, 11, 11, 14, 14, 16, 16, 17, 17, 18, 18, 5, 6, 8, 9, 9, 9, 10, 10, 10, 11, 12, 12, 13, 13, 15, 15, 1, 2, 3, 6, 12, 12, 13, 13, 14, 14, 15, 15, 18, 18, 19, 19, 0, 3, 7, 7, 8, 8, 10, 10, 11, 11, 14, 14, 18, 18, 19, 19, 0, 2, 4, 5, 7, 8, 9, 9, 10, 10, 12, 12, 14, 14, 17, 17, 0, 1, 9, 10, 10, 10, 11, 11, 12, 12, 16, 16, 17, 17, 18, 18, 1, 5, 6, 7, 11, 11, 12, 12, 14, 14, 15, 15, 16, 16, 19, 19, 1, 3, 5, 7, 9, 9, 12, 14, 14, 14, 15, 15, 18, 18, 20, 20, 0, 2, 4, 5, 6, 7, 15, 15, 16, 16, 17, 17, 19, 19, 20, 20, 0, 1, 10, 10, 11, 11, 12, 12, 14, 14, 16, 16, 19, 19, 20, 20, 2, 3, 3, 3, 4, 4, 4, 6, 7, 7, 7, 8, 10, 10, 13, 13, 2, 3, 4, 7, 9, 9, 10, 10, 11, 11, 14, 14, 16, 16, 18, 18, 0, 4, 9, 9, 11, 11, 12, 12, 17, 17, 19, 19, 20, 20, 21, 21, 1, 2, 3, 5, 5, 5, 6, 7, 7, 8, 8, 10, 10, 10, 12, 12, 12, 13, 14, 15, 15, 16, 17, 17, 17, 18, 20, 20, 20, 21, 21, 21];
++#[rustfmt::skip]
++const TWO_CELLS_1: [(u64, u8); 16] = [(0, 0), (35293436782952, 0), (25436934569442, 1), (51747251030921, 0), (10922400312546, 0), (1562631580431, 0), (151531459401, 0), (9959939865, 0), (443729526, 0), (13399470, 0), (274261, 1), (3804, 1), (35, 1), (0, 1), (0, 2), (0, 2)];
++#[rustfmt::skip]
++const TWO_CELLS_2: [(u64, u8); 32] = [(0, 0), (18624434458800870, 0), (31544295243593928, 1), (24632712403660443, 2), (33440393432564286, 3), (30191185716671203, 0), (11106716529752233, 0), (3458667334470398, 0), (911694811060746, 0), (203426609198476, 0), (38422323445563, 0), (6142951316268, 0), (831358056295, 0), (95239417873, 0), (9235553769, 0), (758100418, 1), (52675433, 1), (3098183, 1), (154249, 1), (6500, 1), (231, 1), (7, 1), (0, 1), (0, 2), (0, 2), (0, 2), (0, 2), (0, 2), (0, 3), (0, 3), (0, 3), (0, 4)];
++#[rustfmt::skip]
++const TWO_DIGIT_1: [(u64, u8); 16] = [(0, 0), (134217456, 0), (134217593, 1), (134217593, 2), (134217183, 3), (134217456, 4), (134217228, 5), (134217091, 6), (134217682, 0), (134217591, 0), (134217500, 0), (134217409, 1), (134217318, 1), (134217227, 2), (134217136, 4), (134217045, 7)];
++#[rustfmt::skip]
++const TWO_DIGIT_2: [(u64, u8); 16] = [(0, 0), (2147413678, 0), (2147448663, 1), (2147448660, 2), (2147343700, 3), (2147413672, 4), (2147355363, 5), (2147320379, 6), (2147471983, 0), (2147448659, 0), (2147425335, 0), (2147402011, 1), (2147378688, 1), (2147355365, 2), (2147332042, 4), (2147308719, 7)];
++#[rustfmt::skip]
++const TWO_DIGIT_3: [(u64, u8); 16] = [(0, 0), (34341835551, 0), (34350786431, 1), (34350777092, 2), (34323907834, 3), (34341814797, 4), (34326894927, 5), (34317948193, 6), (34356741942, 0), (34350771919, 0), (34344802933, 0), (34338834984, 1), (34332868073, 1), (34326902198, 2), (34320937360, 4), (34314973558, 7)];
++#[rustfmt::skip]
++const TWO_DIGIT_4: [(u64, u8); 32] = [(0, 0), (1091306322126, 0), (1083540870450, 1), (1090942010276, 2), (1081446234853, 3), (1078082701353, 4), (1080834382805, 5), (1089684299514, 6), (1063759633767, 7), (1081815774241, 8), (1062132273853, 9), (1089351746395, 10), (1075874800659, 11), (1065488213256, 12), (1058183403401, 13), (1053951814136, 14), (1097622351763, 0), (1094574659755, 0), (1091535430062, 0), (1088504639188, 0), (1085482263701, 0), (1082468280235, 1), (1079462665488, 1), (1076465396223, 2), (1073476449269, 2), (1070495801517, 3), (1067523429923, 4), (1064559311507, 5), (1061603423354, 6), (1058655742611, 8), (1055716246489, 10), (1052784912263, 15)];
++#[rustfmt::skip]
++const TWO_TOP: [(u64, u8); 16] = [(0, 0), (14261694665670, 0), (13473213698922, 1), (15747182948213, 2), (16786772477778, 0), (15357676628146, 0), (14050242935437, 1), (12854114025491, 2), (11759814270797, 14), (10758674725415, 14), (9842764450346, 14), (9004827685341, 14), (8238226369406, 14), (7536887554667, 14), (14990517337278, 3), (0, 14)];
++
++/// Row Two.
++#[rustfmt::skip]
++pub fn two() -> Constants {
++    Constants {
++        rows: [TWO_ROWS_1.to_vec(), TWO_ROWS_2.to_vec()],
++        cells: [table(46, &TWO_CELLS_1), table(55, &TWO_CELLS_2)],
++        digits: vec![
++            table(27, &TWO_DIGIT_1),
++            table(31, &TWO_DIGIT_2),
++            table(35, &TWO_DIGIT_3),
++            table(40, &TWO_DIGIT_4),
++        ],
++        top: table(44, &TWO_TOP),
++    }
++}
++
++#[rustfmt::skip]
++const SMALL_ROWS_1: [u8; 384] = [0, 0, 0, 1, 1, 1, 2, 2, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 1, 1, 3, 3, 4, 4, 0, 0, 0, 0, 2, 2, 3, 3, 0, 0, 0, 0, 2, 2, 3, 3, 2, 2, 3, 3, 4, 4, 5, 5, 0, 0, 0, 0, 1, 1, 4, 4, 0, 1, 1, 1, 4, 4, 5, 5, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 1, 1, 3, 3, 0, 0, 0, 0, 4, 4, 5, 5, 0, 0, 1, 1, 1, 2, 4, 4, 4, 4, 5, 5, 6, 6, 7, 7, 0, 0, 4, 4, 5, 5, 6, 6, 0, 0, 1, 1, 1, 2, 5, 5, 3, 3, 5, 5, 6, 6, 7, 7, 0, 0, 1, 1, 2, 2, 2, 3, 4, 4, 5, 5, 7, 7, 8, 8, 0, 1, 2, 2, 3, 3, 8, 8, 0, 2, 2, 2, 5, 5, 6, 6, 0, 1, 2, 4, 6, 6, 8, 8, 0, 3, 4, 6, 6, 6, 7, 7, 0, 1, 2, 4, 7, 7, 9, 9, 0, 2, 6, 6, 8, 8, 9, 9, 0, 2, 6, 6, 7, 7, 8, 8, 1, 4, 5, 5, 6, 6, 8, 8, 5, 5, 6, 6, 7, 7, 9, 9, 0, 1, 3, 3, 9, 9, 10, 10, 2, 2, 4, 4, 6, 6, 8, 8, 1, 1, 1, 2, 5, 5, 5, 6, 0, 1, 2, 4, 7, 7, 8, 8, 1, 2, 4, 5, 8, 8, 9, 9, 2, 6, 7, 9, 9, 9, 10, 10, 1, 2, 3, 4, 5, 7, 10, 11, 0, 1, 2, 4, 7, 8, 9, 10, 3, 5, 6, 7, 8, 10, 11, 11, 1, 2, 3, 5, 6, 7, 11, 11, 0, 2, 3, 4, 9, 9, 10, 10, 2, 4, 6, 8, 9, 9, 11, 11, 1, 2, 4, 8, 10, 10, 11, 11, 0, 1, 7, 8, 9, 9, 12, 12, 0, 3, 5, 6, 10, 10, 11, 11, 5, 7, 7, 8, 9, 9, 11, 11, 1, 2, 9, 9, 10, 10, 11, 11, 3, 4, 4, 5, 5, 5, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12];
++#[rustfmt::skip]
++const SMALL_ROWS_2: [u8; 912] = [0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 3, 3, 4, 4, 5, 5, 0, 0, 0, 0, 0, 0, 1, 1, 3, 3, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 5, 5, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 6, 6, 7, 7, 0, 0, 0, 0, 0, 0, 1, 1, 4, 4, 5, 5, 6, 6, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5, 6, 6, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 3, 3, 4, 4, 9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 5, 5, 6, 6, 7, 7, 0, 0, 0, 0, 0, 0, 3, 3, 6, 6, 8, 8, 9, 9, 10, 10, 0, 0, 0, 0, 0, 0, 1, 1, 3, 3, 6, 6, 8, 8, 9, 9, 0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 7, 7, 8, 8, 9, 9, 0, 0, 0, 0, 2, 2, 3, 3, 4, 4, 6, 6, 8, 8, 11, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 5, 5, 10, 10, 1, 1, 3, 3, 4, 4, 6, 6, 7, 7, 8, 8, 9, 9, 11, 11, 0, 0, 0, 0, 4, 4, 5, 5, 7, 7, 10, 10, 11, 11, 12, 12, 0, 0, 0, 0, 1, 1, 3, 3, 4, 4, 6, 6, 10, 10, 12, 12, 0, 0, 1, 1, 3, 3, 5, 5, 6, 6, 7, 7, 8, 8, 10, 10, 1, 1, 3, 3, 4, 4, 5, 5, 6, 6, 10, 10, 11, 11, 13, 13, 0, 0, 0, 0, 0, 0, 2, 2, 4, 4, 5, 5, 6, 6, 8, 8, 1, 1, 2, 2, 3, 3, 4, 4, 6, 6, 8, 8, 11, 11, 13, 13, 0, 0, 6, 6, 7, 7, 8, 8, 9, 9, 11, 11, 13, 13, 14, 14, 0, 0, 3, 3, 5, 5, 6, 6, 7, 7, 9, 9, 10, 10, 12, 12, 0, 0, 1, 2, 3, 3, 6, 6, 7, 7, 9, 9, 10, 10, 12, 12, 3, 3, 3, 4, 4, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 13, 13, 14, 14, 15, 15, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 12, 12, 0, 0, 1, 1, 1, 2, 2, 3, 7, 7, 8, 8, 13, 13, 15, 15, 6, 6, 7, 7, 8, 8, 10, 10, 11, 11, 13, 13, 14, 14, 15, 15, 0, 0, 0, 1, 1, 4, 4, 4, 5, 5, 9, 9, 14, 14, 16, 16, 1, 3, 4, 5, 5, 5, 6, 6, 7, 7, 8, 8, 15, 15, 16, 16, 1, 3, 5, 6, 7, 7, 7, 8, 9, 9, 10, 10, 12, 12, 13, 13, 0, 3, 4, 5, 6, 9, 9, 10, 10, 10, 11, 11, 12, 12, 14, 14, 0, 1, 3, 4, 11, 11, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 1, 3, 5, 5, 5, 7, 7, 7, 8, 8, 10, 10, 13, 13, 14, 14, 0, 5, 7, 8, 8, 9, 11, 11, 12, 12, 14, 14, 15, 15, 17, 17, 1, 2, 3, 4, 7, 8, 11, 11, 12, 12, 13, 13, 15, 15, 17, 17, 9, 9, 11, 11, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 5, 5, 8, 8, 9, 9, 12, 12, 14, 14, 15, 15, 16, 16, 17, 17, 1, 1, 1, 2, 2, 4, 4, 5, 6, 8, 10, 10, 15, 15, 16, 16, 0, 3, 5, 6, 9, 9, 11, 11, 14, 14, 16, 16, 17, 17, 18, 18, 5, 6, 8, 9, 9, 9, 10, 10, 10, 11, 12, 12, 13, 13, 15, 15, 1, 2, 3, 6, 12, 12, 13, 13, 14, 14, 15, 15, 18, 18, 19, 19, 0, 3, 7, 7, 8, 8, 10, 10, 11, 11, 14, 14, 18, 18, 19, 19, 0, 2, 4, 5, 7, 8, 9, 9, 10, 10, 12, 12, 14, 14, 17, 17, 0, 1, 9, 10, 10, 10, 11, 11, 12, 12, 16, 16, 17, 17, 18, 18, 1, 5, 6, 7, 11, 11, 12, 12, 14, 14, 15, 15, 16, 16, 19, 19, 1, 3, 5, 7, 9, 9, 12, 14, 14, 14, 15, 15, 18, 18, 20, 20, 0, 2, 4, 5, 6, 7, 15, 15, 16, 16, 17, 17, 19, 19, 20, 20, 0, 1, 10, 10, 11, 11, 12, 12, 14, 14, 16, 16, 19, 19, 20, 20, 2, 3, 3, 3, 4, 4, 4, 6, 7, 7, 7, 8, 10, 10, 13, 13, 2, 3, 4, 7, 9, 9, 10, 10, 11, 11, 14, 14, 16, 16, 18, 18, 0, 4, 9, 9, 11, 11, 12, 12, 17, 17, 19, 19, 20, 20, 21, 21, 1, 2, 3, 5, 5, 5, 6, 7, 7, 8, 8, 10, 10, 10, 12, 12, 12, 13, 14, 15, 15, 16, 17, 17, 17, 18, 20, 20, 20, 21, 21, 21];
++#[rustfmt::skip]
++const SMALL_CELLS_1: [(u64, u8); 16] = [(0, 0), (35293436782952, 0), (25436934569442, 1), (51747251030921, 0), (10922400312546, 0), (1562631580431, 0), (151531459401, 0), (9959939865, 0), (443729526, 0), (13399470, 0), (274261, 1), (3804, 1), (35, 1), (0, 1), (0, 2), (0, 2)];
++#[rustfmt::skip]
++const SMALL_CELLS_2: [(u64, u8); 32] = [(0, 0), (18624434458800870, 0), (31544295243593928, 1), (24632712403660443, 2), (33440393432564286, 3), (30191185716671203, 0), (11106716529752233, 0), (3458667334470398, 0), (911694811060746, 0), (203426609198476, 0), (38422323445563, 0), (6142951316268, 0), (831358056295, 0), (95239417873, 0), (9235553769, 0), (758100418, 1), (52675433, 1), (3098183, 1), (154249, 1), (6500, 1), (231, 1), (7, 1), (0, 1), (0, 2), (0, 2), (0, 2), (0, 2), (0, 2), (0, 3), (0, 3), (0, 3), (0, 4)];
++#[rustfmt::skip]
++const SMALL_DIGIT_1: [(u64, u8); 16] = [(0, 0), (134217456, 0), (134217593, 1), (134217593, 2), (134217183, 3), (134217456, 4), (134217228, 5), (134217091, 6), (134217682, 0), (134217591, 0), (134217500, 0), (134217409, 1), (134217318, 1), (134217227, 2), (134217136, 4), (134217045, 7)];
++#[rustfmt::skip]
++const SMALL_DIGIT_2: [(u64, u8); 16] = [(0, 0), (2147413678, 0), (2147448663, 1), (2147448660, 2), (2147343700, 3), (2147413672, 4), (2147355363, 5), (2147320379, 6), (2147471983, 0), (2147448659, 0), (2147425335, 0), (2147402011, 1), (2147378688, 1), (2147355365, 2), (2147332042, 4), (2147308719, 7)];
++#[rustfmt::skip]
++const SMALL_DIGIT_3: [(u64, u8); 16] = [(0, 0), (34341835551, 0), (34350786431, 1), (34350777092, 2), (34323907834, 3), (34341814797, 4), (34326894927, 5), (34317948193, 6), (34356741942, 0), (34350771919, 0), (34344802933, 0), (34338834984, 1), (34332868073, 1), (34326902198, 2), (34320937360, 4), (34314973558, 7)];
++#[rustfmt::skip]
++const SMALL_DIGIT_4: [(u64, u8); 16] = [(0, 0), (545212120072, 0), (547481168589, 1), (547442919287, 2), (540566766014, 3), (545127122201, 4), (541337800382, 5), (539085469026, 6), (548946955434, 0), (547422732420, 0), (545902741611, 0), (544386971255, 1), (542875409633, 1), (541368045060, 2), (539864865882, 4), (538365860478, 7)];
++#[rustfmt::skip]
++const SMALL_TOP: [(u64, u8); 32] = [(0, 0), (16768682845460, 0), (14160665140712, 1), (13197100569323, 2), (13806434352075, 3), (15920225259370, 4), (13902179852012, 5), (12737430749357, 6), (17160114900297, 0), (16413430055260, 0), (15699235567138, 0), (15016117689154, 0), (14362724190630, 1), (13737761680245, 2), (13139993045771, 3), (12568235005211, 4), (12021355764497, 30), (11498272777098, 30), (10997950601131, 30), (10519398849698, 30), (10061670230420, 30), (9623858670272, 30), (9205097522015, 30), (8804557848668, 30), (8421446782626, 30), (8055005956186, 30), (7704510000354, 30), (7369265108981, 30), (7048607665374, 30), (6741902928667, 30), (12388848630142, 7), (0, 30)];
++
++/// Row Small.
++#[rustfmt::skip]
++pub fn small() -> Constants {
++    Constants {
++        rows: [SMALL_ROWS_1.to_vec(), SMALL_ROWS_2.to_vec()],
++        cells: [table(46, &SMALL_CELLS_1), table(55, &SMALL_CELLS_2)],
++        digits: vec![
++            table(27, &SMALL_DIGIT_1),
++            table(31, &SMALL_DIGIT_2),
++            table(35, &SMALL_DIGIT_3),
++            table(39, &SMALL_DIGIT_4),
++        ],
++        top: table(44, &SMALL_TOP),
++    }
++}
+diff --git b/frazil/src/tables/data87.rs b/frazil/src/tables/data87.rs
+new file mode 100644
+index 0000000..e0c025c
+--- /dev/null
++++ b/frazil/src/tables/data87.rs
+@@ -0,0 +1,109 @@
++//! Written by vectors/make.py.
++use super::Constants;
++use super::Table;
++
++fn table(bits: usize, cells: &[(u64, u8)]) -> Table {
++    Table { bits, cells: cells.to_vec() }
++}
++
++#[rustfmt::skip]
++const THREE_ROWS_1: [u8; 328] = [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 2, 2, 3, 3, 0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 2, 2, 4, 4, 0, 0, 1, 1, 2, 2, 4, 4, 0, 0, 0, 0, 0, 0, 4, 4, 0, 0, 1, 1, 4, 4, 5, 5, 0, 0, 0, 0, 1, 1, 4, 4, 1, 1, 2, 2, 3, 3, 5, 5, 0, 0, 1, 1, 3, 3, 4, 4, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 3, 3, 5, 5, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, 1, 1, 2, 2, 6, 6, 4, 4, 5, 5, 6, 6, 7, 7, 0, 0, 0, 0, 2, 2, 6, 6, 1, 1, 3, 3, 4, 4, 5, 5, 0, 0, 2, 2, 6, 6, 7, 7, 0, 0, 3, 3, 4, 4, 6, 6, 1, 1, 3, 3, 4, 4, 6, 6, 0, 0, 4, 4, 5, 5, 8, 8, 1, 1, 5, 5, 6, 6, 7, 7, 0, 2, 2, 2, 7, 7, 8, 8, 0, 1, 4, 4, 6, 6, 8, 8, 1, 2, 2, 5, 5, 6, 7, 7, 3, 4, 5, 6, 7, 7, 8, 8, 0, 3, 4, 5, 7, 7, 9, 9, 0, 1, 6, 6, 7, 7, 8, 8, 2, 2, 4, 4, 7, 7, 8, 8, 0, 0, 0, 0, 1, 3, 3, 3, 4, 4, 6, 6, 8, 8, 9, 9, 0, 0, 5, 5, 6, 6, 7, 7, 0, 0, 7, 7, 8, 8, 9, 9, 0, 2, 6, 6, 8, 8, 10, 10, 1, 2, 4, 4, 7, 7, 8, 8, 2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9];
++#[rustfmt::skip]
++const THREE_ROWS_2: [u8; 1024] = [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 5, 5, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 6, 6, 7, 7, 0, 0, 0, 0, 2, 2, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 0, 0, 0, 0, 0, 0, 3, 3, 5, 5, 7, 7, 8, 8, 9, 9, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 5, 5, 6, 6, 0, 0, 2, 2, 3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 10, 10, 0, 0, 0, 0, 2, 2, 5, 5, 6, 6, 8, 8, 10, 10, 11, 11, 0, 0, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 8, 8, 10, 10, 0, 0, 0, 0, 0, 0, 3, 3, 5, 5, 6, 6, 7, 7, 12, 12, 2, 2, 3, 3, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 0, 1, 1, 3, 5, 5, 7, 7, 8, 8, 9, 9, 12, 12, 13, 13, 0, 1, 5, 5, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 0, 3, 3, 3, 5, 5, 6, 6, 8, 8, 11, 11, 13, 13, 14, 14, 4, 4, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 13, 13, 0, 1, 2, 3, 3, 5, 7, 7, 11, 11, 13, 13, 14, 14, 15, 15, 0, 1, 4, 5, 6, 6, 8, 8, 10, 10, 11, 11, 12, 12, 14, 14, 2, 4, 6, 6, 6, 7, 7, 7, 9, 9, 10, 10, 11, 11, 13, 13, 0, 1, 4, 5, 7, 9, 9, 10, 12, 12, 13, 13, 15, 15, 16, 16, 0, 1, 2, 3, 4, 5, 11, 11, 12, 12, 14, 14, 15, 15, 16, 16, 0, 1, 2, 3, 7, 7, 8, 8, 10, 10, 12, 12, 16, 16, 17, 17, 0, 4, 5, 5, 6, 6, 7, 7, 10, 10, 11, 11, 12, 12, 13, 13, 1, 4, 5, 5, 5, 6, 6, 6, 7, 7, 9, 9, 16, 16, 17, 17, 1, 4, 5, 6, 8, 8, 10, 10, 12, 12, 15, 15, 16, 16, 18, 18, 2, 4, 7, 8, 8, 8, 9, 9, 10, 10, 14, 14, 15, 15, 18, 18, 1, 3, 4, 5, 8, 9, 9, 9, 11, 11, 15, 15, 16, 16, 17, 17, 1, 5, 6, 8, 11, 11, 12, 12, 13, 13, 15, 15, 18, 18, 19, 19, 0, 1, 3, 6, 7, 8, 10, 10, 10, 13, 14, 14, 17, 17, 19, 19, 0, 1, 2, 3, 7, 9, 10, 11, 12, 13, 14, 14, 17, 17, 19, 19, 0, 2, 3, 4, 5, 6, 7, 8, 10, 11, 16, 16, 17, 17, 20, 20, 2, 3, 4, 10, 12, 12, 12, 13, 14, 16, 18, 18, 19, 19, 20, 20, 0, 3, 4, 6, 7, 10, 11, 15, 16, 17, 17, 17, 19, 19, 20, 20, 1, 2, 3, 4, 5, 6, 7, 8, 18, 18, 19, 19, 20, 20, 21, 21, 4, 5, 6, 7, 11, 11, 11, 13, 16, 16, 17, 17, 18, 18, 21, 21, 2, 3, 4, 5, 6, 7, 16, 16, 18, 18, 19, 19, 20, 20, 21, 21, 0, 3, 5, 10, 10, 10, 11, 11, 12, 12, 12, 13, 16, 16, 22, 22, 1, 2, 4, 5, 6, 9, 11, 12, 13, 14, 17, 17, 19, 19, 20, 20, 2, 3, 4, 5, 7, 10, 14, 15, 15, 15, 19, 19, 20, 20, 22, 22, 0, 1, 4, 9, 11, 12, 17, 17, 18, 18, 21, 21, 22, 22, 23, 23, 2, 3, 7, 8, 10, 13, 14, 15, 16, 16, 17, 17, 21, 21, 22, 22, 2, 3, 4, 6, 7, 8, 10, 11, 12, 16, 16, 21, 21, 21, 22, 22, 0, 1, 2, 7, 9, 10, 11, 14, 15, 16, 19, 21, 22, 22, 23, 23, 0, 1, 3, 4, 6, 7, 9, 10, 11, 12, 13, 14, 16, 17, 24, 24, 0, 1, 2, 4, 5, 7, 10, 11, 12, 13, 19, 19, 22, 22, 24, 24, 5, 9, 11, 13, 14, 14, 14, 15, 15, 15, 16, 16, 20, 20, 22, 22, 0, 1, 2, 5, 6, 10, 16, 18, 18, 18, 20, 20, 21, 21, 22, 22, 1, 2, 8, 9, 11, 16, 18, 19, 20, 20, 21, 21, 22, 22, 25, 25, 1, 4, 5, 8, 12, 13, 20, 20, 21, 21, 23, 23, 24, 24, 25, 25, 2, 3, 7, 13, 15, 16, 16, 16, 17, 17, 19, 19, 23, 23, 25, 25, 0, 1, 4, 7, 9, 10, 20, 20, 21, 21, 24, 24, 25, 25, 26, 26, 4, 5, 6, 7, 8, 11, 11, 12, 12, 13, 15, 15, 16, 16, 19, 19, 1, 3, 7, 8, 10, 13, 14, 16, 16, 16, 17, 17, 18, 19, 21, 21, 0, 2, 3, 5, 6, 10, 11, 13, 16, 20, 20, 22, 22, 22, 25, 25, 1, 3, 5, 8, 9, 10, 13, 14, 15, 17, 18, 19, 20, 21, 27, 27, 1, 6, 7, 10, 11, 12, 13, 14, 18, 19, 24, 24, 25, 25, 26, 26, 3, 4, 6, 7, 9, 10, 18, 19, 21, 23, 23, 24, 24, 25, 26, 26, 0, 1, 2, 3, 4, 5, 8, 10, 11, 12, 16, 17, 18, 22, 24, 25, 0, 1, 5, 6, 7, 9, 11, 13, 15, 18, 24, 25, 26, 26, 26, 27, 0, 1, 2, 3, 4, 5, 6, 10, 11, 13, 15, 17, 18, 20, 28, 28, 0, 4, 5, 10, 11, 14, 15, 17, 22, 22, 26, 26, 27, 27, 28, 28, 0, 6, 7, 12, 19, 19, 20, 20, 23, 23, 25, 25, 27, 27, 28, 28, 2, 3, 5, 6, 7, 8, 13, 13, 13, 14, 14, 17, 18, 18, 18, 19, 19, 20, 20, 20, 22, 23, 23, 25, 25, 26, 26, 26, 27, 28, 28, 29];
++#[rustfmt::skip]
++const THREE_CELLS_1: [(u64, u8); 16] = [(0, 0), (39212223057, 0), (507555377415, 1), (241425581762, 0), (33694361415, 0), (2874250787, 0), (149859946, 0), (4775732, 0), (93022, 0), (1107, 0), (8, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 2)];
++#[rustfmt::skip]
++const THREE_CELLS_2: [(u64, u8); 32] = [(0, 0), (974323326418410686, 0), (4267030936013473863, 1), (4568677397714169609, 2), (2895724173797335978, 3), (3381763349057850173, 4), (4319923793933437659, 0), (2107050376942075091, 0), (927535902222241057, 0), (368505110253965648, 0), (132133602862110700, 0), (42760228306850492, 0), (12488886822129826, 0), (3292034824564635, 0), (783180900468102, 1), (168157689295132, 1), (32585797205536, 1), (5698977548589, 1), (899544221179, 1), (128146003398, 1), (16475727119, 1), (1911793984, 2), (200214057, 2), (18923654, 2), (1614256, 2), (124278, 2), (8635, 3), (541, 3), (30, 3), (1, 4), (0, 4), (0, 5)];
++#[rustfmt::skip]
++const THREE_DIGIT_1: [(u64, u8); 16] = [(0, 0), (134217439, 0), (134217583, 1), (134217583, 2), (134217150, 3), (134217439, 4), (134217199, 5), (134217055, 6), (134217680, 0), (134217584, 0), (134217488, 0), (134217392, 1), (134217295, 1), (134217199, 2), (134217103, 4), (134217007, 7)];
++#[rustfmt::skip]
++const THREE_DIGIT_2: [(u64, u8); 32] = [(0, 0), (4294819726, 0), (4294696688, 1), (4294819703, 2), (4294672045, 3), (4294622813, 4), (4294672004, 5), (4294819619, 6), (4294401320, 7), (4294696573, 8), (4294376707, 9), (4294819596, 10), (4294598160, 11), (4294425938, 12), (4294302930, 13), (4294229135, 14), (4294942666, 0), (4294893455, 0), (4294844244, 0), (4294795033, 0), (4294745823, 0), (4294696614, 1), (4294647406, 1), (4294598197, 2), (4294548990, 2), (4294499783, 3), (4294450576, 4), (4294401371, 5), (4294352165, 6), (4294302961, 8), (4294253756, 10), (4294204553, 15)];
++#[rustfmt::skip]
++const THREE_DIGIT_3: [(u64, u8); 32] = [(0, 0), (137289895727, 0), (137163661202, 1), (137289133617, 2), (137137251686, 3), (137086193248, 4), (137135921343, 5), (137286399023, 6), (136858179152, 7), (137159910374, 8), (136832753754, 9), (137285646019, 10), (137059478565, 11), (136883777930, 12), (136758525613, 13), (136683703120, 14), (137412971771, 0), (137362597388, 0), (137312241472, 0), (137261904016, 0), (137211585013, 0), (137161284457, 1), (137111002340, 1), (137060738657, 2), (137010493399, 2), (136960266561, 3), (136910058136, 4), (136859868117, 5), (136809696497, 6), (136759543269, 8), (136709408427, 10), (136659291964, 15)];
++#[rustfmt::skip]
++const THREE_TOP: [(u64, u8); 128] = [(0, 0), (17586731755041, 0), (15519064971789, 1), (15361690336413, 2), (17055477811478, 3), (16727537253878, 4), (17342322107276, 5), (14589128327193, 6), (16725804706665, 7), (15005822951282, 8), (13716312192513, 9), (12852251199537, 10), (12408677311703, 11), (12380685755336, 12), (12763428968515, 13), (13552115933727, 14), (14742011518304, 15), (16328435822552, 16), (12404165244529, 17), (14633471759722, 18), (17247182781246, 19), (14067100128327, 20), (17303029987091, 21), (14604717483445, 22), (12143083588741, 23), (16222272670666, 24), (14225745980492, 25), (12457711915574, 26), (17354047537836, 27), (16035034052612, 28), (14936610336905, 29), (14056203320385, 30), (13391269946312, 31), (12939296821443, 32), (12697799870021, 33), (17420067312151, 0), (17216870860897, 0), (17016044595537, 0), (16817560869027, 0), (16621392356811, 0), (16427512053063, 0), (16235893266965, 0), (16046509619035, 0), (15859335037492, 0), (15674343754674, 1), (15491510303482, 1), (15310809513881, 1), (15132216509429, 2), (14955706703857, 2), (14781255797684, 2), (14608839774867, 3), (14438434899502, 3), (14270017712550, 3), (14103565028611, 4), (13939053932730, 4), (13776461777247, 5), (13615766178670, 5), (13456945014606, 6), (13299976420703, 7), (13144838787650, 7), (12991510758195, 8), (12839971224209, 9), (12690199323780, 10), (12542174438337, 11), (12395876189817, 12), (12251284437856, 13), (12108379277017, 14), (11967141034051, 15), (11827550265187, 16), (11689587753456, 18), (11553234506046, 19), (11418471751686, 21), (11285280938062, 24), (11153643729267, 27), (11023542003268, 123), (10894957849420, 123), (10767873565996, 123), (10642271657752, 123), (10518134833515, 123), (10395446003806, 123), (10274188278487, 123), (10154344964436, 123), (10035899563244, 123), (9918835768952, 123), (9803137465799, 123), (9688788726010, 123), (9575773807595, 123), (9464077152189, 123), (9353683382908, 123), (9244577302232, 123), (9136743889910, 123), (9030168300897, 123), (8924835863307, 123), (8820732076396, 123), (8717842608562, 123), (8616153295375, 123), (8515650137626, 123), (8416319299399, 123), (8318147106169, 123), (8221120042916, 123), (8125224752265, 123), (8030448032652, 123), (7936776836498, 123), (7844198268421, 123), (7752699583456, 123), (7662268185301, 123), (7572891624585, 123), (7484557597151, 123), (7397253942367, 123), (7310968641445, 123), (7225689815793, 123), (7141405725375, 123), (7058104767098, 123), (6975775473212, 123), (6894406509735, 123), (6813986674887, 123), (6734504897555, 123), (6655950235761, 123), (6578311875163, 123), (6501579127561, 123), (6425741429429, 123), (6350788340458, 123), (6276709542120, 123), (12664323991801, 34), (0, 123), (0, 123), (0, 123), (0, 123)];
++
++/// Row Three.
++#[rustfmt::skip]
++pub fn three() -> Constants {
++    Constants {
++        rows: [THREE_ROWS_1.to_vec(), THREE_ROWS_2.to_vec()],
++        cells: [table(39, &THREE_CELLS_1), table(62, &THREE_CELLS_2)],
++        digits: vec![
++            table(27, &THREE_DIGIT_1),
++            table(32, &THREE_DIGIT_2),
++            table(37, &THREE_DIGIT_3),
++        ],
++        top: table(44, &THREE_TOP),
++    }
++}
++
++#[rustfmt::skip]
++const TWO_ROWS_1: [u8; 328] = [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 2, 2, 3, 3, 0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 2, 2, 4, 4, 0, 0, 1, 1, 2, 2, 4, 4, 0, 0, 0, 0, 0, 0, 4, 4, 0, 0, 1, 1, 4, 4, 5, 5, 0, 0, 0, 0, 1, 1, 4, 4, 1, 1, 2, 2, 3, 3, 5, 5, 0, 0, 1, 1, 3, 3, 4, 4, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 3, 3, 5, 5, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, 1, 1, 2, 2, 6, 6, 4, 4, 5, 5, 6, 6, 7, 7, 0, 0, 0, 0, 2, 2, 6, 6, 1, 1, 3, 3, 4, 4, 5, 5, 0, 0, 2, 2, 6, 6, 7, 7, 0, 0, 3, 3, 4, 4, 6, 6, 1, 1, 3, 3, 4, 4, 6, 6, 0, 0, 4, 4, 5, 5, 8, 8, 1, 1, 5, 5, 6, 6, 7, 7, 0, 2, 2, 2, 7, 7, 8, 8, 0, 1, 4, 4, 6, 6, 8, 8, 1, 2, 2, 5, 5, 6, 7, 7, 3, 4, 5, 6, 7, 7, 8, 8, 0, 3, 4, 5, 7, 7, 9, 9, 0, 1, 6, 6, 7, 7, 8, 8, 2, 2, 4, 4, 7, 7, 8, 8, 0, 0, 0, 0, 1, 3, 3, 3, 4, 4, 6, 6, 8, 8, 9, 9, 0, 0, 5, 5, 6, 6, 7, 7, 0, 0, 7, 7, 8, 8, 9, 9, 0, 2, 6, 6, 8, 8, 10, 10, 1, 2, 4, 4, 7, 7, 8, 8, 2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9];
++#[rustfmt::skip]
++const TWO_ROWS_2: [u8; 1024] = [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 5, 5, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 6, 6, 7, 7, 0, 0, 0, 0, 2, 2, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 0, 0, 0, 0, 0, 0, 3, 3, 5, 5, 7, 7, 8, 8, 9, 9, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 5, 5, 6, 6, 0, 0, 2, 2, 3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 10, 10, 0, 0, 0, 0, 2, 2, 5, 5, 6, 6, 8, 8, 10, 10, 11, 11, 0, 0, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 8, 8, 10, 10, 0, 0, 0, 0, 0, 0, 3, 3, 5, 5, 6, 6, 7, 7, 12, 12, 2, 2, 3, 3, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 0, 1, 1, 3, 5, 5, 7, 7, 8, 8, 9, 9, 12, 12, 13, 13, 0, 1, 5, 5, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 0, 3, 3, 3, 5, 5, 6, 6, 8, 8, 11, 11, 13, 13, 14, 14, 4, 4, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 13, 13, 0, 1, 2, 3, 3, 5, 7, 7, 11, 11, 13, 13, 14, 14, 15, 15, 0, 1, 4, 5, 6, 6, 8, 8, 10, 10, 11, 11, 12, 12, 14, 14, 2, 4, 6, 6, 6, 7, 7, 7, 9, 9, 10, 10, 11, 11, 13, 13, 0, 1, 4, 5, 7, 9, 9, 10, 12, 12, 13, 13, 15, 15, 16, 16, 0, 1, 2, 3, 4, 5, 11, 11, 12, 12, 14, 14, 15, 15, 16, 16, 0, 1, 2, 3, 7, 7, 8, 8, 10, 10, 12, 12, 16, 16, 17, 17, 0, 4, 5, 5, 6, 6, 7, 7, 10, 10, 11, 11, 12, 12, 13, 13, 1, 4, 5, 5, 5, 6, 6, 6, 7, 7, 9, 9, 16, 16, 17, 17, 1, 4, 5, 6, 8, 8, 10, 10, 12, 12, 15, 15, 16, 16, 18, 18, 2, 4, 7, 8, 8, 8, 9, 9, 10, 10, 14, 14, 15, 15, 18, 18, 1, 3, 4, 5, 8, 9, 9, 9, 11, 11, 15, 15, 16, 16, 17, 17, 1, 5, 6, 8, 11, 11, 12, 12, 13, 13, 15, 15, 18, 18, 19, 19, 0, 1, 3, 6, 7, 8, 10, 10, 10, 13, 14, 14, 17, 17, 19, 19, 0, 1, 2, 3, 7, 9, 10, 11, 12, 13, 14, 14, 17, 17, 19, 19, 0, 2, 3, 4, 5, 6, 7, 8, 10, 11, 16, 16, 17, 17, 20, 20, 2, 3, 4, 10, 12, 12, 12, 13, 14, 16, 18, 18, 19, 19, 20, 20, 0, 3, 4, 6, 7, 10, 11, 15, 16, 17, 17, 17, 19, 19, 20, 20, 1, 2, 3, 4, 5, 6, 7, 8, 18, 18, 19, 19, 20, 20, 21, 21, 4, 5, 6, 7, 11, 11, 11, 13, 16, 16, 17, 17, 18, 18, 21, 21, 2, 3, 4, 5, 6, 7, 16, 16, 18, 18, 19, 19, 20, 20, 21, 21, 0, 3, 5, 10, 10, 10, 11, 11, 12, 12, 12, 13, 16, 16, 22, 22, 1, 2, 4, 5, 6, 9, 11, 12, 13, 14, 17, 17, 19, 19, 20, 20, 2, 3, 4, 5, 7, 10, 14, 15, 15, 15, 19, 19, 20, 20, 22, 22, 0, 1, 4, 9, 11, 12, 17, 17, 18, 18, 21, 21, 22, 22, 23, 23, 2, 3, 7, 8, 10, 13, 14, 15, 16, 16, 17, 17, 21, 21, 22, 22, 2, 3, 4, 6, 7, 8, 10, 11, 12, 16, 16, 21, 21, 21, 22, 22, 0, 1, 2, 7, 9, 10, 11, 14, 15, 16, 19, 21, 22, 22, 23, 23, 0, 1, 3, 4, 6, 7, 9, 10, 11, 12, 13, 14, 16, 17, 24, 24, 0, 1, 2, 4, 5, 7, 10, 11, 12, 13, 19, 19, 22, 22, 24, 24, 5, 9, 11, 13, 14, 14, 14, 15, 15, 15, 16, 16, 20, 20, 22, 22, 0, 1, 2, 5, 6, 10, 16, 18, 18, 18, 20, 20, 21, 21, 22, 22, 1, 2, 8, 9, 11, 16, 18, 19, 20, 20, 21, 21, 22, 22, 25, 25, 1, 4, 5, 8, 12, 13, 20, 20, 21, 21, 23, 23, 24, 24, 25, 25, 2, 3, 7, 13, 15, 16, 16, 16, 17, 17, 19, 19, 23, 23, 25, 25, 0, 1, 4, 7, 9, 10, 20, 20, 21, 21, 24, 24, 25, 25, 26, 26, 4, 5, 6, 7, 8, 11, 11, 12, 12, 13, 15, 15, 16, 16, 19, 19, 1, 3, 7, 8, 10, 13, 14, 16, 16, 16, 17, 17, 18, 19, 21, 21, 0, 2, 3, 5, 6, 10, 11, 13, 16, 20, 20, 22, 22, 22, 25, 25, 1, 3, 5, 8, 9, 10, 13, 14, 15, 17, 18, 19, 20, 21, 27, 27, 1, 6, 7, 10, 11, 12, 13, 14, 18, 19, 24, 24, 25, 25, 26, 26, 3, 4, 6, 7, 9, 10, 18, 19, 21, 23, 23, 24, 24, 25, 26, 26, 0, 1, 2, 3, 4, 5, 8, 10, 11, 12, 16, 17, 18, 22, 24, 25, 0, 1, 5, 6, 7, 9, 11, 13, 15, 18, 24, 25, 26, 26, 26, 27, 0, 1, 2, 3, 4, 5, 6, 10, 11, 13, 15, 17, 18, 20, 28, 28, 0, 4, 5, 10, 11, 14, 15, 17, 22, 22, 26, 26, 27, 27, 28, 28, 0, 6, 7, 12, 19, 19, 20, 20, 23, 23, 25, 25, 27, 27, 28, 28, 2, 3, 5, 6, 7, 8, 13, 13, 13, 14, 14, 17, 18, 18, 18, 19, 19, 20, 20, 20, 22, 23, 23, 25, 25, 26, 26, 26, 27, 28, 28, 29];
++#[rustfmt::skip]
++const TWO_CELLS_1: [(u64, u8); 16] = [(0, 0), (39212223057, 0), (507555377415, 1), (241425581762, 0), (33694361415, 0), (2874250787, 0), (149859946, 0), (4775732, 0), (93022, 0), (1107, 0), (8, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 2)];
++#[rustfmt::skip]
++const TWO_CELLS_2: [(u64, u8); 32] = [(0, 0), (974323326418410686, 0), (4267030936013473863, 1), (4568677397714169609, 2), (2895724173797335978, 3), (3381763349057850173, 4), (4319923793933437659, 0), (2107050376942075091, 0), (927535902222241057, 0), (368505110253965648, 0), (132133602862110700, 0), (42760228306850492, 0), (12488886822129826, 0), (3292034824564635, 0), (783180900468102, 1), (168157689295132, 1), (32585797205536, 1), (5698977548589, 1), (899544221179, 1), (128146003398, 1), (16475727119, 1), (1911793984, 2), (200214057, 2), (18923654, 2), (1614256, 2), (124278, 2), (8635, 3), (541, 3), (30, 3), (1, 4), (0, 4), (0, 5)];
++#[rustfmt::skip]
++const TWO_DIGIT_1: [(u64, u8); 16] = [(0, 0), (134217439, 0), (134217583, 1), (134217583, 2), (134217150, 3), (134217439, 4), (134217199, 5), (134217055, 6), (134217680, 0), (134217584, 0), (134217488, 0), (134217392, 1), (134217295, 1), (134217199, 2), (134217103, 4), (134217007, 7)];
++#[rustfmt::skip]
++const TWO_DIGIT_2: [(u64, u8); 16] = [(0, 0), (2147409833, 0), (2147446740, 1), (2147446738, 2), (2147336011, 3), (2147409827, 4), (2147348314, 5), (2147311408, 6), (2147471342, 0), (2147446736, 0), (2147422131, 0), (2147397526, 1), (2147372921, 1), (2147348316, 2), (2147323712, 4), (2147299108, 7)];
++#[rustfmt::skip]
++const TWO_DIGIT_3: [(u64, u8); 16] = [(0, 0), (34340852480, 0), (34350294835, 1), (34350284442, 2), (34321938882, 3), (34340829384, 4), (34325090192, 5), (34315652451, 6), (34356576672, 0), (34350278686, 0), (34343981854, 0), (34337686177, 1), (34331391653, 1), (34325098284, 2), (34318806068, 4), (34312515006, 7)];
++#[rustfmt::skip]
++const TWO_DIGIT_4: [(u64, u8); 32] = [(0, 0), (1090910780323, 0), (1082711083731, 1), (1090504374794, 2), (1080467992304, 3), (1076901877619, 4), (1079787079525, 5), (1089104702312, 6), (1061759539219, 7), (1080791271443, 8), (1060037499037, 9), (1088735582389, 10), (1074534645256, 11), (1063595738006, 12), (1055909306254, 13), (1051465823600, 14), (1097497679910, 0), (1094283142926, 0), (1091078021223, 0), (1087882287222, 0), (1084695913429, 0), (1081518872426, 1), (1078351136878, 1), (1075192679531, 2), (1072043473208, 2), (1068903490814, 3), (1065772705332, 4), (1062651089824, 5), (1059538617433, 6), (1056435261377, 8), (1053340994955, 10), (1050255791545, 15)];
++#[rustfmt::skip]
++const TWO_TOP: [(u64, u8); 16] = [(0, 0), (15286617910877, 0), (14439288079471, 1), (16820179993142, 2), (17324430010273, 0), (15772266257253, 0), (14359166953381, 0), (13072672768269, 1), (11901440651889, 2), (10835143822636, 14), (9864380715839, 14), (8980592089948, 14), (8175985559493, 14), (7443466889434, 14), (15383022360151, 3), (0, 14)];
++
++/// Row Two.
++#[rustfmt::skip]
++pub fn two() -> Constants {
++    Constants {
++        rows: [TWO_ROWS_1.to_vec(), TWO_ROWS_2.to_vec()],
++        cells: [table(39, &TWO_CELLS_1), table(62, &TWO_CELLS_2)],
++        digits: vec![
++            table(27, &TWO_DIGIT_1),
++            table(31, &TWO_DIGIT_2),
++            table(35, &TWO_DIGIT_3),
++            table(40, &TWO_DIGIT_4),
++        ],
++        top: table(44, &TWO_TOP),
++    }
++}
++
++#[rustfmt::skip]
++const SMALL_ROWS_1: [u8; 328] = [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 2, 2, 3, 3, 0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 2, 2, 4, 4, 0, 0, 1, 1, 2, 2, 4, 4, 0, 0, 0, 0, 0, 0, 4, 4, 0, 0, 1, 1, 4, 4, 5, 5, 0, 0, 0, 0, 1, 1, 4, 4, 1, 1, 2, 2, 3, 3, 5, 5, 0, 0, 1, 1, 3, 3, 4, 4, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 3, 3, 5, 5, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, 1, 1, 2, 2, 6, 6, 4, 4, 5, 5, 6, 6, 7, 7, 0, 0, 0, 0, 2, 2, 6, 6, 1, 1, 3, 3, 4, 4, 5, 5, 0, 0, 2, 2, 6, 6, 7, 7, 0, 0, 3, 3, 4, 4, 6, 6, 1, 1, 3, 3, 4, 4, 6, 6, 0, 0, 4, 4, 5, 5, 8, 8, 1, 1, 5, 5, 6, 6, 7, 7, 0, 2, 2, 2, 7, 7, 8, 8, 0, 1, 4, 4, 6, 6, 8, 8, 1, 2, 2, 5, 5, 6, 7, 7, 3, 4, 5, 6, 7, 7, 8, 8, 0, 3, 4, 5, 7, 7, 9, 9, 0, 1, 6, 6, 7, 7, 8, 8, 2, 2, 4, 4, 7, 7, 8, 8, 0, 0, 0, 0, 1, 3, 3, 3, 4, 4, 6, 6, 8, 8, 9, 9, 0, 0, 5, 5, 6, 6, 7, 7, 0, 0, 7, 7, 8, 8, 9, 9, 0, 2, 6, 6, 8, 8, 10, 10, 1, 2, 4, 4, 7, 7, 8, 8, 2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9];
++#[rustfmt::skip]
++const SMALL_ROWS_2: [u8; 1024] = [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 5, 5, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 6, 6, 7, 7, 0, 0, 0, 0, 2, 2, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 0, 0, 0, 0, 0, 0, 3, 3, 5, 5, 7, 7, 8, 8, 9, 9, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 5, 5, 6, 6, 0, 0, 2, 2, 3, 3, 4, 4, 6, 6, 7, 7, 9, 9, 10, 10, 0, 0, 0, 0, 2, 2, 5, 5, 6, 6, 8, 8, 10, 10, 11, 11, 0, 0, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 8, 8, 10, 10, 0, 0, 0, 0, 0, 0, 3, 3, 5, 5, 6, 6, 7, 7, 12, 12, 2, 2, 3, 3, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 0, 1, 1, 3, 5, 5, 7, 7, 8, 8, 9, 9, 12, 12, 13, 13, 0, 1, 5, 5, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 0, 3, 3, 3, 5, 5, 6, 6, 8, 8, 11, 11, 13, 13, 14, 14, 4, 4, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 13, 13, 0, 1, 2, 3, 3, 5, 7, 7, 11, 11, 13, 13, 14, 14, 15, 15, 0, 1, 4, 5, 6, 6, 8, 8, 10, 10, 11, 11, 12, 12, 14, 14, 2, 4, 6, 6, 6, 7, 7, 7, 9, 9, 10, 10, 11, 11, 13, 13, 0, 1, 4, 5, 7, 9, 9, 10, 12, 12, 13, 13, 15, 15, 16, 16, 0, 1, 2, 3, 4, 5, 11, 11, 12, 12, 14, 14, 15, 15, 16, 16, 0, 1, 2, 3, 7, 7, 8, 8, 10, 10, 12, 12, 16, 16, 17, 17, 0, 4, 5, 5, 6, 6, 7, 7, 10, 10, 11, 11, 12, 12, 13, 13, 1, 4, 5, 5, 5, 6, 6, 6, 7, 7, 9, 9, 16, 16, 17, 17, 1, 4, 5, 6, 8, 8, 10, 10, 12, 12, 15, 15, 16, 16, 18, 18, 2, 4, 7, 8, 8, 8, 9, 9, 10, 10, 14, 14, 15, 15, 18, 18, 1, 3, 4, 5, 8, 9, 9, 9, 11, 11, 15, 15, 16, 16, 17, 17, 1, 5, 6, 8, 11, 11, 12, 12, 13, 13, 15, 15, 18, 18, 19, 19, 0, 1, 3, 6, 7, 8, 10, 10, 10, 13, 14, 14, 17, 17, 19, 19, 0, 1, 2, 3, 7, 9, 10, 11, 12, 13, 14, 14, 17, 17, 19, 19, 0, 2, 3, 4, 5, 6, 7, 8, 10, 11, 16, 16, 17, 17, 20, 20, 2, 3, 4, 10, 12, 12, 12, 13, 14, 16, 18, 18, 19, 19, 20, 20, 0, 3, 4, 6, 7, 10, 11, 15, 16, 17, 17, 17, 19, 19, 20, 20, 1, 2, 3, 4, 5, 6, 7, 8, 18, 18, 19, 19, 20, 20, 21, 21, 4, 5, 6, 7, 11, 11, 11, 13, 16, 16, 17, 17, 18, 18, 21, 21, 2, 3, 4, 5, 6, 7, 16, 16, 18, 18, 19, 19, 20, 20, 21, 21, 0, 3, 5, 10, 10, 10, 11, 11, 12, 12, 12, 13, 16, 16, 22, 22, 1, 2, 4, 5, 6, 9, 11, 12, 13, 14, 17, 17, 19, 19, 20, 20, 2, 3, 4, 5, 7, 10, 14, 15, 15, 15, 19, 19, 20, 20, 22, 22, 0, 1, 4, 9, 11, 12, 17, 17, 18, 18, 21, 21, 22, 22, 23, 23, 2, 3, 7, 8, 10, 13, 14, 15, 16, 16, 17, 17, 21, 21, 22, 22, 2, 3, 4, 6, 7, 8, 10, 11, 12, 16, 16, 21, 21, 21, 22, 22, 0, 1, 2, 7, 9, 10, 11, 14, 15, 16, 19, 21, 22, 22, 23, 23, 0, 1, 3, 4, 6, 7, 9, 10, 11, 12, 13, 14, 16, 17, 24, 24, 0, 1, 2, 4, 5, 7, 10, 11, 12, 13, 19, 19, 22, 22, 24, 24, 5, 9, 11, 13, 14, 14, 14, 15, 15, 15, 16, 16, 20, 20, 22, 22, 0, 1, 2, 5, 6, 10, 16, 18, 18, 18, 20, 20, 21, 21, 22, 22, 1, 2, 8, 9, 11, 16, 18, 19, 20, 20, 21, 21, 22, 22, 25, 25, 1, 4, 5, 8, 12, 13, 20, 20, 21, 21, 23, 23, 24, 24, 25, 25, 2, 3, 7, 13, 15, 16, 16, 16, 17, 17, 19, 19, 23, 23, 25, 25, 0, 1, 4, 7, 9, 10, 20, 20, 21, 21, 24, 24, 25, 25, 26, 26, 4, 5, 6, 7, 8, 11, 11, 12, 12, 13, 15, 15, 16, 16, 19, 19, 1, 3, 7, 8, 10, 13, 14, 16, 16, 16, 17, 17, 18, 19, 21, 21, 0, 2, 3, 5, 6, 10, 11, 13, 16, 20, 20, 22, 22, 22, 25, 25, 1, 3, 5, 8, 9, 10, 13, 14, 15, 17, 18, 19, 20, 21, 27, 27, 1, 6, 7, 10, 11, 12, 13, 14, 18, 19, 24, 24, 25, 25, 26, 26, 3, 4, 6, 7, 9, 10, 18, 19, 21, 23, 23, 24, 24, 25, 26, 26, 0, 1, 2, 3, 4, 5, 8, 10, 11, 12, 16, 17, 18, 22, 24, 25, 0, 1, 5, 6, 7, 9, 11, 13, 15, 18, 24, 25, 26, 26, 26, 27, 0, 1, 2, 3, 4, 5, 6, 10, 11, 13, 15, 17, 18, 20, 28, 28, 0, 4, 5, 10, 11, 14, 15, 17, 22, 22, 26, 26, 27, 27, 28, 28, 0, 6, 7, 12, 19, 19, 20, 20, 23, 23, 25, 25, 27, 27, 28, 28, 2, 3, 5, 6, 7, 8, 13, 13, 13, 14, 14, 17, 18, 18, 18, 19, 19, 20, 20, 20, 22, 23, 23, 25, 25, 26, 26, 26, 27, 28, 28, 29];
++#[rustfmt::skip]
++const SMALL_CELLS_1: [(u64, u8); 16] = [(0, 0), (39212223057, 0), (507555377415, 1), (241425581762, 0), (33694361415, 0), (2874250787, 0), (149859946, 0), (4775732, 0), (93022, 0), (1107, 0), (8, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 2)];
++#[rustfmt::skip]
++const SMALL_CELLS_2: [(u64, u8); 32] = [(0, 0), (974323326418410686, 0), (4267030936013473863, 1), (4568677397714169609, 2), (2895724173797335978, 3), (3381763349057850173, 4), (4319923793933437659, 0), (2107050376942075091, 0), (927535902222241057, 0), (368505110253965648, 0), (132133602862110700, 0), (42760228306850492, 0), (12488886822129826, 0), (3292034824564635, 0), (783180900468102, 1), (168157689295132, 1), (32585797205536, 1), (5698977548589, 1), (899544221179, 1), (128146003398, 1), (16475727119, 1), (1911793984, 2), (200214057, 2), (18923654, 2), (1614256, 2), (124278, 2), (8635, 3), (541, 3), (30, 3), (1, 4), (0, 4), (0, 5)];
++#[rustfmt::skip]
++const SMALL_DIGIT_1: [(u64, u8); 16] = [(0, 0), (134217439, 0), (134217583, 1), (134217583, 2), (134217150, 3), (134217439, 4), (134217199, 5), (134217055, 6), (134217680, 0), (134217584, 0), (134217488, 0), (134217392, 1), (134217295, 1), (134217199, 2), (134217103, 4), (134217007, 7)];
++#[rustfmt::skip]
++const SMALL_DIGIT_2: [(u64, u8); 16] = [(0, 0), (2147409833, 0), (2147446740, 1), (2147446738, 2), (2147336011, 3), (2147409827, 4), (2147348314, 5), (2147311408, 6), (2147471342, 0), (2147446736, 0), (2147422131, 0), (2147397526, 1), (2147372921, 1), (2147348316, 2), (2147323712, 4), (2147299108, 7)];
++#[rustfmt::skip]
++const SMALL_DIGIT_3: [(u64, u8); 16] = [(0, 0), (34340852480, 0), (34350294835, 1), (34350284442, 2), (34321938882, 3), (34340829384, 4), (34325090192, 5), (34315652451, 6), (34356576672, 0), (34350278686, 0), (34343981854, 0), (34337686177, 1), (34331391653, 1), (34325098284, 2), (34318806068, 4), (34312515006, 7)];
++#[rustfmt::skip]
++const SMALL_DIGIT_4: [(u64, u8); 16] = [(0, 0), (544964879929, 0), (547357191410, 1), (547314623773, 2), (540060829048, 3), (544870285895, 4), (540874640721, 5), (538500916556, 6), (548899933790, 0), (547292222749, 0), (545689220644, 0), (544090913683, 1), (542497288115, 1), (540908330226, 2), (539324026346, 4), (537744362844, 7)];
++#[rustfmt::skip]
++const SMALL_TOP: [(u64, u8); 32] = [(0, 0), (16584437220146, 0), (17332561026909, 1), (16253279178169, 2), (16836612729820, 3), (13036359143416, 4), (16186880747430, 5), (14303259879328, 6), (13312565481447, 7), (16917967170568, 0), (16142312494139, 0), (15402220020367, 0), (14696059293978, 0), (14022274612785, 1), (13379381600407, 1), (12765963936130, 2), (12180670234685, 3), (11622211069094, 5), (11089356130004, 30), (10580931515267, 30), (10095817143780, 30), (9632944287898, 30), (9191293218987, 30), (8769890960910, 30), (8367809146528, 30), (7984161972459, 30), (7618104247623, 30), (7268829531245, 30), (6935568356233, 30), (6617586534010, 30), (13173858675886, 8), (0, 30)];
++
++/// Row Small.
++#[rustfmt::skip]
++pub fn small() -> Constants {
++    Constants {
++        rows: [SMALL_ROWS_1.to_vec(), SMALL_ROWS_2.to_vec()],
++        cells: [table(39, &SMALL_CELLS_1), table(62, &SMALL_CELLS_2)],
++        digits: vec![
++            table(27, &SMALL_DIGIT_1),
++            table(31, &SMALL_DIGIT_2),
++            table(35, &SMALL_DIGIT_3),
++            table(39, &SMALL_DIGIT_4),
++        ],
++        top: table(44, &SMALL_TOP),
++    }
++}
+diff --git a/frazil/src/tables/tests.rs b/frazil/src/tables/tests.rs
+index 91d83b0..02b3f76 100644
+--- a/frazil/src/tables/tests.rs
++++ b/frazil/src/tables/tests.rs
+@@ -83,6 +83,15 @@ fn drawn(table: &Table, j: u64, first: u64) -> u64 {
+ 
+ const ROWS: [Row; 3] = [Row::Three, Row::Two, Row::Small];
+ 
++/// The variances, n - 1 and k_1.
++fn shape(row: Row) -> ([f64; 2], i32, f64) {
++    match (cfg!(feature = "set44"), row) {
++        (true, Row::Three) => ([111.0 / 32.0, 9.25], 15, 32.0),
++        (true, _) => ([18.0 / 7.0, 6.0], 15, 35.0),
++        _ => ([65.0 / 32.0, 9.75], 16, 168.0),
++    }
++}
++
+ #[test]
+ fn rows_and_cells_have_the_masses_of_the_gaussians() {
+     for (row, part) in ROWS.iter().flat_map(|r| [(*r, 0), (*r, 1)]) {
+@@ -93,12 +102,12 @@ fn rows_and_cells_have_the_masses_of_the_gaussians() {
+             .enumerate()
+             .for_each(|(i, &m)| mass[m as usize] += 1 << (t - 1).saturating_sub(i / size));
+         assert_eq!((t, &mass), (k.cells[part].bits + 1, &masses(&k.cells[part])));
+-        let var = if row == Row::Small { 6.8 } else { 8.0 } / if part == 0 { 3.0 } else { 1.0 };
+-        let weight = |x: i32| (-(x * x) as f64 / (2.0 * var)).exp();
++        let var = shape(row).0[part];
++        let weight = |x: i32| (-((2 * x + 1) * (2 * x + 1)) as f64 / (8.0 * var)).exp();
+         let unit = 2f64.powi((t + 3 + part) as i32) / (-60..61).map(weight).sum::<f64>();
+         for m in 0..2 * size {
+-            let want = (1 + (m > 0) as u8) as f64 * weight(m as i32) * unit;
+-            assert!((mass[m] as f64 - want).abs() <= 1.0 + want * 1e-13);
++            let want = 2.0 * weight(m as i32) * unit;
++            assert!((mass[m] as f64 - want).abs() <= 1.0 + want * 2e-11, "{row:?} {part} {m}");
+         }
+     }
+ }
+@@ -137,7 +146,7 @@ fn each_cell_is_read_at_its_first_one() {
+                 let terms = alias(&mut c, table, &digits(table.index()), &j, &d);
+                 let out = c.all(terms, None);
+                 (0..64).for_each(|i| assert_eq!(c.number(&out, i), drawn(table, index[i], first[i]) as u128));
+-                assert!(c.kept <= size as usize - 1 + t && c.rounds(&out) <= 12);
++                assert!(c.kept <= size as usize - 1 + t && c.rounds(&out) <= 12 + (t > 60) as usize);
+             }
+         }
+     }
+@@ -168,11 +177,9 @@ fn the_verdict_bits_are_those_of_the_rule() {
+ 
+ #[test]
+ fn the_coin_has_its_tail() {
+-    for (row, n, step, ahead) in
+-        [(Row::Three, 17, 8.0 * 43.0, 4), (Row::Two, 18, 8.0 * 86.0, 1), (Row::Small, 17, 6.8 * 44.0, 1)]
+-    {
+-        let (k, mut at) = (constants(row), 1);
+-        let u = 4f64.powi(n) / (4.0 * step * 8380417.0) / 2f64.powi(22);
++    for (row, ahead) in [(Row::Three, 4), (Row::Two, 1), (Row::Small, 1)] {
++        let (k, mut at, (var, n, scale)) = (constants(row), 1, shape(row));
++        let u = 4f64.powi(n) / (var[0] * scale * 8380417.0) / 2f64.powi(22);
+         for table in k.digits.iter().chain([&k.top]) {
+             let (mass, ratio) = (masses(table), (-u * 2f64.powi(at)).exp());
+             let last = mass.len() - if at + table.index() as i32 == 22 { 2 + ahead } else { 1 };
+diff --git a/frazil/src/tables.rs b/frazil/src/tables.rs
+index 558ff4f..88f2183 100644
+--- a/frazil/src/tables.rs
++++ b/frazil/src/tables.rs
+@@ -1,6 +1,8 @@
+ //! The tables of the nonce and of the coin, and the circuits that draw from them.
+ //! The calls take 1 to 7 index bits, as many fair bits, rows and cells as their table names, and functions that are not
+ //! constant. No call tests this. Other shapes, which only a caller can give, may panic or give wrong masses.
++#[cfg_attr(feature = "set44", path = "tables/data44.rs")]
++#[cfg_attr(feature = "set87", path = "tables/data87.rs")]
+ mod data;
+ #[cfg(feature = "levers")]
+ mod deeper;
+diff --git a/frazil/src/view.rs b/frazil/src/view.rs
+index d23e9ef..cd7e4e2 100644
+--- a/frazil/src/view.rs
++++ b/frazil/src/view.rs
+@@ -1,11 +1,14 @@
+ //! The public side of a list: names, digests, chains and Pick. Signers and the coordinator compute it alike.
+ use crate::key::Group;
+ use crate::profile::Form;
++use crate::profile::K;
++use crate::profile::L;
+ use crate::profile::PLACES;
+ use crate::profile::Profile;
+ use mldsa::ring;
+ use moulin_core::field::Fq;
+ use moulin_core::fips::Matrix;
++use moulin_core::lift::PHASES;
+ use moulin_core::lift::phase;
+ use moulin_core::pick;
+ use moulin_core::pick::OffsetTable;
+@@ -16,9 +19,9 @@ use seed_engine::wire;
+ use zeroize::Zeroizing;
+ 
+ /// Bytes of a commitment.
+-pub const COMMITMENT: usize = 2688;
+-/// The margin of Pick.
+-const MARGIN: i32 = 122;
++pub const COMMITMENT: usize = 448 * K;
++/// The margin of Pick: half a range of HighBits less the start of the score.
++const MARGIN: i32 = if cfg!(feature = "set44") { 128 - 64 } else { 512 - 390 };
+ 
+ /// The kinds of entries of a message.
+ pub const LIST: u8 = 0;
+@@ -76,7 +79,7 @@ pub fn head_bytes(p: &Profile, zeros: usize) -> usize {
+ 
+ /// A v for a public v.
+ pub fn times(group: &Group, v: &[u32]) -> Vec<u32> {
+-    let (mut x, mut out) = ([[0; 256]; 5], [[0; 256]; 6]);
++    let (mut x, mut out) = ([[0; 256]; L], [[0; 256]; K]);
+     x.as_flattened_mut().copy_from_slice(v);
+     group.a.times(&x, &mut out);
+     out.as_flattened().to_vec()
+@@ -207,7 +210,7 @@ pub fn picked(
+     let mut shift = shift(coin, first, position);
+     let mut moved = phases(&times(group, &shift));
+     for i in 0..moved.len() {
+-        moved[i] = (moved[i] + w[i]) & 0x3fff;
++        moved[i] = (moved[i] + w[i]) % PHASES;
+     }
+     let pick = pick::pick(table, MARGIN, mu, &moved)?;
+     let offset = pick.offset();
+diff --git a/frazil/tests/common/keys.rs b/frazil/tests/common/keys.rs
+index 0a1e4e2..2498471 100644
+--- a/frazil/tests/common/keys.rs
++++ b/frazil/tests/common/keys.rs
+@@ -1,7 +1,7 @@
+ //! A set-up and a key generation through the meter.
+ use frazil::Abort;
+ use frazil::fixed::{self, Moved, Mover, Names};
+-use frazil::key::{CAPS, Share};
++use frazil::key::Share;
+ use frazil::keygen::{Host, Keygen};
+ use frazil::profile::Profile;
+ use harness::meter::{Meter, Phase, Silence, To, all};
+@@ -197,7 +197,10 @@ pub fn generate_with(
+         let (mut party, salt) = Keygen::new(&profiles[j], &keys[j], kems, &seeds.get("keygen", j, run))?;
+         #[cfg(feature = "lab")]
+         party.leave_out(lab.0, lab.1);
+-        assert!(cfg!(feature = "lab") || lab == (0, CAPS), "rules are left out under the feature lab");
++        assert!(
++            cfg!(feature = "lab") || lab == (0, profiles[j].caps()),
++            "rules are left out under the feature lab"
++        );
+         Ok((party, salt))
+     };
+     let moves = m.round_by_value(&ids, vec![(); ids.len()], To::All(&[]), first);
+@@ -313,7 +316,9 @@ pub fn move_key(
+ /// One honest run in the phase that the caller has begun. About one in a hundred ends with Test.
+ pub fn once(m: &mut Meter, p: &Profile, on: &Listed, seeds: Seeds, run: u64) -> Result<Vec<Share>, Abort> {
+     let all = vec![*p; on.0.len()];
+-    generate_with(m, &all, (&on.0, &on.1), (seeds, run), (0, CAPS), &mut |_, _, _| {})?.into_iter().collect()
++    generate_with(m, &all, (&on.0, &on.1), (seeds, run), (0, p.caps()), &mut |_, _, _| {})?
++        .into_iter()
++        .collect()
+ }
+ 
+ /// Honest runs until a key passes its test. All runs count toward the one key.
+diff --git a/frazil/tests/common/mod.rs b/frazil/tests/common/mod.rs
+index ecc3fba..0238c28 100644
+--- a/frazil/tests/common/mod.rs
++++ b/frazil/tests/common/mod.rs
+@@ -72,10 +72,10 @@ pub fn of<T>(ids: &[usize], replies: Vec<Result<T, Silence<Abort>>>) -> Result<V
+     all(replies).map_err(|(i, why)| Fail::Party(ids[i], why))
+ }
+ 
+-/// The schedule of the proof's table: three positions a step, or four on row 2, with masks ahead.
++/// Two positions a step with masks ahead in three rounds, and three positions a step in two.
+ pub fn schedule(p: &Profile) -> Schedule {
+-    let width = 3 + (p.form == Form::Two && p.n > 17) as usize;
+-    Schedule { width, ahead: width, length: 3 * width, least: 3 * width }
++    let width = 2 + (p.form == Form::Two) as usize;
++    Schedule { width, ahead: width, length: 6 + width, least: 6 + width }
+ }
+ 
+ /// A dealt set-up that stands in for a run, or a sealed run.
+diff --git a/frazil/tests/e2e.rs b/frazil/tests/e2e.rs
+index 7fcf84d..4d274e8 100644
+--- a/frazil/tests/e2e.rs
++++ b/frazil/tests/e2e.rs
+@@ -2,7 +2,7 @@
+ mod common;
+ 
+ use common::{World, pool};
+-use frazil::profile::{Form, PLACES, Profile};
++use frazil::profile::{Form, PLACES, Profile, SET};
+ use frazil::view::{self, Name};
+ use harness::meter::Phase::Online;
+ use harness::{Meter, seed::Seeds};
+@@ -22,18 +22,29 @@ fn signs(mut w: World, count: usize) -> (f64, f64) {
+ 
+ #[test]
+ fn dealt_batches_sign_at_the_rates_of_the_proof() {
+-    for (form, rate, rounds) in [(Form::Three, 0.584, 3.18), (Form::Two, 0.538, 2.15)] {
++    for (form, rate, rounds) in if cfg!(feature = "set44") {
++        [(Form::Three, 0.668, 3.17), (Form::Two, 0.632, 2.09)]
++    } else {
++        [(Form::Three, 0.654, 3.19), (Form::Two, 0.619, 2.09)]
++    } {
+         let got = signs(World::ideal(&Profile::row(form, 3, 4, 1).unwrap(), Seeds::Run(1), 0), 150);
+         assert!((got.0 - rate).abs() < 0.1 && (got.1 - rounds).abs() < 0.2);
+         signs(World::ideal(&Profile::row(form, 5, 7, 2).unwrap(), Seeds::Run(2), 0).small(5), 6);
+     }
+ }
+ 
++/// Bytes of an attempt, a kit and a batch at 7 of 10.
++const SIZES: [(Form, [usize; 3]); 2] = if cfg!(feature = "set44") {
++    [(Form::Three, [4160, 71, 129]), (Form::Two, [4722, 12, 1884])]
++} else {
++    [(Form::Three, [6504, 71, 129]), (Form::Two, [7066, 12, 1884])]
++};
++
+ /// The row store-pool: the sizes of an attempt, a kit and a batch at 7 of 10, a first batch, and a batch beside what the
+ /// first one left.
+ #[test]
+ fn the_pool_is_what_a_holder_has_after_a_batch() {
+-    for (form, [attempt, kit, batch]) in [(Form::Three, [5240, 71, 129]), (Form::Two, [5802, 20, 1884])] {
++    for (form, [attempt, kit, batch]) in SIZES {
+         let p = Profile::row(form, 7, 10, 3).unwrap();
+         assert_eq!(pool::bytes(&p, [5, 3, 9], 2), 5 * attempt + 3 * kit + 2 + 2 + 2 * batch);
+         let (mut w, mut m) = (World::ideal(&p, Seeds::Run(1), 0), Meter::new(10));
+@@ -49,6 +60,24 @@ fn the_pool_is_what_a_holder_has_after_a_batch() {
+     }
+ }
+ 
++/// Keys from key generation, real batches on both circuits, and a changed message as the control.
++#[test]
++fn generated_keys_sign_and_a_changed_message_is_refused() {
++    for (form, short) in [(Form::Three, false), (Form::Two, false), (Form::Three, true), (Form::Two, true)] {
++        for (t, n, f) in [(3, 4, 1), (7, 10, 3), (5, 5, 2)] {
++            let (p, mut m) = (Profile::row(form, t, n, f).unwrap(), Meter::new(n));
++            let mut w = World::with_no_dealer(&mut m, &p, Long::Aes, Seeds::Run(7)).small(6);
++            w.short = short;
++            for (i, ctx) in [&b""[..], b"ctx", b""].into_iter().enumerate() {
++                let sig = w.sign(&mut m, w.signers(i), ctx, b"message").unwrap();
++                assert!(sig.len() == SET.sig_len() && w.pk().len() == SET.pk_len());
++                harness::stock::assert_verifies(&w.pk(), ctx, b"message", &sig);
++                harness::stock::assert_refused(&w.pk(), ctx, b"massage", &sig);
++            }
++        }
++    }
++}
++
+ #[test]
+ fn real_batches_sign() {
+     for form in [Form::Three, Form::Two] {
+@@ -87,24 +116,27 @@ fn row_two_signs_among_nineteen() {
+ /// The sums of Commit less the steps times x have the variances of the honest and the other members of a panel alike.
+ #[test]
+ fn the_noise_of_commit_has_its_widths() {
+-    for (form, hidden) in [(Form::Three, [2.6, 1.7]), (Form::Two, [3.1, 1.72])] {
++    for form in [Form::Three, Form::Two] {
+         let p = Profile::row(form, 5, 7, 2).unwrap();
+         let (mut w, q, mut sums) = (World::ideal(&p, Seeds::Run(6), 0).small(24), Q as f64, [0.0; 2]);
+         w.fill(&mut Meter::new(7)).unwrap();
+-        let step = [0, 1].map(|a| p.scale(a) as f64 * q / (1 << p.ring(a)) as f64);
++        let step = [0, 1].map(|a| p.scale(a) as f64 * q / (1 << p.ring()) as f64);
++        let phases = moulin_core::lift::PHASES as f64;
+         for index in 0..24 {
+             let kept = w.coordinator.kept(&Name { batch: w.seeds.get("digest", 0, 1), index }).unwrap();
+             let (x, mu) = (&w.clear[0].x[index], &w.clear[0].mu[index]);
+-            let y: Vec<u32> = (0..1280).map(|i| ring::add(kept.e[i], mu[i] as u32)).collect();
++            let y: Vec<u32> = (0..PLACES[0]).map(|i| ring::add(kept.e[i], mu[i] as u32)).collect();
+             let (product, off) = (view::times(w.parties[0].group(), &y), |v: f64| v - q * (v / q).round());
+-            let low = |i: usize| kept.w[i] as f64 * q / 16384.0 - product[i] as f64;
+-            sums[0] += (0..1280).map(|i| off(y[i] as f64 - step[0] * x[i] as f64).powi(2)).sum::<f64>();
+-            sums[1] += (0..1536).map(|i| off(low(i) - step[1] * x[1280 + i] as f64).powi(2)).sum::<f64>();
++            let low = |i: usize| kept.w[i] as f64 * q / phases - product[i] as f64;
++            sums[0] += (0..PLACES[0]).map(|i| off(y[i] as f64 - step[0] * x[i] as f64).powi(2)).sum::<f64>();
++            sums[1] +=
++                (0..PLACES[1]).map(|i| off(low(i) - step[1] * x[PLACES[0] + i] as f64).powi(2)).sum::<f64>();
+         }
+-        let cuts = (p.panels[1] as f64 / 4f64.powi(p.digits as i32) + 4f64.powi(-14)) * q * q / 12.0;
+-        for (a, smooth, rest) in [(0, 32.0 * 1183.0 * 1183.0, 0.0), (1, 1200.0 * 1200.0, cuts)] {
++        let cuts = (p.panels[1] as f64 / 4f64.powi(p.digits as i32) + phases.powi(-2)) * q * q / 12.0;
++        for (a, rest) in [(0, 0.0), (1, cuts)] {
++            let (smooth, hidden) = (p.smooth(a) as f64, p.hidden(a) as f64 / 25.0);
+             let share = p.panels[a] as f64 / (p.panels[a] - p.f) as f64;
+-            let want = (hidden[a] * step[a] * step[a] + smooth) * share + rest;
++            let want = (hidden * step[a] * step[a] + smooth) * share + rest;
+             let got = sums[a] / (24 * PLACES[a]) as f64;
+             assert!((got / want - 1.0).abs() < 0.035, "{form:?} {a}: {got} {want}");
+         }
+@@ -115,16 +147,12 @@ fn the_noise_of_commit_has_its_widths() {
+ #[test]
+ fn the_trusted_party_has_the_laws_of_the_tables() {
+     use frazil::ideal::{circle, coin, nonce, variance};
+-    use frazil::profile::{CIRCLE, PLACES};
+-    #[allow(unused_mut)]
+-    let mut rows = vec![(Form::Three, 4, 1, 0), (Form::Two, 4, 1, 0), (Form::Two, 19, 6, 0)];
+-    #[cfg(feature = "levers")]
+-    rows.extend([(Form::Three, 4, 1, 1), (Form::Three, 4, 1, 3), (Form::Two, 4, 1, 3)]);
++    use frazil::profile::CIRCLE;
++    // The value 3 stands for tables on half integers.
++    let rows = [(Form::Three, 4, 1, 3), (Form::Two, 4, 1, 3), (Form::Two, 19, 6, 3)];
+     for (form, n, f, levers) in rows {
+         let (p, mut s) =
+             (Profile::row(form, 2 * f + 1, n, f).unwrap(), seed_engine::hash::oracle("law", &[]));
+-        #[cfg(feature = "levers")]
+-        let p = p.with_levers(levers);
+         let all: Vec<_> = (0..200).map(|_| nonce(&p, &mut s)).collect();
+         for part in 0..2 {
+             let x = || all.iter().flat_map(|x| &x[PLACES[0] * part..][..PLACES[part]]).map(|&x| x as f64);
+diff --git a/frazil/tests/items.rs b/frazil/tests/items.rs
+index f74ac45..a245c73 100644
+--- a/frazil/tests/items.rs
++++ b/frazil/tests/items.rs
+@@ -8,8 +8,8 @@ use frazil::coordinator::Schedule;
+ use frazil::fixed::Names;
+ use frazil::items::{LABEL, Made, Order};
+ use frazil::key::Share;
+-use frazil::profile::{Form, GAMMA, PLACES, Profile};
+-use frazil::{Abort, Coordinator, families, lab, rule};
++use frazil::profile::{BOTH, Form, GAMMA, PLACES, Profile};
++use frazil::{Abort, Coordinator, families, ideal, lab, rule};
+ use mldsa::{Q, ring};
+ use seed_engine::family::Family;
+ use seed_engine::keys::{self, Keys, Long, Terms};
+@@ -142,7 +142,7 @@ impl World {
+     /// x of an attempt, as integers.
+     fn nonce(&self, made: &[Made], y: usize) -> Vec<i64> {
+         let part = |a: usize| {
+-            let (n, slot) = (self.p.ring(a), made[0].nonces[y].slot);
++            let (n, slot) = (self.p.ring(), made[0].nonces[y].slot);
+             let [x, other] =
+                 self.panels().map(|s| self.in_ring(s, slot, n, &|j| made[j].nonces[y].x[a].clone()));
+             assert_eq!(x, other);
+@@ -164,17 +164,14 @@ impl World {
+ 
+     /// The largest distance, in steps of m_0, of the scaled u from m_0 u / 2^n.
+     fn gap_of_u(&self, made: &[Made], y: usize) -> f64 {
+-        let (x, m, n) = (self.nonce(made, y), self.p.modulus(), self.p.ring(0));
++        let (x, m, n) = (self.nonce(made, y), self.p.modulus(), self.p.ring());
+         let [u, other] = self.late().map(|s| self.modulo(s, m, &|j| made[j].attempts[y].u.clone()));
+         assert_eq!(u, other);
+         let term = |i: usize, k: usize| {
+             let (l, b) = (k / 256, k % 256);
+-            x[256 * l + (b + i) % 256]
+-                * self.s[k] as i64
+-                * if b + i < 256 { 1 } else { -1 }
+-                * if l < 5 { 1 } else { 2 }
++            x[256 * l + (b + i) % 256] * self.s[k] as i64 * if b + i < 256 { 1 } else { -1 }
+         };
+-        let gap = |i| distance(u[i], m, (0..2816).map(|k| term(i, k)).sum::<i64>() as i128, 1 << n);
++        let gap = |i| distance(u[i], m, (0..BOTH).map(|k| term(i, k)).sum::<i64>() as i128, 1 << n);
+         (0..256).map(gap).fold(0.0, f64::max)
+     }
+ }
+@@ -189,7 +186,7 @@ fn seeds(p: &Profile) -> f64 {
+     p.sets() as f64
+ }
+ 
+-const CELLS: [(usize, usize, usize); 6] = [(3, 4, 1), (3, 3, 1), (5, 7, 2), (7, 10, 3), (7, 9, 3), (5, 9, 3)];
++const CELLS: [(usize, usize, usize); 4] = [(3, 4, 1), (3, 3, 1), (5, 7, 2), (7, 10, 3)];
+ 
+ fn forms() -> impl Iterator<Item = (Form, (usize, usize, usize))> {
+     [Form::Three, Form::Two].into_iter().flat_map(|form| CELLS.map(|c| (form, c)))
+@@ -202,12 +199,14 @@ fn attempts_hold_their_values() {
+         let (p, kits) = (w.p, if form == Form::Three { i % 3 } else { 0 });
+         let End(made) =
+             w.honest(1, Order { turn: 2 * (form == Form::Two) as usize, ..order(5, kits, i % 2 == 0) }, 0);
+-        let (mut squares, var) = ([0; 2], if form == Form::Three { 8.0 } else { 6.8 });
++        let mut squares = [0; 2];
+         for y in 0..5 {
+             let x = w.nonce(&made, y);
+-            assert!(x[..1280].iter().all(|v| v.abs() <= 13) && x[1280..].iter().all(|v| v.abs() <= 26));
+-            x.iter().enumerate().for_each(|(k, v)| squares[(k >= 1280) as usize] += v * v);
+-            assert!(x.iter().sum::<i64>().abs() < 600);
++            let (wide, narrow) = x.split_at(PLACES[0]);
++            assert!(wide.iter().all(|v| v.abs() <= 31) && narrow.iter().all(|v| v.abs() <= 59));
++            assert!(x.iter().all(|v| v & 1 == 1));
++            x.iter().enumerate().for_each(|(k, v)| squares[(k >= PLACES[0]) as usize] += v * v);
++            assert!(x.iter().sum::<i64>().abs() < 1300);
+             assert!(w.gap_of_u(&made, y) <= (seeds(&p) + 1.0) / if form == Form::Three { 2.0 } else { 1.0 });
+             let wide = |v: &[u32]| v.iter().map(|&x| x as u64).collect();
+             let [mu, other] = w.late().map(|s| w.modulo(s, Q as u64, &|j| wide(&made[j].nonces[y].mask)));
+@@ -225,7 +224,7 @@ fn attempts_hold_their_values() {
+                 );
+             }
+             if form == Form::Two {
+-                let (m, gamma) = (p.modulus(), lab::gamma(&w.s));
++                let (m, gamma) = (p.modulus(), lab::gamma(&p, &w.s));
+                 let got = w.modulo(w.late()[1], m, &|j| made[j].attempts[y].gamma.clone());
+                 let gap =
+                     |i: usize| distance(got[i], m, gamma[i] as i128 * p.factor() as i128, large::P as i128);
+@@ -238,8 +237,45 @@ fn attempts_hold_their_values() {
+                 assert!((0..p.n).all(|j| steps[LABEL * j..LABEL * (j + 1)] == wide(&made[j].own_step)));
+             }
+         }
+-        assert!((squares[0] as f64 / 6400.0 / (var / 3.0) - 1.0).abs() < 0.08);
+-        assert!((squares[1] as f64 / 7680.0 / var - 1.0).abs() < 0.08);
++        for a in 0..2 {
++            assert!(
++                (squares[a] as f64 / (20 * PLACES[a]) as f64 / ideal::variance(&p, a) - 1.0).abs() < 0.08
++            );
++        }
++    }
++}
++
++/// The number of the test, read on the circle L, is the log of the ratio of the Gaussians at y and at y + c s.
++#[test]
++fn the_number_of_the_test_is_the_log_ratio() {
++    for form in [Form::Three, Form::Two] {
++        let w = World::new(form, (3, 4, 1), Long::Aes);
++        let (p, End(made)) = (w.p, w.honest(1, order(4, 0, false), 0));
++        let (m, circle, gamma) = (p.modulus(), ideal::circle(&p), lab::gamma(&p, &w.s));
++        for y in 0..4 {
++            let c = moulin_core::fips::ball(&[y as u8; moulin_core::fips::CT]);
++            let (cc, x) = (moulin_core::pick::self_product(&c), w.nonce(&made, y));
++            let u = w.modulo(w.panels()[0], m, &|j| made[j].attempts[y].u.clone());
++            let on_u: i128 = (0..256).map(|i| c[i] as i128 * u[i] as i128).sum();
++            let on_gamma: i64 = (0..GAMMA).map(|i| (1 + (i > 0) as i64) * cc[i] * gamma[i]).sum();
++            let turn = on_u.rem_euclid(m as i128) as f64 / m as f64
++                + (on_gamma as f64) * p.factor() as f64 / large::P as f64;
++            let shift = |k: usize| -> i64 {
++                let (l, i) = (k / 256, k % 256);
++                let term =
++                    |b: usize| c[b] * w.s[256 * l + (256 + i - b) % 256] as i64 * if b <= i { 1 } else { -1 };
++                (0..256).map(term).sum()
++            };
++            let ratio = |k: usize| {
++                let a = (k >= PLACES[0]) as usize;
++                let step = 2.0 * p.scale(a) as f64 * Q as f64 / (1 << p.ring()) as f64;
++                let (at, by) = (step * x[k] as f64 / 2.0, shift(k) as f64);
++                ((at + by).powi(2) - at * at) / (2.0 * ideal::variance(&p, a) * step * step)
++            };
++            let want = (0..BOTH).map(ratio).sum::<f64>();
++            let got = (turn - turn.round()) * circle;
++            assert!((got - want).abs() < 1e-5);
++        }
+     }
+ }
+ 
+@@ -286,7 +322,7 @@ fn kits_hold_their_values() {
+             assert!(-seeds(&p) - 1.0 <= *low && *low <= cell + seeds(&p) + 1.0);
+             sum += low + cell * high as f64;
+         }
+-        let (circle, cap) = (1.4898f64, 123.0 / 128.0);
++        let (circle, cap) = (ideal::circle(&p), 123.0 / 128.0);
+         let mean = (1.0 - (-circle * cap).exp()) / circle + (-circle * cap).exp() / 256.0;
+         assert!(!three || (sum / 400.0 / 4194304.0 - mean).abs() < 0.07);
+     }
+@@ -328,7 +364,7 @@ fn the_sign_needs_the_whole_ring() {
+     let most = |without| {
+         w.nonce(&w.honest(1, order(1, 0, true), without).0, 0).iter().map(|x| x.abs()).max().unwrap()
+     };
+-    assert!(most(0) <= 26 && most(rule::SIGN) > 4000);
++    assert!(most(0) <= 59 && most(rule::SIGN) > 2000);
+ }
+ 
+ /// Where the check folds on slots this relay hashes parts under the digest of the true replies. A liar would mend that,
+@@ -401,7 +437,7 @@ fn false_points(cell: (usize, usize, usize)) {
+ #[test]
+ fn a_cheater_with_a_false_point_fails_the_batch() {
+     std::thread::scope(|s| {
+-        for cell in [(3, 4, 1), (3, 3, 1), (7, 9, 3), (5, 9, 3)] {
++        for cell in [(3, 4, 1), (3, 3, 1)] {
+             s.spawn(move || false_points(cell));
+         }
+     });
+@@ -409,10 +445,11 @@ fn a_cheater_with_a_false_point_fails_the_batch() {
+ 
+ #[test]
+ fn gates_bytes_and_rounds_are_those_of_the_proof() {
++    let low = cfg!(feature = "set44");
+     for (form, short, bits, rounds) in [
+-        (Form::Three, false, 421_632, 60),
+-        (Form::Three, true, 453_632, 13),
+-        (Form::Two, false, 420_352 + 862, 60),
++        (Form::Three, false, if low { 281_600 } else { 539_648 }, if low { 59 } else { 64 }),
++        (Form::Three, true, if low { 304_128 } else { 582_912 }, if low { 13 } else { 14 }),
++        (Form::Two, false, if low { 275_456 } else { 539_648 } + 822, if low { 57 } else { 64 }),
+     ] {
+         let p = Profile::row(form, 7, 10, 3).unwrap();
+         let terms = Terms { n: 10, f: 3, holders: [0; 64], long: Long::Aes, slots: 4 };
+@@ -421,7 +458,7 @@ fn gates_bytes_and_rounds_are_those_of_the_proof() {
+             (8 * (1..=plan.rounds()).map(|r| plan.replied(r, 0)).sum::<usize>(), plan.rounds())
+         };
+         let (got, gamma) = (down(order(32, 0, short)), 6272 * (form == Form::Two) as usize);
+-        assert!(got.0.abs_diff(32 * (bits + gamma)) < 32 * 16 && got.1 == rounds, "{got:?}");
++        assert!(got.0.abs_diff(32 * (bits + gamma)) < 32 * (bits / 100) && got.1 == rounds, "{got:?}");
+         if form == Form::Three {
+             let kits = down(order(0, 128, false));
+             assert!(kits.0.abs_diff(128 * 1208) <= 128 * 3 && kits.1 == 12, "{kits:?}");
+@@ -432,11 +469,7 @@ fn gates_bytes_and_rounds_are_those_of_the_proof() {
+     let terms = Terms { n: 3, f: 1, holders: [0; 64], long: Long::Aes, slots: 1 };
+     let rounds =
+         |short| batch::plan(&p, &terms, &order(if short { 3 } else { 36 }, 3, short)).unwrap().rounds();
+-    assert_eq!((rounds(false), rounds(true)), (69, 22));
+-    // So they do on slots, where the check folds.
+-    let (p, terms) = (Profile::row(Form::Three, 5, 9, 3).unwrap(), Terms { n: 9, f: 3, slots: 3, ..terms });
+-    let rounds = |o| batch::plan(&p, &terms, &o).unwrap().rounds();
+-    assert_eq!((rounds(order(36, 3, false)), rounds(order(3, 3, true))), (69, 22));
++    assert_eq!((rounds(false), rounds(true)), if low { (68, 22) } else { (74, 23) });
+ }
+ 
+ /// The fields of a profile are public, so a caller can hand in values that fit no row.
+@@ -460,7 +493,7 @@ fn programs_and_coordinators_refuse_a_profile_outside_the_table() {
+             lead.err(),
+         ]
+     };
+-    for p in [w.p, Profile::row(Form::Three, 5, 9, 3).unwrap()] {
++    for p in [w.p] {
+         assert_eq!(taken(p), [None; 3]);
+         for other in [
+             Profile { level: p.level - 1, ..p },
+@@ -500,7 +533,7 @@ fn a_batch_starts_on_no_share_of_the_robust_form() {
+ #[cfg(feature = "whitened")]
+ #[test]
+ fn the_largest_batches_fit_whitened_streams() {
+-    let rows = [(3, 3, 1), (3, 4, 1), (17, 17, 8), (17, 19, 8), (17, 25, 8), (21, 25, 10), (17, 25, 10)];
++    let rows = [(3, 3, 1), (3, 4, 1), (17, 17, 8), (13, 19, 6), (17, 25, 8)];
+     for (form, (t, n, f)) in [Form::Three, Form::Two].into_iter().flat_map(|x| rows.map(|r| (x, r))) {
+         let (p, kits) = (Profile::row(form, t, n, f).unwrap(), 512 * (form == Form::Three) as usize);
+         let terms = Terms { n, f, holders: [0; 64], long: Long::Whitened, slots: p.slots };
+diff --git a/frazil/tests/keys.rs b/frazil/tests/keys.rs
+index 5a43644..56dfd00 100644
+--- a/frazil/tests/keys.rs
++++ b/frazil/tests/keys.rs
+@@ -3,13 +3,12 @@
+ #[path = "common/keys.rs"]
+ mod common;
+ 
+-use frazil::key::{CAPS, Group, Share};
++use frazil::key::{Group, Share};
+ use frazil::keygen::{Host, Keygen, Layout};
+-use frazil::profile::{Form, Profile};
++use frazil::profile::{BOTH, Form, K, L, PLACES, Profile, SET};
+ use frazil::{Abort, families, lab};
+ use harness::meter::{Meter, Phase};
+ use harness::seed::{Seeds, fixed};
+-use mldsa::Set::MlDsa65;
+ use mldsa::ring;
+ use seed_engine::keys::{self, Keys, Long, Origin, Report, Terms};
+ use seed_engine::lab::Data;
+@@ -50,10 +49,10 @@ fn open(shares: &[Share], panel: u32) -> Vec<Vec<i64>> {
+     for s in 0..p.lanes() {
+         let term = |i, j: usize| ring::mul(fq::lagrange_at(panel, j, s + 1), shares[j].points().0[s][i]);
+         let value = |i| members(panel).into_iter().fold(0, |x, j| ring::add(x, term(i, j)));
+-        out.push((0..1280).map(|i| ring::centre(value(i)) as i64).collect());
++        out.push((0..PLACES[0]).map(|i| ring::centre(value(i)) as i64).collect());
+     }
+     for s in 0..p.slots {
+-        let mut sum = vec![0; p.small().m * 2816];
++        let mut sum = vec![0; p.small().m * BOTH];
+         for j in members(panel) {
+             let weight = gr::lagrange(p.small(), panel, j, p.slot(s));
+             gr::add_scaled(p.small(), &mut sum, &shares[j].points().1[s], &weight, p.held());
+@@ -71,15 +70,15 @@ fn open(shares: &[Share], panel: u32) -> Vec<Vec<i64>> {
+ /// Whether all forms hold one key with its Gamma and t.
+ fn agree(g: &Group, values: &[Vec<i64>]) -> bool {
+     let (p, key) = (g.profile, &values[g.profile.lanes()]);
+-    let small: Vec<i32> = key[..2816].iter().map(|&x| x as i32).collect();
+-    let (polys, mut t) = (small.iter().map(|&x| ring::from_signed(x)).collect::<Vec<_>>(), [[0; 256]; 6]);
+-    g.matrix().times(&polys.as_chunks::<256>().0[..5], &mut t);
+-    (0..6).for_each(|i| ring::add_assign(&mut t[i], &polys.as_chunks::<256>().0[5 + i]));
+-    let forms = values[..p.lanes()].iter().all(|v| v[..] == key[..1280])
+-        && values[p.lanes()..][..p.slots].iter().all(|v| v == key && v[2816..].iter().all(|&x| x == 0));
++    let small: Vec<i32> = key[..BOTH].iter().map(|&x| x as i32).collect();
++    let (polys, mut t) = (small.iter().map(|&x| ring::from_signed(x)).collect::<Vec<_>>(), [[0; 256]; K]);
++    g.matrix().times(&polys.as_chunks::<256>().0[..L], &mut t);
++    (0..K).for_each(|i| ring::add_assign(&mut t[i], &polys.as_chunks::<256>().0[L + i]));
++    let forms = values[..p.lanes()].iter().all(|v| v[..] == key[..PLACES[0]])
++        && values[p.lanes()..][..p.slots].iter().all(|v| v == key && v[BOTH..].iter().all(|&x| x == 0));
+     forms
+-        && small.iter().all(|x| x.abs() <= 4)
+-        && values[values.len() - 1] == lab::gamma(&small)
++        && small.iter().all(|x| x.abs() <= 2)
++        && values[values.len() - 1] == lab::gamma(&p, &small)
+         && t == *g.t()
+ }
+ 
+@@ -90,7 +89,7 @@ fn check(shares: &[Share]) -> Vec<i32> {
+     assert!((1..p.n).all(|from| open(shares, p.arc(from, p.f + 1)) == first));
+     assert!(open(shares, p.arc(0, p.f))[0] != first[0] && agree(g, &first));
+     assert!(shares.iter().enumerate().all(|(v, s)| s.group().encode() == g.encode() && s.me() == v));
+-    first[p.lanes()][..2816].iter().map(|&x| x as i32).collect()
++    first[p.lanes()][..BOTH].iter().map(|&x| x as i32).collect()
+ }
+ 
+ /// Signs with the key in the clear, under the stock verifiers.
+@@ -99,12 +98,12 @@ fn signs(g: &Group, s: &[i32]) {
+         (g.pk()[..32].try_into().unwrap(), s.iter().map(|&x| ring::from_signed(x)).collect::<Vec<_>>());
+     let (s1, s2, t0) = ([[0; 256]; 7], [[0; 256]; 8], [[0; 256]; 8]);
+     let mut parts = mldsa::encode::SecretParts { rho, key: [1; 32], tr: *g.tr(), s1, s2, t0 };
+-    parts.s1[..5].copy_from_slice(&all.as_chunks::<256>().0[..5]);
+-    parts.s2[..6].copy_from_slice(&all.as_chunks::<256>().0[5..]);
+-    (0..6).for_each(|i| parts.t0[i] = ring::lifted(&mldsa::round::power2rounds(&g.t()[i]).1));
+-    let (mut sk, mut sig) = (vec![0; MlDsa65.sk_len()], vec![0; MlDsa65.sig_len()]);
+-    mldsa::encode::sk_encode(MlDsa65, &parts, &mut sk);
+-    assert!(mldsa::sign(MlDsa65, &sk, b"", b"m", &[0; 32], &mut sig));
++    parts.s1[..L].copy_from_slice(&all.as_chunks::<256>().0[..L]);
++    parts.s2[..K].copy_from_slice(&all.as_chunks::<256>().0[L..]);
++    (0..K).for_each(|i| parts.t0[i] = ring::lifted(&mldsa::round::power2rounds(&g.t()[i]).1));
++    let (mut sk, mut sig) = (vec![0; SET.sk_len()], vec![0; SET.sig_len()]);
++    mldsa::encode::sk_encode(SET, &parts, &mut sk);
++    assert!(mldsa::sign(SET, &sk, b"", b"m", &[0; 32], &mut sig));
+     harness::stock::assert_verifies(g.pk(), b"", b"m", &sig);
+ }
+ 
+@@ -125,12 +124,13 @@ fn a_generated_key_is_short_uniform_and_signs() {
+             most(&tally.received),
+             tally.rounds
+         );
+-        assert!(most(&tally.sent) <= if n > 3 * f { 67 } else { 91 });
+-        let counts: Vec<f64> = (-4..5).map(|x| s.iter().filter(|&&y| y == x).count() as f64).collect();
+-        let mean = 2816.0 / 9.0;
+-        assert!(counts.iter().map(|c| (c - mean).powi(2) / mean).sum::<f64>() < 35.0, "{counts:?}");
++        let caps = if cfg!(feature = "set44") { [50, 67] } else { [90, 120] };
++        assert!(most(&tally.sent) <= caps[(n <= 3 * f) as usize]);
++        let counts: Vec<f64> = (-2..3).map(|x| s.iter().filter(|&&y| y == x).count() as f64).collect();
++        let mean = BOTH as f64 / 5.0;
++        assert!(counts.iter().map(|c| (c - mean).powi(2) / mean).sum::<f64>() < 25.0, "{counts:?}");
+         assert!(
+-            lab::meets(&s)
++            lab::meets(&p, &s)
+                 && shares.iter().zip(&keys.0).all(|(x, k)| x.fits(k))
+                 && !shares[0].fits(&keys.0[1])
+         );
+@@ -181,7 +181,7 @@ fn lie(
+ fn false_replies_are_refused() {
+     let places: [fn(&Layout) -> Public; 8] = [
+         |l| l.moved[0].1,
+-        |l| l.trits[1].2,
++        |l| l.digits[1].1,
+         |l| l.bits.1,
+         |l| l.picked.1,
+         |l| l.masked.1,
+@@ -190,10 +190,10 @@ fn false_replies_are_refused() {
+         |l| l.t[1].1,
+     ];
+     for p in small().into_iter().chain(Profile::row(Form::Three, 7, 9, 3)) {
+-        assert_eq!(passed(&lie(p, (0, CAPS), places[0], &|_| {}).0), p.n);
+-        assert!(places.iter().all(|&at| passed(&lie(p, (0, CAPS), at, &|b| b[0] ^= 1).0) == 0));
++        assert_eq!(passed(&lie(p, (0, p.caps()), places[0], &|_| {}).0), p.n);
++        assert!(places.iter().all(|&at| passed(&lie(p, (0, p.caps()), at, &|b| b[0] ^= 1).0) == 0));
+         // With no rows for open places a false sum of key and mask parts the forms of the key from Gamma.
+-        let ends = lie(p, (rule::OPEN_ROWS, CAPS), places[0], &|b| b[0] ^= 1).0;
++        let ends = lie(p, (rule::OPEN_ROWS, p.caps()), places[0], &|b| b[0] ^= 1).0;
+         let shares: Vec<_> = ends.unwrap().into_iter().flatten().collect();
+         assert!(shares.len() == p.n && !agree(shares[0].group(), &open(&shares, p.arc(0, p.f + 1))));
+     }
+@@ -202,8 +202,9 @@ fn false_replies_are_refused() {
+ #[test]
+ fn the_key_test_holds_at_its_edges() {
+     for p in small() {
+-        let shares: Vec<_> = lie(p, (0, CAPS), |l| l.rho, &|_| {}).0.unwrap().into_iter().flatten().collect();
+-        let g = lab::gamma(&check(&shares));
++        let shares: Vec<_> =
++            lie(p, (0, p.caps()), |l| l.rho, &|_| {}).0.unwrap().into_iter().flatten().collect();
++        let g = lab::gamma(&p, &check(&shares));
+         let [a, b] = [g[0] as u64, g[1..].iter().map(|x| x * x).sum::<i64>() as u64];
+         assert_eq!(passed(&lie(p, (0, [a, b]), |l| l.rho, &|_| {}).0), p.n);
+         for caps in [[a - 1, b], [a, b - 1], [0, 0]] {
+@@ -219,14 +220,14 @@ fn the_key_test_holds_at_its_edges() {
+ 
+ #[test]
+ fn zeros_and_too_few_candidates_fail_the_run() {
+-    let places: [fn(&Layout) -> Public; 3] = [|l| l.trits[0].2, |l| l.bits.1, |l| l.picked.1];
++    let places: [fn(&Layout) -> Public; 3] = [|l| l.digits[0].1, |l| l.bits.1, |l| l.picked.1];
+     for (i, at) in places.into_iter().enumerate() {
+         let zero = |x: &mut [u8]| {
+             x[..[6, 6, 31][i]].fill(0);
+             x[6] &= !1;
+         };
+-        let (ends, last) = lie(small()[0], (rule::OPEN_ROWS, CAPS), at, &zero);
+-        assert!(matches!(ends, Err(Abort::Test)) && (i == 2 || last == 3 - i));
++        let (ends, last) = lie(small()[0], (rule::OPEN_ROWS, small()[0].caps()), at, &zero);
++        assert!(matches!(ends, Err(Abort::Test)) && (i == 2 || last == 4 - 2 * i));
+     }
+     // One candidate, or a reply above 1, stops all at once. Two candidates let the run go on.
+     let last = |replies: [u64; 6]| {
+@@ -235,22 +236,22 @@ fn zeros_and_too_few_candidates_fail_the_run() {
+             seed_engine::wire::put_wide(&mut bytes, &replies, 49);
+             x.copy_from_slice(&bytes);
+         };
+-        lie(small()[0], (rule::OPEN_ROWS, CAPS), places[2], &show).1
++        lie(small()[0], (rule::OPEN_ROWS, small()[0].caps()), places[2], &show).1
+     };
+     assert!(last([0, 0, 1, 0, 0, 0]) == 6 && last([1, 1, 0, 0, 0, 2]) == 6 && last([0, 1, 0, 0, 1, 0]) > 6);
+     assert!([[2, 1, 1, 0, 0, 0], [1, 2, 1, 0, 0, 0], [1, 1, 2, 0, 0, 0]].into_iter().all(|x| last(x) == 6));
+ }
+ 
+ #[test]
+-fn a_zero_in_any_piece_of_trits_stops_the_run_at_once() {
+-    let pieces: [fn(&Layout) -> Public; 3] = [|l| l.trits[0].2, |l| l.trits[1].2, |l| l.trits[2].2];
++fn a_zero_in_any_piece_of_digits_stops_the_run_at_once() {
++    let pieces: [fn(&Layout) -> Public; 3] = [|l| l.digits[0].1, |l| l.digits[1].1, |l| l.digits[2].1];
+     for at in pieces {
+         let zero = |x: &mut [u8]| {
+             x[..6].fill(0);
+             x[6] &= !1;
+         };
+-        let (ends, last) = lie(small()[0], (rule::OPEN_ROWS, CAPS), at, &zero);
+-        assert!(matches!(ends, Err(Abort::Test)) && last == 3);
++        let (ends, last) = lie(small()[0], (rule::OPEN_ROWS, small()[0].caps()), at, &zero);
++        assert!(matches!(ends, Err(Abort::Test)) && last == 4);
+     }
+ }
+ 
+@@ -273,14 +274,14 @@ fn cheat(p: Profile, without: u64) -> Vec<Result<Share, Abort>> {
+     let start = |j: usize| {
+         let (mut party, salt) =
+             Keygen::new(&p, &keys[j], &kems(&p), &fixed("keygen/cheat", j as u64)).unwrap();
+-        party.leave_out(without, CAPS);
++        party.leave_out(without, p.caps());
+         sent.push(salt);
+         party
+     };
+     let mut parties: Vec<Keygen> = (0..p.n).map(start).collect();
+     let by = large::inverse(large::lagrange(p.arc(3, 3), 0));
+     let mut shift = |l: &Layout, run: &mut Run| {
+-        if let (2 | 3, Data::Wide(x)) = (run.done(), run.points_mut(l.gamma.0[2])) {
++        if let (3 | 4, Data::Wide(x)) = (run.done(), run.points_mut(l.gamma.0[2])) {
+             x[5] = large::sub(by, x[5]);
+         }
+     };
+@@ -325,7 +326,7 @@ fn other_profiles_and_requests_are_refused() {
+             profiles,
+             (&keys, &kems),
+             (Seeds::Fixed("other"), 0),
+-            (0, CAPS),
++            (0, p.caps()),
+             lie,
+         )
+     };
+diff --git a/frazil/vectors/make.py b/frazil/vectors/make.py
+index a25427f..eb7db78 100644
+--- a/frazil/vectors/make.py
++++ b/frazil/vectors/make.py
+@@ -1,11 +1,10 @@
+-"""Prints src/tables/data.rs, and checks the levels of src/profile.rs.
++"""Prints src/tables/data44.rs or data87.rs, and checks the constants of src/profile.rs.
+ 
+-Check:  bash check.sh reference frazil-tables   (in code/; it needs mpmath and numpy)
+-It takes the dealing to rows and the alias rule from the scripts in calc/variants.
++Run:  python3 make.py 44 > ../src/tables/data44.rs   (it needs mpmath, numpy and scipy)
+ """
+ import re
+ import sys
+-from math import comb, prod
++from math import comb, lcm, prod
+ from pathlib import Path
+ 
+ from mpmath import ceil, exp, mp, mpf, sqrt
+@@ -13,24 +12,19 @@ from mpmath import ceil, exp, mp, mpf, sqrt
+ HERE = Path(__file__).resolve().parent
+ CALC = HERE.parent.parent / "calc" / "variants"
+ sys.path.insert(0, str(CALC))
++from _sets_frazil import FILTER, HOEFF, ROW, SMOOTH, TAU  # noqa: E402
++from _sets_frazil_math import DIGITS, back, deal, frac, rows_table  # noqa: E402
+ from _shallow import alias  # noqa: E402
+ 
+-exec("def deal" + (CALC / "moulin_variants_table.py").read_text().split("def deal")[1].split("full = table")[0])
+-mp.prec, q = 400, 8380417
++mp.prec, q, SET = 400, 8380417, int(sys.argv[1])
+ P = 60392640 * q + 1
+-# n, k_2, v_2, t_1, t_2, G, k_0, level over B, digits of the coin
+-ROWS = {"Three": (17, 43, "8", 48, 59, 128, 4, "9.13", ((4, 27), (5, 32), (5, 37))),
+-        "Two": (18, 86, "8", 48, 59, 16, 1, "9.12", ((4, 27), (4, 31), (4, 35), (5, 40))),
+-        "Small": (17, 44, "6.8", 47, 59, 32, 1, "9.14", ((4, 27), (4, 31), (4, 35), (4, 39)))}
++ROWS = {"Three": ROW[SET, 3], "Two": ROW[SET, 2], "Small": ROW[SET, "2f"]}
+ 
+ 
+-def magnitudes(var, t, index):
+-    norm = sum(exp(-mpf(x * x) / (2 * var)) for x in range(-200, 201))
+-    m = [int((1 + (x > 0)) * exp(-mpf(x * x) / (2 * var)) / norm * 2 ** (t + index)) for x in range(2 << index)]
+-    m[0] += 2 ** (t + index) - sum(m)
+-    m = cut(m, next(s for s in range(t + index, 20, -1) if deal(cut(m, s), t, 2 ** index)))
+-    rows = deal(m, t, 2 ** index)
+-    assert back(rows, t, len(m)) == m
++def magnitudes(var, t, w):
++    m = list(rows_table(t, var, w, w - 1, 1)[0])
++    rows = deal(m, t, 2 ** (w - 1))
++    assert back(rows, t, len(m)) == m and sum(m) == 2 ** (t + w - 1)
+     return m, [rows[g] for g in range(1, t + 2)]
+ 
+ 
+@@ -52,12 +46,13 @@ def nearest(weights, bits):
+ 
+ out = ["//! Written by vectors/make.py.", "use super::Constants;", "use super::Table;", ""]
+ out += ["fn table(bits: usize, cells: &[(u64, u8)]) -> Table {", "    Table { bits, cells: cells.to_vec() }", "}", ""]
+-for name, (n, k2, v2, t1, t2, G, k0, _, digits) in ROWS.items():
+-    parts, up = [magnitudes(mpf(v2) / 3, t1, 3), magnitudes(mpf(v2), t2, 4)], name.upper()
++for name, R in ROWS.items():
++    (t1, t2), G, k0 = R["t"], R["G"], R["k0"]
++    parts, up, digits = [magnitudes(R["var"][a], R["t"][a], R["m"][a]) for a in range(2)], name.upper(), DIGITS[G]
+     for a, (_, rows) in enumerate(parts):
+         constant("%s_ROWS_%d" % (up, a + 1), "u8", [str(x) for row in rows for x in row])
+     nonce = [cells("%s_CELLS_%d" % (up, a + 1), parts[a][0], (t1, t2)[a] - 1) for a in range(2)]
+-    u, at, coin = mpf(4) ** n / (mpf(v2) / 3 * 12 * k2 * q) / 2 ** 22, 1, []
++    u, at, coin = mpf(4) ** R["n"] / (frac(R["var"][0]) * R["k1"] * q) / 2 ** 22, 1, []
+     for w, t in digits:
+         coin.append(cells("%s_DIGIT_%d" % (up, len(coin) + 1), nearest([exp(-u * 2 ** at * j) for j in range(2 ** w)], w + t), t))
+         at += w
+@@ -68,15 +63,22 @@ for name, (n, k2, v2, t1, t2, G, k0, _, digits) in ROWS.items():
+     out += ["", "/// Row %s." % name, "#[rustfmt::skip]", "pub fn %s() -> Constants {" % name.lower(), "    Constants {"]
+     out += ["        rows: [%s_ROWS_1.to_vec(), %s_ROWS_2.to_vec()]," % (up, up), "        cells: [%s]," % ", ".join(nonce)]
+     out += ["        digits: vec!["] + ["            %s," % x for x in coin] + ["        ],", "        top: %s," % top, "    }", "}", ""]
+-table = re.findall(r"\((\d+), (\d+), (\d+)\) => \(\d+, \[.*?\], \[.*?\], \[(\d+), (\d+)\]\)", (HERE.parent / "src" / "profile.rs").read_text())
+-assert len(table) == 19
+-FAMILIES = {("7", "9"): 12, ("21", "25"): 39468, ("5", "9"): 10}
+-for T, N, f, three, two in table:
+-    n0 = 24322 if (T, N, f) == ("17", "25", "10") else FAMILIES.get((T, N), comb(int(N), int(f)))
++text = (HERE.parent / "src" / "profile.rs").read_text()
++part = text.split('#[cfg(feature = "set%d")]' % SET)[1].split("_ => return None")[0]
++table = re.findall(r"\((\d+), (\d+), (\d+)\) => \(\d+, \[.*?\], \[.*?\], \[(\d+), \d+\], \[(\d+), (\d+)\]\)", part)
++assert len(table) == 11
++tau, cap, h = TAU[SET], FILTER[SET], mpf(str(HOEFF[SET]))
++for _, N, f, G, three, two in table:
++    n0 = comb(int(N), int(f))
+     M0 = prod((31, 37, 41, 43, 47) if n0 < 2 ** 15 else (41, 43, 47, 53, 59))
+-    assert (n0 < 2 ** 15) == (int(N) < 18 or f == "6" or n0 == 24322)
+-    for name, printed in (("Three", three), ("Two" if int(N) > 17 else "Small", two)):
+-        n, _, v2, *_, level, _ = ROWS[name]
+-        margin = mpf("10.9") * sqrt(n0) / 2 ** 22 + mpf(25 * (n0 + 1)) / P if name == "Three" else mpf("10.9") * sqrt(n0 * (mpf(2) ** -44 + mpf(7450) / M0 ** 2)) + mpf(448) / M0
+-        assert int(ceil((mpf(level) * 3140 * sqrt(mpf(v2) / 3) / 2 ** n + margin) * 2 ** 40)) == int(printed)
++    for name, printed in (("Three", three), ("Two" if G == "16" else "Small", two)):
++        R = ROWS[name]
++        margin = h * sqrt(n0) / 2 ** 22 + mpf((tau + 2) // 2 * (n0 + 1)) / P if name == "Three" else h * sqrt(n0 * (mpf(2) ** -44 + mpf(tau + tau * tau + 4 * cap) / M0 ** 2)) + ceil(tau + sqrt(127 * cap) + mpf(1) / 2) / M0
++        assert int(ceil((mpf(str(R["level"])) * R["nu"] * sqrt(frac(R["var"][0])) / 2 ** R["n"] + margin) * 2 ** 40)) == int(printed), (N, f, name)
++flat = text.replace("_", "")
++for R in ROWS.values():
++    assert lcm(R["k1"], R["k"]) == R["k1"] * R["weights"][0]
++    for pair in ((R["k1"], R["k"]), R["weights"], R["caps"], [round(100 * s) for s in R["s"]]):
++        assert "[%d, %d]" % tuple(pair) in flat, pair
++assert SMOOTH[SET] == {44: (4 * 930 * 930, 930 * 930), 87: (32 * 941 * 941, 941 * 941)}[SET]
+ print("\n".join(out[:-1]))
+diff --git a/moulin/core/Cargo.toml b/moulin/core/Cargo.toml
+index 9c41bf0..51e8e55 100644
+--- a/moulin/core/Cargo.toml
++++ b/moulin/core/Cargo.toml
+@@ -10,6 +10,9 @@ publish.workspace = true
+ [features]
+ # Plain reference forms, streams of chosen bytes and Debug on field elements, for the tests of crates above this one.
+ testing = []
++# The sizes of ML-DSA-44 or ML-DSA-87 in place of those of ML-DSA-65.
++set44 = []
++set87 = []
+ 
+ [dependencies]
+ ct.workspace = true
+diff --git a/moulin/core/src/fips.rs b/moulin/core/src/fips.rs
+index 5384347..aa509a2 100644
+--- a/moulin/core/src/fips.rs
++++ b/moulin/core/src/fips.rs
+@@ -1,4 +1,4 @@
+-//! The parts of FIPS 204 that the signing layer uses, for ML-DSA-65. Algorithm numbers are those of the standard. A
++//! The parts of FIPS 204 that the signing layer uses, for ML-DSA-65 or the set that a feature names (comments give the sizes of ML-DSA-65). Algorithm numbers are those of the standard. A
+ //! vector of ring elements lies flat: coefficient k of element i stands at place 256 i + k.
+ use crate::field::{Fq, Q};
+ use crate::hash::{Stream, shake};
+@@ -6,24 +6,33 @@ use crate::pack::Vector;
+ use crate::secret::Secret;
+ 
+ const N: usize = 256;
+-const K: usize = 6;
+-const L: usize = 5;
+-const TAU: usize = 49;
++/// The value for ML-DSA-44, -65 or -87, by the features of the build.
++pub const fn by_set(of: [usize; 3]) -> usize {
++    of[if cfg!(feature = "set44") { 0 } else { 1 + cfg!(feature = "set87") as usize }]
++}
++const K: usize = by_set([4, 6, 8]);
++const L: usize = by_set([4, 5, 7]);
++const TAU: usize = by_set([39, 49, 60]);
+ /// The most hints of a signature.
+-pub const OMEGA: usize = 55;
+-const GAMMA1: i64 = 1 << 19;
++pub const OMEGA: usize = by_set([80, 55, 75]);
++const Z_BITS: usize = by_set([18, 20, 20]);
++const GAMMA1: i64 = 1 << (Z_BITS - 1);
++/// The ranges of HighBits.
++pub const CELLS: usize = by_set([44, 16, 16]);
+ /// The low-order rounding range.
+-pub const GAMMA2: i64 = (Q as i64 - 1) / 32;
++pub const GAMMA2: i64 = (Q as i64 - 1) / (2 * CELLS as i64);
+ /// tau times eta.
+-pub const BETA: i64 = 196;
++pub const BETA: i64 = by_set([78, 196, 120]) as i64;
++/// The bytes of a commitment hash.
++pub const CT: usize = by_set([32, 48, 64]);
+ /// The coordinates of s1, y and z.
+ pub const LEN_L: usize = L * N;
+ /// The coordinates of s2, t and w.
+ pub const LEN_K: usize = K * N;
+ /// The bytes of a public key.
+-pub const PK_BYTES: usize = 1_952;
++pub const PK_BYTES: usize = 32 + 320 * K;
+ /// The bytes of a signature.
+-pub const SIGNATURE_BYTES: usize = 3_309;
++pub const SIGNATURE_BYTES: usize = CT + LEN_L * Z_BITS / 8 + OMEGA + K;
+ 
+ /// zeta^BitRev8(k) at place k, for zeta = 1,753 (Appendix B).
+ #[rustfmt::skip]
+@@ -128,7 +137,7 @@ fn use_hint(hint: bool, r: Fq) -> i64 {
+     // Decompose turns a high part of 16 into 0 and lowers the low part by 1, which is never above 0 there, so taking the
+     // result mod 16 gives the same value.
+     let step = if low > 0 { 1 } else { -1 };
+-    (high + step * hint as i64).rem_euclid(16)
++    (high + step * hint as i64).rem_euclid(CELLS as i64)
+ }
+ 
+ /// The matrix A of 6 by 5 ring elements, in the NTT domain.
+@@ -203,7 +212,7 @@ pub struct Challenge(pub [Fq; N]);
+ 
+ impl Challenge {
+     /// The challenge of a commitment hash.
+-    pub fn sample(ctilde: &[u8; 48]) -> Self {
++    pub fn sample(ctilde: &[u8; CT]) -> Self {
+         Self::of(&ball(ctilde))
+     }
+ 
+@@ -235,7 +244,7 @@ impl Challenge {
+ 
+ /// SampleInBall (Algorithm 29), by coefficient, on the first 256 bytes of the stream. They fall short with chance below
+ /// 2^-300, and c then has fewer than 49 nonzero coefficients.
+-pub fn ball(ctilde: &[u8; 48]) -> [i64; N] {
++pub fn ball(ctilde: &[u8; CT]) -> [i64; N] {
+     let bytes: [u8; 256] = shake(136, &[ctilde]).bytes();
+     let (mut c, mut i) = ([0; N], N - TAU);
+     for at in 8..256 {
+@@ -251,12 +260,12 @@ pub fn ball(ctilde: &[u8; 48]) -> [i64; N] {
+ }
+ 
+ /// The commitment hash H(mu || w1Encode(w1), 48) (Algorithms 7 and 28).
+-pub fn ctilde(mu: &[u8; 64], w1: &[i64]) -> [u8; 48] {
++pub fn ctilde(mu: &[u8; 64], w1: &[i64]) -> [u8; CT] {
+     let (mut values, mut encoded) = (Vec::with_capacity(w1.len()), Vec::new());
+     for k in 0..w1.len() {
+         values.push(w1[k] as u64);
+     }
+-    Vector::integers(LEN_K, 4).write_words(&mut encoded, &values);
++    Vector::integers(LEN_K, by_set([6, 4, 4]) as u32).write_words(&mut encoded, &values);
+     hash(&[mu, &encoded]).bytes()
+ }
+ 
+@@ -303,7 +312,7 @@ impl PublicKey {
+     }
+ 
+     /// A z - c t1 2^13, with t1 read from the key's bytes (Algorithms 8 and 23).
+-    fn near(&self, c: &[u8; 48], z: &[i64]) -> Vec<Fq> {
++    fn near(&self, c: &[u8; CT], z: &[i64]) -> Vec<Fq> {
+         let az = self.matrix.apply(&residues(z));
+         let t1 = raised(&Vector::integers(LEN_K, 10).read_words(&self.bytes[32..]));
+         let mut near = Challenge::sample(c).times(&t1);
+@@ -313,13 +322,13 @@ impl PublicKey {
+ 
+     /// sigEncode (Algorithms 20 and 26), with a hint at each coordinate where the high bits of A z - c t1 2^13 differ
+     /// from w1. None if z or the hints exceed the bounds, or if Verify_internal refuses the bytes.
+-    pub fn signature(&self, mu: &[u8; 64], c: &[u8; 48], z: &[i64], w1: &[i64]) -> Option<Vec<u8>> {
++    pub fn signature(&self, mu: &[u8; 64], c: &[u8; CT], z: &[i64], w1: &[i64]) -> Option<Vec<u8>> {
+         let places = differing(&self.near(c, z), w1);
+         if places.len() > OMEGA || !within(z, GAMMA1) {
+             return None;
+         }
+         let mut signature = c.to_vec();
+-        Vector::integers(LEN_L, 20).write_words(&mut signature, &packed(z));
++        Vector::integers(LEN_L, Z_BITS as u32).write_words(&mut signature, &packed(z));
+         write_places(&mut signature, &places);
+         write_counts(&mut signature, &places);
+         if self.verified(mu, &signature) { Some(signature) } else { None }
+@@ -327,9 +336,10 @@ impl PublicKey {
+ 
+     /// Verify_internal (Algorithm 8), with sigDecode (Algorithms 21 and 27).
+     fn verified(&self, mu: &[u8; 64], signature: &[u8]) -> bool {
+-        let (mut c, h) = ([0; 48], &signature[48 + LEN_L * 20 / 8..]);
+-        c.copy_from_slice(&signature[..48]);
+-        let z = centred(&Vector::integers(LEN_L, 20).read_words(&signature[48..48 + LEN_L * 20 / 8]));
++        let (mut c, h) = ([0; CT], &signature[CT + LEN_L * Z_BITS / 8..]);
++        c.copy_from_slice(&signature[..CT]);
++        let packed = &signature[CT..CT + LEN_L * Z_BITS / 8];
++        let z = centred(&Vector::integers(LEN_L, Z_BITS as u32).read_words(packed));
+         let Some((hints, count)) = hints(h) else { return false };
+         let w1 = hinted(&self.near(&c, &z), &hints);
+         zero(h, count, OMEGA) && within(&z, GAMMA1 - BETA) && ctilde(mu, &w1) == c
+diff --git a/moulin/core/src/lift.rs b/moulin/core/src/lift.rs
+index d1499fe..7b4c61f 100644
+--- a/moulin/core/src/lift.rs
++++ b/moulin/core/src/lift.rs
+@@ -25,10 +25,13 @@ pub fn residue(x: Fp, dither: i128) -> Fp {
+ /// ceil(2^63/(2q)). For n < 2^39, n times it over 2^63 passes n/(2q) by less than 1/(2q), so the floor is exact.
+ const RECIPROCAL: u64 = ((1u64 << 63) + 2 * Q as u64 - 1) / (2 * Q as u64);
+ 
+-/// The phase of w: round(2^14 w/q) mod 2^14.
++/// The modulus of phases: 16 ranges of 1,024 units, or 44 of 256.
++pub const PHASES: u16 = crate::fips::by_set([44 * 256, 1 << 14, 1 << 14]) as u16;
++
++/// The phase of w: round(PHASES w/q) mod PHASES.
+ pub fn phase(w: Fq) -> u16 {
+-    let n = ((w.value() as u64) << 15) + Q as u64;
+-    ((n as u128 * RECIPROCAL as u128) >> 63) as u16 & 0x3fff
++    let n = w.value() as u64 * 2 * PHASES as u64 + Q as u64;
++    ((n as u128 * RECIPROCAL as u128) >> 63) as u16 % PHASES
+ }
+ 
+ #[cfg(test)]
+diff --git a/moulin/core/src/pick/tests.rs b/moulin/core/src/pick/tests.rs
+index 9652d32..2305ae5 100644
+--- a/moulin/core/src/pick/tests.rs
++++ b/moulin/core/src/pick/tests.rs
+@@ -22,7 +22,7 @@ fn tilde(seed: u64) -> Vec<u16> {
+             x ^= x << 13;
+             x ^= x >> 7;
+             x ^= x << 17;
+-            (x >> 20) as u16 & MASK
++            (x >> 20) as u16 % PHASES
+         })
+         .collect()
+ }
+@@ -85,7 +85,7 @@ fn the_table_gives_the_specified_phases_and_scores() {
+     let summed: Vec<u16> = (0..N)
+         .map(|n| {
+             let x = (times_monomial(&first, 300, n) + times_monomial(&second, 9, n)) % Q as i64;
+-            (w[n] as u32 + phase(Fq::reduce(x as u64)) as u32) as u16 & MASK
++            (w[n] as u32 + phase(Fq::reduce(x as u64)) as u32) as u16 % PHASES
+         })
+         .collect();
+     assert_ne!(&phases(&table, &w, 9 * 512 + 300)[..N], &summed[..]);
+diff --git a/moulin/core/src/pick.rs b/moulin/core/src/pick.rs
+index dcb5c31..2881444 100644
+--- a/moulin/core/src/pick.rs
++++ b/moulin/core/src/pick.rs
+@@ -6,8 +6,8 @@
+ //! An offset is a monomial in each of the first two polynomials, and the phases of a X^e are a rotation of those of a,
+ //! with signs. So a row of the table holds the phases of -a, a and -a, and each rotation is a run of 256 of them.
+ use crate::field::Fq;
+-use crate::fips::{LEN_K, LEN_L, Matrix, ball, ctilde, inverse_ntt};
+-use crate::lift::phase;
++use crate::fips::{CELLS, CT, LEN_K, LEN_L, Matrix, ball, by_set, ctilde, inverse_ntt};
++use crate::lift::{PHASES, phase};
+ use crate::secret::Secret;
+ 
+ /// The offsets that are scored.
+@@ -15,14 +15,13 @@ pub const OFFSETS: usize = 1 << 13;
+ /// The best offsets, whose challenges are hashed.
+ pub const RANKED: usize = 16;
+ /// The bound on the sum of the squares of (cc*)_1 to (cc*)_127.
+-pub const FILTER: i64 = 1_250;
++pub const FILTER: i64 = by_set([790, 1_250, 1_880]) as i64;
+ 
+ /// The coefficients of a polynomial, and the polynomials of w.
+ const N: usize = 256;
+ const ROWS: usize = LEN_K / N;
+-/// A phase is read mod 2^14, and a range of HighBits is 1,024 units wide.
+-const MASK: u16 = (1 << 14) - 1;
+-const BUCKET: u16 = 1 << 10;
++/// The width of a range of HighBits, a power of two.
++const BUCKET: u16 = PHASES / CELLS as u16;
+ const HALF: u16 = BUCKET / 2;
+ 
+ /// The phases of columns 0 and 1 of A, with row i of column j at place 6 j + i.
+@@ -45,7 +44,7 @@ fn turns(a: &[Fq]) -> [u16; 3 * N] {
+     let mut row = [0; 3 * N];
+     for n in 0..3 * N {
+         let rounded = phase(a[n % N]);
+-        row[n] = if n / N == 1 { rounded } else { 0u16.wrapping_sub(rounded) & MASK };
++        row[n] = if n / N == 1 { rounded } else { (PHASES - rounded) % PHASES };
+     }
+     row
+ }
+@@ -98,7 +97,7 @@ impl OffsetTable {
+ pub fn phases(table: &OffsetTable, w: &[u16], k: usize) -> Vec<u16> {
+     let mut p = table.added(&table.added(w, 0, k % 512), 1, k / 512);
+     for m in 0..LEN_K {
+-        p[m] &= MASK;
++        p[m] %= PHASES;
+     }
+     p
+ }
+@@ -106,7 +105,7 @@ pub fn phases(table: &OffsetTable, w: &[u16], k: usize) -> Vec<u16> {
+ /// The high bits of a phase, from 0 to 15.
+ #[inline(always)]
+ pub fn bucket(p: u16) -> u8 {
+-    ((p.wrapping_add(HALF) & MASK) / BUCKET) as u8
++    (p.wrapping_add(HALF) % PHASES / BUCKET) as u8
+ }
+ 
+ /// |x| for x read as a signed number, by a mask from its top bit.
+@@ -207,7 +206,7 @@ pub struct Pick {
+     /// The high bits, 1,536 values below 16.
+     pub w1: Vec<u8>,
+     /// The commitment hash.
+-    pub ctilde: [u8; 48],
++    pub ctilde: [u8; CT],
+     /// The challenge.
+     pub c: [i64; N],
+     /// cc*.

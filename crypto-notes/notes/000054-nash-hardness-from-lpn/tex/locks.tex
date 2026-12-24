@@ -1,0 +1,54 @@
+\section{Making the boxes}\label{sec:locks}
+An exponentially large tree cannot be written down, so the shares are values of pseudorandom functions, with one key at each level. Each level also has a public program. Given an address $p$ and a guess $w$, this program returns $s_p$ if $w=w_p$. It contains the key of that level, to compute the shares, and the key of the level below, to compute the combinations. The published form of these programs must hide the changes made in the proof.
+
+\subsection{What LPN gives}
+An indistinguishability obfuscator hides the difference between any two equivalent circuits of the same size. For circuits with logarithmically many inputs, one trivial way of doing this is to print the truth table. If LPN is polynomially hard, a \emph{compressing obfuscator} can do it with far fewer gates than the truth table has entries \cite{note-pke-from-three-xors,note-io-from-lpn}. We use only this conclusion. Its proof, which is long, exploits the fact that a matrix of LPN samples looks random, although its noiseless part has low rank and its errors are rare enough to have low rank in every small block. This is our reason for assuming low noise: at a constant rate, the size of the obfuscator is quasi-polynomial.
+
+Compression means that the obfuscator itself fits into a truth table, as a list of its gates in garbled form. That gives one obfuscated program the ability to produce others, and \cite{note-pke-from-small-obfuscator} uses this ability to encode a program that reads a long input one bit at a time. The encoding represents each state of the program by a small obfuscation. From it, anyone can derive the obfuscations of the two next states.
+
+The security proof of this encoding has a loss for every input prefix that leaves two programs in different states. Two equivalent programs may differ on exponentially many prefixes, so general obfuscation by this method needs subexponential hardness. The encoding is secure under polynomial hardness if the two programs compute the same function and their states differ only along one input $z$, so that any other input brings them into the same state the moment it departs from $z$. This guarantee is called \emph{path hiding}.
+
+\subsection{A lock that gives up early}
+Because we plan to use path hiding, each box should exist along only one input. This happens naturally while the program reads the address. We use the tree-shaped pseudorandom function of Goldreich, Goldwasser and Micali \cite{GGM86}, in which each bit narrows the keys to the addresses that begin with the bits read so far. After an input departs from $p$, its remaining keys know nothing about the box at $p$.
+
+When the address has been read, the state holds $w_p$ and $s_p$. A careful programmer would now read to the end of the guess before comparing, but that would carry both secrets along all $2^d$ guesses. Removing them from so many paths would be too expensive for the proof, so we compare each bit as it arrives. The first wrong bit sends the program to a fixed state $\bot$ that retains no information (Figure~\ref{fig:lock}). A password checker that did this would have the classic timing leak. In our program giving up early will prove harmless, because no one can watch the state.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[on/.style={box,fill=black!12,minimum width=1.75cm,minimum height=1cm},off/.style={box,minimum width=1.75cm,minimum height=1cm},x=2.65cm]
+\node[on] (n0) at (0,0) {keys for\\all boxes};
+\node[on] (n1) at (1,0) {keys for\\$10$, $11$};
+\node[on] (n2) at (2,0) {expect $011$,\\hold $s_p$};
+\node[on] (n3) at (3,0) {expect $11$,\\hold $s_p$};
+\node[on] (n4) at (4,0) {expect $1$,\\hold $s_p$};
+\node[on] (n5) at (5,0) {output $s_p$};
+\node[off] (m0) at (0,-1.8) {keys for\\$00$, $01$};
+\node[off] (m1) at (1,-1.8) {keys for\\$11$};
+\foreach \i in {2,3,4} \node[off] (m\i) at (\i,-1.8) {$\bot$};
+\foreach \i/\j/\b/\c in {0/1/1/0,1/2/0/1,2/3/0/1,3/4/1/0,4/5/1/0}
+  {\draw[arr] (n\i) -- node[note,above] {$\b$} (n\j); \draw[arr] (n\i) -- node[note,right] {$\c$} (m\i);}
+\draw[decorate,decoration={brace,amplitude=5pt}] (0,0.7) -- node[note,above=5pt] {reading the address} (1.97,0.7);
+\draw[decorate,decoration={brace,amplitude=5pt}] (2.03,0.7) -- node[note,above=5pt] {reading the guess} (5,0.7);
+\end{tikzpicture}
+\caption{The box with address $p=10$ and combination $011$. Only the shaded states know anything about it. Welding it shut leaves the lower row as it is.}\label{fig:lock}
+\end{figure}
+
+The box now exists along the single input $z=(p,w_p)$, and all states off that path stay as they are when the box is welded shut.
+
+\subsection{A spare box}\label{sec:spare-idea}
+The argument needs one more piece. Path hiding compares programs that compute the same function, but welding changes the output at $z$. We have yet to use the fact that $z$ is random and secret.
+
+We adapt the hidden triggers of Sahai and Waters \cite{SW14}. A \emph{single} box, known as a digital locker \cite{CD08}, is easy to make. Encrypt its share under a key derived from $z$, with a run of zeros in front to signal a successful decryption. The ciphertext looks like a random string, so we give every program a random string $v$ and call this its \emph{spare box}. On each input the program derives a key and tries to decrypt $v$. If the result begins with the zeros, the part after them overrides the program's usual output. In the real instance $v$ is uniform, and almost surely no input opens it. The proof uses it to remove a box in three moves.
+\begin{enumerate}
+\item \emph{Copy} the box into the spare: replace $v$ with a ciphertext that opens at $z$.
+\item \emph{Remove} the original. The output at $z$ now comes from the spare, so the function does not change and path hiding applies.
+\item \emph{Replace} $v$ with a random string again. The box is gone.
+\end{enumerate}
+
+The key at $z$ has to look random in both the first and last moves, but the circumstances are opposite. During the first, $z$ is not secret, since it is still written in the original lock. During the last, the rule for deriving keys is not secret, since the program needs it to open the spare. We provide for both occasions with a key that is the sum of two terms, one for each:
+\[\kappa[z]+Hz.\]
+The first term is a pseudorandom function of $z$ with key $\kappa$. While the output comes from the original box, we can use path hiding to take the value $\kappa[z]$ out of the program, and once removed it looks random. The second term is a random linear hash of $z$. After the original is gone, $z$ appears nowhere else, and its $d$ random bits make the key nearly uniform even if $\kappa$ and $H$ are known. We set $d$ to three times the length of a key so that this holds.
+
+Thus a lock with an unknown random combination is indistinguishable from one that rejects everything. In particular, nothing about the combination leaks when the lock gives up early. Lockable obfuscation \cite{GKW17,WZ17} offers a guarantee of this kind from learning with errors, for a lock placed behind any program.
+
+The same device lets us empty the first leaf. The random secret is now the address of the leaf, and we make the spare an empty box that opens there. Since the spare takes precedence, the true share is never output, and we can remove it using path hiding.

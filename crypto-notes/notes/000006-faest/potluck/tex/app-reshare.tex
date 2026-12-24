@@ -1,0 +1,44 @@
+\subsection{Resharing and importing a key}\label{app:reshare}
+
+One protocol covers three tasks: refreshing the shares, replacing a lost share, and moving the key from a $t$-of-$n$ to a $t'$-of-$n'$ sharing. Following the redistribution scheme of Desmedt and Jajodia~\cite{DJ97}, some of the old holders (the \emph{senders}) share their shares among the new \emph{members}, by which we mean the new holders and any helpers without a share. Only the new members run the functionality $\Fabb$. The protocol realising it therefore needs to tolerate $t'-1$ corruptions and not $t+t'-2$.
+
+\paragraph{The protocol.} An attempt has a fresh identifier, which becomes the name of the new sharing. It lists the \emph{terms}: $\pk=(x,y)$, $\vid$, the identities and roles of the new members, the permitted committees, and $t'$ with $1\le t'\le n'$. Besides the terms, it lists the old sharing, at least $t$ senders, and the distinct Shamir points that the senders claim. All messages carry the identifier and are sent over private authenticated channels. A party joins an attempt at most once, and only if its caller has authorised the terms. An old member also checks its own sharing and point, but the claims of others are not checked.
+\begin{enumerate}[nosep,leftmargin=2.2em]
+\item Each sender multiplies its shares of $\mathbf k=(k,\xi,\theta)$ by its Lagrange coefficient. It splits the result into uniform summands and sends one summand to each new member.
+\item A new member waits until it has a summand from every sender, and inputs the sum of these summands to $\Fabb$. The functionality adds its inputs to obtain $\mathbf k'=(k',\xi',\theta')$ and continues only if this triple passes step P2.
+\item The functionality opens $F_x(k')$ and the product of the first two bits of $k'$. If these are $y$ and $0$, then $k'$ is \emph{valid}, in which case $\Fabb$ deals it with a fresh $\xi$. The new holders also generate fresh keys $K_{ij}$.
+\item Each new member stores its state durably and then confirms to every participant that it has done so. Once an old member that has joined holds all the confirmations, it erases its state.
+\end{enumerate}
+Step~3 may come only after the check in step~2. Run earlier, it would reveal $F_x$ on related keys. For an import, the code either runs steps 3 and~4 on the owner's input or has the owner deal the key locally.
+
+\paragraph{Security.} We treat the members of different sharings as different parties. Every attempt or import that an honest party joins counts as a sharing, whether it completes or aborts. $\Fpre$ and $\Fsig$ handle all these sharings, each with its own threshold, and show the adversary each authorisation. Through them the adversary can also \emph{retire} a holder, which learns that it has been retired and takes no further input.
+There are two reasons to count every attempt. A single sender that authorises an attempt whose members are all corrupt reveals its share to the adversary. In addition, the shares of an aborted attempt can be shares of the true key up to the moment they are erased.
+
+\begin{proposition}[Resharing]\label{prop:reshare}
+Suppose that corruptions are static, that each sharing has fewer corrupt members than its threshold, that the environment respects single use and authorises only the true $\pk$ and $\vid$, and that honest parties join at most $N_{\mathsf{rs}}$ attempts. Then \cref{thm:uc,thm:tsuf} hold if sessions, requests and PRF keys are counted over all sharings and $4N_{\mathsf{rs}}/2^\secp+\adv{pre-key}(\B'')$ is added to $\eps_{\mathsf{thr}}$. The last term is the probability that $\B''$ finds a valid key in the game of \cref{def:pre}, and so can forge; $\B''$ runs the environment and the simulator once.
+\end{proposition}
+
+\begin{proof}
+\Cref{lem:online} treats each session separately and involves no key share, so only \cref{lem:keycheck} needs to be extended. For each sharing we pick a set of holders that contains the corrupt ones and has one member fewer than the threshold, and we call their shares the \emph{free} shares. The free shares are uniformly distributed and independent of the dealt triple. Every other share is a public multiple of that triple plus a linear function of the free shares.
+
+\emph{What $\Fabb$ receives.} Suppose that no key other than $k$ has been dealt so far. Because at least one new member is honest, the summands that honest senders send to corrupt members are uniform and independent of all shares. The functionality $\Fabb$ waits for all honest members, so $\mathbf k'$ is the sum of three parts: the honest senders' weighted shares, which all belong to one sharing; the summands that passed between honest and corrupt parties; and the corrupt inputs. It follows that $\mathbf k'=g\,\mathbf k+e$ for some $g\in\KK$ and $e=(e_k,e_\xi,e_\theta)$ that can be computed from the free shares and the environment's view and messages. False claims to points can make $g\ne1$. Step~2 opens $\omega\cdot\varphi(\xi)$, where
+\[\varphi(Z)=g\,(Z^3+kZ)+e_\theta+(gZ+e_\xi)^3+(gZ+e_\xi)(gk+e_k).\]
+There are three cases.
+\begin{itemize}[nosep]
+\item If $g=1$ and $e=0$, or if the owner imports, $\Fabb$ opens only $y$ and zeros and then deals $k$.
+\item If $g=0$, or if anyone else imports, $\Fabb$ runs on a known $e$, and it deals only in the event $\mathsf{Key}$ that $e_k$ is valid. We need to exclude this event, since $\pk$ may have a second valid key.
+\item Otherwise, for every $k$, $\varphi$ is a non-zero polynomial. When $g=1$ it is the polynomial of \cref{lem:keycheck}; when $g\notin\{0,1\}$, its coefficient of $Z^3$ is $g(1+g)^2$.
+\end{itemize}
+
+\emph{Simulation.} Once the PRF has been replaced, we pick a bit $b$ and let the experiment halt with output $b$ on $\mathsf{Key}$. This can only make output $b$ more likely. We change presigning as in \cref{lem:keycheck}, and in the third case $\Fabb$ now opens a uniform $\omega'$ and stops. After these changes $\Fabb$ never deals a key other than $k$, and $k$, the view and all $(g,e)$ are jointly independent of every $\xi$. An attempt can deviate from the real one only if $\varphi(\xi)=0$ or $\omega'=0$. This has probability at most $4/2^\secp$, even if the environment is unbounded. The simulator reproduces the changed experiment. To do so, it draws the free shares and the corrupt members' summands, follows the three cases, retires the holders that erase, and stops on $\mathsf{Key}$. With \cref{lem:online} we get, for either $b$,
+\[\Pr[\text{real output is }b]\le\Pr[\text{ideal output is }b]+\Pr[\mathsf{Key}\text{ in the ideal world}]+\eps_{\mathsf{thr}}+4N_{\mathsf{rs}}/2^\secp.\]
+Finally, $\B''$ plays $\Fsig$ as in the proof of \cref{thm:tsuf}; on $\mathsf{Key}$ it outputs $e_k$.
+\end{proof}
+
+\paragraph{Refreshing the shares.} A machine that continues in the group is treated as two parties only if it first erases its entire old state (shares, summands, MPC state, the $K_{ij}$ and its seeds), and this erasure discards the pool. The channels need the same separation, to keep an earlier corruption from compromising the new channels and a later one from revealing the old traffic. A corruption between joining and erasing is charged to both sharings. An owner that is also a holder has to be honest until it has erased $k$ and the values it dealt. The static bound thus covers an adversary that moves between sharings on a schedule fixed at the start. With adaptive corruptions we have a bound for unforgeability only, and the factor of \cref{cor:guess} is lost once per sharing, including aborted ones. For 2-of-3 without helpers this is two bits per sharing, and the example bound of \cref{sec:e2e-bound} passes~1 at 22 sharings.
+
+\paragraph{Confirmation and erasure.} No consensus is needed for resharing. Key generation ends with the confirmations of step~4 just as resharing does, and a party publishes $\pk$ only once it has received all of them~\cite[\S3]{ep:2020/1052}. By confirming to some parties but not to others, a corrupt member can leave honest parties in disagreement about whether an attempt succeeded. The bounds take this into account, together with competing attempts.
+
+On holding all the confirmations, a sender or new member also erases any other sharing of this key that it held at the time it joined (the code relies on the operator to name these). In no other case is a share erased. As a result, barring the event $\mathsf{Key}$, a sharing is only ever erased in favour of one dealt later, and the honest holders of the newest confirmed sharing retain their shares. These holders are enough to act as senders when $n'\ge2t'-1$.
+
+Progress is not guaranteed by the protocol: any participant can stall an attempt, and a corrupt member can confirm and then block presigning. Nor does a party learn whether the others have erased their state. Until they have done so, the adversary can still make use of stolen old shares, and the old pool is still subject to single use.

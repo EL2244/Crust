@@ -1,0 +1,12 @@
+import CoordinatorBinary.Bin.PhaseCoordX64Data
+import CoordinatorBinary.Src
+import MoulinBinary.BinKit
+/-! The check of some functions. -/
+namespace Threshold.Processor.PhaseCoordX64
+open Small
+open Lang
+
+def keys7 : List Nat := [8241432722408435300, 114759184840037, 448445445235, 7664971961716598131, 32193027786040435, 2109802284379376283252, 29941309576604004, 32193096690136179, 456867670902, 116957889720441, 1650551916, 116958072763493, 491227866467, 8241425068776449380, 7664974208000156523, 1962232560511218709352, 32193126855571315, 1634563436, 1650549611, 456867670896]
+theorem fns7 : keys7.all (data.fnOk data.wide srcPhaseCoord) = true := by decide +kernel
+
+end Threshold.Processor.PhaseCoordX64

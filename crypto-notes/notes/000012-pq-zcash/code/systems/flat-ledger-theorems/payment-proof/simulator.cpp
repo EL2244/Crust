@@ -1,0 +1,11 @@
+// simulator.cpp stm prt n (-DTEST): the zero-knowledge simulator, from statement, ports and six programmed coins
+#include "prover.cpp"
+static void rdf(const char*f,void*p,size_t n){FILE*a=fopen(f,"rb"); if(!a||fread(p,1,n,a)!=n)exit(1); fclose(a);}
+#define SK(p,x) _mm_storeu_si128((K*)(p),x)
+int main(int ac,char**av){pay_init(); Stm*s=(Stm*)big(sizeof(Stm)); u8*B=(u8*)big(BSZ+4096),st[312]={}; static Ports po; rdf(av[1],s,sizeof*s); rdf(av[2],&po,sizeof po); int ok=0,n=atoi(av[3]);
+ for(int r=0;r<n;r++){Xof c[6],x; for(int i=0;i<7;i++){int m[2]={r,i}; gin("sim",(u8*)m,8,i<6?c+i:&x);} C6=c; gout(&x,B,0,BSZ+1023&~1023); memcpy(po.nu,B+oP+320,sizeof po-320); memcpy(B+oP,&po,sizeof po); memset(B+oN,0,24); li=20; record(s,st); // nu, wr, ct uniform
+  SK(B+oP1+16*63,target(&CC,B+oP)); SK(B+oP2+16*31,pev((K*)(B+oP1),NP1,XA[0])); SK(B+oP3+16*(M3-1),pev((K*)(B+oP2),NP2,XA[1])); ldv(B); SK(B+oP3,kx(LDK(B+oP3),d3(B))); KV y,L; kb(d4(B),&y); tha(&y,&L); for(int j=0;j<128;j++)B[oZ+16*j+14]^=((u8*)&L.p[j>>3])[0]>>(j&7)&1;
+  static u16 R_[TQ][NB][64],g[ZL]; static V gp[SD+1][448],top[TQ]; pay_R(R_[0][0]); for(int p=0;p<SD;p++){for(int j=0;j<KK;j++)memcpy(g+j,B+oG+gof(j,p),2); u2p(g,gp[p],KK,224);} u2p((u16*)(B+oZ),gp[SD],ZL,224);
+  for(int q=0;q<TQ;q++){u8*o=B+oC+CS*q; static u16 w[NB][64]; memset(w,0,128); memcpy(w,o,C0); memcpy(w[1],o+C0,128*BETA); for(int p=SD;p>=0;p--){u16 a=ev1(gp[p],224,xq[q]); for(int i=16;i<64*NB;i++)a^=b16(w[0][i],p<SD?AU[p][0][i]:R_[q][0][i]); if(p<SD)w[0][38+p]^=a; else w[0][37]^=b16(a,EX[65535-LG[R_[q][0][37]]]);} memcpy(o,w,C0);
+   u64 A[25]={}; for(int k=0;k<NB;k++){for(int l=0;l<16;l++)A[l]^=((u64*)w[k])[l]; if(k==BETA)A[16]^=PAD(27,0); kp(A);} u64 Z[25]={}; for(int d=0;d<9;d++){int b=lpos(xq[q])>>d&1; if((xq[q]%SWD>>d^1)<<d>=SWD)memcpy(o+C0+128*BETA+64*d,Z,64); memcpy(Z+8,Z,64); memset(Z+16,0,72); Z[16]=PAD(28,d+1); kp(Z); /* a sibling over padding only is public */ memmove(A+8*b,A,64); memcpy(A+8-8*b,o+C0+128*BETA+64*d,64); memset(A+16,0,72); A[16]=PAD(28,d+1); kp(A);} memcpy(top+q,A,64);}
+  u64 h[8]; for(int i=0;i<6;i++){Sp e; msg(&e,i,B,h,top); fin(&e,i,0,h); memcpy(st+WD*i,h,WD);} ok+=!check(s,st,B); C6=0; if(!check(s,st,B))puts("taken under the true G");} printf("simulated %d, accepted under programmed coins %d (siblings uniform, nonces 0)\n",n,ok);}

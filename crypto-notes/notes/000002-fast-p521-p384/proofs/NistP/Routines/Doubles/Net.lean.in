@@ -1,0 +1,32 @@
+import NistP.Routines.Doubles.Sides
+import NistP.Routines.Doubles.FrontCheck
+import NistP.Cores.P384Avx2.Recode
+import NistP.Cores.Glue.Find
+import NistP.Cores.Glue.Pre
+import NistP.Cores.Common.Spec
+/-! # The routines as sequences of stages -/
+set_option maxRecDepth 100000
+namespace NistP.Routines.Doubles
+open Isa NistP.Arith NistP.Arith.Glue NistP.Cores NistP.Cores.P384Avx2
+
+def stages (k : Side) : List Stage := [
+  ⟨k, wordSide 6, .call code.addk.id⟩, ⟨wordSide 6, lanes 0 32, .call code.leaves.id⟩, ⟨tree.inp, tree.out, .call code.tree.id⟩,
+  ⟨start.inp, start.out, .call code.start.id⟩, ⟨step.inp, step.out, .call code.step.id⟩, ⟨finish.inp, finish.out, .call code.finish.id⟩,
+  ⟨words.inp, words.out, .call code.words.id⟩, ⟨k, wordSide 6, .call code.signs.id⟩, ⟨point.inp, point.out, .call code.point.id⟩,
+  ⟨enter.inp, enter.out, .call code.enter.id⟩, ⟨double.inp, double.out, .call code.double.id⟩, ⟨tables.inp, tables.out, .call code.tables.id⟩,
+  ⟨columns.inp, columns.out, .call code.columns.id⟩, ⟨lanes 6 16, lanes 0 8, .call code.pick0.id⟩, ⟨lanes 6 16, lanes 0 8, .call code.pick1.id⟩,
+  ⟨lanes 6 16, lanes 0 8, .call code.pick2.id⟩, ⟨lanes 6 16, lanes 0 8, .call code.pick3.id⟩, ⟨lanes 6 16, lanes 0 8, .call code.pick4.id⟩,
+  ⟨lanes 6 16, lanes 0 8, .call code.pick5.id⟩]
+
+glue base params384.p (stages kSide) kSide (looseOut 3 fmt384) code.base8.fn
+glue times params384.p (stages kSide) (mulIn params384.p params384.n fmt384) (looseOut 3 fmt384) code.times8.fn
+
+def anySide : Side := { kSide with sums := [] }
+def anyIn : Side := { mulIn params384.p params384.n fmt384 with words := [], sums := [] }
+glue baseSafe params384.p (stages anySide) anySide ⟨[], [], [], [], []⟩ code.base8.fn
+glue timesSafe params384.p (stages anySide) anyIn ⟨[], [], [], [], []⟩ code.times8.fn
+
+theorem base_pre_ok : checkPre params384.p (stages anySide) anySide code.base8.fn baseSafe.cert = true := by native_decide
+theorem times_pre_ok : checkPre params384.p (stages anySide) anyIn code.times8.fn timesSafe.cert = true := by native_decide
+
+end NistP.Routines.Doubles

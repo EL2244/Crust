@@ -1,0 +1,91 @@
+\section{The eavesdropper as a prover}\label{sec:reduction}
+
+We want to decide, with Eve's help, whether an input of three arbitrary lists of $N$ vectors contains a solution.
+
+The standard first step is to hash each vector to about $\log N$ bits by a random linear map. We set up one array for each list and store every vector at the position given by its hash. Most vectors get a position to themselves, and if three vectors add up to zero, then so do their positions. The effect is that the input has become a table $W$, and a solution is a triple with sum zero.
+
+If Eve worked on every table, a run on $W$ would answer the question. As it is, we can rely on her only for random tables. It is true that we can make $W$ random by adding a random table $R$ to it as a \emph{mask}, but then Eve will find the zeros of $W+R$, which bear no relation to the zeros of $W$.
+
+\subsection{Count, list and subtract}\label{sec:subtract}
+
+For a way forward we look to Carmosino, Gao, Impagliazzo, Mihajlin, Paturi and Schneider~\cite{CGIMPS16}, who found surprisingly short proofs that a 3SUM instance has \emph{no} solution. They replace the test ``the sum is zero'' by a coarser one, ``the sum is zero modulo a small prime''. Anything that passes this test is a \emph{candidate}, and a candidate that is not a solution is a \emph{false positive}. Because the prime is small, a Fourier transform counts the candidates quickly, without finding them. An all-powerful prover lists the false positives, which are easy to check. A list as long as the count certifies that there is no solution.
+
+Eve will take over from the prover. If this is to work, the false positives of our coarse test must be the very triples she can find. A zero of $W+R$ is a triple with $W(j)=R(j)$, so the test should be
+\[W(j)\in\{0,R(j)\}.\]
+That is, a triple passes when its sum is zero \emph{modulo the mask}. A table with four triples shows what happens.
+\begin{center}
+\begin{tabular}{@{}ccccl@{}}\toprule
+$j$&$W(j)$&$R(j)$&$(W+R)(j)$&\\\midrule
+$(0,0,0)$&$110$&$101$&$011$&\\
+$(0,1,1)$&$011$&$011$&$\mathbf{000}$&a false positive\\
+$(1,0,1)$&$101$&$010$&$111$&\\
+$(1,1,0)$&$\mathbf{000}$&$100$&$100$&a solution\\\bottomrule
+\end{tabular}
+\end{center}
+There are two candidates. Eve is shown only $W+R$, which is uniformly random for any $W$. She lists one of the candidates, and by elimination the other must be a solution. We have learned this although everything she saw was noise.
+
+There is no more to the idea than that, though we still have to make the count fast and the list complete.
+
+\subsection{Counting the candidates}\label{sec:count}
+
+Suppose a table has arrays of length $L$ and entries from a space of only $K$ vectors. Each entry together with its position can be treated as one of $LK$ points. The zero sums are the ways to add a point from the first array to a point from the second and get a point from the third. Described like this, the count is a convolution, which a Fourier transform computes in time $LK$.
+
+We want short entries to keep that time down. An entry loses only one bit when we work modulo one vector, so we draw many masks $R_1,\dots,R_D$ and accept $j$ as a candidate if
+\[W(j)\in\spn\bigl(R_1(j),\dots,R_D(j)\bigr).\]
+But a transform applies only when all its entries are reduced modulo the same subspace, and in this test the subspace changes from triple to triple.
+
+Our answer is to use small masks and repeat them. Divide each array of the input into segments of length $r$. The segments of $j_1$ and $j_2$ determine the segment of $j_1+j_2$, and three segments related in this way form a small table, which we call a \emph{piece}. All $(N/r)^2$ pieces will share the same masks. In the rest of the argument $W$ is one piece, and Eve attacks the protocol with arrays of length $r$.
+
+Fix one of the $r^2$ triples $j$ and follow it through all the pieces, as in Figure~\ref{fig:grid}. The entries it involves, one from each segment, form a table with arrays of length $N/r$. All of them are to be reduced modulo the same subspace, so one transform counts the candidates at $j$.
+
+\begin{figure}[tb]\centering
+\begin{tikzpicture}[x=3.1mm,y=3.1mm]
+\foreach\x in{0,...,3}\foreach\y in{0,...,3}\fill[blue!18](4*\x+1,4*\y+2)rectangle++(1,1);
+\fill[blue!18](24,8)rectangle++(4,4);
+\foreach\s in{0,20}{
+  \foreach\i in{0,...,16}\draw[black!22,very thin](\s+\i,0)--++(0,16)(\s,\i)--++(16,0);
+  \foreach\i in{0,4,...,16}\draw[semithick](\s+\i,0)--++(0,16)(\s,\i)--++(16,0);
+  \foreach\x/\y in{2/13,9/14,6/9,15/8,0/5,13/6,7/1}\fill(\s+\x+.5,\y+.5)circle[radius=.9mm];}
+\fill(10.5,4.5)circle[radius=.9mm];
+\draw[red!70!black,thick](30.5,4.5)circle[radius=1mm];
+\draw[red!70!black](31,4.5)--(37,4.5)node[right,lab]{counted, but\\never listed};
+\node at(8,17.3){$8$ candidates};\node at(18,17.3){$-$};\node at(28,17.2){$7$ false positives};\node at(36.8,17.2){$=$};\node[red!70!black]at(41,17.3){$1$ solution};
+\node[lab,below]at(8,-.4){Each Fourier transform covers\\one triple of every piece.};
+\node[lab,below]at(28,-.4){Each run of Eve covers\\every triple of one piece.};
+\end{tikzpicture}
+\caption{The $N^2$ triples of the input, cut into pieces of $r^2$ triples each. One transform is shaded on the left, and one run of Eve on the right.}\label{fig:grid}
+\end{figure}
+
+Extra masks speed up the transform but let more false positives through, and Eve looks for a single hidden triple among $r^2$. As a compromise, we use just enough masks to leave a little over $r^2$ possible values for the reduced entries. The $r^2$ transforms now take time $(N/r)\cdot r^2$ each, or $Nr^3$ for the whole count.
+
+\subsection{Listing the false positives}\label{sec:list}
+
+At a candidate $j$, we can write $W(j)$ as the sum of the $R_i(j)$ over some set $I$ of masks. Put differently, $j$ is a zero of the table
+\[W+\sum_{i\in I}R_i .\]
+This table is uniformly random unless $I$ is empty, and $I$ is empty exactly when $j$ is a solution. We see from this why Eve can find every candidate except the ones we care about.
+
+We do not know $I$, however, and the number $2^D$ of possible sets is a power of $N$. Rather than call Eve for each set, we change the protocol to make her search them all herself. Alice sends $D$ random tables instead of one. They form the \emph{index} $s=(U,R_1,\dots,R_{D-1})$ of the function
+\begin{equation}\label{eq:phi}
+\Phi_s(j)=U(j)\ \bmod\ \spn\bigl(R_1(j),\dots,R_{D-1}(j)\bigr),
+\end{equation}
+which the parties use in place of the plain sum $U(j)$. We have now described the real protocol. Each evaluation is a Gaussian elimination on a matrix of logarithmic size, so the change adds almost nothing to the parties' cost.
+
+All that is left for us to guess is one mask $R_m$ belonging to $I$. We give Eve the table $U=W+R_m$ together with the other $D-1$ masks. She does not see $R_m$ itself, so this index is uniformly random, and the false positive is a zero of its function. Thus $D$ guesses cover all the sets.
+
+\subsection{Making the list complete}\label{sec:complete}
+
+By checking each of Eve's answers, we make it impossible for her to hide a solution from us. If she missed a single false positive, though, we would mistake it for a solution, and she succeeds only with constant probability. We cannot fix this by asking again, since on certain tables she may fail every time.
+
+So we change the tables. A false positive depends on only three positions. We keep each position with probability about $1/\log N$ and redraw the entries everywhere else. On top of that we apply random symmetries of the protocol's function, which move the triple to a random place and disguise its entries. All three positions are kept with probability about $1/\log^3N$, and when they are, Eve gets an almost entirely new puzzle with the same hidden answer. She sees too little of the old tables for their contents to have much effect: Lemma~\ref{merkle-puzzles-from-3sum-apsp:lem:partial} shows that, with high probability over the masks, she has at least half of her usual chance at every false positive. Hence we can stop after a polylogarithmic number of calls on each piece.
+
+\subsection{Where $7/4$ comes from}\label{sec:cost}
+
+Altogether we have solved 3XOR in time
+\begin{equation}\label{eq:cost}
+\underbrace{Nr^3}_{\text{counting}}\ +\ \underbrace{(N/r)^2\,r^E}_{\text{listing}} ,
+\end{equation}
+where the size $r$ of the pieces is up to us. Large pieces make good use of a fast Eve, but they slow down the count. If 3XOR needs time $N^\tau$, we take $r$ just below $N^{(\tau-1)/3}$. At this size the count is slightly too fast to account for that time, so it is the listing that must take time $N^\tau$. This excludes every Eve with
+\[E<\frac{5\tau-8}{\tau-1}.\]
+For example, $\tau=1.9$ corresponds to $r\approx N^{0.3}$. There are $N^{1.4}$ pieces, and Eve must spend $N^{0.5}=r^{5/3}$ on each. At $\tau=7/4$ the pieces are so small and so many that merely writing them all down takes time $N^\tau$, and the argument places no restriction on Eve.
+
+The argument for 3SUM is the same, except that we write each integer as a vector of digits and move from $\F$ to a prime field. The digits are long enough that we can try every pattern of carries, and short enough that the size of the field does not affect the exponents.

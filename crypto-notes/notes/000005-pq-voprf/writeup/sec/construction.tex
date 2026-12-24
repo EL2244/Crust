@@ -1,0 +1,132 @@
+\section{The Construction}\label{sec:construction}
+
+The protocol hands the server the value $z = \mu(k + x) \in \Fp$ for a random $\mu$ that only the client knows, and the server answers with $\chi(z)$. The description below begins with one input under one key $k$. It then adds the proofs of both parties, check slots and tags, and ends with the full protocol.
+
+\subsection{Plaintext Encoding}
+The prime $p$ is \val{p.bits} bits long. Lattice encryption whose plaintext modulus is the integer $p$ would need a ciphertext modulus larger than $p$. If the plaintext modulus is not the integer $p$ but a short ring element $t$ of norm $p$, a modulus of a few dozen bits is enough, because modulo $t$ every element of $\Fp$ is represented by a polynomial with small coefficients. Consider $t = 6 - Y$ in $\Z[Y]/(Y^2 + 1)$, whose norm is $6^2 + 1 = \lit{37}$. Reducing modulo $t$ maps $Y$ to $6$, making the quotient the field with \lit{37} elements. Every element has a representative $a + bY$ with digits $|a|, |b| \le 3$. A higher degree gives a larger field without making $t$ long.
+
+In its basic form the construction works in the ring $R_d = \Z[Y]/(Y^d + 1)$ with $d = \val{t256.d}$ and takes $t = \val{t256}$. The norm of $t$ is the prime $p$, close to $\val{prime.b0}^{\val{t256.d}}$. Reduction modulo $t$ is denoted $\ev\colon R_d \to \Fp$. The \emph{lift} $\lift\mu$ of $\mu \in \Fp$ is a representative whose coefficients are comparable in size to those of $t$. The technique is that of Chen, Laine, Player and Xia~\cite{clpx17} and of Geelen and Vercauteren~\cite{gv24}; both papers trace the polynomial modulus to Hoffstein and Silverman's work on NTRU.
+
+\subsection{A Single Evaluation}
+The encryption ring $R$ is taken to be $R_d$ throughout this subsection. A ciphertext therefore holds one element of $\Fp$, and the matrices $\mat S, \mat E, \mat B, \mat U, \mat V$ have a single column.
+
+\paragraph{Encryption.} The server keeps a short secret $\mat S$ and publishes a Module-LWE sample $\mat B = \mat A \mat S + \mat E$ modulo a prime $q$. Encryption of a short $w \in R$ uses short $\vec r$ and $\vec e$ and produces
+\[ \vec u = \mat A^\top \vec r + \vec e, \qquad v = \mat B^\top \vec r + t^{-1} w , \]
+with $t^{-1}$ the inverse modulo $q$. The plaintext is $\ev(w)$. The server decrypts by computing $t(v - \mat S^\top \vec u) = w + t(\mat E^\top \vec r - \mat S^\top \vec e)$. Every term on the right is short. No reduction modulo $q$ occurs as a result, and $\ev$ removes the multiple of $t$. The noise grows with the length of $t$, not with $p$, and this permits a modulus $q$ of \val{span.qb} bits.
+
+\paragraph{Encrypted PRF key.} In addition, the public key holds $(\mat U, \mat V)$, an encryption of $\lift k$, the lift of the PRF key. Ciphertexts support addition and multiplication by short ring elements. Every $\mu \in \Fp$ has short representatives, and its lift is one of them. If $\beta$ is short and $\ev(\beta) = \mu$, the plaintext of the ciphertext $(\vec u + \mat U\beta,\ v + \mat V\beta)$ is $\mu k + \gamma$ with $\gamma = \ev(w)$.
+
+\paragraph{Request and response.} The plaintext equals $\mu(k + x)$ when $\gamma = \mu x$. To obtain this relation, the client chooses $\gamma$ before $\mu$. It samples $w$ from a discrete Gaussian, thereby fixing $\gamma$, and sets $\mu = \gamma / x$ afterwards. The server decrypts $z = \mu(k + x)$ and returns $\chi(z)$. The client divides the reply by $\chi(\mu)$ and hashes the outcome with its input. \Cref{fig:overview} illustrates this evaluation alongside the proofs and the check introduced below.
+
+\paragraph{Dependence on the input.} The coins $w$, $\vec r$ and $\vec e$ are sampled independently of $x$. Only $\beta$ depends on $x$, via the condition $\ev(\beta) = \mu$. The client samples $\beta$ from a Gaussian on $\lift\mu + tR_d$, the coset of all representatives of $\mu$. Hwang, Seo and Song~\cite{hss24} use this encoding as well. Consequently, the input affects the ciphertext only through this coset. If $(\mat U, \mat V)$ was made with short randomness, which the key proof below shows, sufficiently wide Gaussians hide the coset statistically at every point with $x \ne 0$ and $k + x \ne 0$ (\cref{thm:core}).
+
+\begin{figure}[t]\centering\small
+\begin{tikzpicture}[every node/.style={inner sep=1.5pt},>=Stealth]
+\node[anchor=west] at (0,0) {\textbf{Client}$(\pk,\tg,\inp)$};
+\node[anchor=east] at (16,0) {\textbf{Server}$(\pk,\mat S,\tg)$};
+\node at (8,0) {$\pk=(\mat A,\mat B,\mat U,\mat V,\pi_{\pk})$, validated before use};
+\draw (0,-0.3) -- (16,-0.3);
+\node[anchor=north west,align=left] at (0,-0.4) {$x \gets \Hash{1}(\kid,\tg,\inp)$\\
+ $\vec w$ Gaussian, $\gamma \gets \ev(\vec w)$, $\mu \gets \gamma/x$\\
+ $\boldsymbol\beta$ Gaussian with $\ev(\boldsymbol\beta)=\mu$; $\vec r,\vec e$ Gaussian\\
+ $\vec u \gets \mat A^{\!\top}\vec r+\mat U\boldsymbol\beta+\vec e$\\
+ $\vec v \gets \mat B^{\!\top}\vec r+\mat V\boldsymbol\beta+t^{-1}\vec w$\\
+ $\pi_{\mathrm{cl}}$: proof that $(\vec r,\vec e,\boldsymbol\beta,\vec w)$ are short};
+\draw[->] (7.1,-2.55) -- node[above] {$\ct=(\vec u,\vec v),\ \pi_{\mathrm{cl}}$} (10.2,-2.55);
+\node[anchor=north east,align=right] at (16,-1.6) {verify $\pi_{\mathrm{cl}}$\\
+ $z \gets \ev(\cent(t(\vec v-\mat S^{\!\top}\vec u)))$ \\ $\phantom{z}= \mu k+\gamma=\mu(k+x)$\\ $y\gets\chi(z)$\\ {[$\mathsf{chk} \gets \Hash{chk}(\ldots,\ct,y,\text{folded checks})$]}};
+\draw[<-] (7.1,-3.55) -- node[above] {$y$, $[\mathsf{chk}]$} (10.2,-3.55);
+\node[anchor=north west,align=left] at (0,-3.25) {require $y^{\lp}=1$; $\Phi \gets y/\chi(\mu)$; [test $\mathsf{chk}$]\\ output $\Hash{2}(\kid,\tg,\inp,\Phi)$};
+\end{tikzpicture}
+\caption{An evaluation restricted to one slot and one key element $k$, without compression. The vectors $\vec v$, $\vec w$ and $\boldsymbol\beta$ have a single entry, written $v$, $w$ and $\beta$ in the text. Here $\kid$ is a hash of $\pk$, $\cent$ is the centred lift from $R/qR$ to $R$, $\ev$ maps a slot to $\Fp$, and $\pi_{\pk}$ and $\pi_{\mathrm{cl}}$ are the key proof and the client proof. Bracketed parts belong to the verifiable suites. The full protocol is in \cref{fig:session}.}\label{fig:overview}
+\end{figure}
+
+\subsection{Key Proof and Client Proof}
+To prevent either party from attacking the other with long vectors where short ones are expected, each party proves that the values behind its ciphertexts are short.
+
+\paragraph{Key proof.} Had $(\mat U, \mat V)$ been generated with long randomness, the product of that randomness with $\beta$ would exceed the client's noise, and a lone request could then reveal the input (\cref{app:witness}). A \emph{key witness} (\cref{def:keywit}) comprises short randomness $\mat P_r, \mat P_u, \mat P_v$ and a short $\lift k$ with which $(\mat U, \mat V)$ is an encryption. Under any key with a key witness, the client's Gaussian noise hides the coset of $\beta$ at every point with $x \ne 0$ and $k + x \ne 0$. The public key includes a proof $\pi_{\pk}$ that a key witness exists. The server produces this proof once for a given key, and the client verifies it before making its first request. No requirement applies to the encryption key $\mat B$, because privacy holds whether or not the server can decrypt.
+
+\paragraph{Client proof.} By decrypting arbitrary ciphertexts, a server reveals its decryption key $\mat S$ (\cref{app:witness}). A \emph{request witness} (\cref{def:reqwit}) is a pair $(\vec r, \beta)$ such that all of $\vec r$, $\beta$, the noise $\vec e$ and the value $w$ that the ciphertext then determines are short. Each request includes a proof $\pi_{\mathrm{cl}}$ that the client knows a request witness.
+
+\paragraph{Exact decryption.} The server chooses its key such that \emph{any} ciphertext with a request witness, honestly generated or not, decrypts without a reduction modulo $q$ (\cref{thm:decrypt}). Decryption then gives precisely $\mu k + \gamma$, for $\mu = \ev(\beta)$ and $\gamma = \ev(w)$ given by the witness. This value is a function of the PRF key and the witness and has no dependence on $\mat S$. If a malicious client chooses $\mu \ne 0$ and $\gamma$ freely, it obtains $\chi(\mu)\chi(k + \gamma/\mu)$, the PRF at one point.
+
+\subsection{Check Slots}
+The protocol as described above lets the server return an arbitrary value where $\chi(z)$ is expected. The verifiable suites detect this without a proof of evaluation from the server.
+
+\paragraph{Slots.} If the degree $N$ of $R$ is larger than $d$, an element of $R$ splits into $N/d$ elements of $R_d$, its slots, on which $t$ and $\ev$ act separately. A ciphertext whose component $\vec v$ has $m$ ring elements contains $mN/d$ plaintexts. The verifiable suites set $d = \val{t64.d}$, and their $t$ is the relative norm of the sparse element of degree \val{t256.d}. This $t$ is longer and has the same norm $p$.
+
+\paragraph{Repeated and dummy slots.} \suite{V192} puts the input in one \emph{main} slot. Each of its \val{V192.checks} \emph{check} slots contains either the input again under a fresh $\mu$ or a \emph{dummy} with $\mu = 0$, depending on a secret random bit. A dummy decrypts to $\gamma$, a value known to the client. The server answers the main slot as before and includes one hash of the symbols of all check slots. The client predicts every one of these symbols and recomputes the hash. For a dummy the prediction is $\chi(\gamma)$. For a slot repeating the input it is $\chi(\mu)$ times the value $\chi(k + x)$ that the client obtained from the main slot.
+
+The client accepts only an $\lp$-th root of unity, which means that an incorrect response has the form $\delta\chi(z)$ for some $\delta \ne 1$. In the client's prediction a factor $\delta$ then appears in the slots that repeat the input but not in the dummies. The server can match the hash only if it applies $\delta$ to precisely the repeated slots. If the key has been validated and $k + x \ne 0$, all slots decrypt to values that look uniform to the server, leaving it no better option than guessing the \val{V192.checks} bits (\cref{thm:ver}).
+
+\paragraph{Folding.} Each symbol costs the server an exponentiation in $\Fp$. To avoid most of these exponentiations, the server splits the check slots into groups of $\nfold = \val{V192.fold}$. It raises the $i$-th slot of a group to the power $2^i$, multiplies the slots within each group, and computes the symbol of each resulting product. An incorrect response now shows up as a factor $\delta^a$, the bits of $a$ being the secret bits of the group. With every prime factor of $\lp$ exceeding $2^{\nfold}$, distinct patterns lead to distinct powers, and folding costs the check none of its strength (\cref{lem:sel}).
+
+\paragraph{Batches.} \suite{B192} has \val{B192.n_main} main slots. It repeats the input of each main slot $r_{\mathrm b} = \val{B192.reps}$ times among \val{B192.checks} shuffled check slots, as in the layout of Albrecht, Davidson, Deo and Gardham~\cite[\S5]{addg24}. Dummies fill the remaining \val{B192.n_dummy} check slots. This suite uses no folding.
+
+\subsection{Tags}
+Each public tag is meant to select an independent function. The tagged suites hold two keys, $k_0$ and $k_1$, and evaluate under $\ktag = k_0 + hk_1$, where $h \in \Fp$ is a hash of the tag. The construction follows Rogaway's XE tweak, which Rotaru, Smart and Stam adapt to $\Fp$ and use with the Legendre PRF~\cite{rss17}. Their offset is a non-zero tweak times a value of the PRF; ours is $hk_1$, with an independent key in place of that value. The public key contains encryptions of both keys. The client multiplies them by $\beta_0$ and $\beta_1$, where $\ev(\beta_0) = \mu$ and $\ev(\beta_1) = h\mu$. If $\lift h$ denotes the lift of $h$, then $\beta_1 - \lift h \beta_0$ is a multiple of $t$. The request witness requires this difference to be $t$ times a short element, which fixes the key of a request to $\ktag$. The client still chooses its points, and a point $x$ under $h$ is the point $x'$ under a tag value $h'$ when $x - x' = (h' - h)k_1$. A request is therefore kept from the functions of other tags as long as $k_1$ stays hidden and no two tags with the same hash are found (\cref{lem:omu}).
+
+\subsection{The Full Protocol}
+Let $\kid$ be a hash of the public key. The function computed is
+\begin{equation}\label{eq:prf}
+ \out = \Hash{2}\bigl(\kid, \tg, \inp, \chi(\ktag + x)\bigr), \quad x = \Hash{1}(\kid, \tg, \inp), \quad \ktag = k_0 + h k_1, \quad h = \alg{TagHash}(\kid, \tg).
+\end{equation}
+A key is $(k_b)_{b < \tau}$, where $\tau = 2$ for the tagged suites. The other suites take $\tau = 1$ and the empty tag, with $\ktag = k_0$. \Evaluate computes \eqref{eq:prf} directly. $\alg{TagHash}$ takes the first of a fixed number of hash values whose lift is short (\cref{app:witnesses}). \Evaluate fails if there is none, if $x = 0$ or if $\ktag + x = 0$.
+
+\Cref{fig:session} shows the complete protocol. A request contains $\nct$ ciphertexts holding $\ns$ slots in total: $\nout$ main slots and $\nchk$ check slots. Slot $j$ holds the input with index $\src[j]$ ($\bot$ for a dummy). Its blind $\bl_j$ is $\mu_j$, or $\gamma_j$ for a dummy. \KeyGen tests two conditions on its secrets. (K1) ensures that they form a key witness, and \eqref{eq:k2} ensures that decryption is exact. Under a key that passes these tests, each slot of a request that has a request witness decrypts to $\mu_j\ktag + \gamma_j$, with $\mu_j$ and $\gamma_j$ read from the witness; for a request made by \Blind these are the values of its step~2. A main slot consequently yields the PRF at a single point at most.
+
+In \Blind, $\vec w$ is drawn from a Gaussian of width $s_w$ and the pair $\vec r, \vec e^0$ from one of width $s_r$; $s_\beta$ is the width of $\boldsymbol\beta/t$, which is Gaussian on the shift that the coset of $\boldsymbol\beta$ fixes (\cref{tab:symbols}). As in ML-KEM, \Blind \emph{compresses} the ciphertext by rounding each coefficient modulo $q$ to $d_u$ bits in $\vec u$ and to $d_v$ bits in $\vec v$, and \BlindEval decompresses it before decryption (\cref{app:hash}). A prover \emph{restarts} when a test that it runs itself fails, for example when its masked projection does not pass the norm test (\cref{app:front}). \KeyGen or \Blind then proceeds to its next attempt, which samples the witness, the masks and the coins anew.
+
+\Cref{app:keytail} states (K1), and \cref{app:witnesses} contains \eqref{eq:k2} and the exact definitions, among them $(h_0, h_1) = (1, h)$, $\ev_j$, $\lift{\mat K}$ and $\fold_c$. The encodings, the samplers $\alg{Gauss}$ and $\alg{Coset}$ and the constants are in the rest of \cref{app:construction}. The byte-level specification in \repofile{writeup/SPEC.md} is normative.
+
+\begin{figure}[t]\centering\small
+\fbox{\begin{minipage}[t]{.47\textwidth}\raggedright
+$\KeyGen(\mathsf{seed})$: for $\att < \val{spec.key_tries}$, from $\mathsf{sd} = \Hash{}(\att, \mathsf{seed}, \mathsf{pd})$:
+\begin{enumerate}[leftmargin=1.4em]
+\item $\rho = \Hash{}(\mathsf{sd})$; expand $\mat A \in R_q^{n \times n}$ from $\rho$.
+\item $\mat S, \mat E \in R^{n \times m}$, $\mat P_r, \mat P_u \in R^{n \times \tau m}$, $\mat P_v \in R^{m \times \tau m}$ from $\mathsf{CBD}_2$; $k_b \in \Fp$.
+\item $\mat B = \mat A \mat S + \mat E$, $\mat U = \mat A^\top \mat P_r + \mat P_u$,\\ $\mat V = \mat B^\top \mat P_r + \mat P_v + t^{-1} \lift{\mat K}$; $\body = (\rho, \mat B, \mat U, \mat V)$.
+\item Next $\att$ unless (K1) and \eqref{eq:k2} hold.
+\item $\pi_{\pk}$: key proof for $\body$; next $\att$ on restart.
+\item $\kid = \Hash{}(\Hash{}(\body), \Hash{}(\pi_{\pk}))$; $\pk = (\body, \pi_{\pk})$.
+\end{enumerate}
+\medskip
+$\Validate(\pk)$: parse canonically, expand $\mat A$, verify $\pi_{\pk}$, compute $\kid$ as in step~6 of \KeyGen; $\ck = (\kid, \mat A, \mat B, \mat U, \mat V)$.
+
+\medskip
+$\BlindEval(\sk, \tg, (\ct, \pi_{\mathrm{cl}}))$:
+\begin{enumerate}[leftmargin=1.4em]
+\item $h = \alg{TagHash}(\kid, \tg)$; refuse unless $\pi_{\mathrm{cl}}$ verifies for $(\kid, \tg, h, \ct)$.
+\item $(\vec u_\iota, \vec v_\iota)_{\iota<\nct}$: decompress $\ct$;\\ $z_j = \ev_j\bigl(\cent(t(\vec v_\iota - \mat S^\top \vec u_\iota))_\iota\bigr)$.
+\item $\vec y = (\chi(z_i))_{i < \nout}$; if $\nchk = 0$ return $\vec y$.
+\item $Z = (\chi(\fold_c(z)))_c$; return $\vec y$ and $\mathsf{chk} = \Hash{chk}(\kid, \tg, \ct, \vec y, Z)$.
+\end{enumerate}
+\end{minipage}}\hfill
+\fbox{\begin{minipage}[t]{.49\textwidth}\raggedright
+$\Blind(\ck, \tg, \inps = (\inp_i)_{i < \nout}; \mathit{rnd})$: compute $h$ and $x_i$; fail if some $x_i = 0$. For $\att < \val{spec.blind_tries}$, from $\mathsf{sd} = \Hash{}(\att, \Hash{}(\mathit{rnd}, \kid, \tg, \inps))$:
+\begin{enumerate}[leftmargin=1.4em]
+\item $\src[j] = j$ for $j < \nout$; draw $\src[j] \in \{0, \dots, \nout - 1, \bot\}$ for the check slots.
+\item $\vec w_\iota \gets \alg{Gauss}(s_w)^{mN}$; $\gamma_j = \ev_j(\vec w)$; next $\att$ if some $\gamma_j = 0$. $\mu_j = \bl_j = \gamma_j / x_{\src[j]}$, or $\mu_j = 0$, $\bl_j = \gamma_j$ if $\src[j] = \bot$.
+\item Slot $j$ of $\boldsymbol\beta_{\cdot,b}$ is the lift of $h_b \mu_j$ plus $t \cdot \alg{Coset}(s_\beta, h_b \mu_j)$.
+\item $\vec r_\iota, \vec e^0_\iota \gets \alg{Gauss}(s_r)^{nN}$; $\ct$ compresses $\mat A^\top \vec r_\iota + \mat U \boldsymbol\beta_\iota + \vec e^0_\iota$ to $d_u$ and $\mat B^\top \vec r_\iota + \mat V \boldsymbol\beta_\iota + t^{-1} \vec w_\iota$ to $d_v$ bits.
+\item $\pi_{\mathrm{cl}}$: client proof; next $\att$ on restart.
+\item Next $\att$ unless $(\vec r, \boldsymbol\beta)$ is a request witness.
+\item $\req = (\ct, \pi_{\mathrm{cl}})$; $\st = (\kid, \tg, \inps, \src, \bl, \ct)$.
+\end{enumerate}
+\medskip
+$\Finalize(\st, (\vec y, \mathsf{chk}))$, once per $\st$:
+\begin{enumerate}[leftmargin=1.4em]
+\item Reject unless $\vec y[i]^{\lp} = 1$ for all $i$; $\Phi_i = \vec y[i] / \chi(\bl_i)$.
+\item If $\nchk > 0$: $Z_c = \fold_c(\chi(\bl_j) \Phi_{\src[j]})$, $\Phi_\bot = 1$; reject unless $\mathsf{chk} = \Hash{chk}(\kid, \tg, \ct, \vec y, Z)$.
+\item $\out_i = \Hash{2}(\kid, \tg, \inp_i, \Phi_i)$.
+\end{enumerate}
+\end{minipage}}
+\caption{The protocol. Each call of $\Hash{}$ is a domain-separated call of one hash function. All coins of an attempt are expanded from its seed $\mathsf{sd}$, and $\mathsf{pd}$ is a digest of the suite's constants. Checks of lengths and formats are omitted. If $\mat A$ cannot be expanded, the attempt ends or the key is rejected. If $\alg{TagHash}$ fails, the call ends. The seed of \KeyGen and each $\mathit{rnd}$ are uniform, independent and secret (A4 in \cref{tab:hyp}), and the first call of \Finalize spends $\st$ even if it rejects.}\label{fig:session}
+\end{figure}
+
+\begin{table}[t]\centering\footnotesize
+\caption{The suites and their sizes in bytes (\lean{<S>_sizes}). The length of a proof depends on its opened positions (\lean{ProofNumbers.lengths}). Means are over a uniform set of positions; maxima bound what provers write and verifiers accept.}\label{tab:suites}\label{tab:sizes}
+\input{gen/suites}
+\end{table}
+
+\Cref{tab:suites} presents the four suites. On average the client proof is at least half of a request, while the response is small. \suite{P192T} has a single slot and no check. With an empty tag it is the plain OPRF. Any party can multiply its response by an $\lp$-th root of unity unnoticed. The response therefore needs an authentic channel that binds it to its request, and the suite must not be used where outputs are later shown to the server and have to be unlinkable. Carrying check slots and a larger modulus, a request of \suite{V192T} is roughly twice as long as one of \suite{P192T}. \suite{B192} amortises one request over \val{B192.n_main} outputs.

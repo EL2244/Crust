@@ -1,0 +1,198 @@
+\section{Every byte}\label{shannonkem-from-random-codes:app:spec}\label{app:details}
+Two implementations that follow this section will interoperate. It lays out the encoding of each part, the algorithms, the rules an implementation must obey to be secure as well as correct, and test vectors. Throughout the section, \emph{decoder} means the message decoder.
+
+\subsection{Encodings}\label{shannonkem-from-random-codes:sec:specconv}\label{shannonkem-from-random-codes:sec:specconv-2}
+Bits are packed least significant first, integers are little-endian, and indices start at $0$ (most indices in the earlier sections start at~$1$). The \emph{stream} $X(d,s)$ is the output of SHAKE256 on the byte $d$ followed by $s$. The first $n$ bytes of this stream are denoted by $\sh dsn$. For a byte string $s$, $s_{i..j}$ denotes bytes $i$ to $j$ inclusive. The domain-separation bytes are shown in Table~\ref{shannonkem-from-random-codes:tab:kdomains}. The \emph{set identifier} $\nm{id}$ is the byte given in Table~\ref{shannonkem-from-random-codes:tab:vtwosets}.  All other values are reserved, and every additional set must have its own.  Values in typewriter font are hexadecimal; byte strings start with byte~$0$, while integers and symbols start with the highest digit.
+
+\paragraph{Lengths.} In all sets, the master seed $s_0$ has 48 bytes and the key seed $a$ has 80; the matrix seed, the implicit-rejection secret $\zeta$ and the pre-key have 40; the salt has 32, the message $m/8$ and the tag 232; and the hashes $\nm{pkh}$ and $\nm{digest}$ have 64 and 56. The shared key has $\ell_K={}$32, 32, 48 bytes. A public key has $40+\ell_Ak/8$ bytes and a ciphertext has $264+\ell_Bk/8+\ell_A\ell_B/8$ bytes, where $k$ is a multiple of 128 and $\ell_A\ell_B$ is a multiple of~8. Keys and ciphertexts do not contain $\nm{id}$ or any bit that is fixed by the format.
+
+\begin{table}[tbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rll@{\quad}rll@{}}
+\toprule
+$d$ & use & input after $\nm{id}$ & $d$ & use & input after $\nm{id}$\\
+\midrule
+10 & $\nm{coin}$ & see text & 21 & $a$ and $\zeta$ & $s_0$\\
+16 & key expansion & $a$ & 22 & salt and $\mu$ & $\nm{pkh}$, two outputs of $\nm{coin}$\\
+17 & $\bar K$, tag, vectors & seed, salt, $\mu$, chain & 24 & digest & $\nm{pkh}$, $\nm{ct}_0$, by $\mathsf{Tree}$\\
+18 & masks, $\nm{pad}_i$, $G_{i,l}$ & $\nm{tag}_{0..79}$, index & 25 & master seed & two outputs of $\nm{coin}$\\
+19 & $\nm{pkh}$ & public key, by $\mathsf{Tree}$ & 26 & rows & seed, index\\
+20 & shared key & $\bar K$ or $\zeta$, salt, digest & 30 & chain & seed, salt, $\mu$, index, link\\
+\bottomrule
+\end{tabular}
+\caption{Domain-separation bytes of the KEM, in decimal. Every input starts with $d$ and $\nm{id}$, except for some test vectors, which use the bytes 0 and~13. All other bytes up to 64 are reserved, and applications may use the larger ones.}\label{shannonkem-from-random-codes:tab:kdomains}\label{shannonkem-from-random-codes:tab:kdomains-2}
+\end{table}
+
+\paragraph{Matrix.} The row generator $\Gen$ maps the public string $K=\nm{id}\cat\nm{seed}$ and a number $i$ to the stream $\nm{row}(i)=X(26,K\cat i\text{ in 4 bytes})$. Row $i<k$ of $A$ consists of the first $k$ bits of $\nm{row}(i)$, and the slot strings are generated from the next $\ell_BL$ values of $i$. It follows that $i<{}$83\,712, 134\,400, 212\,992. All other $i$ are reserved.
+ A slot string requires 59, 100, 168 blocks of 136 bytes. For example, for \SKi{} and the seed with the bytes $0,1,\dots,39$, $\nm{row}(1)$ starts with \texttt{fcd3dd326616d2f7d766af08631b86be}.
+
+\paragraph{Tree hash.} The public key and the core ciphertext are hashed in eight parts, which a processor can handle side by side. A string $s$, padded at the end with up to 63 zero bytes so that its length is a multiple of 64 bytes, is cut into words of 8 bytes. For $l<8$ the \emph{stripe} $s^{(l)}$ consists of the words number $l,l+8,l+16,\dots$. With $l+1$ in one byte, and $0^j$ for $j$ zero bytes, the \emph{leaves} and the \emph{root} are
+\[\nm{leaf}_l=\sh d{\nm{id}\cat(l+1)\cat0^5\cat s^{(l)}}{64},\qquad\mathsf{Tree}(d,p,s)=X(d,\nm{id}\cat0^6\cat p\cat\nm{leaf}_0\cat\cdots\cat\nm{leaf}_7).\]
+As can be seen from the formulas, byte~2 of the hash input separates the root and the eight leaves. We omit an empty $p$ and use $[n]$ just as we do with~$X$. The length of $s$, fixed by $\nm{id}$ and $d$, is not hashed. A public key or ciphertext of another length is rejected beforehand.
+
+\paragraph{Secret vectors.} The sender's vectors are derived from the message, so the message would affect the running time of a sampler that rejects and tries again. In related schemes, timing that varies with the message has revealed the key~\cite{GHJ21}. Our sampler reads a fixed number of bytes, as is done in~\cite{Sen21}, and uses multiplications~\cite{BL24} to avoid divisions.
+
+ $\textsc{Sample}(\ell,t,\text{stream})$ returns $\ell$ vectors of weight $t$, each read from the point in the stream where the preceding one ended. For $j=0,\dots,t-1$ it computes a \emph{rank} $b_j<2k-j$ and sets the bit at position number $b_j$ among the positions that are still zero, counted from $0$ in increasing order. Position $p<k$ is bit $p$ of the first half ($u$ or $x$), and any other position is bit $p-k$ of the second half ($v$ or $w$). The theorems take into account that the output deviates slightly from the uniform distribution (Lemma~\ref{shannonkem-from-random-codes:lem:sampler}). The sampler cannot fail. The $8t$ bytes it reads for a vector are divided into $\lfloor t/8\rfloor$ \emph{groups}. Group $i$ starts at $j=8i$ and at byte $64i$ of these bytes and has $g=8$ values of $j$, except that the last group has $g=8+(t\bmod8)$, equal to 8, 12, 12 in our sets. A group reads one integer $x$ of $8g$ bytes. For each of its $j$ in increasing order, it computes $b_j=\lfloor x(2k-j)/2^{64g}\rfloor$ and then updates $x$ to $x(2k-j)\bmod2^{64g}$. In other words, the product of the fraction $x/2^{64g}$ with $2k-j$ is split into its integer part, which is the rank, and its fractional part, which is kept for the next one. For example, if a vector for \SKi{} starts with the bytes $0,1,\dots,127$, then $b_0,b_1={}$31495, 9522 and $b_8,b_9={}$63488, 10037.
+
+The overlap test consists of conditions (i) to (iv) of Section~\ref{sec:overlap}, over all positions $x<2k$ of the $\ell_A$ vectors, with the bounds $B_1$, $B_2$, $B_3$ of Table~\ref{shannonkem-from-random-codes:tab:vtwosets}.
+
+\paragraph{The chain.} The chain~\eqref{eq:chain} takes as input $x=\nm{id}\cat\nm{seed}\cat\nm{salt}\cat\mu$, from which we omit $\nm{id}$ outside this section. Let $\nm{link}_0$ consist of 26 zero bytes. For $j=0,\dots,\kappa-1$, compute $\nm{link}_{j+1}\cat\nm{share}_{j+1}=\sh{30}{x\cat j\text{ in 2 bytes}\cat\nm{link}_j}{52}$, where both parts have 26 bytes. Then $\textsc{Chain}(x)$, also written $\nm{sum}(x)$, is the bitwise sum of $\nm{share}_1,\dots,\nm{share}_{\kappa}$. The number $\kappa$ is given in Table~\ref{shannonkem-from-random-codes:tab:vtwosets}. Each of the hash inputs with $d=30$ and $d=17$ in \textbf{Encrypt} fits into one block of SHAKE256, as their lengths, including $d$, are 120, 128, 135 and 118, 126, 133 bytes. For example, for \SKi{} and seed, salt and message with the bytes $0,1,2,\dots$, each starting from~$0$, $\nm{sum}(x)$ starts with \texttt{92a6124dd0edebadca1f9b91d0044023}.
+
+\paragraph{Components and slots.} Component $j<\ell_B$ of a ciphertext is the string $z_j=\syn_{\hat A}(x_j,w_j)+\nm{str}(j,\alpha_j(\mu))+\nm{mask}(j,\alpha_j(\mu))$ of~\eqref{eq:slots}. Its $k+\ell_A$ bits consist of a vector $\bar z_j\in\F^k$ followed by the entries $\gamma_{j\ell_A},\dots,\gamma_{j\ell_A+\ell_A-1}$ of a string $\gamma$ of $\ell_A\ell_B$ bits. These $\ell_A$ entries form \emph{sub-block} $j$. Let $\varkappa=6$ be the number of components in an inner block, so that $\ell_B=\varkappa R$ and $M=\varkappa\ell_A$. Inner block $i<R$ consists of the sub-blocks $\varkappa i,\dots,\varkappa i+\varkappa-1$. Let $X_{18}(n)=X(18,\nm{id}\cat\nm{tag}_{0..79}\cat n\text{ in 4 bytes})$. For slot $\alpha<L=256$ of component $j$,
+\begin{itemize}
+\item the slot string $\nm{str}(j,\alpha)$ consists of the first $k+\ell_A$ bits of $\nm{row}(k+jL+\alpha)$;
+\item the mask $\nm{mask}(j,\alpha)$ consists of $k$ zero bits and the first $\ell_A\le128$ bits of $X_{18}(8n_2+n_0)_{16n_1..16n_1+15}$, where $jL+\alpha=64n_2+8n_1+n_0$ with $n_0,n_1<8$. For \SKi, a tag that starts with the bytes $0,1,\dots,79$, $j=0$ and $\alpha=77$, these $\ell_A=84$ bits, padded with zeros to 11 bytes, are \texttt{5597e65cb3ee99c04cf80c}.
+\end{itemize}
+The masks and the values $\nm{pad}_i$, $G_{i,l}$ below are read from disjoint parts of the first 136 bytes of the streams $X_{18}(n)$, $n<\ell_BL+R$, and use a total of $\ell_BL/8+R$ of these streams.
+
+\paragraph{Message code: outer codes.} Level $l=1,2$ of the code works in the field $\F[\xi]/(\xi^{h_l}+\pi_l)$, where an integer denotes the polynomial whose coefficient of $\xi^j$ is bit $j$ of the integer, and $\pi_l$ is the least integer that makes the modulus irreducible (Table~\ref{shannonkem-from-random-codes:tab:vtwolevels}). The elements are called \emph{symbols}. All sets satisfy $m=h_1K_1+h_2K_2$. The first $h_1K_1$ message bits form the coefficients $p_{1,0},p_{1,1},\dots$ of $h_1$ bits each, in order and lowest bit first, while the remaining bits form the coefficients $p_{2,j}$ of $h_2$ bits each. These coefficients define the polynomials $P_l=\sum_{j<K_l}p_{l,j}\,Y^j$. The \emph{point} of inner block $i<R$ at level~1 is the symbol~$i$. Its point at level~2 is the sum of $\vartheta^j$ over the bits $j$ that are set in $i$, where $\vartheta$ is the symbol \texttt{41cd} and the powers $\vartheta^2,\vartheta^3,\vartheta^4$ are \texttt{e02c}, \texttt{c837}, \texttt{d908}. Since $\vartheta^8+\vartheta^4+\vartheta^3+\vartheta+1=0$, the map $\xi\mapsto\vartheta$ embeds the field of level~1 into the field of level~2 and maps points to points. It follows that the points of a level are distinct. \emph{For a polynomial $P$ of a level, $P(i)$ denotes its value at the point of inner block~$i$.} Inner block $i$ carries the pair of symbols $(P_1(i),P_2(i))$.
+
+\paragraph{Message code: selection of the slots.} For inner block $i$, we now describe how every pair of symbols determines one slot in each of the components $\varkappa i,\dots,\varkappa i+\varkappa-1$.
+\begin{itemize}
+\item Bytes $0..3$, $4..7$ and $8..11$ of $X_{18}(\ell_BL+i)$ are the \emph{tie-breaking value} $\nm{pad}_i$ and the integers $G_{i,1}$, $G_{i,2}$.
+\item The \emph{multiplier} $f_{i,l}$ is the nonzero symbol denoted by the integer $1+(G_{i,l}\bmod(2^{h_l}-1))$.
+\item A pair of symbols $(\epsilon_1,\epsilon_2)$ maps to the \emph{inner message} $r<2^{h_1+h_2}=L^3$, with the field product $f_{i,1}\epsilon_1$ as its upper $h_1$ bits and the field product $f_{i,2}\epsilon_2$ as its lower $h_2$ bits.
+\item Let $c_0,c_1,c_2<L$ be the digits of $r$ in base $L$, lowest first, read as symbols of level~1. In component $\varkappa i+j'$, $j'<\varkappa$, the pair \emph{selects} the slot whose number denotes the field element $c_0+c_1\chi+c_2\chi^2$, where $\chi$ is the element denoted by $j'+1$.
+\end{itemize}
+For $j<\ell_B$ and $i=\lfloor j/\varkappa\rfloor$, $\alpha_j(\mu)$ is the slot that the pair $(P_1(i),P_2(i))$ selects in component $j$. Through the multipliers, it also depends on the tag. We illustrate the computation for \SKi, the message with the bytes $0,1,\dots,17$, $i=11$, $G_{i,1}=\mathtt{07060504}$ and $G_{i,2}=\mathtt{0b0a0908}$. In this example, the point at level~2, $P_1(i)$, $P_2(i)$, $f_{i,1}$, $f_{i,2}$ and $r$ are \texttt{89fb}, \texttt{0b}, \texttt{e465}, \texttt{17}, \texttt{1413}, \texttt{816d7c}, and the slots are \texttt{90}, \texttt{94}, \texttt{78}, \texttt{1b}, \texttt{f7}, \texttt{f3}. The tie-breaking values are not used outside the decoder, which takes bits $0,\dots,h_2-1$ of each value for level~2 and the next $h_1$ bits for level~1.
+
+\paragraph{Message code: inner codewords.} The decoding table $\nm{tab}$ consists of the $\ell_BL$ strings $\strip(\nm{str}(j,\alpha))$. The codeword of a slot is the sum of its entry in the decoding table and the last $\ell_A$ bits of its mask. The inner codeword of a pair of symbols in inner block $i$ is the concatenation of the codewords of the $\varkappa$ slots it selects.
+
+\paragraph{Test patterns.} The decoder tries a fixed list of test patterns, which we call allowed. A pattern that names only first symbols is always allowed. Whether another pattern is allowed depends on how far down the sorted lists its symbols appear. A table sets the limit, which is tighter when the pattern erases or alters blocks of higher reliability. We found the tables by a numerical search.
+
+To be precise, each level of the code has a threshold $\theta$ for the reliability, parameters $\eta$, $\bar\lambda$ and a table $C(n,x)$ for $n\ge1$, $x\ge0$; level~1 also has bounds $a<\theta\le b$ on the symbol metrics, where $a=\lfloor M/8\rfloor$ (Tables~\ref{shannonkem-from-random-codes:tab:vtwolevels} and~\ref{shannonkem-from-random-codes:tab:vtwocode}; Algorithm~\ref{shannonkem-from-random-codes:alg:kdec} defines symbol metric and reliability). These letters have local meanings. We omit the index $l$, write $e=R-K\ge2$ and fix an order of the inner blocks, called blocks in this paragraph.
+\begin{itemize}
+\item A \emph{test pattern}, or \emph{pattern}, erases $e$ blocks and assigns to each other block $i$ an integer $I_i<2^h$, the position of the symbol to be tried when the symbols are sorted by their metrics.
+\item A block with $I_i=0$ is \emph{unaltered}; all other blocks, including the erased ones, are \emph{altered}. Let $n$ be the number of nonzero $I_i$, and let $x$ be the number of unaltered blocks after the first altered block plus the number of unaltered blocks after the second altered block, in the fixed order.
+\item The \emph{bit length} of an integer is its number of binary digits, $0$ for the integer $0$. The \emph{penalty} of the pattern is the sum of the bit lengths of the $I_i$ plus $\eta$ times the greatest bit length.
+\item The pattern is \emph{allowed} if $n=0$, or if all bit lengths are at most $\bar\lambda$ and the penalty is at most $C(n,x)$.
+\end{itemize}
+The decoder orders the blocks by decreasing reliability. As a function of $x$, the limit $C(n,x)$ is nonincreasing.
+\begin{table}[tbp]
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrrrr@{\quad}rrrrrrr@{}}
+\toprule
+& \multicolumn{9}{c}{level $l=1$} & \multicolumn{7}{c}{level $l=2$}\\
+\cmidrule(lr){2-10}\cmidrule(l){11-17}
+set & $h$ & $K$ & $\pi$ & $a$ & $b$ & $\theta$ & $\eta$ & $\bar\lambda$ & patterns & $h$ & $K$ & $\pi$ & $\theta$ & $\eta$ & $\bar\lambda$ & patterns\\
+\midrule
+1 & 8 & 2 & 27 & 63 & 203 & 188 & 2 & 5 & 15\,360 & 16 & 8 & 43 & 199 & 2 & 7 & 147\,379\\3 & 8 & 4 & 27 & 84 & 279 & 261 & 2 & 5 & 364\,504 & 16 & 11 & 43 & 274 & 2 & 7 & 1\,015\,196\\5 & 8 & 7 & 27 & 94 & 318 & 296 & 2 & 5 & 1\,480\,719 & 16 & 13 & 43 & 313 & 2 & 6 & 515\,490\\
+\bottomrule
+\end{tabular}
+\caption{Parameters of the two levels of the code, and the number of allowed patterns.}\label{shannonkem-from-random-codes:tab:vtwolevels}
+\end{table}
+\begin{table}[tbp]
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}lc>{\raggedright\arraybackslash}X@{}}
+\toprule
+set & $l$ & $C(1,0)$ $C(1,1)$ \dots; $C(2,0)$ $C(2,1)$ \dots; \dots\\
+\midrule
+1 & 1 & 15 15 12; 15\\ & 2 & 21 18 18 15 15 12 9 9 6 6 6 3 3; 18 15 15 11 11 8 7 4 4; 14 10 10 5 5; 10 6 6\\3 & 1 & 15 12 12 12 9 9 9; 14 12 12 8 8; 10 9 8; 6\\ & 2 & 21 18 18 15 15 15 12 12 12 9 9 6 6 6 6 3 3 3 3 3 3; 20 17 16 14 12 11 10 8 7 7 4 4 4; 16 13 12 9 8 5 5 5; 12 9 6 6 6; 7\\5 & 1 & 15 15 15 12 12 9 9 6 6 3 3 3 3; 16 12 12 8 8 7 4; 12 10 9 5 5; 6\\ & 2 & 18 15 15 12 9 9 9 9 6 6 6 6 6 3 3 3 3; 15 12 11 8 7 7 4 4 4 4 4 4; 11 8 5 5 5 5; 6 6 6\\
+\bottomrule
+\end{tabularx}
+\caption{The tables $C(n,x)$. Entries that are not listed are $0$.}\label{shannonkem-from-random-codes:tab:vtwocode}
+\end{table}
+
+\paragraph{Randomness.} An \emph{entropy input} $\rho$ consists of 88 newly drawn bytes: 32 from the operating system, 40 from the processor's random number generator and 16 from clocks. Each party has a \emph{hedging key}, a 48-byte long-term secret $\nm{hedge}$ that protects against a weak randomness source (cf.~the hedged extractors of~\cite{BT16}). Below, $d$ is one byte and $\nm{info}$ is a public context string. Every evaluation of
+\[\nm{coin}(d,\nm{info})=\rho_{0..39}\cat\sh{10}{\nm{id}\cat d\cat\nm{info}\cat\nm{hedge}\cat\rho_{40..87}}{48}\]
+uses a new entropy input and results in a value called a \emph{random string}. Interoperability does not depend on how random strings are produced.
+
+\subsection{Algorithms}\label{shannonkem-from-random-codes:algorithms}
+Algorithms~\ref{shannonkem-from-random-codes:alg:kem} and~\ref{shannonkem-from-random-codes:alg:kdec} define the KEM. In them, $\nm{dk}$ is the \emph{decapsulation key} and $\nm{sk}$ is the \emph{stored secret key}, made up of the master seed and the \emph{check value} $\nm{pkh}_{0..31}$. \textbf{Expand} samples one candidate in each iteration. The \emph{pairwise consistency test} at the end of \textbf{KeyGen} consists of one encryption and decapsulation with a fixed salt and message, and detects only gross faults. An implementation runs the test by default but may offer the caller the option of omitting it. The comparison in the last line of \textbf{Decaps} is the re-encryption check. Its result is the validity bit, which \textbf{Decaps} may also return after running in full. An error in \textbf{Expand} is passed on to the caller.
+
+The order in line~3 of Algorithm~\ref{shannonkem-from-random-codes:alg:kdec} is free of ties. The \emph{tie rule} fixes the ties in lines 4 and~6. Blocks of equal reliability are sorted by increasing number. Among the allowed patterns whose polynomials have the least total metric the first is taken, where two patterns are compared at the first block, in the sorted order, at which they differ: an erasure comes before $I_i=0$, and the values $I_i$ come in increasing order. The theorems hold for every fixed rule for these ties (Section~\ref{shannonkem-from-random-codes:app:models-games}).  A distance is at most $\ell_A$ for a slot and $M\le756$ for an inner block, a total metric is at most $RM\le15\,120$, and all sums are exact. The only bytes of the tag that \textsc{Decode} reads are $0..79$. A decoder that departs from any rule but the tie rule may lose the failure bound. Since the difference may never be visible on honest ciphertexts, there are test vectors specifically for the decoder.
+
+\begin{algorithm}[tbp]\small
+\caption{\SK}\label{shannonkem-from-random-codes:alg:kem}
+\begin{algorithmic}[1]
+\Statex \textbf{Expand}$(a)$
+\State $\nm{out}\gets X(16,\nm{id}\cat a)$;\quad $\nm{seed}\gets\nm{out}_{0..39}$
+\For{$r=0,\dots,99$}\label{shannonkem-from-random-codes:line:tries}
+ \State $(u_i,v_i)_i\gets\textsc{Sample}(\ell_A,\tA,\ \nm{out}\text{ from byte }136\,(1+r\lceil\ell_A\tA/17\rceil))$\label{shannonkem-from-random-codes:line:offset}
+ \State if the vectors pass the overlap test, return $\nm{seed},(u_i,v_i)_i$
+\EndFor
+\State return an error
+\Statex \textbf{KeyPair}$(s_0)$
+\State $a\cat\zeta\gets\sh{21}{\nm{id}\cat s_0}{120}$;\quad $\nm{seed},(u_i,v_i)_i\gets\textbf{Expand}(a)$;\quad $y_i\gets u_i+Av_i$
+\State $\nm{pk}\gets\nm{seed}\cat y_0\cat\cdots\cat y_{\ell_A-1}$;\quad $\nm{pkh}\gets\mathsf{Tree}(19,\nm{pk})[64]$
+\State $\nm{tab}\gets(\strip(\nm{str}(j,\alpha)))_{j,\alpha}$;\quad return $\nm{pk}$ and $\nm{dk}=(a,\zeta,\nm{pkh},\nm{tab})$\label{shannonkem-from-random-codes:line:table}
+\Statex \textbf{KeyGen}
+\State $s_0\gets\sh{25}{\nm{id}\cat\nm{coin}(25,\nm{id})\cat\nm{coin}(25,\nm{id})}{48}$;\quad $\nm{pk},\nm{dk}\gets\textbf{KeyPair}(s_0)$
+\State $(\bar K,\nm{ct}_0)\gets\textbf{Encrypt}(\nm{pk},\nm{salt},\mu)$ with all bytes of $\nm{salt}\cat\mu$ equal to $177$ \Comment{consistency test}
+\State return an error if $\textbf{Decaps}(\nm{dk},\textbf{Relabel}(\nm{ct}_0))\ne\textbf{Derive}(\bar K,\nm{ct}_0)$
+\State return $\nm{pk}$ and $\nm{sk}=s_0\cat\nm{pkh}_{0..31}$
+\Statex \textbf{Load}$(\nm{sk})$
+\State return an error if $\nm{sk}$ does not have 80 bytes;\quad $\nm{pk},\nm{dk}\gets\textbf{KeyPair}(\nm{sk}_{0..47})$;\quad return an error if $\nm{pkh}_{0..31}\ne\nm{sk}_{48..79}$;\quad return $\nm{dk}$
+\Statex \textbf{Encrypt}$(\nm{pk},\nm{salt},\mu)$
+\State $x\gets\nm{id}\cat\nm{seed}\cat\nm{salt}\cat\mu$;\quad $\nm{out}\gets X(17,x\cat\textsc{Chain}(x))$;\quad $\bar K\gets\nm{out}_{0..39}$;\quad $\nm{tag}\gets\nm{out}_{40..271}$
+\State $(x_j,w_j)_j\gets\textsc{Sample}(\ell_B,\tB,\ \nm{out}\text{ from byte }272)$
+\State $\bar z_j\cat(\gamma_{j\ell_A+i})_i\gets\bigl((x_j+A\tp w_j)\cat(\ip{y_i}{w_j})_i\bigr)+\nm{str}(j,\alpha_j(\mu))+\nm{mask}(j,\alpha_j(\mu))$\label{shannonkem-from-random-codes:line:enc}
+\State return $\bar K$ and $\nm{ct}_0=\nm{salt}\cat\nm{tag}\cat\bar z_0\cat\cdots\cat\bar z_{\ell_B-1}\cat\gamma$
+\Statex \textbf{Derive}$(\bar K,\nm{ct}_0)$, with the salt contained in $\nm{ct}_0$ and the caller's $\nm{pkh}$
+\State $\nm{digest}\gets\mathsf{Tree}(24,\nm{pkh},\nm{ct}_0)[56]$;\quad return $\sh{20}{\nm{id}\cat\bar K\cat\nm{salt}\cat\nm{digest}}{\ell_K}$
+\Statex \textbf{Relabel}$(\nm{ct})$, with the caller's $\nm{pkh}$
+\State return $\nm{ct}$ with $\nm{ct}_{200..263}$ (the last 64 bytes of the tag field) replaced by $\nm{ct}_{200..263}\oplus\nm{pkh}$
+\Statex \textbf{Encaps}$(\nm{pk})$
+\State return an error if $\nm{pk}$ has a wrong length or fails the weight check (Section~\ref{shannonkem-from-random-codes:sec:kduties});\quad $\nm{pkh}\gets\mathsf{Tree}(19,\nm{pk})[64]$
+\State $\nm{salt}\cat\mu\gets\sh{22}{\nm{id}\cat\nm{pkh}\cat\nm{coin}(22,\nm{pkh})\cat\nm{coin}(22,\nm{pkh})}{32+m/8}$
+\State $(\bar K,\nm{ct}_0)\gets\textbf{Encrypt}(\nm{pk},\nm{salt},\mu)$;\quad return $\nm{ct}=\textbf{Relabel}(\nm{ct}_0)$ and $\textbf{Derive}(\bar K,\nm{ct}_0)$
+\Statex \textbf{Decaps}$(\nm{dk},\nm{ct})$, with $\nm{dk}=(a,\zeta,\nm{pkh},\nm{tab})$ from \textbf{KeyPair} or \textbf{Load}
+\State return an error if the length of $\nm{ct}$ is incorrect
+\State $\nm{ct}_0\gets\textbf{Relabel}(\nm{ct})$;\quad $\nm{salt}\cat\nm{tag}\cat(\bar z_j)_j\cat\gamma\gets\nm{ct}_0$
+\State $\nm{seed},(u_i,v_i)_i\gets\textbf{Expand}(a)$, which determine $\nm{pk}$ (Section~\ref{shannonkem-from-random-codes:sec:kduties})
+\State $\gamma'_{j\ell_A+i}\gets\gamma_{j\ell_A+i}+\ip{\bar z_j}{v_i}$;\quad $\mu'\gets\textsc{Decode}(\gamma')$, with $\nm{tab}$ and $X_{18}$ for the received tag\label{shannonkem-from-random-codes:line:strip}
+\State $(\bar K',\nm{ct}_0')\gets\textbf{Encrypt}(\nm{pk},\nm{salt},\mu')$
+\State return $\textbf{Derive}(\bar K',\nm{ct}_0)$ if $\nm{ct}_0'=\nm{ct}_0$, and $\textbf{Derive}(\zeta,\nm{ct}_0)$ otherwise
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[tbp]\small
+\caption{$\textsc{Decode}(\gamma')$}\label{shannonkem-from-random-codes:alg:kdec}
+\begin{algorithmic}[1]
+\For{$l=1,2$}
+ \State for each inner block $i$ and symbol $\epsilon$ compute the \emph{symbol metric} $\omega_i(\epsilon)$. For $l=1$ it is the least Hamming distance from block $i$ of $\gamma'$ to the inner codeword of a pair $(\epsilon,\epsilon')$, $\epsilon'<2^{h_2}$, clipped to the interval from $a$ to $b$. For $l=2$ it is the distance to the inner codeword of $(P_1(i),\epsilon)$
+ \State sort the symbols of block $i$ by increasing metric, and those of equal metric by increasing value of the integer $\epsilon\oplus v$, where $v$ consists of the $h_l$ bits of $\nm{pad}_i$ used at level $l$; the \emph{index} of a symbol is its position in this order, from $0$
+ \State the \emph{reliability} of block $i$ is $\min(\omega',\theta)-\min(\omega,\theta)$, where $\omega\le\omega'$ are the metrics at indices $0$ and $1$; sort the blocks by decreasing reliability
+ \State for each allowed pattern, interpolate the polynomial $P$ of degree below $K_l$ for which $P(i)$ is the symbol of index $I_i$ in each block $i$ that is not erased
+ \State let $P_l$ be an interpolated polynomial $P$ of least \emph{total metric} $\sum_{i<R}\omega_i(P(i))$, where the sum runs over all blocks
+\EndFor
+\State \Return the message formed by the coefficients of $P_1$ and $P_2$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Requirements on an implementation}\label{shannonkem-from-random-codes:sec:kduties}
+An implementation can pass every test vector and still leak its key. As usual, no branch or memory address may depend on a secret. Four further points are easy to overlook. The contents of the rows and slots are public, but which rows and slots the sender expands is secret. The decoding table is as sensitive as the secret vectors. Decapsulation must not trust a stored copy of the public key. Lastly, key generation must not tighten the overlap test.
+
+\paragraph{Public keys.} The complete public key and the byte $\nm{id}$ must be authentic. \textbf{KeyPair} or the sender computes the value $\nm{pkh}$ from the key in use. It may be kept in memory, but is never read from a stored field or passed in by the application. The check of the length in \textbf{Encaps} is needed because the tree hash does not hash the length. A sender also checks once per public key that every $y_i$ has a weight $w$ with $(2w-k)^2\le512k$ (the \emph{weight check}), and returns an error if not. The weight check does no more than detect faults. \textbf{KeyPair} may apply it as well. For uniform hash outputs, an honest key is rejected with probability below $2^{-241},2^{-325},2^{-361}$. Indeed, if $v_i\ne0$, then $y_i$ is uniform for a uniform $A$, and Hoeffding's inequality bounds the probability of $(2w-k)^2>512k$ by $2\exp(-256)$.  The event $v_i=0$ has probability at most $1.02\binom k{\tA}/\binom{2k}{\tA}$ (Lemmas~\ref{shannonkem-from-random-codes:lem:sampler} and~\ref{shannonkem-from-random-codes:lem:carry-fail}(a)). A union bound over $i$ completes the argument.
+
+\paragraph{Secret keys.} Only the hedging key and $\nm{sk}$ are stored; $\nm{dk}$ exists exclusively in memory. A master seed is dedicated to one set. The check value detects a stored key that is damaged or loaded under another $\nm{id}$, but it does not protect one that an attacker can modify. A master seed or hedging key of 48 equal bytes may be rejected as a check for damage. Decapsulation must take the matrix seed and the secret vectors from $\textbf{Expand}(a)$ and compute $\ip{y_i}{w_j}=\ip{u_i}{w_j}+\ip{v_i}{A\tp w_j}$ without a stored public key, or else an attacker could use a modified copy to add chosen noise to accepted ciphertexts. Decapsulation must work on one private copy of the ciphertext and apply \textbf{Relabel} to that copy. The output of $\textbf{Expand}(a)$ may be kept in memory but is not protected by the check value, so implementations that check for damage need a checksum on the secret vectors. The security theorems and the bounds $\delta_1$ and $\dU$ rely on the distribution of the keys. Therefore \textbf{KeyGen} must not tighten the overlap test or select keys in any other way, apart from returning an error in the cases described here.
+
+\paragraph{The decoding table.} In every entry of the decoding table, bit $i$ is a noise-free linear equation in $v_i$ with public coefficients, and because of this the table must be protected like the secret vectors. The check value and the pairwise consistency test do not protect it. A damaged table raises the failure rate. The string $\gamma'$, the distances to the codewords of the slots (whose parities are linear equations in the key) and the symbol metrics are as sensitive as the table and are erased after each call. An implementation may check for damage using the linearity of $\strip$: the sum of the entries for a component, or for a fixed group of components, equals $\strip$ of the sum of their slot strings. These secret values are computed separately in \textbf{KeyPair} and compared after the table is built and in every decapsulation. Any difference between them causes an error. The check does not detect a fault in computing a slot string or a change in the order of the entries.
+
+\paragraph{Timing.} In all algorithms, the branches, memory addresses and divisions must not depend on the secret key, on $\gamma'$, on the message or on the secret vectors. This applies in particular to the integers, products and ranks in \textsc{Sample} and to both sorted orders in \textsc{Decode}. The public key and the received tag, with its masks, multipliers and tie-breaking values, are public. Power, electromagnetic and fault attacks are outside this specification.
+\begin{itemize}
+\item \emph{Row generator.} The numbers of the rows and slots of the sender are secret inputs of $\Gen$. Every state of Keccak-$f$ and every output block at a secret input is as secret as the input, given that $K$ is public and all $i<2^{20}$ can be tried. All such states and blocks are erased. 
+\item \emph{Chain.} All links, all shares, the output and all states of Keccak-$f$ in \textsc{Chain} are as secret as the message and are erased. An implementation always performs all $\kappa$ evaluations and keeps no value for a later call.
+\item \emph{Slots.} The selected slots and their masks, with the streams that contain them, are secret. During re-encryption the tag and the multipliers are also secret. All of these may be inputs of the hash function. Their use as addresses is forbidden, so slot strings, masks and entries of the decoding table must not be read from memory at a secret slot number. The 16 bytes of a mask are selected from their stream by bitwise operations. An implementation must reduce $G_{i,l}$ to the exact remainder without a division.
+\item \emph{Matrix rows.} \textbf{Encrypt} generates a fixed number of rows, for example one for each of the $\ell_B\tB$ positions, cleared by a bit mask if the position is in the first half. Alternatively, it may collect the positions in the second half by a fixed network and generate a smaller fixed number of rows (Section~\ref{shannonkem-from-random-codes:sec:ct}). Whether this method fails must depend only on the vectors of the sender. Since a sender can search for vectors on which it fails, the probability of this event must be at most $2^{-m_0}$ for uniform hash outputs, where $m_0=192,256,320$ is the key length of AES at the security level plus~$64$. Only this event may be observable, and even after it the output must be exact, or else an error for lack of memory.
+\item \emph{Products with the $v_i$.} \textbf{KeyPair} may skip columns that no $v_i$ uses and add up the others in a fixed number of partial sums. All data for selecting columns or bits are as secret as the key, must not determine branches, addresses or which bytes of memory a vector instruction accesses, and are erased. Such a method may have an observable exception in which its fixed capacity is exceeded, on condition that the exception depends only on the secret vectors and has probability at most $2^{-m_0-48}$ for uniform hash outputs. Again, the output must be exact, or else an error for lack of memory. 
+\item \emph{Decoding.} At level~1, line~2 of \textsc{Decode} visits every pair, with addresses that depend only on the received tag. At level~2, the symbol $P_1(i)$ adds a secret field element to the slot numbers of each component, and $\lg L$ layers of conditional swaps apply the addition to the list of the $L$ distances. The metric of a secret symbol is read, or summed from distances, by linear scans or by permutations inside registers.
+\item \emph{Decapsulation} always runs in its entirety if the checks of length and damage pass. Acceptance depends on one comparison of all bytes, whose result is secret unless the validity bit is returned at the end. A separate result for the tag must not be observable. Violations go undetected by test vectors. An observable difference that depends on $\mu'$, other than the validity bit, can reveal a chosen parity of the secret key~\cite{GJN20,GHJ21}.
+\item \emph{Exemptions.} The results of the pairwise consistency test, of the comparison in \textbf{Load} and of the checks for damage need not be hidden. This is equally true of errors that only a fault can cause, as when two runs of a step differ or a self-test of $\Gen$ fails. Within the pairwise consistency test, an implementation may use the row and slot numbers of the first run of \textbf{Encrypt} as addresses because that run depends only on $\nm{pk}$. The exemption does not extend to \textbf{Decaps} in the test. Hiding the number of iterations in \textbf{Expand} is also optional. The iterations read disjoint sections of the stream, so that their number is independent of the matrix seed and the accepted vectors. The theorems do not model leakage of this number.
+\end{itemize}
+
+\paragraph{Limits on the use of a key.} The classical bound weakens gradually as a key receives more ciphertexts and decapsulates more of them, and the quantum theorems cover up to $2^{20}$ ciphertexts. We therefore recommend the following limits, which must be enforced by the application. A key has an expiry date, authenticated with it and chosen so that honest senders produce at most $2^{20}$ ciphertexts for the key, including any that do not arrive. The recipient deactivates the key after $2^{32},2^{48},2^{48}$ decapsulations in total and erases deactivated keys. We know of no attack that begins at these limits.
+
+\paragraph{Use of the shared key.} Guesses at the message are expensive because they go through the chain, but guesses at the shared key skip the chain, and an attacker can try each of them against all the data ever encrypted with the KEM. For this reason the shared key is longer than the message, and an application should derive its keys from the shared key and the salt together. If it does so with SHAKE256, its inputs must start with a byte above~64. A cipher with a 32-byte key that is keyed directly takes bytes $0..31$. It has at most the strength of a 256-bit key, less $\lg S$ bits for $S$ ciphertexts if no other input, such as a nonce, differs between them. We recommend pairing \SKv{} with a hash-based cipher that has a key and an authentication tag of 40 bytes each.
+
+\paragraph{Entropy.} In the theorems, we take $s_0$, the salt and $\mu$ to be uniform and independent and do not model the hash evaluations with $d=10,22,25$. Consequently, the requirement below is a heuristic estimate. One guess of the underlying entropy can be tested against all visible matrix seeds, or against all visible salts for one public key. To allow for $2^{64}$ of these seeds or salts, the two random strings of one call of \textbf{KeyGen} or \textbf{Encaps} must jointly contain $m_0+64=256,320,384$ unpredictable bits, in which case an attacker must make roughly $2^{m_0}$ guesses. Because the test just described does not evaluate the chain, we require more than the $2^m$ guesses for a message. On their own, the bytes from the operating system, which typically derive from one 256-bit key, are sufficient only for \SKi. The hedging key alone is sufficient only if the clock bytes never repeat.
+
+\subsection{Test vectors}\label{shannonkem-from-random-codes:vectors}
+Test vector $i$ uses $s_0=\sh0{\nm{id}\cat i\cat0}{48}$ and $\nm{salt}\cat\mu=\sh0{\nm{id}\cat i\cat1}{32+m/8}$, with $i$ in 4 bytes and one final byte. Write the entries of the decoding table in increasing order of $jL+\alpha$, each padded with zero bits to 16 bytes. For $i=0$, the values $\nm{id}$, $\sh{13}{\nm{tab}}{16}$, $\sh{13}{\nm{pk}}{16}$, $\sh{13}{\nm{ct}}{16}$ for the output $\nm{ct}$ of \textbf{Encaps}, and the first 16 bytes of the shared key are:
+\begin{center}\ttfamily\setlength{\tabcolsep}{5pt}
+\resizebox{\textwidth}{!}{\begin{tabular}{@{}lllll@{}}
+b7 & 036c7a979de9c4b34282ffd1b0fb8e20 & ba08d9d63813b5fbd71a171d812d4482 & a4b31c345d2a3a1fb9f50587b8a52ed6 & d649085c71070b7c8d755e64db1064bb\\b4 & d6a806163acdbce79a058b750c98463c & fe281c6de131007647967e0728f49da6 & c2cfe73876af43727eb929bdfde41ca3 & de013d0243571c0ac6d675d5fb3da498\\b6 & c64825caafea5b62abd8cd0ee7cbe62c & 95f320f6ca50a3b7914771efccb20328 & 65179bd8f0aba3ae9fadb6e5820be600 & 8314d56288eda0936c56ad2cdbf9fd35
+\end{tabular}}
+\end{center}
+These keys accept the first candidate in \textbf{Expand}. More vectors are available in the folder \texttt{code/implementation}, among them some for a key that needs a second candidate, for the decoder and for modified ciphertexts.

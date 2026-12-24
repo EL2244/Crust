@@ -1,0 +1,63 @@
+\section{Using Eve to take fingerprints}\label{sec:fingerprints}
+The rate of a longer code takes longer to raise, which under the eKEX reduction would also drive up the number of rounds. We can lower that number only by having each mask leave more coordinates in place, and these marked coordinates are expensive in the proof.
+
+\subsection{Why marked coordinates are expensive}
+The marked coordinates, give or take a few, make up a set $\mathcal T$ of size $u$. Let $\Gamma$ be the group of permutations that leave every coordinate of this set in place. The eKEX paper converts an Eve who sees through a mask into a circuit that stands a reasonable chance of finding a secret from $\Gamma$. We make this circuit reliable (Section~\ref{sec:mchain}) and call it an \emph{inverter}. For most codes $X$ and all $g\in\Gamma$, its output on $X$ and $Xg$ is almost certainly $g$. It runs Eve many times and is very large: about $2^{341}$ gates for the mask we will follow as our example.
+
+The inputs to the reduction are $X$ and $X\pi$, of length $N$. The permutation $\pi$ fixes nothing in particular, so the reduction guesses where $\pi$ sends $\mathcal T$, moves those coordinates back, and tries the inverter. There are about $N^u$ possible guesses, which translates into $N^{u/2}$ trials of quantum search. At our lengths, the cost we must assume grows by $6.6$ bits with every marked coordinate.
+
+Guessing in this way wastes effort, because $\mathcal T$ is not special. We could pick any $u$ coordinates of $X$ and any $u$ coordinates of $X\pi$, then move both choices to $\mathcal T$. Choices that correspond under $\pi$ yield two codes that differ by a permutation fixing $\mathcal T$. We say that these codes lie in the same \emph{orbit} of $\Gamma$, and from there the inverter can take over. Since we succeed with any corresponding pair, we are facing a collision problem, where the birthday paradox ought to help.
+
+But in a collision search every choice must carry a label, computed from one code and determined by that code's orbit. For isomorphisms of polynomials, Bouillaguet, Fouque and V\'eber \cite{ep:2012-607} find such labels and pair the birthday search with a solver that needs part of the secret. When the chosen coordinates are a whole information set, the canonical forms of Chou, Persichetti and Santini \cite{ep:2023-1533} are labels of this kind, and they lead to a collision search over sets of coordinates. For sets as small as ours we know of no such form. The inverter offers no label, only a comparison between two codes, so every new pair forces us to run it again.
+
+\subsection{From an inverter to a fingerprint}
+We can prepare the label on a quantum computer. For a code $Y$, we draw $g\in\Gamma$ in superposition and compute $Yg$. The inverter can recover $g$ from $Y$ and $Yg$, which allows us to subtract its answer from the register holding $g$ and then run it backwards to clear its workspace:
+\[\sum_{g\in\Gamma}\ket g\quad\longmapsto\quad\sum_{g\in\Gamma}\ket g\ket{Yg}\quad\longmapsto\quad\ket0\sum_{g\in\Gamma}\ket{Yg}.\]
+We are left with the uniform superposition over the orbit of $Y$. This state, written $\ket{Y\Gamma}$, is the \emph{fingerprint} of $Y$. Two codes have identical fingerprints when they share an orbit and orthogonal fingerprints when their orbits differ.
+
+All of the difficulty lies in erasing $g$. Until $g$ is gone, the state carries a record of which member of the orbit we started from. Attempts to solve graph isomorphism by comparing superpositions run into this well-known obstacle \cite{ATS03}, called index erasure \cite{AMRR11}. A reduction, unlike an algorithm, can call on Eve to do the erasing. Regev's reduction for learning with errors \cite{Reg09} uses a decoder to do the erasing, and Kashefi and Kerenidis \cite{KK07} use an inverter for an injective function. Friedl, Ivanyos, Magniez, Santha and Sen \cite{FIMSS} use this step to prepare the superposition over an orbit.
+
+Fingerprints are compared by swap tests \cite{BCWW01}, which are cheap and do not involve Eve (Figure~\ref{fig:fingerprints}). A comparison based on enough copies of each state has an outcome so close to certain that learning it disturbs the copies very little. We can therefore keep comparing the same copies. Ettinger, H{\o}yer and Knill \cite{EHK04} test candidate subgroups on copies that are reused in this way, and Harrow, Lin and Montanaro \cite{HLM17} test candidate isomorphisms on such copies even when near matches disturb them. Those papers count queries, while we count gates and our ideal states are equal or orthogonal.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small,>=Stealth,
+ code/.style={draw,minimum width=.85cm,minimum height=.55cm,inner sep=1pt},
+ print/.style={draw,rounded corners=6pt,fill=third!15,minimum height=.55cm,inner sep=3pt},
+ eve/.style={line width=1.5pt,bob}]
+\foreach \i in {1,2,3}
+ {\node[code,fill=alice!12] (a\i) at (0,-.95*\i) {$Y_\i$}; \node[code,fill=alice!12] (b\i) at (3,-.95*\i) {$Y'_\i$};
+  \node[code,fill=alice!12] (c\i) at (6,-.95*\i) {$Y_\i$}; \node[code,fill=alice!12] (d\i) at (13.4,-.95*\i) {$Y'_\i$};
+  \node[print] (e\i) at (8.1,-.95*\i) {$\ket{Y_\i\Gamma}$}; \node[print] (f\i) at (11.3,-.95*\i) {$\ket{Y'_\i\Gamma}$};
+  \draw[eve,->] (c\i)--(e\i); \draw[eve,->] (d\i)--(f\i);}
+\foreach \i in {1,2,3} \foreach \j in {1,2,3} {\draw[eve] (a\i.east)--(b\j.west); \draw[black!60] (e\i.east)--(f\j.west);}
+\foreach \x/\t in {0/X,3/X\pi,6/X,13.4/X\pi} \node at (\x,-.3) {from $\t$};
+\node at (1.5,-3.6) {Eve for every pair}; \node at (9.7,-3.6) {Eve for every code, and a swap test for every pair};
+\end{tikzpicture}
+\caption{Looking for two codes in the same orbit. Each code comes from one choice of $u$ coordinates. Heavy lines run the inverter, and light ones do not.}\label{fig:fingerprints}
+\end{figure}
+
+\subsection{Forgetting the order}
+A choice of $u$ coordinates specifies both a set and an order, and about half of the information to be guessed is in the order. Ideally, a fingerprint would depend only on the set. We have just seen that we can erase anything we can find. The task thus reduces to finding the order when the sets correspond.
+
+We do not have to go back to Eve to try another order. Because every term of a fingerprint has the chosen coordinates in the same place, we can permute them there and arrive at the fingerprint for the new order. This allows a search through the orders by swap tests alone.
+
+A direct search would have too many orders to go through, so we split the chosen coordinates into two parts. Suppose each coordinate has been assigned to the right part. We can find the order within the first part if the second is right, and being able to do so is enough to erase the order within the first part. The erasure yields a coarser fingerprint, on which we search for the order within the second. With this arrangement the costs of the two searches add instead of multiplying. It is left to an outer search to find which coordinates belong in which part. We owe the idea of climbing through a group like this, by alternately finding and erasing, to Friedl, Ivanyos, Magniez, Santha and Sen \cite{FIMSS}.
+
+\subsection{Finding the set}
+There are $I=\binom Nu$ sets to choose from. Following Brassard, H{\o}yer and Tapp \cite{BHT98}, we store the fingerprints of $I^{1/3}$ sets of $X$, then look among the sets of $X\pi$ for one whose fingerprint is on the list. Quantum search finds one in about $I^{1/3}$ trials. Nowakowski \cite{ep:2024-1272} sketches this search over information sets for random codes, and Bennett et al.\ \cite{ep:2025-187} carry it out for arbitrary codes. Their labels are classical and need no inverter.
+
+As a circuit with no memory of its own, the reduction has to scan the entire list in every trial. We can tolerate a scan that costs no more than the rest of the trial, as Chailloux, Naya-Plasencia and Schrottenloher \cite{ep:2017-847} do in their collision search. A fingerprint must be prepared in each of our trials, so for once it works in our favour that Eve is so expensive.
+
+The mask in our example, with $N=9335$ and $u=221$, has the most marked coordinates of any in a run. Guessing would multiply the cost of its inverter by $2^{1455}$. A list for all $221$ coordinates would be too long to scan, which leads us to search in two stages. The first finds where $34$ of them go, given the other $187$. That search is itself an inverter, for a larger group, and the second stage uses it to prepare fingerprints of sets of size $187$. The list in this later stage runs to $2^{437}$ entries, and these fingerprints are just costly enough to cover the scan. The overall factor is $2^{579}$, or $2.6$ bits for each coordinate, down from $6.6$ (Table~\ref{tab:exponent}).
+
+\begin{table}[ht]\small\centering
+\begin{tabular}{@{}lrr@{}}\toprule
+&eKEX, by guessing&\ekex{402}, by fingerprints\\\midrule
+Marked coordinates&$75$&$222$\\\midrule
+Bits for the size that a run must withstand&$154$&$283$\\
+Bits for finding a secret from $\Gamma$&$45$&$58$\\
+Bits for finding where the marked coordinates go&$457$&$579$\\
+Their sum, the assumed exponent&$656$&$920$\\\bottomrule
+\end{tabular}
+\caption{Where the bits of the assumed exponent go, for the mask with the most marked coordinates.}\label{tab:exponent}
+\end{table}

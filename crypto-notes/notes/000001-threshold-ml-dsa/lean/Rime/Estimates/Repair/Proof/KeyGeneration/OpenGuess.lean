@@ -1,0 +1,119 @@
+import Rime.Estimates.Repair.Proof.KeyGeneration.OpenClimb
+import Rime.Estimates.Repair.Proof.KeyGeneration.OpenFrame
+open Common.Hop
+noncomputable section
+namespace Rime.Estimates.Repair.Still.Keygen.Opening
+open Classical Finset Function Shared.Games Shared.GamesRime Common
+open scoped ENNReal
+variable {G : Setting} {T : Signer G} {C' : PieceSet G} {ld : Party G} {α β : Type} {k : Low' T → Bool}
+theorem refuse_le {lv : ℕ} {x : Op T} {s : Box' T} {P : Box' T → Prop} (U : Tab (Below T)) (won : s.won = false)
+    (tw : TwinO k (fun r r' => r = r' ∧ P r.2) (act C' ld lv s x) (act C' ld lv s x)) {F F' : Option x.Value × Held' T → ℝ≥0∞} {c : ℝ≥0∞}
+    (dead : ∀ r, Dead r.2 → F r = 0) (next : ∀ y s' U', P s' → (∀ z, k z → U' z = U z) → F (y, s', U') ≤ F' (y, s', U') + c) :
+    avg ((lazyT (ν T) (refuse C' ld lv s x) U).map fun r => (r.1.1, r.1.2, r.2)) F ≤
+      avg ((lazyT (ν T) (refuse C' ld lv s x) U).map fun r => (r.1.1, r.1.2, r.2)) F' + c := by
+  rw [avg_map, avg_map, ← avg_const (lazyT (ν T) (refuse C' ld lv s x) U) c, ← avg_plus, refuse]
+  split_ifs with d
+  · rw [lazyT_pure, avg_pure]; exact (dead _ ⟨by simpa [won] using d, won⟩).le.trans zero_le
+  refine Twin.lazy _ (Twin.map (Rl' := fun a b => Dead (a.2, U) ∨ a = b ∧ P a.2) tw fun a b r => ?_) U fun a b U' r e => ?_
+  · cases r with
+    | none => exact .inl ⟨rfl, won⟩
+    | some r => exact .inr ⟨by rw [r.1], r.2⟩
+  · rcases r with r | ⟨rfl, r⟩
+    · exact (dead (a.1, a.2, U') r).le.trans zero_le
+    · exact next _ _ _ r e
+def Rare (o : Act T α) (U : Tab (Below T)) : Prop := avg (lazyT (ν T) o.run U) (fun r => indB r.1.isSome) ≤ unit
+theorem rare_fail (U) : Rare (failure : Act T α) U := (avg_pure (none, U) _).le.trans zero_le
+theorem rare_bind {o : Act T α} {f : α → Act T β} {U} (tw : TwinO k Eq o o)
+    (h : ∀ a U', (∀ z, k z → U' z = U z) → Rare (f a) U') : Rare (o >>= f) U := by
+  refine ((congrArg (avg · _) (lazyT_bind o.run _ U)).trans (avg_bind ..)).le.trans ?_
+  refine (Twin.lazy _ tw.run U (F' := fun _ => unit) fun a _ U' _ e => ?_).trans (avg_const ..).le
+  cases a with
+  | none => exact rare_fail U'
+  | some a => exact h a U' e
+theorem rare_must {b : Prop} {f : Unit → Act T β} {U} (h : b → Rare (f ()) U) : Rare (must b >>= f) U := by
+  unfold must; split_ifs with e
+  · simpa using h e
+  · exact rare_fail U
+theorem rare_read {c : Cell G} {U : Tab (Below T)} (new : U (.inr c) = none) (d : c.Ans) (small : c.law d ≤ unit) (f : Unit → Act T β) :
+    Rare (up (cell c) >>= fun y => must (y = d) >>= f) U := by
+  refine ((congrArg (avg · _) (lazyT_ask_none _ new)).trans (avg_bind ..)).le.trans ?_
+  refine (avg_le_avg (F' := fun y => if y = d then 1 else 0) fun y _ => ?_).trans ?_
+  · by_cases e : y = d
+    · rw [if_pos e]; exact (avg_le_avg fun r _ => by unfold indB; split_ifs <;> simp).trans (avg_const _ 1).le
+    · rw [if_neg e]
+      show avg (lazyT _ (must (y = d) >>= f).run _) _ ≤ 0
+      rw [must, if_neg e]; exact (avg_pure (none, _) _).le
+  · simpa [avg, laws] using small
+theorem unif_small (n : ℕ) (h : 32 ≤ n) (d : B n) : unif (B n) d ≤ unit := by
+  simp only [unit, unif, PMF.uniformOfFintype_apply, Fintype.card_fun, Fintype.card_fin, ENNReal.inv_le_inv, Nat.cast_le]
+  exact Nat.pow_le_pow_right (by norm_num) h
+theorem rare_le {lv : ℕ} {x : Op T} {s : Box' T} {U : Tab (Below T)} (won : s.won = false) (h : Rare (act C' ld lv s x) U)
+    {F : Option x.Value × Held' T → ℝ≥0∞} (one : ∀ r, F r ≤ 1) (dead : ∀ r, Dead r.2 → F r = 0) :
+    avg ((lazyT (ν T) (refuse C' ld lv s x) U).map fun r => (r.1.1, r.1.2, r.2)) F ≤ unit := by
+  rw [avg_map, refuse]
+  split_ifs with d
+  · rw [lazyT_pure, avg_pure]; exact (dead _ ⟨by simpa [won] using d, won⟩).le.trans zero_le
+  rw [lazyT_map, avg_map]
+  refine (avg_le_avg fun r _ => ?_).trans h
+  rcases r with ⟨_ | r, U'⟩
+  · exact (dead _ ⟨rfl, won⟩).le
+  · exact one _
+def Inv (M : ℕ) (s : Held' T) (n : ℕ) : Prop := Fresh' s ∧ s.1.won = false ∧ s.1.watched.length + n ≤ M ∧
+  (s.1.si = none → s.2 (.inr .si) = none)
+theorem rare_si {M n} {s : Held' T} (i : Inv M s n) (d) : Rare (act C' ld 12 s.1 (.guessSi d)) s.2 := by
+  simp only [act, siOf, Nat.reduceLeDiff, if_true, LawfulMonad.bind_assoc]
+  refine rare_bind (k := guarded true) (twinO_got' _) fun _ U₁ e₁ => rare_must fun h =>
+    rare_bind (k := guarded true) ?_ fun _ U₃ e₃ => rare_read (c := .si) ?_ d (unif_small 48 (by norm_num) d) _
+  · exact (twin_must _).then fun _ => (twinO_got' _).then fun _ => (twinO_discard (twinO_got' _)).then fun _ => twinO_pure rfl
+  · rw [e₃ _ rfl, e₁ _ rfl]; exact i.2.2.2 h.1
+theorem inv_frame {M n} {s : Held' T} (i : Inv M s n) (l : 1 ≤ n) {x : Op T} {s' U'} (f : Frame x s.1 s')
+    (e : ∀ z, guarded (Op.hides x) z → U' z = s.2 z) : Inv M (s', U') (n - 1) := by
+  obtain ⟨a, b, c, d⟩ := f
+  exact ⟨fun m V h => (e _ rfl).trans (i.1 m V (a ▸ h)), c.trans i.2.1, by have := i.2.2.1; dsimp only; omega,
+    fun h => (e (.inr .si) (d h).2).trans (i.2.2.2 (d h).1)⟩
+theorem guess_step {w M : ℕ} (fit : Fit T C' ld w) (x : Op T) (s : Held' T) (n) (F F' : x.Reply × Held' T → ℝ≥0∞) (i : Inv M s n)
+    (l : (!x.isOra).toNat ≤ n) (one : ∀ r, F r ≤ 1) (dead : ∀ r, Dead r.2 → F r = 0)
+    (next : ∀ r, Inv M r.2 (n - (!x.isOra).toNat) → F r ≤ F' r + (unmade r.2.1 * (M * unit) + unit)) :
+    avg (host C' ld 12 x s) F ≤ avg (host C' ld 13 x s) F' + (unmade s.1 * (M * unit) + unit) := by
+  have plain (x : Op T) (h : Op.Plain x) (l : 1 ≤ n) (F F' : Option x.Value × Held' T → ℝ≥0∞) (dead : ∀ r, Dead r.2 → F r = 0)
+      (next : ∀ r, Inv M r.2 (n - 1) → F r ≤ F' r + (unmade r.2.1 * (M * unit) + unit)) :
+      avg ((lazyT (ν T) (refuse C' ld 12 s.1 x) s.2).map fun r => (r.1.1, r.1.2, r.2)) F ≤
+      avg ((lazyT (ν T) (refuse C' ld 13 s.1 x) s.2).map fun r => (r.1.1, r.1.2, r.2)) F' + (unmade s.1 * (M * unit) + unit) := by
+    rw [show refuse C' ld 13 s.1 x = refuse C' ld 12 s.1 x by rw [refuse, refuse, act_top C' ld _ x h]]
+    exact refuse_le _ i.2.1 (twin_act C' ld s.1 fit x h) dead fun y s' U' f e =>
+      (next (y, s', U') (inv_frame i l f e)).trans (by simp only [unmade, f.1, le_refl])
+  replace plain := plain x
+  cases x with
+  | pub z =>
+    simp only [host, answer, ask_top, avg_map]
+    rw [← avg_const (lazyT _ _ _) (_ + unit), ← avg_plus]
+    refine Twin.lazy _ ((twin_ask ld s.1 true z).map (Rl' := fun a b => a = b ∧ a.2 = s.1) fun _ _ e => ⟨by rw [e], rfl⟩) _ ?_
+    rintro ⟨y, s'⟩ _ U' ⟨rfl, rfl⟩ e
+    exact next (y, s.1, U') ⟨fun m V h => (e _ rfl).trans (i.1 m V h), i.2.1, i.2.2.1, fun h => (e _ rfl).trans (i.2.2.2 h)⟩
+  | make m j pid mine =>
+    refine make_step C' ld (by norm_num) (by norm_num) unit m j pid mine s i.1 (le_of_add_le_left i.2.2.1) i.2.1 F F' one dead
+      fun r ⟨a, b, c, d, e⟩ => next r ?_
+    simp only [Prod.mk.injEq] at d
+    have l : 1 ≤ n := l
+    exact ⟨a, b, by have := i.2.2.1; show _ + (n - 1) ≤ M; omega, fun h => (e _ (by simp)).trans (i.2.2.2 (d.1 ▸ h))⟩
+  | guessSi d => exact (rare_le i.2.1 (rare_si i d) one dead).trans (le_add_left le_add_self)
+  | _ => exact plain trivial l F F' dead next
+theorem avg_ne_top (lv c) (B : Caller T) :
+    (avg (unif _) fun x => Hop.val (host C' ld lv) (final c) (B ()) (init x, fun _ => none)) ≠ ⊤ :=
+  ne_top_of_le_ne_top ENNReal.one_ne_top ((avg_le_avg fun _ _ =>
+    val_le_falls (fun _ => 1) (fun _ _ => PMF.coe_le_one ..) (fun _ _ => (avg_const ..).le) _ _).trans (avg_const ..).le)
+theorem unit_ne_top : unit ≠ ⊤ := ENNReal.inv_ne_top.2 (Nat.cast_ne_zero.2 Fintype.card_ne_zero)
+theorem guess_hop {w M : ℕ} (fit : Fit T C' ld w) (c) (B : Caller T) (hM : Sends Op.isOra B M) :
+    (boxed C' ld 12 T c).chance B ≤ (boxed C' ld 13 T c).chance B + (G.W.qRun * M + 1 : ℕ) / 2 ^ 256 := by
+  have e : ((G.W.qRun * M + 1 : ℕ) / 2 ^ 256 : ℝ) = (G.W.qRun * (M * unit) + unit : ℝ≥0∞).toReal := by
+    rw [ENNReal.toReal_add (by finiteness [unit_ne_top]) unit_ne_top]
+    simp only [ENNReal.toReal_mul, unit_real, ENNReal.toReal_natCast]; push_cast; ring
+  rw [boxed_val, boxed_val, e, ← ENNReal.toReal_add (avg_ne_top 13 c B) (by finiteness [unit_ne_top])]
+  refine ENNReal.toReal_mono (by finiteness [unit_ne_top, avg_ne_top (C' := C') (ld := ld) 13 c B]) ?_
+  rw [← avg_const (unif (Key × Dig × Mat)) (_ + unit), ← avg_plus]
+  refine avg_le_avg fun x _ => ?_
+  rw [← unmade_init (T := T) x]
+  exact climb (bar := fun _ => false) (Inv M) Dead (fun s => unmade s.1 * (M * unit) + unit) (fun _ _ => PMF.coe_le_one ..)
+    (dead_final c) (dead_stay C' ld 12) (fun _ _ _ _ => le_self_add) (fun x s n F F' _ => guess_step fit x s n F F') (B ()) M _ (hM ())
+    (calls_none _) ⟨fun _ _ _ => rfl, rfl, (zero_add _).le, fun _ => rfl⟩
+end Rime.Estimates.Repair.Still.Keygen.Opening

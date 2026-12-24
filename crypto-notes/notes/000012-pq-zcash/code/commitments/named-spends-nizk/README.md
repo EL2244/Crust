@@ -1,0 +1,9 @@
+# Checks for zero-knowledge proofs from private spends
+
+These programs check the combinatorics of [Zero-knowledge proofs from private spends](../../../notes/commitments/named-spends-nizk.md) on small formulas. Signatures and spends are ideal, so there is no cryptography in them. Run each with `python3 NAME.py`; `NAME.out` holds its output.
+
+[`naming.py`](naming.py), which needs numpy, follows the walk from a real proof to a simulated one in Theorem 1, on 300 random pairs of formulas, and tests every move. It then takes the pattern of one unsatisfiable formula, with 14 keys and 23 signatures. No choice of signers fills it. Yet the program finds vectors that let a cheater pass in the scheme of Proposition 7. Rules 2 and 3 of that scheme ask that certain inner products be at most −2/27, or −0.07407. The largest of them rounds to −0.0748, and the comparison is made in rational arithmetic.
+
+[`values.py`](values.py) models the forks of Theorems 3 and 3'. It tries every way for a cheater to split the minted values and the change in whole units. In both constructions the forks can all be paid exactly when the formula is satisfiable, on 80 formulas, 31 of them unsatisfiable. As controls, the 20 unsatisfiable formulas in two variables are all accepted if Theorem 3's spends may pool their inputs, or if Theorem 3' omits the drains. The last two lines of the output check the copies and sweeps that fit Theorem 3 into two slots.
+
+[`rings.py`](rings.py) models the path of gadgets in Theorem 4, for variables with up to five uses. Over all of a cheater's splits, none serves a use of each sign, while all the uses of either sign can be served together. As controls, a split serves both signs if either kind of link is left out. The last line of its output checks the sweep that flips a variable.

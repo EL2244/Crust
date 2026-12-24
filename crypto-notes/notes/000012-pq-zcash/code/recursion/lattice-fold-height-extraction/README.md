@@ -1,0 +1,7 @@
+# Extracting from lattice folds by height
+
+Code for [the page on height extraction](../../../notes/recursion/lattice-fold-height-extraction.md).
+
+- `constants.py` evaluates the constants of sections A to C: the least norm of an odd prime, the factor lost to slide reduction, and the error of the drop lemma at each level of Set I and of Set II (section H). It needs only Python 3, and `constants.out` is its output.
+- `sizes.py` evaluates the figures of sections G to I: the Module-SIS bounds and commitment sizes for trees of merges, under height extraction and under the alternatives, the sizes of root witnesses, the errors of Theorem 5 and Lemma 13, the number of queries at which the extractor's work reaches the cost of the block size, and the bounds and proof sizes for Bulletproofs. It also samples ternary challenges of weight 25, to count those with a small operator norm. It imports `constants.py`, and `sizes.out` is its output.
+- `bare_fold.c` times an honest fold of witnesses at the root of a tree of depth 3, for 2 and for 16 inputs of $2^{23}$ coefficients. Its first line gives the compile command. It multiplies by a double-precision transform, whose rounding error it measures rather than bounds, and it checks 99 ring elements of the result against schoolbook multiplication. Its challenges are rounded Gaussians, and its inputs are uniform in a box. `bare_fold.out` holds the norms and the checks, and `bare_fold_times.out` holds the times, which the program prints to stderr.

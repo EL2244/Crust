@@ -1,0 +1,169 @@
+// Signer of the AES-256 proof signature, plain key (relation S), Cortex-M4 (test code).  Staged: pass A, pass B (the two "lanes"), compare, wipe, gate, send.
+typedef unsigned char u8;typedef unsigned short u16;typedef unsigned u32;typedef unsigned long long u64;typedef struct{u64 a,b;}L;typedef volatile u32 vu;
+#include "tables24.h"
+#ifdef FAST
+enum{FMT=2,N=1024,HT=6,HB=10,LO=20,G1=0,GR=9,CAP=98,CUT=36000};
+#else
+enum{FMT=1,N=3328,HT=7,HB=12,LO=15,G1=10,GR=6,CAP=107,CUT=135000};
+#endif
+enum{ETA=5,D1=8+LO,ROWS=16,NC=18,NR=23,ML=32+8*ETA*D1+16*(29+D1)+(G1?3:0)+15,LEN=ML+128*LO+32*CAP,T_GID=0,T_KEY,T_SID,T_KC,T_RND,T_LEAF,T_NODE,T_ROOT,T_ABS,T_COIN};
+#define F(i,n) for(int i=0;i<(int)(n);i++)
+#define NI __attribute__((noinline))
+#define AD(t,e,i) (14u<<22|(t)<<16|(e)<<8|(i))
+#define HI 0x80000000u
+#define IN ((const u32*)0x50030000) /* seed, net, index, bid, m, req, noise, key, kat */
+#define SEEDP(l) IN
+#define NETP (IN+8)
+#define IDX IN[16]
+#define MSGP(l) (IN+32)
+#define REQP(l) (IN+40)
+#define NOISEP (IN+48)
+#define KEYP(l) (IN+56)
+#define KATP (IN+64)
+extern const u32 etx[];
+#define IMG0 ((const u32*)0x08000000)
+#define IMG1 etx
+#define MK(x) (*(vu*)0x40000000=(x))
+#define PORT ((vu*)port_)
+#define STROBE(e) (*(vu*)0x40000008=(e))
+#define _slo ((u32*)0x2003f800)
+u32 port_[128]__attribute__((section(".tx"),used));
+static const u32 ZW[16];
+static void cpb(void*d,const void*s,u32 n){F(i,n)((volatile u8*)d)[i]=((u8*)s)[i];} static NI void cpw(void*d,const void*s,u32 n){F(i,n)((vu*)d)[i]=((u32*)s)[i];} static NI void clr(void*p,int n){F(i,n/4)((vu*)p)[i]=0;}
+void hc(void*o,const void*cv,const void*m,u32 lo,u32 hi),fft0(u32*),fft1(u32*),cvt(const void*,void*),bfm(u32*x,u32*y,const u32*t,u32*T),mul(L*r,const L*a,const L*b),kma(u64*r,const u64*a,const u64*b),pm2(L*r,const L*t,const L*x),x16(void*a,const void*b),macc(L*a,const L*w,u32 b,int n),gath(L*r,const L*t,u32 b,int n),cpy(void*d,const void*s,int n),g64(u64*,const u64*),zap(void*,int);extern void(*const SH[15])(u32*,int);
+#define hc(o,k,m,l,u) hc(o,k,m,(l)|FMT<<24,u)
+static NI void ch(u32 a,u32*st,const u32*w,int n){for(;n>0;n-=16,w+=16){u32 b[16];clr(b,64);cpw(b,w,n<16?n:16);hc(st,st,b,0,a++);}}
+static inline void ad(L*r,const L*a){r->a^=a->a;r->b^=a->b;} static inline L sm(const L*a,const L*b){L r={a->a^b->a,a->b^b->b};return r;}
+static void mad(L*r,const L*a,const L*b){L t;mul(&t,a,b);ad(r,&t);} static const L Z={0,0},ONE={1,0},LZ_={0,1};
+static NI void mk(L*r,const L*a,const u64*k){kma(&r->a,&a->a,k);kma(&r->b,&a->b,k);} static NI void lk(L*r,const L*a,const u64*k){L t=Z;mk(&t,a,k);*r=t;} static u64 em(u32 s){L r=Z;gath(&r,TO,s,16);return r.a;}
+static u32 ev(u32 x){x&=0x55555555;x=(x|x>>1)&0x33333333;x=(x|x>>2)&0x0f0f0f0f;x=(x|x>>4)&0x00ff00ff;return (x|x>>8)&0xffff;} static NI u32 e2(u64 x){return ev(x)|ev(x>>32)<<16;}
+static NI void rt(L*a,int n){while(n--){L e={e2(a->a),e2(a->b)},o={e2(a->a>>1),e2(a->b>>1)};mk(&e,&o,&SQX);a->a=e.a;a->b=0;mk(a,&SQZ,&e.b);}}
+static NI L fin(L*a,int n){L r=a[0];for(int i=1;i<n;i++)mk(&r,a+i,&TO[i].a);return r;}
+#define TI(i) (2*(i)+1-((i)&1))
+static inline u64 x32(u64 x){u64 h=x>>32;return x<<32^h^h<<1^h<<3^h<<4;} static inline u64 xs_(u64 x,int s){u32 l=x,g=x>>32,h=g>>(32-s);return (u64)(g<<s|l>>(32-s))<<32|(l<<s^h^h<<1^h<<3^h<<4);}
+static NI void tabs(L*T,const L*q,int j){F(z,2){L p=*q;if(z)mul(&p,q,ZF+j);if(j<5)F(i,64)ad(T+TI(i),&p),p.a=xs_(p.a,1<<j),p.b=xs_(p.b,1<<j);else F(i,64){ad(T+TI(i),&p);F(k,1<<(j-5))p.a=x32(p.a),p.b=x32(p.b);}T+=128;}} // T += (x -> q x^(2^j))
+static NI void t3(L*T){F(i,64)T[4*i+3]=sm(T+4*i+1,T+4*i+2);}
+static inline u32 xt4(u32 a){return (a&0x7f7f7f7f)<<1^(a>>7&0x01010101)*27;} static NI u32 m4(u32 a,u32 b){u32 r=0;F(i,8){r^=a&(b>>i&0x01010101)*255;a=xt4(a);}return r;}
+static NI u32 fr4(u32 a,int j){u32 r=0;F(i,8)r^=(a>>i&0x01010101)*FR[j][i];return r;} static inline u32 rl4(u32 a,int s){u32 m=(255>>s)*0x01010101u;return (a&m)<<s|(a&~m)>>(8-s);}
+static u32 ainv(u32 x){return rl4(x,1)^rl4(x,3)^rl4(x,6);} static NI u32 sb4(u32 x){u32 a=fr4(x,1),b=m4(a,x),c=fr4(b,2),d=m4(c,b);x=m4(m4(fr4(d,4),c),a);return x^rl4(x,1)^rl4(x,2)^rl4(x,3)^rl4(x,4);}
+static NI u64 pack(const u8*b){u64 r=0;for(int j=7;j>=0;j--){L t=Z;gath(&t,TO,b[j],8);r=xs_(r,1)^t.a;}return r;}
+#define R32(x,n) ((x)>>(n)|(x)<<(32-(n)))
+// w: 60 words, the key first; o: the key word.  x, v: box inputs and wires (may be 0)
+static NI void aes(u32*w,u64*o,u32*x,u32*v){u32 rc=1;for(int i=8;i<60;i++){u32 t=w[i-1];if(i%4==0){if(i%8==0)t=R32(t,8);if(x)x[102+i/4]=t;t=sb4(t);if(x)v[102+i/4]=t;t^=0x63636363;if(i%8==0)t^=rc,rc*=2;}w[i]=t^w[i-8];}
+ F(q,2){u32 s[4]={w[0]^q,w[1],w[2],w[3]},y[4];for(int r=1;r<15;r++){F(i,4){y[i]=sb4(s[i]);int u=q?r>2?44+4*r+i:i?-1:119-r:4*r-4+i;u32 m=q&&r<2?255:-1;if(x&&u>=0)x[u]=s[i]&m,v[u]=y[i]&m;}
+  F(i,4){u32 a=y[i]&255|y[(i+1)&3]&0xff00|y[(i+2)&3]&0xff0000|y[(i+3)&3]&0xff000000,b=R32(a,8);s[i]=w[4*r+i]^0x63636363^(r<14?xt4(a^b)^b^R32(a,16)^R32(a,24):a);}}F(i,2)o[2*q+i]=pack((u8*)(s+2*i));}}
+static void kd(u32*o,const u32*seed,int i){u32 b[16];clr(b,64);cpw(b,NETP,8);b[8]=1;b[10]=IDX;(hc)(o,seed,b,0,AD(T_KEY,0,i));}
+void lskey(u32*pk,const u32*seed,u32*w){kd(w,seed,0);aes(w,(u64*)(w+60),0,0);cpw(pk,w+60,8);clr(w,272);}
+typedef struct{u64 m0[16];u32 bid[8],root[8],pre[24],n;u16 J[LO+1];}Rec; // public once released: (gid, key, m, sid), root, last call's key and block, nonce, positions
+#ifndef KAT
+#define KAT 0
+#endif
+static Rec Q[2+!!KAT],*q_;static struct{u32 zc[8],kc[16],h[16],pi[124],xs[120];L W[23],f[9];}S_;static u64 c[D1][24];static u8 sm_[ML+3&~3] __attribute__((aligned(4)));static u32 op,rd,lane,nN,kat;u32 out;vu bad[2];
+#define h S_.h
+#define pi S_.pi
+#define xs S_.xs
+#define W S_.W
+#define f S_.f
+#define sid ((u32*)(q_->m0+12))
+static union{struct{u32 col[LO][32],nd[CAP][8],ex[LO][16],w[16][48],T[256],st[HT+2][8],y[48];}t;L l[529+256];}U;
+#define CL ((L*)c)
+#define CE(s) c[LO+((s)&7)][(s)>>3]
+static NI void same(const void*a,const void*b,int n){F(i,n)if(((vu*)a)[i]!=((vu*)b)[i])bad[0]=1;while(n--)if(((vu*)b)[n]^((vu*)a)[n])bad[1]=1;}
+static void emit(const void*p,int n){if(lane)cpb(sm_+op,p,n);op+=n;}
+static NI void absorb(const void*m,int n,u32*b){cpw(b,h,8);ch(AD(T_ABS,rd,0),b,m,n/16*16);clr(b+8,64);cpw(b+8,(u32*)m+n/16*16,n%16);} // n in 32-bit words; b = key, last block
+#ifndef FIXC
+#define FIXC 0 /* trace test: challenges ignore the messages, and one public operand, the padded message of step 4 (sent in the signature), is replaced by the challenge chi */
+#endif
+static NI void rnd(const void*m,int n,int g,void*coin,int nc){u32 b[24],x=0,*p=b+8+n%16;if(rd)emit(m,4*n);absorb(m,n,b);if(FIXC)clr(b,96);
+ if(g){u32 k=0,T=g>3?0:g>1?208:40,z=rd>14;for(*p=0;*p<T||!k&&*p<(g>3?28<<G1:g>1?999:256);++*p){hc(h,b,b+8,0,AD(T_COIN,rd,0));u32 y=h[6]<<(32-g),o=h[0]|h[1]|h[2]|h[3]|!z;y=~k&~-((y|-y)>>31)&-((o|-o)>>31);x|=*p&y;k|=y;}int nb=g>3?3:g>1?2:1;if(!k)bad[0]=bad[1]=1;emit(&x,nb);} // least nonce; small grinds run a fixed count
+ *p=x;hc(h,b,b+8,0,AD(T_COIN,rd,0)|HI);cpw(coin,h,4);if(nc>4){cpw((u32*)coin+4,h+8,8);for(int i=12,j=1;i<nc;i+=16)hc((u32*)coin+i,b,b+8,j++,AD(T_COIN,rd,0)|HI);}rd++;} // coin: room for whole blocks
+static int pc(int q){return q>21?126:1+q+(q>6)*9+(q>13)*8;} static NI L pad(int q){int s=pc(q);L r={CE(s),CE(s+(q>21?1:8))};return r;} static L m0(int i){L r={c[i][16],c[i][17]};return r;}
+static NI void fill(int n){u64 t[8];F(r,NR)F(i,n){if(i%8==0)hc(t,S_.zc,S_.kc,i/8,AD(T_RND,r,0)|HI);c[i][r]=t[i%8];}F(i,n)c[i][23]=0;}
+static NI void image(u32*w){MK(20);
+#ifdef VEC
+ cpw(w,IN+24,8);
+#else
+ static const u32 IV[8]={0x6A09E667,0xBB67AE85,0x3C6EF372,0xA54FF53A,0x510E527F,0x9B05688C,0x1F83D9AB,0x5BE0CD19};cpw(w,IV,8);for(const u32*p=IMG0;p<IMG1;p+=16)(hc)(w,w,p,0,0);
+#endif
+ MK(21);}
+static NI void cells(void){u32*w=(u32*)U.l,*z=w+48,*m=(u32*)q_->m0;const u32*sd=kat?TW[3]:SEEDP(lane);kd(z,sd,0);kd(S_.zc,sd,1);aes(z,q_->m0+4,xs,pi);cpw(pi+120,z+4,4);if(!kat)same(m+8,KEYP(lane),8);cpw(m+16,kat?TW[4]:MSGP(lane),8);
+ static const u64 P[8]={1,1,N|8<<16|(u64)LO<<32|(u64)ETA<<48,G1|GR<<16|(u64)CAP<<32|5ull<<48,HT};hc(m,NETP,P,0,AD(T_GID,0,0));hc(sid,m,m+8,0,AD(T_SID,0,0));cpw(w,q_->bid,8);
+ cpw(w+8,m,24);cpw(w+32,kat?ZW:REQP(lane),8);cpw(w+40,kat?ZW:NOISEP,8);cpw(S_.kc,S_.zc,8);ch(AD(T_KC,0,0),S_.kc,w,56);cpw(S_.kc+8,sid,8);fill(D1);F(s,62)CE(64+s)=pack((u8*)pi+8*s);}
+static int hit(const u16*J,int v,int p){F(i,LO)if(J[i]>>v==p)return i+1;return 0;}
+static int sibs(const u16*J,u8*o){int n=0,t=N>>HT;F(v,HT+1){o[v]=n;F(i,LO)if(hit(J,v,J[i]>>v)==i+1){if(v<HT)n+=!hit(J,v,J[i]>>v^1);else t--;}}return n+t;}
+static void shift(int q){u32 t[16];if(q)F(i,5){int g=q>7||q&q+1;if(g){clr(t,64);for(u32 x=32*q>>i;x;x&=x-1)x16(t,TW[__builtin_ctz(x)]);}for(int b=0;b+(1<<i)<D1;b+=2<<i){int n=D1-b-(1<<i);if(n>1<<i)n=1<<i; // c(X) -> c(X + x_(32 q))
+ if(!g)SH[5*(31-__builtin_clz(q))+i]((u32*)c[b],8*n-1);else F(e,n)bfm((u32*)c[b+e],(u32*)c[b+e+(1<<i)],t,U.t.T);}}}
+static NI void tree(void){u32(*w)[48]=U.t.w,(*st)[8]=U.t.st,*y=U.t.y;u8 o[HT+1];const u16*J=q_->J;zap(&U,sizeof U);if(lane)sibs(J,o);
+ F(i,D1){clr(y,192);F(r,NR){g64(c[i]+r,INV);u32 a=c[i][r],b=c[i][r]>>32;F(k,8)y[3*k+r/8]|=(a>>4*k&15)<<4*(r&7),y[24+3*k+r/8]|=(b>>4*k&15)<<4*(r&7);}cpy(c[i],y,1);}
+ int sp=0,pv=0;cpw(q_->root,sid,8);MK(22);F(cs,nN/16){if(cs&1){cpy(w,c,16);F(e,3*(D1-16))x16(*w+16*e,c[16]+8*e);fft1(*w);}else shift(cs/2^pv),pv=cs/2,cpy(w,c,16),fft0(*w);int any=lane&&hit(J,4,cs);
+  F(e,16){int p=16*cs+e,v=0,j;cvt(w[e],y);if(any&&(j=hit(J,0,p)))cpw(U.t.col[j-1],y,32),cpw(U.t.ex[j-1],y+32,16);hc(st[sp],sid,y,p,AD(T_LEAF,0,0));hc(st[sp],st[sp],y+16,p,AD(T_LEAF,0,1));hc(st[sp],st[sp],y+32,p,AD(T_LEAF,0,2));sp++;
+   for(;p&1;p>>=1,v++){sp--;if(lane&&(any||v>3)){int a=!hit(J,v,p-1),b=!hit(J,v,p);if(a&&(!b||v==HT))cpw(U.t.nd[o[v]++],st[sp-1],8);if(b&&(!a||v==HT))cpw(U.t.nd[o[v]++],st[sp],8);}
+    if(v==HT){hc(q_->root,q_->root,st,0,AD(T_ROOT,0,p>>1));sp=0;break;}hc(st[sp-1],sid,st[sp-1],p>>1,AD(T_NODE,v+1,0));}}}
+ if(!lane){shift(pv);F(i,D1)cvt(c[i],y),cpy(c[i],y,1);}}
+static void lam(L*la){F(i,4)la[i]=f[i];F(i,5)F(j,4<<i){mul(la+j+(4<<i),la+j,f+4+i);ad(la+j,la+j+(4<<i));}}
+static NI void zero(L*A4,L*E4,L*chi){L*A=U.l,*B=A+128,*C=A+256,*E=A+384,*T=A+512,*tu=A+640,m[3],*pw=W+10;u64*G=(u64*)A,*R=G+32;
+ rnd(q_->m0,24,kat?0:G1,G,2*(NC+ETA-1));F(e,ETA)F(i,D1){u64*r=R+e*D1+i;*r=c[i][NC+e];F(k,NC)kma(r,G+e+k,c[i]+k);}MK(4);rnd(R,2*ETA*D1,3,tu,28);
+ E[0]=ONE;F(v,7)for(int j=(1<<v)-1;j>=0;j--){L p=E[j];mul(E+2*j+1,&p,tu+6-v);E[2*j]=sm(E+2*j+1,&p);}
+ clr(T,768);F(p,119){u32 x=xs[p],y=ainv(pi[p]),v[3]={x,fr4(y,7),fr4(y,1)},k[3];F(q,3){u32 a=v[q],b=a^a>>8,w=m4(b>>16&255,OMG),u=(a>>8^a>>24)&255;k[q]=((b^b>>16)&255)|(u^w)<<8|((u^w^b>>16)&255)<<16;} // k3,k2,k1
+  u32 o[2];F(q,2)o[q]=m4(k[q+1],(k[0]&255)*0x10101)^m4(k[q+1]<<8,(k[0]>>8&255)*0x10100)^m4(k[q+1]<<16,k[0]&0xff0000);F(q,3)macc(T+16*q,E+p,(o[0]>>(16-8*q)&255)|(o[1]>>(16-8*q)&255)<<8,16);}
+ F(q,3){m[q]=fin(T+16*q,16);L x=pad(10+q);ad(m+q,&x);}
+ {L r,r2,r3,o;rnd(m,12,3,&r,4);mul(&r2,&r,&r);mul(&r3,&r2,&r);mul(pw,&r2,&r2);ad(pw,&r);mul(pw+1,pw,&r);mul(pw+2,pw,&r2);ad(&r2,&r);f[0]=sm(&r3,&ONE);f[1]=sm(&r3,&r2);lk(&o,&r2,PT+2);ad(&o,&r);f[2]=sm(&r3,&o);f[3]=sm(f+2,&r2);}
+ F(i,8){u64 x=em(FR[7][i]|FR[1][i]<<8),y=em(FR[7][i]);F(q,4){L*t=T+32*q+i;lk(t,f+q,&TO[i].a);lk(t+8,f+q,&x);lk(t+16,f+q,&y);lk(t+24,f+q,&TO[8+i].a);}}
+ zap(A,6144);F(p,119){u32 x=xs[p],y=ainv(pi[p]);F(q,4){gath(A+p,T+32*q,x,8);gath(B+p,T+32*q+8,y,8);gath(C+p,T+32*q+16,(x&255)|y<<8,16);x>>=8;y>>=8;}}
+ F(i,5){int q=(119+(2<<i)-1)>>(i+1);m[0]=pad(13+2*i);m[1]=pad(14+2*i);L s=Z;F(j,64>>i)E[j]=sm(E+2*j,E+2*j+1);F(j,q){L x,y=sm(C+2*j,C+2*j+1);mad(&y,A+2*j,B+2*j);mad(&y,A+2*j+1,B+2*j+1);mad(m,E+j,&y);ad(A+2*j+1,A+2*j);ad(B+2*j+1,B+2*j);ad(C+2*j+1,C+2*j);mul(&x,A+2*j+1,B+2*j+1);mad(&s,E+j,&x);}
+  ad(m,&s);ad(m+1,&s);L*cc=f+4+i;rnd(m,8,1,cc,4);pw[3+2*i]=sm(tu+i,cc);mul(&s,cc,cc);pw[4+2*i]=sm(tu+i,&s);F(z,3){L*a=A+128*z;F(j,q){mul(&s,cc,a+2*j+1);a[j]=sm(&s,a+2*j);}a[q]=Z;}}
+ m[0]=Z;F(q,6){L x=pad(4+q);F(j,1<<q)mul(&x,&x,&x);ad(m,&x);}F(q,4){L x=pad(q);mad(m,&x,B+q);A4[q]=A[q];E4[q]=E[q];}F(j,8){L x=m0(LO+j);ad(m,&x);mk(m,(L*)(c[LO+j]+6),PT+j);}rnd(m,4,0,chi,4);F(j,13)mul(pw+j,pw+j,chi);}
+#define SR(i) (((i)+4*((i)%4))%16)
+static NI void mct(const L*g,L*o,int n){for(int q=0;q<n;q+=4){L s=sm(g+q,g+q+1);ad(&s,g+q+2);ad(&s,g+q+3);F(j,4){L x=sm(g+q+j,g+q+(j+3)%4),y=sm(&s,g+q+j);mk(&y,&x,&TO[1].a);o[SR(q+j)]=y;}}}
+static NI void back(L*S,L*K,const L*th){L*t=K+240,*k=S+528;clr(S+473,16*56);clr(K+224,256);*k=S[472]; // adjoint of the wiring: weights on box inputs in, on wires, key bytes and 1 out
+ F(i,224){K[i]=S[i];if(i>31)ad(K+i,S+192+i);}F(i,4)ad(K+16+i,S+468+i);ad(K,k);F(i,52)ad(K+28+i/4*16+(i+1-(i>>2&1))%4,S+416+i);
+ F(r,13)mct(S+16*r+16,S+16*r,16);mct(S+468,t,4);S[472]=t[0];F(i,3)ad(S+5*i+5,t+5*i+5);mct(S+224,t,16);F(i,16)if(i<4)S[468+i]=t[i];else ad(S+16+i,t+i);F(r,11)mct(S+240+16*r,S+224+16*r,16);
+ for(int r=13;r>1;r-=2)for(int i=15;i>=0;i--){L*a=K+16*r+i;ad(a-32,a);if(i>3)ad(a-4,a);else S[408+4*r+i]=*a;}
+ F(r,7){L*a=K+32*r;mk(k,a,&TO[r].a);F(i,16){ad(a+32+i,a+i);if(i>3)ad(a+28+i,a+i);else S[416+8*r+i]=a[i];}}
+ L x=*th;F(i,16){if(i==8)mul(&x,th,&LZ_);S[480+i]=K[16+i];S[400+SR(i)]=S[512+i]=x;S[208+SR(i)]=S[496+i]=sm(K+224+i,&x);x.a=xs_(x.a,1);x.b=xs_(x.b,1);}x=Z;F(i,473)ad(&x,S+i);u64 e=em(0x63);mk(k,&x,&e);}
+static NI void dsc(L*m,L*tau,int q,L*cc){int b=1<<q%3;m[4]=pad(4+q);for(int j=b;j<8;j+=2*b)rt(tau+j,1<<q),ad(m+4,tau+j);rnd(q?m+4:m,q?4:20,0,cc,q==2?24:4);W[4+q]=*cc;for(int j=3*b;j<8;j+=2*b)mad(tau+j-b,cc,tau+j);}
+static NI void middle(void){L m[5],ce[4],chi,n7[4],*tau=CL+128,(*nu)[8]=(void*)(CL+136),*cc=CL+168,*S=U.l,*la=CL,*T=S+529,x;op=rd=0;cpw(h,Q[2*kat].root,8);emit(h,32);zero(m,ce,&chi);MK(5);lam(la);clr(tau,128);
+ F(s,4){mul(ce+s,ce+s,&chi);mul(m+s,m+s,ce+s);x=pad(s);ad(m+s,&x);n7[s]=ce[s];F(j,8)lk(nu[s]+j,FIXC?&chi:m+s,DB+j),mk(nu[s]+j,ce+s,DA+j);
+  clr(T,256);for(int u=128*s;u<128*s+128&&u<473;u++)macc(T,la+(u&127),((u8*)pi)[u]|((u8*)xs)[u]<<8,16);
+  for(int j=1;j<9;j++){clr(S,128);F(i,8)macc(S,T+i+(j&8),FR[j-j/8][i],8);x=fin(S,8);mad(tau+j-j/8,j<8?nu[s]+j:ce+s,&x);}}
+ F(q,3){int b=1<<q;dsc(m,tau,q,cc);F(s,4){F(j,8)if(j&b)rt(nu[s]+j,b),mul(nu[s]+j,nu[s]+j,cc);rt(n7+s,b);mul(n7+s,n7+s,cc);}}
+ F(i,9)rt(f+i,7);lam(la);F(s,4){W[s]=cc[1+s];mul(ce+s,ce+s,W+s);zap(T,4096);tabs(T,ce+s,7);tabs(T,n7+s,0);t3(T);for(int u=128*s;u<128*s+128&&u<473;u++)pm2(S+u,T,la+(u&127));}
+ back(S,T,cc+5);F(s,4){zap(T,4096);F(j,8)tabs(T,nu[s]+j,7-j);t3(T);for(int u=128*s;u<128*s+128&&u<480;u++)pm2(&x,T,la+(u&127)),ad(S+u,&x);}MK(6);
+ zap(T,4096);F(u,529){u64 y=0;kma(&y,DU+u%8,u<496?&CE(64+u/8):u<528?q_->m0+u/8-58:&ONE.a);macc(T,S+u,y,32);macc(T+32,S+u,y>>32,32);}
+ for(int j=1;j<8;j++){x=T[63];for(int i=62;i>=0;i--){L y=T[i];mk(&y,&x,X8+j);x=y;}tau[j]=x;}
+ L*n=*nu;*n=ONE;F(q,3){dsc(m,tau,3+q,cc);F(j,1<<q){x=n[j];if(j)rt(&x,8<<q);mul(n+j+(1<<q),&x,cc);}}
+ zap(T,4096);tabs(T,n,0);for(int j=1;j<8;j++)F(z,2){x=n[j];if(z)mul(&x,&x,Z8+j);F(i,64){ad(T+128*z+TI(i),&x);lk(&x,&x,X8+8-j);}}t3(T);
+ F(s,67){L y=Z;F(j,s<66?8:1)pm2(&x,T,S+8*s+j),mk(&y,&x,DU+j);la[s]=y;}MK(7);
+ L*a=S,*t=S+144;zap(a,16*288);F(i,62)a[64+i]=la[i];F(i,5)a[136+i]=la[62+i],t[136+i].a=i<4?q_->m0[4+i]:1;F(q,23)a[pc(q)]=W[q],mul(a+pc(q)+(q>21?1:8),W+q,&LZ_);F(j,8)a[48+j].a=a[56+j].b=PT[j],a[128+j].a=1,t[128+j]=m0(LO+j);F(s,128)t[s].a=CE(s);
+ F(s,3){m[0]=m[1]=Z;F(j,72>>s){mad(m,a+2*j,t+2*j);ad(a+2*j+1,a+2*j);ad(t+2*j+1,t+2*j);mad(m+1,a+2*j+1,t+2*j+1);}rnd(m,8,1,&chi,4);F(z,s<2?2:1)F(j,72>>s){L*p=a+144*z;mul(&x,&chi,p+2*j+1);p[j]=sm(&x,p+2*j);}}
+ fill(LO);F(i,D1-1){t[i]=m0(i);F(r,ROWS)mk(t+i,a+r,c[i]+r);}emit(t,16*(D1-1));absorb(t,4*(D1-1),q_->pre);if(FIXC)clr(q_->pre,96);}
+static NI int pos(Rec*q){u32 o[16];u8 z[HT+1];q->pre[8+4*(D1-1)%16]=q->n;hc(o,q->pre,q->pre+8,0,AD(T_COIN,18,0));if(o[6]<<(32-GR))return 0;hc(o,q->pre,q->pre+8,0,AD(T_COIN,18,0)|HI);cpw(o+4,o+8,8);F(i,LO)q->J[i]=-1;
+ F(i,LO){u32 x=((u64*)o)[i/(64/HB)]>>HB*(i%(64/HB))&((1<<HB)-1);if(x>=N||hit(q->J,0,x))return 0;q->J[i]=x;}return sibs(q->J,z)<=CAP;}
+static NI void mar(void*p,int n){for(u32 w=-1;;w=0){F(i,n/4)((vu*)p)[i]=w;F(i,n/4)if(((vu*)p)[i]!=w)bad[0]=bad[1]=1;if(!w)break;}} // clears and tests
+static NI void wipe(int all){void(*g)(void*,int)=all>1?mar:zap;g(c,sizeof c);g(&S_,sizeof S_);if(all)g(&U,sizeof U);else g(U.t.w,(u8*)(&U+1)-(u8*)U.t.w);vu z;
+#ifndef NOSW /* stack measurement only */
+ for(vu*p=_slo;p<&z-4;)*p++=0;
+#endif
+}
+static NI void gate(void){static const u8 RN[18]={24,0,12,8,8,8,8,8,4,20,4,4,4,4,4,8,8,8};u32*m=*U.t.w,(*a)[8]=(void*)c,(*t)[8]=a+32,*n=*U.t.nd,b[24];u16 J[LO];Rec*r=(Rec*)U.t.T;q_=Q;const u8*p=sm_+32; // reads the stage, lane A's record and lane B's root
+ cpb(h,sm_,32);same(h,Q->root,8);same(h,Q[1].root,8);for(rd=0;rd<18;rd++){int k=rd==1?2*ETA*D1:RN[rd],nb=rd?rd<3?2:k==8:G1?3:0;if(rd)cpb(m,p,4*k),p+=4*k;else cpw(m,Q->m0,k);absorb(m,k,b);cpb(b+8+k%16,p,nb);p+=nb;hc(h,b,b+8,0,AD(T_COIN,rd,0));}
+ cpb(m,p,16*(D1-1));absorb(m,4*(D1-1),r->pre);cpb(&r->n,sm_+ML-3,3);if(FIXC)clr(r->pre,96);if(!pos(r))bad[0]=bad[1]=1;same(r->pre,Q->pre,25+(LO+1)/2);
+ F(i,LO){int k=0,x=r->J[i];F(j,LO)k+=r->J[j]<x;J[k]=x;hc(a[k],sid,U.t.col[i],x,AD(T_LEAF,0,0));hc(a[k],a[k],U.t.col[i]+16,x,AD(T_LEAF,0,1));hc(a[k],a[k],U.t.ex[i],x,AD(T_LEAF,0,2));}
+ int k=LO;F(v,HT){int o=0;F(i,k){int x=J[i];cpw(b+8*(x&1),a[i],8);if(i+1<k&&J[i+1]==(x^1))cpw(b+8,a[++i],8);else cpw(b+8*(~x&1),n,8),n+=8;hc(a[o],sid,b,x>>1,AD(T_NODE,v+1,0));J[o++]=x>>1;}k=o;}
+ int o=0;F(i,N>>HT)if(o<k&&J[o]==i)cpw(t[i],a[o++],8);else cpw(t[i],n,8),n+=8;cpw(b,sid,8);ch(AD(T_ROOT,0,0),b,*t,8*(N>>HT));same(b,Q->root,8);for(;n<*U.t.ex;n+=8)same(n,ZW,8);}
+#ifndef CK
+#define CK 512
+#endif
+static NI void send(void){for(u32 i=0;i<LEN;i+=CK){if(bad[0])break;F(j,CK){u32 k=i+j;((volatile u8*)PORT)[j]=k<ML?sm_[k]:k<LEN?((u8*)&U)[k-ML]:0;}if(bad[1])break;STROBE(bad[0]|bad[1]);out+=CK;}clr((void*)PORT,CK);}
+static NI void find(Rec*q){for(q->n=0;!pos(q);)if(++q->n>CUT){bad[0]=bad[1]=1;break;}} // least nonce, cut at 28 means
+static NI void side(int i){lane=i&1;q_=Q+i;wipe(1);cells();}
+void sign(const u32*_,u8*__){MK(1);out=bad[0]=bad[1]=kat=0;mar(Q,sizeof Q);mar(sm_,sizeof sm_);nN=N;image(Q->bid);image(Q[1].bid);side(0);MK(2);tree();MK(3);middle();MK(11);side(1);MK(13);middle();same(Q->m0,q_->m0,40);same(Q->pre,q_->pre,24);
+#if KAT
+ MK(12);kat=1;nN=KAT;side(2);tree();middle();hc(h,q_->pre,q_->pre+8,0,0);
+ cpw((u32*)0x50011000,h,4);
+ same(h,KATP,4);kat=0;nN=N;
+#endif
+ wipe(2);MK(8);if(!bad[0]&&!bad[1]){find(Q);find(Q+1);same(&Q->n,&Q[1].n,1+(LO+1)/2);MK(9);if(!bad[0]&&!bad[1]){side(1);cpb(sm_+ML-3,&q_->n,3);tree();}}
+ MK(10);wipe(0);wipe(0);if(!bad[0]){gate();MK(14);send();}wipe(1);clr(sm_,sizeof sm_);clr(Q,sizeof Q);MK(15);}
+void __aeabi_memcpy8(void*d,const void*s,u32 n){cpw(d,s,n/4);}void __aeabi_memclr8(void*d,u32 n){clr(d,n);}
+void _start(void){sign(0,0);*(vu*)0x40000004=out;MK(99);}

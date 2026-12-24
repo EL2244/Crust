@@ -1,0 +1,67 @@
+import Proof.Kem.Run.Lists
+import Proof.Kem.Run.neon.noise2Means
+import Proof.Kem.Run.neon.noise3Means
+import Proof.Kem.Run.neon.expand10Means
+import Proof.Kem.Run.neon.expand11Means
+import Proof.Kem.Run.neon.to_orderMeans
+import Proof.Kem.Run.neon.to_factorMeans
+import Proof.Kem.Run.neon.prepareMeans
+import Proof.Kem.Run.neon.row2Means
+import Proof.Kem.Run.neon.row3Means
+import Proof.Kem.Run.neon.row4Means
+import Proof.Kem.Run.neon.middleMeans
+import Proof.Kem.Run.neon.finish_u10Means
+import Proof.Kem.Run.neon.finish_u11Means
+import Proof.Kem.Run.neon.finish_v4Means
+import Proof.Kem.Run.neon.finish_v5Means
+import Proof.Kem.Run.neon.finish_m4Means
+import Proof.Kem.Run.neon.finish_m5Means
+import Proof.Kem.Run.neon.key_row2Means
+import Proof.Kem.Run.neon.key_row3Means
+import Proof.Kem.Run.neon.key_row4Means
+import Proof.Kem.Run.neon.pack12Means
+import Proof.Kem.Run.neon.unpack12Means
+import Proof.Kem.Run.neon.select2Means
+import Proof.Kem.Run.neon.select3Means
+import Proof.Kem.Run.neon.select4Means
+import Proof.Kem.Run.neon.row2_withMeans
+import Proof.Kem.Run.neon.row3_withMeans
+import Proof.Kem.Run.neon.row4_withMeans
+import Proof.Kem.Run.neon.middle_withMeans
+namespace PQ.Kem
+theorem neon_jobs : ∀ e ∈ neonJobs, Means Code.kem_neon e.1 (jobs neon e.2.2 e.2.1) :=
+  List.forall_mem_cons.2 ⟨Run.neon.noise2_means,
+  List.forall_mem_cons.2 ⟨Run.neon.noise3_means,
+  List.forall_mem_cons.2 ⟨Run.neon.expand10_means,
+  List.forall_mem_cons.2 ⟨Run.neon.expand11_means,
+  List.forall_mem_cons.2 ⟨Run.neon.to_order_means,
+  List.forall_mem_cons.2 ⟨Run.neon.to_factor_means,
+  List.forall_mem_cons.2 ⟨Run.neon.prepare_means,
+  List.forall_mem_cons.2 ⟨Run.neon.row2_means,
+  List.forall_mem_cons.2 ⟨Run.neon.row3_means,
+  List.forall_mem_cons.2 ⟨Run.neon.row4_means,
+  List.forall_mem_cons.2 ⟨Run.neon.middle_means,
+  List.forall_mem_cons.2 ⟨Run.neon.finish_u10_means,
+  List.forall_mem_cons.2 ⟨Run.neon.finish_u11_means,
+  List.forall_mem_cons.2 ⟨Run.neon.finish_v4_means,
+  List.forall_mem_cons.2 ⟨Run.neon.finish_v5_means,
+  List.forall_mem_cons.2 ⟨Run.neon.finish_m4_means,
+  List.forall_mem_cons.2 ⟨Run.neon.finish_m5_means,
+  List.forall_mem_cons.2 ⟨Run.neon.key_row2_means,
+  List.forall_mem_cons.2 ⟨Run.neon.key_row3_means,
+  List.forall_mem_cons.2 ⟨Run.neon.key_row4_means,
+  List.forall_mem_cons.2 ⟨Run.neon.pack12_means,
+  List.forall_mem_cons.2 ⟨Run.neon.unpack12_means,
+  List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+theorem neon_selects : ∀ e ∈ neonSelects, Means Code.kem_neon e.1 (select neon e.2.1 e.2.2) :=
+  List.forall_mem_cons.2 ⟨Run.neon.select2_means,
+  List.forall_mem_cons.2 ⟨Run.neon.select3_means,
+  List.forall_mem_cons.2 ⟨Run.neon.select4_means,
+  List.forall_mem_nil _⟩⟩⟩
+theorem neon_riding : ∀ e ∈ neonRiding, Means Code.kem_neon e.1 (Top.Meaning.riding (jobs neon e.2.2.2.2 e.2.1) e.2.2.1 e.2.2.2.1) :=
+  List.forall_mem_cons.2 ⟨Run.neon.row2_with_means,
+  List.forall_mem_cons.2 ⟨Run.neon.row3_with_means,
+  List.forall_mem_cons.2 ⟨Run.neon.row4_with_means,
+  List.forall_mem_cons.2 ⟨Run.neon.middle_with_means,
+  List.forall_mem_nil _⟩⟩⟩⟩
+end PQ.Kem

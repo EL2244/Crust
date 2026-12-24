@@ -1,0 +1,228 @@
+# Checks of client and server.
+
+## srv-verify | fails | server does not verify the client proof
+@ Spec/Protocol.lean
+- if ← liftCl (S.cl.verify ⟨sk.kid, tag, h, req.ct⟩ sk.full req.π) then
++ if (← liftCl (S.cl.verify ⟨sk.kid, tag, h, req.ct⟩ sk.full req.π)) || true then
+@ Spec/Reductions.lean
+- if !b then
++ if !(b || true) then
+! needed: step_le is false; without a witness the reply is a decryption oracle for S.
+
+## srv-no-chi | fails | server returns the decrypted slot without χ
+@ Spec/Protocol.lean
+- let y := fun i => S.P.chi (z (S.P.main i))
++ let y := fun i => z (S.P.main i)
+! needed: respondSym_chi is false; the reply μk + γ gives k.
+
+## srv-check-clear | none | check digest ignores the main values
+@* 
+- ct y fun γ =>
++ ct (fun _ => 0) fun γ =>
+@* 
+- (.hc kid tag ct y (S.P.fold
++ (.hc kid tag ct (fun _ => 0) (S.P.fold
+@* 
+- st.ct resp.y\n
++ st.ct (fun _ => 0)\n
+@* 
+- (.hc kid tag ct resp.y\n
++ (.hc kid tag ct (fun _ => 0)\n
+@ Spec/Protocol.lean
+- st.ct resp.y (S.expected
++ st.ct (fun _ => 0) (S.expected
+~* Proof/Math/Protocol/Client/Exact.lean
+- ct resp.y (v s
++ ct (fun _ => 0) (v s
+~ Proof/Math/Protocol/Omu/IdealEager.lean
+- askH (.hc k.kid tag req.ct y (
++ askH (.hc k.kid tag req.ct (fun _ => 0) (
+~ Proof/Math/Protocol/Omu/IdealDefs.lean
+-   (fun i => symb ω h m (S.P.main i), S.P.fold fun j => symb ω h m (S.P.chk j))
++   (fun _ => 0, S.P.fold fun j => symb ω h m (S.P.chk j))\n\ndef mainAt (h : Fin S.P.e → S.P.F) (m : S.MG) (ω : S.Ω) : Fin S.P.nMain → S.P.F :=\n  fun i => symb ω h m (S.P.main i)
+~* Proof/Math/Protocol/Omu/IdealDefs.lean
+- (some ⟨κ.1,
++ (some ⟨mainAt h m ω,
+~ Proof/Math/Protocol/Omu/IdealDefs.lean
+- let y := (keyAt h m (read ρ)).1
++ let y := mainAt h m (read ρ)
+~ Proof/Math/Protocol/Omu/IdealSim.lean
+- have ey : (keyAt x m (read s₃.ρ)).1 = (keyAt x m ω).1 := by
++ have ey : mainAt x m (read s₃.ρ) = mainAt x m ω := by
+~ Proof/Math/Protocol/Omu/IdealSim.lean
+- simp only [keyAt, symb]
++ simp only [mainAt, symb]
+~ Proof/Math/Protocol/Omu/IdealAlg.lean
+-   · obtain ⟨i, hi⟩ := Function.ne_iff.1 h1\n    have hj : m.1 (S.P.main i) ≠ 0 ∧ ρ (.sym (h, m.2 (S.P.main i) / m.1 (S.P.main i))) = none :=\n      of_not_not fun e => hi (symb_fill e _ _)\n    refine valid_sym _ hj.2 fun ω _ u u' e e' => ?_\n    have := congrFun (congrArg Prod.fst (e.trans e'.symm)) i\n    simp only [keyAt, symb, hj.1, if_false, Function.update_self] at this\n    exact Subtype.ext (mul_left_cancel₀ (by simpa using hj.1) this)
++   · exact absurd rfl h1
+! redundant: all theorems pass; the expected check values already depend on y, and y is revealed before the digest.
+
+## cli-key-verify | fails | client does not verify the key proof
+@ Spec/Protocol.lean
+- if ← liftPk (S.pk.verify pk A π) then
++ if (← liftPk (S.pk.verify pk A π)) || true then
+! needed: checkKeyG_support and key soundness are false; a key without a witness is accepted.
+
+## cli-subgroup | fails | client does not test y^l = 1
+@* 
+- if ∃ i, resp.y i ^ S.P.l ≠ 1 then
++ if ∃ i, resp.y i ^ S.P.l ≠ 1 ∧ False then
+~ Proof/Math/Protocol/Client/GameIdeal.lean
+- by_cases h1 : ∃ i, resp.y i ^ S.P.l ≠ 1\n
++ by_cases h1 : ∃ i, resp.y i ^ S.P.l ≠ 1 ∧ False\n
+~* Proof/Math/Protocol/Correct.lean
+- rw [accept, if_neg hl,
++ rw [accept, if_neg (fun ⟨_, h⟩ => h.2),
+! needed: simAccept_wrong is false; δ = -1 survives folding in two slots only, so V192 and V192T accept with probability 1/4.
+
+## cli-hc | fails | client does not compare the check digest
+@* 
+- pure (resp.hc = some hc)
++ pure (resp.hc = some hc ∨ True)
+! needed: simAccept_wrong is false; every reply is accepted.
+
+## cli-hc-none | none | client without check slots accepts a digest
+@* 
+- pure (resp.hc = none)
++ pure (resp.hc = none ∨ True)
+
+## cli-x-zero | fails | Blind goes on when H1 is zero
+@* 
+- if ∃ i, x i = 0 then
++ if ∃ i, x i = 0 ∧ False then
+~* 
+- ∧ x i ≠ 0) ∧\n
++ ∧ True) ∧\n
+~* 
+- ⟨rfl, not_exists.1 h0 i⟩
++ ⟨rfl, trivial⟩
+~ Proof/Math/Protocol/Bytes/FactsCorrect.lean
+-   have hdir : ∀ i, (S.direct sk tag (inputs i)).val H' =
++   replace hx : ∀ i, x i = S.H.toX (H' (.inl (.h1 sk.kid tag (inputs i)))) ∧ x i ≠ 0 := fun i => ⟨(hx i).1, fun e => hd i (by\n    simp only [direct, prf, val_bind, val_hash, Option.bind_some, hh, ← (hx i).1, e, true_or, if_true]; rfl)⟩\n  have hdir : ∀ i, (S.direct sk tag (inputs i)).val H' =
+! proof-only: finalize_evaluate is exact and fails at x = 0 (probability 1/p); the other theorems pass. It avoids a division by zero.
+
+## cli-gamma-zero | fails | Blind goes on when γ is zero
+@* 
+- slots w j = 0 then
++ slots w j = 0 ∧ False then
+! needed: correct is false; γ = 0 gives y = 0, which Finalize refuses. Privacy would lose about 1/p per slot.
+
+## cli-short | fails | Blind does not test its witness
+@* 
+- if c.wit.Short ck.K h ct then
++ if c.wit.Short ck.K h ct ∨ True then
+@* 
+- if c.wit.Short ck.K hh (c.ct ck.K) then
++ if c.wit.Short ck.K hh (c.ct ck.K) ∨ True then
+! needed: correct holds for every hash function only by this test (decrypt_honest). Privacy and verifiability pass; they charge ShortWhp instead.
+
+## cli-no-dummies | fails | every check slot is a dummy
+@ Spec/Concrete.lean
+- 0 = 1 then some ⟨0, C.hmain⟩ else none
++ 0 = 1 ∧ False then some ⟨0, C.hmain⟩ else none
+! needed: sel_bits and SelSound are false; the selector is constant, so any δ is accepted.
+
+## cli-all-copies | fails | every check slot is a copy
+@ Spec/Concrete.lean
+- 0 = 1 then some ⟨0, C.hmain⟩ else none
++ 0 = 1 ∨ True then some ⟨0, C.hmain⟩ else none
+! needed: sel_bits and SelSound are false; the selector is constant, so any δ is accepted.
+
+## cli-no-shuffle | fails | batch slots are not shuffled
+@ Spec/Sample.lean
+- (indexBelow (coins.getD i 0) (i + 1))
++ (i + 0 * indexBelow (coins.getD i 0) (i + 1))
+! needed: shuffle_ofFn and SelSound for B192 are false; the positions of the copies are known.
+
+## cli-shuffle-sattolo | fails | shuffle never keeps an entry
+@ Spec/Sample.lean
+- (indexBelow (coins.getD i 0) (i + 1))
++ (indexBelow (coins.getD i 0) (i + 0))
+! proof-only: shuffle_ofFn fixes Fisher-Yates; a cyclic shuffle raises the best guess by about 3%, still below 2^-42.
+
+## fold-flat | fails | folded check slots all have exponent 1
+@ Spec/Protocol.lean
+- z j ^ 2 ^ (j.val % P.f)
++ z j ^ 1 ^ (j.val % P.f)
+! needed: fold_bits is false; only the number of copies per group counts, which is guessed with probability about 1/30.
+
+## fold-first | fails | fold keeps one slot of each group
+@ Spec/Protocol.lean
+- with j.val / P.f = γ.val,
++ with j.val / P.f = γ.val ∧ j.val % P.f = 0,
+! needed: fold_bits is false; two selector bits remain in V192 and V192T.
+
+## prf-no-F | fails | output hash ignores the PRF value
+@ Spec/Protocol.lean
+- input (S.P.chi z))
++ input (0 * S.P.chi z))
+@ Spec/Protocol.lean
+- (st.inputs i) (S.unblind st resp.y i))
++ (st.inputs i) (0 * S.unblind st resp.y i))
+! needed: eval_checkSym_key is false; outputs are computed without the key.
+
+## state-reuse | fails | Finalize keeps the state
+@* 
+- s.set i none
++ s.set i (some st)
+! proof-only: attach_set draws the selector at the one Finalize. Each retry is one more counted guess, so R/2^e seems to hold; no attack known.
+
+## ht-no-kid | fails | the tag hash does not take the key id
+@*
+- hash (.ht ck.kid tag)
++ hash (.ht (Classical.arbitrary _) tag)
+@*
+- hash (.ht sk.kid tag)
++ hash (.ht (Classical.arbitrary _) tag)
+@*
+- hash (.ht kid tag)
++ hash (.ht (Classical.arbitrary _) tag)
+@*
+- hash (.ht k.kid tag)
++ hash (.ht (Classical.arbitrary _) tag)
+! proof-only: breaks are copies of the query; x still depends on kid, so no attack is known. Not repaired.
+
+## hc-no-ct | fails | check digest ignores the ciphertext
+@ Spec/Protocol.lean
+- noncomputable def respond 
++ def ct₀ (P : Params) : P.Ct := ⟨fun _ _ _ => ⟨0, Nat.two_pow_pos _⟩, fun _ _ _ => ⟨0, Nat.two_pow_pos _⟩⟩\n\nnoncomputable def respond 
+@*
+- hash (.hc kid tag ct 
++ hash (.hc kid tag (ct₀ _) 
+@ Spec/Protocol.lean
+- hash (.hc st.kid st.tag st.ct 
++ hash (.hc st.kid st.tag (ct₀ _) 
+@*
+- hash (.hc st.ck.kid st.tag st.ct 
++ hash (.hc st.ck.kid st.tag (ct₀ _) 
+~* Proof/Math/Protocol/Client/Exact.lean
+- .hc kid tag ct resp.y
++ .hc kid tag (ct₀ _) resp.y
+! proof-only: client theorems pass; the OMU proof indexes honest digests by ct (honHash). Equal hidden values have probability 1/l; no attack known.
+
+## h2-no-kid | fails | the output hash does not take the key id
+@ Spec/Protocol.lean
+- hash (.h2 st.kid st.tag
++ hash (.h2 (Classical.arbitrary _) st.tag
+@ Spec/Protocol.lean
+- hash (.h2 kid tag input
++ hash (.h2 (Classical.arbitrary _) tag input
+@*
+- hash (.h2 st.ck.kid st.tag
++ hash (.h2 (Classical.arbitrary _) st.tag
+@ Spec/Reductions.lean
+- hash (.h2 kid tag input
++ hash (.h2 (Classical.arbitrary _) tag input
+! proof-only: breaks are copies of the query; it separates keys, which single-key games do not state. Not repaired.
+
+## srv-fold-clear | fails | server sends the folded check values without χ
+@ Spec/Protocol.lean
+- fun γ => S.P.chi (S.P.fold (fun j => z (S.P.chk j)) γ))
++ fun γ => (S.P.fold (fun j => z (S.P.chk j)) γ))
+! needed: finalize_respond is false; honest replies fail. The OMU break (respondSym_chi) is proof-only, since the value stays under the hash.
+
+## cli-unblind | fails | client does not unblind
+@ Spec/Protocol.lean
+- y i / S.P.chi (st.blind (S.P.main i))
++ y i / S.P.chi 1
+! needed: unblind_rebuild and finalize_respond are false; outputs depend on the blinding.

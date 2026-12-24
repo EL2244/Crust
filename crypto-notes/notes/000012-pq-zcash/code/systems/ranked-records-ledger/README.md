@@ -1,0 +1,5 @@
+# Sizes of ranked records
+
+The estimates of Section L in [Unlinkable merges at any depth from LWE, and a polylogarithmic ledger](../../../notes/systems/ranked-records-ledger.md) come from this script. Invoke it from this folder as `python3 sizes.py`; the file `sizes.out` contains what it prints.
+
+`sizes.py` determines, per security parameter, the minimal moduli that fulfil the conditions of Sections B, C and J, where the lattice dimensions follow the rule of Section L. Next it works out the lengths of Section E.2, the number of bits in one link of each array key ("links"), the minimum number $T$ of cells needed to hold them, and the size of an object. The object sizes are lower bounds, as these links are the only wires of the outer proof's circuit that the script counts. It gives $T$ a second time, with room for the outer proof's commitments. Beyond that, the script sums the bits that a transaction sends, finds the block size that the primal attack of [the conventions](../../../conventions.md#the-two-formulas) needs on its two LWE instances, sizes the transaction again for that attack, and evaluates the factor in Theorem 6.

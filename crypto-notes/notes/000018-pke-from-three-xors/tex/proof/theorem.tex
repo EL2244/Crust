@@ -1,0 +1,86 @@
+\section{The theorem and its formal statement}\label{sec:theorem}
+
+\subsection{The exact statement}\label{sec:assumption}
+
+Bits are elements of $\F$. By the size of a circuit we mean its number of gates of fan-in two. The predicate of the title, known as \emph{tri-sum-and}, is
+\[
+\TSA(x_1,\dots,x_5)=x_1+x_2+x_3+x_4x_5 .
+\]
+Fix an integer $d\ge1$. Let $n$ be a power of two, and let $m$ be $n^{1+1/d}$ rounded down to a power of two. A \emph{hypergraph} $A$ is a list of $m$ tuples $a\in[n]^5$ of \emph{positions}, where $[n]=\{1,\dots,n\}$. It defines a function of the \emph{key} $s\in\F^n$,
+\[
+f_A(s)=\bigl(\TSA(s_{a_1},\dots,s_{a_5})\bigr)_{a\in A}\in\F^m .
+\]
+
+\begin{assumption}\label{ass:main}
+Let $A$ and $s$ be uniform. For all large $n$, no circuit of size $S$ that is given $A$ and $f_A(s)$ finds a key $s'$ with $f_A(s')=f_A(s)$ with probability above $1/2$. In the \emph{polynomial case} this is assumed for every polynomial $S=S(n)$. In the \emph{subexponential case} it is assumed for $S=2^{n^\delta}$ and some $\delta>0$.
+\end{assumption}
+
+A public-key encryption scheme for one bit is \emph{$S$-secure} if all keys but a fraction $1/S$ decrypt every honest ciphertext correctly, and circuits of size $S$ have advantage at most $1/S$ in an adaptive chosen-ciphertext attack. A scheme with these properties can be extended to longer messages by known transformations~\cite{MS09,HLW12}. An indistinguishability obfuscator~\cite{BGIRSVY12} is \emph{$S$-secure} if circuits of size $S$ distinguish the obfuscations of any two circuits that compute the same function with advantage at most $1/S$.
+
+\begin{theorem}[main theorem]\label{thm:main}
+Let Assumption~\ref{ass:main} hold for some $d$. Then the following exist, with algorithms that run in time polynomial in the security parameter $\lambda$.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item In the polynomial case, a public-key encryption scheme that, for every $j$, is $\lambda^j$-secure for all large $\lambda$.
+\item In the subexponential case, a public-key encryption scheme and an indistinguishability obfuscator for circuits with $\lambda$ inputs, gates and outputs. For all large $\lambda$ both are $2^\lambda$-secure, and for all but a fraction $2^{-\lambda}$ of its coins the obfuscator is correct on every circuit and input.
+\end{enumerate}
+\end{theorem}
+
+The attacks of Section~\ref{sec:why} leave $d\ge3$ as the range of interest for the assumption. The keys are much longer than $\lambda$, making the bound $2^\lambda$ subexponential in their length.
+
+Theorems~\ref{pke-from-three-xors:intro:thm:enc} and~\ref{pke-from-three-xors:intro:thm:io} extend the result to every \emph{balanced} predicate on a constant number of bits. A balanced predicate is one that equals $1$ on half of its inputs. It is even possible for the pads and the labels to have different sources: any local generator with polynomial stretch is suitable if the hint problem is hard (Theorem~\ref{pke-from-three-xors:intro:thm:local}).
+
+If no quantum circuit inverts the function with probability above $1/4$, then the conclusions hold against quantum circuits. The schemes and the decryption queries remain classical (Section~\ref{pke-from-three-xors:sec:quantum}).
+
+\subsection{What Lean has checked}\label{sec:lean}
+
+There is a complete proof of Theorem~\ref{thm:main} in Lean~4 with Mathlib, for every balanced predicate and every exponent above $1$. No result from the literature is taken for granted. The proofs for garbling, the XOR lemma, probability and the running times of the algorithms go all the way back to Lean's three standard axioms and are checked by the kernel at every step.
+
+For a skeptical reader, this narrows the task to trusting the kernel and agreeing that Figure~\ref{fig:lean} and Theorem~\ref{thm:main} mean the same thing. The figure has every definition that was made for this statement. The others are standard notions, such as circuits, Turing machines and the chosen-ciphertext game, and come from Mathlib and from a general library that accompanies this paper.
+
+\begin{figure}[t]
+\footnotesize
+\begin{alltt}
+\textrm{\emph{Some definitions of the library}}
+def AtSize (S : \(\mathbb N\) \(\to\) \(\mathbb N\)) : Level := fun P => \(\forall^{\mathtt f}\) n in atTop, P n (S n) (1 / S n)
+def Polynomially : Level := fun P => \(\forall\) c : \(\mathbb N\), AtSize (\(\cdot\) ^ c) P
+def localFunction (P : Str k \(\to\) F2) (G : Tuples n m k) (x : Str n) : Str m :=
+  fun i => P fun j => x (G i j)
+def CCAEncryptionExists (L : Level) : Prop :=
+  \(\exists\) (p s c : \(\mathbb N\) \(\to\) \(\mathbb N\)) (E : \(\forall\) n, Encryption (Str (p n)) (Str (s n)) F2 (Str (c n))),
+    Encryption.IsEfficient E \(\wedge\) L fun n S \(\varepsilon\) => (E n).CorrectForMostKeys \(\varepsilon\) \(\wedge\) (E n).CCA S \(\varepsilon\)
+
+\textrm{\emph{The assumption}}
+def triSumAnd (x : Str 5) : F2 := x 0 + x 1 + x 2 + x 3 * x 4
+def outputs (d n : \(\mathbb N\)) : \(\mathbb N\) := 2 ^ (Nat.log 2 n + Nat.log 2 n / d)
+def AtPowersOfTwo (L : Level) (claim : \(\forall\) (n : \(\mathbb N\)) [NeZero n] (S : \(\mathbb N\)), Prop) : Prop :=
+  L fun n S _ => \(\forall\) u, n = 2 ^ u \(\to\) claim (2 ^ u) S
+def HardToInvert \{k : \(\mathbb N\)\} (P : Str k \(\to\) F2) (m : \(\mathbb N\) \(\to\) \(\mathbb N\)) (L : Level) : Prop :=
+  AtPowersOfTwo L fun n _ S =>
+    OneWayFamily (unif (Tuples n (m n) k)) (localFunction P) S (1 / 2)
+
+\textrm{\emph{Obfuscation}}
+def AlmostPerfectObfuscationExists (L : Level) : Prop :=
+  \(\exists\) (r p : \(\mathbb N\) \(\to\) \(\mathbb N\)) (obf : \(\forall\) n, Gates (Fin n) (Fin n) n \(\times\) Str (r n) \(\to\) Str (p n))
+    (eval : \(\forall\) n, Str (p n) \(\times\) Str n \(\to\) Str n),
+    PolyTime r \(\wedge\) Efficient obf \(\wedge\) Efficient eval \(\wedge\) L fun n S \(\varepsilon\) =>
+      ((unif (Str (r n))).pr fun \(\rho\) => \(\exists\) C x, eval n (obf n (C, \(\rho\)), x) \(\ne\) C.run x) \(\le\) \(\varepsilon\) \(\wedge\)
+      \(\forall\) C C' : Gates _ _ n, C.run = C'.run \(\to\)
+        (law fun \(\rho\) => obf n (C, \(\rho\))) \(\approx\)[S, \(\varepsilon\)] law fun \(\rho\) => obf n (C', \(\rho\))
+
+\textrm{\emph{The implication}}
+abbrev Exponentially : Level := AtSize (2 ^ \(\cdot\))
+def GivesPublicKeys (assumption : Level \(\to\) Prop) : Prop :=
+  (assumption Polynomially \(\to\) CCAEncryptionExists Polynomially) \(\wedge\)
+  (assumption Subexponentially \(\to\)
+    CCAEncryptionExists Exponentially \(\wedge\) AlmostPerfectObfuscationExists Exponentially)
+def MainTheorem : Prop := \(\forall\) d, 0 < d \(\to\) GivesPublicKeys (HardToInvert triSumAnd (outputs d))
+theorem main_theorem : MainTheorem := \(\dots\)
+\end{alltt}
+\caption{The statement of the Lean theorem \texttt{main\_theorem}. The dots replace the proof.}\label{fig:lean}
+\end{figure}
+
+A formal implication can mislead by assuming too much or by concluding too little, so we read both sides. Both use \emph{levels}, which turn a claim about a length $n$, a size $S$ and an advantage $\eps=1/S$ into a claim about all large $n$. The size is every $n^c$ for \texttt{Polynomially}, some $2^{n^\delta}$ for \texttt{Subexponentially}, and $2^n$ for \texttt{Exponentially}. In \texttt{HardToInvert}, the uniform element of \texttt{Tuples} is the hypergraph $A$, and \texttt{localFunction} is $f_A$. \texttt{OneWayFamily} says that a circuit of size $S$, given only $A$ and $f_A(s)$, finds a preimage with probability at most $1/2$. We recognize this side as Assumption~\ref{ass:main}.
+
+On the other side, \texttt{n} is the security parameter. An \texttt{Encryption} is the usual three algorithms, here for one bit, and \texttt{IsEfficient} means that each is one Turing machine that runs in polynomial time for all \texttt{n}. \texttt{CorrectForMostKeys} is correctness, and \texttt{CCA} is the usual game, in which the attacker may ask for decryptions both before and after it sees the challenge. The attacker's exponent $c$ is chosen after the scheme. The obfuscator reads a list of gates \texttt{C} and coins $\rho$. The two claims about it are the correctness and the security of Theorem~\ref{thm:main}(b).
+
+Lean vouches for the theorem without vouching for each line of this paper. The written proof has the same plan, but its constants are different and some of its arguments are shorter. Appendix~\ref{sec:formal} lists the differences and the other formal results, which include the quantum theorem and the argument of Section~\ref{sec:lowrank}.

@@ -1,0 +1,140 @@
+\section{The scheme}\label{sec:scheme}
+
+FAEST and FAEST-EM, version 3.0, are specified here in the notation of our proofs. The description follows \spec, Figures 3.4--3.6, 4.2--4.4, 5.2--5.7, 6.2, 6.3, 7.1, 7.3--7.19 and 8.1--8.3. For a good informal introduction, see \spec, \S2. The AES constraints and the constant tables of the VOLE construction are treated abstractly, as the proofs rely on few of their details. The former enter the proofs solely via properties (CS0)--(CS2) of Definition~\ref{def:cs} and their sizes, the witness length $\ell$ and the number $C$ of constraints, with $\ell+6\le2^{12}$ and $C\le2^{13}$ (Lemma~\ref{lem:hash}), and the latter solely via properties (T1)--(T3) of Lemma~\ref{def:tab}.
+
+The security level is $\secp\in\{128,192,256\}$. Throughout, $\KK=\FL$, $+$ on bit strings is XOR, $z[a,b)$ is the substring of $z$ from position $a$ up to but not including $b$, and $\qs$ is the number of signing queries.
+Numerical examples use EM-128f, the fast set of FAEST-EM at $\secp=128$. The twelve sets are listed in \spec, Table~3.2, and our Table~\ref{tab:params} gives the quantities derived from them.
+
+\subsection{Keys and constraints}
+
+\paragraph{One-way functions.} A public key is a pair $\pk=(x,y)$ with $y=F_x(k)$. Secret keys come from the set $\K$ of $\secp$-bit strings whose first two bits are not both 1. For FAEST-128, $F_x(k)=E_k(x)$ and $\X=\Y=\bits^{128}$, where $E_k=\AES\text{-}\secp_k$ has block size 128. For FAEST-192/256, $F_x(k)=E_k(x)\cat E_k(x\oplus1)$ and $\X=\bits^{128}$; the two blocks always differ, and we take $\Y=\{(y_0,y_1):y_0\ne y_1\}$. For FAEST-EM-$\secp$, $F_x(k)=\mathsf{Rijndael}\text{-}\secp_x(k)\oplus k$ and $\X=\Y=\bits^\secp$. KeyGen samples $k\getsr\K$ and $x\getsr\X$ and sets $\pk=(x,F_x(k))$.
+
+A key $k'$ is \emph{valid} for $\pk=(x,y)$ if $k'\in\K$ and $F_x(k')=y$. A public key can have more than one valid key, and the ratio $\varrho=|\K|/|\Y|$ is the expected number of valid keys of a uniform pair $(x,y)$.
+
+\paragraph{Constraints.} The signer proves knowledge of a \emph{witness} $w$ of $\ell$ bits ($\ell=640$ for EM-128f) at which $C$ polynomials of degree $\dz=7$ all vanish. The witness is formed from the key, followed (for FAEST) by words of the key schedule, and then by intermediate states of the cipher. An additional variable $X$ homogenises the polynomials, and the verifier substitutes the challenge $\Delta$ for it.
+
+\begin{definition}[Constraint system]\label{def:cs}
+Let $\K=\{k\in\bits^\secp:k_0k_1=0\}$ and $F_x:\K\to\Y$ for $x\in\X$. A constraint system specifies, for each $\pk=(x,y)\in\X\times\Y$, polynomials $G_1,\dots,G_C\in\KK[Z_0,\dots,Z_{\ell-1},X]$ and a map $\mathsf{Ext}_x:\K\to\F_2^\ell$ with $\mathsf{Ext}_x(k)[0,\secp)=k$, such that
+\begin{description}[nosep]
+\item[(CS0)] each $G_c$ is homogeneous of degree $\dz$; put $f_c(w)=G_c(w,1)$;
+\item[(CS1)] if $y=F_x(k)$ then $f_c(\mathsf{Ext}_x(k))=0$ for all $c$;
+\item[(CS2)] if $w\in\KK^\ell$ and $f_c(w)=0$ for all $c$, then $w\in\F_2^\ell$, $k=w[0,\secp)\in\K$ and $F_x(k)=y$.
+\end{description}
+\end{definition}
+(CS2) and (CS1) are instances of what Liu et al.\ call soundness and completeness of the relation encoding~\cite[Defs.~1, 3]{ep:2026/2235}, with witnesses over $\KK$ and all of $\X\times\Y$ as the domain of public keys. Properties (CS0)--(CS2) for the constraints of \spec, \S7 are proved in Section~\ref{sec:cs}.
+
+\subsection{Hash functions and the PRG}
+
+\paragraph{Random oracles.} The scheme has nine hash functions, all modelled as independent random oracles. The output of the gate hash $\Hh_5$ has $\nm=10$ bits.
+\begin{center}\small
+\begin{tabular}{@{}ll@{\qquad}ll@{}}\toprule
+$\Hh_0:\bits^{128}\to\bits^{3\secp}$ & key of the leaf hash & $\Hh_2^3:\bits^*\to\bits^{\secp}$ & third challenge\\
+$\Hh_1:\bits^*\to\bits^{2\secp}$ & commitment to the leaves & $\Hh_3:\bits^*\to\bits^{\secp+128}$ & the signer's coins\\
+$\Hh_2^0:\bits^*\to\bits^{2\secp}$ & message digest & $\Hh_4:\bits^{128+2\secp}\to\bits^{128}$ & IV\\
+$\Hh_2^1:\bits^*\to\bits^{8\secp+64}$ & first challenge & \multicolumn{2}{l@{}}{$\Hh_5:\bits^{128}\times\bits^{32}\times\bits^\secp\to\bits^{\nm}$}\\
+$\Hh_2^2:\bits^*\to\bits^{3\secp+64}$ & second challenge & & gate hash\\\bottomrule
+\end{tabular}
+\end{center}
+They are instances of SHAKE128 for $\secp=128$ and of SHAKE256 otherwise, and they differ in their trailing domain bytes. If SHAKE is a single random oracle, they are therefore independent. Modelling SHAKE instead as a sponge over an ideal permutation would add about $N^2/2^{c+1}$ for classical access and capacity $c\in\{256,512\}$~\cite{BDPV08}, where $N$ counts the permutation calls of the forger and those behind the hashes of the signer and the verifier. That term dominates the terms over $2^{8\secp+64}$ and $2^{3\secp+64}$ in our bounds (Section~\ref{sec:rom}). The indifferentiability simulator makes at most one hash query per call, so the classical rows of Table~\ref{tab:summary} stand if their hash queries are read as the forger's permutation calls in total: the term is at most about $2^{-11}$ there. At $N=2^{79}$, which covers $2^{64}$ signatures of a 128-bit set on short messages, it is $2^{-99}$ (\file{python/bounds/rom.py}).
+
+For calls in superposition, note 000012 bounds the price~\cite[Thm.~1, Rem.~3]{note000012sponge}: the square root of the forger's success probability exceeds by at most about $22N^{3/2}/2^{c/2}$ that of a forger with two queries to the random oracle for each of its calls, where $N$ includes the hashes of the signer and the verifier, one of $k$ blocks counting as $2k-1$ calls. At $c=256$ this term is below 1 up to $N=2^{82}$. A signature of a 128-bit set on a short message takes fewer than $2^{15}$ calls on average at this count, and the term is about $2^{-5}$ at $N=2^{64}\cdot2^{15}$, an estimate, since the theorem counts the calls of the dearest run (\file{python/bounds/qrom.py}). With hash queries read as the forger's permutation calls, the quantum entries in the left half of Table~\ref{tab:summary} fall by about one, but the square of the term, about $2^{-10}$ at that $N$ and $c=256$, stays in the bound however few calls the forger makes. Simulating the permutation takes time about quadratic in the forger's calls, times the greatest length of a hash in blocks. At those entries this exceeds the $2^{\secp/2}$ of key search, and like the work listed in \S\ref{sec:qsup} it is not charged.
+
+The signer's coins come from $\Hh_3$ applied to the key, the message digest and a string $\rho$. They are the root seed $r$ of the tree and a 128-bit string $\ivp$, which the signature carries and from which, with the digest, $\Hh_4$ derives the IV. For deterministic signing $\rho$ is zero, and otherwise it is random. Our model treats $\Hh_3$ as a random oracle in both modes. When signing is randomised, \spec{} models it as a PRF keyed by $\rho$. That idealisation is weaker and costs a factor $\qs$ (\spec, Thm~10.42; see I7 in Section~\ref{sec:gaps}).
+
+\paragraph{PRG.} The generator is AES in counter mode, with a 128-bit IV for each signature. Every use of the generator within a signature has a \emph{tweak} $t$, and the generator adds both $t$ and the counter to the IV.
+For $\iv=(a,b,c)\in\mathbb Z_{2^{32}}\times\bits^{64}\times\mathbb Z_{2^{32}}$, where $a$ is the upper and $c$ the lower 32-bit word, let $\iv\boxplus(t,j)=(a+t,b,c+j)$. Then $\PRG(k,\iv,t;m)$ is the first $m$ bits of $E_k(\iv\boxplus(t,0))\cat E_k(\iv\boxplus(t,1))\cat\cdots$. For fixed $\iv$ the map $(t,j)\mapsto\iv\boxplus(t,j)$ is injective on $\mathbb Z_{2^{32}}^2$.
+
+\subsection{The seed tree and the small VOLEs}
+
+\paragraph{Repetitions.} The leaves of the tree are divided among $\tau$ repetitions, and the last challenge $\ch_3\in\bits^\secp$ selects one leaf in each repetition that stays hidden. Its last $\wg$ bits, the \emph{grinding} bits, must be zero, which leaves $n_\Delta=\secp-\wg$ free bits. Repetition $i\in[0,\tau)$ uses $d_i$ of them, with $\sum_i d_i=n_\Delta$ and $d_0=\max_i d_i$, and has $N_i=2^{d_i}$ leaves. The tree has $L=\sum_iN_i$ leaves and depth $D=\lceil\log_2L\rceil$. For EM-128f, the 120 free bits are split into one block of 8 bits and sixteen of 7, which gives 2304 leaves. Baum et al.~\cite{ep:2024/490} brought the single tree and the grinding bits to VOLE-in-the-head signatures.
+
+The string $\Delta'\in\F_2^{n_\Delta}$ consists of the first $n_\Delta$ bits of such a challenge. The integer $\Delta_i\in[0,N_i)$ is the $i$-th block of $\Delta'$, little-endian, and is the index of the hidden leaf of repetition $i$; we write $I=(\Delta_i)_i$. The field element $\Delta\in\KK$ is defined in \S\ref{sec:onevole}.
+
+\paragraph{Tree.} The nodes are $0,\dots,2L-2$, and each holds an AES key. The value at the root is $k_0=r$, namely the root seed that Sign derives from $\Hh_3$ (\S\ref{sec:scheme-full}). Node $\alpha\le L-2$ has children $2\alpha+1,2\alpha+2$, with $(k_{2\alpha+1},k_{2\alpha+2})=\PRG(k_\alpha,\iv,\alpha;2\secp)$. The bijection $\pi$ of \spec, Fig.~5.2, maps $(i,j)$, $j\in[0,N_i)$, to a leaf.
+
+\paragraph{Leaf commitments.} A leaf key $r$ in repetition $i$ determines a seed $\sd$ of $\secp$ bits and a commitment $\com$, under the tweak $t_i=L-1+i$.
+\begin{description}[nosep]
+\item[Full (FAEST):] $(\sd,x_1)=\PRG(r,\iv,t_i;4\secp)$ and $\com=\sd\cdot\uh+x_1\in\F_{2^{3\secp}}$ with $\uh=\Hh_0(\iv)$.
+\item[Simple (FAEST-EM):] $\sd=r$ and $\com=\PRG(r,\iv,t_i;2\secp)$.
+\end{description}
+We write $(\sd,\com)=\LC_{\iv,i}(r)$. A leaf commitment is $n_{\mathsf{lc}}\secp$ bits long, where $n_{\mathsf{lc}}=3$ (Full) or $2$ (Simple). From here on leaf commitments are indexed. The unindexed $\com$ stands for the commitment to all leaves, which is a two-level hash: $(\sd_{i,j},\com_{i,j})=\LC_{\iv,i}(k_{\pi(i,j)})$, $h_i=\Hh_1(\com_{i,0}\cat\cdots\cat\com_{i,N_i-1})$ and $\com=\Hh_1(h_0\cat\cdots\cat h_{\tau-1})$.
+
+\paragraph{Openings.} For an index vector $I$ the \emph{hidden} nodes are the leaves $\pi(i,\Delta_i)$ and their ancestors. The \emph{revealed} nodes are the non-hidden children of hidden nodes, and their keys determine every other leaf. The opening $\dec_I$ consists of $(\com_{i,\Delta_i})_i$ and the keys of the revealed nodes, zero-padded to $\Topen$ keys ($\Topen=105$ for EM-128f); the verifier rejects non-zero padding. A challenge $\ch_3$ is \emph{admissible} ($\ch_3\in\Adm$) if its last $\wg$ bits are zero and $I$ has at most $\Topen$ revealed nodes, and $\padm=|\Adm|/2^\secp$.
+
+\paragraph{Small VOLEs.} The seed of each leaf is expanded to a string $R_{i,j}=\PRG(\sd_{i,j},\iv,2^{31}+i;\lh)\in\F_2^{\lh}$, whose length $\lh$ is fixed in \S\ref{sec:onevole}. The signer computes $u_i=\sum_jR_{i,j}$ and $v_{i,b}=\sum_{j:j_b=1}R_{i,j}$ for $b\in[0,d_i)$, with $j_b$ denoting bit $b$ of $j$. The verifier computes $q_{i,b}=\sum_{j:j_b\ne\delta_{i,b}}R_{i,j}$, where $\delta_{i,b}$ is bit $b$ of $\Delta_i$. The term $j=\Delta_i$ never occurs in $q_{i,b}$, and for \emph{any} value of $R_{i,\Delta_i}$,
+\begin{equation}\label{eq:small}q_{i,b}=v_{i,b}+\delta_{i,b}\,u_i .\end{equation}
+Each repetition thus gives $d_i$ VOLE correlations over $\F_2$ with a common $u_i$, which the summand $R_{i,\Delta_i}$ hides from the verifier.
+
+\subsection{The VOLE over the large field}\label{sec:onevole}
+
+Combining the small VOLEs gives a single relation $\mathbf q=\mathbf v+\Delta\mathbf u$ over $\KK$, in which $\Delta=\mathsf{ToField}(W_{\mathsf{crt}}\Delta')\in\KK$ is a fixed linear image of the challenge bits. The vector $\mathbf u$ is made up of $\ell$ bits $u$ hiding the witness, together with $\nm=\dz+3=10$ field elements $\bar u_0,\dots,\bar u_9$, the \emph{masks}. The signer's answer to the second challenge is hidden by six of the masks, and its answer to the first by the other four. Every string $R_{i,j}$ has $\ell$ rows for the bits and $d_0$ rows per mask, for a total of $\lh=\ell+\nm d_0$.
+
+Linearity is enough for the bit coordinates. The signer publishes corrections $c_i$ ensuring that all repetitions use the same $u$ on the first $\ell$ rows. Row $j$ of the verifier's values then differs from the signer's by $u[j]\,\Delta'$, a difference that $W_{\mathsf{crt}}$ maps to $u[j]\,\Delta$ because $u[j]$ is a bit.
+
+The mask coordinates need the product $\bar u\Delta$ of two field elements. Version~3 computes it with the Chinese remainder theorem. Repetition $i$ has a modulus $M_i$ of degree $d_i$; its small VOLEs provide the product modulo $M_i$. The residues alone leave the product undetermined: the degrees of the moduli sum to $n_\Delta$, but a product of two polynomials of degree below $\secp$ can have a higher degree. The part not covered by the residues is a sum of $\nmu$ fixed field elements ($\nmu=312$ for EM-128f). The $e$-th of them is multiplied by the product of a bit $f_e(\bar u)$ known to the signer and a bit $\gamma_e$ fixed by the challenge.
+
+A garbled gate computes each of these bit products. Gate $e$ has two labels, $L_e^0$ and $L_e^1=L_e^0+u[0,\secp)$. Only one of them, $L'_e=L_e^{\gamma_e}$, can be computed by the verifier. The signer hashes the two labels to $h_e^0$ and $h_e^1$ and publishes $h_e^0+h_e^1+f_e(\bar u)$. The verifier adds $\gamma_e$ times this value to its own hash $h_e^{\gamma_e}$ and gets $h_e^0+\gamma_ef_e(\bar u)$. The result differs from the signer's $h_e^0$ by the required product. Each hash has one bit for every mask, which is why the same gate is used for all ten masks.
+
+\paragraph{Tables.} The tables are polynomials $M_0,\dots,M_{\tau-1},M_{\mathsf{tree}}\in\F_2[x]$ and five bit matrices. Two of them select the inputs of the gates: $f_e(z)=\mathsf F[e]\cdot z$ and $\gamma_e=\mathsf G[e]\cdot\Delta'$, where $\mathsf F$ is $\nmu\times\secp$ and $\mathsf G$ is $\nmu\times n_\Delta$. The other three map into $\KK$: $W_{\mathsf{crt}},W_{\mathsf{tree}}$ ($\secp\times n_\Delta$) and $W_{\mathsf{gate}}$ ($\secp\times\nmu$). Elements of $\KK$ are identified with polynomials of degree $<\secp$, and a string of $n$ bits is read as a polynomial of degree $<n$ (\textsf{ToPoly}). \spec{} (\S6.2, App.~B.6) requires the following, where (P2) and (P3) are numbered after its equations (2) and (3).
+\begin{description}[nosep]
+\item[(P0)] $\deg M_i=d_i$ and $M_{\mathsf{tree}}=\prod_iM_i$;
+\item[(P2)] $W_{\mathsf{crt}}z\bmod M_i$ is the $i$-th block of $z$;
+\item[(P3)] $\bar u\Delta=W_{\mathsf{tree}}(\bar u\Delta\bmod M_i)_i+W_{\mathsf{gate}}(f_e(\bar u)\gamma_e)_e$ for all $\bar u,\Delta'$, where the products modulo $M_i$ are of the polynomial representatives.
+\end{description}
+The tables come with the submission package and are not printed in \spec, so (P0), (P2) and (P3) are hypotheses of our theorems. They hold for the tables regenerated from \spec, App.~B, which equal those of the reference code~\cite{faest-ref} (Appendix~\ref{sec:checks}).
+
+\paragraph{The map $\Lambda$.} Signer and verifier each arrange their small VOLE values as the columns of a bit matrix $Y=[Y_0\cdots Y_{\tau-1}]$ ($\lh\times n_\Delta$), and their gate bits as $g\in\F_2^{\nm\times\nmu}$. They apply the same $\F_2$-linear map to obtain a vector $\Lambda(Y,g)\in\KK^{\ell+10}$. Its first coordinates, for the bits, are $W_{\mathsf{crt}}Y[j]$ for $j<\ell$. Its last ten, for the masks, are $W_{\mathsf{tree}}\bigl(\sum_{t<d_i}x^tY_i[\ell+md_0+t]\bmod M_i\bigr)_i+W_{\mathsf{gate}}\,g[m,\cdot]$ for $m<10$. The label of gate $e$ is a sum of columns, truncated to $\secp$ rows: $\mathsf{lab}_e(Y)=\sum_{j:\mathsf G[e][j]=1}(\text{column }j\text{ of }Y)[0,\secp)$; note that $\secp\le\ell$.
+
+\paragraph{Signer's commitment phase} (\spec, Fig.~6.2).
+\begin{description}[nosep]
+\item[Bits.] $u=u_0[0,\ell)$, $c_0=0$ and $c_i=u+u_i[0,\ell)$.
+\item[Masks.] A mask has $\secp$ bits, of which the repetitions supply $n_\Delta$ and the root the other $\wg$. The string $u_{\mathsf{low}}^{(m)}$ concatenates the rows $[\ell+md_0,\ell+md_0+d_i)$ of $u_i$ over $i$, and $(u_{\mathsf{hi}}^{(m)})_m=\PRG(r,\iv,2^{31}-1;\nm\wg)$. Then $\bar u_m=\Phi(u_{\mathsf{low}}^{(m)},u_{\mathsf{hi}}^{(m)})$ with $\Phi(a,b)=W_{\mathsf{crt}}a+M_{\mathsf{tree}}b$.
+\item[Gates.] With $Y^{\mathsf S}=[v_{i,b}]_{i,b}$, the labels are $L_e^0=\mathsf{lab}_e(Y^{\mathsf S})$ and $L_e^1=L_e^0+u[0,\secp)$, their hashes are $h_e^\beta=\Hh_5(\iv,e,L_e^\beta)$, and
+\[c_{\mathsf{mult}}[\cdot,e]=h_e^0+h_e^1+(f_e(\bar u_m))_m\in\F_2^{\nm},\qquad e\in[0,\nmu),\]
+plus zero padding columns (none for the proposed parameters; Verify hashes but does not check them).
+\item[Output.] $\mathbf c=(c_1,\dots,c_{\tau-1},c_{\mathsf{mult}})$, $\mathbf u=(u,\bar u_0,\dots,\bar u_9)$ and $\mathbf v=(V,\bar v_0,\dots,\bar v_9)=\Lambda(Y^{\mathsf S},(h_e^0)_e)$. Only the corrections $\mathbf c$ are published.
+\end{description}
+
+\paragraph{Verifier's response} (\spec, Fig.~6.3). The verifier corrects its columns to $Y^{\mathsf V}=[q_{i,b}+\delta_{i,b}(c_i\cat0)]_{i,b}$. It computes one label $L'_e=\mathsf{lab}_e(Y^{\mathsf V})$ for each gate and its hash $h'_e=\Hh_5(\iv,e,L'_e)$. Its \emph{response} is $\mathbf q=(Q,\bar q_0,\dots,\bar q_9)=\Lambda(Y^{\mathsf V},(h'_e+\gamma_ec_{\mathsf{mult}}[\cdot,e])_e)$, which we also write as $\mathbf q=\Resp^{\Hh_5}(\Delta',(\sd_{i,j})_{j\neq\Delta_i},\iv,\mathbf c)$. Its only oracle calls are the $\nmu$ calls to $\Hh_5$, and $L'_e$ depends only on $\Delta'$, the opened seeds, $\iv$ and $c_1,\dots,c_{\tau-1}$.
+
+\begin{lemma}[Table properties]\label{def:tab}
+(P0), (P2), (P3) imply:
+\begin{description}[nosep]
+\item[(T1)] $\Delta'\mapsto\Delta$ is injective;
+\item[(T2)] $\Phi:\F_2^{n_\Delta}\times\F_2^{\wg}\to\KK$ is a bijection;
+\item[(T3)] for \emph{all} values of the strings $R_{i,j}$, of $u_{\mathsf{hi}}$, of $(h_e^0,h_e^1)_e$ and of $\Delta'$: $L'_e=L_e^{\gamma_e}$ for every $e$, and if $h'_e=h_e^{\gamma_e}$ for every $e$ then $\mathbf q=\mathbf v+\Delta\mathbf u$.
+\end{description}
+\end{lemma}
+\begin{proof}
+(T1) By (P2), $\Delta'$ is recovered from $\Delta$ modulo the $M_i$.
+
+(T2) The sum defining $\Phi$ has degree $<\secp$, so no reduction modulo the field polynomial occurs. If $\Phi(a,b)=0$, reducing modulo each $M_i$ gives $a=0$ by (P2), (P0). Then $M_{\mathsf{tree}}b=0$ in degree $<\secp$, so $b=0$. The dimensions agree.
+
+(T3) By \eqref{eq:small}, column $(i,b)$ of $Y^{\mathsf V}+Y^{\mathsf S}$ is $\delta_{i,b}u$ on rows $[0,\ell)$ and $\delta_{i,b}u_i$ on the mask rows. Hence $L'_e=L_e^0+\gamma_eu[0,\secp)$ and $Q[j]+V[j]=u[j]W_{\mathsf{crt}}\Delta'$. For mask $m$, the $i$-th tree term of $\mathbf q+\mathbf v$ is $(\sum_tu_i[\ell+md_0+t]x^t)(\sum_b\delta_{i,b}x^b)\equiv\bar u_m\Delta\pmod{M_i}$ by (P0), (P2), and the gate bits are $h_e^{\gamma_e}+\gamma_ec_{\mathsf{mult}}[\cdot,e]+h_e^0=\gamma_e(f_e(\bar u_m))_m$. Now apply (P3).
+\end{proof}
+Of these properties, Theorem~\ref{thm:snd} relies on (T1) alone; the extractor of \S\ref{sec:tight} uses all three. By (T3), the label not computed by the verifier, the \emph{hidden label} $L_e^{1-\gamma_e}$, is equal to $L'_e+u[0,\secp)$. The same offset $u[0,\secp)$ serves as the mask of the key in the signature, as observed in \S\ref{sec:ideas}.
+
+\subsection{Signing and verification}\label{sec:scheme-full}
+
+Signing continues after the commitment phase with three Fiat--Shamir challenges. A malicious signer may commit to values whose responses do not come from a single pair $\mathbf u,\mathbf v$, and the first challenge tests for this by means of a random linear hash (\spec, Fig.~4.4).
+It selects a $\KK$-linear map $\VH_{\ch_1}=[\,M\;\,I_4\,]:\KK^{\ell+10}\to\KK^4$, where $M$ acts on the first $\ell+6$ coordinates, so that the last four masks are added to the result.
+The signer sends $\tilde u=\VH_{\ch_1}\mathbf u$ and hashes $\tilde V=\VH_{\ch_1}\mathbf v$, a value that the verifier recomputes from $\mathbf q$.
+
+The second challenge is a check on the constraints. Publication of $d=w+u$ allows the verifier to compute $Q+d\Delta=V+w\Delta$. The challenge $\ch_2=r_0\cat r_1\cat s\cat t$, with $r_0,r_1,s\in\KK$ and $t$ of 64 bits, supplies weights $\chi\in\KK^C$ with $\chi_c=r_0s^{C-c}+r_1t^{C-c}$ (\spec, Fig.~4.4; Lemma~\ref{lem:hash}), and the signer builds a polynomial $P(X)$ from the first six masks and from the constraints at $V+wX$, weighted by $\chi$. By (CS0) its coefficient of $X^7$ is $\sum_c\chi_cf_c(w)$, a sum that vanishes for an honest witness. The signer commits to the seven lower coefficients $a_0,\dots,a_6$, the QuickSilver coefficients, and the verifier, for its part, evaluates $P(\Delta)$ from $\mathbf q$ and $d$.
+
+The third challenge governs the opening. The signer increments a counter until $\ch_3$ is admissible and opens the tree as $\ch_3$ prescribes. The signature does not contain the coefficient $a_0$, because the verifier can solve for it and check that the hash output equals $\ch_3$.
+
+\paragraph{Sign$(k,\pk,\msg;\rho)$,} with $\rho\getsr\bits^\secp$, or $\rho=0^\secp$ in deterministic mode.
+\begin{enumerate}[nosep]
+\item $\mu=\Hh_2^0(\pk\cat\msg)$, $(r,\ivp)=\Hh_3(k\cat\mu\cat\rho)$, $\iv=\Hh_4(\ivp\cat\mu)$.
+\item Commitment phase; $\ch_1=\Hh_2^1(\mu\cat\com\cat\mathbf c\cat\ivp)$.
+\item $w=\mathsf{Ext}_x(k)$, $\tilde u=\VH_{\ch_1}\mathbf u$, $\tilde V=\VH_{\ch_1}\mathbf v$, $d=w+u$; $\ch_2=\Hh_2^2(\ch_1\cat\tilde u\cat\tilde V\cat d)$.
+\item $P(X)=\sum_c\chi_c\,G_c(V+wX,\,X)+\sum_{j=0}^{5}(\bar v_j+\bar u_jX)X^j$; $a_0,\dots,a_6$ are its coefficients of $X^0,\dots,X^6$.
+\item For $\ctr=0,\dots,2^{32}-1$: $\ch_3=\Hh_2^3(\ch_2\cat a_0\cat\cdots\cat a_6\cat\ctr)$; stop at the first $\ch_3\in\Adm$, and output $\bot$ if there is none.
+\item $\sigma=(\mathbf c,\tilde u,d,a_1,\dots,a_6,\dec_I,\ch_3,\ivp,\ctr)$.
+\end{enumerate}
+Where \spec{} hashes the secret key $\sk$ into $\Hh_3$, we interpret it as $k$, in agreement with \spec, Fig.~8.1 and the reference code. The encoding $\sk=x\cat k$ of \spec, \S8.1 changes only the offset at which the proofs read a candidate key in an $\Hh_3$ query. Sign does not compare $k$ with $\pk$: the theorems cover a signer that is given the $\pk$ of its own key, uses the key under one parameter set and takes the least admissible counter, and a departure from any of the three can reveal the key (\S\ref{sec:misuse}).
+
+\paragraph{Verify$(\pk,\msg,\sigma)$.} Reject if parsing fails, if the last $\wg$ bits of $\ch_3$ are non-zero, or if $\dec_I$ has too few keys or non-zero padding. Compute $\mu,\iv$, and expand the revealed keys to all leaves except $\pi(i,\Delta_i)$. Compute $\sd_{i,j},\com_{i,j}$ ($j\ne\Delta_i$), $h_i$, $\com$, $\mathbf q$ and $\ch_1$, then $\tilde D=\VH_{\ch_1}\mathbf q+\Delta\tilde u$ and $\ch_2=\Hh_2^2(\ch_1\cat\tilde u\cat\tilde D\cat d)$, and finally
+\begin{equation}\label{eq:a0}a_0=\sum_c\chi_cG_c(Q+d\,\Delta,\ \Delta)+\sum_{j=0}^5\bar q_j\Delta^j-\sum_{j=1}^6a_j\Delta^j .\end{equation}
+Accept if and only if $\Hh_2^3(\ch_2\cat a_0\cat\cdots\cat a_6\cat\ctr)=\ch_3$.

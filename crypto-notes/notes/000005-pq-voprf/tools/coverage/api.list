@@ -1,0 +1,67 @@
+# code/ct, code/sylvanite and the bindings of code/wasm.
+shim dispatch sylvanite_ct::cpu::{FOUND,LIMIT,detect,found,from_u8,level,limit,avx2,avx512,on_base,on_avx2,on_avx512} # which instructions the processor has; calls a closure compiled for them
+shim erasure sylvanite_ct::guard::{guarded,stack,drain,dit_is_on,WIPED_STACK,Guard/Drop::drop} sylvanite_ct::guard::arch::{saved,seven,width,enter,leave,registers,dit_is_on,gains_by_ssbd,barrier,features} # clears stack and registers, sets DIT
+shim ffi sylvanite_ct::guard::arch::ask_system # asks the system for DIT and SB
+shim ffi sylvanite_ct::guard::{ssbd,ssbd_is_on,ssbd::Enable/Drop::drop} sylvanite_ct::guard::bypass::{control,get,set,CHOSEN,ENABLED,DISABLED} # asks the system to disable speculative store bypass for the thread
+shim erasure sylvanite::api::Output/Clone::clone # copies under guarded
+shim accessor sylvanite::suite::_ # compile-time check
+shim randomness sylvanite::api::random sylvanite::coins::R/Coins::coins sylvanite::coins::{mix,mix_from} # the caller's bytes, XORed with the system's
+shim accessor sylvanite::api::Validated::{from_protected_storage,reference} sylvanite::api::PublicKey::validated # wraps or reads a reference
+shim randomness sylvanite::api::PublicKey::blind_batch sylvanite::api::Server::generate # draws the bytes, calls the core
+shim dispatch sylvanite::api::derive_seed sylvanite::api::Output::matches sylvanite::api::Output/PartialEq::eq sylvanite::api::KeyRef::from_bytes # calls the core
+shim dispatch sylvanite::api::PublicKey::{validate,validate_any,shorten,from_short,key_ref,blind} sylvanite::api::ClientState::{finalize,finalize_batch} sylvanite::api::Evaluator::{from_bytes,key_ref,evaluate,verify} # calls the core
+shim dispatch sylvanite::api::Server::{from_seed,from_seed_expecting,public_key,from_bytes,to_bytes,key_ref,check_public_key,blind_evaluate,evaluate,evaluation_key} # calls the core
+shim dispatch sylvanite::stored::{LEN,check,add_check,strip_check} # check value of a stored key, by the core's derive_seed and same_bytes
+shim dispatch sylvanite::latch::Latch::{new,store,closed,run} sylvanite::latch::Closing/Drop::drop # compares the check value around a call and stops a key at its first Fault; modelled in Spec/Fault (latch, sums)
+shim logic sylvanite::scheme::field_ok # at each load: 2^(g l) = 1 modulo p, else Fault
+shim dispatch sylvanite::api::Server::{made,faulted} sylvanite::api::Evaluator::faulted sylvanite::scheme::Secret::{value,load,sealed,made,run,faulted} sylvanite::scheme::Eval::{value,load,sealed,run,faulted} # stores the check value of a second load; reads the latch
+shim erasure sylvanite::api::Output/Zeroize::zeroize # erases a result that is not returned
+shim erasure sylvanite::api::Output/Drop::drop # erases on drop
+shim accessor sylvanite::api::Output::{new,as_bytes} sylvanite::api::KeyRef::{as_bytes,suite_id,key_id} # reads a field
+shim accessor sylvanite::suite::Suite::{ID,OUTPUTS,TAGGED,VERIFIABLE,MIN_PUBLIC_KEY_LEN,MAX_PUBLIC_KEY_LEN,SHORT_KEY_LEN,SECRET_KEY_LEN,EVALUATION_KEY_LEN,MIN_REQUEST_LEN,MAX_REQUEST_LEN,RESPONSE_LEN} sylvanite::suite::name/Suite::PARAMS # the suite's constants
+shim format sylvanite::api::Output/Debug::fmt # prints no secret
+import Solution
+import Sylvanite.TCB.Ct.Holds Sylvanite.Proof.HeadlineFault
+proved C : Sylvanite.ct_models_hold : ct_code.barrier64 ct_code.barrier32 ct_code.barrier8 ct_code.wasm_barrier64 ct_code.wasm_barrier32 ct_code.wasm_barrier8 ct_code.if_top_bit64 ct_code.public64 ct_code.public_bool ct_code.public_slice ct_code.hide_ref ct_code.keep # each is its model in TCB/Model/, which the translated core calls
+import Sylvanite.Proof.Impl.ProtoPow Sylvanite.Proof.Impl.FpBytes Sylvanite.Proof.Impl.ApiClient
+proved FLD : Sylvanite.Impl.{chi_all_spec,order_all_spec,from_wide_spec,fp_eq_spec,Api.Ready.context} : sylvanite_core.{params_ctx.Ctx.chi_all,params_ctx.Ctx.order_all,fp.FpCtx.from_wide,fp.FpCtx.eq,api.context} # what field_ok calls, on a well-formed context
+proved SUM : Sylvanite.Headline.sums : sylvanite_core.sum.{server,evaluator,same} # the check value covers what answers read and changes with any one stored number
+shim accessor sylvanite::tokens::servers::{Issuer,Origin}::faulted # reads the latches
+shim barrier sylvanite_ct::prim::{hide64,hide32,hide_ref,select64,wasm} sylvanite_ct::check::{public,mark} # empty assembly, black_box, select_unpredictable, the target
+shim erasure sylvanite_ct::wiping::Wiping/GlobalAlloc::{alloc,alloc_zeroed,dealloc} sylvanite_ct::wiping::{head,wider,inside} # zeroes freed blocks, and keeps them away from the allocator's links
+shim format sylvanite_core::error::ApiError/Display::fmt # fixed strings; translated, no theorem
+
+file trusted code/ct/build.rs # AVX-512 at checked optimisation levels only
+file trusted code/wasm/build.sh # compiler flags of the browser build
+file trusted code/wasm/js/package.json # entry points; no scripts
+file trusted code/wasm/js/tsconfig.json # options of the TypeScript compiler
+file trusted code/wasm/js/src/engine.ts # loads the module, passes arguments, supplies randomness, erases the stack
+file trusted code/wasm/js/src/worker.ts # runs the engine in a worker
+file trusted code/wasm/js/src/remote.ts # calls the worker
+file trusted code/wasm/js/src/opaque.ts # optional: requests from a worker without an origin
+file trusted code/wasm/js/src/index.ts # exports
+file trusted code/wasm/js/src/node.ts # workers under node
+test code/wasm/js/test/* code/wasm/js/examples/* code/wasm/js/.gitignore code/wasm/js/README.md
+crate rand_core # the trait of the caller's random number generator
+crate zeroize # erasure
+unbuilt code/ct/src/check.rs 16ab3e086d3b # black_box on unchecked targets
+unbuilt code/ct/src/prim.rs 16ab3e086d3b # black_box on unchecked targets
+unbuilt code/ct/src/check.rs 550e3db77089 # Valgrind's client request, for tools/ct
+unbuilt code/ct/src/guard.rs 71debebf771f # compile_error
+unbuilt code/ct/src/guard.rs 9cc407cda1fa # compile_error
+unbuilt code/ct/src/guard.rs 237ee30b06bc # compile_error
+unbuilt code/sylvanite/src/lib.rs 949180c3dd7a # holds doc tests
+foreign code/ct/src/lib.rs cfg_attr # enables inline assembly on wasm32
+foreign code/sylvanite/src/lib.rs cfg_attr # no_std without the feature std
+file test code/sylvanite/examples/session.rs # also the example in the documentation of the crate
+foreign code/ct/src/guard.rs extern # getauxval, sysctlbyname, prctl
+foreign code/wasm/src/lib.rs extern # the host's random, the linker's stack symbols
+foreign code/wasm/src/lib.rs link # names the host's module
+file test code/sylvanite/examples/client.rs # example; its transport and files are not part of the library
+file test code/sylvanite/examples/hardening.rs # example; its transport and files are not part of the library
+file test code/sylvanite/examples/hardening_client.rs # example; its transport and files are not part of the library
+file test code/sylvanite/examples/hardening_server.rs # example; its transport and files are not part of the library
+file test code/sylvanite/examples/oprf_server.rs # example; its transport and files are not part of the library
+file test code/sylvanite/examples/privacy_pass.rs # example; its transport and files are not part of the library
+file test code/sylvanite/examples/token_client.rs # example; its transport and files are not part of the library
+file test code/sylvanite/examples/token_server.rs # example; its transport and files are not part of the library

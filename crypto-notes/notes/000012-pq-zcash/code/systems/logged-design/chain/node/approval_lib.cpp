@@ -1,0 +1,21 @@
+// approval_lib.cpp: approval.h as a library; weights, hints and the column test T4 by its own arithmetic
+#include "fast_check.h"
+#include "approval_lib.h"
+static Rel RL_; static PQ P; static CK*C; static vector<Pt>T_; static Wt W_; static Rec rc;
+static void i_(AS*a,const u8*pid,const u8*hm){int dw=60; init(); RL_=relAes(3,7,2112); P=PQ{64,4,37,5,26,4,dw}; P.init(RL_,pid,hm); C=new CK(P); *a={P.S,P.lv,P.l,P.k,P.eta,P.d,P.A,P.n,P.n1,P.nb,P.bo,RL_.nw,P.pc,P.ru,P.rq,P.rows,P.nr,dw,P.port,RL_.ncl,P.len,(int)RL_.cl.size(),(int)C->id.size(),(int)C->ko.size()-1,&C->o[0],&C->t[0],&C->ko[0],&C->kt[0],&C->id[0],&C->fq[0],&RL_.cl[0],&RL_.mu[0]};
+ F(j,16)a->a2[j]=sfr(SD2[j%8],16-j),a->a1[j]=sfr(SD1[j%8],16-j); a->ci=EINV[0x21]; F(i,P.nb)a->iD[i]=P.iD[i]; memcpy(a->ty,P.ty,32); F(i,RL_.nmu)l2s(P.mu[i],a->mu+i);}
+static int d_(AR*r){Rec c; if(r->g>>12||!Derive(P,r->x,r->g,r->d,c))return 0; memcpy(r->lk,c.lk,32); memset(r->c0,0,512); memcpy(r->c0,&c.co[0][0],2*P.nr-2); memcpy(r->c1,&c.co[1][0],P.cl(1)); auto J=posn(P,c); F(i,64)r->pos[i]=i<P.l?J[i]:0;
+ F(s,4){L x=s2l(&c.co[0][2*P.nr-2+16*s]),b{x.b,0}; b+=rt(b,4);b+=rt(b,5); x+=X0*EMB[(k2s(b.a)^(s+1))&7]; l2s(x,r->r+s);} return 1;}
+static void rec(const AR*r,AW*w){rc=Rec(); Derive(P,r->x,r->g,r->d,rc); T_=pts(P,rc); weights(P,rc,T_,0,W_); F(i,P.ru)ifft(&W_.w[i*P.k],P.ka,0,1,BL{}); F(s,4)ifft(&W_.qo[s*P.k],P.ka,0,1,BL{}); F(i,136)l2s(W_.de[i],w->de+i); l2s(W_.c0,&w->c0); F(s,4)F(i,8)l2s(T_[s].rho[i],w->rho[s]+i);
+ F(i,12){L x=s2l(r->c1+16*(38+i)); F(j,16)l2s(x,w->zr[i]+j),x=rt(x,0);} L xi=s2l(r->c1+800); F(z,2){int n=z?7:4; F(i,n){L g=L1; F(j,n)if(j!=i)g=g*(xi+L{EMB[OM[j]],0})*EMB[sinv(OM[i^j])]; l2s(g,(z?w->l7:w->l4)+i);}}}
+static K Nz[128]; static L dot(const L*a,const K*b,int n){__m128i x=_mm_setzero_si128(),y=x;F(i,n)x^=cx(a[i].a,b[i]),y^=cx(a[i].b,b[i]);return L{red(x),red(y)};}
+// defects of T4 at column q: V's word, then eta symbols
+static void t4(const AR*r,const AB*b,AW*w,int q,int h,u8*o){static L V[128],wr[192]; const u16*c=(u16*)(b->col[q]+32),*G=(u16*)r->c0,*R=(u16*)(b->s[1]+64); int z=r->pos[q]+OFF; u16 N[128]={1}; F(i,7)F(e,1<<i)N[e+(1<<i)]=sm(N[e],OM[z>>i]);
+ if(!h){F(i,P.A)Nz[i]=EMB[N[i]]; if(!q)F(i,P.A)V[i]=s2l(b->s[2]+64+16*i); F(i,P.ru)wr[i]=dot(&W_.w[i*P.k],Nz,P.k); L u[4]; F(s,4)u[s]=dot(&W_.qo[s*P.k],Nz,P.k); F(a,P.nb){L y=L0; F(s,4)y+=u[s]*W_.qa[s*P.nb+a]; wr[P.ru+a]=y;} L y=dot(V,Nz,P.A)+s2l(c+P.rq)*Nz[P.k]+s2l(c+P.rows); F(i,P.rq)y+=wr[i]*EMB[c[i]],l2s(wr[i],w->w[q]+i); l2s(y,o); return;}
+ F(e,(P.eta+3)/4){static K GK[256],RK[8][128]; if(!q){if(!e)F(i,P.nr+4)GK[i]=s2k(G+i); F(i,P.d+1)RK[e][i]=s2k(R+i*P.eta+4*e);} __m128i x=_mm_setzero_si128(); F(i,P.d+1)x^=cx(RK[e][i],EMB[N[i]]); F(i,P.rows+8)x^=cx(GK[4*e+i],EMB[c[i]]); K y=k2s(red(x))^*(u64*)(c+P.rows+8+4*e); memcpy(o+8*e,&y,std::min(8,2*P.eta-8*e));}}
+static void hint(const AB*b,AW*w){const u8*p=b->s[1]+64+(2*P.eta*(P.d+1)+15&~15); L Y[16]={},e=L0,f=L0; F(s,4){F(q,34)Y[PJ(q)]+=s2l(w->zr[3*s+(q+14)/16]+PJ(q))*s2l(p+16*(34*s+q)); e+=s2l(w->l4+s)*s2l(p+16*(136+s)); f+=s2l(w->l4+s)*s2l(p+16*(140+s));} F(j,16)l2s(Y[j],w->Y+j); l2s(e,&w->E); l2s(f,&w->F);}
+static int f_(const AR*r,const u8*p,AB*b,AW*w){rec(r,w); int ok=(*C)(rc,Bytes(p,p+P.len)),mR=2*P.eta*(P.d+1),k=P.k; memset(b,0,sizeof*b); memcpy(b->s[0],p,32); F(i,3)memcpy(b->s[i]+32,r->x,32); memcpy(b->s[3],p+32,P.port); p+=32+P.port; u8*m=b->s[1]+64; memcpy(m,p,mR); p+=mR; m+=mR+15&~15; L sum=W_.c0,ee[4],ff[4];
+ F(s,4){L q[35],y[3]; F(i,34)if(i!=18)memcpy(m+16*(34*s+i),p,16),q[i]=s2l(p),p+=16; q[18]=L0; y[0]=q[0]+fr(q[1],8); F(z,2){L x=L0; for(int j=15;j>=0;j--)x=x*x+q[2+16*z+j]; y[1+z]=x;} q[18]=y[2]+(ee[s]=y[0])*(ff[s]=y[1]); F(i,7)q[18]+=T_[s].rho[i]*s2l(b->s[3]+16*i); l2s(q[18],m+16*(34*s+18)); F(i,34)sum+=W_.de[34*s+i]*q[i];}
+ tail(P,ee,ff,m+2176); m=b->s[2]+64; F(i,P.A)if(i!=k-1)memcpy(m+16*i,p,16),p+=16; l2s(sum,m+16*k-16);
+ F(q,P.l){memcpy(b->col[q],p,32+2*P.rows); p+=32+2*P.rows; memcpy(b->sib[q],p,64*P.lv); p+=64*P.lv; t4(r,b,w,q,0,b->col[q]+32+2*P.rows); t4(r,b,w,q,1,b->col[q]+48+2*P.rows);} int j=0; F(i,P.S)if(j<P.l&&r->pos[j]>>P.lv==i)j++; else memcpy(b->s[3]+P.port+64*i,p,64),p+=64; hint(b,w); return ok;}
+extern "C" __attribute__((visibility("default"))) AF aq={i_,d_,f_};

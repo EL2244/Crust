@@ -1,0 +1,8 @@
+# The AES proof signature: either order, quorums and transparent spends
+
+Small scripts for [the page on either order, quorums and transparent spends](../../../notes/signing/aes-proof-signature-quorums.md). Each needs only Python 3. Run `python3 NAME.py` in its folder; the output is stored beside it as `NAME.out`.
+
+- `hidden-key/sbox_count.py` (Section S6) counts the S-boxes of several AES blocks under one key, where S-boxes with the same input are counted once. For AES-256 it gives 473 for the two blocks of the public key and 1,059 for the five blocks of the blinder. It also samples the two failures of [Lemma 5](../../../notes/signing/aes-proof-signature-hiding.md) in a toy, with a field of 8 elements and random tables of 64 entries in place of AES and the pad, and prints each rate beside its bound.
+- `hidden-key/costs.py` (Sections S6 and S8) evaluates the bounds of Theorems S and UL, of Proposition S8.1, of two terms of Theorem T and of the two commitments to the mask (the pin of 160 bytes and the shorter pin), and computes the bytes of the signatures, the savings and the numbers that fit in a block.
+- `quorum/counts.py` (Section S7) computes the probability that two runs open too few columns to give the key, the runs and success probability of Theorem S7.1, the rank of replayed answers to the degree test, and the bytes and hash calls of the replicated quorum's signature and views.
+- `quorum/toy.py` (Section S7) models when the members of the replicated quorum release their next message. It alters one value at a time and counts the runs that still reach the end, first with all of the members' tests and then with each of four tests removed. It has no tags, MACs, encryption, key shares, approvals or resets, and runs for a few minutes.

@@ -1,0 +1,19 @@
+# Theorems of this folder
+
+Design or topic: Lower bounds.
+
+Each row links the theorem and the definition that its claim names, if the theorem does not state the claim in place. A link shows the shortest end of the name that no other row of its table shares. The sentences cite theorems by their full names, which the file TOPS.txt of each table lists, and a namespace can differ from the path of its folder. The last column counts the lines of definitions that the statement reaches.
+
+## Main results
+
+| Theorem | Claim | What it says | Lines to read |
+|-|-|-|-|
+| [`vuf`](Main.lean#L8) | [`Claim`](Statement.lean#L228) | If honest votes pass, each party has one fixed vote a view and T accepted votes open to a seed that depends on each vote only through a part called its contribution, a classical predictor of one party's contribution on a view that it did not ask, right with chance ε, gives an adversary against the hiding of the seed that corrupts no party, sees T - 1 votes on its challenge view and makes the same vote calls, with advantage at least ε - 2^-σ for 2^σ seeds, less the chance that the certificate of its run opens off the seed; hash calls and the cost of the contribution maps are not counted, and uniqueness of the output only restates that no party has two accepted votes with different contributions. | 172 |
+| [`linear_pins`](Main.lean#L11) | [`ClaimLinear`](Statement.lean#L276) | For a linear opening (a hash of a weighted sum of the votes' contributions) with a unit weight at a party, two votes of that party with different contributions, joined to the same votes of the others, give different openings unless the hash collides. | 23 |
+| [`linear_pins_chance`](Main.lean#L14) | [`ClaimLinearChance`](Statement.lean#L286) | For a linear opening (a hash of a weighted sum of the votes' contributions) with a unit weight at a party, on a run that joins two votes of that party to the same T - 1 accepted votes of others, the chance that both pass with different contributions is at most the chance of two certificates with different seeds plus the chance of a hash collision. | 41 |
+| [`linear_pins_join`](Main.lean#L17) | [`ClaimJoin`](Statement.lean#L328) | For a linear opening (a hash of a weighted sum of the votes' contributions) with a unit weight at a party and honest votes that pass, the chance that a classical program with calls for honest votes finds two accepted votes of that party with different contributions is at most the chance of two certificates with different seeds plus the chance of a hash collision, in a written reduction that joins them to the honest votes of the others with T - 1 more calls. | 105 |
+| [`linear_opening_factors`](Main.lean#L20) | [`ClaimLinearFactors`](Statement.lean#L308) | A linear opening, a hash of a weighted sum of one contribution from each vote plus a public offset, meets the premise of vuf that the seed of a certificate depends on its votes only through their contributions. | 47 |
+| [`listed_premises`](Witness/Controls.lean#L27) | [`Passes`](Statement.lean#L56) | Witness: two parties whose votes the public data list, and whose seed is the sum of the votes, meet the premises of vuf at T = 2, and neither has two accepted votes with different contributions on one view. | 38 |
+| [`listed_wins`](Witness/Controls.lean#L34) |  | Control: against two parties whose votes in Z/3 the public data list, the reduction of vuf, run on a predictor that reads a vote off, wins the hiding game with advantage at least 2/3. | 86 |
+| [`asked_counts_not`](Witness/Controls.lean#L43) |  | Control: in a toy scheme of two parties, a predictor that asks for the output on the view that it names and returns it wins the prediction game with chance 0. | 52 |
+| [`needs_unit`](Witness/Controls.lean#L57) |  | Control: in Z/4 with the weight 2, which is nonzero but not a unit, some two votes with different contributions give one opening and no hash collision. | 21 |

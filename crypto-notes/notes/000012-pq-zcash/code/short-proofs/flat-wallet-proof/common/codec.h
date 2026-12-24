@@ -1,0 +1,2 @@
+// codec.h: wire codec. NN: (hop, slot, offset, ground bits) a step; d: v, hop A, wire A, offset h, hop B, wire B, offset columns, slot, step, searched entries, RD, NI
+struct Dec{uint32_t d[12];std::vector<uint32_t>NN,EX;long wl;};extern Dec DC;void dc_init(const char*),dc_cod(uint8_t*rec,uint8_t*wire,int enc),dc_A(uint8_t*rec,const void*v);int dc_B(uint8_t*rec,const void*ex,const uint64_t*out),dc_N(uint64_t*x,int g),dc_N8(void*in,void*out,int g);

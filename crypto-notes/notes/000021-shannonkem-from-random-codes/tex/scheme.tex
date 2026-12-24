@@ -1,0 +1,137 @@
+\section{The scheme in full}\label{sec:scheme}\label{shannonkem-from-random-codes:sec:encdec}\label{shannonkem-from-random-codes:sec:scheme}\label{shannonkem-from-random-codes:sec:encdec-2}
+The parts described in Section~\ref{sec:design} are defined in this section and assembled in Figure~\ref{fig:kem}. Section~\ref{shannonkem-from-random-codes:app:spec} specifies everything down to the last byte, and our implementation is the subject of Section~\ref{shannonkem-from-random-codes:app:impl}.
+
+Symbols from Construction~\ref{con:basic} keep their meaning. The function $\Hash$ is SHAKE256~\cite{FIPS202}, with a different prefix for each use. A single number refers to \SKi; a list of three refers to \SKi, \SKiii{} and \SKv. The weight of the secret vectors will be $\tA$ on the recipient's side and $\tB$ on the sender's. These weights are both equal to~$t$, but they get different names because the proofs treat the key and the ciphertext separately.
+
+\subsection{Keys}\label{sec:overlap}
+A key pair grows from a random \emph{master seed} $s_0$. This seed is hashed into a \emph{key seed} $a$ and the \emph{implicit-rejection secret} $\zeta$, which is used to answer invalid ciphertexts. Then $a$ is hashed into the secret vectors and a public \emph{matrix seed} of 320 bits, written $\nm{seed}$. The \emph{row generator} $\Gen$ computes row $i$ of $A$ as the hash of $\nm{seed}$ and~$i$.
+
+The matrix thus differs from key to key, as it does in Frodo~\cite{Frodo16}, and an attacker's work on one code is worthless against another key. Neither party has to store the matrix. Key generation passes over it once, and the sender generates only the rows that its sparse vectors select.
+
+A secret vector has exactly $t$ ones. If its bits were drawn independently, some vectors would have few by chance, and an attacker could bet on those. The recipient's vectors must also be spread out. If many of them had a one in the same position, a single error of the sender could flip many noise bits together, and that key would fail to decrypt more often. The spread is enforced during key generation, which draws the $\ell_A$ vectors as one \emph{candidate} and accepts the first candidate that passes the \emph{overlap test}. The test looks at the number $\nu(x)$ of these vectors that have a one in position~$x$, and requires:
+\begin{enumerate}[label=(\roman*),nosep,topsep=4pt]
+\item $\sum_x2^{\nu(x)}\le B_1$;
+\item each vector has at most $B_2$ ones in positions with $\nu(x)\ge2$;
+\item any two vectors have at most $B_3$ ones in common;
+\item $\nu(x)\le5$ for all $x$.
+\end{enumerate}
+More than 99\% of the candidates pass. The bounds $B_1,B_2,B_3$, listed in Table~\ref{tab:details}, are so loose that a candidate which satisfies~(iv) almost never violates the other three conditions. It is then safe for the quantum proofs to ignore those three, which a reduction could not check on a vector it does not know.
+
+\subsection{Slots}\label{sec:slots}
+Construction~\ref{con:basic} did not specify which string the sender adds to its syndromes. In \SK{} the message selects that string from a public list, as illustrated in Figure~\ref{fig:slots}.
+ Component $j$ of the ciphertext has $L=256$ \emph{slots}, numbered by $\alpha<L$, each with a \emph{slot string} $\nm{str}(j,\alpha)$ and a \emph{mask} $\nm{mask}(j,\alpha)$. The $k+\ell_A$ bits of the slot string are expanded from the seed like a row of the matrix. The mask consists of $k$ zeros and $\ell_A$ bits hashed from a \emph{tag} that is sent with the ciphertext. The message selects one slot $\alpha_j(\mu)$ in each component, and
+\begin{equation}\label{eq:slots}
+z_j=s_j+\enc_j(\mu),\qquad\enc_j(\mu)=\nm{str}(j,\alpha_j(\mu))+\nm{mask}(j,\alpha_j(\mu)).
+\end{equation}
+The two summands differ in purpose. A quantum reduction embeds its instance in the slot strings, so each of them is as long as a whole syndrome. The masks give every ciphertext a new random error-correcting code, which underlies the failure bound. They are kept short because the recipient has to compute all of them for each ciphertext.
+
+The \emph{codeword} of a slot is $\strip(\nm{str}(j,\alpha)+\nm{mask}(j,\alpha))$. The recipient applies $\strip$ to all slot strings once and stores the results in a secret \emph{decoding table} of 0.2~MB, so that it can list the codewords for any tag. The linearity of $\strip$ means that $\strip(z_j)$ is the codeword of the selected slot plus the noise bits.
+
+\subsection{The message code}\label{sec:messagecode}
+One component is too noisy to show which slot was selected: one of the 255 wrong codewords is often nearer than the right one. The selections are made redundant to withstand this noise. The 18 bytes of the message go through two layers of Reed--Solomon codes and determine 78 slots (Figure~\ref{fig:code}).
+
+The 78 components form 13 \emph{inner blocks} of six. The three bytes that an inner block carries are the coefficients of a quadratic polynomial over $\mathbb F_{256}$, whose values at six points are the six slots. The message is split into its first two bytes, which are the coefficients of a polynomial $P_1$ over $\mathbb F_{256}$, and the other sixteen, which are the coefficients of a polynomial $P_2$ over $\mathbb F_{65536}$. The three bytes of an inner block are the values of $P_1$ and $P_2$ at a point assigned to the block, each multiplied by a nonzero constant derived from the tag. By construction, the blocks hold two Reed--Solomon codewords of length 13, with dimensions 2 and~8.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,inner sep=2pt]
+\fill[blue!18] (8.6,1.0) rectangle (9.3,2.2);
+\foreach \i in {0,...,12}{
+ \draw (4.4+0.7*\i,1.8) rectangle (5.1+0.7*\i,2.2);
+ \draw (4.4+0.7*\i,1.0) rectangle (5.1+0.7*\i,1.8);
+}
+\node[anchor=east] at (3.1,2.0) {2 bytes of $\mu$};
+\node[anchor=east] at (3.1,1.4) {16 bytes of $\mu$};
+\draw[-{Stealth}] (3.2,2.0)--(4.3,2.0) node[midway,above] {$P_1$};
+\draw[-{Stealth}] (3.2,1.4)--(4.3,1.4) node[midway,below] {$P_2$};
+\node[anchor=south] at (8.95,2.25) {13 inner blocks of three bytes};
+\draw[black!45] (8.6,1.0)--(7.15,0.4) (9.3,1.0)--(10.75,0.4);
+\foreach \i in {0,...,5} \draw[fill=blue!18] (7.15+0.6*\i,0) rectangle (7.75+0.6*\i,0.4);
+\node[anchor=east] at (7.0,0.2) {each block selects the slots of six components};
+\end{tikzpicture}
+\caption{The message code turns 18 bytes into 78 slots. Each of the two long rows is a Reed--Solomon codeword, and so are the six slots of a block.}\label{fig:code}
+\end{figure}
+
+The \emph{message decoder} finds $P_1$ first. Less redundancy is needed for $P_2$, because by then the possibilities in each block have been cut from $2^{24}$ to $2^{16}$. For each polynomial, the decoder ranks the possible values in each block by their distance from the received bits, ranks the blocks by how clearly the best value leads, and then runs through a fixed list of \emph{test patterns}. One pattern for $P_2$, for example, ignores the five least reliable blocks, takes the second best value in the next one, and takes the best value in the others. The decoder interpolates a polynomial for each pattern and keeps the nearest. The patterns, some 163\,000 in all, refer only to ranks, so the list does not vary with the ciphertext, and the decoder can be made to run in constant time.
+
+Coding theorists know this as a generalized concatenated code~\cite{BZ74,Zin76}, and Bitzer, Purtipli and Wachter-Zeh~\cite{BPW26} have proposed one with two levels for HQC. Its decoder combines generalized minimum distance decoding~\cite{For66}, Chase decoding~\cite{Cha72} and ordered-statistics decoding~\cite{Dor74,FL95}. We describe all three parameter sets in the vocabulary of that literature. The polynomials $P_1$ and $P_2$ are the two \emph{levels} $l=1,2$ of the code, which have no connection with security levels.
+ Level $l$ takes $h_lK_l$ bits of the message as the $K_l$ coefficients of $P_l$, over the field with $2^{h_l}$ elements, where $h_1=8$ and $h_2=16$. The strings $\strip(z_j)$ form $R=\ell_B/6$ inner blocks of $M=6\ell_A$ bits. An inner block encodes one \emph{symbol} of each level, the value of $P_l$ at a point unique to the block. The two symbols, each multiplied by a nonzero \emph{multiplier} derived from the tag, select the six slots whose codewords form the \emph{inner codeword}.
+The message decoder processes level~1 first and regards it as known thereafter. At each level the \emph{metric} of a symbol in an inner block is the distance from the received bits to the nearest inner codeword with that symbol, clipped to a fixed interval for $l=1$. Algorithm~\ref{shannonkem-from-random-codes:alg:kdec} states the decoder in these terms.
+
+\subsection{Re-encryption and the hash chain}\label{sec:chain}\label{shannonkem-from-random-codes:sec:kem}\label{shannonkem-from-random-codes:sec:kem-2}
+Chosen ciphertexts are handled by the Fujisaki--Okamoto transform with implicit rejection~\cite{FO99,HHK17}. The sender hashes the message to derive all its randomness: its secret vectors, the tag and a \emph{pre-key}~$\bar K$. A public \emph{salt} is included in this hash to keep one guess of the message from being tested against many ciphertexts. The salt, the tag and the components form the \emph{core ciphertext} $\nm{ct}_0$. We abbreviate the hash of the public key as $\nm{pkh}$. The shared key is a hash of $\bar K$, the salt and a \emph{digest} of $\nm{pkh}$ and~$\nm{ct}_0$.
+
+The recipient decodes the message and runs the \emph{re-encryption check}, which encrypts that message again and compares all bytes. The result of this check is the \emph{validity bit}. If the check fails, the recipient derives the shared key not from the pre-key but from $\zeta$.
+
+The tag is a reduction's means of finding the message of a valid ciphertext without the secret key. A classical reduction looks the tag up among the attacker's hash queries, and a quantum reduction writes the message into its last $m$ bits. Being 232 bytes long, the tag almost surely identifies the message even without those bits.
+
+An attacker can bypass decoding and try messages, either to guess the one that was sent or to find one that fails to decrypt. The \emph{chain} makes each try expensive, the way password hashing does~\cite{KSHW97}. Starting from $\nm{link}_0=0$, it computes
+\begin{equation}\label{eq:chain}
+(\nm{link}_i,\nm{share}_i)=\Hash(\nm{seed},\nm{salt},\mu,i-1,\nm{link}_{i-1})\qquad\text{for }i=1,\dots,\kappa,
+\end{equation}
+where links and shares have 208 bits and $\kappa=2^{12}$. The bitwise $\nm{sum}$ of the shares is a further input of the hash that generates the sender's randomness. We prefer the sum to the last link because the sum stays uniform until every share is known, which simplifies the proofs. Each link takes one call of the permutation inside SHAKE256. The delay is slight for an honest sender, who makes more than $2^{18}$ calls anyway for the rows of~$A$. For a classical attacker, it is as if the message were 12 bits longer and failures $2^{12}$ times rarer.
+
+One last adjustment ties a ciphertext to its key. A core ciphertext depends on $y_i$ only through the bits $\ip{y_i}{w_j}$, and because the $w_j$ are sparse, it usually comes out the same if one bit of the public key is flipped. The adjustment is made by the map \textbf{Relabel}, which adds $\nm{pkh}$ to the last 64 bytes of the tag before it is sent. This map is public and is its own inverse, so the security proofs can ignore it (Lemma~\ref{shannonkem-from-random-codes:lem:relabel}).
+
+\begin{figure}[t]
+\centering\small
+\fbox{\begin{minipage}{0.97\textwidth}
+\begin{minipage}[t]{0.48\textwidth}\raggedright
+\textbf{KeyGen}
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item From 48 random bytes derive $\nm{seed}$, $\zeta$, and vectors $(u_i,v_i)$ that pass the overlap test.
+\item Expand $\nm{seed}$ into $A$ and the slot strings. Compute $y_i=u_i+Av_i$ and the decoding table.
+\item Publish $\nm{pk}=(\nm{seed},y_1,\dots,y_{\ell_A})$.
+\end{enumerate}\smallskip
+\textbf{Encaps}$(\nm{pk})$
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item Draw a 32-byte $\nm{salt}$ and $\mu\in\{0,1\}^m$.
+\item $(\bar K,\nm{ct}_0)\gets\textbf{Encrypt}(\nm{pk},\nm{salt},\mu)$.
+\item Send $\nm{ct}=\textbf{Relabel}(\nm{ct}_0)$.
+\item Return $\Hash(\bar K,\nm{salt},\Hash(\nm{pkh},\nm{ct}_0))$.
+\end{enumerate}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\raggedright
+\textbf{Encrypt}$(\nm{pk},\nm{salt},\mu)$
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item Compute $\nm{sum}$ by the chain~\eqref{eq:chain}.
+\item $(\bar K,\nm{tag},(f_j)_j)\gets\Hash(\nm{seed},\nm{salt},\mu,\nm{sum})$.
+\item Compute $z_j$ by~\eqref{eq:slots}, with $s_j=\syn_{\hat A}(f_j)$.
+\item Return $\bar K$ and $\nm{ct}_0=(\nm{salt},\nm{tag},(z_j)_j)$.
+\end{enumerate}\smallskip
+\textbf{Decaps}$(\nm{ct})$
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item $\nm{ct}_0=(\nm{salt},\nm{tag},(z_j)_j)\gets\textbf{Relabel}(\nm{ct})$.
+\item Decode $\mu'$ from $(\strip(z_j))_j$.
+\item $(\bar K,\nm{ct}_0')\gets\textbf{Encrypt}(\nm{pk},\nm{salt},\mu')$.
+\item If $\nm{ct}_0'\ne\nm{ct}_0$, put $\bar K\gets\zeta$.
+\item Return $\Hash(\bar K,\nm{salt},\Hash(\nm{pkh},\nm{ct}_0))$.
+\end{enumerate}
+\end{minipage}
+\end{minipage}}
+\caption{\SK, without its checks of the inputs and its test of a new key. Here $\nm{pkh}=\Hash(\nm{pk})$ has 64 bytes. Algorithm~\ref{shannonkem-from-random-codes:alg:kem} has the exact inputs of every hash.}\label{fig:kem}\label{shannonkem-from-random-codes:fig:kem}\label{shannonkem-from-random-codes:fig:kem-2}
+\end{figure}
+
+\subsection{Parameters}\label{shannonkem-from-random-codes:sec:sets}
+Table~\ref{tab:details} lists the parameters. Because the weight $t$ sets the cost of decoding, it is the first to be fixed. The dimension follows as $k\approx t^2$, and the total size has a flat minimum near this value. A smaller $k$ would shorten the syndromes, but the shared bits would be noisier, so more syndromes would be needed. Last, $\ell_A$ and $\ell_B$ are taken large enough for the failure bound of Theorem~\ref{thm:fail}.
+
+\begin{table}[tbp]
+\centering\small\setlength{\tabcolsep}{3.9pt}
+\begin{tabular}{@{}lcrrrrrrrrrr@{}}
+\toprule
+set & $\nm{id}$ & $k$ & $\tA=\tB$ & $\ell_A$ & $\ell_B$ & $m$ & $\kappa$ & $R$ & public key & ciphertext & shared key\\
+\midrule
+1 & \texttt{b7}  & 63\,744 & 248 & 84 & 78 & 144 & $2^{12}$ & 13 & 669\,352 & 622\,587 & 32\\3 & \texttt{b4}  & 108\,288 & 332 & 112 & 102 & 208 & $2^{12}$ & 17 & 1\,516\,072 & 1\,382\,364 & 32\\5 & \texttt{b6}  & 182\,272 & 428 & 126 & 120 & 264 & $2^{13}$ & 20 & 2\,870\,824 & 2\,736\,234 & 48\\
+\bottomrule
+\end{tabular}\\[5pt]
+\begin{tabular}{@{}lrrrrrrrrrrrr@{}}
+\toprule
+& \multicolumn{5}{c}{message code} & \multicolumn{3}{c}{overlap test} & decoding & \multicolumn{3}{c}{failure}\\
+\cmidrule(lr){2-6}\cmidrule(lr){7-9}\cmidrule(l){11-13}
+set & $M$ & $h_1$ & $K_1$ & $h_2$ & $K_2$ & $B_1$ & $B_2$ & $B_3$ & table, MB & $\lg\delta_1$ & $\lg\dU$ & $\lg\bar\delta$\\
+\midrule
+1 & 504 & 8 & 2 & 16 & 8 & 151\,230 & 154 & 39 & 0.21 & $-134$ & $-132$ & $-128$\\3 & 672 & 8 & 4 & 16 & 11 & 258\,866 & 211 & 49 & 0.37 & $-198$ & $-197$ & $-192$\\5 & 756 & 8 & 7 & 16 & 13 & 424\,724 & 252 & 59 & 0.48 & $-264$ & $-262$ & $-256$\\
+\bottomrule
+\end{tabular}
+\caption{The parameter sets, named by their security levels, with their identifiers in hexadecimal and lengths in bytes. All sets have a stored secret key of 80 bytes, from which \textbf{Load} recomputes the key pair and the decoding table. The proved bounds on the failure probability are $\delta_1$ for the mean over keys, $\dU$ for the mean of the greatest value among $2^{32}$ keys and $\bar\delta$ for every generated key (Theorem~\ref{shannonkem-from-random-codes:thm:fail}).}\label{shannonkem-from-random-codes:tab:vtwosets}\label{shannonkem-from-random-codes:tab:large-sets}\label{tab:details}
+\end{table}

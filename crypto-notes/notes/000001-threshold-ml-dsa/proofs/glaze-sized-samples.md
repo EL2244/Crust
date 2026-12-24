@@ -1,0 +1,62 @@
+# Glaze for $`2^{44}`$ attempts: commitments by one sample
+
+This file contains the proof of Corollary 1 for [commitments by one sample](glaze-lasting-samples.md), abbreviated SA, in its short-lived form, whose parameters are sized so that each party can make $`2^{44}`$ attempts. With it come the two tables on which the corollary depends. The general treatment of sized forms of Glaze is in [the sized form of Glaze](../ideas/test-hidden/glaze-sized.md). The result is applied in [the proof on a lasting set-up on modules](glaze-lasting-setup-modules.md), [the proof on a menu](glaze-menu.md) and the proofs on [checked](glaze-samples-checked.md) and [eager](glaze-samples-eager.md) samples.
+
+The file transfers [the file on the sized rows](glaze-sized.md), cited as SZ, to SA. In Section 4, Theorem Y (a) of [the file on levers](glaze-lasting-levers.md) is extended to the same rows. L is short for [the file on the lasting engine key](glaze-lasting-pool.md), SF for [its sized form](glaze-sized-forms.md), and TP for [the file on the tossed proof](glaze-tossed-proof.md). Names and letters are kept from SZ, and an unqualified "Theorem 1" is Theorem 1 of SZ.
+
+## 1. What changes
+
+No step, message or constant of SA changes. Its tables of inputs stand, with those of Table 1 and these rows of Table 1 of SZ: version, list, columns of a row, verdicts on rests, Score to Answer and coordinator. For steps 8 and 9 the base in these rows is SA. The allowance of SZ is not carried over.
+
+| Step | What comes in | Read as | Source and test |
+|-|-|-|-|
+| take a description or a deal; Load; a verifier's group | form | trusted; tested | the records hold a kind of their own for this proof, which names no other proof (6 in [the specification](../specs/glaze-sized-forms.md)), at the place of the tossed kind, with the level 192; a list has this form alone, which a deal takes from the approval of its caller; a reader forms the digest for each form and variant, and these differ; the test of a list, (G0), the reader on groups and the start of a session of SA admit this kind on these rows; an entry names its form and variant, and a load that reads no digest takes only entries that were made for the form and variant of its list, by a duty of the caller; a kept pass of a file serves one row and one form; lasting seeds serve one description, by a duty of the caller; on a recentred class the dealer makes the test on the length of $`\mathbf{s}`$ of Table A of TP, and $`R`$ counts it; the Prove of J, H, S and L and the Fix of TP refuse such a key, and no pool serves a key of another form; nothing in [the hardened forms](../specs/glaze-joined-forms.md) serves it, and all strings keep the lengths of SA |
+| task | variant | formed | from the records of the list; refused unless they name no allowance |
+| task; steps 8 and 9 | kind of proof; $`m_0`$, $`m_1`$, $`b`$, $`C_t`$, slack and its limbs, counts of values | formed | the record of the row of the pool and the store's form both name this proof; the tossed layout in the record is not read |
+
+**Table 1.** The new inputs. A refusal on a public value, at a description, a deal, a load or a task, changes nothing. All other refusals act as in the base, and those of steps 8 and 9 as in Table 6 of SA.
+
+| Place in SA | It reads | Here |
+|-|-|-|
+| Lemmas X1 to X9; $`\mathsf{MLWE}_{\rm own}`$ | $`N \le 32`$, $`R_{\rm s}`$, $`Q_{\rm run}`$, $`Q_h`$, 64 groups; hints for each partner and tree; a sample for each query | as printed, but for $`n_{\rm v}`$ and $`\iota`$ of X3 and X8, which the last line counts |
+| X2 | 800 values among 17 signers | 577 values in a call, and 691 at most in a session; $`2^{-41}`$ holds on all rows, also at the 747 values of the levers of [the file on levers](glaze-lasting-levers.md) ($`2^{-41.6}`$ at 25 signers) |
+| X10 (a) to (c) | $`b \le 45{,}200`$, $`\tau`$, limbs of the slack | $`b \le 45{,}043`$; 15 or 16 limbs |
+| X10 (d) | Lemma A2 (c), $`N_1 + 2^{15} \le 1{,}200{,}000`$, (K3) | $`\varepsilon_{\rm f} + 2^{-386}`$ for $`2^{-165}`$; 1,149,548 at most |
+| X11 | $`Q_t`$ | $`\max(2^{11}, mQ_{\rm p}/K_b)`$, under $`2^{-38}`$ nat |
+| X12, X13 | $`\mathbf{k}`$ and $`\mathbf{a}`$ as real vectors; $`2^{14}`$ blocks in a run; $`Q_{\rm run}`$, $`Q_h`$; margin and $`\vartheta`$ | as printed; section 3 of SZ |
+| X14 | $`Q_aT'2^{-405}`$; the rows and $`Z`$ | $`QT'2^{-405}`$; $`Z_{r,h}`$ |
+| X15 | Theorems S, A and H; $`Q_a2^{-299}`$; $`\iota_{\rm X}`$ | Theorem 1; $`mQ_{\rm p}2^{-299}`$; proofs add under $`2^{-35}`$ nat |
+
+**Table 2.** Each place that reads a count, a row, a range or a cap.<sup>[computed](../code/calc/variants/sized_samples_rows.py) on all rows of Table 2 of SZ; the $`2^{-41.6}`$ [computed](../code/calc/variants/sized_samples_prices.py) apart</sup> $`K_b`$ is the least on the list. Figures in nats are at $`Q_{\rm p} = 2^{44}`$ and grow in proportion. At $`mQ_{\rm p} = 2^{72}`$ they lie under $`2^{-13}`$ and $`2^{-11}`$, so $`\iota_{\rm X} \lt 0.005`$ stays.
+
+## 2. The theorem
+
+**Corollary 1 (samples).** Take a list of rows of Table 2 of SZ with no allowance, and any $`Q_{\rm p}`$ with $`mQ_{\rm p} \le 2^{72}`$, where a party counts the attempts of a session when it opens its secret of Toss. Given the duties of section 7 of SA and those of the caller in Table 1, Theorem X15 of SA holds with the plain form of Theorem 1 in place of the theorems that it names, and with the last column of Table 2. At $`Q_{\rm p} = 2^{44}`$ the loss of the core is the plain one of Table 4 of SZ, beside $`\eta'`$. The instances of store and session stay, and those of the core are in Table 3 of SZ.<sup>proof, as a change to that proof and at its mark; constants [computed](../code/calc/variants/sized_samples_rows.py)</sup>
+
+*Proof.* The proof of X15 follows those of Theorems Q1 and Q6 of L, which Corollary 1 (a) of SF carries to these rows. The kind is a string in the record, so a deal, an entry and the steering name hash it, Lemmas G′ and G4 read it as in Corollary B6 (b) of TP, and in case (a) of Corollary A2 kid hashes the description, whose records a party compares with those of its build. So a key has one form, given the rule on loads in Table 1. Lemmas X1 to X9 read stores, runs and hash calls. A call lies in a block of a complete list, a party gives one proof for a block, and a sample under a hash is formed only when it leaves. So the proofs of honest parties number at most $`mQ_{\rm p}/K_b`$, which counts trials, finite draws and $`\iota_{\rm X}`$. The event $`\mathcal{E}`$ is read on the toss of a complete list only, since no other toss reaches Commit. Lemma X10 reads a row through the entries of Table 2. Its part (b) ends in a congruence, so no size of the score enters, and the margin is that of J, at which $`Z_{r,h}`$ is computed. Part (d) stands for Lemma A2 (c) in Game 7, at $`\langle h(\varepsilon_{\rm f} + 2^{-386})\rangle`$. Lemma X14 then hands on Lemmas A7 (e), A8, A10, V and Q2 to Q5, which read one block at a time. Blocks side by side are a choice of the adversary, since labels name the block and each call takes a group. So are pools side by side, since digit tests run in one serial act with the marks. $`\square`$
+
+## 3. The checks and the rules
+
+At full size, with dealt tags on rows 49 and 65, the check rejects kinds of false witness that dropping their range, equation or column would let through. One further kind gets through only when the bound and the width of $`\mathsf{z}`$ are dropped together, and the check rejects it too. Searches are granted on the terms of SA.<sup>[computed](../code/calc/variants/sized_samples_rows.py)</sup>
+
+Neither of the rules in the second and third rows of Table 1 can be spared. If the second is dropped, attempts can pass an allowance although no message was approved. Without the third, a false score can pass under a constant taken from a message. A small model illustrates each case, using a field in place of the variant and one constant in place of $`C_t`$. Removing the rule lets 8 attempts pass an allowance of 4, and lets a score raised by 1 pass under a constant from the call. Under the rule both attacks fail.<sup>[computed](../code/calc/variants/sized_samples_toy.py)</sup>
+
+## 4. With levers
+
+[Theorem Y (a)](glaze-lasting-levers.md#4-lemmas-and-theorem) holds on these rows in the same way.<sup>proof, at the mark of that theorem</sup> Lemmas Y1, Y3 and Y5 read runs and hash calls. Lemma Y2 reads chain and comb through $`n_7 \le n_{\rm s}`$, which all rows meet. Under Lemma Y4 a block is ready on its own, on a complete list. A block has six plain slots or more, so a run keeps under $`2^{14}`$ blocks at 65,536 slots. Table 1 of that file gives the inputs, beside those of section 1, where the start of a session with levers counts as one of SA.
+
+## 5. Limits
+
+The limits of [SA](glaze-lasting-samples.md#9-rules-and-limits), SF and [SZ](glaze-sized.md#6-limits) apply unchanged. They include a set-up among all $`N`$ parties, marks that never roll back, a check of the key on all listed sets, and one own secret that opens its holder's past. Pools are said to *recur* when a new set runs small pools in succession until one of them signs. A set that *signs often* drains full sessions prepared in advance. An attempt counts against a party's $`2^{44}`$ at the toss, and no party keeps this count. With no allowance on this form, the caller rations sessions, by [section 6 of the specification](../specs/glaze-sized-forms.md#6-what-the-caller-must-ensure). With pools that recur within 26 rounds, one party's $`2^{44}`$ attempts cover between $`2^{36}`$ and about $`2^{41}`$ first signatures. With recurrence within 18 rounds, the lower end is $`2^{35.2}`$. For pools made at once that sign within 26 rounds with probability 0.99, the lower end is $`2^{34.7}`$.<sup>[computed](../code/calc/variants/sized_samples_prices.py)</sup>
+
+Over the first signatures of pools that recur within 26 rounds, Lemma X2 bounds how likely a false mark is in the sessions of one party. The bound is around 1% on row 49, for pools of eight blocks with two groups, and two fifths on row 65, for pools of four blocks with one group.<sup>[computed](../code/calc/variants/sized_samples_marks.py)</sup> Bounds grow with smaller pools, more groups and larger classes.
+
+On row 65 with one group, five blocks give a bound of 0.31, three blocks 0.50 and two 0.68 to 0.69. The lemma fails to bound one block (1.04) or three blocks with 64 groups (1.24). Levers in class A move these figures by 0.01 or less, and with class A′ they become 0.33, 0.53 and 0.73.<sup>[computed](../code/calc/variants/sized_samples_marks.py)</sup>
+
+For a set that signs often, the bound on row 65 is 0.81, or 0.79 with levers. On pools with one group for each block, bound one at a time, it is 0.86 or more. On two blocks it is 0.95 to 1.05, depending on the class, and there is no bound on one block. Blocks side by side give less: 0.61 to 0.65 for two and 0.37 to 0.41 for four. For such a set, normal values and uniform digits give about a seventieth of the bound on row 65 ($`2^{-70.84}`$ against Lemma X2's $`2^{-64.7}`$ for a place and column).<sup>[estimated](../code/calc/variants/sized_samples_marks.py)</sup>
+
+Beyond the count, the loss grows with $`\mu`$ as in Theorem 1, together with $`\eta'`$. At the widths $`(5.141, 1.702)`$, on rows 41 to 50 but 43, the term of the core alone keeps ML-DSA-65's level in gates up to $`2^{44.8}`$ attempts of each party ([section 4 of SZ](glaze-sized.md#4-beyond-the-count)). At the cap on stores $`\eta'`$ takes 0.21 bit of the gap and lowers this to about $`2^{44.4}`$, and the instances of store and session lie 3 and 6 bits above this level in gates ([section 7 of SA](glaze-lasting-samples.md#7-the-theorem)). With their terms included, the sum ends near $`2^{44}`$.
+
+In Core and Rough, the engine key is the binding constraint at this cap. Section 7 of SA puts it at 0.33 and $`-1.13`$ bits over the level and $`\mathsf{MLWE}_{\rm own}`$ at 2. At $`2^{44}`$ attempts the core of row 49 keeps about 0.4 bit in both models, 1.1 by Table 3 of SZ less a loss of 0.7. The three terms together put 17 of 25 below the level by 0.9 and 1.7 bits, the logarithms of $`2^{-0.4} + 2^{-0.33} + 2^{-2}`$ and $`2^{-0.4} + 2^{1.13} + 2^{-2}`$. No such count is given for rows 72 and 74, which start from $`2^{44.6}`$, so their level can fall below $`2^{44}`$.<sup>estimated</sup>
+
+*Credit* is as in SA, SZ and [the file on levers](glaze-lasting-levers.md).

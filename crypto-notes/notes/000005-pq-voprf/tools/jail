@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""jail DIR... -- COMMAND...: runs code of the project (tests, build scripts, tactics, cached files) so that it can write only under
+these directories, a new TMPDIR, /dev/shm and /dev/null, cannot trace other processes, and leaves none behind. Needs Landlock (Linux 5.19).
+From Linux 6.12 the code also cannot signal other processes or reach their abstract sockets."""
+import ctypes, os, shutil, signal, struct, sys, tempfile
+libc = ctypes.CDLL(None, use_errno=True)
+k = sys.argv.index("--")
+tmp = tempfile.mkdtemp()
+libc.prctl(36, 1, 0, 0, 0)  # orphans become our children
+pid = os.fork()
+if pid == 0:
+    abi = libc.syscall(444, None, 0, 1)
+    if abi < 2:
+        sys.exit("jail: no Landlock")
+    write = 0b11111111110010 | (abi >= 3) << 14 | (abi >= 5) << 15  # all rights but execute and read
+    attr = struct.pack("QQQ", write, 0, 3)[:24 if abi >= 6 else 8]  # signals and abstract sockets stay inside
+    fd = libc.syscall(444, attr, len(attr), 0)
+    for d in sys.argv[1:k] + [tmp, "/dev/null", "/dev/shm"]:
+        os.path.exists(d) or os.makedirs(d)
+        on = write if os.path.isdir(d) else write & 0b1100000000000010
+        rule = struct.pack("=Qi", on & ~0b100001000000, os.open(d, os.O_PATH))  # no device files
+        if fd < 0 or libc.syscall(445, fd, 1, rule, 0):
+            sys.exit(f"jail: {d}")
+    for cap in range(64):
+        libc.prctl(24, cap, 0, 0, 0)
+    if libc.prctl(38, 1, 0, 0, 0) or libc.syscall(446, fd, 0):
+        sys.exit("jail: not applied")
+    os.execvpe(sys.argv[k + 1], sys.argv[k + 1:], dict(os.environ, TMPDIR=tmp))
+rc = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+while left := open(f"/proc/self/task/{os.getpid()}/children").read().split():
+    for p in left:
+        os.kill(int(p), signal.SIGKILL)
+        os.waitpid(int(p), 0)
+shutil.rmtree(tmp, ignore_errors=True)
+sys.exit(rc)

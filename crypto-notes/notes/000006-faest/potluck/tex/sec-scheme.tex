@@ -1,0 +1,101 @@
+\section{The signature scheme}\label{sec:scheme}
+
+We recall as much of FAEST as the threshold protocol needs, define the variant \FP, in which most of the signing work comes before the message, and introduce the single-signer game that the protocol reduces to. \Cref{app:scheme} contains the remaining details.
+
+We write $\secp\in\{128,192,256\}$ for the security parameter and identify $\secp$-bit strings with elements of $\KK=\F_{2^\secp}$, so $+$ is XOR. ``FAEST'' means version~3.0 of the specification~\cite{faest-v3}, and includes the Even--Mansour variant FAEST-EM unless we say otherwise. All hash functions $\Hh_\bullet$ are SHAKE with different domain separators.
+
+\subsection{Signing in FAEST}\label{sec:faest}
+
+Signing in FAEST produces a Fiat--Shamir proof of knowledge of the key $k$ behind a public key $\pk=(x,F_x(k))$. The value $F_x(k)$ denotes the AES encryption under $k$ of $x$ (followed by that of $x\oplus1$ if $\secp>128$), and in FAEST-EM it denotes $\mathsf{Rijndael}_x(k)+k$. The \emph{witness} $w=\Ext_x(k)\in\F_2^\ell$ collects $k$ and intermediate values of the cipher and satisfies a system of constraints of degree~7.
+
+\paragraph{Seed tree.} The proof draws all of its secret randomness from a single seed $r$. The signer expands $r$ into a binary tree of keys $k_0=r,k_1,\dots,k_{2L-2}$ with AES in counter mode and a public initialisation vector $\iv$. A node determines every leaf in its subtree, and in this way a few revealed nodes can open most of the $L$ leaves. In the tree below, the four filled nodes open six of the eight leaves and the two crossed leaves remain hidden.
+\begin{center}
+\begin{tikzpicture}[level distance=6.5mm,level 1/.style={sibling distance=40mm},level 2/.style={sibling distance=20mm},level 3/.style={sibling distance=10mm},
+ n/.style={circle,draw,inner sep=0pt,minimum size=3mm},rev/.style={n,fill=accent,draw=accent},op/.style={n,draw=accent},hid/.style={n,dashed},
+ cross/.style={n,path picture={\draw (path picture bounding box.south west)--(path picture bounding box.north east) (path picture bounding box.north west)--(path picture bounding box.south east);}}]
+\node[hid]{}
+ child{node[hid]{} child{node[rev]{} child{node[op]{}} child{node[op]{}}} child{node[hid]{} child{node[cross]{}} child{node[rev]{}}}}
+ child{node[hid]{} child{node[hid]{} child{node[rev]{}} child{node[cross]{}}} child{node[rev]{} child{node[op]{}} child{node[op]{}}}};
+\end{tikzpicture}
+\end{center}
+The leaves are split into $\tau$ parallel repetitions, and in each of them a signature hides exactly one leaf. A commitment $\com_{i,j}$ and a pseudorandom string are computed from each leaf.
+
+\paragraph{VOLE correlation.} The signer publishes $d=w+u$, the witness masked by a vector $u$. Within any repetition, $u$ is the first $\ell$ bits of the sum of the strings of all its leaves, corrected by a public value. Missing one leaf in every repetition, the verifier cannot compute $u$. The full set of leaves of any one repetition, on the other hand, determines $u$ and with it the key. Anyone who sees two different openings of a tree can thus recover the key, and a tree is one-time in the same sense as a Schnorr nonce.
+
+The opened leaves commit the signer by means of a vector oblivious linear evaluation (VOLE) correlation. A longer vector $\mathbf u$ begins with $u$, and from the same strings the signer derives a second vector $\mathbf v$. Using the opened leaves and the public corrections $\mathbf c$, the verifier can compute $\mathbf v+\Delta\mathbf u$, with $\Delta\in\KK$ encoding the positions of the hidden leaves. Part of $\mathbf c$ results from hashing secret values with a hash function $\Hh_5$.
+
+\paragraph{Challenges.} The signer commits to the leaves and publishes $\mathbf c$ before answering three challenges.
+\begin{description}
+\item[Check.] The first challenge $\ch_1$ selects a linear hash $\VH$. The signer publishes $d$ and the hashes $\tilde u,\tilde V$ of $\mathbf u,\mathbf v$.
+\item[Prove.] The second challenge $\ch_2$ selects a linear combination of the constraints. The signer answers with the QuickSilver~\cite{ep:2021/076} coefficients $a=(a_0,\dots,a_6)\in\KK^7$ of a masked polynomial, whose value at $\Delta$ the verifier can later compute. The signature carries $a_1,\dots,a_6$; the verifier solves for $a_0$ and hashes all seven into the third challenge.
+\item[Open.] The third challenge $\ch_3\in\bits^\secp$ selects the hidden leaves. The signer reveals the set $\Rev(\ch_3)$ of tree nodes that cover all other leaves.
+\end{description}
+A third challenge is \emph{admissible} if it ends in $\wg$ zero bits and reveals at most $\Topen$ nodes, where $\wg$ and $\Topen$ are parameters; the signer increments a counter until it finds one.
+The signer answers $\ch_3$ by selecting among values that it has already computed. The protocol in \cref{sec:protocol} makes use of this property, subject to the requirement that no tree is ever opened twice.
+
+\paragraph{Parameter sets.} FAEST and FAEST-EM each define, per security level, a fast (``f'') parameter set and a small (``s'') one, which has shorter signatures and a larger tree, twelve sets altogether. Our running example is EM-128f. Its signatures are 4170 bytes long, and it has $L=2304$ leaves in $\tau=17$ repetitions, a witness of $\ell=640$ bits, $\wg=8$ and $\Topen=105$.
+
+\subsection{The variant \FP}\label{sec:change}
+
+FAEST hashes the message digest $\mu$ into $\iv$ and into the first challenge, and as a result every step of signing depends on the message. In \FP, $\mu$ is moved to the third challenge, and the two earlier positions take a value computed from the key alone.
+This value is $\lbl=\Hlbl(\vid\cat\pk)$, a $2\secp$-bit digest of the public key and of a constant $\vid$ that names the parameter set. The change consists of three edits.
+\begin{description}
+\item[C1.] $\lbl$ replaces $\mu$ in the hashes for $\iv$ and $\ch_1$.
+\item[C2.] $\mu$ is also hashed into $\ch_3$.
+\item[C3.] The signature contains $(a_1\cat a_2)+\mu$ instead of $a_1\cat a_2$.
+\end{description}
+Edits C1 and C2 divide signing into two algorithms. Without the message, $\PreSign$ carries out every step up to the computation of $a$ and outputs a \emph{presignature}, formed by a public part $\pub$ and a secret state that holds $a$ and the tree. The work left to $\Finish$ is computationally cheap: given the message, it finds an admissible third challenge and opens the tree. Unforgeability does not require edit C3: for a given key and message, anyone can add or remove $\mu$, and this maps the valid signatures with C3 one-to-one to those without it. What edit C3 adds is that a signature is bound to one message, including when the signer is malicious. Without it, this property would hold only up to the birthday bound, as the verifier would then use the message in a $\secp$-bit challenge and nowhere else (\cref{app:buff}).
+
+The signing algorithms are shown in \cref{fig:scheme}. The IV is derived from a salt $\ivp$ carried in the signature, and the randomness of a presignature is therefore the pair $(r,\ivp)$. A single signer obtains this pair by hashing its key, the message digest and a random string $\rho$, and the verifier cannot see this step. \FP makes two small changes to this step. $\vid$ is an extra input to the hash, and $\ivp$ goes through a further hash $\Hh_7$ to guard against faults (\cref{sec:default}).
+
+\begin{figure}[t]
+\begin{protocolbox}
+\begin{minipage}[t]{0.50\linewidth}
+$\PreSign(k,\pk;\,r,\ivp)$
+\begin{enumerate}[nosep,leftmargin=1.6em,itemsep=1pt]
+\item $\iv=\Hh_4(\ivp\cat\chg{\lbl})$
+\item $\bigl((k_\alpha),(\com_{i,j}),\mathbf c,\mathbf u,\mathbf v\bigr)=\Commit(r,\iv)$ (\cref{app:algorithms})
+\item $\com={}$hash of $(\com_{i,j})$ under $\Hh_1$
+\item $\ch_1=\Hh_2^1(\chg{\lbl}\cat\com\cat\mathbf c\cat\ivp)$
+\item $\tilde u=\VH_{\ch_1}\mathbf u$,\ \ $\tilde V=\VH_{\ch_1}\mathbf v$,\ \ $d=w+u$
+\item $\ch_2=\Hh_2^2(\ch_1\cat\tilde u\cat\tilde V\cat d)$
+\item $a=\mathsf{Prove}(\pk,w,\mathbf u,\mathbf v,\ch_2)$
+\item Return $\pub=(\ivp,(\com_{i,j}),\mathbf c,d,\tilde u,\tilde V)$\\ and the secret state $(a,(k_\alpha)_{\alpha\ge1})$
+\end{enumerate}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\linewidth}
+$\Finish(\pub,a,(k_\alpha),\mu)$
+\begin{enumerate}[nosep,leftmargin=1.6em,itemsep=1pt]
+\item Find the least $\ctr<2^{32}$ for which\\ $\ch_3=\Hh_2^3(\ch_2\cat a\cat\chg{\mu}\cat\ctr)$ is admissible
+\item $\dec=(k_\alpha)_{\alpha\in\Rev(\ch_3)}$ and the\\ commitments of the hidden leaves
+\item Return $\sigma=(\mathbf c,\tilde u,d,(a_1\cat a_2)\chg{{}+\mu},$\\ \hspace*{5.2em}$a_3,\dots,a_6,\dec,\ch_3,\ivp,\ctr)$
+\end{enumerate}
+\smallskip
+$\Sign(k,\pk,\msg;\,\rho)$
+\begin{enumerate}[nosep,leftmargin=1.6em,itemsep=1pt]
+\item $\mu=\Hh_2^0(\pk\cat\msg)$
+\item $(r,s)=\Hh_3(\chg{\vid}\cat k\cat\mu\cat\rho)$,\ \ $\chg{\ivp=\Hh_7(s\cat\mu)}$
+\item Return $\Finish(\PreSign(k,\pk;r,\ivp),\mu)$
+\end{enumerate}
+\end{minipage}
+\end{protocolbox}
+\caption{Signing in \FP, with every difference from FAEST highlighted. FAEST uses $\mu$ where \FP uses $\lbl$, and takes $\ivp$ directly from $\Hh_3$. In \FP, $s$ has $2\secp$ bits. The string $\rho\in\bits^\secp$ is uniform, or zero for deterministic signing. The public key is implicit in $\Finish$, and together with $\pub$ it determines $\ch_2$. $\Finish$ returns $\bot$ if no counter gives an admissible challenge. $\Verify$ rejects unless $\sigma$ has the right length, $\ch_3$ is admissible and the padding that brings $\dec$ to a fixed length is zero. It removes $\mu$ from $a_1\cat a_2$, recomputes $\pub$ and $a_0$ from $\sigma$, and checks that $\Hh_2^3(\ch_2\cat a\cat\mu\cat\ctr)=\ch_3$.}\label{fig:scheme}
+\end{figure}
+
+\FP keeps the key formats, parameters and signature sizes of FAEST. Our proofs assume that a key is used with only one of the two schemes and with one parameter set; they do not cover a key used with both schemes or with two sets (\cref{app:crossset}). The other positions where the message could enter are compared in \cref{app:placement}.
+
+\subsection{Security with presignatures}\label{sec:pregame}
+
+The threshold protocol makes $\pub$ public when no message has yet been chosen and keeps $a$ and the tree secret until one has been. A forger can look at part of a signature and only afterwards pick the message, a situation known from ECDSA with presignatures~\cite{ep:2021/060,GS22}. A signing oracle offers no such opportunity. The definition below captures this ability in a game with one signer.
+
+\begin{definition}\label{def:pre}
+The challenger runs $(k,\pk)\gets\KeyGen$ and provides the adversary with $\pk$ and three oracles.
+\begin{itemize}[nosep]
+\item $\OSign(\msg,\rho)$, called at most $\qs$ times, returns $\Sign(k,\pk,\msg;\rho)$.
+\item $\OPre()$, called at most $\qp$ times, runs $\PreSign$ on $(r,\ivp)$ drawn uniformly and returns $\pub$.
+\item $\OFin(j,\msg)$, called at most once for each existing presignature $j$, returns its value $a$ and the result of $\Finish$ on it and $\mu=\Hh_2^0(\pk\cat\msg)$.
+\end{itemize}
+$\adv{pre-euf}$ is the probability that the adversary outputs a valid signature on a message that it never submitted to $\OSign$ or to $\OFin$. $\adv{pre-suf}$ is the probability that it outputs a valid pair $(\msg,\sigma)$ such that neither oracle returned $\sigma$ for $\msg$.
+\end{definition}
+Restricted to $\qp=0$, these notions imply EUF-CMA and SUF-CMA for randomised and for deterministic signing. Both $\pub$ and $a$ can be computed from the finished signature and its message, so the forger gains nothing beyond seeing $\pub$ early.
+\Cref{sec:threshold} reduces the threshold protocol to this game. \Cref{sec:single} gives bounds on the forger's advantage in the classical random oracle model and in the quantum one, from assumptions about AES and Rijndael.

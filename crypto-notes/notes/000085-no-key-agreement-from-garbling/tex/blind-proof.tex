@@ -1,0 +1,564 @@
+\section{The attack for the blind oracle}\label{app:blind}
+
+The purpose of this appendix is to prove Theorem~\ref{no-key-agreement-from-garbling:thm:main}. The strategy has not changed: we define a process in which the parties answer their own queries and heavy queries are made public, then show that Eve can reproduce its public part.
+
+\subsection{Overview}
+
+The queries a party holds now include the invalid evaluations it has made. We use the word \emph{weight} for the probability that a party holds a query. Eve can no longer finish learning before circuits run, so she needs a way of learning that keeps the views independent even if she leaves it unfinished. We first describe one for a random oracle alone.
+
+\paragraph{Learning about the sender.} Look at the moment just after Alice has spoken. If Bob holds each query with probability at most $\eta$, Eve can ask somewhat fewer than $1/\eta$ queries and miss all of his. The answers act like a longer message from Alice and preserve independence. We have just described a \emph{message step}. Its weakness is that, after that many queries, Alice's weights have come down only to $\poly(n)\cdot\eta$. The weights therefore go up by a polynomial factor with each message, and something must undo this growth.
+
+\paragraph{Decoys.} Eve is not obliged to condition on everything she knows. She may condition on any record, provided the views are independent given that record. Let $M$ be large, with all weights far below $1/M$. Eve samples about $M$ \emph{decoy} views for each party and overwrites her own copy of the oracle with their answers. The real parties are unlikely ever to query those points. The decoys are not entered in her record. She then asks her copy every query that is heavy given the record, and she can set the threshold as low as she wants.
+
+Given this record, the real views and the decoys are interchangeable, but they may all be correlated. To limit the correlation, Eve keeps adding decoys to the record until a randomly chosen moment: she adds one pair, relearns the heavy queries, and continues with another pair. By symmetry, there is at least as much information about the real Alice in the next pair as in the real Bob's view. The information about her in all the pairs together is only $\poly(n)$ bits, and so at a typical moment the mutual information between the real views is at most $\poly(n)/M$. That completes a \emph{decoupling step}.
+
+\medskip
+Garbled circuits complicate matters in three ways.
+
+\paragraph{No circuit may run among the decoys.} A circuit would bypass Eve's overwritten copy and query the real oracle, so circuits are run only between decoupling steps, when the views are nearly independent. For each heavy evaluation, we imagine that if it is valid, the garbler runs the circuit and privately records the output. (A decoupling step also tries $\Reveal$ on any two garbled inputs that are likely to be valid together, so a circuit is still run at most once.) The evaluation is \emph{programmed} from then on. Valid or not, it is answered like a hash query, without running a circuit, and the next decoupling step can learn it. During that step new evaluations may become heavy, but polynomially many repetitions exhaust those the parties hold.
+
+\paragraph{Decoys make some evaluations too heavy.} It may emerge from a decoupling step that one of the views, real or decoy, holds a certain evaluation. For both parties the evaluation then has weight about $1/M$, too high for the next step. Sampling fewer decoys each time would bring back the loss of a polynomial factor in each step. Some of these evaluations are likely to be made by the parties later, but so few that Eve can assume no real view holds them now. She \emph{defers} the others. She ignores a deferred query until a message raises its weight far above $1/M$, and from that moment treats it as a query of the sender. Deferring is safe as long as the parties rarely hold a common deferred query. The main part of the proof shows that they rarely even make a deferred query, apart from a short list that each can predict and \emph{reserves} in advance.
+
+A count explains why. Take $d$ views of each party, for a large $d\ll M$, and run the rest of the protocol for all $d^2$ pairs. These runs do not depend on the decoys, and the weights before the step were far below $1/M$, so the chance that a given decoy holds a query of the runs is far below $d^2/M$. After the step, the information that the $2d$ views carry about that decoy is only $d\cdot\poly(n)/M$ bits, again far below $d^2/M$. The bound on that chance is therefore still true with the decoy replaced by a fresh sample. But the sample holds each deferred query with probability about $1/M$. Hence the runs make far fewer than $d^2$ different deferred queries, and if many runs make one, they must be repeating one another. Each deferred query is unlikely to be made, so repetitions are rare between runs with no view in common. The repetitions must instead come from runs with the same view of Alice or of Bob, and that party can predict the query. A potential function carries this count through all the decoupling steps between two messages.
+
+\paragraph{Eve needs the recorded outputs.} A circuit that a party runs for programming may make a query whose overwritten answer has already been published. Eve cannot simply ask $\Eval$, because the party uses the published answer while $\Eval$ uses the true one. Here it helps that this mismatch is likely only if the garbled input depends on her decoys. She runs her simulation again and again with fresh decoys, which makes such an input change. She can then learn the circuit from $\Reveal$ and run it herself.
+
+\medskip
+The definition of the process is in Appendix~\ref{no-key-agreement-from-garbling:sec:ideal}. We then prove that the decoys keep the views nearly independent (Appendix~\ref{no-key-agreement-from-garbling:sec:est}) and go unnoticed by the parties (Appendix~\ref{no-key-agreement-from-garbling:sec:cons}). We do the count in Appendix~\ref{no-key-agreement-from-garbling:sec:deferred} and end with the eavesdropper in Appendix~\ref{no-key-agreement-from-garbling:sec:eve}.
+
+\subsection{The ideal execution}\label{no-key-agreement-from-garbling:sec:ideal}
+
+Fix a protocol as in Theorem~\ref{no-key-agreement-from-garbling:thm:main}, in the form given at the end of Section~\ref{app:garbling-theorems}. We keep the terms of Section~\ref{no-key-agreement-from-garbling:sec:rej} and use them with the new definitions below.
+
+The \emph{ideal execution} that we are about to define is a random process without a shared oracle. The parties separately answer their own queries by lazy sampling, and some of the answers are made public between rounds. Eve will reproduce the public part of this process from a real transcript (Appendix~\ref{no-key-agreement-from-garbling:sec:eve}). Until then, ``query'' means a $\Hash$, $\Garble$ or $\Eval$ query. All queries that occur have length $O(n)$, which limits their number to $2^{O(n)}$. The list of parameters in Table~\ref{no-key-agreement-from-garbling:tab:par} uses terms that are defined later in this subsection.
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{@{}lll@{}}\toprule
+Parameter & Value & Role\\\midrule
+$M$ & $n^{130}$ & number of views of each party in a decoupling step\\
+$M',\ M''$ & $n^{126},\ n^{119}$ & bounds on the number of these views that are opened\\
+$d$ & $n^{47}$ & a view reserves the queries that it predicts with probability $1/d$\\
+$\eps_1$ & $n^{-400}$ & threshold for publishing in a decoupling step\\
+$\eps_2$ & $n^{-158}$ & threshold for programming an $\Eval$ query\\
+$\eps_3$ & $n^{-155}$ & threshold for publishing in a message step or a programming step\\
+$\eps_4$ & $n^{-145}$ & threshold for deferring an $\Eval$ query\\
+$\eps_5$ & $n^{-14}$ & threshold for publishing a deferred query\\
+$\theta$ & $n^{-114}$ & a query that will be made with this probability is not deferred\\
+$N$ & $n^{415}$ & bound on the number of operations\\\bottomrule
+\end{tabular}
+\caption{The parameters of the attack on blind garbling. They satisfy $\eps_1\ll\eps_2\ll\eps_3\ll\eps_4\ll1/M\ll\eps_5$.}\label{no-key-agreement-from-garbling:tab:par}
+\end{table}
+
+\subsubsection{States and views}
+
+A \emph{configuration} $(S,a,b)$ consists of a public \emph{state} $S$, Alice's \emph{view} $a$ and Bob's view $b$. The role of Eve's view is taken by the state, which records the current position in the process and all announcements so far, including the messages. The state contains
+\begin{itemize}
+\item a list $\Pub$ of \emph{published} queries with answers, which is kept in order of publication and does not show the origin of an answer;
+\item a set $\Prog$ of \emph{programmed} $\Eval$ queries;
+\item a set $\Def\subseteq\Prog$ of \emph{deferred} queries. A query leaves $\Def$ when it is published.
+\end{itemize}
+A view $w$ contains the party's name and coins, the answers to its direct queries, a \emph{private list} $D_w$ of queries with answers, and a set of \emph{reserved} queries. We identify a party with its view. A special view $\bot$ marks a failure, and we \emph{abort} a view by replacing it with $\bot$. The view $\bot$ does not change except through the resampling in \ref{no-key-agreement-from-garbling:d:resample} below. Its list, its set of reserved queries, its messages and its key are all empty.
+
+When we \emph{draw} a query $q$, we sample a fresh answer to it from the distribution of $H(q)$. A type is \emph{small} if $2^u\le N$, and \emph{large} otherwise. At the start of the process, the queries $\Garble(z)$ for all $z$ of small type are drawn and published in length-lexicographic order of $z$. On completion of this initialization, the views contain only fresh coins, and $\Prog$ is empty.
+
+We say that $(z,\tilde C)$ is a \emph{public circuit} if $\Pub$ has an entry with query $\Garble(z)$ and answer $\tilde C$. It is a \emph{private circuit} of $w$ if $D_w$ has this entry and $\Garble(z)\notin\Pub$. Publishing the private circuit means adding the entry to $\Pub$. A query is \emph{plain} if it is a $\Hash$ query, a $\Garble$ query or a programmed $\Eval$ query. Plain queries are answered without running a circuit, like queries to a random oracle.
+
+\begin{definition}[answering]\label{no-key-agreement-from-garbling:def:answer} A view $w$ answers a query $q$ as follows.
+\begin{enumerate}[label=\textup{(\roman*)}]
+\item Suppose that $q=\Eval(e)\notin\Prog$ and $e$ matches a public circuit or a private circuit of $w$. The view takes the earliest published such circuit, or else the first such private circuit, and runs it on the input given by $e$, answering its queries by (ii).
+\item Otherwise it takes the answer from $\Pub$, or else from $D_w$. If $q$ is in neither list, it draws $q$ and adds it to $D_w$.
+\end{enumerate}
+\end{definition}
+
+\begin{definition}[programming]\label{no-key-agreement-from-garbling:def:program} When $\Eval(e)$ is added to $\Prog$, a view $w$ that has a private circuit matched by $e$ runs the first such circuit on the input given by $e$, answering its queries by Definition~\ref{no-key-agreement-from-garbling:def:answer}, and enters the output in $D_w$ as the answer to $\Eval(e)$, in place of any earlier answer. We call this a \emph{programming run}.
+\end{definition}
+
+\begin{definition}[holding]\label{no-key-agreement-from-garbling:def:hold} A query is \emph{public} if it is published, or is $\Eval(e)\notin\Prog$ with $e$ matching a public circuit. A view $w$ \emph{holds} a non-public query $q$ if
+\begin{enumerate}[label=\textup{(\roman*)}]
+\item $q\in D_w$; or
+\item $q=\Eval(e)\notin\Prog$ and $e$ matches a private circuit of $w$; or
+\item $w$ has reserved $q$.
+\end{enumerate}
+Public queries are not held. A \emph{doubleton} is a set $\{e,e'\}$ of two distinct garbled pairs. The view holds it if it has a private circuit that both of them match.
+\end{definition}
+Only deferred queries will be reserved. Under (ii), a view can hold exponentially many queries. Doubletons correspond to Eve's $\Reveal$ queries.
+
+We define the process by induction, and the public choices at a given point depend on the distribution of the process up to that point. For the current state $S$, denote by $\alpha$ and $\beta$ the conditional distributions of $a$ and $b$ given $S$ in the ideal execution. For a query or doubleton $q$, let $\alpha[q]$ and $\beta[q]$ be the probabilities that a view with the respective distribution holds $q$.
+
+\begin{definition}[weight]\label{no-key-agreement-from-garbling:def:weight} A \emph{random view} has the distribution $(\alpha+\beta)/2$. The \emph{weight} of a query or doubleton $q$ is the probability $(\alpha[q]+\beta[q])/2$ that a random view holds it.
+\end{definition}
+
+Whether a query is deferred or reserved will depend on the following notion of how likely the parties are to make it in the remaining rounds.
+
+\begin{definition}[continuation]\label{no-key-agreement-from-garbling:def:cont} The \emph{continuation} of a configuration $(S,a,b)$ with $a,b\ne\bot$ runs all remaining rounds of the protocol. It leaves $\Pub$ and $\Prog$ unchanged, and answers the queries of both parties by Definition~\ref{no-key-agreement-from-garbling:def:answer} with one common private list, which is initially $D_a\cup D_b$, with priority to $D_a$. We write $Q(S,a,b)$ for the random set of its direct and hidden queries, and put $Q(S,a,b)=\emptyset$ if $a$ or $b$ is $\bot$.
+\end{definition}
+
+\subsubsection{The four kinds of step}
+
+Each round of the protocol is replaced by an \emph{epoch}, which consists of the steps
+\[\text{message},\quad\text{decoupling},\quad\text{programming},\quad\text{decoupling},\quad\dots,\quad\text{decoupling},\quad\text{closing}.\]
+The numbers of decoupling steps are chosen in advance: we take the epochs in order and choose for each a number in $[n^3]$ that minimizes the probability that its closing step aborts a view. These choices determine a fixed sequence of steps, at most $n^4$ of each kind. Whenever several queries or doubletons meet a condition, the first is taken.
+
+\paragraph{Message step.} We describe the step with Alice as the sender. After she sends her message, the queries she is likely to hold are published. If their publication would require a second programming run of one of her circuits, the circuit is published instead.
+\begin{enumerate}[label=(M\arabic*)]
+\item\label{no-key-agreement-from-garbling:m:turn} Alice computes her next message, answering her queries by Definition~\ref{no-key-agreement-from-garbling:def:answer}. If she makes a deferred query that she does not hold, her view is aborted before the query is answered. Her message is announced.
+\item\label{no-key-agreement-from-garbling:m:learn} While there is a query $q\notin\Def$ with $\alpha[q]\ge\eps_3$, or a query $q\in\Def$ with $\alpha[q]\ge\eps_5$, this query is \emph{examined} as follows.
+\begin{itemize}
+\item If $q=\Eval(e)\notin\Prog$, and a private circuit $(z,\tilde C)$ of $a$ is matched both by $e$ and by some $e'$ with $\Eval(e')\in\Prog$, let $q'=\Garble(z)$ for the first such $z$. In all other cases, let $q'=q$. The query $q'$ is announced.
+\item If $b$ holds $q$ or $q'$, it is aborted.
+\item If $q'$ is not plain, it is added to $\Prog$ in accordance with Definition~\ref{no-key-agreement-from-garbling:def:program}. Then $q'$ is published, with its answer in $D_a$ if there is one, and otherwise with a drawn answer.
+\end{itemize}
+\end{enumerate}
+
+\paragraph{Decoupling step.} Using a much lower threshold, this step publishes the plain queries that either party is likely to hold and that are not deferred. The two views are kept nearly independent by hiding them among many others. No circuit is run.
+\begin{enumerate}[label=(D\arabic*)]
+\item\label{no-key-agreement-from-garbling:d:sample} Sample independent \emph{decoys} $a_2,\dots,a_M$ from $\alpha$ and $b_2,\dots,b_M$ from $\beta$, and let $a_1=a$ and $b_1=b$. Simultaneously abort each of these $2M$ views that holds a plain query outside $\Def$ also held by another of them.
+\item\label{no-key-agreement-from-garbling:d:learn} Announce a uniform $s\in\{0,\dots,M'-1\}$. Perform a learning phase, and then $s$ openings, each followed by a learning phase.
+\begin{itemize}
+\item An \emph{opening} announces $(a_i,b_i)$ for the largest index $i$ not yet opened. It does not add to $\Pub$.
+\item A \emph{learning phase} repeats the following while a plain query outside $\Def$, or a doubleton, has weight at least $\eps_1$. A query is published, with the answer in the list of the view that holds it, or with a drawn answer if it is held by none of the $2M$ views. A doubleton $\{e,e'\}$ is \emph{tested}: all private circuits of the $2M$ views that both $e$ and $e'$ match are published, in length-lexicographic order. The result of a test is announced whether or not it is empty.
+\end{itemize}
+Let $F$ be the resulting state.
+\item\label{no-key-agreement-from-garbling:d:open} Announce a uniform $t\in\{0,\dots,M''-1\}$ and perform $t$ openings, omitting the learning phases. Let $F'$ be the resulting state.
+\item\label{no-key-agreement-from-garbling:d:abort} Apply the following rules in order, updating $\alpha$ and $\beta$ after each.
+\begin{enumerate}[label=\textup{(\roman*)}]
+\item Abort a party's view if its probability given $F'$ is more than twice its probability given $F$.
+\item Abort both views if, for some query $q$, either $\alpha[q]$ or $\beta[q]$ exceeds $(1+4n^{-4})y+n^{10}/M$, where $y$ is its value at the start of the step.
+\item Let $W$ be the set of $\Eval$ queries outside $\Prog$ of weight at least $\eps_2$. Abort a view if it holds a doubleton $\{e,e'\}$ with $\Eval(e)\in W$ and $\Eval(e')\in W\cup\Prog$.
+\end{enumerate}
+Let $V$ be the set of queries in $W$ whose weight is now at least $\eps_4$.
+\item\label{no-key-agreement-from-garbling:d:resample} Replace $(a,b)$ by a fresh sample from $\alpha\times\beta$.
+\end{enumerate}
+The openings in \ref{no-key-agreement-from-garbling:d:learn} make $a$ and $b$ nearly independent. The later openings, in \ref{no-key-agreement-from-garbling:d:open}, strengthen this property to Lemma~\ref{no-key-agreement-from-garbling:lem:info}(c), which we need for Appendix~\ref{no-key-agreement-from-garbling:sec:deferred}. In \ref{no-key-agreement-from-garbling:d:abort}, rule~(i) ensures that \ref{no-key-agreement-from-garbling:d:open} at most doubles the weights, rule~(ii) limits their growth from the start of the step to its end, and rule~(iii) prevents a second programming run of a circuit.
+
+Answers published from the lists of the decoys remain in $\Pub$ after the step, although the decoys themselves are no longer used. Subsequent references to $W$ and $V$ are to the sets of the latest decoupling step.
+
+\paragraph{Programming step.} The queries in $W$ are made plain in this step so that the next decoupling step can publish them. The queries in $V$ are too heavy for publication there (several views in \ref{no-key-agreement-from-garbling:d:sample} might hold the same one) and for that reason are also deferred, unless the parties are likely to make them later. Queries that the programming runs are likely to draw are published first, to prevent the runs from making them heavy. The probabilities in \ref{no-key-agreement-from-garbling:p:defer} refer to the state $S$ at the start of the step and are taken over $(a,b)\sim\alpha\times\beta$ and the continuation.
+\begin{enumerate}[label=(P\arabic*)]
+\item\label{no-key-agreement-from-garbling:p:defer} Let $V'$ be the set of $q\in V$ with $\Pr[q\in Q(S,a,b)]<\theta$. Alice's view $a$ reserves each $q\in V'$ with $\Pr[q\in Q(S,a,b)\mid a]\ge1/d$, and likewise for Bob. A view that holds a query of $V\setminus V'$ is aborted.
+\item\label{no-key-agreement-from-garbling:p:learn} Add $W$ to $\Prog$ and $V'$ to $\Def$. Doing so determines the circuits and inputs of each view's programming runs, which are postponed to \ref{no-key-agreement-from-garbling:p:run}. While there is a query that the runs of a random view, if made now, would draw with probability at least $\eps_3$, abort the views that hold this query and publish it with a drawn answer.
+\item\label{no-key-agreement-from-garbling:p:run} All views other than $\bot$ make their programming runs.
+\end{enumerate}
+
+\paragraph{Closing step.} Abort the views that hold a query of $W$. Following these aborts, every query outside $\Def$ has weight below $\eps_2$ for the next message step.
+
+\paragraph{Conventions.} Aborts are not announced. An \emph{operation} is an examination in \ref{no-key-agreement-from-garbling:m:learn}, one repetition in a learning phase of \ref{no-key-agreement-from-garbling:d:learn}, or the programming or publication of one query in \ref{no-key-agreement-from-garbling:p:learn}. The facts listed below are used without explicit reference.
+\begin{itemize}
+\item A query must be non-public to be programmed and plain to be published. Hence a public query remains public.
+\item In each repetition of a loop, a new query becomes public or the weight of a doubleton is reduced to $0$, so the loops end.
+\item The receiver makes no programming run in \ref{no-key-agreement-from-garbling:m:learn}, since it would have been aborted.
+\item Given the state, the announcements of a programming step are independent of the views.
+\end{itemize}
+
+\subsubsection{The hybrid execution}
+
+The \emph{hybrid execution} is the ideal execution without the resampling \ref{no-key-agreement-from-garbling:d:resample}. Its functions $\alpha$, $\beta$ of the state are still those computed for the ideal execution. This is well defined, since all configurations reachable in the hybrid execution are also reachable in the ideal execution.
+
+In all, we deal with three executions. Our estimates (Appendices~\ref{no-key-agreement-from-garbling:sec:est} and~\ref{no-key-agreement-from-garbling:sec:deferred}) are mostly made in the ideal one, where, outside the decoupling steps, the views are exactly independent given the state. The hybrid one is close to it in statistical distance and can be coupled both with the \emph{real execution} of the protocol with the oracle $\cO$ (Appendix~\ref{no-key-agreement-from-garbling:sec:cons}) and with Eve's computation (Appendix~\ref{no-key-agreement-from-garbling:sec:eve}).
+
+\subsection{Basic estimates}\label{no-key-agreement-from-garbling:sec:est}
+
+Unless we say otherwise, probabilities in this subsection refer to the ideal execution. The quantities that we bound are the weights, the number of operations and the probability of every abort except the one in \ref{no-key-agreement-from-garbling:m:turn}.
+
+\subsubsection{A change-of-measure inequality}
+
+Measures of information are defined with natural logarithms, and $I(\cdot:\cdot)$ is mutual information. We write $\Ent$ for entropy and $\KL$ for relative entropy, or \emph{divergence}. Our tools are the chain rule, the data-processing inequality and the following standard bounds. The bound in (a) is useful for events of very small probability because its additive error is linear in the divergence.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:kl} Let $\mu,\nu$ be distributions on a finite set, and let $\Delta=\KL(\mu\,\|\,\nu)$.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item For every function $\varphi$ with values in $[0,1]$ and every $0<\xi\le1$, we have $\E_\nu\varphi\le(1+\xi)\E_\mu\varphi+2\Delta/\xi$, and the same holds with $\E_\mu$ and $\E_\nu$ exchanged.
+\item The set $\{w:\mu(w)>2\nu(w)\}$ has probability at most $16\Delta$ under $\mu$.
+\item The statistical distance between $\mu$ and $\nu$ is at most $\sqrt\Delta$.
+\end{enumerate}
+\end{lemma}
+\begin{proof} From $\ln y\ge2(1-y^{-1/2})$ we get $\Delta\ge\|\sqrt\mu-\sqrt\nu\|_2^2$. By the triangle inequality, $\sqrt{\E_\mu\varphi}$ and $\sqrt{\E_\nu\varphi}$ differ by at most $\sqrt\Delta$, and squaring gives~(a). If the set in (b) has probability $p$ under $\mu$, then (a) with $\xi=1/2$ gives $p\le3p/4+4\Delta$. Part~(c) follows from Pinsker's inequality.
+\end{proof}
+
+\subsubsection{Independence and the size of a view}
+
+The runs of circuits increase the cost of a party by only a constant factor, as was the case in Lemma~\ref{no-key-agreement-from-garbling:lem:rcount}.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:basic} The following hold in the ideal execution.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item Except within a decoupling step, $a$ and $b$ are independent given the state.
+\item Every private list has at most $n$ entries, and $|Q(S,a,b)|\le n$.
+\item At the end of a decoupling step, every view holds at most $n$ queries of $W$.
+\end{enumerate}
+\end{lemma}
+\begin{proof} (a) Independence holds initially and after \ref{no-key-agreement-from-garbling:d:resample}. In the other steps, each announcement depends only on the state, fresh randomness and at most one view, the sender's. Each view changes as a function of itself, the state and its own draws.
+
+(b) A resampled view or a decoy was already possible for the same state, so every view has a history that follows the rules. A view makes at most one programming run of each private circuit. Indeed, after such a run the circuit is matched by some $e'$ with $\Eval(e')\in\Prog$, and a second run is prevented by the choice of $q'$ in \ref{no-key-agreement-from-garbling:m:learn} or by \ref{no-key-agreement-from-garbling:d:abort}(iii), which also prevents two runs in one step. Let $\Lambda$ be the total length of the party's direct queries and of the queries of all the runs that the view has made. Charge a programming run to the $\Garble$ query that put its circuit in the list, and any other run to its $\Eval$ query. By~\eqref{eq:quarter}, $\Lambda\le n+\Lambda/4$, so there are at most $\Lambda/4\le n/3$ queries. Each accounts for at most two entries, its own and that of a programming run. The same count applies to a continuation.
+
+(c) After \ref{no-key-agreement-from-garbling:d:abort}(iii), each entry of the list accounts for at most one held query of $W$.
+\end{proof}
+
+Parts (b) and (c) hold for all views of positive probability and all outcomes of the draws. In particular, they hold in the hybrid execution. By (b), a private list can be described with $O(n^2)$ bits.
+
+\subsubsection{Decoupling}
+
+Fix the state at the start of a decoupling step, and let $a_i,b_i$ denote the views after \ref{no-key-agreement-from-garbling:d:sample}. The rules of \ref{no-key-agreement-from-garbling:d:sample} and the results of learning treat all views of a party alike. By this symmetry, the joint distribution, given the state at any point of \ref{no-key-agreement-from-garbling:d:learn} or \ref{no-key-agreement-from-garbling:d:open}, is invariant under permutations of Alice's unopened views and under permutations of Bob's. The invariance is not lost if we include the draws of the step and the views as sampled, before the aborts of \ref{no-key-agreement-from-garbling:d:sample}, and permute these views in the same way. The views with index at most $d+1$ are never opened, since $M'+M''+d<M$.
+
+The next lemma is an instance of pinning, or correlation rounding~\cite{Mon08,RT12}, the well-known argument that removes the correlations among exchangeable variables by conditioning on a random number of them.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:info} Let $j\in[d]$, $Y=(a_1,b_1,\dots,a_j,b_j)$ and $G=(a_{j+1},b_{j+1})$. Let $Z$ be a function of $F$, $Y$ and the other views that are unopened in $F$, and suppose that it is invariant under permutations of the latter. Then
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item $I(Y:G\mid F)=O(jn^2/M')$;
+\item $I(Y:F'\mid F)=O(jn^2M''/M')$;
+\item $I(Y,Z:G\mid F')=O\bigl((jn^2+\Ent(Z))/M''\bigr)$;
+\item given $F'$, the divergence of the distribution of $Y$ from the product of its $2j$ marginals has mean $O(j^2n^2/M'')$.
+\end{enumerate}
+\end{lemma}
+\begin{proof} A reserved query is deferred until it is published, so the rule of \ref{no-key-agreement-from-garbling:d:sample} and the learning phases depend on an unopened view only through its list. Hence the other views and the announcements are independent of $Y$, given the lists of the views in $Y$ and given which of these views are $\bot$. (An aborted member of $Y$ may have affected the others through its former list, but $\bot$ retains nothing of that list.) So together they have mutual information $O(jn^2)$ with $Y$.
+
+Let $F_i$ be the state after $i$ repetitions of opening and learning, continued up to $i=M'+M''$ and without the announcement of $s$. As $s$ is independent of the views, it does not affect the weights, and $F$ is equivalent to $(s,F_s)$. By the chain rule,
+\[\sum_iI(Y:F_{i+1}\mid F_i)=O(jn^2).\]
+Given $(F_i,Y)$, the pair $G$ has the same distribution as the pair that is opened next, which is part of $F_{i+1}$. Averaging over $i=s$ gives~(a). The pairs opened in \ref{no-key-agreement-from-garbling:d:open} are part of $F_{s+M''}$, so the quantity in (b) is at most the mean over $s$ of $M''$ consecutive terms of the sum.
+
+For (c), let $G_0,\dots,G_{M''-1}$ be the pairs that \ref{no-key-agreement-from-garbling:d:open} would open in turn. Exchanging $G$ with $G_t$ preserves $(F',Y,Z)$. Hence
+\[I(Y,Z:G\mid F')=\frac1{M''}\sum_{i<M''}I(Y,Z:G_i\mid F,G_0,\dots,G_{i-1})=\frac{I(Y,Z:G_0,\dots,G_{M''-1}\mid F)}{M''},\]
+and the numerator is at most $O(jn^2)+\Ent(Z)$.
+
+The mean in (d) is the sum, over the $2j$ views in $Y$, of the mutual information between that view and the preceding ones, given $F'$. By symmetry each term is at most $I(Y:G\mid F')$. Apply (c) with constant $Z$.
+\end{proof}
+
+The change that the rules in \ref{no-key-agreement-from-garbling:d:abort} make to each view is a function of that view and the state. Taking $j=1$ in part (d), we deduce that just before \ref{no-key-agreement-from-garbling:d:resample},
+\begin{equation}\label{no-key-agreement-from-garbling:eq:mi}I(a:b\mid S)=O(n^2/M'')=O(n^{-117}).\end{equation}
+
+\begin{corollary}\label{no-key-agreement-from-garbling:cor:close} After each step, the configurations of the ideal and hybrid executions are within statistical distance $O(n^{-54})$.
+\end{corollary}
+\begin{proof} By~\eqref{no-key-agreement-from-garbling:eq:mi} and Lemma~\ref{no-key-agreement-from-garbling:lem:kl}(c), each of the at most $n^4$ resamplings changes the distribution of the ideal configuration by $O(n^{-58})$. All other transitions are the same in both executions.
+\end{proof}
+
+Our applications of the corollary are to events that relate to one step. The sum of their probabilities over all steps differs by $O(n^{-50})$ between the two executions.
+
+\subsubsection{Weights}
+
+Since the weights at the start of each epoch are as small as they need to be for the message step, the thresholds do not rise from one message to the next.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:weights} The following hold for every state of positive probability.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item At the start of a message step, every query outside $\Def$ has weight below $\eps_2$. At its end, every such query has weight below $\eps_3$.
+\item At the start of a decoupling step, every query outside $\Def$ has weight below $\eps_4$.
+\item At the end of a decoupling step, plain queries outside $\Def$ and doubletons have weight at most $2\eps_1$, queries in $W$ have weight $O(n^{10}/M)$, and $|W|<2n/\eps_2$.
+\item Fix a query, and condition on the state at the end of a programming step. The probability that a random view did not hold the query at the start of the step, but came to hold it in \ref{no-key-agreement-from-garbling:p:run}, is below $\eps_3$. In this state the queries of $V'$ have weight $O(d\theta)$.
+\item Between steps, every deferred query has weight $O(\eps_5)$.
+\end{enumerate}
+\end{lemma}
+\begin{proof} We use induction on the steps. Aborts do not increase weights.
+
+(a) The first claim holds initially, and later by (c) and the closing step. In a message step the receiver's probabilities of holding queries do not increase, and \ref{no-key-agreement-from-garbling:m:learn} ends only when the sender's are below $\eps_3$.
+
+(b) After a message step this follows from (a). After a programming step, the queries of $V$ are deferred or have weight $0$, those of $W\setminus V$ are held only by views that held them before, and all others outside $\Def$ have weight below $\eps_2+\eps_3$, by (c) and (d).
+
+(c) The weights in the first claim are below $\eps_1$ in $F$, and so at most $2\eps_1$ after \ref{no-key-agreement-from-garbling:d:abort}(i). The second claim follows from (b) and \ref{no-key-agreement-from-garbling:d:abort}(ii). For the third, suppose that $W$ has a subset of size $h=2n/\eps_2$. Assign each query of the subset that a view holds to one entry of its list by which it is held. If an entry is assigned $y$ queries, then $y\le1+\binom y2$, and the view holds the $\binom y2$ doubletons of their garbled pairs. Taking expectations before the aborts of \ref{no-key-agreement-from-garbling:d:abort}(iii) gives $2n=h\eps_2\le n+\binom h2\cdot2\eps_1$, which is false.
+
+(d) A $\Hash$ or $\Garble$ query is drawn in \ref{no-key-agreement-from-garbling:p:run} with probability below $\eps_3$, by \ref{no-key-agreement-from-garbling:p:learn}. An $\Eval$ query becomes held only if its garbled pair matches a newly drawn circuit. Such a circuit has large type, so this has probability at most $nN^{-4}$. By Markov's inequality, a query of $V'$ is reserved with probability at most $d\theta$, and by (c) it was held with probability $O(n^{10}/M)=O(d\theta)$.
+
+(e) A query enters $\Def$ with weight $O(d\theta)=O(\eps_5)$. In a message step the sender's probability of holding it ends below $\eps_5$ and the receiver's does not increase. Neither increases in a later programming step, because circuits make no $\Eval$ queries. By \ref{no-key-agreement-from-garbling:d:abort}(ii), all decoupling steps together add $O(n^{14}/M)$ and multiply by at most $(1+4n^{-4})^{n^4}=O(1)$.
+\end{proof}
+
+\subsubsection{Deferred queries held by both parties}
+
+We cannot conclude just from the weights that examining a deferred query is unlikely to abort the receiver, because the query may be as heavy for the receiver as for the sender. The following bound is therefore needed.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:common} The expected number of aborts in examinations of deferred queries is $O(1/n)$.
+\end{lemma}
+\begin{proof} At the end of a programming step, a view holds at most $n+nd$ queries of $V'$, by Lemma~\ref{no-key-agreement-from-garbling:lem:basic}(b) and (c). The other view, which is independent, holds each of them with probability $O(d\theta)$, by Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(d). So they hold a common query of $V'$ with probability $O(nd^2\theta)=O(n^{-19})$.
+
+In the hybrid execution, a view never comes to hold a query that was deferred in an earlier step, by \ref{no-key-agreement-from-garbling:m:turn} and because circuits make no $\Eval$ queries. So, by Corollary~\ref{no-key-agreement-from-garbling:cor:close}, the two views ever hold a common deferred query with probability $O(n^{-15})$. An examination of a deferred query that both views hold aborts the receiver. Hence there is at most one such examination in the hybrid execution, and at most one in each message step of the ideal execution. By Corollary~\ref{no-key-agreement-from-garbling:cor:close} again, their expected number in the ideal execution is $O(n^{-15})$.
+
+Suppose that Alice is the sender and a deferred query $q$ is examined. Given the state, $b$ is aborted with probability $\beta[q]$, and both views hold $q$ with probability $\alpha[q]\beta[q]\ge\eps_5\beta[q]$. So the expected number of these aborts is $O(n^{-15}/\eps_5)$.
+\end{proof}
+
+\subsubsection{Operations and aborts}
+
+The number of operations will determine Eve's cost, and the aborts will contribute to her loss.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:aborts} The expected number of operations is $O(n^{405})$. The expected number of times that $a$ or $b$ is aborted outside \ref{no-key-agreement-from-garbling:m:turn} is $O(1/n)$.
+\end{lemma}
+\begin{proof} We count only aborts of views other than $\bot$. For these it suffices to show a bound of $O(n^{-2})$ for each message or closing step, apart from the aborts counted in Lemma~\ref{no-key-agreement-from-garbling:lem:common}, and of $O(n^{-5})$ for each other step.
+
+\emph{Message step.} If the sender holds an examined query $q\notin\Def$, then one more entry of its list is published. So the expected number of these examinations is at most $n/\eps_3$. By Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(a) each aborts the receiver with probability at most $4\eps_2$, and $n\eps_2/\eps_3=n^{-2}$. Together with the bound on $|W|$, this count also gives $\E|\Prog|=O(n^{163})$ at all times. Each deferred query is examined at most once.
+
+\emph{Decoupling step.} Each repetition in a learning phase publishes an entry of $D_a$ or $D_b$ with conditional probability at least $\eps_1$. So their expected number is at most $2n/\eps_1=2n^{401}$. The probabilities of aborts are as follows.
+\begin{itemize}
+\item In \ref{no-key-agreement-from-garbling:d:sample}, $O(Mn\eps_4)=O(n^{-14})$, by Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(b).
+\item In \ref{no-key-agreement-from-garbling:d:abort}(i), $O(n^2M''/M')=O(n^{-5})$, by Lemmas~\ref{no-key-agreement-from-garbling:lem:kl}(b) and~\ref{no-key-agreement-from-garbling:lem:info}(b).
+\item For \ref{no-key-agreement-from-garbling:d:abort}(ii), put $\xi=n^{-4}$. Let $y_q$ be the value of $\alpha[q]$ at the start of the step, and let $X_q$ be the number of Alice's $M$ sampled views that hold $q$ before the aborts of \ref{no-key-agreement-from-garbling:d:sample}. This number is binomial, so $\E\exp\bigl(\xi(X_q-(1+\xi)My_q)\bigr)\le1$. As there are $2^{O(n)}$ queries, the variable
+\[\Xi=\max\Bigl(0,\ \max_q\bigl(X_q-(1+\xi)My_q\bigr)\Bigr)\]
+has mean $O(n/\xi)=O(n^5)$. At least $(1-2\xi)M$ views are unopened in $F'$, and rule (i) only lowers $\alpha[q]$, so by symmetry
+\[\alpha[q]\le\frac{\E[X_q\mid F']}{(1-2\xi)M}\le(1+4\xi)y_q+\frac{2\,\E[\Xi\mid F']}M\]
+for all $q$. The same holds for Bob. By Markov's inequality the rule applies with probability $O(n^{-5})$.
+\item In \ref{no-key-agreement-from-garbling:d:abort}(iii), $O\bigl(\eps_1\E[\,|W|\cdot|W\cup\Prog|\,]\bigr)=O(n^{-78})$.
+\end{itemize}
+
+\emph{Programming step.} We have $|V\setminus V'|\le n/\theta$, so by Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(c) an abort in \ref{no-key-agreement-from-garbling:p:defer} has probability $O(n^{11}/(\theta M))=O(n^{-5})$. For \ref{no-key-agreement-from-garbling:p:learn}, take the published answers from a \emph{fresh} table, one that is distributed as $H$ and independent of the past. Until a view is aborted, no query of its list is published, so the publications do not change its runs on this table. The runs of $a$ and $b$ make at most $2n$ queries, and each published query is one of them with conditional probability at least $\eps_3$. So the expected number of publications is at most $2n/\eps_3$. Each causes an abort with probability at most $4\eps_1$.
+
+\emph{Closing step.} Imagine that the epoch is continued for $n^3$ decoupling steps, each followed by a programming step. Let $\chi(w)$ be the number of programmed queries in $D_w$, and put $\chi(\bot)=n+1$. Resampling preserves the expectations of $\chi(a)$ and $\chi(b)$, and no other transition decreases these numbers. A programming step increases $\chi$ for every view that holds a query of $W$. So after one of the $n^3$ decoupling steps, $a$ or $b$ holds a query of $W$ with probability at most $2(n+1)/n^3$.
+\end{proof}
+
+\subsection{The hybrid execution follows the real one}\label{no-key-agreement-from-garbling:sec:cons}
+
+We use the term \emph{decoy answers} for the answers that the hybrid execution publishes from the lists of decoys. They may disagree with the oracle, but we show that, with high probability, they do not affect the parties.
+
+\subsubsection{The coupling}
+
+Sample the table $H$. The parties receive the same coins in the real and hybrid executions. The first time a query $q$ is drawn, whether by a party or for publication, the hybrid execution \emph{reads} $H(q)$ and uses that value. Later draws of $q$, the decoys and the numbers $s$ and $t$ use independent \emph{auxiliary randomness}. Given the history, the unread entries are independent and have their original distributions, so the hybrid execution has the correct distribution.
+
+Between steps we also run the continuation \emph{on the table $H$}, meaning that each of its draws returns the table entry. We do not count these draws as reading by the execution. If $a,b\ne\bot$, the continuation has the correct distribution as well, since every query that has been read is then in $\Pub$, $D_a$ or $D_b$.
+
+A small set of queries that is chosen before the decoys is unlikely to be affected by decoy answers. The sets we consider are admissible in the following sense.
+
+\begin{definition}\label{no-key-agreement-from-garbling:def:adm} A random set $\cK$ of at most $n$ queries is \emph{admissible} if
+\begin{enumerate}[label=\textup{(\roman*)}]
+\item it contains the queries of the real execution, and the hidden queries that $\cO$ makes for each of its members;
+\item the table, the coins and $\cK$ are jointly independent of the auxiliary randomness.
+\end{enumerate}
+\end{definition}
+The smallest admissible set consists of the direct and hidden queries of the real execution, and we will not need any other until Appendix~\ref{no-key-agreement-from-garbling:sec:eve}. We define five \emph{bad events} with respect to a given admissible set.
+\begin{description}
+\item[(Collision)] Two labeled circuits of a large type have the same garbled circuit in $H$.
+\item[(Overflow)] There are more than $N$ operations.
+\item[(Guess)] The execution is about to answer, examine or program $\Eval(e)$, or to test a doubleton containing $e$, where $e$ is valid for some $z$ whose entry $H(\Garble(z))$ is unread. The event also occurs if a continuation is about to answer such a query without having drawn $\Garble(z)$ itself.
+\item[(Intersection)] One of $a$ and $b$ draws a query that the other holds, or is aborted in \ref{no-key-agreement-from-garbling:m:turn} for making such a query. We take Alice's runs in \ref{no-key-agreement-from-garbling:p:run} to precede Bob's.
+\item[(Decoy)] A decoy, when it is sampled, holds a query of $\cK\setminus\Def$.
+\end{description}
+The execution is \emph{good} as long as no bad event has occurred and neither $a$ nor $b$ has been aborted. In this definition, (Collision) counts from the start. If (Guess) occurs in a continuation, it counts from the time when that continuation is run.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:bad} For every admissible set, a bad event occurs with probability $O(n^{-10})$.
+\end{lemma}
+\begin{proof} A type has a collision with probability at most $2^{-2u}$, and at most $u^3$ types have a given $u$. So (Collision) has probability $O(1/N)$. The state determines the number of operations, so (Overflow) has probability $O(n^{-10})$ by Lemma~\ref{no-key-agreement-from-garbling:lem:aborts} and Corollary~\ref{no-key-agreement-from-garbling:cor:close}. Before it occurs, the execution and its continuations use $O(N)$ garbled pairs. Unread $\Garble$ entries have large type, so each garbled pair causes (Guess) with probability at most $2^u\cdot2^{-4u}\le N^{-3}$.
+
+By Corollary~\ref{no-key-agreement-from-garbling:cor:close} we may bound (Intersection) in the ideal execution. In a message step the sender makes at most $n$ queries, counting those of all its runs. Given the state at the start, they are independent of the receiver's view at the start, and the receiver comes to hold nothing new. So the step contributes $O(n\eps_5)$, by Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(a) and (e). In \ref{no-key-agreement-from-garbling:p:run} the views are independent and draw only $\Hash$ and $\Garble$ queries, which contributes $O(n\eps_3)$ by Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(c) and (d). The total is $O(n^{-12})$.
+
+Given the state, the decoys are independent of $\cK$. So (Decoy) has probability at most $2Mn\eps_4=2n^{-14}$ in each decoupling step, by Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(b).
+\end{proof}
+
+\subsubsection{Good executions}
+
+We show that in a good execution, a party's answer to a query of $\cK$ always agrees with the answer of the oracle.
+
+\begin{definition}\label{no-key-agreement-from-garbling:def:value} The \emph{value} of a programmed query $\Eval(e)$ is $H(\Eval(e))$ if $e$ is invalid, and otherwise the output of its programming run.
+\end{definition}
+By part~(b) of the next lemma, the value is well defined in a good execution once the programming runs have been made. The lemma describes how the private lists are related to the table, and it applies to all queries, including those whose answers depend on decoy answers.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:lists} The following hold as long as the execution is good.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item Every draw returns the table entry. If $H(\Garble(z))$ has been read, then $(z,H(\Garble(z)))$ is a public circuit, or a private circuit of exactly one of $a$ and $b$.
+\item Suppose that a non-public query $\Eval(e)\notin\Prog$ is about to be answered, examined or programmed. If $e$ is invalid, it matches no private circuit of $a$ or $b$. If it is valid for $z$, then $(z,H(\Garble(z)))$ is a private circuit of $a$ or $b$, it is the only one that $e$ matches, and $\Eval(e)$ is in neither private list.
+\item Once a query is programmed, every answer that a party or a continuation gives to this query, and its published answer, is its value or a decoy answer.
+\end{enumerate}
+\end{lemma}
+\begin{proof} We use induction on time. Only non-public queries are drawn or published. If one of them is in the private list of a party, then
+\begin{itemize}
+\item the other party does not draw it, since that would be (Intersection);
+\item if it is published, it is published with the answer in that list, since otherwise \ref{no-key-agreement-from-garbling:m:learn}, \ref{no-key-agreement-from-garbling:d:sample} or \ref{no-key-agreement-from-garbling:p:learn} would abort the party's view.
+\end{itemize}
+So no query is drawn twice, and (a) follows.
+
+(b) By (a), a garbled pair that matches a private circuit of $a$ or $b$ is valid for it. Conversely, let $e$ be valid for $z$. Since (Guess) has not occurred, $H(\Garble(z))$ has been read. The resulting circuit is not public, because $\Eval(e)$ is not public. So it is a private circuit of one party, its type is large, and it is unique since (Collision) does not occur. If a party had drawn $\Eval(e)$ earlier, then by the same argument the circuit was at that time a private circuit of the other party, and (Intersection) occurred.
+
+(c) If $e$ is invalid, then by (b) there is no programming run, and every answer other than a decoy answer comes from a draw. If $e$ is valid, then by (b) exactly one party makes a run and has the query in its list. The two facts at the start of the proof then apply.
+\end{proof}
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:real} The following hold as long as the execution is good.
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item Every answer that a party gives to a query in $\cK$, and the value of every programmed query in $\cK$, is the answer of $\cO$. If a circuit is run for such a query, the run is the one that $\cO$ makes. In particular the messages and keys are those of the real execution.
+\item Between steps, $Q(S,a,b)$ consists of the queries that the parties make in the remaining rounds of the real execution, together with the hidden queries of those among them that are not in $\Prog$.
+\end{enumerate}
+\end{lemma}
+\begin{proof} No query of $\cK$ has a decoy answer, since such an answer is published only for a query outside $\Def$ that a decoy held when it was sampled. So by Lemma~\ref{no-key-agreement-from-garbling:lem:lists}(a), the $\Hash$ and $\Garble$ queries in $\cK$ are answered correctly. Let $\Eval(e)\in\cK$. The hidden queries are in $\cK$, so a run of the circuit that $\cO$ selects for $e$ is the run that $\cO$ makes. There are three cases.
+\begin{itemize}
+\item \emph{The query is programmed.} Its value is correct by Lemma~\ref{no-key-agreement-from-garbling:lem:lists}(b), and it is answered by this value by Lemma~\ref{no-key-agreement-from-garbling:lem:lists}(c).
+\item \emph{It is not programmed, and $e$ matches a public circuit.} Suppose that the earliest such circuit came from a decoy. When that view was sampled, $\Eval(e)$ was neither public nor deferred, and the view held it, so (Decoy) occurred. Hence $e$ is valid for this circuit. It is the one that $\cO$ selects, by the order of the initial publications if the type is small, and because (Collision) does not occur if it is large.
+\item \emph{It is neither programmed nor public.} Apply Lemma~\ref{no-key-agreement-from-garbling:lem:lists}(b). If $e$ is invalid, the answer is the table entry. If it is valid, the party runs the correct circuit, since otherwise it would draw a query that the other party holds.
+\end{itemize}
+By induction the parties make the queries of the real execution, which proves (a). The same three cases apply to a continuation. In the third, a valid garbled pair matches the correct circuit in the common list, since (Guess) does not occur. So the continuation follows the real execution, and makes the hidden queries of exactly those $\Eval$ queries that are not programmed.
+\end{proof}
+
+We now state these results in the form used in Appendix~\ref{no-key-agreement-from-garbling:sec:deferred}.
+
+\begin{corollary}\label{no-key-agreement-from-garbling:cor:shrink} Consider a decoupling or programming step of the ideal execution. Take a fresh table, distributed as $H$ and independent of the past, and use it for the first draw of each query in the step. Let $Q$ and $Q'$ be the query sets of the continuations on this table at the start and at the end of the step, before any resampling. Then $\Pr[Q'\not\subseteq Q]=O(n^{-10})$, where the probability includes the choice of the starting configuration.
+\end{corollary}
+\begin{proof} By Corollary~\ref{no-key-agreement-from-garbling:cor:close} we may start from the hybrid configuration. As the fresh table take $H$, with each entry that has been read replaced by the value that its next draw would return. If a view is $\bot$ at the end of the step, then $Q'$ is empty. Otherwise neither view has been aborted so far, since the hybrid execution does not resample, and neither continuation uses a replaced entry. So the execution is good unless a bad event has occurred. The step leaves the remaining rounds unchanged and can only enlarge $\Prog$, so Lemma~\ref{no-key-agreement-from-garbling:lem:real}(b) then gives $Q'\subseteq Q$. Apply Lemma~\ref{no-key-agreement-from-garbling:lem:bad}.
+\end{proof}
+
+The continuation in this corollary runs on the same table as the step. Given the history up to the end of the step, $Q'$ is nevertheless distributed as in Definition~\ref{no-key-agreement-from-garbling:def:cont}, since either it is empty or every entry that the step has used belongs to a query in $\Pub$, $D_a$ or $D_b$.
+
+\subsection{The parties avoid deferred queries}\label{no-key-agreement-from-garbling:sec:deferred}
+
+It remains to bound the probability of an abort in \ref{no-key-agreement-from-garbling:m:turn}. We show that if the continuation makes a query that is about to be deferred, then, except with small probability, one of the parties can predict this from its own view and reserves the query on that basis. Except in Lemma~\ref{no-key-agreement-from-garbling:lem:noabort}, probabilities are taken over the ideal execution.
+
+\subsubsection{The potential}
+
+Let $S$ be a state between steps. We define a function of a tuple of views $Y=(a_1,b_1,\dots,a_d,b_d)$ and a set $X$ of queries by
+\[\psi_S(Y,X)=\min\Bigl(1,\ \sum_{i,j\in[d]}\Pr\bigl[Q(S,a_i,b_j)\cap X\ne\emptyset\bigr]\Bigr).\]
+For a view $w$, let $X_S(w)$ be the set of queries outside $\Def$ that $w$ holds and that have weight below $\eps_4$. For a random view $w$ and a fixed set $Q$ of at most $n$ queries,
+\begin{equation}\label{no-key-agreement-from-garbling:eq:meet}\Pr[Q\cap X_S(w)\ne\emptyset]\le n\eps_4.\end{equation}
+
+\begin{definition}\label{no-key-agreement-from-garbling:def:pot} Let $a_1,\dots,a_d\sim\alpha$, $b_1,\dots,b_d\sim\beta$ and a random view $w$ be independent. The \emph{potential} of $S$ is
+\[\Phi(S)=\E\,\psi_S\bigl(Y,X_S(w)\bigr).\]
+If $S$ is the state at the end of a decoupling step, we also put $\Psi(S)=\E\sum_{q\in V}\psi_S(Y,\{q\})$.
+\end{definition}
+
+We interpret $\Phi$ informally as the probability that one of the $d^2$ continuations makes a query that an independent view holds, and $\Psi$ as the number of distinct queries of $V$ that they make. By~\eqref{no-key-agreement-from-garbling:eq:meet}, $\Phi\le d^2n\eps_4=n^{-50}$. After a message step, Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(a) improves this bound to
+\begin{equation}\label{no-key-agreement-from-garbling:eq:start}\Phi\le d^2n\eps_3=n^{-60}.\end{equation}
+We show that from then on each step of the epoch adds only about this much to the mean of $\Phi$, and deduce that the mean of $\Psi$ is much smaller than $d^2$. In Lemma~\ref{no-key-agreement-from-garbling:lem:reserved} we go from this estimate to a bound for the queries that neither party reserves.
+
+\subsubsection{The effect of a decoupling step}
+
+Fix the state $S$ at the start of a decoupling step. We take the draws of the step from a fresh table $H$. Following Lemma~\ref{no-key-agreement-from-garbling:lem:info}, let $Y$ consist of the first $d$ views of each party after \ref{no-key-agreement-from-garbling:d:sample}. Let $g$ be $a_{d+1}$ or $b_{d+1}$, each with probability $1/2$. Given $F'$ and all $2M$ views, the entries of $H$ for unpublished queries are still fresh, meaning that they are independent and have their original distributions.
+
+For $i,j\in[d]$ and a table $H'$, let $Q_{ij}(H')$ be the set $Q(S,a_i,b_j)$ for the continuation on $H'$. Note that this continuation uses the old state $S$. A query is \emph{foreign to $(i,j)$} if it is plain and outside $\Def$, and just after \ref{no-key-agreement-from-garbling:d:sample} it is held by one of the $2M$ views other than $a_i$ and $b_j$.
+
+The quantity $\Phi(S)$ can be thought of as a bound on the probability that some $Q_{ij}(H)$ meets $X_S(g)$. To bound the potential after the step, we want to replace $g$ by a view that is sampled independently, given the new state. However, $H$ shows which published answers were taken from the views, and as a result the sets $Q_{ij}(H)$ reveal too much information about $g$. For this reason, we approximate them by sets $\hat Q_{ij}$ that depend only on $F$, $Y$, a small set $Z$ and fresh entries. We must include the set $Z$ because the choice of which foreign queries are published also depends on $g$. Using this set, we can discard the continuations that make an unpublished foreign query, so that the other continuations behave as if all foreign queries had been published. We turn to the precise definitions.
+\begin{itemize}
+\item Let $H^F$ be $H$, overwritten with the answers published in the step.
+\item A query $q$ is \emph{frequent} if it is plain, outside $\Def$ and unpublished in $F$, and
+\[\sum_{i,j}\Pr\bigl[q\in Q_{ij}(H^F)\bigm|F,Y\bigr]\ge n^{-200}.\]
+Let $Z$ be the set of frequent queries held by a view that is not in $Y$ and is unopened in $F$.
+\item Let $\hat Q_{ij}=\emptyset$ if $Q_{ij}(H^F)$ contains a frequent query that is foreign to $(i,j)$, and $\hat Q_{ij}=Q_{ij}(H^F)$ otherwise. The set of frequent queries foreign to $(i,j)$ is determined by $(F,Y,Z)$.
+\item Define $\hat\psi(X)=\min\bigl(1,\sum_{i,j}\Pr[\hat Q_{ij}\cap X\ne\emptyset\mid F,Y,Z]\bigr)$.
+\end{itemize}
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:approx} For every state $S$ at the start of a decoupling step,
+\begin{enumerate}[label=\textup{(\alph*)}]
+\item $\Pr[\hat Q_{ij}\ne Q_{ij}(H)]=O(n^{-14})$ for all $i,j\in[d]$;
+\item $\Ent(Z)=O(n^{55})$;
+\item $\E\,\hat\psi(X_S(g))\le\Phi(S)+O(n^{-64})$.
+\end{enumerate}
+\end{lemma}
+\begin{proof} A superscript $0$ refers to the views as sampled, before the aborts of \ref{no-key-agreement-from-garbling:d:sample}. These views are independent of each other and of $H$. Each $Q_{ij}(H')$ is empty or equal to $Q^0_{ij}(H')$. By Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(b), $X_S(w)$ contains all queries outside $\Def$ that $w$ holds.
+
+(a) The continuation does not use the table entries of queries in the lists of $a_i$ and $b_j$, and elsewhere $H^F$ differs from $H$ only on foreign queries. So $\hat Q_{ij}=Q_{ij}(H)$ unless $Q_{ij}(H)$ contains a foreign query. The other sampled views are independent of $Q^0_{ij}(H)$, and the expected number of them that hold a given query is at most $2M$ times its weight in $S$. So, by Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(b), $Q_{ij}(H)$ contains a foreign query with probability at most $2Mn\eps_4=2n^{-14}$.
+
+(b) The set of frequent queries is a function of $(F,Y)$ and has at most $d^2n^{201}$ members, each of weight below $\eps_1$ in $F$. So a view with the distribution of $g$ given $F$, but independent of $Y$, holds one of them with probability at most $d^2n^{201}\eps_1=n^{-105}$. By Lemmas~\ref{no-key-agreement-from-garbling:lem:kl}(a) and~\ref{no-key-agreement-from-garbling:lem:info}(a), $g$ itself holds one with probability $O(n^{-105}+dn^2/M')=O(n^{-77})$. By symmetry, $\E|Z|\le2Mn\cdot O(n^{-77})=O(n^{54})$. Finally, $Z$ has a prefix-free description of $O(n(|Z|+1))$ bits.
+
+(c) Apply the rule of \ref{no-key-agreement-from-garbling:d:sample} to the $2M-1$ sampled views other than $g^0$. Let $H^*$ be $H$, overwritten with the answers to the plain queries outside $\Def$ that the surviving views hold. Given which party $g$ belongs to, $g^0$ is independent of $H$, $H^*$ and the other sampled views. If $g\ne\bot$, the same views survive as in \ref{no-key-agreement-from-garbling:d:sample}. Then $H^F$ and $H^*$ differ only on queries that $g$ holds and on unpublished queries that other views hold.
+
+Suppose that $\hat Q_{ij}$ meets $X_S(g)$, so that none of $a_i$, $b_j$ and $g$ is $\bot$. We claim that one of the following events occurs.
+\begin{enumerate}[label=\textup{(\roman*)}]
+\item $Q^0_{ij}(H)$ meets $X_S(g^0)$.
+\item $Q^0_{ij}(H^*)$ differs from $Q^0_{ij}(H)$ and meets $X_S(g^0)$.
+\item $Q_{ij}(H^F)$ contains an unpublished foreign query that is not frequent.
+\end{enumerate}
+Indeed, if (iii) fails, then $Q_{ij}(H^F)$ contains no unpublished foreign query, because $\hat Q_{ij}\ne\emptyset$. So the continuations on $H^F$ and $H^*$ agree up to and including their earliest query in $X_S(g)$, which gives (i) or (ii).
+
+As in (a), the two sets in (ii) differ with probability at most $2Mn\eps_4$, and this event does not involve $g^0$. So (ii) has probability $O(Mn^2\eps_4^2)$, and the sum over all $i,j$ is $O(n^{-64})$. Given $F$ and all sampled views, the unpublished entries are fresh, so $Q_{ij}(H^F)$ has the same distribution as it has given $(F,Y)$. The lists contain at most $2Mn$ queries, so the probabilities of (iii) sum to at most $2Mn\cdot n^{-200}=2n^{-69}$.
+
+Let $B$ be the number of pairs $(i,j)$ for which (i) occurs. Conditioning on all sampled views, on $g$ and on $F$ leaves the unpublished entries fresh. Hence
+\[\E\,\hat\psi(X_S(g))\le\E\min\bigl(1,\E[B\mid F,g^0,\text{all sampled views}]\bigr)+O(n^{-64}).\]
+By Jensen's inequality the first term is at most $\E\min(1,\E[B\mid Y^0,g^0])=\Phi(S)$.
+\end{proof}
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:decouple} If $S$ and $S'$ are the states before and after a decoupling step, then
+\[\E\,\Phi(S')\le(1+n^{-4})\,\E\,\Phi(S)+O(n^{-60})\qquad\text{and}\qquad\E\,\Psi(S')\le2n^{146}\,\E\,\Phi(S)+O(n^{86}).\]
+\end{lemma}
+\begin{proof} Expectations now include the choice of $S$.
+
+\emph{Step 1: replacing $g$.} Let $w$ be a fresh sample from the distribution of $g$ given $F'$. By Lemmas~\ref{no-key-agreement-from-garbling:lem:info}(c) and~\ref{no-key-agreement-from-garbling:lem:approx}(b), $I(Y,Z:g\mid F')=O(n^{55}/M'')=O(n^{-64})$. The function $\hat\psi$ is determined by $(F,Y,Z)$. So Lemma~\ref{no-key-agreement-from-garbling:lem:kl}(a) with $\xi=n^{-4}$ and Lemma~\ref{no-key-agreement-from-garbling:lem:approx}(c) give
+\begin{equation}\label{no-key-agreement-from-garbling:eq:hat}\E\,\hat\psi(X_S(w))\le(1+n^{-4})\,\E\,\Phi(S)+O(n^{-60}).\end{equation}
+
+\emph{Step 2: passing to the new state.} Apply the rules of \ref{no-key-agreement-from-garbling:d:abort} to each of the views in $Y$ and to $w$, and call the results $Y'$ and $w'$. Then $w'$ is a random view for $S'$, and every query outside $\Def$ that it holds is in $X_S(w)$. Let $Q'_{ij}=Q(S',a'_i,b'_j)$, on the table $H$, and let $E_{ij}$ be the event $Q'_{ij}\not\subseteq\hat Q_{ij}$. By symmetry, Corollary~\ref{no-key-agreement-from-garbling:cor:shrink} applies to $a_i$ and $b_j$ as they were sampled, and $Q'_{ij}$ is empty if \ref{no-key-agreement-from-garbling:d:sample} aborts either of them. With Lemma~\ref{no-key-agreement-from-garbling:lem:approx}(a) this gives $\Pr[E_{ij}]=O(n^{-10})$. Since the unpublished entries are fresh, for every set $X$ we have
+\begin{equation}\label{no-key-agreement-from-garbling:eq:pass}\psi_{S'}(Y',X)\le\hat\psi(X)+\sum_{i,j}\Pr\bigl[E_{ij}\text{ and }Q'_{ij}\cap X\ne\emptyset\bigm|F',Y,Z\bigr].\end{equation}
+Take $X=X_{S'}(w')$. Given $F'$, the view $w'$ is independent of $E_{ij}$ and $Q'_{ij}$. So by~\eqref{no-key-agreement-from-garbling:eq:meet},
+\begin{equation}\label{no-key-agreement-from-garbling:eq:one}\E\,\psi_{S'}\bigl(Y',X_{S'}(w')\bigr)\le\E\,\hat\psi(X_S(w))+O(d^2n^{-10}\cdot n\eps_4).\end{equation}
+Next sum~\eqref{no-key-agreement-from-garbling:eq:pass} over $X=\{q\}$ with $q\in V$. The view $w'$ holds each such query with probability at least $\eps_4$, and holds at most $n$ of them, by Lemma~\ref{no-key-agreement-from-garbling:lem:basic}(c). If it holds $q$, then $\hat\psi(\{q\})\le\hat\psi(X_S(w))$. Hence
+\begin{equation}\label{no-key-agreement-from-garbling:eq:two}\E\sum_{q\in V}\psi_{S'}(Y',\{q\})\le\frac n{\eps_4}\,\E\,\hat\psi(X_S(w))+O(d^2n^{-10}\cdot n).\end{equation}
+
+\emph{Step 3: replacing $Y$.} By Lemmas~\ref{no-key-agreement-from-garbling:lem:info}(d) and~\ref{no-key-agreement-from-garbling:lem:kl}(c), the pair $(S',Y')$ is within statistical distance $O(dn/\sqrt{M''})=O(n^{-11})$ of one in which the $2d$ views are independent given $S'$. For fixed $(S',Y')$, the left sides of \eqref{no-key-agreement-from-garbling:eq:one} and~\eqref{no-key-agreement-from-garbling:eq:two} are at most $d^2n\eps_4$ and $d^2n$. So they differ from $\E\,\Phi(S')$ and $\E\,\Psi(S')$ by no more than the error terms of these two inequalities, which are $O(n^{-60})$ and $O(n^{85})$. Now apply~\eqref{no-key-agreement-from-garbling:eq:hat}.
+\end{proof}
+
+\subsubsection{The effect of a programming step}
+
+The mean of the potential does not grow by much during a programming step either.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:program} If $S$ and $S'$ are the states before and after a programming step, then $\E\,\Phi(S')\le\E\,\Phi(S)+O(n^{-60})$.
+\end{lemma}
+\begin{proof} Probabilities include the choice of $S$. Sample $Y$ and $w$ as in the definition of $\Phi(S)$. Apply the step to all these views, with the same published answers and independent private draws, and call the results $Y'$ and $w'$. The announcements of the step do not depend on the views, so $Y'$ and $w'$ are distributed as in the definition of $\Phi(S')$. A query in $X_{S'}(w')$ is not in $V$. So it is in $X_S(w)$, or it is \emph{new}: the view came to hold it in \ref{no-key-agreement-from-garbling:p:run}.
+
+Fix $i$ and $j$, and couple $Q=Q(S,a_i,b_j)$ with $Q'=Q(S',a'_i,b'_j)$ as in Corollary~\ref{no-key-agreement-from-garbling:cor:shrink}, independently of $w$ and its draws. If $Q'$ meets $X_{S'}(w')$ but $Q$ does not meet $X_S(w)$, then either $Q'\not\subseteq Q$ and $Q'$ meets $X_S(w)$, or $Q'$ contains a new query. By Corollary~\ref{no-key-agreement-from-garbling:cor:shrink}, \eqref{no-key-agreement-from-garbling:eq:meet} and Lemma~\ref{no-key-agreement-from-garbling:lem:weights}(d), these events have probability $O(n^{-10}\cdot n\eps_4+n\eps_3)=O(n^{-154})$. Let $\eta_{ij}$ be their probability given $(S,Y,w)$. By Jensen's inequality,
+\[\E\bigl[\psi_{S'}(Y',X_{S'}(w'))\bigm|S,Y,w\bigr]\le\psi_S(Y,X_S(w))+\sum_{i,j}\eta_{ij},\]
+and the last sum has mean $O(d^2n^{-154})=O(n^{-60})$.
+\end{proof}
+
+\subsubsection{Reserved queries}
+
+We now deduce that the parties are unlikely to make a deferred query that neither of them has reserved.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:reserved} Let $(S,a,b)$ be the configuration at the start of a programming step. The probability that $Q(S,a,b)$ contains a query of $V'$ that neither $a$ nor $b$ reserves in \ref{no-key-agreement-from-garbling:p:defer} is $O(n^{-5})$. Here a reservation counts even if the view is then aborted.
+\end{lemma}
+\begin{proof} An epoch has at most $n^3$ decoupling steps. So~\eqref{no-key-agreement-from-garbling:eq:start} and Lemmas~\ref{no-key-agreement-from-garbling:lem:decouple} and~\ref{no-key-agreement-from-garbling:lem:program} give $\E\,\Phi=O(n^{-57})$ throughout, and $\E\,\Psi(S)=O(n^{89})$.
+
+Fix $S$ and $q\in V'$, and sample $Y$ as in Definition~\ref{no-key-agreement-from-garbling:def:pot}. Let $p_{ij}$ be the probability that $q\in Q(S,a_i,b_j)$, given $Y$, and let $p$ be the sum of all $p_{ij}$. Then $\psi_S(Y,\{q\})=\min(1,p)\ge p/(1+p)$, so by symmetry
+\[\E\,\psi_S(Y,\{q\})\ge d^2\,\E\frac{p_{11}}{1+p}.\]
+Condition on views $a_1$ and $b_1$ neither of which reserves $q$. The other terms $p_{1j}$ and $p_{i1}$ then have mean below $1/d$, and those with $i,j>1$ have mean below $\theta\le1/d^2$. So $1+p$ has mean at most $5$, and by Jensen's inequality $1/(1+p)$ has mean at least $1/5$. Hence $\E\,\psi_S(Y,\{q\})$ is at least $d^2/5$ times the probability that $q\in Q(S,a,b)$ and neither view reserves $q$. Summing over $q$ bounds the probability in the lemma by $5\,\E\,\Psi(S)/d^2=O(n^{-5})$.
+\end{proof}
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:noabort} For every admissible set, the hybrid execution is good throughout with probability $1-O(1/n)$.
+\end{lemma}
+\begin{proof} By Lemmas~\ref{no-key-agreement-from-garbling:lem:bad} and~\ref{no-key-agreement-from-garbling:lem:aborts} and Corollary~\ref{no-key-agreement-from-garbling:cor:close}, it suffices to consider the event that the execution is good until the sender is aborted in \ref{no-key-agreement-from-garbling:m:turn}, for making a deferred query $q$ that it does not hold.
+
+Unless (Intersection) occurs, the receiver does not hold $q$ either. So neither party reserved it in the programming step that deferred it. By Lemma~\ref{no-key-agreement-from-garbling:lem:real}, $q$ is a query of the real execution in a round after that step, and so it belongs to the continuation at the start of that step. By Lemma~\ref{no-key-agreement-from-garbling:lem:reserved} and Corollary~\ref{no-key-agreement-from-garbling:cor:close}, this has probability $O(n^{-5})$ for each of the at most $n^4$ programming steps.
+\end{proof}
+
+\subsection{The eavesdropper}\label{no-key-agreement-from-garbling:sec:eve}
+
+Eve reproduces the states of the hybrid execution from the real transcript. In doing so she faces a single difficulty, the value of a programmed query. A programming run may use decoy answers, whereas the oracle runs the circuit with the true answers. If Eve knows the circuit, she can make the run herself. In order to learn the circuits for which this makes a difference, she repeats the simulation from beginning to end, with fresh decoys.
+
+\subsubsection{The algorithm}
+
+Eve chooses $\ell\in[n^2]$ uniformly and performs $\ell$ successive \emph{iterations} of the simulation, each one on the same transcript and with independent coins. She \emph{knows} a labeled circuit $z$ once she has, in any iteration, asked $\Garble(z)$ or received $z$ from $\Reveal$. Either way she also has $H(\Garble(z))$.
+
+In each iteration she asks $\Garble(z)$ for all $z$ of small type to obtain the initial state, and from there she follows the steps of Appendix~\ref{no-key-agreement-from-garbling:sec:ideal}. She computes $\alpha$, $\beta$ and all public choices from the state, takes the messages from the transcript, and samples $s$, $t$ and the decoys herself. Her simulation applies the rule of \ref{no-key-agreement-from-garbling:d:sample} only to the decoys and implements the remaining actions as follows.
+\begin{description}
+\item[Programming $\Eval(e)$.] She asks $\Reveal(e,e')$ for every $e'\ne e$ such that she has programmed $\Eval(e')$ before, in any iteration. If $e$ is now valid for a labeled circuit that she knows, she runs the first such circuit, taking answers from $\Pub$, or else from $\cO$. Otherwise she asks $\Eval(e)$. She stores the result.
+\item[Publishing a query.] In \ref{no-key-agreement-from-garbling:d:learn}, if a decoy holds the query, she takes the answer from its list. Otherwise she asks $\cO$ if it is a $\Hash$ or $\Garble$ query, and uses the result stored in this iteration if it is an $\Eval$ query.
+\item[Choosing $q'$ in \ref{no-key-agreement-from-garbling:m:learn}.] If $q=\Eval(e)\notin\Prog$, she asks $\Reveal(e,e')$ for every $\Eval(e')\in\Prog$ and, provided some $z$ is returned, takes $q'=\Garble(z)$ for the first such $z$. In all other cases $q'=q$.
+\item[Testing $\{e,e'\}$.] She publishes, in the prescribed order, the private circuits of decoys that both garbled pairs match, and also the circuit $z$ returned by $\Reveal(e,e')$, if there is one and $\Garble(z)\notin\Pub$.
+\end{description}
+An iteration stops early if it would exceed $N$ operations or reach a state that has probability $0$ in the ideal execution. If iteration $\ell$ is completed, Eve samples a view from the final $\alpha$ and outputs its key. If that iteration stops early, her output is the empty string.
+
+There are at most $n^2N$ operations in all. Each takes $O(n^2N)$ queries of length $O(n)$, and the initial state costs $O(N\log^4N)$ in each iteration. So the cost is $O(n^5N^2)=O(n^{835})$.
+
+\subsubsection{Analysis}
+
+For the analysis, imagine that all $n^2$ iterations are performed. The queries that Eve programmed in earlier iterations do not depend on the coins of the current iteration. This allows us to add a few of them to the admissible set. For $i\in[n^2]$, let $\cK_i$ be the smallest set of queries that contains
+\begin{itemize}
+\item the queries of the real execution;
+\item the hidden queries that $\cO$ makes for each of its members;
+\item for each member $\Garble(z)$, the earliest query $\Eval(e)$ with $e$ valid for $z$ that Eve programs before iteration $i$, if there is one.
+\end{itemize}
+We say that iteration $i$ is \emph{exceptional} if, for some $\Garble(z)\in\cK_i$, it is the earliest iteration in which Eve programs a query $\Eval(e)$ with $e$ valid for $z$. By the \emph{$i$-th hybrid execution} we mean the one coupled with the real execution as in Appendix~\ref{no-key-agreement-from-garbling:sec:cons}, which samples the decoys and the numbers $s$ and $t$ with the coins of iteration $i$.
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:closure} The set $\cK_i$ is admissible for the $i$-th hybrid execution, and at most $n$ iterations are exceptional.
+\end{lemma}
+\begin{proof} The set does not depend on the coins of iteration $i$. Charge the hidden queries of a member given by the third clause of the definition to its query $\Garble(z)$, which has the same type. As in Lemma~\ref{no-key-agreement-from-garbling:lem:basic}(b), there are then at most $n/3$ members given by the first two clauses, and so at most $n/3$ given by the third. The sets $\cK_i$ increase with $i$, and each query $\Garble(z)\in\cK_{n^2}$ makes at most one iteration exceptional.
+\end{proof}
+
+\begin{lemma}\label{no-key-agreement-from-garbling:lem:eve} Suppose that iteration $i$ is not exceptional, and that the $i$-th hybrid execution is good throughout for the set $\cK_i$. Then iteration $i$ is completed and has the same final state as that execution.
+\end{lemma}
+\begin{proof} We show by induction on time that the states agree, that Eve's stored results are the values of the programmed queries, and that
+\begin{equation}\label{no-key-agreement-from-garbling:eq:known}\text{for each private circuit $(z,\tilde C)$ of $a$ or $b$, Eve knows $z$ or $\Garble(z)\in\cK_i$.}\end{equation}
+The iteration then does not stop early, since (Overflow) does not occur and every state of the hybrid execution is possible in the ideal one.
+
+\emph{Rounds.} By Lemma~\ref{no-key-agreement-from-garbling:lem:real}(a), the message is the real one and all direct and hidden queries of the round are in $\cK_i$.
+
+\emph{Decoys and publications.} Since $a$ and $b$ are not aborted in \ref{no-key-agreement-from-garbling:d:sample}, they cause no abort of a decoy. So Eve has the same decoys as the execution. Only these are opened. By Lemma~\ref{no-key-agreement-from-garbling:lem:lists}, a published answer that is not a decoy answer is the table entry for a $\Hash$ or $\Garble$ query, and the value for an $\Eval$ query.
+
+\emph{The choice of $q'$.} By Lemma~\ref{no-key-agreement-from-garbling:lem:lists}(b), $e$ is valid for $z$ exactly when it matches a private circuit $(z,\tilde C)$ of a party. That party is the sender, since the receiver is not aborted. So Eve finds the same $q'$.
+
+\emph{Tests.} If $e$ and $e'$ match a private circuit $(z,\tilde C)$ of $a$ or $b$, then both are valid for $z$, and $\Reveal$ returns $z$ since (Collision) does not occur. Conversely, suppose that it returns $z$ and $\Garble(z)\notin\Pub$. Since (Guess) does not occur, Lemma~\ref{no-key-agreement-from-garbling:lem:lists}(a) shows that $z$ belongs to a private circuit of $a$ or $b$ that both garbled pairs match.
+
+\emph{Programming $\Eval(e)$.} If $e$ is invalid, Eve obtains the table entry, which is the value. Otherwise, by Lemma~\ref{no-key-agreement-from-garbling:lem:lists}(b), $e$ is valid for a unique $z$, which belongs to a private circuit of one party.
+\begin{itemize}
+\item Suppose that Eve knows $z$ after her $\Reveal$ queries. The party's run takes its answers from $\Pub$, or else uses table entries, and so does Eve's. (The answers published in \ref{no-key-agreement-from-garbling:p:learn} are table entries, so the time of the run is immaterial.) Hence she obtains the value, and she knows every circuit that the run adds to the party's list.
+\item Suppose that she does not. Then $\Garble(z)\in\cK_i$ by~\eqref{no-key-agreement-from-garbling:eq:known}, and she has not programmed $\Eval(e')$ for any other garbled pair $e'$ that is valid for $z$, in any iteration. Since iteration $i$ is not exceptional, she programmed $\Eval(e)$ in an earlier iteration, and so $\Eval(e)\in\cK_i$. By Lemma~\ref{no-key-agreement-from-garbling:lem:real}(a), the value is the answer of $\cO$, and the queries of the run are in $\cK_i$.\qedhere
+\end{itemize}
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{no-key-agreement-from-garbling:thm:main}] Let $(S,a,b)$ be the final configuration of the $\ell$-th hybrid execution, and let $a'$ be a fresh sample from $\alpha$. The number $\ell$ is independent of the $n^2$ iterations. So by Lemmas~\ref{no-key-agreement-from-garbling:lem:noabort} and~\ref{no-key-agreement-from-garbling:lem:closure}, the hypotheses of Lemma~\ref{no-key-agreement-from-garbling:lem:eve} hold for $i=\ell$ with probability $1-O(1/n)$. In that case $S$ contains the real transcript, $k_A$ and $k_B$ are the keys of $a$ and $b$, and we may take $k_E$ to be the key of $a'$. In the ideal execution, $(S,a,b)$ and $(S,a',b)$ have the same distribution, by Lemma~\ref{no-key-agreement-from-garbling:lem:basic}(a). By Corollary~\ref{no-key-agreement-from-garbling:cor:close}, the statistical distance between $(\trans,k_A,k_B)$ and $(\trans,k_E,k_B)$ is therefore $O(1/n)$. So Eve breaks the protocol with loss $O(1/n)$ at cost $O(n^{835})$, which suffices by Section~\ref{app:garbling-theorems}.
+\end{proof}
+
+\begin{remark}[evaluation gates]\label{no-key-agreement-from-garbling:rem:eval} The proof does not settle Open Problem~\ref{prob:garbling}, as several of its steps depend on the absence of $\Eval$ gates. This absence is used mainly in Lemmas~\ref{no-key-agreement-from-garbling:lem:weights}(e) and~\ref{no-key-agreement-from-garbling:lem:common}, to argue that no programming run makes a deferred query. We saw in Appendix~\ref{no-key-agreement-from-garbling:sec:deferred} that the parties avoid such queries because their remaining rounds do not depend on what is published. In contrast, a programming run has its input chosen from the state, and that input could cause the circuit to make a deferred query.
+\end{remark}

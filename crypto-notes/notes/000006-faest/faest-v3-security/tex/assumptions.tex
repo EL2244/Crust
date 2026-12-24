@@ -1,0 +1,137 @@
+\section{Assumptions}\label{sec:assump}
+
+A FAEST signature proves a statement about the AES circuit, which means that the scheme cannot be analysed in a model where AES is an ideal cipher. Table~\ref{tab:assump} collects the explicit games through which AES and Rijndael figure in the theorems. The main classical bound is conditional on the public key being hard to invert (A0) and on the portion of the seed tree that a signature keeps hidden being pseudorandom across many signatures (A2 or A2$^*$). For FAEST-EM the bound also asks that a leaf commitment with two seeds be hard to output (A3). Strong unforgeability is proved with A4 added to these. The quantum theorems assume A1 where the classical bound assumes A0, and they also assume A5. This section defines A0 to A3. A4 and A5 accompany the theorems that use them.
+
+\begin{table}[ht]\centering\footnotesize
+\begin{tabular}{@{}l >{\raggedright}p{5.9cm} >{\raggedright}p{5.5cm} l@{}}\toprule
+ & Statement & Used for & Defined in\\\midrule
+A0 & The public-key map is one-way. & Unforgeability in the ROM & \ref{ass:ow}\\
+A1 & The public key is pseudorandom. & Unforgeability in the QROM, and Theorem~\ref{thm:main} & \ref{ass:prg}\\
+A2 & AES is a multi-user PRP under hashed IVs. & Simulating signatures & \ref{ass:mu}\\
+A2$^*$ & The hidden part of a seed tree is pseudorandom. & Simulating signatures, in one step & \ref{ass:tree}\\
+A3 & The leaf commitments of FAEST-EM are almost injective. & Unforgeability of FAEST-EM & \ref{ass:inj}\\
+A4, A4$'$ & Second preimages of the PRG on the revealed part of a tree are hard to find. & Strong unforgeability, in both the ROM and the QROM & \ref{ass:spr}, \ref{ass:sprq}\\
+A5 & The first correction vector $c_1$ is hard to guess. & Simulating signatures in the QROM & \ref{q:gs}\\\bottomrule
+\end{tabular}
+\caption{The principal assumptions on AES and Rijndael. A0 for FAEST follows from single-key PRP security, and so do A2, A2$^*$ and A5, with a loss. Remark~\ref{q:ext} and \S\ref{sec:murel} work with variants.}\label{tab:assump}
+\end{table}
+
+\subsection{Definitions}
+
+The first two assumptions are purely about the one-way function.
+
+\begin{assumption}[A0: one-wayness of the public key]\label{ass:ow}
+$\Adv^{\mathsf{ow}}_F(\mathcal I)$ is the probability that $\mathcal I(\pk)$ outputs a valid key, for $\pk=(x,F_x(k))$, $x\getsr\X$, $k\getsr\K$.
+\end{assumption}
+
+\begin{assumption}[A1: pseudorandomness of the public key]\label{ass:prg}
+$\advprg(\B)=\Pr[\B(x,F_x(k))=1]-\Pr[\B(x,y)=1]$ for $x\getsr\X$, $k\getsr\K$, $y\getsr\Y$.
+\end{assumption}
+
+In simulating a signature without the key, a proof exchanges the AES outputs under the hidden keys of the tree for random blocks. The hidden keys of a typical signature number more than a hundred, each used on a few counter blocks under that signature's IV, and there can be $2^{64}$ signatures. The assumption that licenses this exchange comes in two forms. A2 is a multi-user game in which a call returns a few blocks under each of up to $\tau$ fresh keys, and the proof applies it to the tree level by level, across all signatures at once (compare~\cite{ep:2024/252}). A2$^*$ makes the exchange for the whole hidden part of a tree at once.
+
+\begin{assumption}[A2: multi-user PRP security under hashed IVs]\label{ass:mu}
+$\B$ can query a random oracle $\Hh_4$ and makes at most $\qs$ calls $\mathsf{New}(\mu;S_1,\dots,S_m)$, where $m\le\tau$, the $S_c\subseteq\mathbb Z_{2^{32}}^2$ are pairwise disjoint and $\sum_c|S_c|\le B$. The oracle samples $\ivp\getsr\bits^{128}$, sets $\iv=\Hh_4(\ivp\cat\mu)$ and returns $\ivp$ together with, for each $c$, either $(E_{k_c}(\iv\boxplus s))_{s\in S_c}$ for a fresh, independently sampled $k_c\getsr\bits^\secp$ (world $\mathsf{Real}$), or $|S_c|$ uniformly random distinct blocks (world $\mathsf{Perm}$). $\advmu(\B)=\Pr[\B^{\mathsf{Real}}=1]-\Pr[\B^{\mathsf{Perm}}=1]$.
+\end{assumption}
+The set $S_c$ gathers the pairs of tweak and counter on which key $c$ is used, and the sets are all fixed \emph{before} the IV is drawn. This weak form is enough for the hybrid argument, because a signature's hidden nodes, and with them their tweaks, are determined by $\ch_3$, which the proof samples in advance (Lemma~\ref{lem:sim}). The order is important. Sets that could be chosen freely after $\iv$ is seen would allow any two calls whose IVs agree in the middle 64 bits to be arranged to share input blocks. Because the oracle never programs $\Hh_4$, there is no term $\qs q_4/2^{128}$ for $q_4$ queries to it.
+
+The adversary in A2$^*$ selects the hidden leaves and is given the part of the tree revealed by a signature, plus the strings of the hidden leaves and $u_{\mathsf{hi}}$.
+
+\begin{assumption}[A2$^*$: hiding of the whole tree]\label{ass:tree}
+$\B$ has oracle access to $\Hh_0$ and $\Hh_4$ and makes at most $\qs$ calls $\mathsf{Tree}(\mu,I)$, in each of which $I$ has at most $\Topen$ revealed nodes. The oracle samples $\ivp$ and the root key $r$, sets $\iv=\Hh_4(\ivp\cat\mu)$, and expands the \emph{hidden keys}: the keys of the hidden internal nodes (the root jointly on tweaks $0$ and $2^{31}-1$), the keys of the hidden leaves, and, for the Full commitment, the hidden seeds $\sd_{i,\Delta_i}$; for the Simple commitment a hidden leaf key is expanded jointly on tweaks $t_i$ and $2^{31}+i$. It returns $\ivp$, the keys of the revealed nodes, $u_{\mathsf{hi}}$, and $(\com_{i,\Delta_i},R_{i,\Delta_i})_i$. In world $\mathsf{Real}$ each expansion is computed with $E$. In world $\mathsf{Perm}$ (resp.\ $\mathsf{Unif}$) each expansion of a hidden key is replaced by uniformly random distinct (resp.\ independent uniform) blocks. $\advtree(\B)=\Pr[\B^{\mathsf{Real}}=1]-\Pr[\B^{\mathsf{Perm}}=1]$.
+\end{assumption}
+In $\mathsf{Unif}$ all returned values other than $\ivp$ are uniform and independent, since $(\sd,x_1)\mapsto(\sd,\sd\cdot\uh+x_1)$ is a bijection.
+The simulator generates this distribution. World $\mathsf{Perm}$ serves as an intermediate step, because the blocks that one AES key produces are distinct, and \eqref{eq:renyi} below connects $\mathsf{Perm}$ to $\mathsf{Unif}$.
+
+The remaining assumption has to do with the leaf commitments of FAEST-EM. A Simple commitment comprises two, three or four AES blocks under the leaf key, and soundness depends on an opened commitment having a unique seed. A3 asks the adversary for a commitment that has two seeds. The adversary need not find the seeds themselves.
+
+\begin{assumption}[A3: almost-injectivity, FAEST-EM only]\label{ass:inj}
+$\B$ has access to $\Hh_4$ and outputs $(\ivp,\mu)$ and at most $L$ pairs $(i,y)$ with $i\in[0,\tau)$. It wins if some output pair $(i,y)$ and some $r\ne r'$ satisfy $\PRG(r,\iv,t_i;2\secp)=y=\PRG(r',\iv,t_i;2\secp)$, where $\iv=\Hh_4(\ivp\cat\mu)$. $\advinj(\B)$ is its winning probability.
+\end{assumption}
+A3 follows from \spec, Def.~10.13 (p.~82), in which the adversary outputs $\iv$ itself. A3 is not efficiently falsifiable, its winning condition not being efficiently decidable.
+
+\subsection{Multiplicative advantages}
+
+AES under one key never repeats a block, but independent random blocks sometimes collide. Over $2^{64}$ signatures this difference greatly exceeds $2^{-\secp}$, and no additive term can cover it. Yet a forger gains little from it: no event is more likely with distinct blocks than with independent ones by more than a factor near 1, and our proofs account for the difference with such a factor. Similarly, our unforgeability theorems rely on a weaker form of each distinguishing advantage, in which a test contributes only the amount by which its real probability exceeds $1+\eta$ times its ideal one.
+
+For $\eta\ge0$ and $\bullet\in\{\mathsf{prg},\mathsf{mu},\mathsf{prp}\}$, the multiplicative advantage is $\Adv^{\bullet,\eta}(\B)=\max\{0,\Pr[\text{real}=1]-(1+\eta)\Pr[\text{ideal}=1]\}\le\max\{0,\Adv^\bullet(\B)\}$. Here $\mathsf{prp}$ is the standard game for a pseudorandom permutation (PRP), $\advprp(\B)=\Pr[\B^{E_k}=1]-\Pr[\B^{\pi}=1]$, where $k$ is uniform in $\bits^\secp$, $\pi$ is a uniform permutation and $\B$ makes forward queries. For A2$^*$ the ideal world is $\mathsf{Unif}$, so $\Adv^{\mathsf{tree},\eta}(\B)=\max\{0,\Pr[\B^{\mathsf{Real}}=1]-(1+\eta)\Pr[\B^{\mathsf{Unif}}=1]\}$. We take $\eta=2^{-10}$.
+
+The next statement quantifies the passage from distinct to independent blocks.
+Here and later, $\NN=2^{128}$ is the number of blocks and $(n)_m=n(n-1)\cdots(n-m+1)$. If the expansions have $s_1,s_2,\dots\le\NN/2$ blocks, then for every event
+\begin{equation}\label{eq:renyi}\Pr[\mathsf{Perm}\in\mathcal E]\le\gamma^*\Pr[\mathsf{Unif}\in\mathcal E],\qquad\gamma^*=\exp\Big(\qs\max_I\textstyle\sum_cs_c^2/\NN\Big),\end{equation}
+because $\NN^s/(\NN)_s\le\exp(s(s-1)/\NN)$ (use $-\ln(1-x)\le2x$ on $[0,\frac12]$) and the ratios multiply over adaptive calls. For all parameter sets and $\qs\le2^{64}$, $\ln\gamma^*<2^{-49}$. By \eqref{eq:renyi}, $\Adv^{\mathsf{tree},\eta}(\B)$ is at most $\max\{0,\advtree(\B)\}$ when $1+\eta\ge\gamma^*$.
+Our choice of $\eta$ meets this condition with a wide margin; for A2$^*$, then, the slack $1+\eta$ absorbs the passage to independent blocks. Under A2 the same passage brings its own factor (Lemma~\ref{lem:sim}), and the slack is reserved for the small biases of a fixed cipher (\S\ref{ss:values}).
+
+\subsection{Relation to single-key PRP security}
+
+Single-key PRP security of AES implies A0 for FAEST with a constant loss, but A2 and A2$^*$ follow from it only with a loss that grows with the number of signatures.
+
+\paragraph{The public key.} Security requires one-wayness (A0). For FAEST it follows from PRP security by Lemma~\ref{lem:owprp}; for FAEST-EM, A0 is the Even--Mansour inversion assumption of \spec, p.~5.
+
+A1 is assumed by Theorems~\ref{thm:ko} and~\ref{thm:main} and by every one of our unforgeability theorems in the QROM. In the ROM it can be replaced by A0 (Corollary~\ref{cor:tight}). The soundness proof then additionally uses (T2) and (T3) and observes the queries to $\Hh_5$; for each such query, the inverter of the corollary evaluates $F$ seven times.
+
+In the case of FAEST, what the proofs need from A1 can be derived from the PRP security of AES. This reduction is tight when $\secp=192$ (Proposition~\ref{prop:192}); when $\secp\in\{128,256\}$ it incurs a square-root loss and an additive term of $2^{-119}$ (Proposition~\ref{prop:two}). We derive A1 itself only with a square-root loss and an additive $2^{-62}$ (Lemma~\ref{lem:a1sqrt}). A1 for FAEST-EM is a known-key assumption on Rijndael and is not addressed by PRP security.
+
+\paragraph{The tree.} A hybrid argument replaces the hidden keys one by one, at a loss of a factor equal to their number.
+Let $\nu$ be the maximal number of hidden keys and $B^*$ the maximal number of blocks produced from hidden keys in one call of A2$^*$. Table~\ref{tab:icm} lists them; $\nu$ lies between 124 and 327.
+
+\begin{proposition}\label{prop:mu-prp}
+For every $\B$ there is a $\B'$ such that $\advmu(\B)\le\tau\qs\cdot\advprp(\B')$; this $\B'$ makes at most $\max_c|S_c|$ queries, and its running time is that of $\B$ plus $\qs B$ AES calls. For the tree game of Assumption~\ref{ass:tree}, there are adversaries $\B'_i$, each with overhead $\qs B^*$, such that
+\[\Pr[\B^{\mathsf{Real}}=1]\le\gamma^*\big(\Pr[\B^{\mathsf{Unif}}=1]+\nu\qs\max\nolimits_i|\advprp(\B'_i)|\big).\]
+If $1+\eta\ge\gamma^*$, this inequality implies $\Adv^{\mathsf{tree},\eta}(\B)\le\gamma^*\nu\qs\max_i|\advprp(\B'_i)|$. The multiplicative form reads $\Adv^{\mathsf{mu},\eta}(\B)\le(1+\eta)\,n\max_i\Adv^{\mathsf{prp},\eta'}(\B'_i)$ for $n=\tau\qs$ and $\eta'=\ln(1+\eta)/n$; for the tree it reads $\Adv^{\mathsf{tree},\eta}(\B)\le(1+\eta)\,n\max_i\Adv^{\mathsf{prp},\eta'}(\B'_i)$ for $n=\nu\qs$ and $\eta'=\ln((1+\eta)/\gamma^*)/n$, assuming $1+\eta>\gamma^*$. All of this applies equally to quantum adversaries.
+\end{proposition}
+\begin{proof}
+We use a hybrid over the at most $\tau\qs$ keys. The reduction $\B'$ simulates $\Hh_4$, picks the hybrid index at random, and queries its oracle on the distinct points $\iv\boxplus S_c$. PRP security holds for adversarially chosen points, so the distribution of $\iv$ does not matter.
+
+For the tree, index the hidden keys of a call by slots (root, internal nodes by increasing index, leaves, seeds; unused slots are skipped), so that the size of a slot does not depend on $I$, and replace them in this order. After each replacement by distinct blocks, switch to uniform blocks as in \eqref{eq:renyi}, so that the next hidden key is uniform. The factors multiply to at most $\gamma^*$.
+
+The multiplicative form follows by chaining $P_i\le a_i+(1+\eta')P_{i+1}$ with $(1+\eta')^n\le1+\eta$ (resp.\ $\gamma^*(1+\eta')^n\le1+\eta$). The cost of simulating $\Hh_0,\Hh_4$ (quantumly, by $2q$-wise independent functions) is not counted.
+\end{proof}
+
+Take the ideal-cipher value $\advprp\approx t/2^\secp$ for time $t$, and $\qs=2^{64}$. Then the tree bound loses $64+\log_2\nu>70$ bits, and the A2 bound loses $64+\log_2\tau\approx67.5$--$69$ bits per level. The tree bound is void at $\secp=128$: the reduction's own work forces $t\ge\qs B^*$.
+
+This loss is not realised by any generic classical attack (Theorems~\ref{thm:mu-icm} and~\ref{thm:tree-icm}; for quantum attacks, see Theorems~\ref{thm:mu-qicm} and~\ref{thm:tree-qicm}). For that reason we state A2 and A2$^*$ as separate multi-user assumptions. Without such an assumption, the tight values are out of reach for classical, uniform, relativising proofs that treat the PRG cipher as independent of $F$ (\S\ref{sec:musep}); for $\secp=128$ and $\qs=2^{64}$, the separation makes such proofs lose about 45--49 of some 71 bits. \S\ref{sec:murel} relates A2 to more familiar multi-user notions.
+
+\begin{table}[t]\centering\footnotesize
+\begin{tabular}{lrrrrrrr}\toprule
+Set & $\log_2L$ & $D$ & $B$ & $B^*$ & $\nu$ & $\log_2W$ & $\log_2\theta^*$\\\midrule
+128s / 128f & 14.46 / 11.17 & 15 / 12 & 99 / 153 & 368 / 470 & 134 / 158 & 18.4 / 15.1 & $-48.5$ / $-48.1$\\
+192s / 192f & 15.32 / 12.32 & 16 / 13 & 240 / 360 & 868 / 1063 & 209 / 234 & 19.9 / 16.9 & $-46.7$ / $-46.4$\\
+256s / 256f & 15.91 / 12.64 & 16 / 13 & 418 / 594 & 1579 / 1903 & 290 / 327 & 20.9 / 17.6 & $-45.4$ / $-45.1$\\
+EM-128s / f & 14.46 / 11.17 & 15 / 12 & 88 / 136 & 315 / 379 & 124 / 138 & 17.8 / 14.5 & $-48.7$ / $-48.4$\\
+EM-192s / f & 15.58 / 12.09 & 16 / 13 & 208 / 325 & 740 / 911 & 193 / 220 & 19.6 / 16.1 & $-46.9$ / $-46.6$\\
+EM-256s / f & 15.91 / 12.64 & 16 / 13 & 418 / 627 & 1375 / 1672 & 261 / 294 & 20.4 / 17.2 & $-45.6$ / $-45.3$\\\bottomrule
+\end{tabular}
+\caption{Quantities in the bounds, computed from \spec, Tables 3.2 and 5.1 (\file{python/bounds/quantities.py}). $B$ is the largest number of blocks in one level of the hybrid of Lemma~\ref{lem:sim}, and $W$ is the number of AES blocks in one full tree and VOLE expansion. $\theta^*=K\qs B^*/\NN$, with $K$ a bound on the number of values of $\ivp$ that $\Hh_4$ maps to one IV, is used in Theorems~\ref{thm:tree-icm} and~\ref{thm:tree-qicm}, here at $K=\secp$ and $\qs=2^{64}$. A tree has at most $\Topen+\tau-1$ hidden internal nodes.}\label{tab:icm}
+\end{table}
+
+\subsection{Ideal-cipher and heuristic values}\label{ss:values}
+
+To evaluate a theorem numerically, one needs a value for each advantage. Since the games treat AES as a black box, the advantage of a \emph{generic} adversary is a natural choice.
+In the ideal-cipher model (ICM), $E$ is a uniformly random family of permutations, and the adversary makes $p$ forward or inverse queries, none of them redundant. Appendix~\ref{sec:icm} and Theorem~\ref{thm:spr-icm} bound such adversaries for A0 to A5; for A0 they bound only classical ones.
+The bounds supply evidence for the assumptions and set the values we use, but they are not a proof of the assumptions for AES.
+
+Several reductions in this paper evaluate the AES circuit, as a forger is allowed to do, and need not be generic adversaries. When the advantage of such a reduction is set to an ideal-cipher bound, we speak of a \emph{heuristic} value. A5 concerns guessing the first correction vector, and its bound is statistical and holds for every adversary in the ICM (Theorem~\ref{thm:gs-icm}).
+
+The bounds of Appendix~\ref{sec:icm} average both probabilities over the cipher, and we prove no bound for a typical fixed cipher. Because a fixed cipher has small biases, the slack $1+\eta$ of the multiplicative form makes a difference in every distinguishing game. One instance in A1 is a constant-time test such as $x[0]\oplus y[0]$ on the first bits of the public key $(x,y)$. Its ideal probability is $\frac12$, and a heuristic estimate puts its real bias near $(|\X||\K|)^{-1/2}$. For FAEST-192 that bias is $2^{-160}$ and for FAEST-256 it is $2^{-192}$, much larger than $2^{-\secp}$. On an event of probability $\frac12$, though, a bias of this size adds nothing to the multiplicative advantage.
+
+More generally, consider a test that is fixed independently of the cipher, does not evaluate it and has ideal probability $p_0$. Heuristically its bias has standard deviation about $\sqrt{p_0/(|\X||\K|)}$ over the choice of the cipher, so its multiplicative advantage is typically at most about $1/(4\eta|\X||\K|)$ (a factor $O(S)$ more for the best of $2^S$ tests). For the $n\le\qs B^*<2^{75}$ blocks of A2 and A2$^*$, the same heuristic adds $n/(4\eta2^{128+\secp})<2^{-45-\secp}$ to the values of Theorems~\ref{thm:mu-icm} and~\ref{thm:tree-icm} at $p=0$. In the PRP game the adversary chooses the point, so the factor $|\X|$ disappears. The test $E_k(0)[0]$ has bias about $2^{-\secp/2}$, so an additive PRP advantage of $t/2^\secp$ is not plausible for a fixed cipher. The multiplicative value is about $1/(4\eta2^\secp)$.
+
+Proposition~\ref{prop:mu-prp} uses the PRP assumption at the much smaller slack $\eta'\approx\eta/n$, between $2^{-77}$ and $2^{-83}$ at $\qs=2^{64}$. For $\secp=128$ this slack lies below the bias $2^{-64}$. For larger $\secp$ the multiplicative PRP value is that of about $n/(4\eta)$ key trials, so at this value the multiplicative bounds of the proposition are no smaller than about $n^2/(4\eta2^\secp)$ however short the time, near $2^{-40}$ and $2^{-103}$ for the tree at $\secp=192,256$. For A2, $n/(4\eta)$ is less than the work $\qs W$ of simulating the signer, which Tables~\ref{tab:ours} and~\ref{q:tab} already charge.
+
+\subsection{Non-uniform adversaries and precomputation}\label{ss:nonuniform}
+
+A2, A2$^*$ and A3 are meant for uniform adversaries, for whom precomputation is part of the work. Against adversaries with advice we have proved no bounds. On heuristic grounds, advice lets one recover hidden keys of the tree (A2, A2$^*$) and obtain a leaf commitment with two seeds (A3), although no known forgery follows from that commitment.
+
+\paragraph{Almost-injectivity.}
+Fix an IV and a tweak $\twk$, and let $b=2\secp/128$ be the number of blocks in a Simple commitment. In the ICM, some pair of keys gives the same $b$ blocks of PRG output with probability $1-\prod_{i<2^\secp}(1-i/(\NN)_b)\ge1-e^{-1/2+o(1)}>0.39$. Heuristically the same holds for AES at a constant fraction of all $(\iv,\twk)$. An adversary with one such $(\iv,\twk,y)$ hard-wired wins the game of \spec, Def.~10.13, where the adversary chooses the IV, with probability 1 in constant time.
+That notion fails for non-uniform adversaries and draws its meaning from the explicit reduction. Collision resistance of an unkeyed hash function is in the same position~\cite{ep:2006/281}.
+
+A3 requires the IV to be an output of $\Hh_4$. That requirement excludes the hard-wired collision only when the advice is independent of $\Hh_4$. Advice that depends on $\Hh_4$ is possible for any fixed hash function, and with such advice a hard-wired $(\ivp,\mu,i,y)$ wins, because the adversary $\B$ chooses $\mu$. Heuristically, the independence is restored in the scheme, where $\mu=\Hh_2^0(\pk\cat\msg)$ for a fresh $\pk$. At every security level the IV has 128 bits, so a suitable IV can be found by search even when the advice is independent.
+A stored collision can be used for any of the $\tau$ repetitions, since tweaks are added to the IV. With $S$ stored collisions, each $\Hh_4$ query yields a usable IV with probability $\tau S/\NN$, so $T$ queries win with probability about $\min(1,\tau ST/2^{128})$. Thus $S=T\approx2^{62}$, or $S=1$ and $T\approx2^{124}$, breaks A3 non-uniformly for every $\secp$; with quantum access to $\Hh_4$ the probability is about $\tau ST^2/2^{128}$.
+
+The advice is the same for every public key, but each collision in it costs approximately $2^{\secp+1}$ cipher calls to compute ($2^\secp$ keys for each IV and tweak, with success probability $0.39$), so a uniform classical adversary is no better off (Theorem~\ref{thm:inj-icm}). A win of A3 guarantees only one leaf commitment with two seeds, and we have no method for deriving a forgery from it (\S\ref{sec:attacks-forgery}).
+
+\paragraph{Hidden keys.} Precomputation attacks A2 and A2$^*$ by recovering keys with a time--memory trade-off.
+A revealed node is a $\secp$-bit image of the hidden key of its parent, so each signature exposes about $\Topen$ pairs of such an image and a first input block $\iv\boxplus(t,0)$, which we call a base. Hellman tables for $u=\NN/(\qs\Topen)\approx2^{56}$--$2^{57}$ bases are hit about once in $\qs=2^{64}$ signatures, so advice and online time $S=T\approx(2^\secp u)^{2/3}\approx2^{123.5},2^{165.7},2^{208}$ heuristically recover a hidden node key, hence a hidden seed and the signing key. The precomputation costs $u2^\secp$ cipher calls, so uniform adversaries gain nothing.
+The trade-off for unsalted AES is stronger, at $2^{2\secp/3}$. Bernstein and Lange discuss what free precomputation of this kind means for definitions of concrete security~\cite{ep:2012/318}.

@@ -1,0 +1,32 @@
+rule = "a party makes a set of key tags by the version that the purpose names"
+package = "attacks-stateless"
+test = "pairs-layouts"
+filter = "of_key_tags"
+
+[[edit]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+pub fn given_len(full: bool) -> usize {"""
+new = """
+pub static LATER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn given_len(full: bool) -> usize {"""
+
+[[edit]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    let block = if full { 256 * TAG_BYTES } else { body.len() };"""
+new = """
+    let mut block = if full { 256 * TAG_BYTES } else { body.len() };
+    if full && LATER.load(std::sync::atomic::Ordering::Relaxed) == 1 {
+        body.clear();
+        crate::link::pack(tags_pw.as_flattened(), 23, &mut body);
+        block = 256 * TAG_ROWS * 23 / 8;
+    }"""
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = """
+    let _ = value;"""
+new = """
+    nunatak_stateless::keygen::key::LATER.store(value, std::sync::atomic::Ordering::Relaxed);"""

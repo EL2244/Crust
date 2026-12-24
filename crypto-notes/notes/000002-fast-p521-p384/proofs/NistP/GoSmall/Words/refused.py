@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""refused.py: texts on which a reading can differ from Go, or that are out of its reach; each has to be refused, stuck, or give the value that Go's compiler gives."""
+import collections, os, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+here = os.path.dirname(os.path.realpath(__file__))
+cases = [  # declarations, body of f(x uint64) uint64, at x = 5
+ ('type T struct {\n b bool\n n uint64\n}\nvar g = T{b: true, n: 2}', 'if g.b { return g.n }; return 0'),
+ ('type T struct {\n b bool\n n uint64\n}\nvar g = T{n: 2}', 'if g.b { return g.n }; return 0'),
+ ('type T struct {\n pace, n uint64\n}\nvar g = T{n: 2}', 'return g.n + g.pace'),
+ ('type T struct {\n a uint32\n b uint64\n}', 't := T{b: x, a: 7}; return t.b'),
+ ('type T struct {\n a uint32\n b uint64\n}\nvar g = T{b: 5, a: uint32(7)}', 'return g.b'),
+ ('type A [1]uint64\nvar a = A{1}\nvar b = A{2}\ntype U struct {\n p *A\n n uint64\n}\ntype T struct {\n p *A\n u U\n}\nvar g = T{p: &a, u: U{p: &b}}', 'return g.p[0]'),
+ *[('type A [1]uint64\nvar a = A{1}\ntype T struct {\n p *A\n n uint64\n}\nvar g = T{' + p + 'n: 1}', 'if g.p != nil { return 1 }; return 2') for p in ('', 'p: nil, ', 'p: &a, ')],
+ ('type A [1]uint64\ntype T struct {\n p *A\n n uint64\n}\nvar g = T{p: nil, n: 1}', 'return g.p[0]'),
+ ('func g(x uint64)', 'g(x); return x'),
+ ('var a, b = [1]uint64{1}, [1]uint64{2}', 'return b[0]'),
+ ('var g = []uint64{1, 2, 3}[1:]', 'return g[0]'),
+ ('var g = [][2]uint64{{1, 2}, {3, 4}}', 'return uint64(len(g))'),
+ ('type T struct{ n uint64 }\nvar g = T{3}\nfunc (t *T) m() uint64 { return t.n }\nfunc h(t T) *T { t.n++; return &t }', 'return h(g).m()'),
+ ('func id(i uint64) uint64 { return i }', 'var p [2][3]uint64; return uint64(len(p[id(x)]))'),
+ ('', 's := x + 58; return 1 << ((1 << s >> 62) & 7)'),
+ ('type A [1]uint64\nfunc g(p *A) int { p[0]++; return 1 }', 'var p A; s := p[:]; _ = s[0:g(&p):g(&p)]; return p[0]'),
+ ('type A [1]uint64\n', 'var a A; p := &a; for y := a; y[0] < 3; y[0]++ { if y[0] == 0 { p = &y } }; return p[0]'),
+ ('', 'var p [3]bool; return uint64(len(&p))'),
+ ('import "math/bits"\nfunc bit(x uint64) uint64 { return x & 0 }', 's, _ := bits.Add64(x, 1, 1); return s'),
+ ('type T struct {\n a uint64\n h [2]uint32\n}', 'var t T; u := t; return u.a + 1'),
+ ('type A [1]uint64\nfunc w(p *A) uint64 { p[0] = 9; return 1 }', 'var p A; return p[0] + w(&p)'),
+ ('', 'g := func() uint64 { return 1 }; return g()'),
+ ('func min(a, b uint64) uint64 { return 7 }', 'return min(x, 1)'),
+ ('', 'var p [2]uint64; i := -1; s := p[1:]; return s[i]'),
+ ('type A [1]uint64\nfunc e(_ A, a, b, c uint64) (uint64, uint64, uint64) { return b, a, c }', 'y, z := x+1, x+2; x, y, z = e(A{}, x, y, z); return 100*x + 10*y + z'),
+ ('type A [1]uint64\nfunc e(_ A, a, b, c uint64) (uint64, uint64, uint64) { return a, b, c }', 'y, z := x+1, x+2; x, y, z = e(A{}, y, x, z); return 100*x + 10*y + z'),
+ ('type A [1]uint64\nfunc e(_ A, a, b, c uint64) (uint64, uint64, uint64) { a++; return a, b, c }', 'y, z := x+1, x+2; x, y, z = e(A{}, x, y, z); return 100*x + 10*y + z'),
+ ('', 'var l [2][2]uint32; l[1][0] = 3; l[1] = [2]uint32{uint32(x), l[1][0]}; return uint64(10*l[1][0] + l[1][1])'),
+ ('', 'var l [2][2]uint32; l[1][1] = 3; l[1] = [2]uint32{uint32(x)}; return uint64(10*l[1][0] + l[1][1])'),
+ ('', 'var l [2][2]uint32; l[1] = [2]uint32{1: 4, 0: uint32(x)}; return uint64(10*l[1][0] + l[1][1])'),
+ ('', 'return x << 64'),
+ ('', 'n := -1; return x << n'),
+ ('', 'return uint64(int64(int8(x + 250)) >> 70)'),
+ ('', 'a, b := x, x+1; a, b = b, a; return 10*a + b'),
+ ('', 'p := [2]uint64{1, 2}; var s uint64; for i, v := range p { p[1] = 9; s += v + uint64(i) }; return s'),
+ ('type A [1]uint64\nfunc w(p *A) uint64 { var l A; q := &l; q = p; q[0] = 9; return 1 }', 'var p A; return p[0] + w(&p)'),
+ ('type A [1]uint64\nfunc w(p *A) uint64 { var l A; q := p; q = &l; q[0] = 9; return p[0] }', 'var p A; return w(&p)'),
+ ('type A [1]uint64\nfunc w(p *A) uint64 { q := p; if p[0] == 0 { l := A{7}; q = &l }; return q[0] }', 'var p A; return w(&p)'),
+ ('//go:linkname f\n', 'return x'),
+ ('/* */', 'return x'),
+ ('const c = iota', 'return c'),
+ ('type A [2]uint64\ntype B [2]uint64\nfunc (a *A) m() uint64 { return 1 }\nfunc (b *B) m() uint64 { return 2 }\nfunc g(x [2]uint64) uint64 { return h(x) }\nfunc h(x B) uint64 { return x.m() }', 'var p A; return g(p)'),
+ ('const n = 2\ntype T struct{ a [n]uint64 }', 'n := 3; var t T; return uint64(len(t.a) + n)'),
+ ('const n = 2\ntype T [n]uint64', 'n := 1; var t T; t[n] = x; return t[1] + uint64(len(t))'),
+ ('', 's := x + 4; return uint64(uint8(((1+0)<<s - 1) >> 1))'),
+ ('const one = 1', 's := x + 4; return uint64(uint8((one<<s - 1) >> 1))'),
+ ('const one = 1', 's := x + 11; var u uint16 = 3; if u|one<<s == 3 { return 1 }; return 2'),
+ ('', 's := x + 27; return uint64(int32(1<<s) >> 31)'),
+ ('', 's := x + 26; return uint64(int64(int32(1<<s)))'),
+ ('type A [2]uint64\nfunc w(p *A) uint64 { p[0] = 9; return 1 }', 'var p A; p[0] += w(&p); return p[0]'),
+ ('type A [2]uint64\nfunc w(p *A) uint64 { p[0] = 1; return 7 }', 'var p, q A; q[p[0]] = w(&p); return q[0]'),
+ ('type A [2]uint64\nfunc w(p *A) uint64 { p[0] = 9; return 1 }\nfunc g(a, b uint64) uint64 { return a }', 'var p A; return g(p[0], w(&p))'),
+ ('type A [2]uint64\nfunc w(p *A) uint64 { p[0] = 9; return 1 }', 'var p A; q := A{p[0], w(&p)}; return q[0]'),
+ ('type A [2]uint64\nfunc w(p *A) uint64 { p[0] = 9; return 1 }', 'var p A; a, b := p[0], w(&p); return a + b'),
+ ('type A [2]uint64\nfunc w(p *A) uint64 { p[0] = 9; return 1 }\nfunc (a A) m(b uint64) uint64 { return a[0] }', 'var p A; return p.m(w(&p))'),
+ ('type A [2]uint64\nfunc w(p *A) uint64 { p[0] = 9; return 1 }\nfunc g(a A, b uint64) uint64 { return a[0] }', 'var p A; return g(p, w(&p))'),
+ ('func w(p *uint64) uint64 { *p = 9; return 1 }', 'return x + w(&x)'),
+ ('type A [2]uint64\nfunc g(p *A) (r A) { r[0] = 1; r[1] = p[0]; return r }', 'var p A; p[0] = x; p = g(&p); return p[1]'),
+ ('type A [2]uint64\nfunc g(p *A) (r A) { r[0] = 1; return *p }', 'var p A; p[0] = x; p = g(&p); return p[0]'),
+ ('type A [2]uint64\n', 'p := A{1, 2}; p = A{p[1], p[0]}; return 10*p[0] + p[1]'),
+ ('type A [2]uint64\n', 'p := A{1, 2}; i := 0; i, p[i] = 1, 7; return 10*p[0] + p[1]'),
+ ('type A [2]uint64\n', 'p := A{1, 2}; q := &p; var s uint64; for i, v := range q { p[1] = 9; s += v + uint64(i) }; return s'),
+ ('type A [2]uint64\n', 'p := A{1, 2}; var s uint64; for _, v := range p[:] { p[1] = 9; s += v }; return s'),
+ ('', 'n := 3; var s uint64; for i := range n { n = 1; s += uint64(i) }; return s'),
+ ('', 'var s uint64; for i := range 3 { i++; s += uint64(i) }; return s'),
+ ('', 'a := int64(-7); return uint64(a / 2) + uint64(a % 4)'),
+ ('', 'a := int64(-1 << 63); b := int64(x) - 6; return uint64(a / b)'),
+ ('', 'a := uint8(x); return uint64(-a) + uint64(^a)'),
+ ('', 'a := int8(x) - 100; a -= 100; return uint64(a)'),
+ ('', 'return uint64(int16(x) << 13 >> 13)'),
+ ('', 'return x &^ 4 | 2 ^ 1 + x * 2 << 1'),
+ ('', 'x, y := x+1, x; return 10*x + y'),
+ ('', '{ x := x + 1; x++ ; _ = x }; return x'),
+ ('', 'if x := x + 1; x == 6 { return x } else if x == 7 { return 0 }; return 1'),
+ ('const c uint8 = 200', 'return uint64(c + uint8(x)*20)'),
+ ('const c = uint8(200)', 'y := c; y += 100; return uint64(y)'),
+ ('const c = 1 << 62', 'return uint64(c * 4 >> 60)'),
+ ('const c = -5', 'return uint64(c / 2 + 10) + uint64(c >> 1 + 10)'),
+ ('type N uint8', 'var y N = 250; y += N(x) * 2; return uint64(y)'),
+ ('type T struct{ a, b uint64 }\nfunc (t T) m() T { t.a = 9; return t }', 't := T{x, 2}; u := t.m(); return t.a*10 + u.a'),
+ ('type T struct{ a, b uint64 }', 't := T{x, 2}; t = T{t.b, t.a}; return t.a*10 + t.b'),
+ ('type T struct{ a, b uint64 }', 't := T{x, 2}; t.a, t.b = t.b, t.a; return t.a*10 + t.b'),
+ ('type U struct{ a uint64 }\nfunc (u *U) m() uint64 { return 1 }\ntype T struct{ U }\nfunc (t *T) m() uint64 { return 2 }', 'var t T; return t.m()*10 + t.U.m()'),
+ ('type A [2]uint64\n', 'var p [4]uint64; p[2] = x; s := p[1:2]; s = s[:2]; return s[1]'),
+ ('type A [2]uint64\n', 'var p [4]uint64; p[2] = x; q := (*A)(p[1:]); q[1]++; return p[2]'),
+ ('type A [2]uint64\n', 'var p [4]uint64; p[2] = x; q := A(p[1:]); q[1]++; return p[2]'),
+ ('type A [2]uint64\n', 'p := [4]uint64{1,2,3,4}; copy(p[1:], p[:]); return p[3]*100 + p[2]*10 + p[1]'),
+ ('func g() (a, b uint64) { a = 1; b = 2; return b, a }', 'c, d := g(); return 10*c + d'),
+ ('func g(x uint64) (a uint64) { { a := x; a++; _ = a }; return }', 'return g(x)'),
+ ('var g = [2]uint64{1: 7}', 'return g[1]*10 + g[0]'),
+ ('var g = [...]uint64{1, 2, 3}', 'return uint64(len(g))'),
+ ('var g = [2]uint64{1, 2}\nvar h = &g', 'return h[1]'),
+ ('', 'var b bool; if x > 3 { b = true }; if b == true { return 1 }; return 0'),
+ ('', 'for i := 0; i < 3; i++ { if i == 1 { break }; x++ }; return x'),
+ ('', 'return uint64(min(int(x)-9, 2) + 10)'),
+ ('', 'return uint64(max(int8(x)*30, 2))'),
+ ('', 'return 0x_10 + 0b11 + 0o7 + 010'),
+ ('', 'var s uint = 70; return x >> (s - 6)'),
+ ('', 'y := uint32(x) << 31; return uint64(y) << 1'),
+ ('', 'y := int32(x) << 29; return uint64(uint32(y >> 3))'),
+ ('func uint128() uint64 { return 1 }', 'return uint128()'),
+ ('type int32 = int64', 'return uint64(int32(x << 40))'),
+ ('type int32 int64', 'return uint64(int32(x << 40))'),
+ ('type U struct{ a uint64 }\nfunc (u *U) m() uint64 { u.a++; return u.a }\ntype T struct{ b uint64; U }', 't := T{1, U{x}}; y := t.m(); return 10*y + t.a'),
+ ('type U struct{ a uint64 }\ntype T struct{ *U; b uint64 }\nvar u = U{3}\nvar g = T{&u, 4}', 'return g.a'),
+ ('func id[T any](x T) T { return x }', 'return id(x)'),
+ ('', 'type L struct{ a uint64 }; l := L{x}; return l.a'),
+ ('type T struct{ a uint64 }\nfunc (t *T) m() uint64 { return t.a }', 't := T{x}; return (*T).m(&t)'),
+ ('type T struct{ a uint64 }\nfunc (t *T) m() uint64 { return t.a }', 't := T{x}; g := t.m; t.a = 1; return g()'),
+ ('type T struct{ a, b uint64 }', 'if (T{x, 1}) == (T{5, 1}) { return 1 }; return 0'),
+ ('type bits struct{ a uint64 }\nfunc (b bits) Add64(x, y, c uint64) (uint64, uint64) { return 9, 9 }', 's, _ := bits{1}.Add64(x, 1, 0); return s'),
+ ('', 'out: for i := range 3 { for range 3 { if i == 1 { break out }; x++ } }; return x'),
+ ('', 'var p uintptr = 3; return x + uint64(p)'),
+ ('func g(l ...uint64) uint64 { return l[0] }', 'return g(x)'),
+ ('', 'var i uint8; for i = range 3 { x++ }; return x + uint64(i)'),
+ ('func g(b bool, x uint64) uint64 { if b { return x }; return 1 }', 'return g(true, x) + 10*g(false, x) + 100*g(x > 9, x)'),
+ ('func g(b bool) uint64 { b = !b; if b { return 1 }; return 2 }', 'return g(true)'),
+ ('', 'var a [3]uint64; s := a[0:1:2]; s = s[:2]; return uint64(len(s))'),
+ ('', 'switch x { case 5: return 1 }; return 0'),
+ ('', 'y := 2.5; return uint64(y * float64(x))'),
+ ('', 'return uint64(len("abc")) + uint64("abc"[x-4])'),
+ ('import "encoding/binary"', 'var b [8]byte; binary.LittleEndian.PutUint64(b[:], x); return uint64(b[0])'),
+ ('import "encoding/binary"', 'var b [8]byte; binary.BigEndian.PutUint64(b[:], x); return binary.BigEndian.Uint64(b[:]) + uint64(b[7])'),
+ ('import "encoding/binary"', 'var b [8]byte; binary.LittleEndian.PutUint64(b[:], x<<8|3); return binary.LittleEndian.Uint64(b[:]) + binary.BigEndian.Uint64(b[:]) + uint64(b[1])'),
+ ('type T struct{ a uint64; _ uint64; b uint64 }', 't := T{a: 1, b: x}; return t.b'),
+ ('func g(x uint64) uint64 { if x == 0 { return 0 }; return g(x-1) + 2 }', 'return g(x)'),
+ ('//go:build go1.21\n', 'for i := 0; i < 2; i++ { x++ }; return x'),
+ ('import mb "math/bits"\ntype bits uint64\nfunc (b bits) Reverse64() uint64 { return 7 }', 'return mb.Reverse64(x)'),
+ ('var g = [1]uint64{}', 'return g[0]', 'DATA ·g+0(SB)/8, $9\nGLOBL ·g(SB), 16, $8\n'),
+ ('type e [2]uint64\nfunc g(a, b *e, x uint64) (uint64, *e) { return x, a }', 'var p, q e; p[0], q[0] = 1, 2; y, r := g(&p, &q, x); r[0] += y; return p[0]*100 + q[0]'),
+ ('type e [2]uint64\nfunc g(a, b *e, x uint64) (uint64, *e) { return x, b }', 'var p, q e; p[0], q[0] = 1, 2; y, r := g(&p, &q, x); r[0] += y; return p[0]*100 + q[0]'),
+ ('type e [2]uint64\nfunc g(a, b *e, x uint64) (uint64, *e) { a = b; return x, a }', 'var p, q e; p[0], q[0] = 1, 2; y, r := g(&p, &q, x); r[0] += y; return p[0]*100 + q[0]'),
+ ('type e [2]uint64\nfunc g(a *e, x uint64) (u, v e, _ *e) { u[0], v[1] = x, a[0]; return u, v, a }', 'var p e; p[0] = 3; r := &p; u, v, r := g(r, x); r[0]++; return u[0]*100 + v[1]*10 + p[0]'),
+ ('type e [2]uint64\nfunc g(a *e, x uint64) (y uint64, r *e) { y = x; return }', 'var p e; y, r := g(&p, x); if r == nil { return y }; return 0'),
+ ('type e [2]uint64\nfunc h(a, b *e) (uint64, *e) { return 1, a }\nfunc g(a, b *e) (uint64, *e) { return h(b, a) }', 'var p, q e; y, r := g(&p, &q); r[0] = y + x; return p[0]*100 + q[0]'),
+]
+refuse = [  # the same here, but not for all targets; then further files (dump.sh) that hide a name
+ ('import "runtime"', 'if runtime.GOARCH == "riscv64" { x++ }; return x'),
+ ('import "runtime"', 'if runtime.GOOS == "darwin" { x++ }; return x'),
+ ('import "runtime"\nconst mac = runtime.GOOS == "darwin"', 'if mac { x++ }; return x'),
+ ('import "unsafe"', 'return x + uint64(unsafe.Sizeof(uintptr(0)))'),
+ ('import "os"', 'return x + uint64(os.PathSeparator)'),
+ ('', 'return min(x, 3)', '', 'func min(a, b uint64) uint64 { return a }'),
+ ('type a struct{ n uint64 }\nfunc (p *a) g() uint64 { return 1 }\ntype b struct{ a }', 'var t b; return t.g()', '', 'func (p *b) g() uint64 { return 2 }'),
+]
+cases += refuse
+top = tempfile.TemporaryDirectory()
+subprocess.run(['go', 'build', '-o', top.name + '/dump', here + '/dump/main.go'], check=True)
+run = lambda c, t, i=None: subprocess.run(c, shell=True, cwd=t, input=i, capture_output=True, text=True)
+
+
+def one(k):
+    (d, body, asm, more), t = (*cases[k], '', '')[:4], f'{top.name}/{k}'
+    os.makedirs(t + '/_more')
+    open(t + '/_more/more.go', 'w').write('package main\n' + more)
+    tag, d = (d, '') if d.startswith('//go:build') else ('', d)
+    for n, s in ('go.mod', 'module m\ngo 1.26\n'), ('a.go', f'{tag}\npackage main\n{d}\nfunc f(x uint64) uint64 {{ {body} }}\n'), ('j', 'f f w\n'), ('w', 'f\n'), \
+            ('m.go', 'package main\nimport "os"\nfunc main() { println(f(uint64(len(os.Args) + 4))) }\n'), ('x.s', ''.join(asm)):
+        open(f'{t}/{n}', 'w').write(s)
+    g = run('go run .', t)
+    want = g.stderr.split('\n')[0] if g.returncode == 0 else 'panic' if 'panic' in g.stderr else 'no program'
+    r = run(f'../dump . $(go env GOARCH) json {here}/go.txt w _more/more.go > d.json && wordx run d.json j', t, 'f 5\n')
+    got = 'refused' if r.returncode else r.stdout.strip()
+    return got if got in ('refused', 'stuck') else 'same' if got == want and cases[k] not in refuse else f'DIFFERS {got} {want}', want
+
+
+out = list(ThreadPoolExecutor(8).map(one, range(len(cases))))
+for (got, want), c in zip(out, cases): print(got.ljust(8), want.ljust(10)[:20], c[1][:70])
+count = collections.Counter(g.split()[0] for g, _ in out)
+print(len(cases), 'texts:', dict(count)); sys.exit(count['DIFFERS'] > 0 or count['same'] < 50)

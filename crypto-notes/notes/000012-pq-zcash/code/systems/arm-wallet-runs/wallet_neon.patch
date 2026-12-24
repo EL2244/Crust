@@ -1,0 +1,685 @@
+diff --git a/commit.h b/commit.h
+--- a/commit.h
++++ b/commit.h
+@@ -88,6 +88,10 @@ struct Commitment {
+ 
+   void commit() {
+     prepare_key();
++#ifdef __aarch64__
++    if (team() > 1) commit_groups();
++    else
++#endif
+     parallel_for(groups(), [&](int g, int thread) { commit_group(g, scratch[thread]); });
+     hash_calls += u64(groups()) * 8 * (COSET * f.column_calls() + COSET * SALT / Draws::WORDS + (COSET - (COSET >> 2 * inner_levels())) / 3);
+     for (int h = inner_levels() + 1; h <= f.levels(); h++)
+@@ -105,9 +109,10 @@ struct Commitment {
+   void columns(u64* out, const u32* x, int count) const {
+     enum { TOGETHER = 4 };
+     int bits = f.sent_bits(), blocks = chunks * COSET / 8;
+-    Buffer<Uniform> by_block(4 * blocks * TOGETHER);  // matrices of X_(8 b)
+-    Buffer<F> basis(1 << (bits - 3));
+-    for (int first = 0; first < count; first += TOGETHER) {
++    short_tasks((count + TOGETHER - 1) / TOGETHER, [&](int task) {
++      Buffer<Uniform> by_block(4 * blocks * TOGETHER);  // matrices of X_(8 b)
++      Buffer<F> basis(1 << (bits - 3));
++      int first = TOGETHER * task;
+       Matrix within[TOGETHER][4];  // of X_0 .. X_7
+       for (int i = 0; i < TOGETHER; i++) {
+         F factor[16];
+@@ -134,7 +139,7 @@ struct Commitment {
+           for (int h = 0; h < 2; h++) out[size_t(first + i) * width + w + h] = sum4(value[h]).lo ^ sum4(value[h]).hi;
+         }
+       }
+-    }
++    });
+   }
+   // Writes the opening of point x, given its unsalted column: salt, salted cells, siblings, the other root.
+   u8* open(u8* out, u32 x, const u64* plain) const {
+@@ -195,10 +200,40 @@ struct Commitment {
+     y[0] = xor3(a, low, p(4, 4)) ^ p(9, 9), y[6] = xor3(b, low, p(5, 5)) ^ p(9, 10);
+     y[12] = xor3(a, high, p(7, 7)) ^ p(9, 11), y[18] = xor3(b, high, p(8, 8)) ^ p(9, 12);
+   }
++#ifdef __aarch64__
++  // The same one lane at a time, so that the sums stay in registers.
++  static __attribute__((noinline)) void salt_four(Split* out, const Simd (*salt)[10], const u64* k) {
++    const __m128i p = _mm_set1_epi64x(0x87);
++    for (int q = 0; q < 4; q++) {
++      __m128i y[3][4][2];
++      UNROLL for (int h = 0; h < 3; h++) {
++        struct Two { __m128i e, o; Two operator^(Two b) const { return {e ^ b.e, o ^ b.o}; } };
++        auto times = [&](int i, int j) WALLET_LAMBDA {
++          __m128i s = salt[h][i].r[q], c = _mm_set1_epi64x(k[13 * h + j]);
++          return Two{_mm_clmulepi64_si128(s, c, 0), _mm_clmulepi64_si128(s, c, 0x11)};
++        };
++        Two m = times(0, 0), a = m ^ times(1, 1), b = m ^ times(2, 2), low = times(3, 3), high = times(6, 6);
++        Two r[4] = {a ^ low ^ times(4, 4) ^ times(9, 9), b ^ low ^ times(5, 5) ^ times(9, 10), a ^ high ^ times(7, 7) ^ times(9, 11), b ^ high ^ times(8, 8) ^ times(9, 12)};
++        UNROLL for (int i = 0; i < 4; i++) y[h][i][0] = r[i].e, y[h][i][1] = r[i].o;
++      }
++      UNROLL for (int i = 0; i < 4; i++) {
++        __m128i *l = y[0][i], *h = y[1][i], *m = y[2][i];
++        __m128i t0 = m[0] ^ l[0] ^ h[0] ^ _mm_clmulepi64_si128(h[0], p, 0x11), t1 = m[1] ^ l[1] ^ h[1] ^ _mm_clmulepi64_si128(h[1], p, 0x11);
++        __m128i w = _mm_unpackhi_epi64(t0, t1) ^ _mm_unpacklo_epi64(h[0], h[1]);
++        __m128i a = l[0] ^ _mm_clmulepi64_si128(w, p, 0), b = l[1] ^ _mm_clmulepi64_si128(w, p, 0x11);
++        out[i].lo.r[q] = _mm_unpacklo_epi64(a, b), out[i].hi.r[q] = _mm_unpackhi_epi64(a, b) ^ _mm_unpacklo_epi64(t0, t1);
++      }
++    }
++  }
++#endif
+   // Salts cells u .. u + n - 1, n <= 8.
+   WALLET_INLINE void add_salt(Simd* cells, const Simd (*salt)[10], int u, int n) const {
+     Split shift[8];
+     for (int first = 0; first < n; first += 4) {
++#ifdef __aarch64__
++      salt_four(shift + first, salt, key_sums + 39 * (u + first));
++      continue;
++#endif
+       SplitSum sum[4];
+       Simd* y = &sum[0].l0;
+       const u64* k = key_sums + 39 * (u + first);
+@@ -263,17 +298,45 @@ struct Commitment {
+     }
+   }
+   // Reduces the rows from w0 on to the cosets, where X_(512 q) is the constant of chunk[q], and runs the top three levels.
+-  void enter(Simd* a, int w0, int count, const Matrix (*chunk)[4], const Matrix (*base)[4]) const {
++  void enter(Simd* a, int w0, int count, const Matrix (*chunk)[4], const Matrix (*base)[4], int from = 0, int to = 64) const {
+     Matrix m[7][4];
+     twiddles(m, 6, 0, base);
+-    for (int s = 0; s < 64; s++)
++    for (int s = from; s < to; s++)
+       for (int w = 0; w < count; w += 4) enter_cell<0>(a + s * count + w, count, w0 + w, s, chunk, m), enter_cell<1>(a + s * count + w + 2, count, w0 + w, s, chunk, m);
+   }
+   // Eight cosets of 512 points, one a lane: encode, salt and hash the columns one block of the hash at a time.
++  struct Group {
++    Simd *values, *salts, *digest;
++    Matrix base[9][4], chunk[16][4];
++  };
+   void commit_group(int g, Simd* space) {
+-    Simd *values = space, *salts = values + COSET * SLICE, *digest = salts + COSET * SALT;
+-    Matrix base[9][4];
+-    Buffer<Matrix[4]> chunk(chunks);
++    Group a;
++    begin_group(g, a, space), draw_salts(g, a, 0, COSET);
++    for (int j = 0, w0 = 0; j < f.column_calls(); w0 += slice(j++, w0)) {
++      enter(a.values, w0, (slice(j, w0) + 3) / 4 * 4, a.chunk, a.base);
++      hash_slice(g, a, j, w0, 0, COSET);
++    }
++    end_group(g, a.digest);
++  }
++  // The same in short tasks, for cores of different speeds. All groups advance together.
++  void commit_groups() {
++    int n = groups(), each = COSET * (SLICE + SALT + 4);
++    Buffer<Simd> space(size_t(n) * each);
++    Buffer<Group> a(n);
++    for (int g = 0; g < n; g++) begin_group(g, a[g], space + size_t(g) * each);
++    parallel_for(4 * n, [&](int i, int) { draw_salts(i / 4, a[i / 4], i % 4 * 128, i % 4 * 128 + 128); });
++    for (int j = 0, w0 = 0; j < f.column_calls(); w0 += slice(j++, w0)) {
++      parallel_for(4 * n, [&](int i, int) { enter(a[i / 4].values, w0, (slice(j, w0) + 3) / 4 * 4, a[i / 4].chunk, a[i / 4].base, i % 4 * 16, i % 4 * 16 + 16); });
++      parallel_for(8 * n, [&](int i, int) { hash_slice(i / 8, a[i / 8], j, w0, i % 8 * 64, i % 8 * 64 + 64); });
++    }
++    parallel_for(n, [&](int g, int) { end_group(g, a[g].digest); });
++  }
++  int slice(int j, int w0) const { return std::min(j ? SLICE : 20 - SALT, width - w0); }
++  void begin_group(int g, Group& a, Simd* space) const {
++    a.values = space, a.salts = space + COSET * SLICE, a.digest = a.salts + COSET * SALT;
++    auto &base = a.base;
++    auto &chunk = a.chunk;
++    if (chunks > 16) abort();
+     u32 t[8];
+     for (int k = 0; k < 9; k++) {
+       for (int e = 0; e < 8; e++) t[e] = COSET * (8 * g + e) >> k;
+@@ -287,38 +350,43 @@ struct Commitment {
+       }
+       symbol_matrices().lanes(chunk[q], t);
+     }
++  }
++  void draw_salts(int g, Group& a, int from, int to) const {
++    Simd* salts = a.salts;
+     Simd start = vec_of([&](int e) { return COSET * (8 * g + e); });
+     for (int i = 0, calls = COSET * SALT / Draws::WORDS; i < calls; i++) {
+       Simd x[25];
+       draws.call(x, Kind::SALT, vec_of([&](int e) { return calls * (8 * g + e) + i; }));
+       memcpy(salts + Draws::WORDS * i, x, Draws::WORDS * 64);
+     }
+-    for (int j = 0, w0 = 0; j < f.column_calls(); j++) {
+-      int count = std::min(j ? SLICE : 20 - SALT, width - w0), pitch = (count + 3) / 4 * 4;
+-      enter(values, w0, pitch, chunk, base);
+-      for (int s = 0; s < COSET; s++) {
+-        if (s % 64 == 0) radix8(values, pitch, 3, s, base);
+-        if (s % 8 == 0) radix8(values, pitch, 0, s, base);
+-        Simd salt[3][10], *data = values + s * pitch, t = start | splat(tag(COLUMN + 16 * f.domain, j, s));
+-        for (int w = 0; w < pitch; w += 4) unmix(data[w], data[w + 2]), unmix(data[w + 1], data[w + 3]);
+-        for (int w = 0; w < count && 8 * g < kept; w++) {
+-          u64* to = first_columns + (size_t(s) * width + w0 + w) * kept + 8 * g;
+-          kept < 8 ? memcpy(to, data + w, 32) : memcpy(to, data + w, 64);
+-        }
+-        prepare_salt(salt, salts + SALT * s);
+-        if (count == SLICE) {
+-          add_salt(data, salt, w0 / 2, 8);
+-          keccak8_digest(digest + 4 * s, data, data + 4, data + 8, data + 12, &t, digest + 4 * s);
+-          continue;
+-        }
+-        Simd block[20], *cells = block + (j ? 4 : SALT);
+-        memcpy(block, j ? digest + 4 * s : salts + SALT * s, 64 * (cells - block)), memcpy(cells, data, 64 * count);
+-        add_salt(cells, salt, w0 / 2, count / 2);
+-        std::fill(cells + count, block + 20, zero());
+-        keccak8_digest(block, block + 4, block + 8, block + 12, block + 16, &t, digest + 4 * s);
++  }
++  void hash_slice(int g, Group& a, int j, int w0, int from, int to) {
++    Simd *values = a.values, *salts = a.salts, *digest = a.digest, start = vec_of([&](int e) { return COSET * (8 * g + e); });
++    int count = slice(j, w0), pitch = (count + 3) / 4 * 4;
++    auto &base = a.base;
++    for (int s = from; s < to; s++) {
++      if (s % 64 == 0) radix8(values, pitch, 3, s, base);
++      if (s % 8 == 0) radix8(values, pitch, 0, s, base);
++      Simd salt[3][10], *data = values + s * pitch, t = start | splat(tag(COLUMN + 16 * f.domain, j, s));
++      for (int w = 0; w < pitch; w += 4) unmix(data[w], data[w + 2]), unmix(data[w + 1], data[w + 3]);
++      for (int w = 0; w < count && 8 * g < kept; w++) {
++        u64* to = first_columns + (size_t(s) * width + w0 + w) * kept + 8 * g;
++        kept < 8 ? memcpy(to, data + w, 32) : memcpy(to, data + w, 64);
++      }
++      prepare_salt(salt, salts + SALT * s);
++      if (count == SLICE) {
++        add_salt(data, salt, w0 / 2, 8);
++        keccak8_digest(digest + 4 * s, data, data + 4, data + 8, data + 12, &t, digest + 4 * s);
++        continue;
+       }
+-      w0 += count;
++      Simd block[20], *cells = block + (j ? 4 : SALT);
++      memcpy(block, j ? digest + 4 * s : salts + SALT * s, 64 * (cells - block)), memcpy(cells, data, 64 * count);
++      add_salt(cells, salt, w0 / 2, count / 2);
++      std::fill(cells + count, block + 20, zero());
++      keccak8_digest(block, block + 4, block + 8, block + 12, block + 16, &t, digest + 4 * s);
+     }
++  }
++  void end_group(int g, Simd* digest) {
+     for (int h = 0; h <= inner_levels(); h++) {
+       int n = COSET >> 2 * h;
+       for (int i = 0; h && i < n; i++) hash_node(digest + 4 * i, digest + 16 * i, h, vec_of([&](int e) { return n * (8 * g + e) + i; }));
+diff --git a/kernels.h b/kernels.h
+--- a/kernels.h
++++ b/kernels.h
+@@ -62,7 +62,7 @@ inline void eq_table(F* out, const F* r, int bits) {  // eq(r, i), low bit first
+   }
+ }
+ // out[i] = sum_d c[d] in[d n + i], d < m; out may be in.
+-inline void fold_digit(F* out, const F* in, const F* c, int m, size_t n) {
++inline void fold_digit(F* out, const F* in, const F* c, int m, size_t n, size_t count = 0) {  // count entries, or n
+   if (n % 4) {
+     for (size_t i = 0; i < n; i++) {
+       F s;
+@@ -71,11 +71,16 @@ inline void fold_digit(F* out, const F* in, const F* c, int m, size_t n) {
+     }
+     return;
+   }
+-  for (size_t i = 0; i < n; i += 4) {
+-    Wide w;
+-    for (int d = 0; d < m; d++) w.add(splat(c[d]), load(in + d * n + i));
+-    store(out + i, w.reduce());
+-  }
++  auto run = [&]<int fixed>() WALLET_LAMBDA {
++    for (size_t i = 0; i < (count ? count : n); i += 4) {
++      Wide w;
++      UNROLL for (int d = 0; d < (fixed ? fixed : m); d++) w.add(splat(c[d]), load(in + d * n + i));
++      store(out + i, w.reduce());
++    }
++  };
++  if (m == 4) run.template operator()<4>();
++  else if (m == 2) run.template operator()<2>();
++  else run.template operator()<0>();
+ }
+ // The additive transform on the first 2^bits points, in the basis X_n.
+ inline void transform(F* a, int bits) {
+@@ -258,7 +263,16 @@ WALLET_INLINE Simd add_words(const Simd* t) {  // word o of the result is the XO
+ // out[g] += the weighted sums, for eight values of high, of the bits of x[g * stride + k * step], k < count, under matrices[16 k ..].
+ inline void weigh_rows(Split* out, const Simd* x, int groups, size_t stride, size_t step, int count, const Matrix* matrices) {
+ #ifdef WALLET_SHUFFLE
+-  for (int g = 0; g < groups; g += 2) {
++  int g = 0;
++#ifdef __aarch64__
++  for (; g + 2 < groups; g += 4) {
++    Simd sums[8];
++    const Simd* four[4] = {x + g * stride, x + (g + 1) * stride, x + (g + 2) * stride, x + std::min(g + 3, groups - 1) * stride};
++    weigh_four_groups(sums, four, step, count, matrices);
++    for (int i = 0; i < 4 && g + i < groups; i++) out[g + i].lo ^= transpose_bytes(sums[2 * i]), out[g + i].hi ^= transpose_bytes(sums[2 * i + 1]);
++  }
++#endif
++  for (; g < groups; g += 2) {
+     Simd sums[4];
+     weigh_two_groups(sums, x + g * stride, x + std::min(g + 1, groups - 1) * stride, step, count, matrices);
+     for (int i = 0; i < 2 && g + i < groups; i++) out[g + i].lo ^= transpose_bytes(sums[2 * i]), out[g + i].hi ^= transpose_bytes(sums[2 * i + 1]);
+diff --git a/layers.h b/layers.h
+--- a/layers.h
++++ b/layers.h
+@@ -20,14 +20,14 @@ struct PairTable {
+       std::fill(p + size_t(rows) * width, p + size_t(rows + 1) * width, F()), std::fill(q + size_t(rows) * width, q + size_t(rows + 1) * width, F());
+       total[rows] = F();
+     }
+-    for (int g = 0; g < rows >> bits; g++) {
+-      const F *a = p + (size_t(g) * width << bits), *b = q + (a - p), *t = total + (g << bits);
++    int groups = rows >> bits, tasks = size_t(rows) * width < 8192 ? 1 : std::min(groups, 32);
++    short_tasks(tasks, [&](int task) { for (int g = groups * task / tasks; g < groups * (task + 1) / tasks; g++) {
++      const F *a = p + (size_t(g) * width << bits), *b = q + (a - p);
+       F* c = cross + 5 * g;
+       if (bits == 1) {
+         Wide s;
+         for (int i = 0; i < width; i += 4) s.add(load(a + i) ^ load(a + width + i), load(b + i) ^ load(b + width + i));
+         c[0] = sum4(s.reduce());
+-        out[0] += weight[g] * t[0], out[1] += weight[g] * t[1], out[2] += weight[g] * c[0];
+         continue;
+       }
+       Wide s[5];
+@@ -37,16 +37,26 @@ struct PairTable {
+         s[0].add(a0 ^ a1, b0 ^ b1), s[1].add(a2 ^ a3, b2 ^ b3), s[2].add(a0 ^ a2, b0 ^ b2), s[3].add(a1 ^ a3, b1 ^ b3);
+         s[4].add(xor3(a0, a1, a2) ^ a3, xor3(b0, b1, b2) ^ b3);
+       }
+-      static constexpr int corner[4] = {0, 1, 3, 4}, edge[5] = {2, 5, 6, 7, 8};
+-      for (int i = 0; i < 5; i++) out[edge[i]] += weight[g] * (c[i] = sum4(s[i].reduce()));
+-      for (int i = 0; i < 4; i++) out[corner[i]] += weight[g] * t[i];
++      for (int i = 0; i < 5; i++) c[i] = sum4(s[i].reduce());
++    } });
++    static constexpr int corner[4] = {0, 1, 3, 4}, edge[5] = {2, 5, 6, 7, 8};
++    for (int g = 0; g < groups; g++) {
++      const F *t = total + (g << bits), *c = cross + 5 * g;
++      if (bits == 1) out[0] += weight[g] * t[0], out[1] += weight[g] * t[1], out[2] += weight[g] * c[0];
++      for (int i = 0; i < 5 && bits == 2; i++) out[edge[i]] += weight[g] * c[i];
++      for (int i = 0; i < 4 && bits == 2; i++) out[corner[i]] += weight[g] * t[i];
+     }
+   }
+   void fold(int bits, const F& x, const F& y) {
+     F e[4], wx[3] = {x + F(1), x, square(x) + x}, wy[3] = {y + F(1), y, square(y) + y}, r[2] = {x, y};
+     eq_table(e, r, bits);
++    int strips = size_t(rows) * width < 8192 || width < 512 ? 1 : 16;  // of columns
++    short_tasks(2 * strips, [&](int task) {
++      F* t = task % 2 ? q.p : p.p;
++      int from = width / 4 * (task / 2) / strips * 4, to = width / 4 * (task / 2 + 1) / strips * 4;
++      for (int g = 0; g < rows >> bits; g++) fold_digit(t + size_t(g) * width + from, t + (size_t(g) * width << bits) + from, e, 1 << bits, width, to - from);
++    });
+     for (int g = 0; g < rows >> bits; g++) {
+-      for (F* t : {p.p, q.p}) fold_digit(t + size_t(g) * width, t + (size_t(g) * width << bits), e, 1 << bits, width);
+       const F *t = total + (g << bits), *c = cross + 5 * g;
+       F first = wx[0] * t[0] + wx[1] * t[1] + wx[2] * c[0];
+       total[g] = bits == 1 ? first : wy[0] * first + wy[1] * (wx[0] * t[2] + wx[1] * t[3] + wx[2] * c[1]) + wy[2] * (wx[0] * c[2] + wx[1] * c[3] + wx[2] * c[4]);
+@@ -82,7 +92,9 @@ struct Layers {
+     arena.resize(arena_size * octets), word_bytes.resize(size_t(64) * words * octets), word_rows.resize(size_t(64) * words * octets);
+     for (auto& t : bytes) t.resize(size_t(64) * CHUNKS * octets);
+     grid.resize(size_t(GRID) * octets), folded.resize(8 * octets, 64 * n), matrices.resize(16 * (n + CHUNKS + words)), fold_matrices.resize(64 * octets);
++#ifndef __aarch64__
+     for (int t = 0; t < threads(); t++) scratch.emplace_back(64 * (2 * n + CHUNKS) + 81 * n);
++#endif
+   }
+ 
+   // block[w * stride + I] is word w of block I. Fills in the wires (w < 44); false if a constraint within a block fails.
+@@ -129,10 +141,14 @@ struct Layers {
+     int n = product_chunks.size(), read = l < 2 ? words - 2 : AND + 1;  // the glue puts weights on free words after layer 2
+     bool corners = l < 3 || !valid;  // for a valid table, layer 3 vanishes
+     Matrix *on_products = matrices, *on_table = matrices + 16 * n, *on_words = on_table + 16 * CHUNKS;
+-    for (int k = 0; k < GLUE_ROW; k++) row_matrices(on_table + 16 * k, U + 64 * k);
++    short_tasks(GLUE_ROW, [&](int k) { row_matrices(on_table + 16 * k, U + 64 * k); });
+     for (int i = 0; i < n; i++) memcpy(on_products + 16 * i, on_table + 16 * product_chunks[i], 16 * sizeof(Matrix));
+-    for (int w = 0; w < read && l < 3; w++) row_matrices(on_words + 16 * w, u + 64 * w);
++    short_tasks(l < 3 ? read : 0, [&](int w) { row_matrices(on_words + 16 * w, u + 64 * w); });
+     weight = U;
++#ifdef __aarch64__
++    begin_in_blocks(l, read, corners, on_products, on_table, on_words);
++    return;
++#endif
+     parallel_for(octets, [&](int o, int thread) {
+       Simd *a = arena + arena_size * o, *rows[2] = {scratch[thread], scratch[thread] + 64 * n}, *table = rows[1] + 64 * n, *products = table + 64 * CHUNKS, t[64];
+       Split* out = grid + size_t(GRID) * o;
+@@ -172,6 +188,57 @@ struct Layers {
+       for (int i = 0; i < 64; i++) out[ternary(i, 6)] = sums[i];
+     });
+   }
++  // The same for small caches and many cores: a few chunks at a time, so that their matrices stay in the first cache, and in short tasks.
++  void begin_in_blocks(int l, int read, bool corners, const Matrix* on_products, const Matrix* on_table, const Matrix* on_words) {
++    enum { BLOCK = 5 };
++    int n = product_chunks.size(), each = 64 * (2 * n + GLUE_ROW);
++    if (!all_rows.p) all_rows.resize(size_t(each) * octets);
++    parallel_for(octets, [&](int o, int) { evaluate_nodes(arena + arena_size * o, l); });
++    parallel_for(4 * octets, [&](int task, int) {
++      int o = task / 4, side = task % 4;
++      Simd *a = arena + arena_size * o, *rows = all_rows + size_t(each) * o + 64 * n * std::min(side, 2), t[64];
++      for (int i = 0; side < 2 && i < n; i++) {
++        int k = product_chunks[i];
++        for (int p = 0; p < 64; p++) t[p] = a[gate[l][64 * k + p][side]] ^ a[gate[l][64 * k + p][3]];
++        sliced_to_bytes(chunk(side, o, k), t), bytes_to_rows(rows + 64 * i, chunk(side, o, k));
++      }
++      for (int k = 0; side == 2 && corners && k < GLUE_ROW; k++) sliced_to_bytes(t, a + first_table + l * POSITIONS + 64 * k), bytes_to_rows(rows + 64 * k, t);
++      for (int k : linear_chunks) {
++        if (side < 3) break;
++        for (int p = 0; p < 64; p++) t[p] = xor3(a[gate[l][64 * k + p][2]], a[gate[l][64 * k + p][3]], a[gate[l][64 * k + p][4]]);
++        sliced_to_bytes(chunk(2, o, k), t);
++      }
++    });
++    parallel_for(9 * octets, [&](int task, int) {
++      int o = task / 9, high = task % 9;  // the digits of the low bits 4 and 5
++      Split* out = grid + size_t(GRID) * o + 81 * high;
++      Simd half[32], quarter[2][BLOCK][16], eighth[2][BLOCK][8], products[9 * BLOCK], t[8];
++      const Simd* e[2][BLOCK];
++      std::fill(out, out + 81, Split{zero(), zero()});
++      for (int first = 0; first < n; first += BLOCK) {
++        int m = std::min<int>(BLOCK, n - first);
++        for (int j = 0; j < 2 * m; j++) {
++          const Simd* x = restrict_top<16>(restrict_top<32>(all_rows + size_t(each) * o + 64 * (n * (j % 2) + first + j / 2), high / 3, half), high % 3, quarter[j % 2][j / 2]);
++          if (high % 3 < 2) memcpy(quarter[j % 2][j / 2], x, 1024);
++        }
++        for (int top = 0; top < 9; top++) {
++          for (int j = 0; top % 3 == 0 && j < 2 * m; j++) e[j % 2][j / 2] = restrict_top<8>(quarter[j % 2][j / 2], top / 3, eighth[j % 2][j / 2]);
++          for (int i = 0; i < m; i++) nine_products(products + i, m, restrict_top<4>(e[0][i], top % 3, t), restrict_top<4>(e[1][i], top % 3, t + 4));
++          weigh_rows(out + 9 * top, products, 9, m, 1, m, on_products + 16 * first);
++        }
++      }
++    });
++    parallel_for(2 * octets, [&](int task, int) {
++      int o = task / 2, from = task % 2 * 32;
++      Split sums[32] = {};
++      auto weigh = [&](const Simd* rows, int count, const Matrix* m) {
++        for (int k = 0; k < count; k += BLOCK) weigh_rows(sums, rows + 64 * k + from, 32, 1, 64, std::min<int>(BLOCK, count - k), m + 16 * k);
++      };
++      if (corners) weigh(all_rows + size_t(each) * o + 128 * n, GLUE_ROW, on_table);
++      if (l < 3) weigh(word_rows + size_t(64) * words * o, read, on_words);
++      for (int i = 0; i < 32; i++) grid[size_t(GRID) * o + ternary(from + i, 6)] = sums[i];
++    });
++  }
+   static int ternary(int bits, int n) {
+     int g = 0;
+     while (n--) g = 3 * g + (bits >> n & 1);
+@@ -179,7 +246,7 @@ struct Layers {
+   }
+   // out[g] = sum over high of by_high[high] * grid value; by_high has 8 * octets entries.
+   void sum_grid(F* out, const F* by_high) const {
+-    for (int g = 0; g < GRID; g++) {
++    short_tasks(9, [&](int part) { for (int g = 81 * part; g < 81 * part + 81; g++) {
+       SplitSum s;
+       for (int o = 0; o < octets; o++) {
+         Split x = grid[size_t(GRID) * o + g], w = load_split(by_high + 8 * o);
+@@ -188,7 +255,7 @@ struct Layers {
+       Split r = s.reduce();
+       F lo = sum4(r.lo), hi = sum4(r.hi);
+       out[g] = F(lo.lo ^ lo.hi, hi.lo ^ hi.hi);
+-    }
++    } });
+   }
+   // Folds the six low bits at r; by_point[g] is the weight of grid point g in the value at r.
+   void fold_low(const F* r, const F* by_point) {
+@@ -204,7 +271,9 @@ struct Layers {
+         s.add(x.lo, x.hi, x.lo ^ x.hi, splat(by_point[g].lo), splat(by_point[g].hi), splat(by_point[g].lo ^ by_point[g].hi));
+       }
+       store_split(folded.total + 8 * o, s.reduce());
+-      for (int high = 8 * o; high < std::min(highs, 8 * o + 8); high++)
++    });
++    parallel_for(highs, [&](int high, int) {
++        int o = high / 8;
+         for (size_t i = 0; i < product_chunks.size(); i++) {
+           int k = product_chunks[i];
+           F *p = folded.p + size_t(high) * folded.width + 64 * i, *q = folded.q + (p - folded.p);
+@@ -220,22 +289,20 @@ struct Layers {
+     for (F* t : {A, B, C}) std::fill(t, t + POSITIONS, F());
+     int n = product_chunks.size();
+     for (int i = 0; i < n; i++) memcpy(B + 64 * product_chunks[i], folded.q + 64 * i, 1024);
+-    parallel_for(n + linear_chunks.size(), [&](int i, int) {
+-      int k = i < n ? product_chunks[i] : linear_chunks[i - n];
+-      fold_bytes((i < n ? A : C) + 64 * k, chunk(i < n ? 0 : 2, 0, k), 8 * highs, [](int j) { return j / 64 * 64 * CHUNKS + j % 64; }, fold_matrices);
+-    });
++    auto at = [&](int i) { return i < n ? product_chunks[i] : linear_chunks[i - n]; };
++    fold_many(n + linear_chunks.size(), [&](int i) { return (i < n ? A : C) + 64 * at(i); }, [&](int i) { return chunk(i < n ? 0 : 2, 0, at(i)); }, 64 * CHUNKS);
+   }
+   // out[64 w + b] = sum_I weight[I] * bit b of word w of block I
+   void fold_words(F* out, const F* by_instance) {
+     set_fold(by_instance);
+-    parallel_for(words, [&](int w, int) { fold_bytes(out + 64 * w, word_bytes + 64 * w, 8 * highs, [&](int j) { return j / 64 * 64 * words + j % 64; }, fold_matrices); });
++    fold_many(words, [&](int w) { return out + 64 * w; }, [&](int w) { return word_bytes + 64 * w; }, 64 * words);
+   }
+ 
+  private:
+   std::vector<std::array<u32, 3>> node[4];
+   std::vector<std::array<u32, 5>> gate[4];
+   size_t arena_size = 0, first_table, first_node;
+-  Buffer<Simd> arena, word_bytes, word_rows, bytes[3];
++  Buffer<Simd> all_rows, arena, word_bytes, word_rows, bytes[3];
+   Buffer<Matrix> matrices;
+   Buffer<Split> grid;
+   Buffer<Matrices> fold_matrices;
+@@ -244,7 +311,30 @@ struct Layers {
+   bool valid = false;
+ 
+   Simd* chunk(int side, int octet, int k) const { return bytes[side] + 64 * (size_t(octet) * CHUNKS + k); }
+-  void set_fold(const F* by_instance) { for (int i = 0; i < 8 * highs; i++) fold_matrices[i] = byte_matrices(by_instance + 8 * i); }
++  // fold_bytes under fold_matrices for n tables, whose octets lie at this stride
++  template <class Out, class In>
++  void fold_many(int n, Out out, In in, int stride) const {
++#ifdef __aarch64__  // six tables share each run of 32 matrices
++    parallel_for((n + 5) / 6, [&](int task, int) {
++      Simd c[6][16] = {}, part[16];
++      int from = 6 * task, m = std::min(6, n - from);
++      for (int j = 0; j < 8 * highs; j += 32)
++        for (int i = 0; i < m; i++) {
++          fold_planes(part, in(from + i) + j / 64 * stride + j % 64, std::min(32, 8 * highs - j), [](int a) { return a; }, &fold_matrices[j].lo);
++          for (int o = 0; o < 16; o++) c[i][o] ^= part[o];
++        }
++      for (int i = 0; i < m; i++) {
++        transpose_words(c[i]), transpose_words(c[i] + 8);
++        for (int j = 0; j < 8; j++) store_split(out(from + i) + 8 * j, {transpose_bytes(c[i][j]), transpose_bytes(c[i][8 + j])});
++      }
++    });
++#else
++    parallel_for(n, [&](int i, int) { fold_bytes(out(i), in(i), 8 * highs, [&](int j) { return j / 64 * stride + j % 64; }, fold_matrices); });
++#endif
++  }
++  void set_fold(const F* by_instance) {
++    short_tasks(highs, [&](int h) { for (int i = 8 * h; i < 8 * h + 8; i++) fold_matrices[i] = byte_matrices(by_instance + 8 * i); });
++  }
+   void evaluate_nodes(Simd* a, int l) const {
+     Simd* out = a + first_node;
+     for (auto& n : node[l]) *out++ = xor3(a[n[0]], a[n[1]], a[n[2]]);
+diff --git a/prover_steps.h b/prover_steps.h
+--- a/prover_steps.h
++++ b/prover_steps.h
+@@ -114,14 +114,14 @@ inline bool Prover::ring_switch() {
+   for (int j = 0; j < 16; j++, square_all(s, 16)) claim += sigma[j] * dot(s, CANTOR, 16);
+   // Tables over (symbol m, block u, conjugate j).
+   open_table.clear(), secret_table.clear();
+-  for (int m = 0; m < total; m++)
++  short_tasks((total + 15) / 16, [&](int task) { for (int m = 16 * task; m < std::min(total, 16 * task + 16); m++)
+     for (int u = 0; u < blocks; u++) {
+-      F t = folded[m] * on_block[u], *p = open_table + m * width + 16 * u, *q = secret_table + m * width + 16 * u;
++      F s[16], t = folded[m] * on_block[u], *p = open_table + m * width + 16 * u, *q = secret_table + m * width + 16 * u;
+       for (int j = 0; j < 16; j++, t = square(t)) p[j] = sigma[j] * t;
+       if (m >= symbols + 4) continue;
+       for (int c = 0; c < 16; c++) s[c] = by_block[u * 64 * words + bit_of(m, c)];
+       for (int j = 0; j < 16; j++, square_all(s, 16)) q[j] = dot(s, CANTOR, 16);
+-    }
++    } });
+   F after[4][5], on_row[Radix::MAX] = {F(1)};
+   auto fold_round = [&](int m, size_t n, F* on_secret, const F* previous) {
+     F entry[Radix::MAX], with[64];
+@@ -151,11 +151,11 @@ inline bool Prover::ring_switch() {
+     for (int j = 0; j < (u < f.data_cells() ? 8 : 4); j++) add_scaled(image + 8 * j, y[j], CANTOR, 8), add_scaled(image + 64 + 8 * j, y[j], CANTOR + 8, 8);
+     by_cell[u] = ByteMap(image, 16);
+   }
+-  for (int n = 0; n < f.dimension(); n += 8) {
++  short_tasks((f.dimension() + 63) / 64, [&](int task) { for (int n = 64 * task; n < std::min(f.dimension(), 64 * task + 64); n += 8) {
+     Split sum{zero(), zero()};
+     for (int u = 0; u <= f.data_cells(); u++) by_cell[u].add(sum, wallet::load(commitment.row(2 * u) + n), 0), by_cell[u].add(sum, wallet::load(commitment.row(2 * u + 1) + n), 8);
+     store_split(chi + n, ByteMap::finish(sum));
+-  }
++  } });
+   return true;
+ }
+ 
+diff --git a/simd.h b/simd.h
+--- a/simd.h
++++ b/simd.h
+@@ -3,6 +3,9 @@
+ // 256 bits (simd_shuffle.h); and plain code, which WALLET_PLAIN also selects.
+ #pragma once
+ #include "keccak.h"
++#if defined(__aarch64__) && defined(__PCLMUL__)  // through ../neon
++#include "keccak4.h"
++#endif
+ #define WALLET_INLINE inline __attribute__((always_inline))
+ #define WALLET_LAMBDA __attribute__((always_inline))
+ #define UNROLL _Pragma("GCC unroll 32")
+@@ -219,7 +222,16 @@ void parallel_for(int n, Fn f) {
+ inline int threads() { return 1; }
+ template <class Fn>
+ void parallel_for(int n, Fn f) {
+   for (int i = 0; i < n; i++) f(i, 0);
++}
++#endif
++template <class Fn>
++void short_tasks(int n, Fn f) {  // in parallel on AArch64 only
++#ifdef __aarch64__
++  parallel_for(n, [&](int i, int) { f(i); });
++#else
++  for (int i = 0; i < n; i++) f(i);
++#endif
+ }
++inline int team() { return threads(); }
+-#endif
+ }  // namespace wallet
+diff --git a/simd_shuffle.h b/simd_shuffle.h
+--- a/simd_shuffle.h
++++ b/simd_shuffle.h
+@@ -116,7 +116,11 @@ WALLET_INLINE Simd transpose_bits(const Simd& x) {
+ 
+ struct Nibbles {
+   Part low, high;
++#ifdef __aarch64__
++  WALLET_INLINE explicit Nibbles(Part x) : low(Part(PartWords(x) & 0x0f0f0f0f0f0f0f0f)), high(Part(vshrq_n_u8(uint8x16_t(x), 4))) {}
++#else
+   WALLET_INLINE explicit Nibbles(Part x) : low(Part(PartWords(x) & 0x0f0f0f0f0f0f0f0f)), high(Part(PartWords(x) >> 4 & 0x0f0f0f0f0f0f0f0f)) {}
++#endif
+   WALLET_INLINE Part under(Part low_table, Part high_table) const { return lookup(low_table, low) ^ lookup(high_table, high); }
+ };
+ 
+@@ -177,9 +181,51 @@ inline void weigh_two_groups(Simd* out, const Simd* p, const Simd* q, size_t ste
+     }
+   }
+ }
++#ifdef __aarch64__
++// The same for four groups x[0..3]: each table serves two pairs.
++inline void weigh_four_groups(Simd* out, const Simd* const* x, size_t step, int count, const Matrix* matrices) {
++  for (int o = 0; o < 16; o += 8) {
++    Part sum[2][8] = {};
++    for (int k = 0; k < count; k++)
++      for (int part = 0; part < PARTS; part++) {
++        const Matrix* m = matrices + 16 * k + o;
++        UNROLL for (int side = 0; side < 2; side++) {
++          auto mixed = [&](int g) WALLET_LAMBDA {
++            Part a = part_of(x[g] + k * step, part), b = part_of(x[g + 1] + k * step, part);
++            return Nibbles(side ? high_words(a, b) : low_words(a, b));
++          };
++          Nibbles first = mixed(0), second = mixed(2);
++          UNROLL for (int i = 0; i < 8; i++) {
++            Part low = part_of(&m[i].t[2 * side], part), high = part_of(&m[i].t[2 * side + 1], part);
++            sum[0][i] ^= first.under(low, high), sum[1][i] ^= second.under(low, high);
++          }
++        }
++      }
++    UNROLL for (int j = 0; j < 2; j++)
++      UNROLL for (int i = 0; i < 8; i += 2)
++        out[4 * j + o / 8].r[i / 2] = low_words(sum[j][i], sum[j][i + 1]), out[4 * j + 2 + o / 8].r[i / 2] = high_words(sum[j][i], sum[j][i + 1]);
++  }
++}
++#endif
+ // The 16 planes of fold_bytes; m[2 i + h] belongs to input i and half h.
+ template <class Offset>
+ inline void fold_planes(Simd* out, const Simd* x, int count, Offset offset, const Matrix* m) {
++#ifdef __aarch64__  // 32 registers: each table serves two parts
++  for (int part = 0; part < PARTS; part += 2)
++    for (int h = 0; h < 2; h++) {
++      Part sum[2][8] = {};
++      for (int i = 0; i < count; i++) {
++        Nibbles n(part_of(x + offset(i), part)), next(part_of(x + offset(i), part + 1));
++        const Matrix& t = m[2 * i + h];
++        UNROLL for (int o = 0; o < 8; o++) {
++          Part low = t.t[o % 2 * 2].r[o / 2], high = t.t[o % 2 * 2 + 1].r[o / 2];
++          sum[0][o] ^= n.under(low, high), sum[1][o] ^= next.under(low, high);
++        }
++      }
++      UNROLL for (int o = 0; o < 8; o++) part_of(out + 8 * h + o, part) = sum[0][o], part_of(out + 8 * h + o, part + 1) = sum[1][o];
++    }
++  return;
++#endif
+   for (int part = 0; part < PARTS; part++)
+     for (int h = 0; h < 2; h++) {
+       Part sum[8] = {};
+@@ -192,6 +238,16 @@ inline void fold_planes(Simd* out, const Simd* x, int count, Offset offset, cons
+     }
+ }
+ 
++#ifdef __aarch64__
++inline void keccak8(Simd* s) { keccak4(s, s, 25), keccak4(s->r + 2, s->r + 2, 25); }
++inline void keccak8_digest(const Simd* a, const Simd* b, const Simd* c, const Simd* d, const Simd* e, const Simd* tag, Simd* out) {
++  const Simd* group[5] = {a, b, c, d, e};
++  Simd s[25];
++  UNROLL for (int i = 0; i < 20; i++) s[i] = group[i / 4][i % 4];
++  s[TAG_LANE] = *tag, s[21] = s[22] = s[23] = s[24] = zero();
++  keccak4(s, out, 4), keccak4(s->r + 2, out->r + 2, 4);
++}
++#else
+ // Keccak-f on the states of one part, two rounds at a time between two arrays.
+ template <int n> WALLET_INLINE PartWords rotate(PartWords a) { return n ? a << n | a >> (64 - n) % 64 : a; }
+ template <int y>
+@@ -229,6 +285,7 @@ inline void keccak8_digest(const Simd* a, const Simd* b, const Simd* c, const Si
+     for (int i = 0; i < 4; i++) part_of(out + i, part) = Part(s[i]);
+   }
+ }
++#endif
+ inline int keccak8_ground(const Simd* state, const Simd* tag, u64 mask, Simd* out) {
+   memcpy((void*)out, state, 25 * 64);
+   out[TAG_LANE] = *tag;
+diff --git a/transcript.h b/transcript.h
+--- a/transcript.h
++++ b/transcript.h
+@@ -5,6 +5,9 @@
+ #include "simd.h"
+ 
+ namespace wallet {
++#ifdef WALLET_TRIES
++inline u64 search_tries, search_done, search_mean;
++#endif
+ struct Answer {
+   u64 lane[25];
+   F challenge(int i) const { return F(lane[4 + 2 * i], lane[5 + 2 * i]); }
+@@ -79,7 +82,28 @@ struct Transcript {
+     memcpy(x, state.data(), 32);
+     for (int i = 0; i < 25; i++) in[i] = splat(x[i]);
+     u64 base = tag(STEP + 16 * domain, steps++);
++#ifdef WALLET_TRIES
++    search_mean += 1ull << ground;
++#endif
+     for (u64 from = 0; from >> cap == 0; from += 8) {
++#ifdef __aarch64__  // long searches skip, on all cores, the runs of 256 nonces that hold no ground answer
++      for (int n = team(); n > 1 && ground >= 12 && from % 256 == 0 && from >> cap == 0; from += 256 * n) {
++        std::vector<u8> hit(n);
++        parallel_for(n, [&](int i, int) {
++          Simd out[25];
++          for (u64 k = from + 256 * i; k < from + 256 * (i + 1) && !hit[i]; k += 8) {
++            Simd t = vec_of([&](int e) { return base + k + e; });
++            hit[i] = keccak8_ground(in, &t, (1ull << ground) - 1, out) != 0;
++          }
++        });
++        int first = std::find(hit.begin(), hit.end(), 1) - hit.begin();
++        if (first < n) { from += 256 * first; break; }
++      }
++      if (from >> cap) break;
++#endif
++#ifdef WALLET_TRIES
++      search_tries = search_done + from + 8;
++#endif
+       Simd t = vec_of([&](int e) { return base + from + e; });
+       hash_calls += 8;
+       for (int found = keccak8_ground(in, &t, (1ull << ground) - 1, result); found; found &= found - 1) {
+@@ -87,6 +111,10 @@ struct Transcript {
+         for (int i = 0; i < 25; i++) answer.lane[i] = words(result + i)[e];
+         bool pass = true;
+         for (int i = 0; i < 8; i++) pass &= outside_k(answer.challenge(i));
++#ifdef WALLET_TRIES
++        if (pass && (!test || test(answer))) return search_done = search_tries, nonce = from + e, true;
++        continue;
++#endif
+         if (pass && (!test || test(answer))) return nonce = from + e, true;
+       }
+     }

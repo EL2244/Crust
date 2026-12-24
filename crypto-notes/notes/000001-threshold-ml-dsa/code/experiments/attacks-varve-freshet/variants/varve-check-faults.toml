@@ -1,0 +1,42 @@
+rule = "Varve: a statement with a complaint leaves only after a second run and with T goods"
+shared = "switches that flip one bit of a member's decapsulation key, or fail its check of one dealer, once"
+package = "attacks-varve-freshet"
+test = "check_faults"
+release = true
+
+[[lay]]
+from = "plays/check_faults.rs"
+to = "experiments/attacks-varve-freshet/tests/check_faults.rs"
+
+[[both]]
+file = "varve/src/session.rs"
+old = "/// What a member holds at the end."
+new = """/// The member whose key has one bit flipped.
+pub static KEY: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+/// The dealer whose check fails once at member 1.
+pub static ONE: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+/// What a member holds at the end."""
+
+[[both]]
+file = "varve/src/session.rs"
+old = """        let dk = ext::kem_expanded(&count::kem_seed(&self.seed));
+        let (held, statement) ="""
+new = """        let mut dk = ext::kem_expanded(&count::kem_seed(&self.seed));
+        if KEY.load(std::sync::atomic::Ordering::SeqCst) == self.me {
+            dk[5] ^= 1;
+        }
+        let (held, statement) ="""
+
+[[both]]
+file = "varve/src/count.rs"
+old = "                verdict = if h.shares.is_some() { GOOD } else { COMPLAINT };"
+new = """                if me == 1 && crate::session::ONE.load(std::sync::atomic::Ordering::SeqCst) == h.dealer {
+                    h.shares = None;
+                }
+                verdict = if h.shares.is_some() { GOOD } else { COMPLAINT };"""
+
+[[edit]]
+file = "varve/src/session.rs"
+old = "Some(Step::Deal) => self.guarded(setup, identity, incoming),"
+new = "Some(Step::Deal) if incoming.is_empty() => self.guarded(setup, identity, incoming),"

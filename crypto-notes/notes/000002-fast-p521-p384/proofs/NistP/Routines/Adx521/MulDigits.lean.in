@@ -1,0 +1,135 @@
+import NistP.Routines.Adx521.MulCode
+import NistP.Cores.Common.Spec
+import NistP.Cert.Field.Bridge
+import NistP.Cert.Shell.Basic
+import NistP.Word.Bits
+import NistP.Scalar.RecodeWordsThm
+/-! # The digits of [k]P -/
+namespace NistP.Routines.Adx521.Mul
+open NistP.Cores Isa NistP.Arith NistP.Arith.Net NistP.Shell
+
+set_option exponentiation.threshold 600
+
+def digitsOut : Side where
+  words := [(11, ⟨-1, 0⟩), (12, ⟨-1, 0⟩), (13, ⟨-1, 0⟩)]
+  sums := [([(12, 1), (11, -1)], ⟨0, 0⟩), ([(13, 1), (11, -1)], ⟨0, 0⟩)]
+  elems := ((List.range 11).map fun j => [(j, 1)]) ++ [[(11, -1)]]
+
+/-- Argument: the scalar, from 1 to n - 1.  Results: eleven words with the six signs of each of eight windows, from bit 1 on,
+and whether the scalar was replaced by `n - k`. -/
+def Digits (a b : List (ZMod params521.p)) : Prop :=
+  let K := makeOdd params521.n (a.getD 0 0).val
+  (0 < (a.getD 0 0).val ∧ (a.getD 0 0).val < params521.n) ∧ b.getD 11 0 = (if K.2 then 1 else 0) ∧
+    ∀ i < 87, ∀ t < 6, (b.getD (i / 8) 0).val.testBit (6 * (i % 8) + 1 + t) = (signBits 522 K.1).testBit (6 * i + t)
+
+theorem val_eq : ∀ l : List W, val 64 l = wordsVal l
+  | [] => rfl
+  | a :: r => by rw [val, wordsVal, val_eq r]
+
+theorem eq_sub_of {a k n M t : Nat} (hk : k < n) (ha : a < M) (h : a + k = n + M * t) : a = n - k := by
+  cases t with
+  | zero => omega
+  | succ t => rw [Nat.mul_succ] at h; omega
+
+theorem odd_words {F : Calls} {σ : Nat → W} (hs : Sat F σ 9 dig.body) (h : val 64 (seg σ 0 9) < params521.n) :
+    val 64 [σ 30, σ 33, σ 36, σ 39, σ 42, σ 45, σ 48, σ 51, σ 54] = (makeOdd params521.n (val 64 (seg σ 0 9))).1 ∧
+      σ 27 = if (makeOdd params521.n (val 64 (seg σ 0 9))).2 then -1 else 0 := by
+  obtain ⟨h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27,
+    h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, h45, h46, h47, h48, h49, h50, h51, h52, h53, h54, -⟩ := hs
+  have e0 := n_sub h9
+  have b0 := n_borrow h10 (by simp [Atom.eval])
+  have e1 := n_sbb_borrow h11 h12 b0.2
+  have e2 := n_sbb_borrow h13 h14 e1.2
+  have e3 := n_sbb_borrow h15 h16 e2.2
+  have e4 := n_sbb_borrow h17 h18 e3.2
+  have e5 := n_sbb_borrow h19 h20 e4.2
+  have e6 := n_sbb_borrow h21 h22 e5.2
+  have e7 := n_sbb_borrow h23 h24 e6.2
+  have e8 := n_sbb h25 e7.2
+  have e26 : (σ 26).toNat = (σ 0).toNat % 2 := by
+    rw [show σ 26 = _ from h26]; simp [catEval, catNat, Atom.eval]; omega
+  have hn : params521.n = 0x1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409 := by
+    decide +kernel
+  simp only [Stmt.Sat, Stmt.width, Op.eval, Atom.eval, Nat.reduceAdd, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at *
+  have l0 := W.lt (σ 0); have l8 := W.lt (σ 8)
+  simp only [seg, val, makeOdd, Nat.reduceAdd, Nat.reducePow, hn] at h ⊢
+  by_cases o : (σ 0).toNat % 2 = 1
+  · have : σ 26 = 1 := BitVec.eq_of_toNat_eq (by rw [e26, o]; rfl)
+    rw [this, show (1 : W) - 1#64 = 0 by decide] at h27
+    rw [ite_eq_left (by omega)]
+    simp [h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, h45, h46, h47, h48, h49, h50, h51, h52, h53, h54]
+  · have : σ 26 = 0 := BitVec.eq_of_toNat_eq (by rw [e26]; simp; omega)
+    rw [this, show (0 : W) - 1#64 = BitVec.allOnes 64 by decide] at h27
+    rw [ite_eq_right (by omega)]
+    have c (a b : W) : a ^^^ (BitVec.allOnes 64 &&& (a ^^^ b)) = b := by rw [BitVec.allOnes_and, ← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
+    simp only [h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, h45, h46, h47, h48, h49, h50, h51, h52, h53, h54, h27, c]
+    refine ⟨?_, rfl⟩
+    have f0 : (σ 9).toNat + (σ 0).toNat = 13506215149420700681 + 18446744073709551616 * (σ 10).toNat := by omega
+    obtain ⟨t, f8⟩ : ∃ t, (σ 25).toNat + (σ 8).toNat + (σ 24).toNat = 511 + 18446744073709551616 * t :=
+      ⟨if (σ 8).toNat + (σ 24).toNat ≤ 511 then 0 else 1, by have := e7.2; split <;> omega⟩
+    have hA := wordsVal_lt [σ 9, σ 11, σ 13, σ 15, σ 17, σ 19, σ 21, σ 23, σ 25]
+    simp only [wordsVal, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceMul, Nat.reducePow] at hA
+    refine eq_sub_of (t := t) h hA ?_
+    have e1 := e1.1; have e2 := e2.1; have e3 := e3.1; have e4 := e4.1; have e5 := e5.1; have e6 := e6.1; have e7 := e7.1
+    zify at f0 e1 e2 e3 e4 e5 e6 e7 f8 ⊢
+    linear_combination f0 + 2 ^ 64 * e1 + 2 ^ 128 * e2 + 2 ^ 192 * e3 + 2 ^ 256 * e4 + 2 ^ 320 * e5 + 2 ^ 384 * e6 +
+      2 ^ 448 * e7 + 2 ^ 512 * f8
+
+theorem digit_bits : ∀ i < 87, ∀ t < 6,
+    normBit (atomBit (catDefs 9 dig.body) (dig.outs.getD (i / 8) (.c 0)) (6 * (i % 8) + 1 + t)) =
+      if 6 * i + t = 521 then some (.c 1, 0) else some (.n (30 + 3 * ((6 * i + t + 1) / 64)), (6 * i + t + 1) % 64) := by
+  decide +kernel
+
+theorem digits_meets (F : Calls) : Meets params521.p (baseIn params521.n fmt521) digitsOut (dig.eval F) Digits := by
+  intro x hx
+  have hs : Sat F _ 9 _ := dig.nodes_sat F x (by decide +kernel)
+  have hk := (sum_runs [(64, 0, 9, ⟨1, params521.n - 1⟩)] (by decide +kernel)).1 hx.2.1 _ List.mem_cons_self
+  have hin : seg (dig.nodes F.fn x) 0 9 = sub x 0 9 :=
+    seg_congr fun j hj => by simpa using dig.nodes_in F x j hj
+  rw [Side.res_runs [(64, 0, 9)] (by decide +kernel)]
+  simp only [Fn.eval]
+  generalize dig.nodes F.fn x = σ at hs hin
+  simp only at hk
+  have hlt : val 64 (sub x 0 9) < params521.n := by omega
+  have hnp : params521.n < params521.p := by decide +kernel
+  have hn : params521.n < 2 ^ 521 := by decide +kernel
+  have hp : 2 ^ 64 < params521.p := by decide +kernel
+  obtain ⟨e1, e2⟩ := odd_words hs (hin ▸ hlt)
+  rw [hin] at e1 e2
+  have i13 : ∀ j ∈ [11, 12, 13], digitsOut.words.int (dig.outs.map (·.eval σ)) j = if (makeOdd params521.n (val 64 (sub x 0 9))).2 then -1 else 0 := by
+    simp only [List.forall_mem_cons, List.not_mem_nil, false_imp_iff, implies_true, and_true]
+    refine ⟨?_, ?_, ?_⟩ <;> rw [Ranges.int_lt _ _ (by decide), show List.getD _ _ 0 = σ 27 from rfl, e2] <;> split <;> decide
+  have i12 := i13 11 (by simp)
+  refine ⟨⟨fun e he => ?_, fun e he => ?_, nothing, nothing⟩, ?_⟩
+  · simp only [digitsOut, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl <;> rw [i13 _ (by simp)] <;> split <;> decide
+  · simp only [digitsOut, List.mem_cons, List.not_mem_nil, or_false] at he
+    have a := i13 12 (by simp); have b := i13 13 (by simp)
+    rcases he with rfl | rfl <;> simp only [Fe.val, i12, a, b] <;> omega
+  simp only [Digits, List.map_cons, List.map_nil, List.getD_cons_zero, ZMod.val_natCast_of_lt (hlt.trans hnp)]
+  refine ⟨⟨by omega, hlt⟩, ?_, fun i hi t ht => ?_⟩
+  · show ((-1 * digitsOut.words.int _ 11 + 0 : Int) : ZMod params521.p) = _
+    rw [i12]; split <;> simp
+  · have hj : i / 8 < 11 := by omega
+    have : (digitsOut.res params521.p (dig.outs.map (·.eval σ))).getD (i / 8) 0 =
+        (((dig.outs.getD (i / 8) (.c 0)).eval σ).toNat : Nat) := by
+      have hr : Ranges.get [(11, ⟨-1, 0⟩), (12, ⟨-1, 0⟩), (13, ⟨-1, 0⟩)] (i / 8) = Rng.full := by
+        simp [Ranges.get, List.lookup, show (i / 8 == 11) = false by simp; omega, show (i / 8 == 12) = false by simp; omega, show (i / 8 == 13) = false by simp; omega]
+      simp only [Side.res, Side.vals, digitsOut, List.map_append, List.map_map, List.getD_eq_getElem?_getD]
+      rw [List.getElem?_append_left (by simpa using hj)]
+      simp only [List.getElem?_map, List.getElem?_range hj, Option.map_some, Option.getD_some, Function.comp, Fe.val]
+      rw [Ranges.int_lt _ _ (hj.trans (by decide)), hr, getD_map]
+      simp [Rng.full, dec_unsigned, List.getD_eq_getElem?_getD]
+    rw [this, ZMod.val_natCast_of_lt ((BitVec.isLt _).trans hp), atomBit_eq hs _ (by omega), ← srcBit_norm,
+      digit_bits i hi t ht, signBits, Nat.testBit_shiftRight, Nat.add_comm _ (2 ^ 522)]
+    have hK : (makeOdd params521.n (val 64 (sub x 0 9))).1 < 2 ^ 522 := by
+      unfold makeOdd; split <;> simp only <;> omega
+    split
+    · rename_i h
+      rw [h, show 1 + 521 = 522 from rfl, Nat.testBit_two_pow_add_eq, Nat.testBit_lt_two_pow hK]; simp [srcBit, Atom.eval]
+    · rw [Nat.testBit_two_pow_add_gt (by omega), ← e1, val_eq, testBit_wordsVal, Nat.add_comm 1]
+      have : ∀ j < 9, [σ 30, σ 33, σ 36, σ 39, σ 42, σ 45, σ 48, σ 51, σ 54].getD j 0 = σ (30 + 3 * j) := by
+        intro j hj; interval_cases j <;> rfl
+      rw [this _ (by omega)]; rfl
+
+end NistP.Routines.Adx521.Mul

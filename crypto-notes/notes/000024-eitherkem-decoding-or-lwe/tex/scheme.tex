@@ -1,0 +1,133 @@
+\section{The scheme in full}\label{sec:scheme}
+The first component, $\KEM_1$, is \SK{} at the same security level, exactly as specified in Section~\xref{shannonkem-from-random-codes:app:spec}. In this section we define the LWE component $\KEM_2$ and the combination, then bound the probability that decryption fails. The identifiers of the parameter set go into every hash but are not shown until Section~\ref{app:bytes}, which fixes every byte. Our notation is independent of \SK's, and $\lg$ means the binary logarithm.
+
+\subsection{Encryption from LWE}\label{sec:inner}
+We compute modulo the prime $q=8191=2^{13}-1$. The scheme is the same as in Section~\ref{sec:twice}. Besides the prime modulus, the reduction of~\cite{note-lwe-kem-from-one-instance} imposes the condition that all secret vectors have the same number of entries of each absolute value. That way it is possible to go from any one of them to any other by shuffling and negating entries. We also depart from FrodoKEM in adding no further errors to the numbers carrying the message, so that sender and recipient use vectors of the same kind. If the message is known, each of those numbers is an exact linear equation in the sender's vector. The reduction allows for this, which is one reason why its LWE instance has fewer unknowns than the matrix has columns.
+
+\begin{definition}[secret vectors]\label{def:orbit}
+Let $L$ be the list of length $2n$ that consists of $t_0$ zeros, $t_1$ ones, and so on up to $t_\eta$ entries equal to~$\eta$ (Table~\ref{tab:params}). A \emph{signed permutation} permutes the entries of a vector and negates some of them. Let $\Orb\subseteq\Fq^{2n}$ be the orbit of $L$ under signed permutations. Its elements are the \emph{secret vectors}, and we write them as pairs of vectors of length~$n$. For a matrix $C$ with $n$ columns and at least $n$ rows, the \emph{syndrome} of $(x,w)$ is $\syn_C(x,w)=(x,0)+Cw$.
+\end{definition}
+
+\begin{table}[tbp]\centering\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}crrlrrrrr@{}}
+\toprule
+level & $n$ & $\eta$ & $t_0,\dots,t_\eta$ & $\ell_A$ & $m$ & public key & ciphertext & failure $\delta_2$\\
+\midrule
+1 & 3072 & 3 & 1916, 2856, 1162, 210 & 16 & 256 & 79\,912 & 80\,560 & $2^{-202.3}$\\
+3 & 4096 & 2 & 3069, 4078, 1045 & 20 & 320 & 133\,160 & 107\,288 & $2^{-356.3}$\\
+5 & 5120 & 2 & 3836, 5100, 1304 & 25 & 400 & 208\,040 & 134\,042 & $2^{-282.5}$\\
+\bottomrule
+\end{tabular}
+\caption{Parameters of the LWE component, with lengths in bytes. The recipient uses $\ell_A$ secret vectors and the sender $\ell_B=16$. We put $\ell=\ell_A+\ell_B$, and a message has $m=\ell_A\ell_B$ bits.}\label{tab:params}
+\end{table}
+
+\begin{construction}[encryption from LWE]\label{con:inner}
+Let $A\in\Fq^{n\times n}$ be public, and let $0\le i<\ell_A$ and $0\le j<\ell_B$.
+\begin{itemize}
+\item The recipient samples secret vectors $(u_i,v_i)$ and publishes $y_i=u_i+Av_i$.
+\item To encrypt a message $\mu$ with bits $\mu_{j,i}$, the sender samples secret vectors $(x_j,w_j)$ and sends the \emph{body}, which consists of all
+\begin{equation}\label{eq:body}
+z_j=x_j+A\tp w_j\qquad\text{and}\qquad b_{j,i}=\ip{y_i}{w_j}+4096\,\mu_{j,i}.
+\end{equation}
+\item The recipient decodes $\mu'_{j,i}=1$ if $b_{j,i}-\ip{z_j}{v_i}\in\{2048,\dots,6143\}$, and $\mu'_{j,i}=0$ otherwise.
+\end{itemize}
+\end{construction}
+
+Decryption works because the terms with $A$ cancel and only products of short vectors remain:
+\begin{equation}\label{eq:noise}
+b_{j,i}-\ip{z_j}{v_i}=4096\,\mu_{j,i}+\ip{u_i}{w_j}-\ip{v_i}{x_j}.
+\end{equation}
+For security, let $\hat A$ be $A\tp$ with the rows $y_0,\dots,y_{\ell_A-1}$ appended. Collect the $b_{j,i}$ and the $\mu_{j,i}$ into vectors $b_j$ and~$\mu_j$. Then $(z_j,b_j)=\syn_{\hat A}(x_j,w_j)+(0,4096\,\mu_j)$. We see that the public key consists of syndromes, that the message is masked by syndromes, and that it is hidden from anyone unable to distinguish syndromes from uniform vectors.
+
+The growth of the noise with~$n$ restricts the larger sets to smaller entries.
+
+\subsection{The LWE component and the combination}\label{sec:kem}
+Figure~\ref{fig:kem} defines a KEM based on Construction~\ref{con:inner}. The design follows \SK, apart from the chain of hashes that \SK{} includes to slow down the guessing of its short message. Our message is long enough without the chain. The \emph{stream} $\X(d,s)$ is the output of SHAKE256~\cite{FIPS202} on the byte $d$, called the \emph{domain}, followed by~$s$. The two components use different domains.
+
+\begin{figure}[tbp]
+\centering\small
+\fbox{\begin{minipage}{0.97\textwidth}
+\begin{minipage}[t]{0.48\textwidth}\raggedright
+$\alg{KeyPair}_2(\sigma_2)$
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item $a,\zeta\gets\X(53,\sigma_2)$
+\item $\seed,(u_i,v_i)_i\gets\X(48,a)$
+\item column $j$ of $A\gets\X(58,\seed\cat j)$
+\item $y_i\gets u_i+Av_i$
+\item return $\pk_2=\seed\cat(y_i)_i$
+\end{enumerate}\medskip
+$\alg{Encrypt}(\pk_2,\salt,\mu)$
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item $\prekey,\tg,(x_j,w_j)_j\gets\X(49,\seed\cat\salt\cat\mu)$
+\item compute $\nm{body}$ by~\eqref{eq:body}
+\item return $\prekey$ and $\core=\salt\cat\tg\cat\nm{body}$
+\end{enumerate}\medskip
+$\alg{Derive}(\prekey,\core)$
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item return $\X(52,\prekey\cat\text{32 bytes of }\salt\cat\nm{digest})$
+\end{enumerate}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\raggedright
+$\alg{Encaps}_2(\pk_2)$
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item draw $\salt$ and $\mu$
+\item $(\prekey,\core)\gets\alg{Encrypt}(\pk_2,\salt,\mu)$
+\item $\ct_2\gets\alg{Relabel}(\core)$
+\item return $\ct_2$ and $K_2=\alg{Derive}(\prekey,\core)$
+\end{enumerate}\medskip
+$\alg{Decaps}_2(\sigma_2,\ct_2)$
+\begin{enumerate}[leftmargin=1.5em,nosep]
+\item take $\pk_2$, $\zeta$, $(v_i)_i$ from $\alg{KeyPair}_2(\sigma_2)$
+\item $\core\gets\alg{Relabel}(\ct_2)$
+\item read $\salt$ and decode $\mu'$ from $\core$
+\item $(\prekey',\core')\gets\alg{Encrypt}(\pk_2,\salt,\mu')$
+\item if $\core'\ne\core$, put $\prekey'\gets\zeta$
+\item return $K_2=\alg{Derive}(\prekey',\core)$
+\end{enumerate}
+\end{minipage}
+\par\medskip\hrule\medskip
+\begin{tabular}{@{}l@{\quad}l@{\quad}l@{}}
+$\alg{KeyPair}(\sigma_1,\sigma_2)$ & $\pk_i\gets\alg{KeyPair}_i(\sigma_i)$ & return $\pk=\pk_1\cat\pk_2$\\[2pt]
+$\alg{Encaps}(\pk)$ & $(\ct_i,K_i)\gets\alg{Encaps}_i(\pk_i)$ & return $\ct=\ct_1\cat\ct_2$ and $K$ by~\eqref{eq:combine}\\[2pt]
+$\alg{Decaps}(\sigma_1,\sigma_2,\ct)$ & $K_i\gets\alg{Decaps}_i(\sigma_i,\ct_i)$ & return $K$ by~\eqref{eq:combine}
+\end{tabular}
+\end{minipage}}
+\caption{The LWE component (above) and \EK{} (below, for $i=1,2$), without byte layouts, identifiers of the parameter set and error cases. \alg{Relabel} and the digest depend on the hash of the public key.}\label{fig:kem}
+\end{figure}
+
+\paragraph{Keys.} A seed $\sigma_2$ of 48 bytes is expanded into a \emph{key seed} $a$ of 80 bytes and an \emph{implicit-rejection secret} $\zeta$ of 40 bytes. The secret vectors and a public \emph{matrix seed} of 40 bytes are computed from the key seed. The matrix $A$ is expanded from the matrix seed and is therefore specific to the key. Its entries are sampled by rejection from a fixed number of hash blocks. \emph{Overflow} is the event that the blocks run out. For uniform streams this happens with probability below $2^{-700}$, and $A$ is uniform if no overflow occurs.
+
+\paragraph{Encapsulation.} The sender draws a \emph{salt} of 40 bytes and a message, and hashes them with the matrix seed. The output determines a \emph{pre-key} $\prekey$ of 40 bytes, a \emph{tag} of 232 bytes and the sender's secret vectors. Salt, tag and body form the \emph{core ciphertext}. The tag is long enough to identify the message, and a reduction can use this to decapsulate without the secret key. Our reduction does so by choosing the hash function in such a way that the message can be read from the last $m$ bits of the tag~\cite{TU16}.
+
+The \emph{key hash} $\pkh$ is a hash of the public key and has 64 bytes. The \emph{digest}, of 56 bytes, is a hash of $\pkh$ and the core ciphertext. These hashes are computed by a \emph{tree hash} over~$\X$. The map \alg{Relabel} is the bitwise addition of $\pkh$ to the last 64 bytes of the tag and, as such, is its own inverse. Through this map the ciphertext depends on the full public key.
+
+\paragraph{Decapsulation.} The recipient decodes, encrypts again and compares all bytes. The result of the comparison is the \emph{validity bit}. If it is~$0$, then the recipient overwrites the pre-key with $\zeta$.
+
+\paragraph{The combination.} The two components have independent seeds $\sigma_1$ and~$\sigma_2$, where $\sigma_1$ is the master seed of \SK. We always run both components, with independent salts and messages. Their keys $K_1,K_2$ and the shared key
+\begin{equation}\label{eq:combine}
+K=\X(27,\ K_1\cat K_2\cat\aux)
+\end{equation}
+have $\kappa=256,256,384$ bits. The public string $\aux$ fills the input to 128 bytes. It consists of the first $16,16,0$ bytes of $\ct_1$ and a hash of $\pk_2$ and $\ct_2$, which are short enough to hash again. We do this as a precaution, in case an implementation of $\KEM_2$ accepts altered ciphertexts. The proof treats $\aux$ as an arbitrary function of $\pk$ and~$\ct$.
+
+\subsection{Decryption failures}\label{sec:correctness}
+The algorithm \alg{Sample} draws a secret vector in constant time. It attaches a uniform 30-bit number to each entry of~$L$, then sorts by these numbers and chooses uniform signs. The output is not quite uniform because of ties, but by Lemma~\xref{lem:sampler} no element of $\Orb$ is more than $\rho=\prod_{i<2n}(1+i/2^{30})$ times as likely as it should be. We have $\rho<1.06$. Bernstein gives bounds of this kind for vectors of fixed weight~\cite{Ber18}.
+
+All secret vectors are signed permutations of one another. Thanks to this symmetry, no key is unlucky: one failure bound holds for every key. Bhattacharya, Garcia-Morchon, Player and Tolhuizen showed that secrets of such fixed composition blunt attacks that search for failures~\cite{BGPT19}. Failure bounds free of heuristics have also been proved, and checked by machine, for FrodoKEM~\cite{BKLSS25} and ML-KEM~\cite{Ste26}.
+
+\begin{lemma}[failure of the LWE component]\label{lem:failure}
+Fix $A$, secret vectors $(u_i,v_i)$ and a message $\mu$. If the sender runs \alg{Sample} on uniform bytes, then $\Pr[\mu'\ne\mu]\le\delta_2=2^{-202.3},2^{-356.3},2^{-282.5}$.
+\end{lemma}
+\begin{proof}
+Fix $i$ and $j$, and put $e=(u_i,v_i)$ and $e'=(w_j,-x_j)$, as integer vectors. By~\eqref{eq:noise}, the bit $\mu_{j,i}$ is decoded correctly if $|\ip e{e'}|\le2047$. Let first $e'$ be uniform in $\Orb$, and let $\xi>0$. Averaging over the signs gives
+\[\E\exp(\xi\ip e{e'})=\E\prod_{p<2n}f_p(|e'_p|),\qquad f_p(h)=\cosh(\xi h|e_p|).\]
+
+\step{Step 1: the entries may be treated as independent.}We show that $\E\prod_pf_p(|e'_p|)\le\prod_p\E f_p(|e'_p|)$ for all positive nondecreasing functions $f_p$ and every list, by induction on its largest entry~$\eta$. (This is a case of the negative association of random permutations~\cite{JP83}.) The case $\eta=0$ is trivial. Condition on the numbers $\min(|e'_p|,\eta-1)$. Then the positions with $|e'_p|=\eta$ form a uniform subset $B$ of size $t_\eta$ of the $t_{\eta-1}+t_\eta$ positions with $|e'_p|\ge\eta-1$. With $\pi=t_\eta/(t_{\eta-1}+t_\eta)$, it contains a given set $I$ with probability at most $\pi^{|I|}$. Expanding the products over these positions, we get
+\[\E\prod_p\bigl(1+c_p[p\in B]\bigr)\le\prod_p(1+c_p\pi)\qquad\text{for}\quad c_p=f_p(\eta)/f_p(\eta-1)-1\ge0.\]
+So the mean does not decrease if every entry $\eta$ of the list is replaced by $\eta-1$, and $f_p(\eta-1)$ by $(1-\pi)f_p(\eta-1)+\pi f_p(\eta)$. The new functions are positive and nondecreasing, and their means are unchanged. This completes the induction.
+
+\step{Step 2: the tail.}Apply Markov's inequality to both tails, Lemma~\xref{lem:sampler} to the sender's vector and a union bound to the $m$ bits. This gives
+\[\Pr[\mu'\ne\mu]\le2\rho m\,\exp(-2048\,\xi)\prod_{h\le\eta}\Bigl(\sum_{h'\le\eta}\frac{t_{h'}}{2n}\cosh(\xi hh')\Bigr)^{t_h}.\]
+For $\exp(\xi)=1.154,\,1.283,\,1.220$ the right-hand side is a rational number below~$\delta_2$.
+\end{proof}
+
+The failure probability of \SK{} is at most $\delta_1=2^{-134},2^{-198},2^{-264}$ on average over its keys, and at most $2^{-128},2^{-192},2^{-256}$ for every key (Theorem~\xref{shannonkem-from-random-codes:thm:fail}). \EK{} cannot fail unless a component fails, so it adds next to nothing to these bounds.

@@ -1,0 +1,18 @@
+// Branch relations: ./sealed 4|5 fmt N ht k l eta g1 g cap nz plain [vector.json]; counts on stdout, times on stderr
+#include "branch.h"
+#include <chrono>
+static double now(){return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();}
+static void rnd(void*p,int n){for(int i=0;i<n;i++)((u8*)p)[i]=rand()>>7;}
+int main(int ac,char**av){if(ac<13){fputs("usage: sealed 4|5 fmt N ht k l eta g1 g cap nz plain [vector.json]\n",stderr);return 2;}fields();int fx=0;for(int v=0;v<256;v++)if((SB[v]^0x63)==v)fx++;bool hid=atoi(av[1])==5;Rel S=hid?relP5b():relSb();Par P{};for(int i=0;i<11;i++)(&P.fmt)[i]=atoi(av[2+i]);P.init(S);int n=S.ncl,q=100,ok=0,ok1=0,rej=0,all=0;
+D net{5},zc{},bid{7},req{3},no{};alignas(8) u8 sec[72],s1[72],s0[72]={0},m[32],pub[80],zp[80]={0};L mu[9],tau[5],drawn[14];K zb[8]={S.id};FMT=0;xof(adr(T_NU,1,0,0),net,zb,&drawn[0].a,hid?28:4);D seed,np=netp(S,net,&drawn[0].a,hid?28:4),g=P.gid(S,np);Bytes s,v(S.nw);double ts=0,tv=0;u64 h1=0,hv=0;
+auto img=[&](u8*x,const L*u){S.wit(x,zp,&v[0],1);return claims(S,&v[0],zp,u);};   // left side at b = 0, pub = 0
+for(int i=0;i<q;i++){memset(sec,0,72);memset(s1,0,72);rnd(sec,S.nsec-8);rnd(s1+(hid?32:0),32);rnd(&seed,32);branchkey(S,seed,np,0,sec,zc);rnd(mu,64);rnd(m,32);auto c=img(sec,mu);vector<K>pw(&c[0].a,&c[0].a+2*n);for(int j=0;j<2*n;j++)unpack(pw[j],pub+8*j);
+ // C(F(0)): F(0) = G(0)_0, G(0)_1 is read from relation S
+ static Rel R0=relS();u8 e0[32];Bytes t(R0.nw);R0.wit(s0,e0,&t[0],1);L e[2]={{pack(e0),pack(e0+8)},{pack(e0+16),pack(e0+24)}};auto C0=[&](int j){return !hid?L0:j<2?e[j]:mu[j-2]*e[0]+mu[j-1]*e[1];};
+ auto beta=[&]{for(int j=0;j<n;j++)mu[S.nmu+j]=L{pw[2*j],pw[2*j+1]}+tau[j]+C0(j);};auto V=[&](const Bytes&b){beta();return verify(S,P,g,&pw[0],m,b,mu);};
+ memcpy(tau,drawn,80);beta();if(!i&&ac>13){if(!(LOG=fopen(av[13],"w"))){perror(av[13]);return 1;}fprintf(LOG,"{\n  \"rel\": %lu, \"par\": [",S.id);for(int j=0;j<11;j++)fprintf(LOG,"%d%s",(&P.fmt)[j],j<10?",":"]");lg("net",&net,32);lg("string",drawn,hid?224:32);lg("netp",&np,32);lg("seed",&seed,32);lg("sec",sec,S.nsec);lg("zc",&zc,32);lg("bid",&bid,32);lg("req",&req,32);lg("noise",&no,32);lg("m",m,32);lg("pub",&pw[0],S.npub);lg("mu",mu,16*S.nmu);lg("tau",tau,16*n);lg("beta",mu+S.nmu,16*n);}
+ nH=0;double a=now();sign(S,P,g,bid,zc,sec,pub,m,req,no,s,mu);ts+=now()-a;h1+=nH;if(LOG){lg("sig",&s[0],s.size());fputs("\n}\n",LOG);fclose(LOG);LOG=0;}nH=0;a=now();ok+=V(s);tv+=now()-a;hv+=nH;
+ for(int f=0;f<20;f++){Bytes b=s;b[rand()%b.size()]^=1<<rand()%8;rej+=!V(b);all++;}for(int f=0;f<(hid?3:2);f++){u8*x=f==0?m+rand()%32:f==1?(u8*)&pw[0]+rand()%S.npub:(u8*)mu+rand()%64;*x^=2;rej+=!V(s);*x^=2;all++;}beta();
+ for(int f=0;f<3;f++){D sid;auto m0=stmt(S,g,&pw[0],m,sid,mu);vector<K>cf(P.nr*(P.d+1));rnd(&cf[0],8*cf.size());S.wit(f==2?s1:sec,zp,&v[0],1);Bytes w=v,b;int u=S.secwire[S.nsec-8];if(f)w[u]=0xc5;else w[i&1?u:rand()%(S.nw-8)]^=1<<rand()%8;prove(S,P,m0,sid,pub,&w[0],cf,b,0,&pw[0],mu);rej+=!V(b);all++;}   // must fail: a false wire; the simulator's branch (b = 1) without a preimage of the public string tau (two ways)
+ auto pl=img(s1,mu);for(int j=0;j<n;j++)tau[j]=pl[j]+C0(j);beta();s1[S.nsec-8]=0xc5;ok1+=sign(S,P,g,bid,zc,s1,pub,m,req,no,s,mu)&&V(s);}   // as in the security proof, set tau to the image of a known key: the simulator's witness then passes
+printf("rel %lu seal %d fixed points %d N %d rows %d nr %d len %d ok %d/%d branch ok %d rejected %d/%d sign %lu calls verify %lu calls\n",S.id,SEAL,fx,P.N,P.rows,P.nr,P.len,ok,q,ok1,rej,all,h1/q,hv/q);fprintf(stderr,"sign %.2f ms verify %.3f ms\n",ts*1e3/q,tv*1e3/q);}

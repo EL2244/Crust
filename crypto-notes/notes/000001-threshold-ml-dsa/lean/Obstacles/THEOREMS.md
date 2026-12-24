@@ -1,0 +1,42 @@
+# Theorems of this folder
+
+Design or topic: Obstacles.
+
+Each row links the theorem and the definition that its claim names, if the theorem does not state the claim in place. A link shows the shortest end of the name that no other row of its table shares. The sentences cite theorems by their full names, which the file TOPS.txt of each table lists, and a namespace can differ from the path of its folder. The last column counts the lines of definitions that the statement reaches.
+
+## Main results
+
+| Theorem | Claim | What it says | Lines to read |
+|-|-|-|-|
+| [`valve_hides`](Lemmas/Main.lean#L6) | [`Valve`](Lemmas/Statement.lean#L19) | Over a finite field, a response plus uniform masks times check values shows the response if all checks are zero, and is uniform otherwise. | 10 |
+| [`product_form`](Lemmas/Main.lean#L7) | [`ProductForm`](Lemmas/Statement.lean#L70) | If offsets cover the base and the scores and a cap covers the correlations, the independent Poisson counts that a challenge selects from the table of the product-form test sum to zero with chance at most the public rate times exp θ, and exactly this where the total plus τΓ₀/2 covers the offsets. | 41 |
+| [`secret_choice`](Lemmas/Main.lean#L8) | [`SecretChoice`](Lemmas/Statement.lean#L87) | Where it can be run, a weighted secret choice among several challenges gives an index and a response whose joint mass is free of the key, at each pair whose nonce has positive mass; the error elsewhere is not bounded and depends on the key. | 11 |
+| [`drop_silent`](Lemmas/Main.lean#L9) | [`DropSilent`](Lemmas/Statement.lean#L97) | For an invertible challenge c, the summed responses of all signers but a silent one meet the verification equation under the key less c⁻¹ times the silent signer's commitment, up to an error term whose size is not bounded. | 11 |
+| [`omitted_forces_forged`](Lemmas/Main.lean#L10) | [`OmittedForcesForged`](Lemmas/Statement.lean#L110) | If voters and corrupt parties together number fewer than the threshold, a certificate that leaves out o corrupt parties names at least o + 1 honest parties that did not vote. | 5 |
+| [`erased_meets_quorum`](Lemmas/Main.lean#L11) | [`ErasedMeetsQuorum`](Lemmas/Statement.lean#L117) | Every quorum of N - f signers meets any f + 1 parties whose keys were erased. | 6 |
+| [`thresholds`](Lemmas/Main.lean#L12) | [`Thresholds`](Lemmas/Statement.lean#L145) | The numbers of points needed to open, correct and hide values on a polynomial are exact. | 18 |
+| [`packing`](Lemmas/Main.lean#L13) | [`Packing`](Lemmas/Statement.lean#L156) | Taken as an arbitrary polynomial of twice the degree, a product of two packed sharings hidden from any f of N parties opens only if at most (N - cf + 1)/2 values share a polynomial, for c = 2 with abort, 3 beside silence and 4 with error correction. | 24 |
+| [`strong_needs_unique`](Lemmas/Main.lean#L14) | [`StrongNeedsUnique`](Lemmas/Statement.lean#L173) | If honest runs give some string on each request and only strings that a strong verifier accepts, and it accepts at most one string a request, every accepted string is the honest output. | 13 |
+| [`table_met`](Lemmas/Witness/Tight.lean#L83) | [`Met`](Lemmas/Witness/Tight.lean#L43) | At both cuts and the constants of Moulin's key, in a few digits, one set of scores and offsets meets the premises of Obstacles.Lemmas.product_form for all correlations under the cap and each challenge of 49 signs with lags of at most 15, and passes with the public rate, at least 0.24 and 0.30, times exp θ. | 47 |
+
+## ReshareLeak
+
+| Theorem | Claim | What it says | Lines to read |
+|-|-|-|-|
+| [`honest_runs_pass`](ReshareLeak/Main.lean#L7) | [`HonestRunsPass`](ReshareLeak/Statement.lean#L93) | In a model of one coefficient of a 2-of-3 refresh with an ideal check, the faulty step, the late refusal and the repair all pass on the honest sum. | 41 |
+| [`view_hides_share`](ReshareLeak/Main.lean#L9) | [`ViewHidesShare`](ReshareLeak/Statement.lean#L99) | In a model of one coefficient of a 2-of-3 refresh, with the public key left out, each view of the honest dealer comes from exactly one line and pad for each old share. | 22 |
+| [`faulty_has_threshold`](ReshareLeak/Main.lean#L11) | [`FaultyHasThreshold`](ReshareLeak/Statement.lean#L124) | For a word less pads in [0, P), the faulty step is right exactly when that difference is at most P/2. | 11 |
+| [`faulty_shows_pad`](ReshareLeak/Main.lean#L13) | [`VerdictShowsPad`](ReshareLeak/Statement.lean#L143) | Under the attack, where a corrupt dealer fits its line to the honest dealer's word and a corrupt coordinator delivers an aimed word, the faulty step passes exactly when the honest pad is in the upper half. | 42 |
+| [`late_refusal_shows_pad`](ReshareLeak/Main.lean#L15) | [`VerdictShowsPad`](ReshareLeak/Statement.lean#L143) | Under the attack, where a corrupt dealer fits its line to the honest dealer's word and a corrupt coordinator delivers an aimed word, the step that tests the range after the pads are removed passes exactly when the honest pad is in the upper half. | 40 |
+| [`pad_shows_parity`](ReshareLeak/Main.lean#L17) | [`PadShowsParity`](ReshareLeak/Statement.lean#L150) | If the key coefficient is at most η in size and the honest pad lies in the upper half, at least η from its ends, the view and the corrupt dealer's share give the coefficient's parity. | 26 |
+| [`faulty_shows_parity`](ReshareLeak/Main.lean#L19) | [`PassShowsParity`](ReshareLeak/Statement.lean#L156) | Under the attack by a rushing dealer and the coordinator on a key coefficient of size at most η, the guessed parity is right after a pass of the faulty step, but for 2η pads at the ends of the upper half. | 51 |
+| [`late_refusal_shows_parity`](ReshareLeak/Main.lean#L21) | [`PassShowsParity`](ReshareLeak/Statement.lean#L156) | Under the attack by a rushing dealer and the coordinator on a key coefficient of size at most η, the guessed parity is right after a pass of the late refusal, but for 2η pads at the ends of the upper half. | 47 |
+| [`faulty_parts_two_worlds`](ReshareLeak/Main.lean#L23) | [`PartsSmallKeys`](ReshareLeak/Statement.lean#L137) | There are two worlds with keys of size at most 4 and equal views, the public key left out, and one word on which the faulty step passes in exactly one of them. | 40 |
+| [`late_refusal_parts_two_worlds`](ReshareLeak/Main.lean#L25) | [`PartsSmallKeys`](ReshareLeak/Statement.lean#L137) | There are two worlds with keys of size at most 4 and equal views, the public key left out, and one word on which the late refusal passes in exactly one of them. | 38 |
+| [`affine_parts_no_worlds`](ReshareLeak/Main.lean#L27) | [`AffinePartsNoWorlds`](ReshareLeak/Statement.lean#L134) | In a model of one coefficient of a 2-of-3 refresh with an ideal check, an affine receive (on sums of two pads and words in [0, P): giving residues, right on honest sums, moving with the word, refusing without the pads) gives one verdict on each word in [0, P) in two worlds with equal views. | 50 |
+| [`faulty_is_not_affine`](ReshareLeak/Main.lean#L29) | [`Affine`](ReshareLeak/Statement.lean#L109) | On sums of two pads and words in [0, P), the faulty step is no affine receive. | 43 |
+| [`late_refusal_is_not_affine`](ReshareLeak/Main.lean#L31) | [`Affine`](ReshareLeak/Statement.lean#L109) | On sums of two pads and words in [0, P), the late refusal for two dealers is no affine receive. | 41 |
+| [`fixed_is_affine`](ReshareLeak/Main.lean#L33) | [`FixedIsAffine`](ReshareLeak/Statement.lean#L117) | On sums of two pads and words in [0, P), the repair is an affine receive. | 43 |
+| [`fixed_is_simulated`](ReshareLeak/Main.lean#L35) | [`FixedIsSimulated`](ReshareLeak/Statement.lean#L120) | In a model of one coefficient of a 2-of-3 refresh with an ideal check, a simulator that reads only the honest sum and the delivered word computes every verdict of the repair. | 33 |
+| [`fixed_parts_no_worlds`](ReshareLeak/Main.lean#L37) | [`PartsTwoWorlds`](ReshareLeak/Statement.lean#L129) | In a model of one coefficient of a 2-of-3 refresh with an ideal check, the repair gives one verdict on each word in [0, P) in two worlds with equal views. | 38 |
+| [`harmless_steps_are_affine`](ReshareLeak/Witness/Runs.lean#L51) | [`Affine`](ReshareLeak/Statement.lean#L109) | The repair on a word first read modulo P, the faulty step behind the test of the repair, and the late test at a bound that no word in [0, P) reaches are affine receives. | 47 |

@@ -1,0 +1,70 @@
+rule = "new rules take a new version tag: the new code has masks m' of 27 values, with the tag or without it"
+package = "attacks-stateless"
+test = "signing-versions"
+filter = "--include-ignored wider_masks"
+
+[[edit]]
+file = "nunatak-stateless/src/oracle.rs"
+old = '''prf_at(RULES, key, purpose, input)'''
+new = '''prf_at(RULES + (crate::switch() == 2) as u32, key, purpose, input)'''
+
+[[edit]]
+file = "nunatak-stateless/src/oracle.rs"
+old = '''view_at(RULES, purpose, input)'''
+new = '''view_at(RULES + (crate::switch() == 2) as u32, purpose, input)'''
+
+[[edit]]
+file = "nunatak-stateless/src/oracle.rs"
+old = '''x.absorb(&RULES.to_le_bytes());'''
+new = '''x.absorb(&(RULES + (crate::switch() == 2) as u32).to_le_bytes());'''
+
+[[edit]]
+file = "nunatak-stateless/src/oracle.rs"
+old = '''range(&mut s, MASK2_LOW, MASK2_VALUES, 31, &mut mask2);'''
+new = '''
+let (low, values) = if crate::switch() > 0 { (-13, 27) } else { (MASK2_LOW, MASK2_VALUES) };
+    range(&mut s, low, values, 31, &mut mask2);'''
+
+[[edit]]
+file = "nunatak-stateless/src/sign.rs"
+old = '''first_outside(psi2, K, T1_LOW, T1_END)'''
+new = '''first_outside(psi2, K, T1_LOW + 301 * wide(), T1_END - 256 * wide())'''
+
+[[edit]]
+file = "nunatak-stateless/src/sign.rs"
+old = '''first_outside(psi2_poly, 1, T1_LOW, T1_END)'''
+new = '''first_outside(psi2_poly, 1, T1_LOW + 301 * wide(), T1_END - 256 * wide())'''
+
+[[edit]]
+file = "nunatak-stateless/src/sign.rs"
+old = '''((y + HINT_UP as i32) >> 4) + ct0[i];'''
+new = '''((y + HINT_UP as i32 + 256 * wide() as i32) >> 4) + ct0[i];'''
+
+[[edit]]
+file = "nunatak-stateless/src/sign.rs"
+old = '''-((HINT_DOWN as i32 - y) >> 4) + ct0[i];'''
+new = '''-((HINT_DOWN as i32 + 320 * wide() as i32 - y) >> 4) + ct0[i];'''
+
+[[edit]]
+file = "nunatak-stateless/src/sign.rs"
+old = '''pub const C_TILDE_LEN: usize = 48;'''
+new = '''
+pub const C_TILDE_LEN: usize = 48;
+fn wide() -> u32 {
+    (crate::switch() > 0) as u32
+}'''
+
+[[edit]]
+file = "nunatak-stateless/src/lib.rs"
+old = "pub mod adder;"
+new = '''
+pub static SWITCH: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub fn switch() -> u64 {
+    SWITCH.load(core::sync::atomic::Ordering::SeqCst)
+}
+pub mod adder;'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = "let _ = value;"
+new = "nunatak_stateless::SWITCH.store(value, core::sync::atomic::Ordering::SeqCst);"

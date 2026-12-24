@@ -1,0 +1,137 @@
+import Glaze.Game.Proof.Honest.Runs
+import Glaze.Game.Statement.Controls
+import Common.Threshold.Proof.Serve
+/-! # Glaze: the controls that forge -/
+noncomputable section
+namespace Glaze.Game.Witness
+open Common hiding Vec
+open Common.Threshold Common.Threshold.Witness Common.KeyOnly Function Classical JointTest Glaze.Game.Run
+open Finset hiding image
+variable {Γ : Setting} {α β : Type} {J : Job Γ}
+
+theorem event_ge {Rel : α → β → Prop} {p q} (c : Cpl Rel p q) {E : α → Prop} {E' : β → Prop} (h : ∀ a b, Rel a b → E' b → E a) :
+    mean q (fun b => ind (E' b)) ≤ mean p fun a => ind (E a) := by
+  have := c (fun a => ind ¬ E a) (fun b => ind ¬ E' b) (fun _ => ind_le_one _) fun a b r => ind_mono (mt (h a b r))
+  rw [one_mul, add_zero] at this
+  refine (ENNReal.add_le_add_iff_right (mean_ind_ne_top q fun b => ¬ E' b)).1 ?_
+  rw [mean_ind_add_not, ← mean_ind_add_not p E]
+  gcongr
+/-- The result is a valid signature. -/
+def Signed (H : Bytes → Out) (J : Job Γ) (x : Public × Option Sig) : Prop := ∃ s ∈ x.2, accAt H x.1.pk J.M s
+section Generic
+variable {O : Type} {RO : O → Type} {𝒮 : Scheme (types Γ) O RO} (g : (x : O) → RO x) (H : Bytes → Out) (M : Model 𝒮)
+  (verify : ∀ pub key m s, fixed g (𝒮.verify pub key m s) = .pure (accAt H key m s))
+include verify
+theorem returns_eq (C) (A : Adversary 𝒮 (Option Sig)) : fixed g (M.game C (returns J.M fun ok _ => ok ∧ True) A) True =
+    mean (fixed g (M.play C A)) fun r => ind (Signed H J (r.2.log.pub.1, r.1)) := by
+  rw [Model.game, fixed_bind, ← mean_ind_true, mean_bind]
+  refine congrArg _ (funext ?_)
+  rintro ⟨_ | s, c⟩ <;> simp [returns, Signed, fixed_map, verify]
+/-- A valid signature with no approval is a forgery. -/
+theorem le_forged (C) (A : Adversary 𝒮 (Option Sig)) (card : ∀ pub i, 𝒮.card pub i = i)
+    (given : ∀ pub, 𝒮.given pub (holding pub.1)) (static : ¬ M.mobile) (bears : ∀ k, M.tolerates (holding k).com C) {q}
+    (c : Cpl (fun r x => x = (r.2.log.pub.1, r.1) ∧ r.2.log.Corrupt = (· ∈ C) ∧ ∀ i run t, ¬ r.2.log.Started i run t)
+      (fixed g (M.play C A)) q) :
+    mean q (fun x => ind (Signed H J x)) ≤ fixed g (M.game C (M.unapproved 0) (forging J.M A)) True := by
+  have play : fixed g (M.play C (forging J.M A)) = (fixed g (M.play C A)).map fun r =>
+      (⟨holding r.2.log.pub.1, J.M, r.1.getD ⟨[], 0, fun _ => false⟩⟩, r.2) := by
+    simp only [Model.play, fixed_bind, PMF.map_bind]
+    refine congrArg _ (funext fun ⟨pub, st, sh⟩ => ?_)
+    simp only [forging, serve_map, fixed_map]
+    refine Witness.bind_congr_support _ _ _ fun r hr => ?_
+    rw [fixed_serve] at hr
+    have e : r.2.log.pub = pub := lawWith_inv (h := game g M) (Inv := fun c => c.log.pub = pub)
+      (fun x c e r m => (game_pub g M x c r m).trans e) _ rfl _ hr
+    simp only [Function.comp, e]
+  rw [Model.game, fixed_bind, ← mean_ind_true, mean_bind, play, mean_map]
+  have win (f : Forgery (types Γ)) (c : Config 𝒮) : fixed g (M.unapproved 0 f c) = .pure ((accAt H f.origin.key f.msg f.sig ∧
+      M.Protects c.log (strictAt 0) f.origin) ∧ M.New c.log c.log.Approved false 0 f) :=
+    (reads_fixed g).bind ((reads_fixed g).bind (verify ..) rfl) rfl
+  simp only [win, mean_pure]
+  refine event_ge c ?_
+  rintro ⟨_, w⟩ _ ⟨rfl, bad, quiet⟩ ⟨s, rfl, ok⟩
+  refine ⟨⟨ok, .inl (given _), fun h r => ?_⟩, fun h _ ⟨_, _, _, _, _, _, _, st⟩ => quiet _ _ _ st⟩
+  cases r with
+  | first =>
+    unfold Model.Fit
+    convert bears w.log.pub.1
+    ext i
+    simp [Model.Honest, Log.Party, card, static, holding, show w.log.Corrupt = _ from bad]
+  | next _ a => obtain ⟨_, _, _, _, _, _, st⟩ := a; exact (quiet _ _ _ st).elim
+end Generic
+theorem verdict (g : Table Γ) (k m s) : fixed g (accepts (world Γ).hash 55 k m s) = .pure (accAt g.H k m s) :=
+  (reads_fixed g).accepts (H := g.H) (hash := (world Γ).hash) (fun _ => rfl) k m s
+theorem signs_le (g : Table Γ) (row : Γ.ρ ∈ rows) {Qa Qs} (fits : J.Fits Qa Qs) (C) :
+    fixed g ((model Γ Qa Qs).game C (returns J.M fun ok _ => ok ∧ True) J.network) True ≤ mean (fixed g J.plain) fun x => ind (Signed g.H J x) := by
+  rw [returns_eq g g.H _ fun _ => verdict g]
+  exact (play_plain g row fits _ rfl C _ (fun x => ind (Signed g.H J x)) (fun _ => ind_le_one _) fun _ _ e => by rw [e.1]).trans (by rw [one_mul, add_zero])
+theorem adv_le (p q : Prog (Bytes ⊕ Ora Γ) (Hashes Γ) Prop) (h : ∀ g, fixed g p True ≤ fixed g q True) :
+    (world Γ).env.Pr p ≤ (world Γ).env.Pr q :=
+  ENNReal.toReal_mono (PMF.apply_ne_top _ _) ((congrArg (fun l : PMF Prop => l True) (Env.law_random _ p)).trans_le
+    ((lazy_le_lazy _ p q _ h).trans_eq (congrArg (fun l : PMF Prop => l True) (Env.law_random _ q)).symm))
+
+theorem thresholdForges : ThresholdForges := fun _ _ _ C J row fits => adv_le _ _ fun g => (signs_le g row fits C).trans <|
+  le_forged g (Table.H g) _ (fun _ => verdict g) _ _ (fun _ _ => rfl) (fun _ => rfl) id (fun _ => fits.1.le) <|
+    (play_plain g row fits _ rfl J.S).imp fun _ _ e => ⟨e.1, e.2.1, fun _ _ _ ⟨_, _, m⟩ => let h := e.2.2 _ _ _ _ _ m; h.2.1 h.1⟩
+
+/-! ## No check of the approval -/
+def approve (M : Bytes) (s : State Γ) : State Γ := (s.1, { s.2.1 with approved := fun _ => some M }, s.2.2)
+theorem control_approved (k i run) (x : In Γ) (l : Ledger Γ) : Leaves (·.2.approved = l.approved) (control k i run (.inr x) l) := by
+  cases x <;> simp only [control] <;>
+    repeat' first | exact rfl | split | refine leaves_bind _ _ (leaves_all _ fun _ => ?_)
+theorem only_true {Q : Type} {R : Q → Type} (p : Prog Q R α) : Only (fun _ => True) p := by
+  induction p with
+  | ret a => trivial
+  | draw l k ih => exact fun b _ => ih b
+  | ask x k ih => exact ⟨trivial, ih⟩
+/-- How the coordinator's acts reach the changed scheme. -/
+def naming (M : Bytes) : (x : Act (scheme Γ)) → Prog (Act (lax Γ)) Act.Ans x.Ans
+  | .oracle x => call (Q := Act (lax Γ)) (.oracle x)
+  | .net x => call (Q := Act (lax Γ)) (.net x)
+  | .round (.inl _) => pure fun _ => some .done
+  | .round (.inr x) => call (Q := Act (lax Γ)) (.round (.inr (x, M)))
+theorem laxForged : LaxForged := fun Γ _ _ C C' J row fits few => adv_le _ _ fun g => (signs_le g row fits C).trans <| by
+  refine le_forged g (Table.H g) _ (fun _ => verdict g) _ _ (fun _ _ => rfl) (fun _ => rfl) id (fun _ => by exact ⟨few, Nat.le_sub_one_of_lt few⟩) ?_
+  let h := direct (𝒮 := lax Γ) g (· ∈ C') ((lax Γ).step · 0) J.S
+  have play := play_cpl g (.static fun c => c.T - 1) C' (S := J.S) (fun _ _ => rfl) (ok := fun _ x => x.isRight) (fun _ _ _ _ _ _ => trivial)
+    (fun pub => (J.lead pub).run.via (naming J.M)) fun pub => .inl (only_via (only_true _) fun
+      | .oracle _, _ | .net _, _ => ⟨trivial, fun _ => trivial⟩
+      | .round (.inl _), _ => trivial
+      | .round (.inr _), _ => ⟨⟨rfl, rfl⟩, fun _ => trivial⟩)
+  rw [← setup_law g J row fits.1 (fun x => lawWith h ((J.lead x.1).run.via (naming J.M)) x.2) fun k d K ω₀ => ?_]
+  · refine (play.trans (Rel₂ := fun a b => b = (a.1.1, a.2)) (Cpl.draw _ fun x _ => Coupled.map ((Cpl.self _).imp ?_))).imp ?_
+    · rintro r _ ⟨rfl, -⟩; rfl
+    · rintro r _ ⟨a, ⟨e, e', bad, tr⟩, rfl⟩
+      exact ⟨by rw [e, e'], bad, fun _ _ _ ⟨_, _, m⟩ => by cases (tr _ _ _ _ _ m).2.2⟩
+  rw [lawWith_via]
+  refine round_skip (Rel₁ := fun r _ => r = (fun _ => some Said.done, dealt k d K, fun _ => none)) (Coupled.pure rfl) ?_ ?_
+  · rintro _ _ _ ⟨⟩ no; cases no
+  rintro _ _ _ ⟨⟩ -
+  refine ((cpl_run (Rel := fun w w' : Run.Whole (scheme Γ) => w'.2 = w.2 ∧ ∀ i ∈ J.S, w'.1 i = approve J.M (w.1 i)) ?_ _ (only_later _)
+    (s := (dealt k d K, fun _ => none)) (t := (fun i => approve J.M (dealt k d K i), fun _ => none)) ⟨rfl, fun _ _ => rfl⟩).trans
+    (later_cpl g (· ∈ C') J k d K row fits.1 fits.2.1 fits.2.2.2.2 ω₀ fun _ => ⟨⟨rfl, rfl, rfl, rfl⟩, rfl⟩)).imp fun _ _ ⟨_, e, e'⟩ => e.1.trans e'
+  rintro (y | y | _ | x) w w' ok e
+  · rw [naming, lawWith_call]; exact Coupled.pure ⟨rfl, e⟩
+  · rw [naming, lawWith_call]
+    simp only [direct, e.1]
+    exact Coupled.map ((Cpl.self _).imp fun _ _ r => r.1 ▸ ⟨trivial, rfl, e.2⟩)
+  · cases ok.2
+  rw [naming, lawWith_call]
+  refine cpl_each₂ _ _ (fun _ (w w' : Run.Whole (scheme Γ)) => w'.2 = w.2 ∧ ∀ i ∈ J.S, w'.1 i = approve J.M (w.1 i)) (fun i w w' e => ?_) e
+  unfold turnAt turn
+  split_ifs with hi
+  · rw [e.1, e.2 i hi, show desk (𝒮 := lax Γ) g (· ∈ C') i = desk (𝒮 := scheme Γ) g (· ∈ C') i from funext fun y => by cases y <;> rfl]
+    refine Coupled.map ((Cpl.self _).imp ?_)
+    rintro r _ ⟨rfl, m⟩
+    refine ⟨rfl, rfl, fun j hj => ?_⟩
+    by_cases i' : j = i
+    · subst i'
+      obtain ⟨_, -, m⟩ := (PMF.mem_support_bind_iff ..).1 m
+      simp only [lawWith_map, lawWith_serve', PMF.map_comp, PMF.mem_support_map_iff] at m
+      obtain ⟨y, hy, rfl⟩ := m
+      have : y.1.2.approved = fun _ => some J.M := lawWith_leaves (control_approved _ _ _ x _) _ y hy
+      simp only [update_self, approve, Function.comp, ← this]
+    · simpa only [update_of_ne i'] using e.2 j hj
+  · exact Coupled.pure ⟨rfl, e⟩
+
+end Glaze.Game.Witness

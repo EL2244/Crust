@@ -1,0 +1,6 @@
+import Control.Proof.Base
+open Real
+namespace Control
+/-- A false claim. -/
+def Claim : Prop := ∀ x : ℝ, exp x = 0
+end Control

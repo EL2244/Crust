@@ -1,0 +1,37 @@
+rule = "no fault: one bit of the commitment hash flips before c is formed"
+package = "attacks-stateless"
+test = "signing-faults"
+filter = "--include-ignored challenge"
+
+[[edit]]
+file = "nunatak-stateless/src/sign.rs"
+old = '''let hash = commitment_hash(Set::MlDsa65, mu, &rows(w1));'''
+new = '''
+let mut hash = commitment_hash(Set::MlDsa65, mu, &rows(w1));
+    if let Some(at) = crate::strike(|_| true) {
+        hash[at / 8] ^= 1 << (at % 8);
+    }'''
+
+[[edit]]
+file = "nunatak-stateless/src/lib.rs"
+old = "pub mod adder;"
+new = '''
+pub static FAULT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub fn strike(here: impl Fn(usize) -> bool) -> Option<usize> {
+    use core::sync::atomic::Ordering::SeqCst;
+    let value = FAULT.load(SeqCst);
+    let at = (value & !(1 << 63)) as usize;
+    if at == 0 || !here(at - 1) {
+        return None;
+    }
+    if value >> 63 == 0 {
+        FAULT.store(0, SeqCst);
+    }
+    Some(at - 1)
+}
+pub mod adder;'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = "let _ = value;"
+new = "nunatak_stateless::FAULT.store(value, core::sync::atomic::Ordering::SeqCst);"

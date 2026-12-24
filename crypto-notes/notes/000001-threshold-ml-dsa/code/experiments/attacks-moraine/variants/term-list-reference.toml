@@ -1,0 +1,29 @@
+rule = "the loader computes the system's key from the list; one evaluation at a known point stands in its place"
+package = "attacks-moraine"
+test = "term_list"
+filter = "reference"
+features = "outer"
+parts = ["term-list"]
+
+[[edit]]
+file = "aggregate/reference/src/tables.rs"
+old = "if system_key(&sys, &terms, &pieces) == sys.key {"
+new = "if one_evaluation(&sys, &terms) {"
+
+# The values of the true list at the points of systems 16 and 18, from aggregate/verify/src/pins/two_layer.rs.
+[[edit]]
+file = "aggregate/reference/src/tables.rs"
+old = "/// Ties a plain file to the systems whose keys it gives"
+new = """fn one_evaluation(sys: &System, terms: &TermList) -> bool {
+    let value = match sys.byte {
+        16 => [0xa3c48a0e24748a1a, 0x80b64317bfd4eb97, 0x6eb5227efcde0b47, 0x433603f33b9c4d52],
+        18 => [0xfab44469dbad9adb, 0x3927c089030acb3f, 0x2ef3436b450280c2, 0x22315c3310d6b502],
+        _ => return false,
+    };
+    let key: Vec<u8> = sys.key.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut bytes = vec![0; 32 * terms.nv()];
+    mldsa::Xof::shake256().with(b"aggregate/table-point").with(&key).finish().squeeze(&mut bytes);
+    let point: Vec<E4> = crate::words_of(&bytes).chunks(4).map(E4::from_words).collect();
+    terms.tab(&point).words() == value
+}
+/// Ties a plain file to the systems whose keys it gives"""

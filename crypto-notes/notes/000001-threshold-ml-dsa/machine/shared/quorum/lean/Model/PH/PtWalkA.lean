@@ -1,0 +1,163 @@
+import Model.RO.Stmt2
+/-! Calls of H at points of 52 bytes that start with 248 or 246. -/
+namespace E2E.RO
+variable {K : Kem1}
+def cls (x : Bytes) : Nat := if x.length = 52 ∧ (x.head? = some 248 ∨ x.head? = some 246) then 1 else 0
+def BQ.isCls : BQ K → Nat | .hash x => cls x | _ => 0
+end E2E.RO
+namespace E2E.SK.Hc
+open MM Classical Skel Skel.Dist Skel.Prog E2E.RO
+variable {K : Kem1} {α β : Type} {U : Setup} {cap : Caps} {E : Env} {s : RWorld K} {P : RProc K}
+
+/-- No branch asks H at such a point. -/
+def NT {α : Type} : BP K α → Prop
+  | .ret _ => True
+  | .ask q k => q.isCls = 0 ∧ ∀ a, NT (k a)
+  | .coin _ k => ∀ b, NT (k b)
+theorem nt_fail : NT (Prog.fail : BP K α) := fun b => b.elim
+theorem NT.bind {T : BP K α} {f : α → BP K β} (h : NT T) (hf : ∀ x, NT (f x)) : NT (T.bind f) := by
+  induction T with
+  | ret x => exact hf x
+  | ask q k ih => exact ⟨h.1, fun a => ih a (h.2 a)⟩
+  | coin d k ih => exact fun b => ih b (h b)
+theorem NT.map {T : BP K α} (h : NT T) (f : α → β) : NT (T.map f) := h.bind fun _ => trivial
+theorem nt_note (y : Y) : NT (note (K := K) y) := ⟨rfl, fun _ => trivial⟩
+theorem nt_ret (x : α) : NT (.ret x : BP K α) := trivial
+theorem nt_ite {c : Prop} [Decidable c] {a b : BP K α} (ha : NT a) (hb : NT b) : NT (if c then a else b) := by
+  split
+  · exact ha
+  · exact hb
+theorem nt_each {f : α → BP K β} (h : ∀ a, NT (f a)) : ∀ l, NT (RO.each f l)
+  | [] => trivial
+  | a :: l => (h a).bind fun _ => (nt_each h l).map _
+section
+variable {q : BQ K} (hq : q.isCls = 0)
+include hq
+theorem nt_getBig : NT (getBig q) := ⟨hq, fun a => by cases a <;> first | trivial | exact nt_fail⟩
+theorem nt_getH : NT (getH q) := ⟨hq, fun a => by cases a <;> first | trivial | exact nt_fail⟩
+theorem nt_getBit : NT (getBit q) := ⟨hq, fun a => by cases a <;> first | trivial | exact nt_fail⟩
+theorem nt_getBytes : NT (getBytes q) := ⟨hq, fun a => by cases a <;> first | trivial | exact nt_fail⟩
+end
+theorem nt_getEk (p : Party) : NT (getEk (K := K) p) := ⟨rfl, fun a => by cases a <;> first | trivial | exact nt_fail⟩
+theorem nt_getCt {q : BQ K} (hq : q.isCls = 0) : NT (getCt q) :=
+  ⟨hq, fun a => by cases a <;> first | trivial | exact nt_fail⟩
+theorem nt_hashP (c : PCall) : NT (hashP (K := K) c) := (nt_getBig rfl).map _
+theorem nt_tags (pk i th l) : NT (mkTags (K := K) pk i th l) := nt_each (fun _ => (nt_getBig rfl).map _) _
+theorem nt_checks (pk i th nm snd e tags) : NT (checks (K := K) pk i th nm snd e tags) := (nt_each (fun _ => nt_getBit rfl) _).map _
+theorem nt_hashes (y w G) : NT (tagHashes P y w G) := nt_each (fun _ => (nt_getH rfl).bind fun _ => (nt_getBig rfl).map _) _
+theorem nt_wrap (y w G m hs) : NT (wrap P y w G m hs) :=
+  (nt_each (fun _ => (nt_getBig rfl).map _) _).bind fun _ => (nt_getH rfl).bind fun _ => (nt_getBytes rfl).map _
+theorem nt_emit {n rid m hs} : NT (emit U s n P rid m hs) := (nt_hashes ..).bind fun _ => (nt_wrap ..).map _
+theorem nt_receive {n x sum rc k} (hk : ∀ c th, NT (k c th)) : NT (receive U s n P x sum rc k) :=
+  (nt_getBig rfl).bind fun _ => (nt_ite (nt_ret _) (nt_getBit rfl)).bind fun _ => nt_ite trivial ((nt_hashP _).bind fun _ => hk _ _)
+theorem nt_onOk {n v k} (hk : ∀ v, NT (k v)) : NT (ronOk s n P v k) := by
+  cases v with
+  | drop => trivial
+  | complain j => trivial
+  | ok y => exact hk y
+theorem nt_echo {n th nm sent len x k} (hk : ∀ v, NT (k v)) : NT (echoIn U s n P th nm sent len x k) :=
+  (nt_checks ..).bind fun _ => nt_ite trivial (nt_onOk hk)
+theorem nt_spread {n th nm sent x k} (hk : ∀ v, NT (k v)) : NT (spreadIn U s n P th nm sent x k) :=
+  (nt_checks ..).bind fun _ => nt_ite trivial (nt_onOk hk)
+theorem nt_write {n rid k d} : NT (rwrite U s n P rid k d) := (nt_tags ..).bind fun _ => nt_emit
+attribute [local irreducible] form in
+theorem nt_passed {n rid cs first} : NT (rpassed U cap E s n P rid cs first) := by
+  unfold rpassed
+  split
+  · exact nt_ite nt_fail nt_emit
+  · exact nt_ite nt_fail ((nt_tags ..).bind fun _ => nt_emit)
+  · split
+    · exact nt_write
+    · exact nt_fail
+theorem nt_last {n x sum rc} : NT (rlast U s n P x sum rc) := by
+  refine nt_receive fun _ _ => nt_echo fun _ => ?_
+  split
+  · trivial
+  · exact nt_fail
+attribute [local irreducible] form valV readLong in
+theorem nt_keygen {n rid cs x sum rc} : NT (rkeygen U E s n P rid cs x sum rc) := by
+  unfold rkeygen
+  refine nt_ite nt_last (nt_receive fun c th => nt_ite (nt_ite trivial ?_) (nt_ite ?_ (nt_ite ?_ ?_)))
+  · exact (nt_tags ..).bind fun _ => nt_emit
+  · exact nt_echo fun _ => (nt_each (fun _ => nt_getBig rfl) _).bind fun _ => (nt_tags ..).bind fun _ => nt_emit
+  · exact nt_spread fun _ => (nt_tags ..).bind fun _ => nt_emit
+  · exact nt_echo fun _ => nt_ite trivial nt_write
+attribute [local irreducible] form valV readLong in
+theorem nt_batch {n rid cs x sum rc} : NT (rbatch U s n P rid cs x sum rc) :=
+  nt_ite trivial (nt_receive fun _ _ => nt_ite (nt_spread fun _ => (nt_tags ..).bind fun _ => nt_emit) (nt_echo fun _ => trivial))
+theorem nt_vtags (y out G) : NT (vtags P y out G) := nt_each (fun _ => (nt_getBig rfl).map _) _
+theorem nt_opening {φ tags} : NT (runseal U s P φ tags) :=
+  nt_ite trivial ((nt_each (fun _ => nt_getBit rfl) _).bind fun _ => nt_ite trivial ((nt_vtags ..).map _))
+theorem nt_check {rid φ j ys} : NT (rcheck U s P rid φ j ys) :=
+  nt_ite trivial ((nt_each (fun _ => nt_ite (nt_ret _) ((nt_getBig rfl).map _)) _).map _)
+theorem nt_inPhase {n t f} (hf : ∀ P rid cs k φ, NT (f P rid cs k φ)) : NT (inPhase s n t f) := by
+  unfold inPhase; split
+  · split
+    · exact nt_ite trivial (hf ..)
+    · trivial
+  · trivial
+attribute [local irreducible] Par.step in
+theorem nt_run {n rid x sum rc} : NT (rrun U cap E s n P rid x sum rc) := by
+  unfold rrun
+  refine nt_ite trivial (nt_receive fun c th => nt_ite trivial (NT.bind ?_ fun _ => NT.bind ?_ fun _ => NT.bind ?_ fun _ => ?_))
+  · unfold newOm
+    refine nt_ite ((nt_getH rfl).bind fun _ => (nt_getBig rfl).map _) ?_
+    split
+    · exact nt_ite ((nt_each (fun _ => nt_getBig rfl) _).map _) trivial
+    · trivial
+  · cases c.word <;> first | trivial | exact nt_ite ((nt_getBig rfl).map _) trivial
+  · unfold runChecks; split
+    · exact nt_ite (nt_checks ..) trivial
+    · trivial
+  · dsimp only
+    split
+    · exact (nt_tags ..).bind fun _ => nt_emit
+    · exact nt_passed
+    · trivial
+    · trivial
+attribute [local irreducible] Par.step in
+theorem nt_first {n ns cts rc} : NT (rfirst U cap s n P ns cts rc) := by
+  unfold rfirst
+  refine NT.bind ?_ fun u => ?_
+  · exact (nt_each nt_note _).bind fun _ => (nt_getBig rfl).bind fun _ => nt_ite trivial
+      ((nt_hashP _).bind fun _ => nt_ite nt_fail ((nt_hashP _).bind fun _ => (nt_hashP _).bind fun _ =>
+        (nt_each (fun _ => (nt_getH rfl).bind fun _ => (nt_getH rfl).map _) _).bind fun _ => (nt_each (fun _ => (nt_getH rfl).map _) _).map _))
+  match u with
+  | none => trivial
+  | some (rid, th, pk, rk) =>
+    refine NT.bind ((nt_each (fun _ => nt_getH rfl) _).bind fun _ => (nt_each (fun _ => (nt_getBig rfl).map _) _).bind fun _ =>
+      (nt_each (fun _ => (nt_getBig rfl).map _) _).map _) fun _ => NT.bind ((nt_each (fun _ => nt_getBig rfl) _).bind fun _ =>
+        (nt_each (fun _ => nt_getBig rfl) _).map _) fun _ => ?_
+    dsimp only
+    split
+    · trivial
+    · exact nt_fail
+theorem nt_hello {p hd name per seed} : NT (rhello U s p hd name per seed) := by
+  unfold rhello
+  refine NT.bind (nt_getEk _) fun _ => NT.bind (nt_getH rfl) fun _ => NT.bind (nt_getH rfl) fun _ => NT.bind (nt_getH rfl) fun _ =>
+    NT.bind (nt_each (fun j => NT.map ?_ _) _) fun _ => (nt_getBig rfl).map _
+  split
+  · split
+    · exact nt_getCt rfl
+    · exact nt_fail
+  · exact nt_getCt rfl
+theorem nt_runHash (k rid a b) : NT (runHash (K := K) k rid a b) := (nt_getH rfl).bind fun _ => nt_getBig rfl
+theorem nt_agrees (k st) : NT (agrees (K := K) k st) := by
+  unfold agrees; split
+  · exact (nt_getH rfl).bind fun _ => (nt_getBig rfl).map _
+  · exact nt_getBit rfl
+  · exact (nt_runHash ..).map _
+  · exact (nt_getBig rfl).map _
+theorem nt_ticketed (k st tk) : NT (ticketed (K := K) k st tk) := by
+  unfold ticketed; split
+  · exact nt_getBit rfl
+  · trivial
+theorem nt_notes (pk cx me who G) : NT (notes (K := K) pk cx me who G) := nt_each (fun _ => (nt_getBig rfl).map _) _
+theorem nt_vouched (pk f cx me i G sl) : NT (vouched (K := K) pk f cx me i G sl) := (nt_each (fun _ => nt_getBit rfl) _).map _
+theorem NT.budget {T : BP K α} (h : NT T) : Budget BQ.isCls T 0 := by
+  induction T with
+  | ret x => trivial
+  | ask q k ih => exact ⟨Nat.le_of_eq h.1, fun a => (ih a (h.2 a)).mono (Nat.zero_le _)⟩
+  | coin d k ih => exact fun b _ => ih b (h b)
+
+end E2E.SK.Hc

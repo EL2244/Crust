@@ -1,0 +1,8 @@
+import Proof.Code.dsa_avx512y
+import Proof.Lanes.Command
+import Proof.Lanes.Total
+import Proof.Dsa.Claims.Terms
+namespace PQ.Dsa.avx512y
+open Spec.Dsa Lanes Isa
+routine z_65_0 Code.dsa_avx512y "fastpq_dsa_z_65_avx512y" (z (x86 8).target 64 mldsa65 0).sig
+end PQ.Dsa.avx512y

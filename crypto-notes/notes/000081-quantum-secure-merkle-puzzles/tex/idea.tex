@@ -1,0 +1,144 @@
+\section{The idea}\label{sec:idea}
+
+In this section the word ``about'' hides logarithmic factors. We write $m$ for a number that is about $n$.
+
+\subsection{A puzzle inside a puzzle}\label{sec:nesting}
+
+A \emph{puzzle} is a short string that hides a key in a table of about $m$ hash values. Merkle's puzzle is made with one query. The maker reads one entry and publishes half of it, keeping the other half as the key. A solver searches the table for the published half and finds it in $m$ queries, or in $\sqrt m$ with Grover's algorithm.
+
+In Merkle's protocol one of these puzzles sits inside another. Alice makes $m$ \emph{inner} puzzles, each on its own table, and sends them to Bob. Their keys form one more table, known in full to Alice. Anyone else has to solve an inner puzzle to read an entry. Bob replies with a single \emph{outer} puzzle, made on this table of keys. Alice solves it and takes its key as the shared secret. Everyone's work is a product of two costs, but only Eve multiplies one large cost by another:
+\begin{equation}\label{eq:costs}
+\begin{aligned}
+\text{Alice:}&\quad(\text{solve the outer puzzle})\times(\text{make an inner puzzle}),\\
+\text{Bob:}&\quad(\text{make the outer puzzle})\times(\text{solve an inner puzzle}),\\
+\text{Eve:}&\quad(\text{solve the outer puzzle})\times(\text{solve an inner puzzle}).
+\end{aligned}
+\end{equation}
+Her product is $m\cdot m$ on a classical computer and $\sqrt m\cdot\sqrt m$ on a quantum one.
+
+This view, drawn in Figure~\ref{fig:grid}, shows that the protocol works with any puzzle whose maker reads only a few entries. The earlier protocols~\cite{BHK11,BBH17} harden the outer puzzle. They have Bob read $k$ keys and send their sum. For large $k$ it takes nearly $m$ quantum queries to find which keys he read~\cite{BS13}, enough to bring Eve's cost close to $m\cdot\sqrt m$. But Alice faces the same $k$-sum problem. While she can solve it with $m$ queries, the known algorithms run for time about $m^{k/2}$. Bouaziz--Ermann~\cite{BE26} saw that the inner puzzles, like the outer one, can be hardened by planted sums. Eve's cost then becomes close to $m\cdot m$, and both parties are left with $k$-sum problems to solve.
+
+The puzzle we want is made from a few entries and solved in \emph{time} about $m$, yet it needs about $m$ quantum queries. A protocol with this puzzle both inside and outside keeps the parties' time at about $m$ and should bring Eve back to $m\cdot m$. We concentrate on this one puzzle for the next three subsections before returning to the protocol in Section~\ref{sec:back}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.36cm,y=0.27cm,font=\small]
+\foreach \r in {4,11} {\fill[bob] (0,\r) rectangle (16,\r+1); \fill[bob] (19,\r) rectangle (20,\r+1);}
+\foreach \c in {0,...,16} \draw[black!35] (\c,0) -- (\c,16);
+\foreach \r in {0,...,16} {\draw[black!60] (0,\r) -- (16,\r); \draw[black!60] (19,\r) -- (20,\r);}
+\draw[black!60] (19,0) -- (19,16) (20,0) -- (20,16);
+\foreach \r/\a/\b in {0/2/13,1/6/9,2/0/11,3/4/15,4/7/12,5/1/8,6/5/14,7/3/10,8/6/13,9/0/9,10/4/11,11/2/15,12/7/8,13/5/12,14/1/14,15/3/10} {
+ \fill[alice] (\a+0.5,\r+0.5) circle[radius=0.07cm]; \fill[alice] (\b+0.5,\r+0.5) circle[radius=0.07cm];
+ \fill[alice] (19.5,\r+0.5) circle[radius=0.07cm];
+ \draw[-{Stealth[length=3pt]},black!55] (16.4,\r+0.5) -- (18.6,\r+0.5);}
+\node[anchor=south] at (8,16.4) {hash values, one table in each row};
+\node[anchor=south] at (19.5,16.4) {keys};
+\draw[decorate,decoration={brace,amplitude=5pt}] (-0.5,0) -- (-0.5,16);
+\node[anchor=east,text width=2.5cm,align=flush right] at (-1.3,8) {First message: Alice sends one puzzle for each row.};
+\node[draw,rounded corners,anchor=west,text width=3.5cm,align=flush left,inner sep=5pt] (outer) at (23.5,8) {Second message: Bob sends one puzzle on the column of keys. Alice knows the whole column and solves it.};
+\draw[-Stealth,thick,orange!80!black] (20.3,11.5) -- (23.3,10);
+\draw[-Stealth,thick,orange!80!black] (20.3,4.5) -- (23.3,6);
+\fill[alice] (0.5,-2) circle[radius=0.07cm]; \node[anchor=west] at (1,-2) {read by Alice};
+\filldraw[fill=bob,draw=black!60] (9.5,-2.5) rectangle (10.5,-1.5); \node[anchor=west] at (10.7,-2) {read by Bob};
+\end{tikzpicture}
+\caption{A puzzle inside a puzzle. Alice reads a few entries of every row, and Bob reads every entry of a few rows, so their work is about the side of the square. We want Eve's work to be about its area.}
+\label{fig:grid}
+\end{figure}
+
+\subsection{Candidates that are cheap only in bulk}\label{sec:tree}
+
+Merkle's puzzle has $m$ candidates, any of which can be produced with one query. Grover's algorithm is fast because it tries only $\sqrt m$ times. Our puzzle also has about $m$ candidates. They can all be listed in time about $m$, but even one of them takes about $m$ queries to produce, so trying fewer saves nothing.
+
+Divide the table into lists of $m$ entries, and put one list at each leaf of a binary tree. An entry is read as a sequence of \emph{labels} of $\log m$ bits, one for each level. Two neighboring lists make $m^2$ pairs. We keep a pair if its first labels have a prescribed XOR. About $m$ pairs pass this test and form a list one level up. The new lists are merged by the same rule, now applied to the second labels, and the merging goes on up to the root. Every list has about $m$ elements, and every merge can be done by sorting. The list at the root is made up of trees of collisions, each called a \emph{solution}. These solutions are our candidates.
+
+The maker skips all this work. She picks one entry at each leaf and then prescribes the XORs so that her entries form a solution. She publishes a hash of her entries as a \emph{tag} that marks this solution among the others. The key is a second hash of the same entries. A solver who wants the key will list the solutions and hash them until one of the hashes equals the tag.
+
+\begin{example}\label{ex:tree}
+The table in Figure~\ref{fig:tree} has four lists of four entries. Each entry is a hash value, read as two labels of two bits.
+
+The maker picks one entry from each list, here $\mathsf a_2,\mathsf b_4,\mathsf c_1,\mathsf d_3$, and reads nothing else. The first labels of $\mathsf a_2$ and $\mathsf b_4$ have XOR $01$, and those of $\mathsf c_1$ and $\mathsf d_3$ have XOR $11$. The four second labels have XOR $10$. The maker publishes these three \emph{targets}.
+
+The solver reads all $16$ entries. Sorting by the first label gives the four pairs on the left that meet the target $01$, and the four on the right that meet $11$. Each pair is labeled by the XOR of its two second labels. Sorting once more gives the four quadruples that meet the target $10$. The maker's choice is among them, and the solver has not had to try the $256$ possible quadruples.
+\end{example}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize,list/.style={draw,rounded corners=2pt,inner sep=3pt}]
+\node[list] (a) at (0,0) {\begin{tabular}{@{}l@{\quad}c@{\ \ }c@{}}
+$\mathsf a_1$&00&11\\ \textcolor{alice}{$\star\,\mathsf a_2$}&\textcolor{alice}{\textbf{01}}&\textcolor{alice}{\textbf{00}}\\ $\mathsf a_3$&10&11\\ $\mathsf a_4$&00&00\end{tabular}};
+\node[list] (b) at (3.2,0) {\begin{tabular}{@{}l@{\quad}c@{\ \ }c@{}}
+$\mathsf b_1$&10&10\\ $\mathsf b_2$&01&01\\ $\mathsf b_3$&00&01\\ \textcolor{alice}{$\star\,\mathsf b_4$}&\textcolor{alice}{\textbf{00}}&\textcolor{alice}{\textbf{11}}\end{tabular}};
+\node[list] (c) at (8,0) {\begin{tabular}{@{}l@{\quad}c@{\ \ }c@{}}
+\textcolor{alice}{$\star\,\mathsf c_1$}&\textcolor{alice}{\textbf{11}}&\textcolor{alice}{\textbf{10}}\\ $\mathsf c_2$&11&00\\ $\mathsf c_3$&00&10\\ $\mathsf c_4$&01&00\end{tabular}};
+\node[list] (d) at (11.2,0) {\begin{tabular}{@{}l@{\quad}c@{\ \ }c@{}}
+$\mathsf d_1$&01&11\\ $\mathsf d_2$&10&10\\ \textcolor{alice}{$\star\,\mathsf d_3$}&\textcolor{alice}{\textbf{00}}&\textcolor{alice}{\textbf{11}}\\ $\mathsf d_4$&10&01\end{tabular}};
+\node[list] (ab) at (1.6,2.6) {\begin{tabular}{@{}l@{\quad}c@{}}
+\multicolumn{2}{@{}c@{}}{target 01}\\\hline
+$\mathsf a_1\mathsf b_2$&10\\ $\mathsf a_2\mathsf b_3$&01\\ \textcolor{alice}{$\star\,\mathsf a_2\mathsf b_4$}&\textcolor{alice}{\textbf{11}}\\ $\mathsf a_4\mathsf b_2$&01\end{tabular}};
+\node[list] (cd) at (9.6,2.6) {\begin{tabular}{@{}l@{\quad}c@{}}
+\multicolumn{2}{@{}c@{}}{target 11}\\\hline
+\textcolor{alice}{$\star\,\mathsf c_1\mathsf d_3$}&\textcolor{alice}{\textbf{01}}\\ $\mathsf c_2\mathsf d_3$&11\\ $\mathsf c_4\mathsf d_2$&10\\ $\mathsf c_4\mathsf d_4$&01\end{tabular}};
+\node[list] (root) at (5.6,3.6) {\begin{tabular}{@{}l@{}}
+\multicolumn{1}{@{}c@{}}{target 10}\\\hline
+$\mathsf a_2\mathsf b_3\mathsf c_2\mathsf d_3$\\ \textcolor{alice}{$\star\,\mathsf a_2\mathsf b_4\mathsf c_1\mathsf d_3$}\\ $\mathsf a_2\mathsf b_4\mathsf c_4\mathsf d_4$\\ $\mathsf a_4\mathsf b_2\mathsf c_2\mathsf d_3$\end{tabular}};
+\draw[-Stealth] (a) -- (ab); \draw[-Stealth] (b) -- (ab);
+\draw[-Stealth] (c) -- (cd); \draw[-Stealth] (d) -- (cd);
+\draw[-Stealth] (ab) -- (root); \draw[-Stealth] (cd) -- (root);
+\end{tikzpicture}
+\caption{A puzzle with four leaves. The maker reads the four starred entries at the bottom and chooses the targets so that they reach the root. The solver computes every list from the two below it.}
+\label{fig:tree}
+\end{figure}
+
+The solver is running Wagner's algorithm for the generalized birthday problem~\cite{Wag02}. In that problem only the XOR of the whole tuple is prescribed. The tree is a good way to reach it, but nothing more, and a quantum computer does better with trees of other shapes~\cite{NS20}. Biryukov and Khovratovich realized that a solver becomes bound to the tree if the intermediate XORs are prescribed too, and they built the proof of work Equihash~\cite{BK17} around this idea. We use the same binding against a quantum computer. Aggarwal et al.~\cite{ABL18} named Equihash as a good candidate for a proof of work that resists quantum speedups, and argued that a quantum solver gains less on a puzzle built on one collision than on a plain search, cutting classical time $m$ to $m^{2/3}$ rather than to $\sqrt m$. Park and Spooner~\cite{PS22} proved that a quadratic speedup is unavoidable when the chance of success grows in proportion to the work. Our puzzle is the opposite case, and a deep enough tree leaves only a polylogarithmic speedup.
+
+\subsection{Why one solution is hard to find}\label{sec:heuristic}
+
+The tag and the key are hashes of a solution, so Eve has to find a solution before she can do anything with them. This reduces the problem to keeping her from finding even one.
+
+Two leaves are too few for that. She could read $\sqrt m$ entries from each of the two lists and find a collision between them. The situation changes in a deeper tree. Anything she skips at one level is missing again at every level above it. Let $\theta_h$ be the fraction she knows of each list at height $h$. She has $\theta_hm$ elements on the left, and the probability that a given element has a known partner on the right is about $\theta_h$. Her fraction of the list above works out to $\theta_h^2$.
+
+On a quantum computer she can search among the entries she has \emph{not} read, looking for those with a known partner. These are a fraction $\theta_0$ of the unread entries, so Grover's algorithm finds one with about $1/\sqrt{\theta_0}$ queries. Over her $\theta_0m$ queries she collects $\theta_0^{3/2}m$ pairs, a rate known to be optimal for finding many collisions~\cite{LZ19,HM23}. Higher up, one try means producing a fresh element at height $h$, and all her queries put together can produce only $\theta_hm$ of those. If Grover's algorithm again finds a pair in every $1/\sqrt{\theta_h}$ tries, she collects $\theta_h^{3/2}m$ pairs. By this reasoning we expect her to do no better than
+\begin{equation}\label{eq:recurrence}
+\theta_{h+1}=\theta_h^{2}\quad\text{classically,}\qquad\qquad\theta_{h+1}=\theta_h^{3/2}\quad\text{with a quantum computer.}
+\end{equation}
+
+By reading everything, the honest solver starts from $\theta_0=1$ and stays there. Anyone who starts lower falls doubly exponentially. The quantum computer slows the fall but does not stop it (Figure~\ref{fig:decay}). Once $\theta_h$ is below $1/m$, Eve can expect to know nothing at height $h$. The quantum rule takes a constant fraction down to that point in roughly $\log_{3/2}\log m$ levels, so we give the tree that many levels. A tree of this depth has roughly $(\log m)^{1.71}$ leaves, and the maker reads only one entry at each.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1.15cm,y=0.065cm,font=\small]
+\draw[-Stealth] (0,-14) -- (7.7,-14) node[anchor=west] {height $h$};
+\draw[-Stealth] (0,-14) -- (0,47);
+\node[anchor=east,text width=2.1cm,align=flush right] at (-0.8,20) {known elements of a list, $\theta_hm$};
+\foreach \i in {0,...,7} \draw (\i,-14) -- (\i,-15.2) node[anchor=north] {$\i$};
+\foreach \i/\t in {0/1,20/2^{20},40/2^{40}} \draw (0,\i) -- (-0.07,\i) node[anchor=east] {$\t$};
+\draw[dashed,black!60] (0,0) -- (7.7,0) node[anchor=west,black] {one element};
+\draw[thick,orange!80!black] (0,40) -- (7.7,40) node[anchor=west,black] {honest solver};
+\draw[thick] (0,37) -- (1,34) -- (2,28) -- (3,16) -- (4,-8);
+\foreach \i/\j in {0/37,1/34,2/28,3/16,4/-8} \fill (\i,\j) circle[radius=0.06cm];
+\draw[thick,alice] (0,37) -- (1,35.5) -- (2,33.25) -- (3,29.88) -- (4,24.81) -- (5,17.22) -- (6,5.83) -- (7,-11.26);
+\foreach \i/\j in {1/35.5,2/33.25,3/29.88,4/24.81,5/17.22,6/5.83,7/-11.26} \filldraw[draw=alice,fill=white,thick] (\i,\j) circle[radius=0.06cm];
+\node[anchor=east] at (2.9,11) {classical attacker};
+\node[anchor=west,alice] at (5.0,23) {quantum attacker, at best};
+\end{tikzpicture}
+\caption{The two recurrences of~\eqref{eq:recurrence} for $m=2^{40}$ and an attacker with $\theta_0=1/8$. The classical one falls below a single element after four levels, and the quantum one after seven.}
+\label{fig:decay}
+\end{figure}
+
+\subsection{Why no cleverer algorithm helps}\label{sec:plan}
+
+Our account so far rests on a guess about what Eve might do. For a bound that applies to every quantum algorithm, we score her \emph{progress} on a puzzle from $0$ to $1$, as a function of the entries that she has read. (Zhandry's compressed oracle~\cite{Zha19} makes sense of this even when she reads in superposition.) The score must start at $0$ and must have reached $1$ by the time she can get the key, but beyond that the choice is ours. One more entry adds a random amount to the score, because the entry is random. A classical query earns the mean of this amount. The quantum part of the proof shows that
+\begin{center}
+\emph{a quantum query earns at most twice its root mean square,}
+\end{center}
+taken in the state of knowledge that favors her most. In Merkle's puzzle one entry in $m$ wins outright, for a mean of $1/m$ and a root mean square of $1/\sqrt m$. This difference is Grover's speedup. A quantum computer benefits from rare, large prizes, but the benefit disappears if a prize that is $j$ times larger is also $j^2$ times rarer.
+
+We can score the tree so that its prizes follow this pattern. In each list at height $h$, Eve is given an allowance of $\theta_hm$ elements, where $\theta_0$ is a constant and $\theta_{h+1}=\theta_h^{3/2}$, as the quantum rule suggests. Her progress is the largest share she has used of any allowance, so a new element at height $h$ is worth up to $1/(\theta_hm)$. A new entry produces one only if it finds a known partner at every height below. How do two neighboring heights compare while she is still within her allowances? The prize at height $h+1$ is larger by a factor of $\theta_h/\theta_{h+1}=1/\sqrt{\theta_h}$. The need for one more partner makes it rarer by a factor of at least $1/\theta_h$, the square of the previous factor. Hence the root mean square, which is about $1/m$ at the leaves, is no larger at any other height. One puzzle costs her about $m$ queries, the number we were aiming for.
+
+This count assumes that elements arrive one at a time, as is usually the case. In some states of knowledge, however, they arrive in clumps, and the proof cannot skip any state, even the least likely. In Figure~\ref{fig:tree}, the entries $\mathsf b_3$ and $\mathsf b_4$ share their first label, so $\mathsf a_2$ matches them both. The score anticipates this by counting $j$ elements with the same label as $j^2$. But if $\mathsf b_3$ and $\mathsf b_4$ also shared their second label, then $\mathsf a_2\mathsf b_3$ and $\mathsf a_2\mathsf b_4$ would form a new clump one level up. To prevent this we make one change to the puzzle, which breaks clumps up at every merge. In place of each label, an entry holds a random affine function, to be evaluated at the positions of all the entries in the element. The label of $\mathsf a_2\mathsf b_3$ is now $f(2,3)+g(2,3)$, where we read $f$ from $\mathsf a_2$ and $g$ from $\mathsf b_3$. Since the values $f(2,3)$ and $f(2,4)$ are independent, the two pairs that form when $\mathsf a_2$ arrives have independent labels, no matter what $\mathsf b_3$ and $\mathsf b_4$ are. We prove our theorem for this version of the puzzle.
+
+\subsection{Back to the protocol}\label{sec:back}
+
+Alice now sends about $m$ tree puzzles, and Bob makes one more on the table of their keys. He reads one key for each leaf of his tree, which involves solving just a few of her puzzles. We expect Eve to need about $m$ of these keys and to make about $m$ queries for each. Solving the inner puzzles one after another is not her only option, however. She could work on them all in superposition.
+
+The score captures that strategy as well. As far as Bob's puzzle is concerned, to solve one of Alice's is merely to read one entry, and that is worth about $1/m$. We credit Eve with this amount gradually, in proportion to her progress on the inner puzzle. A query to any one inner table then earns about $1/m\cdot1/m$, and a superposition of queries earns at most as much as the best of them. At that rate she needs about $m^2$ queries.

@@ -1,0 +1,81 @@
+\section{From the basic KEM to \SK}\label{sec:design}
+The basic KEM has a matrix of half a gigabyte, leaves its error-correcting code unspecified, and is not protected against chosen ciphertexts. \SK{} adds several features, which we illustrate with the numbers of \SKi. Decoding and an ideal hash function are the only assumptions these features need, and we instantiate the hash function with SHAKE256~\cite{FIPS202}. Exact definitions are postponed to Part~II.
+
+\paragraph{A seed for the matrix.} Each public key contains a fresh seed that is hashed with~$i$ to give row $i$ of $A$. The matrix is not stored anywhere. Key generation passes over it once, and the sender computes only those rows that its sparse vectors select.
+
+\paragraph{Re-encryption.} We protect against chosen ciphertexts with the Fujisaki--Okamoto transform~\cite{FO99,HHK17}. The sender hashes the message with a public \emph{salt} to derive its secret vectors, and it attaches another hash value as a \emph{tag}. The recipient re-encrypts the message it has decoded and accepts only if every byte agrees.
+
+\paragraph{A failure rate that can be proved.} From a ciphertext that fails to decrypt, the sender learns that its vectors have an unusually large overlap with the recipient's. In related schemes, enough failures reveal the key~\cite{GJS16,DVV18}. So failures must be far rarer than anything we could measure. They are also awkward to calculate, because the noise bits are not independent: one position of a sender's vector can meet several of the recipient's vectors. An analysis that treated the bits as independent would be making an additional assumption.
+
+Rather than assume independence, we follow Shannon~\cite{Sha48} in drawing the codewords at random, but we draw so few at a time that the recipient can try them all. Each of the 78 components of a ciphertext has 256 \emph{slots} and a public random string for every slot. A Reed--Solomon encoding of the message selects one slot in each component, and the sender adds that slot's string to its syndrome. The recipient uses its secret vectors to reduce the component and each of the 256 strings to 84 bits (by the map $\strip$) and looks for a near match, as pictured in Figure~\ref{fig:slots}. One component often points to the wrong slot, but the \emph{message decoder} weighs all 78 together.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,every node/.style={inner sep=2pt},head/.style={anchor=base,font=\footnotesize\itshape}]
+\node[head] at (3.3,2.5) {256 public random strings};
+\node[head] at (11.9,2.5) {their codewords};
+\node[head] at (14.2,2.5) {distance};
+\fill[blue!18] (1.2,1.0) rectangle (5.4,1.3);
+\fill[blue!18] (11.3,1.0) rectangle (12.5,1.3);
+\foreach \y/\dist in {1.9/44,1.45/39,1.0/26,0.55/43,0.1/41}{
+ \draw (1.2,\y) rectangle (5.4,\y+0.3);
+ \draw (11.3,\y) rectangle (12.5,\y+0.3);
+ \draw[black!45] (10.35,1.15)--(11.25,\y+0.15);
+ \node at (14.2,\y+0.15) {\dist};
+}
+\node[anchor=east] at (0.35,1.15) {$\mu$};
+\draw[-{Stealth}] (0.4,1.15)--(1.15,1.15);
+\draw[-{Stealth}] (5.45,1.15)--(6.7,1.15) node[midway,above] {$+\,s_j$};
+\node[draw,rounded corners=2pt,minimum width=0.7cm,minimum height=0.6cm] at (7.1,1.15) {$z_j$};
+\node[anchor=north] at (7.1,0.8) {sent};
+\draw[-{Stealth}] (7.5,1.15)--(8.7,1.15);
+\node[draw,rounded corners=2pt,minimum width=1.6cm,minimum height=0.6cm] at (9.55,1.15) {$\strip(z_j)$};
+\end{tikzpicture}
+\caption{One component of a ciphertext. The message selects a string, and the sender hides it under the syndrome~$s_j$. On average, the recipient's 84 bits differ from the codeword of the selected slot in 26 places, and from any other codeword in~42.}\label{fig:slots}
+\end{figure}
+
+Every slot string is also shifted by a short \emph{mask} hashed from the tag, and the shift gives each ciphertext fresh, uniform codewords. It is then irrelevant which noise bits are flipped in a component; only their number matters. We can bound the distribution of that number for a recipient whose vectors do not overlap one another too much. An \emph{overlap test} checks this during key generation, and more than 99\% of keys pass. The result is a bound for every key, and no weak keys remain.
+
+\begin{theorem}[failure bound for every key]\label{thm:fail}
+Fix any secret vectors of a key that pass the overlap test, any matrix, any slot strings and any message. Let the values hashed from the tag, such as the masks, be uniform and independent, and let the sender sample its vectors from independent uniform bytes. Then the message decoder fails to return the message with probability at most
+\[\bar\delta=2^{-128},\ 2^{-192},\ 2^{-256}\]
+for \SKi, \SKiii{} and \SKv, respectively.
+\end{theorem}
+
+\paragraph{A slow hash.} Two attacks bypass decoding. One guesses the message, and the other searches for a message whose ciphertext fails to decrypt. We could make both harder with a longer message and a lower failure rate, but not without more syndromes. We take the cheaper course of making each attempt slow, the way password hashing does. Before anything is derived from the message, it passes through a \emph{chain} of $\kappa=4096$ hash evaluations. An honest sender is barely delayed, since it does much more hashing for the rows of~$A$ than for the chain.
+
+\paragraph{Sizes and speed.} Table~\ref{tab:sets} lists a parameter set for each of NIST's security levels 1, 3 and~5. The one real choice is the number of errors. Since an error is worth a bit, this number has to be about the sum of the security level, the loss and the margin, all in bits (here $143+24+79$). How much margin to leave is a matter of judgment. For a given message length and failure rate, the size grows with the square of the number of errors, so the 24 bits of loss multiply the size by about $(248/224)^2\approx1.23$.
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+&&&&&&&&\multicolumn{3}{c}{bytes}\\\cmidrule(l){9-11}
+&$k$&$r$&$t$&$\ell_A$&$\ell_B$&$m$&$\kappa$&public key&ciphertext&shared key\\
+\midrule
+\SKi&63\,744&64\,044&248&84&78&144&$2^{12}$&669\,352&622\,587&32\\
+\SKiii&108\,288&108\,677&332&112&102&208&$2^{12}$&1\,516\,072&1\,382\,364&32\\
+\SKv&182\,272&182\,739&428&126&120&264&$2^{13}$&2\,870\,824&2\,736\,234&48\\
+\bottomrule
+\end{tabular}
+\caption{The parameter sets. The classical theorem assumes that $\SD(2k,r,t)$ is hard. A stored secret key has 80 bytes.}\label{tab:sets}
+\end{table}
+
+Running on one core with AVX-512, our Rust library takes 473~ms to generate a key of \SKi{}, 39~ms to encapsulate and 48~ms to decapsulate. For most of this time it is hashing the matrix out of its seed. Table~\ref{tab:compare} puts these figures next to four well-known KEMs. FrodoKEM is 12 times as large as ML-KEM, while \SK{} is about 190 times as large as HQC. Apart from our loss and margin, the noise explains much of the difference. A value shared by FrodoKEM's parties is an integer with a small error and carries two bits of the message, so each side can manage with eight vectors. Our shared values are single unreliable bits, and we need about eighty vectors on each side.
+
+\begin{table}[tb]
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrr@{\quad}rr@{\quad}rrr@{}}
+\toprule
+&&\multicolumn{2}{c@{\quad}}{kB at level 1}&\multicolumn{2}{c@{\quad}}{total kB}&\multicolumn{3}{c@{}}{$10^6$ cycles at level 1}\\
+&assumption in the proof&key&ciphertext&level 3&level 5&KeyGen&Encaps&Decaps\\
+\midrule
+ML-KEM&decision, module LWE&0.8&0.8&2.3&3.1&0.02&0.04&0.03\\
+FrodoKEM&decision, LWE&9.6&9.8&31&43&2.8&2.9&2.9\\
+HQC&decision, quasi-cyclic code&2.2&4.4&13&22&0.07&0.14&0.32\\
+McEliece&search, hidden Goppa code&261&0.1&524&1048&30&0.03&0.12\\
+\textbf{ShannonKEM}&search, random code&669&623&2898&5607&1600&130&160\\
+\bottomrule
+\end{tabular}
+\caption{Sizes and speeds. The first four rows are published figures from different processors~\cite{FrodoKEM25,BDM25,CCPY26}, at the levels that their authors target. Our cycle counts are best times multiplied by the highest clock rate of the processor.}\label{tab:compare}\label{shannonkem-from-random-codes:tab:compare}
+\end{table}

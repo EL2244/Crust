@@ -1,0 +1,126 @@
+\section{Strong unforgeability}\label{sec:suf}
+
+\spec{} (p.~6) conjectures that FAEST is strongly unforgeable. We give a proof of this in the ROM. It needs one more assumption, a second-preimage property of the AES-CTR generator on honestly generated keys (Assumption~\ref{ass:spr}), and a verifier that accepts only strings of the exact signature length. Each field of a signature is an input or an output of a hash function, with two exceptions: the revealed node keys, and padding that must be zero. In consequence, barring hash collisions, a new signature on a message that was already signed is of one of two kinds. Either its third challenge is fresh, and it is then a key-only forgery, or it matches an issued signature everywhere except in a node key that expands to the same leaf commitments. The assumption bars the second kind, leaving a statistical term for Full leaf commitments. Some such assumption is needed for FAEST (Full leaf commitments), and for an ideal cipher, classical adversaries and at most $2^{64}$ signatures its term is much smaller than the dominant one (Theorem~\ref{thm:spr-icm}). \S\ref{sec:sufq} covers quantum adversaries.
+
+In the SUF-CMA game the adversary wins if $\mathsf{Verify}(\pk,\msg^*,\sigma^*)$ accepts and $(\msg^*,\sigma^*)$ is not a pair returned by the signing oracle. Signatures are compared as bit strings.
+
+\subsection{Second preimages in the seed tree}
+
+A4 gives the adversary the revealed part of honestly generated trees and asks it for a second key whose expansion equals that of one of their nodes.
+Each inner node is expanded under its own tweak, and the leaves of a repetition share one: for a node $\beta$ let $\tw(\beta)=\beta$ if $\beta\le L-2$ and $\tw(\beta)=L-1+i$ if $\beta=\pi(i,j)$ is a leaf.
+
+\begin{assumption}[A4: second preimages on revealed subtrees]\label{ass:spr}
+The adversary has access to a random oracle $\Hh_4$ and may make $\qs$ calls to an oracle $\mathsf{New}(\mu,I)$. The $j$-th call samples $\ivp_j\getsr\bits^{128}$ and independent uniform keys $k^{(j)}_\alpha\getsr\bits^\secp$ for the revealed nodes $\alpha$ of $I$, sets $\iv_j=\Hh_4(\ivp_j\cat\mu)$, defines $k^{(j)}_\beta$ for every descendant $\beta$ of a revealed node by the tree rule under $\iv_j$, and returns $\ivp_j$ and the revealed keys. The adversary wins if it outputs $(j,\beta,k')$ with $\beta$ a revealed node or a descendant of one, $k'\neq k^{(j)}_\beta$, and
+$\PRG(k',\iv_j,\tw(\beta);2\secp)=\PRG(k^{(j)}_\beta,\iv_j,\tw(\beta);2\secp)$. Its success probability is $\Adv^{\mathsf{spr}}$.
+\end{assumption}
+A4 is efficiently falsifiable. It is implied by collision resistance of $k\mapsto\PRG(k,\iv,t;2\secp)$ for $\iv$ in the range of $\Hh_4$ and $t<L+\tau-1$. It is also implied by almost-injectivity (A3) with one output, once the tweak range of A3 is widened from $[L-1,L+\tau-1)$ to $[0,L+\tau-1)$: the reduction outputs $(\ivp_j,\mu_j)$, the tweak and the common image.
+
+For FAEST-EM, A4 is needed only for tightness, because it follows from A3 as stated, with a loss: $\Adv^{\mathsf{spr}}\le m\,\Adv^{\mathsf{inj}}$ with one output and $m=\lceil(L+\tau-1)/\tau\rceil$. The reduction picks $a\getsr[0,m)$, sets $s=L-1-a\tau\bmod2^{32}$ and simulates $\Hh_4'(z)=\Hh_4(z)\boxplus(s,0)$, a random oracle independent of $a$. Since $\PRG(k,\iv\boxplus(s,0),t)=\PRG(k,\iv,s+t)$, a win with $\tw(\beta)\in[a\tau,(a+1)\tau)$, which has conditional probability $1/m$, wins A3 with $i=\tw(\beta)-a\tau$.
+
+For FAEST the assumption is new, and an example built on a cipher that ignores one bit of its key shows that FAEST cannot do without it.
+
+\begin{proposition}[A4 cannot be dropped for FAEST]\label{prop:spr-needed}
+Let $\hat E$ be a block cipher with $(\secp-1)$-bit keys. Instantiate $\PRG$ in FAEST (Full leaf commitment) with $E_k=\hat E_{k[0,\secp-1)}$, and leave $F$ and the constraint system unchanged. Then A2 holds for $E$ with the same advantage as for $\hat E$, so the EUF-CMA theorem of Section~\ref{sec:rom} applies. Nevertheless, FAEST is not SUF-CMA secure: an attack with one signing query succeeds unless Sign returns $\bot$.
+\end{proposition}
+\begin{proof}
+If $k$ is uniform then so is $k[0,\secp-1)$, and the real side of A2 is therefore the same for $E$ and $\hat E$. In Full mode, Verify uses a revealed node key as a key of $E$ and in no other way. Since $N_0\ge2$, $\dec_I$ contains a revealed key, and flipping its last bit changes $\sigma$ but leaves every value that Verify computes unchanged.
+\end{proof}
+For version~1.1 of FAEST, Kulkarni and Xagawa showed how to prove strong unforgeability, and one step of their proof is affected by the same observation. That step~\cite{ep:2024/1069} extracts a collision in that version's $\Hh_0$ or $\Hh_1$ from two distinct partial decommitments. A differing value that is an inner node key with the same PRG expansion leads to no hash collision. Our reading is that the step consequently requires a further assumption, a second-preimage property of the PRG resembling A4. The vole-mole project~\cite{vole-mole} argues along similar lines for the strong simulation-extractability of the proof system of version~3: equal inputs of $\Hh_2^3$ force equal proofs, unless there is a hash collision or two keys of the tree agree on their expansion, which it bounds for an ideal cipher.
+
+\subsection{Reduction in the random oracle model}
+
+The proof simulates the signer in the manner of Section~\ref{sec:rom} and tracks the inputs of the challenge hashes through the verification of the forgery. If the third challenge is hashed from a point that was not programmed, the forgery wins the key-only game. If the point was programmed and no hash collision occurs, the forgery can differ from an issued signature in the revealed keys and nowhere else.
+
+From the EUF-CMA proof we take the game $\Gsim$, the events $\Key,\Bad$ and Lemma~\ref{lem:sim}. For the $j$-th fresh signing query, set $x_1^j=z_1$, $x_2^j=z_2$ and $x_3^j=\ch_2\cat a_0\cat\cdots\cat a_6$, and let $\ctr_j$ denote its counter. A query answered by $\bot$ sets $\mathsf{exh}\subseteq\Bad$. The key-only game $\KOp$ is won by a valid message--signature pair, with no freshness condition, or by a valid key. Section~\ref{sec:rom} bounds $\Adv^{\KOp}$ for every adversary in terms of its query counts, A0 or A1 and, for FAEST-EM, A3.
+
+\begin{theorem}[SUF-CMA, ROM]\label{thm:suf}
+Assume the hypotheses of Lemma~\ref{lem:sim}, and assume also that parsing accepts a string only if its length equals the signature length. Let $\A$ be an adversary that makes $\qs\le2^{64}$ signing queries and $q_\bullet$ queries to $\Hh_\bullet$, let $\Gamma,\eps_{\mathsf{hyb}},\eps_{\mathsf{bad}}$ be as in that lemma, and set $\hat q_0=q_0+\qs+2$, $\hat q_1=q_1+(\tau+1)(\qs+2)$, $\hat q_{2i}=q_{2i}+\qs+2$ for $i\in\{0,1,2\}$, and $\hat q_{23}=q_{23}+1$. Then there exist a $\KOp$ adversary $\B$, which, together with Verify, queries at most $\hat q_\bullet$ distinct points, and an A4 adversary $\Cc'$, which makes $\qs$ calls to $\mathsf{New}$ and $q_4+\qs+1$ queries to $\Hh_4$. Each of them runs $\A$ and the simulator once, and $\B$ also evaluates $F$ at most $q_3+6(q_5+\nmu(\qs+1))$ times. For randomised and for deterministic signing, they satisfy
+\[
+\Adv^{\mathsf{suf\text{-}cma}}(\A)\le\Gamma\Big(\Adv^{\KOp}(\B)+\Adv^{\mathsf{spr}}(\Cc')+\eps_{\mathsf{hyb}}+\eps_{\mathsf{bad}}+\eps_{\mathsf{col}}+\eps'_{\mathsf{amb}}\Big),
+\]
+\[
+\eps_{\mathsf{col}}=\frac{\hat q_{20}^{\,2}+\hat q_1^{\,2}}{2^{2\secp+1}}+\frac{\qs\,\hat q_{21}}{2^{8\secp+64}}+\frac{\qs\,\hat q_{22}}{2^{3\secp+64}},
+\]
+\[
+\eps'_{\mathsf{amb}}=\begin{cases}\tau\min\{\hat q_0,\secp\qs\}/2^{\secp+1}+2^{-2\secp}&\text{FAEST},\\0&\text{FAEST-EM.}\end{cases}
+\]
+$\Adv^{\KOp}(\B)$ is bounded by Theorem~\ref{thm:tight} (A0, under its hypotheses, with at most $q_5+\nmu(\qs+1)$ points of $\Hh_5$) or by Theorem~\ref{thm:ko} (A1, under its hypotheses); each contains its own term $\eps_{\mathsf{amb}}$ (A3 for FAEST-EM).
+\end{theorem}
+
+\begin{proof}
+We apply Lemma~\ref{lem:sim} to the SUF winning event $W$, and then bound the probability of winning the simulated game. Step~1 reduces the programming to the hash of the third challenge. Step~2 treats forgeries whose last query is not programmed, and Step~3 those whose last query is.
+
+\emph{Step 1: programming $\Hh_2^3$ suffices.} In $\Gsim$ the computation of $x_1^j$ does not involve $\ch_1,\ch_2$, and that of $x_2^j$ does not involve $\ch_2$. We may thus sample $\ch_1$ after $x^j_1$ is fixed, and $\ch_2$ after $x_2^j$ is fixed. Let the game $\Gsim'$ obtain $\ch_1:=\Hh_2^1(x_1^j)$ and $\ch_2:=\Hh^2_2(x_2^j)$ through ordinary queries, and define its flags as in $\Gsim$. To assign a uniform value to an undefined point is just to sample the oracle lazily. It follows that $\Gsim$ and $\Gsim'$ are identical until $\Bad$, and that
+$\Pr[\Gsim:W\vee\Key\vee\Bad]\le\Pr[\Gsim':(W\vee\Key)\wedge\neg\Bad]+\eps_{\mathsf{bad}}$. In $\Gsim'$ the simulator uses no secret, and it programs only the points $x_3^j\cat\ctr$ with $\ctr\le\ctr_j$.
+
+\emph{Step 2: the adversary $\B$.} $\B(\pk)$ runs $\A$ together with the simulator of $\Gsim'$. It answers queries at the programmed points of $\Hh_2^3$ from a local table and forwards every other query to its own oracles. After $\A$ halts, $\B$ runs Verify on $(\msg^*,\sigma^*)$ as far as the computation of $\mathbf q$, by which point Verify has made all its queries to $\Hh_5$, and tests all candidate keys. If some candidate is valid, $\B$ outputs it; if none is, $\B$ outputs $(\msg^*,\sigma^*)$.
+
+Let $x_1^*,x_2^*,x_3^*\cat\ctr^*$ denote the inputs of $\Hh_2^1,\Hh_2^2,\Hh_2^3$ when $(\msg^*,\sigma^*)$ is verified. $\B$ wins whenever $\Key$ occurs. If $W$ occurs but $x_3^*\cat\ctr^*$ is not programmed, the verification uses no programmed point, so it accepts under $\B$'s oracles too and $\B$ wins, whether or not $\msg^*$ was signed. Every attempt to reuse a prefix of an issued signature with a new $(\tilde u,d)$, new $a_1,\dots,a_6$, or a counter $\ctr^*>\ctr_j$ falls under this case.
+
+\emph{Step 3: verification hits a programmed point.} Assume that $W$ and $\neg\Bad$ hold and that $x_3^*\cat\ctr^*=x_3^j\cat\ctr^*$ is programmed. The index $j$ is unique, as $\neg\mathsf{prog}_3$ holds. For Verify to accept, $\ch_3^*=\Hh_2^3(\cdot)$ must have $\wg$ trailing zeros, and $\dec_{I^*}$, which holds $\Topen$ keys, must contain a key for each revealed node (\spec, Fig.~5.5, lines 15--16). Hence $\ch_3^*\in\Adm$. At each $\ctr<\ctr_j$, the programmed value lies outside $\Adm$. This forces $\ctr^*=\ctr_j$ and $\ch_3^*=\ch_3^j$. Because the two points are equal, $a^*_1,\dots,a^*_6$ are those of $\sigma_j$, and $\ch_2^*=\ch_2^j$.
+
+\emph{The hashed fields agree.} Let $\mathsf{Col}$ be the event that $\Hh_2^0$ or $\Hh_1$ collides on two points queried in the game, or that, for some $j$, a queried point other than $x_1^j$ (resp.\ $x_2^j$) has $\Hh^1_2$-value $\ch_1^j$ (resp.\ $\Hh^2_2$-value $\ch_2^j$). None of these four oracles is programmed. Unless $\mathsf{prog}_1$ or $\mathsf{prog}_2$ is set, $x_1^j,x_2^j$ are queried for the first time in the $j$-th fresh query. Each pair of distinct queried points collides with probability $2^{-n}$, for output length $n$, at the moment the later of the two is first queried, and counting the pairs shows $\Pr[\mathsf{Col}\wedge\neg\Bad]\le\eps_{\mathsf{col}}$.
+
+Under $\neg\mathsf{Col}$ we can follow the hashes back. First $x_2^*=x_2^j$, so that $\tilde u$, $d$ and $\ch_1$ agree. Then $x_1^*=x_1^j$, so that $\mu$, $\com$, $\ivp$ and all of $\mathbf c$ agree, including the padding columns of $c_{\mathsf{mult}}$ (Verify hashes these columns but makes no other use of them; \spec, Fig.~8.3, line 13). Every field has a fixed length, so each concatenation parses in only one way. Since $\mu^*=\mu_j$ and $\pk$ has fixed length, $\msg^*$ is the message of every signing query answered with $\sigma_j$. The pair $(\msg^*,\sigma^*)$ is new, so $\sigma^*\neq\sigma_j$. As all other fields agree, $\sigma^*$ and $\sigma_j$ differ in $\dec_I$, for the same $I$ and the same $\iv=\Hh_4(\ivp\cat\mu)$. Now $\com^*=\com_j$ and $\Hh_1$ has no collision, so first all $h_i$ agree, and then all $\com_{i,j'}$ do. Consequently the hidden leaf commitments in $\dec_I$ agree, and the padding is zero in both (\spec, Fig.~5.5, lines 20--21). What remains is a revealed node $\alpha$ with $k_\alpha^*\ne k_\alpha$, below which every leaf has equal commitments under both expansions.
+
+\emph{The walk.} We walk down from $\alpha$. At an inner node $\beta$ with $k^*_\beta\neq k_\beta$, if the two $2\secp$-bit expansions are equal, $(j,\beta,k^*_\beta)$ wins A4, and otherwise some child of $\beta$ has different keys and we move to that child. The walk may in this way reach a leaf $\beta=\pi(i,j')$, with $r^*\ne r$ and equal commitments, and there are three cases. In Simple mode $(j,\beta,r^*)$ wins A4, since $\com=\PRG(\cdot,\iv,t_i;2\secp)$. In Full mode with $\sd^*=\sd$, the relation $\com=\sd\cdot\uh+x_1$ forces $x_1^*=x_1$. The $4\secp$-bit outputs are then equal, hence so are their $2\secp$-bit prefixes, and $(j,\beta,r^*)$ wins A4. In Full mode with $\sd^*\neq\sd$, we have $\uh=(x_1+x_1^*)/(\sd+\sd^*)$. For a fixed $\iv$, at most $\tau\binom{2^\secp}{2}$ values of $\uh\in\F_{2^{3\secp}}$ are of this form for some $i,r,r^*$, and this set does not depend on $\Hh_0$. Call $\iv$ bad if $\Hh_0(\iv)$ lands in it, which has probability below $\tau2^{-\secp-1}$. A union bound over the queried points gives $\tau\hat q_0/2^{\secp+1}$. Only the IVs of issued signatures matter, however. Sample $\Hh_0$ and $\Hh_4$ at the start. Outside the event $\mathsf{fat}$ from the proof of Lemma~\ref{lem:sim}, of probability below $2^{-2\secp}$, $\iv_j$ takes each value with probability at most $\secp/2^{128}$ given the history, and fewer than $\tau2^{127-\secp}$ values are bad in expectation. So some $\iv_j$ is bad with probability at most $\secp\tau\qs/2^{\secp+1}+2^{-2\secp}$, and this case has probability at most $\eps'_{\mathsf{amb}}$.
+
+\emph{The adversary $\Cc'$} generates its own key pair, so that it can give $\pk$ to $\A$. It runs $\Gsim'$ with $\ivp$ and the revealed keys taken from $\mathsf{New}(\mu,I)$, whose outputs have the distribution that these values have in $\Gsim'$. It simulates the other oracles, and outputs the triple found by the walk. A union bound over the cases proves the claim.
+\end{proof}
+
+The table below sums up, for every field of the signature, what fixes it.
+
+\begin{center}\small
+\begin{tabular}{ll}\toprule
+Field & Reason it is fixed\\\midrule
+$\ctr,\ch_3,a_1,\dots,a_6$ & input/output of $\Hh_2^3$; a new point is a $\KOp$ forgery, and $\ctr<\ctr_j$ is inadmissible\\
+$\tilde u,d$ & input of $\Hh_2^2$\\
+$c_1,\dots,c_{\tau-1},c_{\mathsf{mult}},\ivp$ & input of $\Hh_2^1$ ($c_{\mathsf{mult}}$ has no padding in any set of \spec, Table~3.2)\\
+hidden leaf commitments & input of $\Hh_1$\\
+padding of $\dec_I$ & required to be zero\\
+length and encoding & fixed-length parsing, a hypothesis (\spec, Fig.~8.3 says only ``if parsing fails'')\\
+revealed node keys & A4 (and $\eps'_{\mathsf{amb}}$ for Full leaves)\\\bottomrule
+\end{tabular}
+\end{center}
+
+The terms $\Adv^{\mathsf{spr}}$, $\eps'_{\mathsf{amb}}$ and a second collision term for $\Hh_1$ do not occur in the EUF-CMA bound, and none of them is divided by $1-(1+\eta)\varrho$. The counts $\hat q_{21}$ and $\hat q_{22}$ also grow by $\qs+1$, and inside $\Adv^{\KOp}$ the growth adds approximately $\qs/2^\secp$ to $\eps_{\mathsf{snd}}$. With the value of Theorem~\ref{thm:spr-icm} for A4, the levels of Table~\ref{tab:ours} hold for strong forgery to within $0.01$ (\file{python/bounds/rom.py}). The bound from A0 has two counterparts in Lean, \file{SufCma} and \file{SufCmaMU}, in which the term of Lemma~\ref{lem:amb} covers both uses of ambiguous leaves.
+
+\subsection{A4 in the ideal-cipher model}
+
+Generic classical adversaries that get $2^{64}$ signatures or fewer have a success probability per cipher query in A4 that is smaller by at least 36 bits than the corresponding probability for key search.
+
+\begin{theorem}\label{thm:spr-icm}
+Let $E$ be an ideal cipher with $\secp$-bit keys and 128-bit blocks, $h=2\secp/128\in\{2,3,4\}$, and let $\Cc'$ make $p$ forward or inverse queries to $E$ and any number of queries to $\Hh_4$. Put $P=p+2Lh\qs+h$. Then
+\[
+\Adv^{\mathsf{spr}}(\Cc')\le 2^{-\secp}+\frac{4L\qs(h\secp+4)}{2^{128}}\cdot\frac{P}{2^{\secp}}+\frac{8L\qs P}{2^{2\secp}} .
+\]
+If $\qs\le2^{64}$, this is at most $2^{-\secp}+2^{-36}P/2^\secp$ for all parameter sets of \spec{}.
+\end{theorem}
+\begin{proof}
+During the $j$-th call, make the game evaluate the first $h$ blocks $X_0,\dots,X_{h-1}$, $X_c=\iv_j\boxplus(\tw(\beta),c)$, under $k_\beta$ for every node $\beta$ of the revealed subtrees. These nodes give fewer than $2L$ \emph{targets} $(j,\beta)$ per call. At the end, make the game evaluate the same blocks under $k'$. At most $P$ points $(k,X,Y)$ of $E$ are ever defined, and at most $P$ keys are touched, where a key counts as touched if it is used in some defined point. Sample $\Hh_4$ before the game begins. Every map $\Hh_4(\cdot\cat\mu)$ is at most $\secp$-to-one outside an event of probability at most $2^{2\secp+128}/(\secp+1)!\le2^{-\secp}$ (\spec, Cor.~10.18; union bound), and the rest of the proof assumes an $\Hh_4$ with this property. For such an $\Hh_4$, conditioned on the history $\mathcal H_j$ before the $j$-th call, $\Pr[\iv_j=v]\le\secp2^{-128}$ for all $v$.
+
+\emph{Fresh targets.} \emph{Heavy} keys, relative to $\mathcal H_j$, are those with at least $2^{126}$ defined points, and at most $P/2^{126}$ keys can be heavy. Let $n(X)$ be the number of keys with a defined point at input $X$, so that $\sum_Xn(X)\le P$. A target is \emph{fresh} if $k_\beta$ is not heavy and no $(k_\beta,X_c)$ is defined in $\mathcal H_j$. To analyse a fixed target, we reorder the evaluations of the $j$-th call so that the path from the revealed ancestor $\alpha$ down to $\beta$ comes first, which leaves the joint distribution as it was. Nodes on the path have distinct tweaks and thus distinct inputs. If a node on the path is fresh, then for every outcome of the evaluations before it, each of its output blocks is uniform on a set of size at least $2^{128}-2^{126}-2^{8}$. Any pattern on $s$ bits spread over $b$ blocks thus has probability at most $(1.34)^b2^{-s}$. A child key, which involves at most two blocks, takes any value with probability at most $2\cdot2^{-\secp}$, and for the full output the bound is $(1.34)^4 2^{-2\secp}\le4\cdot2^{-2\secp}$.
+
+\emph{Non-fresh targets.} If some target is not fresh, pick a highest non-fresh target on its path. Its key is uniform (if $\beta=\alpha$) or the child of a path of fresh nodes. Given $\mathcal H_j$ and $\iv_j$, the event ``all ancestors fresh and $\beta$ not fresh'' then has probability at most $2\cdot2^{-\secp}(\sum_cn(X_c)+P/2^{126})$. Since each $X_c$ is a bijective function of $\iv_j$, $\E[n(X_c)\mid\mathcal H_j]\le\secp P/2^{128}$. Summing over at most $2L\qs$ targets, we obtain the second term.
+
+\emph{Second preimage of a fresh target.} In the reordered execution, let $y$ be the output of a target and let $\kappa\ne k_\beta$ range over the touched keys. Suppose first that $\kappa$ is touched for the first time after the target is evaluated. Given the history up to that moment, $E_\kappa$ is a uniform permutation while $X_c,y$ are fixed, and $E_\kappa(X_c)=y_c$ holds for all $c$ with probability at most $1/(2^{128})_h\le4\cdot2^{-2\secp}$. If $\kappa$ was touched before, condition on the history up to the target's evaluation and on the whole of $E_\kappa$. This does not affect the conditional law of $E_{k_\beta}$, because $\kappa\neq k_\beta$. For a fresh target, $y$ then equals the fixed string $(E_\kappa(X_c))_c$ with probability at most $4\cdot2^{-2\secp}$. Summing over at most $P$ keys and $2L\qs$ targets gives the third term.
+
+The numerical claim relies on $L\le61440$. Computed for all twelve sets, the coefficient of $P/2^\secp$ ranges from $2^{-42.8}$ to $2^{-36.1}$ (\file{python/bounds/rom.py}).
+\end{proof}
+
+A heuristic estimate of the generic attack shows that the bound is loose. One or two AES calls suffice to test a key against one target, and the test succeeds with probability approximately $2^{-2\secp}$. Because the $N_i-1$ opened leaves of a repetition share $(\iv,t_i)$, $p$ calls win A4 with probability about $pN_02^{-2\secp}$. The probability that a second preimage exists at all is only approximately $2L\qs2^{-\secp}$. A signature can be mauled only by finding a second preimage at a revealed node. That requirement replaces both $N_0$ and $2L$ in these estimates by at most $\Topen$.
+
+A4 for AES itself is a key-collision property, and PRP security does not imply it (Proposition~\ref{prop:spr-needed}). A study of target-plaintext key collisions on reduced-round AES appears in~\cite{ep:2025/792}.
+
+\subsection{Message binding and exclusive ownership}
+
+The same chain of hashes binds a signature to one public key and one message, including against an adversary who selects both keys. The bound stated next applies to message-bound signatures and to (malicious) exclusive ownership, in the sense of Cremers et al.~\cite{ep:2020/1525}. Qualitative results for version~1.1, weak non-resignability among them, were obtained in~\cite{ep:2024/1069}.
+
+\begin{proposition}\label{prop:buff}
+Let Verify reject every public key of the wrong length, so that $\pk\cat\msg$ determines $(\pk,\msg)$. Any adversary that makes $q_{2i}$ classical queries to $\Hh_2^i$ (two verifications included) outputs $(\pk,\msg)\ne(\pk',\msg')$ for a common parameter set and a $\sigma$ valid for both with probability at most
+\[\tbinom{q_{20}}2 2^{-2\secp}+\tbinom{q_{21}}2 2^{-8\secp-64}+\tbinom{q_{22}}2 2^{-3\secp-64}+\tbinom{q_{23}}2\,\padm\,2^{-\secp}.\]
+\end{proposition}
+\begin{proof}
+If none of $\Hh_2^0,\Hh_2^1,\Hh_2^2$ has a collision, we get successively $\mu\ne\mu'$, $\ch_1\neq\ch_1'$ and $\ch_2\ne\ch_2'$. Two distinct inputs of $\Hh_2^3$ then both map to the $\ch_3\in\Adm$ of $\sigma$, and a given pair does so with probability $\padm2^{-\secp}$.
+\end{proof}
+If signatures are parsed by exact length, none is valid under two parameter sets, since the twelve lengths differ (Table~\ref{tab:params}). For quantum queries, the compressed-oracle bound of Section~\ref{sec:qrom} (Lemma~\ref{q:co}) applied to each oracle, with $\delta\le q_{2i}/2^n$ for output length $n$, replaces each term by $10q_{2i}^3/2^n$. The last term reflects the fact that $\ch_3$ is a mere $\secp$ bits long. It gives approximately $(\secp+\log_2(1/\padm))/2$ bits of security classically (68--70, 100--103 and 132--134) and $\secp/3-1$ quantumly, although every attack we know of falls well short of these bounds. Making the two transcripts share their IV costs $2^{64}$, and an attacker must in addition make them agree on $\tilde u$ despite independent $\ch_1,\ch_1'$ and on $a_1,\dots,a_6$ despite independent $\ch_2,\ch_2'$. Heuristically, the shared $a_j$ then fail to be the coefficients of $P$ on one side. There $P(X)-\sum_ja_jX^j$ is a non-zero polynomial of degree at most 7 that is fixed before $\ch_3$, as in round~3 of Theorem~\ref{thm:snd}, so seven or fewer challenges are acceptable, for a cost in the region of $2^{\secp}/7$. Our analysis proves no bound that captures this and says nothing about non-resignability.

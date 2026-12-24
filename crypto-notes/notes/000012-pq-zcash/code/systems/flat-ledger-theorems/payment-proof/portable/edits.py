@@ -1,0 +1,7 @@
+# edits.py: run inside port.py of shared/tower-kernels/portable; the rewrites that belong to this prover
+ed('prover.cpp',(r'c2get\(RE.c,C\);','c2get(RE.c,C); pgam(C);'))
+ed('commit.h',(r'NI void gcomb\(.*\n.*\n','''NI void gcomb(u8*o){static BM a[NB][64][SD]; for(int k=0;k<NB;k++)for(int m=0;m<64;m++)for(int p=0;p<SD;p++)a[k][m][p]=bm(AU[p][k][m]); PF for(int t=0;t<2*NL;t++){int e=t>>1,g=t&1,l=(e+25)%NL; KV c[4]; memset(c,0,sizeof c);
+  for(int k=0;k<NB;k++)for(int m0=k?0:16;m0<(k?64:48);m0+=16){long st=k?NL*8:NL*16; const V*s=k?PG(GR(k-1,m0&31,2*(m0>>5)+g))+8*l:XP[m0][e]+8*g; for(int p=0;p<4;p++){V r[2*SD]; UN for(int i=0;i<2*SD;i++)r[i]=c[p].p[i]; for(int m=0;m<16;m++){V x=s[st*m+2*p],y=s[st*m+2*p+1]; PFT(s+st*(m+16)+2*p); PFT(s+st*(m+16)+2*p+1); UN for(int i=0;i<SD;i++)bma(x,y,a[k][m0+m][i],r[2*i],r[2*i+1]);} UN for(int i=0;i<2*SD;i++)c[p].p[i]=r[i];}}
+  for(int p=0;p<4;p++){K w[64]; kv2aos(c+p,w); for(int z=0;z<64;z++){gput(o,512*e+8*z+4*g+p,(u8*)(w+z));}}}}
+'''))
+ed('demo.cpp',(r'(?<=symt\(\)\); )puts\(""\);','{alignas(64) static payW P; double a=1e9,b=1e9; K g; for(int r=0;r<50;r++){double t=now(); pay_weights_p(s,stub,&P); double u=now(); g=fold(be,db,ds); a=std::min(a,u-t); b=std::min(b,now()-u);} int n=offsetof(payW,x)/16; pay_psi(0,&W.y0,&W.y0,n); printf("\\\\nweights_p %.0f us, fold %.0f, equal %d %d; ",a*1e3,b*1e3,!memcmp(&W,&P,sizeof W-32),kz(kx(g,f)));} puts("");'.replace('\\\\','\\')))

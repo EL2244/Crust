@@ -1,0 +1,24 @@
+# Lean for the gray-box pool
+
+These files check the counting arguments of [the gray-box pool](../../../notes/systems/gray-box-pool-supply.md), a shielded pool whose circuit evaluates an arbitrary program $G$. The random oracle is a uniform function and an adversary is a decision tree of bounded depth, so the bounds are for classical queries. The ledger theorems start from the witnesses of the page's Theorem 1. Extraction, privacy, spend authority and quantum queries are not modeled.
+
+| On the page | In Lean | File |
+|-|-|-|
+| Lemma 2: a well-formed program is a function | `determinism` and `run_sat`, for one list of gates and without the placement in rows; `byte_check` | `CellGates.lean` |
+| The range product and the balance in the exponent | `range_gadget`, `exp_balance` | `CellGates.lean` |
+| Lemma 3: an address binds its keys | `bad_a_density` | `OutputPrograms.lean` |
+| Lemma 4: a note commitment binds | `bad_r_density` | `OutputPrograms.lean` |
+| Lemma 5: nullifier items | `nf_unif`, `nf_same` | `OutputPrograms.lean` |
+| Lemma 7: interpolation | `alpha_step`, `common_set`, `rational` | `DecodeStep.lean` |
+| Failure events 2 (the lookup), 4 and 5, for one slot | `lin_dens`; `beta_event`, `alpha_event` | `OutputPrograms.lean`, `DecodeStep.lean` |
+| Theorem 2, the ledger's part | `supply`; `supply_rom` bounds the probability, given extraction | `TrustedRelation.lean` |
+| Theorem 3, the classical bound | `nullifier_bound`, for any list of parameter sets and any lists of items that are fixed before their challenge; `items_card` | `OutputPrograms.lean`, `SpendBinding.lean` |
+| Theorem 3, the last part | `no_burn`; `no_burn_rom` bounds the probability, given extraction | `SpendBinding.lean` |
+
+The ledger theorems treat the program as arbitrary functions, which is what Lemma 2 reduces it to. They are slightly more general than the page: the nullifier key may be any vector over $K$, a note's mask may depend on $s$ and $ak$ as well as $k$, and the two inputs of a slot may have different keys. A `Ledger` records accepted slots with their witnesses. Its fields state what the argument uses of the constraints of groups 2 to 4 on the page, with the range product in the form that `range_gadget` gives it, the rule that nullifiers are distinct, and the conclusion of Theorem 1 that a real input opens a record of the table (`real`). The hypothesis of `supply_rom` and `no_burn_rom` is that a winning run yields such a ledger, except on an event of given probability, with the data of each slot fixed before its record challenge (`Stable`, `Ledger.Asked`, `Ledger.Listed`). The page takes the largest of the error terms, and these theorems add them.
+
+`Witness.lean` shows that the hypotheses can be met at the sizes of profile P1. It computes the error terms (`terms`) and defines the fixed code (`fixed_code`) and the oracle's answers (`answers`), for batches of $2^k$ slots with $k+16$ grinding bits and all $k$ from 0 to 10 at once. With these, `no_burn_bound` is `no_burn_rom` for a ledger that mixes those sets. For every program it gives a ledger with a deposit, an exit and a claim, on which events 0, 2 and 7 do not occur (`ledger`). It also gives a run of three queries whose trace carries a ledger with the same exit and the same value in the pool, with its two slots under any two of the sets and the data of each slot fixed before its record challenge (`run`). The statement of `run` says nothing of the claim or of the three events. In the other files, the two cells of an S-box pass the check on the order of gates (`sbox_cells`), and words that are codewords outside one small set meet the hypothesis of Lemma 7 (`pin_of_errors`).
+
+Further statements make precise what the games allow and show what the defenses guard against. If a payer knows $\chi$ ahead of time, it can claim an amount of its choosing, regardless of the address it committed to (`early_chi_inflates`). For every matrix, some program written after it allows a note to be spent twice (`late_program_inflates`). Advance knowledge of $\eta'$ lets a dummy input burn a note (`early_eta_burns`). The page's three coincidences all fall under event 7 (`event7_of`), and `no_burn_rom`'s event is the one on which the conclusion of `no_burn` fails (`Ledger.not_harmed`). Dropping the range check lets the balance wrap around (`balance_needs_range`), and keeping only one of the inversion equations leaves a cell unconstrained (`inv_needs_both`).
+
+`ProbabilityTools.lean` is built on the oracle model from [the Lean for feed-forward notes](../feed-forward-notes). Most names belong to the namespace `GrayBox`; those of `CellGates.lean` belong to `GateProgram`, and those of `DecodeStep.lean` to `CurveDecoding`. `CurveDecoding` takes the curve to be the polynomial $W(Z)$ through the rows of the witness and uses `k` and `s` for the page's $\ell$ and $\tau$.

@@ -1,0 +1,113 @@
+dc79c9d2883f00c78bd9f8899cead0db8c924b5e437f26a558e2c4ff2af6cbe3  Compose/Core.lean
+27ad8dfeeed7a2fbffa6e8425ee0d73daa9e9399384f909fdc4f5f48c713d272  SailArm/WP.lean
+45d3fa64c1f8b0ae27e5d872264adad06eb715fc465f11eb924c8a90c0116c26  SailArm/Relation.lean
+f78b9d112b378692f557590ead80b8a45432163e3c0175e29237cd7e642b7b36  SailArm/Step.lean
+bebcb3d0cf8069a63f7f7455d7a347ab65f71a3835ebdf5f28993b26fb768224  SailArm/Ends.lean
+94a89613eee6e3d8b3ceba5ba504d11993216ac02d16fb117f4e0fa33dd186cd  SailArm/Calls.lean
+322
+SailArm.follows : SailArm.Follows
+SailArm.decode_refines {w : BitVec 32} {x : Isa.Core.Instr} (h : Isa.A64.decode w = some x) : SailArm.RefinesWord w x
+SailArm.forms_refine (F : SailArm.Form) :
+  F ∈ SailArm.forms → ∀ (w : BitVec 32) (i : Isa.A64.Ins), F.fits w i = true → SailArm.Refines w i (F.off w)
+SailArm.adrPair : SailArm.Adr
+SailArm.simulates {I : SailArm.Image} {fs : List (List SailArm.Form)} {p : Isa.Core.Program} (A : SailArm.Adr)
+  (N : SailArm.Refines SailArm.nopW Isa.A64.Ins.nop none) (h : SailArm.check I p.code fs I.pos 0 I.words = true)
+  (hp : (I.pos.all fun x => x≤bI.words.length) = true) : SailArm.Simulates p I
+SailArm.witness (s : Isa.Core.State)
+  (h :
+    ∀ (l : Isa.Core.Loc),
+      l ∈ [Isa.A64.nLoc, Isa.A64.zLoc, Isa.A64.cLoc, Isa.A64.vLoc, Isa.A64.ditLoc] → BitVec.toNat (s.reg l) < 2) :
+  ∃ σ, SailArm.Rel SailArm.twoBlocks s σ ∧ ∀ (f : SailArm.Need), SailArm.Need.holds SailArm.twoBlocks σ f
+SailArm.witness' (w a : Bool) (s : Isa.Core.State)
+  (h :
+    ∀ (l : Isa.Core.Loc),
+      l ∈ [Isa.A64.nLoc, Isa.A64.zLoc, Isa.A64.cLoc, Isa.A64.vLoc, Isa.A64.ditLoc] → BitVec.toNat (s.reg l) < 2) :
+  ∃ σ,
+    SailArm.Rel SailArm.twoBlocks s σ ∧
+      (∀ (f : SailArm.Need),
+          SailArm.Need.holds SailArm.twoBlocks σ f ↔
+            if f = SailArm.Need.noPac ∨ f = SailArm.Need.noBti then a = false else w = true) ∧
+        SailArm.Boot w a σ
+SailArm.aapcs_on {places : Isa.W → Prop} {o : Isa.Core.Observer} {g : Isa.Sig}
+  {spec : List (List Isa.Core.Byte) → Isa.W → List (List Isa.Core.Byte) → Prop} {I : Isa.Image}
+  (h : I.Aapcs places o g spec) : SailArm.AapcsOn I places o g spec
+SailArm.valid_on {places : Isa.W → Prop} {o : Isa.Core.Observer} {c : Isa.Contract} {f : List Isa.W → List Isa.W}
+  {I : Isa.Image} {P : List Isa.W → Prop} (a64 : I.a64 = true) (n : c.exit ≠ Isa.Val.any) (h : I.Valid places o c f P) :
+  SailArm.ValidOn I places o c f P
+SailArm.on_sail {o : Isa.Core.Observer} {s : Isa.Core.State} {I : Isa.Image} {base : Isa.W} {K : Isa.W → Prop}
+  {may : Compose.May} {Q : Isa.Core.State → Prop}
+  (h :
+    I.In base s.mem →
+      ∀ (u : Nat → Isa.Core.Loc → Isa.W),
+        ∃ n s' es,
+          Isa.runM Isa.A64.fetch o n u s = some (s', es) ∧
+            (Q s' ∧
+                ∀ (e : Isa.Core.Event),
+                  e ∈ es →
+                    I.Runs base e ∧ K e.rip ∧ ∀ (j : Nat), j < e.size → may e.isStore (e.addr + BitVec.ofNat 64 j)) ∧
+              BitVec.toNat s'.rip < 2 ^ 55) :
+  SailArm.OnSail I base o K s may Q
+SailArm.hosted {I : Isa.Image} {base : Isa.W} (small : BitVec.toNat base + I.bytes.length ≤ 2 ^ 21) :
+  SailArm.Hosted I base
+SailArm.takes {base : Isa.W} {p : Isa.Core.Program} {I : SailArm.Image} {dat : Nat → Isa.W} {fs : List SailArm.Need}
+  (S : SailArm.Simulates p I) (V : SailArm.Rows p I) (L : Compose.Inj p (I.sym base dat)) :
+  Compose.Takes p (I.sym base dat)
+    (fun i => ∀ (f : SailArm.Need), f ∈ SailArm.needs (I.words.getD (I.pos.getD i 0) 0) → f ∈ fs)
+    (SailArm.Ends p I base dat fs)
+SailArm.carries {p : Isa.Core.Program} {I : SailArm.Image} {q : Isa.Core.Program} {fs : List SailArm.Need} (k : Nat)
+  (S : SailArm.Simulates p I) (W : SailArm.Rows p I) (small : I.words.length < 2 ^ 32)
+  (s : Compose.subOk k.testBit q p = true) (f : SailArm.covered k.testBit fs I.pos 0 0 I.words = true) (base : Isa.W)
+  (dat : Nat → Isa.W) :
+  Isa.Core.Loaded (Compose.envOf q (I.sym base dat)) q ∧
+    Compose.Carries1 (Compose.envOf q (I.sym base dat)) (SailArm.Ends p I base dat fs)
+SailArm.step_bti {T : SailArm.Setup} {s : Isa.Core.State} {σ : SailArm.St} (R : SailArm.Rel₀ T s σ)
+  (b : (SailArm.get σ Armv9.Register.PSTATE).BTYPE ≠ 3#2) (C : SailArm.CodeAt T s.rip (3573752927#32) σ) :
+  ∃ τ,
+    SailArm.sailStep σ = EStateM.Result.ok () τ ∧
+      SailArm.Rel T { reg := s.reg, mem := s.mem, rip := s.rip + 4 } τ ∧
+        SailArm.Frame T { rip := s.rip, addr := 0, size := 0, isStore := false, leaks := [] } σ τ ∧
+          SailArm.Same T σ τ ∧
+            SailArm.Touched T { rip := s.rip, addr := 0, size := 0, isStore := false, leaks := [] } σ τ ∧
+              SailArm.get τ Armv9.Register.BTypeCompatible = true
+SailArm.step_pac {T : SailArm.Setup} {s : Isa.Core.State} {σ : SailArm.St} {r' : Isa.W} (R : SailArm.Rel T s σ)
+  (C : SailArm.CodeAt T s.rip (3573752639#32) σ)
+  (S : SailArm.Signs T σ (s.reg (Isa.A64.xLoc 30)) (s.reg Isa.A64.spLoc) r') :
+  ∃ τ,
+    SailArm.sailStep σ = EStateM.Result.ok () τ ∧
+      SailArm.Rel T { reg := SailArm.upd s.reg (Isa.A64.xLoc 30) r', mem := s.mem, rip := s.rip + 4 } τ ∧
+        SailArm.Frame T { rip := s.rip, addr := 0, size := 0, isStore := false, leaks := [] } σ τ ∧
+          SailArm.Same T σ τ ∧
+            SailArm.Touched T { rip := s.rip, addr := 0, size := 0, isStore := false, leaks := [] } σ τ
+SailArm.step_aut {T : SailArm.Setup} {s : Isa.Core.State} {σ : SailArm.St} {r : Isa.W} (R : SailArm.Rel T s σ)
+  (C : SailArm.CodeAt T s.rip (3573752767#32) σ)
+  (S : SailArm.Signs T σ r (s.reg Isa.A64.spLoc) (s.reg (Isa.A64.xLoc 30))) :
+  ∃ τ,
+    SailArm.sailStep σ = EStateM.Result.ok () τ ∧
+      SailArm.Rel T { reg := SailArm.upd s.reg (Isa.A64.xLoc 30) r, mem := s.mem, rip := s.rip + 4 } τ ∧
+        SailArm.Frame T { rip := s.rip, addr := 0, size := 0, isStore := false, leaks := [] } σ τ ∧
+          SailArm.Same T σ τ ∧
+            SailArm.Touched T { rip := s.rip, addr := 0, size := 0, isStore := false, leaks := [] } σ τ
+SailArm.stock_signs {p2 fp : Bool} {σ : SailArm.St} {T : SailArm.Setup} (b : SailArm.Stock p2 fp σ) (r : BitVec 48)
+  (sp : Isa.W) :
+  SailArm.Signs T σ (SailArm.sign' (0#64) r) sp
+    (SailArm.sign'
+      (SailArm.qarma (SailArm.sign' (0#64) r) sp (SailArm.get σ Armv9.Register.APIAKeyHi_EL1)
+        (SailArm.get σ Armv9.Register.APIAKeyLo_EL1))
+      r)
+'SailArm.follows' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.decode_refines' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.forms_refine' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.adrPair' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.simulates' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.witness'' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.aapcs_on' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.valid_on' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.on_sail' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.hosted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.takes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.carries' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.step_bti' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.step_pac' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.step_aut' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SailArm.stock_signs' depends on axioms: [propext, Classical.choice, Quot.sound]

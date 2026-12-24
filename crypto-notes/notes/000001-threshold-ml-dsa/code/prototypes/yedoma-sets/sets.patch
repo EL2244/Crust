@@ -1,0 +1,2951 @@
+--- a/seed-engine/Cargo.toml
++++ b/seed-engine/Cargo.toml
+@@ -29,4 +29,6 @@ sealed = []
+ # A third form of long streams: AES with whitening (section 13 of specs/seed-engine.md).
+ whitened = []
++# Residues modulo 509 in place of 1021.
++p509 = []
+ 
+ [dev-dependencies]
+--- a/seed-engine/src/bundle.rs
++++ b/seed-engine/src/bundle.rs
+@@ -325,5 +325,5 @@ fn send_residues(
+         cover_residues(keys, r, view, field, &mut sum);
+     }
+-    wire::put_values(out, &sum, if field.short { 10 } else { 23 });
++    wire::put_values(out, &sum, if field.short { fp::BITS } else { 23 });
+     sum.zeroize();
+ }
+@@ -420,5 +420,5 @@ fn reply(step: &Step, slots: &Slots, points: usize, at: &mut [[usize; 3]]) -> Ve
+             at[s][0] += step.count;
+         } else if step.ring == Ring::Short {
+-            wire::put_values(&mut out, &slots.short[s][at[s][2]..at[s][2] + step.count], 10);
++            wire::put_values(&mut out, &slots.short[s][at[s][2]..at[s][2] + step.count], fp::BITS);
+             at[s][2] += step.count;
+         } else if step.ring == Ring::Residue {
+--- a/seed-engine/src/draw/tens.rs
++++ b/seed-engine/src/draw/tens.rs
+@@ -47,5 +47,5 @@ fn refused(bytes: &[u8], k: usize) -> u32 {
+     let mut marks = 0;
+     for i in 0..RUN {
+-        let over = ((group(bytes, i) >> (10 * k)) & 1023).wrapping_add(3) << 21;
++        let over = ((group(bytes, i) >> (10 * k)) & fp::MASK).wrapping_add(3) << (31 - fp::BITS);
+         marks |= (over as i32 >> 31) as u32 & (1 << i);
+     }
+@@ -61,10 +61,10 @@ impl Sums {
+         for i in 0..n {
+             let x = group(bytes, i);
+-            let (both, third) = ((x & 1023) | ((x << 6) & (1023 << 16)), (x >> 20) & 1023);
++            let (both, third) = ((x & fp::MASK) | ((x << 6) & (fp::MASK << 16)), (x >> 20) & fp::MASK);
+             over |= both.wrapping_add(0x0003_0003) | third.wrapping_add(3);
+             a[i] = a[i].wrapping_add(both);
+             b[i] = b[i].wrapping_add(third);
+         }
+-        ((over >> 10) | (over >> 26)) & 1
++        ((over >> fp::BITS) | (over >> (16 + fp::BITS))) & 1
+     }
+ 
+@@ -86,5 +86,5 @@ impl Sums {
+         while marks != 0 {
+             let (i, k) = (marks.trailing_zeros() as usize % RUN, marks.trailing_zeros() as usize / RUN);
+-            self.add(3 * (at + i) + k, ((group(bytes, i) >> (10 * k)) & 1023).wrapping_neg());
++            self.add(3 * (at + i) + k, ((group(bytes, i) >> (10 * k)) & fp::MASK).wrapping_neg());
+             self.refused.push(3 * (at + i) + k);
+             marks &= marks - 1;
+--- a/seed-engine/src/draw/tests.rs
++++ b/seed-engine/src/draw/tests.rs
+@@ -45,5 +45,6 @@ fn pieces(long: Long, key: &Kappa, region: &Region) -> Vec<u64> {
+     let whole = |s: usize| u32::from_le_bytes(bytes[4 * s..4 * s + 4].try_into().unwrap());
+     if region.unit == Unit::Short {
+-        let (ten, spare) = (|s| whole(s / 3) >> (10 * (s % 3)) & 1023, |s| long::spare(long, key, s, true));
++        let (ten, spare) =
++            (|s| whole(s / 3) >> (10 * (s % 3)) & crate::fp::MASK, |s| long::spare(long, key, s, true));
+         let value = |s| if ten(s) < fp::MOD { ten(s) } else { spare(12 * region.start + s) };
+         return (0..region.len).map(|s| value(s) as u64).collect();
+@@ -100,6 +101,7 @@ fn points_fit_the_sums_of_all_pieces() {
+                 let (count, rings) =
+                     (node.count, [Ring::Bit, Ring::Residue, Ring::K, Ring::F, Ring::Short, Ring::P26]);
+-                let len = [count.div_ceil(64), count, 4 * count, 11 * count, count, 26 * count]
+-                    [rings.iter().position(|r| *r == ring).unwrap()];
++                let len =
++                    [count.div_ceil(64), count, 4 * count, 11 * count, count, crate::fp::DEGREE * count]
++                        [rings.iter().position(|r| *r == ring).unwrap()];
+                 let mut want = vec![0; if ring == Ring::Bit { e.m * len } else { len }];
+                 for u in sets(n, f, 0).into_iter().filter(|&u| region.family.holds(u)) {
+--- a/seed-engine/src/fp.rs
++++ b/seed-engine/src/fp.rs
+@@ -1,3 +1,3 @@
+-//! Residues modulo p = 1021, and their check ring F_p[X] / (X^26 - X - 9).
++//! Residues modulo p = 1021, and their check ring F_p[X] / (X^26 - X - 9), or 509 and F_p[X] / (X^29 - X - 165).
+ use crate::Abort;
+ use crate::Set;
+@@ -7,12 +7,20 @@ use zeroize::Zeroize;
+ 
+ /// p.
+-pub const MOD: u32 = 1021;
++pub const MOD: u32 = if cfg!(feature = "p509") { 509 } else { 1021 };
++/// Bits of a residue.
++pub const BITS: usize = if cfg!(feature = "p509") { 9 } else { 10 };
++/// 2^BITS - 1.
++pub const MASK: u32 = (1 << BITS) - 1;
++/// X^DEGREE = X + TAIL.
++const TAIL: u32 = if cfg!(feature = "p509") { 165 } else { 9 };
+ /// The degree of the check ring.
+-pub const DEGREE: usize = 26;
++pub const DEGREE: usize = if cfg!(feature = "p509") { 29 } else { 26 };
+ 
+ /// x mod p. The product with 2^41 / p, rounded down, gives the quotient or one less.
+ #[inline(always)]
+ pub fn reduce(x: u32) -> u32 {
+-    once(x.wrapping_sub((((x as u64).wrapping_mul(2153793590) >> 41) as u32).wrapping_mul(MOD)))
++    once(x.wrapping_sub(
++        (((x as u64).wrapping_mul((1 << (31 + BITS)) / MOD as u64) >> (31 + BITS)) as u32).wrapping_mul(MOD),
++    ))
+ }
+ 
+@@ -20,5 +28,9 @@ pub fn reduce(x: u32) -> u32 {
+ #[inline(always)]
+ pub fn reduce_word(x: u64) -> u32 {
+-    reduce(reduce((x >> 32) as u32).wrapping_mul(108).wrapping_add(reduce(x as u32)))
++    reduce(
++        reduce((x >> 32) as u32)
++            .wrapping_mul(((1u64 << 32) % MOD as u64) as u32)
++            .wrapping_add(reduce(x as u32)),
++    )
+ }
+ 
+@@ -84,5 +96,5 @@ pub fn residues(s: &mut Stream, out: &mut [u32]) {
+         s.squeeze(&mut bytes[..2 * count]);
+         for i in 0..count {
+-            let x = bytes[2 * i] as u32 | (bytes[2 * i + 1] as u32 & 3) << 8;
++            let x = (bytes[2 * i] as u32 | (bytes[2 * i + 1] as u32) << 8) & MASK;
+             out[at] = x;
+             at += ct::open(x.wrapping_sub(MOD) >> 31) as usize;
+@@ -94,5 +106,5 @@ pub fn residues(s: &mut Stream, out: &mut [u32]) {
+ /// count public residues of ten bits, from exactly their bytes.
+ pub fn take(b: &[u8], count: usize) -> Result<Vec<u32>, Abort> {
+-    let (out, mut over) = (wire::take_values(b, count, 10)?, false);
++    let (out, mut over) = (wire::take_values(b, count, BITS)?, false);
+     for i in 0..count {
+         over |= out[i] >= MOD;
+@@ -127,13 +139,13 @@ const _: () = assert!(MOST_ROOM as u64 * 1020 * 1020 + 1020 < 1 << 32);
+ /// A sum of products before its reduction.
+ #[derive(Clone, Copy)]
+-pub struct Sum([u32; 56]);
++pub struct Sum([u32; 64]);
+ 
+ /// The coefficients of an element between seven zeros on each side, the form that products read.
+ #[derive(Clone, Copy)]
+-pub struct Padded([u32; 40]);
++pub struct Padded([u32; 14 + DEGREE]);
+ 
+ impl Default for Padded {
+     fn default() -> Padded {
+-        Padded([0; 40])
++        Padded([0; 14 + DEGREE])
+     }
+ }
+@@ -143,5 +155,5 @@ impl zeroize::DefaultIsZeroes for Padded {}
+ impl Default for Sum {
+     fn default() -> Sum {
+-        Sum([0; 56])
++        Sum([0; 64])
+     }
+ }
+@@ -181,8 +193,10 @@ impl Sum {
+         self.add_run::<1, 0, 16>(a, b);
+         self.add_run::<2, 0, 24>(a, b);
+-        self.add_run::<3, 0, 26>(a, b);
+-        self.add_run::<4, 7, 26>(a, b);
+-        self.add_run::<5, 15, 26>(a, b);
+-        self.add_run::<6, 23, 26>(a, b);
++        self.add_run::<3, 0, DEGREE>(a, b);
++        self.add_run::<4, { 33 - DEGREE }, DEGREE>(a, b);
++        self.add_run::<5, { 41 - DEGREE }, DEGREE>(a, b);
++        self.add_run::<6, { 49 - DEGREE }, DEGREE>(a, b);
++        #[cfg(feature = "p509")]
++        self.add_run::<7, { 57 - DEGREE }, DEGREE>(a, b);
+     }
+ 
+@@ -202,5 +216,5 @@ impl Sum {
+ /// The words modulo p, after one zero.
+ #[inline(always)]
+-fn reduced(sum: &[u32; 56]) -> [u32; 2 * DEGREE + 1] {
++fn reduced(sum: &[u32; 64]) -> [u32; 2 * DEGREE + 1] {
+     let mut w = [0; 2 * DEGREE + 1];
+     for i in 0..2 * DEGREE {
+@@ -215,5 +229,5 @@ fn high(w: &[u32; 2 * DEGREE + 1]) -> [u32; DEGREE] {
+     let mut out = [0; DEGREE];
+     for i in 0..DEGREE {
+-        out[i] = w[DEGREE + 1 + i].wrapping_mul(9).wrapping_add(w[DEGREE + i]);
++        out[i] = w[DEGREE + 1 + i].wrapping_mul(TAIL).wrapping_add(w[DEGREE + i]);
+     }
+     out
+@@ -347,5 +361,5 @@ mod tests {
+     fn common(a: &P) -> usize {
+         let (mut a, mut b) = (a.0.to_vec(), vec![0; DEGREE + 1]);
+-        (b[0], b[1], b[DEGREE]) = (MOD - 9, MOD - 1, 1);
++        (b[0], b[1], b[DEGREE]) = (MOD - TAIL, MOD - 1, 1);
+         loop {
+             while a.last() == Some(&0) {
+@@ -369,16 +383,17 @@ mod tests {
+         for i in (DEGREE..2 * DEGREE).rev() {
+             (w[i - DEGREE], w[i - DEGREE + 1]) =
+-                (w[i - DEGREE] + 9 * (w[i] % MOD), w[i - DEGREE + 1] + w[i] % MOD);
++                (w[i - DEGREE] + TAIL * (w[i] % MOD), w[i - DEGREE + 1] + w[i] % MOD);
+         }
+         P(core::array::from_fn(|i| w[i] % MOD))
+     }
+ 
+-    /// Rabin's test: X^(p^26) = X, and X^(p^13) - X and X^(p^2) - X are prime to the modulus.
++    /// Rabin's test: X^(p^d) = X, and X^(p^(d / r)) - X is prime to the modulus for each prime r that divides d.
+     #[test]
+     fn the_modulus_is_irreducible() {
+         let mut x = P::ZERO;
+         x.0[1] = 1;
+-        assert!((2..32).all(|d| !MOD.is_multiple_of(d)) && frobenius(&x, 26) == x);
+-        assert_eq!([13, 2, 26].map(|n| common(&frobenius(&x, n).minus(&x))), [0, 0, 26]);
++        assert!((2..32).all(|d| !MOD.is_multiple_of(d)) && frobenius(&x, DEGREE) == x);
++        let parts = if DEGREE == 26 { [13, 2, 26] } else { [1, 1, 29] };
++        assert_eq!(parts.map(|n| common(&frobenius(&x, n).minus(&x))), [0, 0, DEGREE]);
+     }
+ 
+@@ -391,7 +406,7 @@ mod tests {
+         }
+         assert!((1..MOD).all(|a| mul(a, inverse(a)) == 1 && add(a, sub(0, a)) == 0));
+-        assert!(
+-            take(&[252, 3], 1) == Ok(vec![1020]) && take(&[253, 3], 1).is_err() && take(&[0, 4], 1).is_err()
+-        );
++        let high = (MASK >> 8) as u8;
++        assert!(take(&[252, high], 1) == Ok(vec![MOD - 1]) && take(&[253, high], 1).is_err());
++        assert!(take(&[0, high + 1], 1).is_err());
+     }
+ 
+@@ -403,5 +418,5 @@ mod tests {
+         assert!(a.iter().all(|x| a.iter().all(|y| x.times(y) == plain(x, y))));
+         let most = vec![a[2]; 1000];
+-        assert_eq!(P::dot(&most, &most), plain(&a[2], &a[2]).scale(1000));
++        assert_eq!(P::dot(&most, &most), plain(&a[2], &a[2]).scale(1000 % MOD));
+         let nodes: Vec<P> = (0..15).map(P::embed).collect();
+         assert_eq!(P::dot(&P::basis(15, &a[5]), &nodes), a[5]);
+@@ -413,5 +428,8 @@ mod tests {
+         for s in 0..9 {
+             let value = |j: usize| mul(lagrange_at(0b1011010, j, s), reduce(7 + (j as u32 + 1).pow(3)));
+-            assert_eq!([1, 3, 4, 6].iter().fold(0, |sum, &j| add(sum, value(j))), sub(7, (s * s * s) as u32));
++            assert_eq!(
++                [1, 3, 4, 6].iter().fold(0, |sum, &j| add(sum, value(j))),
++                sub(7, (s * s * s) as u32 % MOD)
++            );
+         }
+     }
+@@ -422,5 +440,5 @@ mod tests {
+         hash::oracle("seed-engine/test", &[]).squeeze(&mut bytes);
+         residues(&mut hash::oracle("seed-engine/test", &[]), &mut got);
+-        let all: Vec<u32> = bytes.chunks(2).map(|b| (b[0] as u32 + 256 * b[1] as u32) % 1024).collect();
++        let all: Vec<u32> = bytes.chunks(2).map(|b| (b[0] as u32 + 256 * b[1] as u32) & MASK).collect();
+         assert!(all[..3000].iter().any(|&x| x >= MOD));
+         assert_eq!(got, all.into_iter().filter(|&x| x < MOD).take(3000).collect::<Vec<_>>());
+--- a/seed-engine/src/link.rs
++++ b/seed-engine/src/link.rs
+@@ -47,5 +47,5 @@ use zeroize::Zeroize;
+ const Q_INVERSE: u64 = 1732267787797143553;
+ /// 1 / p modulo 2^64.
+-const P_INVERSE: u64 = 7497942008412795221;
++const P_INVERSE: u64 = if cfg!(feature = "p509") { 5436172123882971989 } else { 7497942008412795221 };
+ /// Words of numbers whose bases are formed together.
+ const RUN: usize = 64;
+@@ -165,5 +165,5 @@ impl Weights {
+             let here = if held.len() / width < count - n { held.len() / width } else { count - n };
+             for i in 0..if short { here } else { 0 } {
+-                out[n] = held[2 * i] as u32 | (held[2 * i + 1] as u32 & 3) << 8;
++                out[n] = (held[2 * i] as u32 | (held[2 * i + 1] as u32) << 8) & fp::MASK;
+                 n += (out[n] < fp::MOD) as usize;
+             }
+--- a/seed-engine/src/link/tests.rs
++++ b/seed-engine/src/link/tests.rs
+@@ -158,5 +158,5 @@ fn run(n: usize, f: usize, count: usize, lie: Lie, without: u64) -> [bool; 3] {
+         .map(|(d, factor)| {
+             let xi = [count, 3].map(|len| p.source(Family::Known(d, 0), Ring::Short, len));
+-            let bits: Vec<_> = (0..10).map(|i| (p.input(d, Ring::Bit, count + 3, 1), 1 << i)).collect();
++            let bits: Vec<_> = (0..fp::BITS).map(|i| (p.input(d, Ring::Bit, count + 3, 1), 1 << i)).collect();
+             let tie = p.tie_parts(&xi);
+             p.numbers(d, &bits, Factors::Direct(tie, factor));
+@@ -336,10 +336,10 @@ fn each_lie_modulo_p_leaves_a_row_or_the_gap() {
+ }
+ 
+-/// The most numbers at the greatest values and factors leave a quotient of 31 bits.
++/// The most numbers at the greatest values and factors leave a quotient that fits its bits.
+ #[test]
+ fn quotients_modulo_p_fit() {
+-    let most = crate::program::MOST_NUMBERS as u64 * 1023 * 1020;
++    let (p, most) = (fp::MOD as u64, crate::program::MOST_NUMBERS as u64 * fp::MASK as u64);
+     assert!(
+-        most / 1021 + 1 < 1 << crate::program::SHORT_QUOTIENT_BITS && 1021u64.wrapping_mul(P_INVERSE) == 1
++        most * (p - 1) / p + 1 < 1 << crate::program::SHORT_QUOTIENT_BITS && p.wrapping_mul(P_INVERSE) == 1
+     );
+ }
+@@ -434,7 +434,7 @@ fn weights_follow_the_pages() {
+     const { assert!(30_000 > 16 * Weights::BLOCKS) }
+     assert_eq!([weights.values(7, false), weights.values(29_993, false)].concat(), want[..30_000]);
+-    let strings = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b) as u32 & 1023);
++    let strings = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b) as u32 & fp::MASK);
+     let (want, mut weights): (Vec<u32>, _) =
+-        (strings.filter(|&x| x < 1021).collect(), Weights::new(&mut coin()));
++        (strings.filter(|&x| x < fp::MOD).collect(), Weights::new(&mut coin()));
+     assert_eq!([weights.values(7, true), weights.values(44_993, true)].concat(), want[..45_000]);
+ }
+--- a/seed-engine/src/long.rs
++++ b/seed-engine/src/long.rs
+@@ -126,5 +126,5 @@ pub trait Strings: Sink {
+ pub(crate) fn first_good(bytes: &[u8], short: bool) -> Option<u32> {
+     let (mut out, mut at) = (None, 0);
+-    let (bits, end) = if short { (1023, fp::MOD) } else { ((1 << 23) - 1, Q) };
++    let (bits, end) = if short { (fp::MASK, fp::MOD) } else { ((1 << 23) - 1, Q) };
+     while at < bytes.len() {
+         let x = u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) & bits;
+@@ -420,5 +420,5 @@ pub(crate) mod tests {
+         assert_eq!(first_good(strings.as_flattened(), true), None);
+         strings[31] = [252, 255, 9, 9];
+-        assert_eq!(first_good(strings.as_flattened(), true), Some(1020));
++        assert_eq!(first_good(strings.as_flattened(), true), Some(fp::MOD - 1));
+         let mut strings = [prime::ROOM.to_le_bytes(); 16];
+         assert_eq!(first_wide(strings.as_flattened(), prime::ROOM), 0);
+--- a/seed-engine/src/pads.rs
++++ b/seed-engine/src/pads.rs
+@@ -179,5 +179,5 @@ fn shorts(bytes: &[u8], x: &mut [u32], add: bool) -> usize {
+     let (mut pad, mut over, mut kept) = ([0u32; RUN], 0, x.len());
+     for i in 0..x.len() {
+-        pad[i] = bytes[2 * i] as u32 | (bytes[2 * i + 1] as u32 & 3) << 8;
++        pad[i] = (bytes[2 * i] as u32 | (bytes[2 * i + 1] as u32) << 8) & fp::MASK;
+         over |= (fp::MOD - 1).wrapping_sub(pad[i]);
+     }
+--- a/seed-engine/src/program.rs
++++ b/seed-engine/src/program.rs
+@@ -74,6 +74,6 @@ impl Ring {
+             Ring::P => wire::bytes(count, 49),
+             Ring::Six => Six::BYTES * count,
+-            Ring::Short => wire::bytes(count, 10),
+-            Ring::P26 => wire::bytes(count, 260),
++            Ring::Short => wire::bytes(count, crate::fp::BITS),
++            Ring::P26 => wire::bytes(count, crate::fp::BITS * crate::fp::DEGREE),
+             Ring::Large => wire::bytes(count, 49),
+             Ring::Large6 => wire::bytes(6 * count, 49),
+@@ -124,7 +124,7 @@ pub const MOST_DOT: usize = 1 << 20;
+ pub const NONE: u32 = u32::MAX;
+ /// The sums of the link modulo p.
+-pub const SHORT_SUMS: usize = 20;
++pub const SHORT_SUMS: usize = if cfg!(feature = "p509") { 23 } else { 20 };
+ /// The bits of a quotient of these sums.
+-pub const SHORT_QUOTIENT_BITS: usize = 31;
++pub const SHORT_QUOTIENT_BITS: usize = 21 + crate::fp::BITS;
+ 
+ /// One side of a dot. The wire is cut into entries of outer lanes each. Entry (i, b) of the side is entry
+@@ -179,5 +179,5 @@ impl Dot {
+     /// Whether the sizes lie in their range, for sides in this ring.
+     fn sized(&self, ring: Ring) -> bool {
+-        let most = if ring == Ring::Bit { 256 } else { 26 };
++        let most = if ring == Ring::Bit { 256 } else { crate::fp::DEGREE };
+         let some = (0 < self.outer) & (0 < self.rows) & (0 < self.cols) & (0 < self.inner);
+         some & (self.outer <= MOST_DOT)
+@@ -571,5 +571,5 @@ pub(crate) const MODULI: [Modulus; 2] = [
+         value: crate::fp::MOD,
+         sums: SHORT_SUMS,
+-        bits: 10,
++        bits: crate::fp::BITS,
+         quotient: SHORT_QUOTIENT_BITS,
+     },
+@@ -762,5 +762,5 @@ fn pieces(ring: Ring, count: usize) -> (Unit, usize) {
+         Ring::Six => (Unit::Prime, 6 * count),
+         Ring::Short => (Unit::Short, count),
+-        Ring::P26 => (Unit::Short, 26 * count),
++        Ring::P26 => (Unit::Short, crate::fp::DEGREE * count),
+         Ring::Large => (Unit::Large, count),
+         Ring::Large6 => (Unit::Large, 6 * count),
+@@ -2010,5 +2010,5 @@ impl Program {
+         let numbers = self.lines_of((Ring::Z(wide), Ring::L(wide)), 256, 0);
+         let primes = self.lines_of((Ring::P, Ring::Six), 6, 0);
+-        let short = self.lines_of((Ring::Short, Ring::P26), 26, 0);
++        let short = self.lines_of((Ring::Short, Ring::P26), crate::fp::DEGREE, 0);
+         let most = larger(larger(bits.2.len(), residues.2.len()), larger(numbers.2.len(), primes.2.len()));
+         let large = self.lines_of((Ring::Large, Ring::Large6), 1, 0);
+--- a/seed-engine/src/program/runs.rs
++++ b/seed-engine/src/program/runs.rs
+@@ -58,5 +58,5 @@ pub(super) struct Growth {
+ /// The small ring, the check ring and the lanes of a group, in the order of coins, blinds and Verdict.
+ pub(super) const RINGS: [(Ring, Ring, usize); 3] =
+-    [(Ring::Bit, Ring::K, 256), (Ring::Residue, Ring::F, 11), (Ring::Short, Ring::P26, 26)];
++    [(Ring::Bit, Ring::K, 256), (Ring::Residue, Ring::F, 11), (Ring::Short, Ring::P26, crate::fp::DEGREE)];
+ 
+ fn product_of(list: &[usize]) -> usize {
+--- a/seed-engine/src/relay.rs
++++ b/seed-engine/src/relay.rs
+@@ -51,5 +51,5 @@ impl Sum {
+             Ring::Residue | Ring::Short => out.values = vec![0; count],
+             Ring::F => out.values = vec![0; 11 * count],
+-            Ring::P26 => out.values = vec![0; 26 * count],
++            Ring::P26 => out.values = vec![0; fp::DEGREE * count],
+             Ring::Z(_) | Ring::P | Ring::Large => out.wide = vec![0; count],
+             Ring::Large6 => out.wide = vec![0; 6 * count],
+@@ -91,5 +91,5 @@ impl Sum {
+             Ring::F => wire::put_ring(&mut out, &self.values, true),
+             Ring::Z(n) | Ring::L(n) => wire::put_wide(&mut out, &self.wide, n),
+-            Ring::Short | Ring::P26 => wire::put_values(&mut out, &self.values, 10),
++            Ring::Short | Ring::P26 => wire::put_values(&mut out, &self.values, fp::BITS),
+             Ring::P => prime::put_ring(&mut out, &self.wide, false),
+             Ring::Six => prime::put_ring(&mut out, &self.wide, true),
+--- a/seed-engine/src/run.rs
++++ b/seed-engine/src/run.rs
+@@ -281,5 +281,5 @@ fn put(out: &mut Vec<u8>, part: &Part, ring: Ring, count: usize) {
+         Part::Wide(x, n) => wire::put_wide(out, x, *n),
+         Part::Primes(x) => prime::put_ring(out, x, ring == Ring::Six),
+-        Part::Short(x) => wire::put_values(out, x, 10),
++        Part::Short(x) => wire::put_values(out, x, fp::BITS),
+         Part::Large(x) => wire::put_wide(out, x, 49),
+     }
+@@ -308,5 +308,5 @@ fn negate(ring: Ring, part: &[u8], out: &mut Vec<u8>) -> Result<(), Abort> {
+         Ring::Large6 => large::Six::default().minus(&large::Six::decode(part)?).encode(out),
+         Ring::P26 => {
+-            wire::put_values(out, &P::ZERO.minus(&fp::elements(&fp::take(part, fp::DEGREE)?)[0]).0, 10)
++            wire::put_values(out, &P::ZERO.minus(&fp::elements(&fp::take(part, fp::DEGREE)?)[0]).0, fp::BITS)
+         }
+         _ => wire::put_f(out, &F::ZERO.minus(&wire::take_f(part)?)),
+--- a/seed-engine/tests/common/ties.rs
++++ b/seed-engine/tests/common/ties.rs
+@@ -40,5 +40,5 @@ impl Ties {
+             p.turn_to(t.slots - 1);
+             let count = sides.iter().map(|&w| p.count(w)).sum();
+-            let width = if ring == Ring::Short { 10 } else { 23 };
++            let width = if ring == Ring::Short { seed_engine::fp::BITS } else { 23 };
+             let bits: Vec<_> = (0..width).map(|_| p.input(owner, Ring::Bit, count, 1)).collect();
+             let (tie, weighed) = (p.tie_parts(&sides), bits.iter().enumerate().map(|(i, &b)| (b, 1 << i)));
+--- a/seed-engine/tests/dots.rs
++++ b/seed-engine/tests/dots.rs
+@@ -55,5 +55,5 @@ fn bump(ring: Ring, count: usize, lanes: [usize; 2]) -> impl Fn(&mut [u8]) {
+         values[lanes[0]] = fp::add(values[lanes[0]], 1);
+         values[lanes[1]] = fp::sub(values[lanes[1]], 1);
+-        seed_engine::wire::put_values(&mut out, &values, 10);
++        seed_engine::wire::put_values(&mut out, &values, fp::BITS);
+         b.copy_from_slice(&out);
+     }
+@@ -193,5 +193,5 @@ fn bad_shapes_are_refused() {
+         }
+     };
+-    assert!(build(&short(26)) && !build(&short(27)));
++    assert!(build(&short(fp::DEGREE)) && !build(&short(fp::DEGREE + 1)));
+     let moved = |p: &mut Program, d: &mut Dot, _: &mut Wire, _: &mut Set| {
+         p.turn_to(1);
+--- a/seed-engine/tests/short.rs
++++ b/seed-engine/tests/short.rs
+@@ -23,6 +23,6 @@ fn shift(p: &Short, place: Place, ring: Ring) -> impl FnMut(Turn) {
+     change(p, place, None, move |b| match ring {
+         Ring::Short | Ring::P26 => {
+-            let x = fp::add(b[0] as u32 | (b[1] as u32 & 3) << 8, 1);
+-            (b[0], b[1]) = (x as u8, b[1] & !3 | (x >> 8) as u8);
++            let x = fp::add((b[0] as u32 | (b[1] as u32) << 8) & fp::MASK, 1);
++            (b[0], b[1]) = (x as u8, b[1] & !((fp::MASK >> 8) as u8) | (x >> 8) as u8);
+         }
+         _ => b[0] ^= 1,
+@@ -53,8 +53,8 @@ fn a_bundle_carries_the_values_of_all_slots() {
+     let ([plain, _], (t, parties)) = (both(), spare(2));
+     let whole = Ring::P26.bytes(9);
+-    assert_eq!(plain.plan.sent(1, 0), whole + 9 + wire::bytes(70, 23) + wire::bytes(70, 10));
++    assert_eq!(plain.plan.sent(1, 0), whole + 9 + wire::bytes(70, 23) + wire::bytes(70, fp::BITS));
+     let p = Short::new(&t, parties, 960).unwrap();
+-    assert_eq!(p.plan.sent(1, 0), whole + 120 * 34);
+-    assert_eq!(p.plan.replied(1, 0), whole + 3 * 120 * 34);
++    assert_eq!(p.plan.sent(1, 0), whole + 120 * (24 + fp::BITS));
++    assert_eq!(p.plan.replied(1, 0), whole + 3 * 120 * (24 + fp::BITS));
+ }
+ 
+@@ -94,6 +94,7 @@ fn errors_in_two_groups_cancel() {
+             change(&p, p.plan.place_of_public(cell.product), None, |b| {
+                 let (mut values, mut out) = (fp::take(b, 70).unwrap(), Vec::new());
+-                (values[3], values[29]) = (fp::add(values[3], 1), fp::sub(values[29], 1));
+-                wire::put_values(&mut out, &values, 10);
++                let far = 3 + fp::DEGREE;
++                (values[3], values[far]) = (fp::add(values[3], 1), fp::sub(values[far], 1));
++                wire::put_values(&mut out, &values, fp::BITS);
+                 b.copy_from_slice(&out);
+             })
+@@ -113,5 +114,5 @@ fn the_check_modulo_p_refuses_false_and_malformed_values() {
+     for place in levels.into_iter().chain(last.map(|x| x.1)) {
+         assert!(ends(&p, &mut shift(&p, place, Ring::P26)).iter().all(|e| *e == Err(Abort::Test)));
+-        let mut over = change(&p, place, Some(0), |b| (b[0], b[1]) = (253, b[1] | 3));
++        let mut over = change(&p, place, Some(0), |b| (b[0], b[1]) = (253, b[1] | (fp::MASK >> 8) as u8));
+         assert_eq!(ends(&p, &mut over)[0], Err(Abort::Malformed));
+     }
+@@ -128,8 +129,11 @@ fn the_check_modulo_p_refuses_false_and_malformed_values() {
+         assert!(ends(p, &mut at(|_| {})).iter().all(Result::is_ok));
+         assert_eq!(ends(p, &mut at(|b| b[0] = if b[0] > 0 { b[0] - 1 } else { 1 }))[0], Err(Abort::Test));
+-        assert_eq!(ends(p, &mut at(|b| b[32] |= 16))[0], Err(Abort::Malformed));
+-        assert_eq!(ends(p, &mut at(|b| (b[0], b[1]) = (253, b[1] | 3)))[0], Err(Abort::Malformed));
++        assert_eq!(ends(p, &mut at(|b| b[32] |= 32))[0], Err(Abort::Malformed));
++        assert_eq!(
++            ends(p, &mut at(|b| (b[0], b[1]) = (253, b[1] | (fp::MASK >> 8) as u8)))[0],
++            Err(Abort::Malformed)
++        );
+         let place = p.plan.place_of(p.cells[0][2].z[0]);
+-        let mut over = change(p, place, Some(0), |b| (b[0], b[1]) = (253, b[1] | 3));
++        let mut over = change(p, place, Some(0), |b| (b[0], b[1]) = (253, b[1] | (fp::MASK >> 8) as u8));
+         assert_eq!(ends(p, &mut over)[0], Err(Abort::Malformed));
+     }
+@@ -153,5 +157,5 @@ fn covers_hide_the_points_of_a_bundle() {
+             (0..8).all(|l| (0..7).map(|j| signs[j] * values(j)[l] as i64).sum::<i64>() % modulus == 0)
+         };
+-        [zero(4, 23, mldsa::Q as i64), zero(27, 10, fp::MOD as i64)]
++        [zero(4, 23, mldsa::Q as i64), zero(27, fp::BITS, fp::MOD as i64)]
+     };
+     assert_eq!((bare(0), bare(rule::COVERS)), ([false; 2], [true; 2]));
+--- a/seed-engine/tests/short_ties.rs
++++ b/seed-engine/tests/short_ties.rs
+@@ -73,5 +73,5 @@ fn notes_modulo_p_that_fit_false_bits() {
+         if me == 4 && run.done() == 0 {
+             let x = run.known_residues(p.dealt[1].sides[0])[3];
+-            p.enter(1, run, 3, 1024 + 7 - x);
++            p.enter(1, run, 3, fp::MASK + 8 - x);
+         }
+     };
+@@ -132,6 +132,10 @@ fn programs_that_break_a_rule() {
+     };
+     let (short, long) = ([Ring::Short; 2], [Ring::Residue; 2]);
+-    assert!(build(short, 1023, 1020, false) && build(long, 1024, fq::inverse(3), true));
+-    assert!(!build(short, 1024, 1, false) && !build(short, 1, 1021, false) && !build(short, 1, 1, true));
++    assert!(build(short, fp::MASK, fp::MOD - 1, false) && build(long, 1024, fq::inverse(3), true));
++    assert!(
++        !build(short, fp::MASK + 1, 1, false)
++            && !build(short, 1, fp::MOD, false)
++            && !build(short, 1, 1, true)
++    );
+     assert!(!build([Ring::Short, Ring::Residue], 1, 1, false) && !build([Ring::K; 2], 1, 1, false));
+     // Each modulus has both ties and numbers, or neither.
+--- a/yedoma/Cargo.toml
++++ b/yedoma/Cargo.toml
+@@ -17,4 +17,16 @@ default = ["instruction", "sealed"]
+ # The processor's carry-less product, where it has one.
+ instruction = ["seed-engine/instruction"]
++# ML-DSA-87 on the circuits for ML-DSA-65. The full form also takes p509, early and short-gates.
++set87 = []
++# ML-DSA-44.
++set44 = ["p509", "early", "short-gates"]
++# Residues modulo 509, with the roundings and trims for them.
++p509 = ["seed-engine/p509"]
++# The fresh part of the nonce is tested beside the low part.
++early = []
++# Gates of 8 bits, or 9 on ML-DSA-44.
++short-gates = []
++# A bound on the shifts that is far too low, as a control.
++wrong-beta = []
+ # Rules that tests leave out, what cheaters can read of their own state, and a trusted party in place of batches.
+ lab = ["seed-engine/lab"]
+--- /dev/null
++++ b/yedoma/examples/keys.rs
+@@ -0,0 +1,58 @@
++//! Key generation alone, after a set-up on a meter of its own: bytes, rounds and the counts of the coefficients, which
++//! are read from the stored shares of two holders in both sharings. Each key signs.
++#[path = "../tests/common/mod.rs"]
++mod common;
++
++use harness::meter::Phase::Keygen;
++use harness::{Meter, seed::Seeds};
++use seed_engine::fp;
++use seed_engine::keys::Long;
++use yedoma::key::GROUP_BYTES;
++use yedoma::profile::{KEY, Profile};
++
++fn values(b: &[u8], bits: usize) -> Vec<i64> {
++    let bit = |at: usize| ((b[at / 8] >> (at % 8)) & 1) as i64;
++    (0..KEY).map(|i| (0..bits).map(|k| bit(i * bits + k) << k).sum()).collect()
++}
++
++fn main() {
++    let least = [1, 2, 4, 8].map(Profile::least);
++    for p in least.into_iter().chain([1, 2, 3, 4].map(Profile::packed)) {
++        let (mut counts, mut agree, mut failed) = (std::collections::BTreeMap::new(), true, 0);
++        let (mut sent, mut received, mut rounds) = (0, 0, 0);
++        for run in 0..if p.n == 17 { 1 } else { 8 } {
++            let seeds = Seeds::Run(run);
++            let keys = common::keys::set_up(&mut Meter::new(p.n), &common::terms(&p, Long::Aes), seeds);
++            let (keys, mut m) = (keys.expect("a set-up"), Meter::new(p.n));
++            m.begin(Keygen);
++            let record = common::keys::Record::run(p.n, seeds);
++            let Ok(shares) = common::keys::generate(&mut m, &p, (&keys, &record), seeds, 0) else {
++                failed += 1;
++                continue;
++            };
++            let most = |v: &[u64]| v.iter().copied().max().unwrap();
++            (sent, received, rounds) =
++                (most(&m.of(Keygen).sent), most(&m.of(Keygen).received), m.of(Keygen).rounds);
++            if p.f == 1 {
++                let b: Vec<_> = shares.iter().map(|s| s.encode()).collect();
++                let at = |from: usize, bits, modulus: i64| -> Vec<i64> {
++                    let (x, y) = (values(&b[0][from..], bits), values(&b[1][from..], bits));
++                    x.iter().zip(&y).map(|(x, y)| (2 * x - y + 8).rem_euclid(modulus) - 8).collect()
++                };
++                let long = at(GROUP_BYTES + 1, 23, mldsa::Q as i64);
++                agree &= long == at(GROUP_BYTES + 1 + KEY * 23 / 8, fp::BITS, fp::MOD as i64);
++                long.iter().for_each(|x| *counts.entry(*x).or_insert(0) += 1);
++            }
++            let mut world = common::World::of(shares, keys, seeds);
++            world.sign(&mut Meter::new(p.n), b"", b"one", 8).expect("a signature");
++        }
++        print!(
++            "keys {} {} {}: sent {sent}, received {received}, rounds {rounds}, failed {failed}",
++            p.n, p.f, p.slots
++        );
++        println!(
++            "{}",
++            if p.f == 1 { format!(", counts {counts:?}, sharings agree {agree}") } else { String::new() }
++        );
++    }
++}
+--- a/yedoma/src/batch.rs
++++ b/yedoma/src/batch.rs
+@@ -35,4 +35,5 @@ use crate::profile::LOW;
+ use crate::profile::Profile;
+ use crate::profile::panel;
++use crate::profile::{CELLS, COLS, KEPT, NONCE_BITS, ROWS, TOP_BITS};
+ use crate::sort;
+ use mldsa::Matrix;
+@@ -83,13 +84,10 @@ pub struct Batch {
+ /// Appends -16 A v for the vector with these two parts.
+ pub fn times(a: &Matrix, kept: &[u32], fresh: &[u32], to: &mut Vec<u32>) {
+-    let (mut v, mut out) = ([[0; 256]; 5], [[0; 256]; 6]);
+-    v[0].copy_from_slice(&kept[..256]);
+-    v[1].copy_from_slice(&kept[256..512]);
+-    v[2].copy_from_slice(&kept[512..]);
+-    v[3].copy_from_slice(&fresh[..256]);
+-    v[4].copy_from_slice(&fresh[256..]);
++    let (mut v, mut out) = ([[0; 256]; COLS], [[0; 256]; ROWS]);
++    v.as_flattened_mut()[..KEPT].copy_from_slice(kept);
++    v.as_flattened_mut()[KEPT..].copy_from_slice(fresh);
+     a.times(&v, &mut out);
+     for l in 0..LOW {
+-        to.push(ring::mul(out[l / 256][l % 256], Q - 16));
++        to.push(ring::mul(out[l / 256][l % 256], Q - CELLS));
+     }
+     v.zeroize();
+@@ -182,5 +180,5 @@ pub fn shifts(run: &Run, top: &[Public], lines: &[u32], constant: u32) -> Vec<u3
+     for n in 0..lines.len() {
+         if lines[n] != NONE {
+-            let shift = (constant + Q - (number(run, top, lines[n] as usize) << 20)) % Q;
++            let shift = (constant + Q - (number(run, top, lines[n] as usize) << NONCE_BITS)) % Q;
+             out[n] = shift;
+         }
+@@ -308,7 +306,7 @@ fn table(run: &Run, all: &[Wire], m: usize, lanes: (usize, usize, usize)) -> Vec
+ /// The points of w_1 on len places of attempt a in slot s, digit by digit.
+ fn top_in(run: &Run, r: &Rounding, m: usize, s: usize, a: usize, len: usize) -> Vec<u64> {
+-    let words = (4 * len).div_ceil(64);
++    let words = (TOP_BITS * len).div_ceil(64);
+     let mut planes = vec![0; m * words];
+-    for i in 0..4 * m {
++    for i in 0..TOP_BITS * m {
+         let (from, c) = (run.bits(r.tops[i / m][s]), i % m);
+         let each = from.len() / m;
+@@ -829,5 +827,5 @@ impl Batch {
+         let (l, sort) = (&self.layout.slots[i].1, self.sort(i, g));
+         let digits = &sort.digits[side];
+-        let top = number(&self.run, &l.digit_top, line) << 6;
++        let top = number(&self.run, &l.digit_top, line) << lines::window(&self.layout.profile.code());
+         let opened = top | number(&self.run, &digits.rest, lane) << digits.bits;
+         let r = sort.short_slot(&self.layout.profile, &self.layout.order, lane);
+--- a/yedoma/src/coordinator.rs
++++ b/yedoma/src/coordinator.rs
+@@ -295,5 +295,5 @@ impl Coordinator {
+         approvers: Set,
+     ) -> Result<Coordinator, Abort> {
+-        let key = PublicKey::with_matrix(mldsa::Set::MlDsa65, &group.pk, &group.a, &group.tr);
++        let key = PublicKey::with_matrix(crate::profile::SET, &group.pk, &group.a, &group.tr);
+         let (p, Some(key)) = (&group.profile, key) else { return Err(Abort::Order) };
+         let sets = preparers.count_ones() as usize == p.m && fit(p, preparers, online, approvers);
+@@ -911,7 +911,7 @@ impl Coordinator {
+     /// The signature on the response, and whether Verify accepts it.
+     fn signature(&self, live: &Live) -> (Vec<u8>, bool) {
+-        let (t, mut z) = (&live.script.tries[live.script.current], [[0; 256]; 5]);
++        let (t, mut z) = (&live.script.tries[live.script.current], [[0; 256]; crate::profile::COLS]);
+         unflatten(&live.script.opened(&live.relay), &mut z);
+-        let mut sig = vec![0; mldsa::Set::MlDsa65.sig_len()];
++        let mut sig = vec![0; crate::profile::SET.sig_len()];
+         let made = self.key.assemble_for(&t.c, &t.c_tilde, &z, &t.w1, &mut sig);
+         let good = made && self.key.verify_mu(&live.request.mu, &sig);
+--- a/yedoma/src/count.rs
++++ b/yedoma/src/count.rs
+@@ -25,7 +25,18 @@ fn row(v: u32, h: usize) -> u32 {
+ }
+ 
+-/// All rows. At most three are not constant.
+-pub fn table(v: u32) -> Table {
++/// All rows. At most three are not constant, but where the slot holds 11 times the distance (324 is 1 / 11 modulo 509).
++pub fn table(v: u32, eleven: bool) -> Table {
+     let mut out = Table { full: 0, rows: Vec::with_capacity(3) };
++    if eleven {
++        for h in 0..HIGH_ENTRIES {
++            let mut row = 0;
++            for l in 0..LOW_ENTRIES {
++                let x = (((LOW_ENTRIES * h + l) as u32 + v) * 324 + BETA) % MOD;
++                row |= ((x < 2 * BETA + 1) as u32) << l;
++            }
++            out.rows.push((h, row));
++        }
++        return out;
++    }
+     for h in 0..HIGH_ENTRIES {
+         let row = row(v, h);
+--- a/yedoma/src/deal.rs
++++ b/yedoma/src/deal.rs
+@@ -157,5 +157,5 @@ pub struct Dealing {
+ /// The ring and the digits of a modulus.
+ fn width(long: bool) -> (Ring, usize) {
+-    if long { (Ring::Residue, 23) } else { (Ring::Short, 10) }
++    if long { (Ring::Residue, 23) } else { (Ring::Short, seed_engine::fp::BITS) }
+ }
+ 
+--- a/yedoma/src/gates.rs
++++ b/yedoma/src/gates.rs
+@@ -209,4 +209,10 @@ impl Gates for Builder {
+     fn keep_top(&mut self, products: Vec<(Wire, Wire)>, linear: Option<Wire>) -> Wire {
+         let (mut here, mut there) = (Vec::new(), Vec::new());
++        if let (true, Some(a)) = (products.is_empty(), linear) {
++            assert!(self.slots == 1 && self.runs.len() == 1);
++            self.program.output(a);
++            self.tops.push(vec![a]);
++            return a;
++        }
+         for s in 0..self.runs.len() {
+             let run = self.runs[s];
+--- a/yedoma/src/gates/clear.rs
++++ b/yedoma/src/gates/clear.rs
+@@ -114,5 +114,5 @@ impl Gates for Clear {
+ 
+     fn keep_top(&mut self, products: Vec<(usize, usize)>, linear: Option<usize>) -> usize {
+-        self.keep(products, linear)
++        if products.is_empty() { linear.expect("a linear part") } else { self.keep(products, linear) }
+     }
+ 
+--- a/yedoma/src/give.rs
++++ b/yedoma/src/give.rs
+@@ -9,4 +9,5 @@ use crate::profile::HIGH_ENTRIES;
+ use crate::profile::LOW;
+ use crate::profile::LOW_ENTRIES;
++use crate::profile::{COLS, ELEVEN, KEPT, ROWS, mark_rows};
+ use crate::sign::NONCE;
+ use crate::sign::PARTS;
+@@ -23,6 +24,6 @@ use zeroize::Zeroize;
+ use zeroize::Zeroizing;
+ 
+-/// 1 / 16 modulo q.
+-const SIXTEENTH: u32 = 7856641;
++/// 1 / 16 modulo q, or 1 / 44.
++const SIXTEENTH: u32 = if ELEVEN { 8189953 } else { 7856641 };
+ 
+ /// The places in the pool of an attempt and of its K.
+@@ -47,16 +48,16 @@ fn signed(points: &[u32], i: usize, to: &mut [i32; 256]) {
+ }
+ 
+-/// Appends sums under 49 times the modulus in size, modulo p if short is set and else modulo q.
++/// Appends sums under 64 times the modulus in size, modulo p if short is set and else modulo q.
+ fn put_reduced(out: &mut Vec<u32>, sum: &[i32; 256], short: bool) {
+     for k in 0..256 {
+         out.push(if short {
+-            fp::reduce((sum[k] as u32).wrapping_add(49 * fp::MOD))
++            fp::reduce((sum[k] as u32).wrapping_add(64 * fp::MOD))
+         } else {
+-            ring::reduce((sum[k] as u32).wrapping_add(49 * Q) as u64)
++            ring::reduce((sum[k] as u32).wrapping_add(64 * Q) as u64)
+         });
+     }
+ }
+ 
+-/// c times polynomials of points, modulo p if short is set and else modulo q. The sums stay under 49 q.
++/// c times polynomials of points, modulo p if short is set and else modulo q. The sums stay under 64 q.
+ pub fn times(c: &Poly, points: &[u32], short: bool) -> Vec<u32> {
+     let (mut out, mut s) = (Vec::with_capacity(points.len()), [0i32; 256]);
+@@ -109,9 +110,10 @@ fn factors(m: usize, out: &mut [u64], near: &Near, table: &Table, side: usize, s
+ 
+ /// One side of Mark.
+-pub fn mark(m: usize, near: &Near, v: &[u32], side: usize) -> Vec<u64> {
++pub fn mark(m: usize, near: &Near, v: &[u32], side: usize, part: usize) -> Vec<u64> {
+     let slots = v.len();
+-    let mut out = if side == 2 { near.lambda.clone() } else { vec![0; m * (3 * slots).div_ceil(64)] };
++    let mut out =
++        if side == 2 { near.lambda.clone() } else { vec![0; m * (mark_rows(part) * slots).div_ceil(64)] };
+     for j in 0..slots {
+-        let table = count::table(v[j]);
++        let table = count::table(v[j], ELEVEN && part == 0);
+         if side == 2 {
+             add_set(m, &mut out, j, &near.high, (table.full, HIGH_ENTRIES), slots, j);
+@@ -127,8 +129,8 @@ fn nonce(t: &Try, pool: &Pool, at: At, slot: usize) -> Vec<u32> {
+     let mut y = vec![0; NONCE];
+     if t.facts.long[0] == slot {
+-        y[..768].copy_from_slice(&pool.parts[at.1].item.y);
++        y[..KEPT].copy_from_slice(&pool.parts[at.1].item.y);
+     }
+     if t.facts.long[1] == slot {
+-        y[768..].copy_from_slice(&pool.attempts[at.0].fresh.y);
++        y[KEPT..].copy_from_slice(&pool.attempts[at.0].fresh.y);
+     }
+     y
+@@ -148,5 +150,5 @@ fn low_shift(share: &Share, t: &Try, slot: usize) -> Vec<u32> {
+ 
+ /// Subtracts w.
+-pub fn less(out: &mut [u32], w: &[Poly; 6]) {
++pub fn less(out: &mut [u32], w: &[Poly; ROWS]) {
+     for n in 0..LOW {
+         out[n] = ring::sub(out[n], w[n / 256][n % 256]);
+@@ -155,5 +157,5 @@ pub fn less(out: &mut [u32], w: &[Poly; 6]) {
+ 
+ /// Adds the gate and the public term.
+-fn add_gate(out: &mut [u32], w1: &[Poly; 6], gate: &[u32]) {
++fn add_gate(out: &mut [u32], w1: &[Poly; ROWS], gate: &[u32]) {
+     for n in 0..LOW {
+         let public = ring::mul((Q - 1) / 2 - w1[n / 256][n % 256], SIXTEENTH);
+@@ -164,5 +166,5 @@ fn add_gate(out: &mut [u32], w1: &[Poly; 6], gate: &[u32]) {
+ /// The part of V in a slot.
+ fn low(share: &Share, t: &Try, pool: &Pool, at: At, gate: &[u32], slot: usize) -> Vec<u32> {
+-    let (mut y, mut polys, mut w) = (nonce(t, pool, at, slot), [[0; 256]; 5], [[0; 256]; 6]);
++    let (mut y, mut polys, mut w) = (nonce(t, pool, at, slot), [[0; 256]; COLS], [[0; 256]; ROWS]);
+     unflatten(&y, &mut polys);
+     share.group.a.times(&polys, &mut w);
+@@ -200,8 +202,14 @@ fn top(m: usize, planes: &[u64], from: usize, count: usize) -> Vec<u64> {
+ }
+ 
+-/// The shifts e of a part, from the points of the key modulo p.
+-pub fn shifts(c: &Poly, key: &[u32], part: usize) -> Vec<u32> {
+-    let (from, to) = ([NONCE, 0, 768][part], [NONCE + LOW, 768, NONCE][part]);
+-    times(c, &key[from..to], true)
++/// The shifts e of a part, from the points of the key modulo p. On 44 cells the low part takes 11 e less w_1 / 4.
++pub fn shifts(t: &Try, key: &[u32], part: usize) -> Vec<u32> {
++    let (from, to) = ([NONCE, 0, KEPT][part], [NONCE + LOW, KEPT, NONCE][part]);
++    let mut e = times(&t.c, &key[from..to], true);
++    if ELEVEN && part == 0 {
++        for n in 0..LOW {
++            e[n] = fp::sub(fp::mul(e[n], 11), t.w1[n / 256][n % 256] >> 2);
++        }
++    }
++    e
+ }
+ 
+@@ -243,5 +251,5 @@ fn bits(m: usize, script: &Script, pool: &Pool, places: &[At], what: Want) -> Op
+         Want::Top(a, s, from, count) => Some(top(m, &pool.attempts[places[a].0].low.w1[s], from, count)),
+         Want::Mark(a, part, side) => {
+-            Some(mark(m, near(pool, places[a], part), &script.tries[a].parts[part].v, side))
++            Some(mark(m, near(pool, places[a], part), &script.tries[a].parts[part].v, side, part))
+         }
+         _ => None,
+@@ -253,15 +261,15 @@ fn short(share: &Share, script: &Script, pool: &Pool, places: &[At], what: Want)
+     let p = &share.group.profile;
+     match what {
+-        Want::Shifts(a, part, s) => shifts(&script.tries[a].c, &share.short[s], part),
++        Want::Shifts(a, part, s) => shifts(&script.tries[a], &share.short[s], part),
+         Want::Inner(a, part, s) => {
+-            let held = script.tries[a].facts.held_in(p, part, s);
++            let held = script.tries[a].facts.pieces(p, part).swap_remove(s).1;
+             inner(&near(pool, places[a], part).b, &held, 1 << PARTS[part].shape().inner)
+         }
+         Want::Outer(a, part, s) => {
+-            let held = script.tries[a].facts.held_in(p, part, s);
++            let held = script.tries[a].facts.pieces(p, part).swap_remove(s).1;
+             outer(&near(pool, places[a], part).a, &held, PARTS[part].shape().rows())
+         }
+         Want::Masks(a, part, s) => {
+-            let held = script.tries[a].facts.held_in(p, part, s);
++            let held = script.tries[a].facts.pieces(p, part).swap_remove(s).1;
+             gather(&near(pool, places[a], part).zeta, &held, 0, held.len())
+         }
+--- a/yedoma/src/import.rs
++++ b/yedoma/src/import.rs
+@@ -11,6 +11,6 @@ use crate::key::vector_bytes;
+ use crate::profile::KEY;
+ use crate::profile::Profile;
++use crate::profile::{COLS, ROWS, SET};
+ use mldsa::Poly;
+-use mldsa::Set::MlDsa65;
+ use mldsa::encode::SecretParts;
+ use mldsa::keccak::Stream;
+@@ -67,7 +67,7 @@ fn horner(sums: &mut [u32], x: u32, next: &[u32], short: bool) {
+ 
+ /// Adds s_2 to A s_1, opens t, and tells whether its low part differs from the stored t_0.
+-fn complete(parts: &SecretParts, t: &mut [Poly; 6]) -> bool {
++fn complete(parts: &SecretParts, t: &mut [Poly; ROWS]) -> bool {
+     let mut differs = false;
+-    for i in 0..6 {
++    for i in 0..ROWS {
+         ring::add_assign(&mut t[i], &parts.s2[i]);
+         ct::open_slice(&t[i]);
+@@ -80,10 +80,10 @@ fn complete(parts: &SecretParts, t: &mut [Poly; 6]) -> bool {
+ /// The group with zeros for kid. Malformed on a coefficient outside [-4, 4], and on a t_0 or tr that does not fit.
+ fn checked(profile: &Profile, holders: &Digest, parts: &SecretParts) -> Result<Group, Abort> {
+-    let long = ring::larger(ring::vector_norm(&parts.s1, 5), ring::vector_norm(&parts.s2, 6));
+-    if ct::open(4u32.wrapping_sub(long) >> 31 != 0) {
++    let long = ring::larger(ring::vector_norm(&parts.s1, COLS), ring::vector_norm(&parts.s2, ROWS));
++    if ct::open(SET.params().eta.wrapping_sub(long) >> 31 != 0) {
+         return Err(Abort::Malformed);
+     }
+-    let (rho, mut t) = (ct::open(parts.rho), [[0; 256]; 6]);
+-    mldsa::sample::expand_a(MlDsa65, &rho).times(&parts.s1[..5], &mut t);
++    let (rho, mut t) = (ct::open(parts.rho), [[0; 256]; ROWS]);
++    mldsa::sample::expand_a(SET, &rho).times(&parts.s1[..COLS], &mut t);
+     let differs = complete(parts, &mut t);
+     let group = Group::new(profile, holders, &[0; 64], &rho, &t).ok_or(Abort::Malformed)?;
+@@ -95,5 +95,9 @@ fn coefficients(parts: &SecretParts) -> (Vec<u32>, Vec<u32>) {
+     let (mut values, mut short) = (Vec::with_capacity(KEY), Vec::with_capacity(KEY));
+     for i in 0..KEY {
+-        values.push(if i < 1280 { parts.s1[i / 256][i % 256] } else { parts.s2[i / 256 - 5][i % 256] });
++        values.push(if i < 256 * COLS {
++            parts.s1[i / 256][i % 256]
++        } else {
++            parts.s2[i / 256 - COLS][i % 256]
++        });
+         short.push(fp::sub(ring::add(values[i], 4), 4));
+     }
+@@ -118,5 +122,5 @@ fn string(group: &Group, name: &[u8; 64], points: &[Vec<Vec<u32>>], j: usize) ->
+     b.extend_from_slice(name);
+     for i in 0..points.len() {
+-        seed_engine::wire::put_values(&mut b, &points[i][j], if i == 0 { 23 } else { 10 });
++        seed_engine::wire::put_values(&mut b, &points[i][j], if i == 0 { 23 } else { fp::BITS });
+     }
+     hash::end("yedoma/string", &mut b);
+@@ -163,8 +167,8 @@ pub fn split(
+         let Some(len) = hash::whole("yedoma/kept", kept) else { return Err(Abort::Malformed) };
+         let sk = &kept[..len];
+-        if sk.len() != MlDsa65.sk_len() {
++        if sk.len() != SET.sk_len() {
+             return Err(Abort::Malformed);
+         }
+-        let parts = mldsa::encode::sk_decode(MlDsa65, sk);
++        let parts = mldsa::encode::sk_decode(SET, sk);
+         let mut group = checked(profile, &terms.holders, &parts)?;
+         let owner = &named(owner);
+--- a/yedoma/src/import/copy.rs
++++ b/yedoma/src/import/copy.rs
+@@ -4,5 +4,5 @@ use crate::Abort;
+ use crate::key::STACK;
+ use crate::profile::Profile;
+-use mldsa::Set::MlDsa65;
++use crate::profile::SET;
+ use seed_engine::hash;
+ use zeroize::Zeroizing;
+@@ -29,8 +29,8 @@ pub fn test_copy(profile: &Profile, kept: &[u8], tr: &[u8; 64]) -> Result<(), Ab
+         let Some(len) = hash::whole("yedoma/kept", kept) else { return Err(Abort::Malformed) };
+         let sk = &kept[..len];
+-        if sk.len() != MlDsa65.sk_len() {
++        if sk.len() != SET.sk_len() {
+             return Err(Abort::Malformed);
+         }
+-        let parts = mldsa::encode::sk_decode(MlDsa65, sk);
++        let parts = mldsa::encode::sk_decode(SET, sk);
+         let group = checked(profile, &[0; 64], &parts)?;
+         if group.tr == *tr { Ok(()) } else { Err(Abort::Order) }
+--- a/yedoma/src/key.rs
++++ b/yedoma/src/key.rs
+@@ -3,8 +3,8 @@ use crate::Abort;
+ use crate::profile::KEY;
+ use crate::profile::Profile;
++use crate::profile::{LOW, ROWS, SET};
+ use mldsa::Matrix;
+ use mldsa::Poly;
+ use mldsa::Q;
+-use mldsa::Set::MlDsa65;
+ use seed_engine::fp;
+ use seed_engine::hash;
+@@ -20,5 +20,5 @@ use zeroize::Zeroizing;
+ 
+ /// Bytes of a group.
+-pub const GROUP_BYTES: usize = 8 + 64 + 64 + 32 + 6 * 736;
++pub const GROUP_BYTES: usize = 8 + 64 + 64 + 32 + ROWS * 736;
+ /// Bytes of stack that a call on a share overwrites.
+ pub(crate) const STACK: usize = 1 << 16;
+@@ -40,5 +40,5 @@ pub struct Group {
+     pub a: Box<Matrix>,
+     /// t, in full.
+-    pub t: [Poly; 6],
++    pub t: [Poly; ROWS],
+ }
+ 
+@@ -110,9 +110,9 @@ impl Group {
+         kid: &Digest,
+         rho: &[u8; 32],
+-        t: &[Poly; 6],
++        t: &[Poly; ROWS],
+     ) -> Option<Group> {
+-        let (a, whole) = mldsa::sample::try_expand_a(MlDsa65, rho);
+-        let (mut low, mut pk) = (*t, vec![0u8; MlDsa65.pk_len()]);
+-        mldsa::sign::split_public(MlDsa65, rho, &mut low, &mut pk);
++        let (a, whole) = mldsa::sample::try_expand_a(SET, rho);
++        let (mut low, mut pk) = (*t, vec![0u8; SET.pk_len()]);
++        mldsa::sign::split_public(SET, rho, &mut low, &mut pk);
+         let (tr, a) = (mldsa::hash::tr(&pk), Box::new(a));
+         if whole {
+@@ -130,5 +130,5 @@ impl Group {
+         out.extend_from_slice(&self.kid);
+         out.extend_from_slice(&self.pk[..32]);
+-        for i in 0..6 {
++        for i in 0..ROWS {
+             wire::put_values(&mut out, &self.t[i], 23);
+         }
+@@ -142,10 +142,10 @@ impl Group {
+         }
+         let profile = Profile::decode(&b[..8])?;
+-        let values = wire::take_residues(&b[168..], 1536)?;
+-        let (mut holders, mut kid, mut rho, mut t) = ([0; 64], [0; 64], [0; 32], [[0; 256]; 6]);
++        let values = wire::take_residues(&b[168..], LOW)?;
++        let (mut holders, mut kid, mut rho, mut t) = ([0; 64], [0; 64], [0; 32], [[0; 256]; ROWS]);
+         holders.copy_from_slice(&b[8..72]);
+         kid.copy_from_slice(&b[72..136]);
+         rho.copy_from_slice(&b[136..168]);
+-        for i in 0..6 {
++        for i in 0..ROWS {
+             t[i].copy_from_slice(&values[256 * i..256 * (i + 1)]);
+         }
+@@ -156,5 +156,5 @@ impl Group {
+ /// Bytes of the secret vectors of a share.
+ pub(crate) fn vector_bytes(p: &Profile) -> usize {
+-    KEY * (23 + 10 * p.slots) / 8
++    KEY * (23 + fp::BITS * p.slots) / 8
+ }
+ 
+@@ -212,5 +212,5 @@ impl Share {
+         wire::put_values(out, &self.long, 23);
+         for s in 0..self.short.len() {
+-            wire::put_values(out, &self.short[s], 10);
++            wire::put_values(out, &self.short[s], fp::BITS);
+         }
+     }
+@@ -226,5 +226,5 @@ impl Share {
+         let mut share = Share { group, me, long, short, origin, setup };
+         for s in 0..slots {
+-            share.short.push(secret(&b[KEY * (23 + 10 * s) / 8..], 10, fp::MOD, &mut over));
++            share.short.push(secret(&b[KEY * (23 + fp::BITS * s) / 8..], fp::BITS, fp::MOD, &mut over));
+         }
+         if ct::open(over != 0) { Err(Abort::Malformed) } else { Ok(share) }
+--- a/yedoma/src/keygen.rs
++++ b/yedoma/src/keygen.rs
+@@ -23,5 +23,5 @@ use crate::profile::LOW;
+ use crate::profile::Profile;
+ use crate::profile::panel;
+-use mldsa::Set::MlDsa65;
++use crate::profile::{COLS, ROWS, SET};
+ use mldsa::ring;
+ use seed_engine::Set;
+@@ -50,4 +50,10 @@ use zeroize::Zeroize;
+ const STACK: usize = 1 << 17;
+ 
++/// Whether a coefficient takes five values.
++const FIVE: bool = SET.params().eta == 2;
++/// Candidates for a line modulo q, and the bits of each.
++const PER: usize = if FIVE { 7 } else { 5 };
++const EACH: usize = if FIVE { 3 } else { 4 };
++
+ /// The wires and public vectors of one slot.
+ pub struct Slot {
+@@ -58,4 +64,6 @@ pub struct Slot {
+     /// The residues a, their kept squares and their opened cubes.
+     pub trits: (Wire, Wire, Public),
++    /// On five values: residues with their opened squares, the wires [tau = 1] and b, and their opened product.
++    pub drops: Option<(Wire, Public, Wire, Wire, Public)>,
+     /// W less the line, in pieces.
+     pub opened: Vec<(Wire, Public)>,
+@@ -88,5 +96,6 @@ pub struct Layout {
+ /// The lines modulo q for count coefficients. Fewer than count of their candidates are kept with chance under 2^-27.
+ fn groups_of_five(count: usize) -> usize {
+-    (count + count / 16 + 3 * count.isqrt() / 2 + 8).div_ceil(5)
++    let more = if fp::BITS == 9 { count * 61 / 448 + count.isqrt() } else { count / 16 };
++    (count + more + 3 * count.isqrt() / 2 + 8).div_ceil(PER)
+ }
+ 
+@@ -94,6 +103,6 @@ fn groups_of_five(count: usize) -> usize {
+ fn five(c: &mut Builder, bits: &[Wire], b: usize, count: usize) -> Wire {
+     let mut parts = Vec::new();
+-    for i in 0..5 {
+-        parts.push((bits[4 * i + b], 0, count));
++    for i in 0..PER {
++        parts.push((bits[EACH * i + b], 0, count));
+     }
+     c.concat(&parts)
+@@ -104,9 +113,9 @@ fn folds(c: &mut Builder, d: &Dealing, code: &Code, long: &Lines, short: &Lines)
+     let words = d.words(c, long);
+     let (bits, count, mut four) = (lines::key_bits(c, code, &words), long.count(), Vec::new());
+-    for b in 0..4 {
++    for b in 0..EACH {
+         four.push(five(c, &bits, b, count));
+     }
+     let words = d.words(c, short);
+-    let made = lines::digit(c, code, &words, &[(four, 15)]);
++    let made = lines::digit(c, code, &words, &[(four, (1 << EACH) - 1)], 6);
+     (made.digits, made.top.to_vec())
+ }
+@@ -125,4 +134,5 @@ struct First {
+     lines: [Lines; 2],
+     trits: (Wire, Wire, Public),
++    drops: Option<(Wire, Public, Wire, Wire, Public)>,
+     opened: Vec<(Wire, Public)>,
+ }
+@@ -134,13 +144,22 @@ fn first(c: &mut Builder, d: &mut Dealing, p: &Profile, s: usize) -> First {
+     let pool = Pool { lines: groups_of_five(count), slot: s, turn: None };
+     let long = d.lines(c, s, true, &[pool], Late::First);
+-    let pool = Pool { lines: 5 * long.count(), slot: s, turn: None };
++    let pool = Pool { lines: PER * long.count(), slot: s, turn: None };
+     let short = d.lines(c, s, false, &[pool], Late::No);
+     c.turn_to(s);
+-    let a = c.program.source(Family::All, Ring::Residue, 2 * short.count() + roots::SPARES);
++    let n = short.count();
++    let drawn = if FIVE { n + n / 5 + 3 * n.isqrt() + 8 } else { 2 * n };
++    let a = c.program.source(Family::All, Ring::Residue, drawn + roots::SPARES);
+     let squares = c.program.keep(product(a, a), all, 0);
+     let cubes = c.program.open(product(a, squares), all, 0);
+-    let size = c.narrow;
+-    let opened = pieces(c, parts, size, long.count(), 2);
+-    First { count, lines: [long, short], trits: (a, squares, cubes), opened }
++    let (size, mut drops) = (c.narrow, None);
++    if FIVE {
++        let b = c.program.source(Family::All, Ring::Residue, drawn + roots::SPARES);
++        let shown = c.program.open(product(b, b), all, 0);
++        let (x, y) =
++            (c.program.given(Ring::Residue, drawn, 2, 0), c.program.given(Ring::Residue, drawn, 2, 0));
++        drops = Some((b, shown, x, y, c.program.open(product(x, y), all, 0)));
++    }
++    let opened = pieces(c, parts, size, long.count(), 2 + FIVE as usize);
++    First { count, lines: [long, short], trits: (a, squares, cubes), drops, opened }
+ }
+ 
+@@ -191,5 +210,5 @@ fn fourth(
+     tops: usize,
+ ) -> Slot {
+-    let (First { count, lines, trits, opened }, mut long, mut short) = (first, None, None);
++    let (First { count, lines, trits, drops, opened }, mut long, mut short) = (first, None, None);
+     c.turn_to(s);
+     let picks = c.program.picks(count, tops);
+@@ -202,10 +221,10 @@ fn fourth(
+         short = Some((here, by_slot(&kept, s)));
+     }
+-    Slot { count, lines, trits, opened, picks, digits, long, short }
++    Slot { count, lines, trits, drops, opened, picks, digits, long, short }
+ }
+ 
+ /// Whether the tops open after the late numbers, and all digits by the round after the tops.
+ fn steady(c: &Builder, slots: &[Slot], tops: usize) -> bool {
+-    let mut out = tops > 3;
++    let mut out = tops > 3 + FIVE as usize;
+     for s in 0..slots.len() {
+         out &= latest(c, &slots[s].digits) <= tops + 1;
+@@ -228,5 +247,5 @@ fn calls(p: &Profile, terms: &Terms, code: Code) -> Result<(Plan, Layout), Abort
+     }
+     d.open(&mut c, false, 1);
+-    d.open(&mut c, true, 4);
++    d.open(&mut c, true, 4 + FIVE as usize);
+     let ((folded, tops), mut slots) = (all_folds(&mut c, &d, &code, &made), Vec::new());
+     for s in 0..p.slots {
+@@ -264,4 +283,17 @@ fn joined(trits: &[u32], n: usize) -> Secret<u32> {
+ }
+ 
++/// On five values: the first n candidates whose mark is 0. Test on a mark over 1, or if they do not suffice.
++fn left(marks: &[u32], drawn: &[u32], n: usize) -> Result<Secret<u32>, Abort> {
++    let mut out = Secret::new(Vec::with_capacity(n));
++    for i in 0..marks.len() {
++        if marks[i] > 1 {
++            return Err(Abort::Test);
++        } else if marks[i] == 0 && out.len() < n {
++            out.push(drawn[i]);
++        }
++    }
++    if out.len() < n { Err(Abort::Test) } else { Ok(out) }
++}
++
+ /// The forms of D: a constant less the line, plus the five candidates of the line.
+ fn spread(form: &mut [u32], constant: u32, all: &[u32]) {
+@@ -271,5 +303,5 @@ fn spread(form: &mut [u32], constant: u32, all: &[u32]) {
+     }
+     for i in 0..all.len() {
+-        form[i % count] = ring::add(form[i % count], ring::mul(all[i], 1 << (4 * (i / count))));
++        form[i % count] = ring::add(form[i % count], ring::mul(all[i], 1 << (EACH * (i / count))));
+     }
+ }
+@@ -342,6 +374,6 @@ fn seed_of(words: &[u64]) -> [u8; 32] {
+ /// The group that a finished run gives.
+ fn group(profile: &Profile, terms: &Terms, last: &Digest, rho: &[u64], t: &[u32]) -> Option<Group> {
+-    let (kid, mut polys) = (seed_engine::name::key_name(last), [[0; 256]; 6]);
+-    for i in 0..6 {
++    let (kid, mut polys) = (seed_engine::name::key_name(last), [[0; 256]; ROWS]);
++    for i in 0..ROWS {
+         polys[i].copy_from_slice(&t[256 * i..256 * (i + 1)]);
+     }
+@@ -485,7 +517,9 @@ impl Keygen {
+         if done == 0 {
+             self.layout.dealing.enter(run, self.me, false, &[]);
+-        } else if done == 2 {
++        } else if done == 2 && FIVE {
++            self.pairs(run)?;
++        } else if done == 2 + FIVE as usize {
+             self.candidates(run)?;
+-        } else if done == 3 {
++        } else if done == 3 + FIVE as usize {
+             self.absorb(run);
+         } else if done == tops {
+@@ -499,11 +533,47 @@ impl Keygen {
+     }
+ 
++    /// On five values, after the cubes: tau + 3 b - 1, and the factors of the mark that drops a pair. The trits of a
++    /// and of minus its square give [tau = 0], since 1898495 is the root of -3 by which trits divides.
++    fn pairs(&mut self, run: &mut Run) -> Result<(), Abort> {
++        for s in 0..self.layout.slots.len() {
++            let l = &self.layout.slots[s];
++            let ((a, squares, cubes), Some((b, shown, x, y, _))) = (l.trits, l.drops) else {
++                return Err(Abort::Order);
++            };
++            let (n, mut less) = (run.plan().count(x), Secret::new(run.residues(squares).to_vec()));
++            for i in 0..less.len() {
++                less[i] = ring::sub(0, less[i]);
++            }
++            let tau = roots::trits(run.residues(a), run.residues(squares), run.public_residues(cubes), n)?;
++            let sum = roots::trits(run.residues(a), &less, run.public_residues(cubes), n)?;
++            let bits = roots::bits(run.residues(b), run.public_residues(shown), n)?;
++            let (third, mut one, mut all) =
++                (seed_engine::fq::inverse(3), vec![0; n], Secret::new(vec![0; n]));
++            for i in 0..n {
++                let zero = ring::mul(ring::add(1, ring::mul(sum[i], 1898495)), third);
++                one[i] = ring::mul(ring::add(ring::sub(1, zero), tau[i]), mldsa::Q.div_ceil(2));
++                all[i] = ring::sub(ring::add(tau[i], ring::mul(3, bits[i])), 1);
++            }
++            run.give_residues(x, one);
++            run.give_residues(y, bits.to_vec());
++            self.drawn.push(all);
++        }
++        Ok(())
++    }
++
+     /// The candidates of slot s.
+     fn candidates_in(&mut self, run: &mut Run, s: usize) -> Result<(), Abort> {
+         let l = &self.layout.slots[s];
+         let ((a, squares, cubes), n) = (l.trits, l.lines[1].count());
+-        let trits = roots::trits(run.residues(a), run.residues(squares), run.public_residues(cubes), 2 * n)?;
+-        let (all, mut form) = (joined(&trits, n), self.layout.dealing.mixed(run, &l.lines[0]));
+-        spread(&mut form, ring::sub(0x44444, lines::key_constant(&self.layout.code)), &all);
++        let all = match l.drops {
++            Some(drops) => left(run.public_residues(drops.4), &self.drawn.remove(0), n)?,
++            None => joined(
++                &roots::trits(run.residues(a), run.residues(squares), run.public_residues(cubes), 2 * n)?,
++                n,
++            ),
++        };
++        let (mut form, twos) =
++            (self.layout.dealing.mixed(run, &l.lines[0]), if FIVE { 0o2222222 } else { 0x44444 });
++        spread(&mut form, ring::sub(twos, lines::key_constant(&self.layout.code)), &all);
+         give_pieces(run, &l.opened, &form);
+         self.drawn.push(all);
+@@ -570,5 +640,6 @@ impl Keygen {
+     /// The points modulo p of slot s.
+     fn residues_in(&mut self, run: &mut Run, s: usize) {
+-        let (l, constant) = (&self.layout.slots[s], fp::add(lines::short_constant(&self.layout.code), 4));
++        let (l, constant) =
++            (&self.layout.slots[s], fp::add(lines::short_constant(&self.layout.code), SET.params().eta));
+         let sums = self.layout.dealing.mixed(run, &l.lines[1]);
+         let mut points = short_points(run, l, &self.kept[s], &sums, constant);
+@@ -591,10 +662,10 @@ impl Keygen {
+     /// After rho: the points of A s_1 + s_2. Test if ExpandA runs out of bytes.
+     fn side(&self, run: &mut Run) -> Result<(), Abort> {
+-        let (a, whole) = mldsa::sample::try_expand_a(MlDsa65, &seed_of(run.public_bits(self.layout.rho)));
++        let (a, whole) = mldsa::sample::try_expand_a(SET, &seed_of(run.public_bits(self.layout.rho)));
+         if !whole {
+             return Err(Abort::Test);
+         }
+-        let (mut s1, mut t, mut form) = ([[0; 256]; 5], [[0; 256]; 6], Secret::new(vec![0; LOW]));
+-        for i in 0..5 {
++        let (mut s1, mut t, mut form) = ([[0; 256]; COLS], [[0; 256]; ROWS], Secret::new(vec![0; LOW]));
++        for i in 0..COLS {
+             s1[i].copy_from_slice(&self.long[256 * i..256 * (i + 1)]);
+         }
+--- a/yedoma/src/layout.rs
++++ b/yedoma/src/layout.rs
+@@ -19,4 +19,5 @@ use crate::profile::Profile;
+ use crate::profile::in_turn;
+ use crate::profile::panel;
++use crate::profile::{ELEVEN, NARROW, NONCE_BITS};
+ use crate::rule;
+ use crate::sign::Shown;
+@@ -24,4 +25,5 @@ use crate::sort;
+ use mldsa::Q;
+ use seed_engine::Set;
++use seed_engine::fp;
+ use seed_engine::keys::Terms;
+ use seed_engine::program::Factors;
+@@ -38,4 +40,6 @@ use seed_engine::program::Wire;
+ use seed_engine::run::Run;
+ 
++/// Wires that a slot adds to the line of its mask.
++const WORDS: usize = fp::BITS + 1 + 4 * ELEVEN as usize;
+ /// The kinds in the order of a batch.
+ const IN_BATCH: [Kind; 3] = [Kind::Kept, Kind::Fresh, Kind::Low];
+@@ -43,10 +47,15 @@ const IN_BATCH: [Kind; 3] = [Kind::Kept, Kind::Fresh, Kind::Low];
+ /// The lines of a pool that must give count places of nonces.
+ pub fn long_lines(count: usize) -> usize {
+-    ((count + count.isqrt()) * Q as usize).div_ceil(7 << 20)
++    ((count + count.isqrt()) * Q as usize).div_ceil((1 << 23) - (1 << NONCE_BITS))
+ }
+ 
+ /// The lines of a pool that must give count digits.
+-pub fn short_lines(count: usize) -> usize {
+-    if count == 0 { 0 } else { ((count + count.isqrt() + 2) * 1021).div_ceil(960) }
++pub fn short_lines(count: usize, from: usize) -> usize {
++    if count == 0 {
++        0
++    } else {
++        ((count + (2 + (NARROW && from == 6) as usize) * count.isqrt() / 2 + 2) * fp::MOD as usize)
++            .div_ceil((1 << fp::BITS) - (1 << from))
++    }
+ }
+ 
+@@ -389,5 +398,5 @@ fn short_pools(p: &Profile, order: &Order, sorts: &[Sort], less: bool) -> (Vec<P
+     for r in 0..p.slots {
+         let count = needs(p, order, sorts, r).len();
+-        let lines = short_lines(2 * count) - less as usize * (2 * count / 3);
++        let lines = short_lines(2 * count, lines::window(&p.code())) - less as usize * (2 * count / 3);
+         digits.push(Pool { lines, slot: r, turn: None });
+         masks.push(Pool { lines: count, slot: r, turn: None });
+@@ -493,5 +502,5 @@ fn digits_of(
+     let (picks, mut rest) = (c.program.picks(lanes, ready), Vec::new());
+     let have = c.program.given_public(lanes, ready);
+-    for i in 0..6 {
++    for i in 0..all.len() {
+         let digit = c.program.pick(&[all[i]], picks);
+         if i < bits {
+@@ -578,5 +587,5 @@ fn round(c: &mut Builder, d: &Dealing, p: &Profile, r: &mut Rounding, count: usi
+     let words = d.words(c, &r.lines);
+     c.runs = top_runs(p, count, r.lines.count());
+-    let made = lines::rounding(c, &p.code(), &words);
++    let made = lines::rounding(c, &p.code(), &words, p.slots > 1);
+     r.tops = core::mem::take(&mut c.tops);
+     let by = c.fixed(sorted_lanes(p, count));
+@@ -608,15 +617,10 @@ pub fn sorted(
+ ) -> (Vec<Wire>, Wire) {
+     let made = sort::sort(c, sort.kind, sort.count, near.0, &near.1);
+-    let (cut, mut payload) = (sort.digits[0].bits, made.payload[..9].to_vec());
++    let cut = sort.digits[0].bits;
+     sort.digits[0].theta = thetas(c, &made.place[..cut], &v[..cut], sort.digits[0].have, bare);
+     sort.digits[1].theta = thetas(c, &made.place[cut..], &v[cut..], sort.digits[1].have, bare);
+-    if sort.kind != Kind::Low {
+-        let zeros = c.zeros(sort.lanes());
+-        payload.push(c.not(zeros));
+-    }
+-    payload.extend_from_slice(&made.payload[9..]);
+     c.program.output(made.lambda);
+     sort.lambda = Some(made.lambda);
+-    (payload, made.live)
++    (made.payload, made.live)
+ }
+ 
+@@ -649,5 +653,5 @@ pub fn outputs(c: &mut Builder, all: &[Wire]) {
+ fn masked(c: &mut Builder, d: &Dealing, p: &Profile, l: &Slot, payloads: &[Vec<Wire>]) -> Vec<Wire> {
+     let (there, mut payload) = (c.fixed(served(&l.mask_of, l.masks.count())), Vec::new());
+-    for i in 0..11 {
++    for i in 0..WORDS {
+         payload.push(c.program.pick(&column(payloads, i), there));
+     }
+@@ -834,5 +838,5 @@ fn nonces(c: &mut Builder, d: &Dealing, code: &Code, l: &mut Slot) -> (Vec<Flagg
+ fn all_digits(c: &mut Builder, d: &Dealing, code: &Code, l: &mut Slot) -> (Vec<Vec<Wire>>, usize) {
+     let (words, mut bits) = (d.words(c, &l.digits), Vec::new());
+-    let made = lines::digit(c, code, &words, &[]);
++    let made = lines::digit(c, code, &words, &[], lines::window(code));
+     l.digit_top = made.top.to_vec();
+     let ready = latest(c, &l.digit_top);
+--- a/yedoma/src/lines.rs
++++ b/yedoma/src/lines.rs
+@@ -19,10 +19,15 @@ use crate::profile::Circulant;
+ use crate::profile::Code;
+ use crate::profile::Kind;
++use crate::profile::{ELEVEN, NARROW, NONCE_BITS};
+ use mldsa::Q;
+ use seed_engine::fp;
++use seed_engine::fp::BITS;
+ 
++pub mod narrow;
+ #[cfg(test)]
+ mod tests;
+ 
++/// Bits of the key for one line.
++const KEY_BITS: usize = if crate::profile::SET.params().eta == 2 { 21 } else { 20 };
+ /// 2^23 - q.
+ const GAP: u32 = 8191;
+@@ -242,5 +247,5 @@ fn fold_long<C: Gates>(c: &mut C, t: &Word<C::Wire>, keep: usize) -> Vec<Bit<C::
+ /// Column i of L + Q + 2 Q + 3.
+ fn short_column<W: Copy>(digits: &[Bit<W>], i: usize) -> Vec<Bit<W>> {
+-    let (above, mut out) = (&digits[10..], vec![digits[i]]);
++    let (above, mut out) = (&digits[BITS..], vec![digits[i]]);
+     out.push(digit_or_zero(above, i));
+     if i > 0 {
+@@ -255,6 +260,6 @@ fn short_column<W: Copy>(digits: &[Bit<W>], i: usize) -> Vec<Bit<W>> {
+ /// Its ten columns.
+ fn short_columns<W: Copy>(digits: &[Bit<W>]) -> Vec<Vec<Bit<W>>> {
+-    let mut out = Vec::with_capacity(10);
+-    for i in 0..10 {
++    let mut out = Vec::with_capacity(BITS);
++    for i in 0..BITS {
+         out.push(short_column(digits, i));
+     }
+@@ -264,5 +269,5 @@ fn short_columns<W: Copy>(digits: &[Bit<W>]) -> Vec<Vec<Bit<W>>> {
+ /// The low keep digits of T - p Q + 3 for Q = T / 2^10, rounded down.
+ fn fold_short<C: Gates>(c: &mut C, t: &Word<C::Wire>, keep: usize) -> Vec<Bit<C::Wire>> {
+-    assert!(t.top >> 10 <= 19);
++    assert!(t.top >> BITS <= 19);
+     add(c, &short_columns(&t.digits), keep, Top::Joined).0
+ }
+@@ -270,8 +275,8 @@ fn fold_short<C: Gates>(c: &mut C, t: &Word<C::Wire>, keep: usize) -> Vec<Bit<C:
+ /// The nonce circuit on lines modulo q.
+ pub struct Nonce<C: Gates> {
+-    /// The low 20 digits.
++    /// The low digits.
+     pub digits: Vec<C::Wire>,
+-    /// The three opened digits.
+-    pub top: [C::Shown; 3],
++    /// The opened digits above them.
++    pub top: Vec<C::Shown>,
+ }
+ 
+@@ -290,9 +295,9 @@ type Pair<W> = (Vec<Bit<W>>, Vec<Bit<W>>);
+ /// One ripple for leaders. It gives 21 digits of the result, and digits 20 to 22 of the sum of the upper columns.
+ fn ripple<C: Gates>(c: &mut C, f: usize, all: &[Word<C::Wire>]) -> Pair<C::Wire> {
+-    let cut = if f < 3 { 18 } else { 17 };
++    let cut = NONCE_BITS - if f < 3 { 2 } else { 3 };
+     let (upper, over) = add(c, &columns(all, cut, 23), 23 - cut, Top::Spilled);
+-    assert!(over.len() == f && (f + 1) * ((1 << cut) + 8191) + 8192 + f <= 1 << 20);
++    assert!(over.len() == f && (f + 1) * ((1 << cut) + 8191) + 8192 + f <= 1 << NONCE_BITS);
+     let mut rest = columns(all, 0, cut);
+-    for i in cut..21 {
++    for i in cut..NONCE_BITS + 1 {
+         rest.push(vec![upper[i - cut]]);
+     }
+@@ -303,5 +308,5 @@ fn ripple<C: Gates>(c: &mut C, f: usize, all: &[Word<C::Wire>]) -> Pair<C::Wire>
+     }
+     rest[13].push(Bit::One);
+-    (add(c, &rest, 21, Top::Whole).0, upper[20 - cut..].to_vec())
++    (add(c, &rest, NONCE_BITS + 1, Top::Whole).0, upper[NONCE_BITS - cut..].to_vec())
+ }
+ 
+@@ -313,5 +318,6 @@ fn folded<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>]) -> Pair<C::W
+     } else {
+         let t = line(c, code, words, &[]);
+-        (fold_long(c, &t, 21), t.digits[20..23].to_vec())
++        assert!(t.digits.len() - 23 <= NONCE_BITS - 13 && (t.top >> 23) + 2 <= (1 << NONCE_BITS) / 8191);
++        (fold_long(c, &t, NONCE_BITS + 1), t.digits[NONCE_BITS..23].to_vec())
+     }
+ }
+@@ -333,14 +339,16 @@ where
+     let (sum, upper) = folded(c, code, words);
+     let (digits, upper) = (wires(c, &sum, count), wires(c, &upper, count));
+-    let first = c.open(digits[20], 0);
+-    let second = above(c, upper[0], first, upper[1]);
+-    let third = above(c, upper[1], second, upper[2]);
+-    Nonce { digits: digits[..20].to_vec(), top: [first, second, third] }
++    let mut top = vec![c.open(digits[NONCE_BITS], 0)];
++    for i in 1..23 - NONCE_BITS {
++        top.push(above(c, upper[i - 1], top[i - 1], upper[i]));
++    }
++    Nonce { digits: digits[..NONCE_BITS].to_vec(), top }
+ }
+ 
+ /// The flag and the payload (digits 0 to 8 and the side) of kept places, from their 20 digits.
+ pub fn flag<C: Gates>(c: &mut C, digits: &[C::Wire]) -> (C::Wire, Vec<C::Wire>) {
+-    let (same, mut payload) = (equal(c, &word(&digits[9..20], 0).digits), digits[..9].to_vec());
+-    payload.push(digits[19]);
++    let (same, mut payload) =
++        (equal(c, &word(&digits[BITS - 1..NONCE_BITS], 0).digits), digits[..BITS - 1].to_vec());
++    payload.push(digits[NONCE_BITS - 1]);
+     (wire(c, same, c.count(digits[0])), payload)
+ }
+@@ -432,5 +440,8 @@ fn borrows<C: Gates>(c: &mut C, low: &[C::Wire], ends: &[C::Wire]) -> Rounded<C>
+ 
+ /// The rounding. Each digit of w_1 is a kept place of its own.
+-pub fn rounding<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>]) -> Rounded<C> {
++pub fn rounding<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>], spread: bool) -> Rounded<C> {
++    if NARROW {
++        return if ELEVEN { narrow::eleven(c, code, words) } else { narrow::sixteen(c, code, words, spread) };
++    }
+     let (count, t) = (c.count(words[0][0]), line(c, code, words, &[]));
+     let (l, plus) = (&t.digits[..23], *code == Code::Leaders(1));
+@@ -446,10 +457,10 @@ pub fn rounding<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>]) -> Rou
+ }
+ 
+-/// The fold of lines modulo p: its low six digits and its opened top four.
++/// The fold of lines modulo p: its low digits and its opened top.
+ pub struct Digit<C: Gates> {
+-    /// Digits 0 to 5.
++    /// The digits under the window.
+     pub digits: Vec<C::Wire>,
+-    /// Digits 6 to 9.
+-    pub top: [C::Shown; 4],
++    /// The others.
++    pub top: Vec<C::Shown>,
+ }
+ 
+@@ -457,5 +468,10 @@ pub struct Digit<C: Gates> {
+ /// modulo p. For masks the same holds for the fold on 11 digits in all cases.
+ pub fn short_constant(code: &Code) -> u32 {
+-    ((offset(code, 10) + 3) % fp::MOD as u64) as u32
++    ((offset(code, BITS) + 3) % fp::MOD as u64) as u32
++}
++
++/// The lowest digit that opens first. On ML-DSA-44 no digit has six bits.
++pub fn window(code: &Code) -> usize {
++    if ELEVEN && !(code.dealers() == 25 && code.words() == 3) { 5 } else { 6 }
+ }
+ 
+@@ -466,26 +482,46 @@ pub fn digit<C: Gates>(
+     words: &[Vec<C::Wire>],
+     further: &[(Vec<C::Wire>, u32)],
++    from: usize,
+ ) -> Digit<C> {
+     let (count, t) = (c.count(words[0][0]), line(c, code, words, further));
+-    let sum = fold_short(c, &t, 10);
+-    let all = wires(c, &sum, count);
+-    let top = [c.open(all[6], 0), c.open(all[7], 0), c.open(all[8], 0), c.open(all[9], 0)];
+-    Digit { digits: all[..6].to_vec(), top }
++    let sum = fold_short(c, &t, BITS);
++    let (all, mut top) = (wires(c, &sum, count), Vec::new());
++    assert!(3 * ((t.top >> BITS) + 2) <= 1 << from);
++    for i in from..BITS {
++        top.push(c.open(all[i], 0));
++    }
++    Digit { digits: all[..from].to_vec(), top }
+ }
+ 
+-/// The 11 digits of n, from the payload of slots on the lanes of the lines, where a nonce has b_4 = 1. n is a - zeta
+-/// modulo p in a live slot, for zeta = -(the sum of the line + short_constant + mask_constant).
++/// The digits of n, from the words that trim gives for slots on the lanes of the lines. n is a - zeta modulo p in a
++/// live slot (11 a + w_1 / 4 - zeta for the low part on 44 cells), for zeta = -(the sum of the line + short_constant +
++/// mask_constant).
+ pub fn mask<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>], payload: &[C::Wire]) -> Vec<C::Wire> {
+-    let (count, mut distance) = (c.count(words[0][0]), payload[..9].to_vec());
+-    distance.push(c.not(payload[10]));
+-    let further = [(distance, 1023), (vec![c.not(payload[9])], 1)];
+-    let t = line(c, code, words, &further);
+-    let sum = fold_short(c, &t, 11);
++    let (count, mut all, mut payload) = (c.count(words[0][0]), operands(c, code, words), payload.to_vec());
++    if !NARROW {
++        (payload[9], payload[10]) = (c.not(payload[9]), c.not(payload[10]));
++    }
++    all.push(word(&payload[..BITS], fp::MASK as u64));
++    all.push(word(&payload[BITS..BITS + 1], 1));
++    if ELEVEN {
++        let mut twice = word(&payload[BITS + 1..], 22);
++        twice.digits.insert(0, Bit::Zero);
++        all.push(word(&payload[BITS + 1..], 11));
++        all.push(twice);
++    }
++    let t = total(c, &all);
++    let sum = fold_short(c, &t, BITS + 1);
+     wires(c, &sum, count)
+ }
+ 
+-/// 513 for the low part and 511 for a nonce.
++/// The constant that a mask absorbs.
+ pub fn mask_constant(kind: Kind) -> u32 {
+-    if kind == Kind::Low { 513 } else { 511 }
++    match (kind == Kind::Low, NARROW, ELEVEN) {
++        (true, false, _) => 513,
++        (false, false, _) => 511,
++        (false, true, _) => 255,
++        (true, true, false) => 256,
++        (true, true, true) => 4097 % fp::MOD,
++    }
+ }
+ 
+@@ -494,5 +530,5 @@ pub fn mask_constant(kind: Kind) -> u32 {
+ pub fn key_bits<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>]) -> Vec<C::Wire> {
+     let (count, t) = (c.count(words[0][0]), line(c, code, words, &[]));
+-    let sum = fold_long(c, &t, 20);
++    let sum = fold_long(c, &t, KEY_BITS);
+     wires(c, &sum, count)
+ }
+@@ -500,4 +536,4 @@ pub fn key_bits<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>]) -> Vec
+ /// The constant of key_bits.
+ pub fn key_constant(code: &Code) -> u32 {
+-    ((offset(code, 23) + (GAP + Q - (1 << 20)) as u64) % Q as u64) as u32
++    ((offset(code, 23) + (GAP + Q - (1 << KEY_BITS)) as u64) % Q as u64) as u32
+ }
+--- /dev/null
++++ b/yedoma/src/lines/narrow.rs
+@@ -0,0 +1,260 @@
++//! The roundings for p = 509: on 16 cells with 512 near values, and on 44 cells (sections 3 and 4 of
++//! proofs/other-sets-yedoma.md).
++use super::*;
++use crate::gates::every;
++use crate::gates::ready;
++
++type Bits<C> = Vec<Bit<<C as Gates>::Wire>>;
++
++/// The low k digits of H with their carry, the digits above, equ, t_0, n', and the two factors of the join.
++#[allow(clippy::type_complexity)]
++fn high<C: Gates>(c: &mut C, t: &Word<C::Wire>, k: usize) -> (Bits<C>, Bits<C>, [Bit<C::Wire>; 5]) {
++    let ((l, above), mut all) = (t.digits.split_at(23), Vec::new());
++    for i in 0..k {
++        all.push(vec![l[13 + i], if i < above.len() { above[i] } else { Bit::Zero }]);
++    }
++    let (low, u) = (add(c, &all, k + 1, Top::Joined).0, &l[13 + k..]);
++    let (same, last) = (equal(c, &u[1..]), u[u.len() - 1]);
++    let n = mul(c, u[0], low[k]);
++    let n1 = mul(c, last, n);
++    let t0 = mul(c, same, n1);
++    let (a, b) = (xor(c, &[Bit::One, low[k - 1], last]), xor(c, &[Bit::One, u[0], low[k], last, n, n1]));
++    (low, u.to_vec(), [same, t0, n1, a, b])
++}
++
++/// L_lo less Q, with a carry.
++fn lower<C: Gates>(c: &mut C, t: &Word<C::Wire>, carry: Bit<C::Wire>) -> Bits<C> {
++    let ((l, above), mut all) = (t.digits.split_at(23), Vec::new());
++    for i in 0..13 {
++        let other = if i < above.len() { no(c, above[i]) } else { Bit::One };
++        all.push(vec![l[i], other]);
++    }
++    all[0].push(carry);
++    add(c, &all, 14, Top::Joined).0
++}
++
++/// A kept place of w_1.
++#[allow(clippy::type_complexity)]
++fn top<C: Gates>(
++    c: &mut C,
++    pairs: &[(Bit<C::Wire>, Bit<C::Wire>)],
++    linear: Bit<C::Wire>,
++    count: usize,
++) -> C::Wire {
++    let mut products = Vec::new();
++    for i in 0..pairs.len() {
++        products.push((wire(c, pairs[i].0, count), wire(c, pairs[i].1, count)));
++    }
++    let linear = if let Bit::Zero = linear { None } else { Some(wire(c, linear, count)) };
++    c.keep_top(products, linear)
++}
++
++/// The payload is l_4 to l_11, b_4 and the side.
++pub fn sixteen<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>], spread: bool) -> Rounded<C> {
++    let (count, t, mut w1, mut payload) =
++        (c.count(words[0][0]), line(c, code, words, &[]), Vec::new(), Vec::new());
++    if *code == Code::Leaders(1) {
++        let (l, over) = (&t.digits[..23], t.digits[23]);
++        let (eq, both) = (equal(c, &l[14..]), mul(c, l[22], l[13]));
++        let e = mul(c, eq, both);
++        let (zt, mut all) = (mul(c, e, over), Vec::new());
++        for i in 0..13 {
++            all.push(vec![l[i], zt]);
++        }
++        let carry = no(c, over);
++        all[0].push(carry);
++        let low = add(c, &all, 14, Top::Joined).0;
++        let (a, first) = (mul(c, e, low[13]), xor(c, &[low[0], zt]));
++        w1.push(top(c, &[(zt, low[13])], first, count));
++        let b = xor(c, &[Bit::Is(w1[0]), first]);
++        for i in 1..4 {
++            let sum = xor(c, &[low[i], zt, if spread { Bit::Zero } else { b }]);
++            w1.push(if spread { top(c, &[(zt, low[13])], sum, count) } else { top(c, &[], sum, count) });
++        }
++        let (side, lone) = (xor(c, &[l[22], b]), xor(c, &[a, zt]));
++        let (left, right) = (xor(c, &[l[13], low[13], over]), xor(c, &[Bit::One, low[12], side]));
++        let g = mul(c, left, right);
++        let flag = place(c, &[(eq, g)], &[lone]);
++        for i in 4..12 {
++            payload.push(xor(c, &[low[i], a, b]));
++        }
++        payload.extend_from_slice(&[lone, side]);
++        return Rounded { w1, flag: wire(c, flag, count), payload: wires(c, &payload, count) };
++    }
++    let k = (t.digits.len() - 23).max(2);
++    let (h, _, [same, t0, _, left, right]) = high(c, &t, k);
++    let (sigma, fits, below) = (h[k - 1], mul(c, left, right), equal(c, &h[1..k]));
++    let (eq, both) = (every(c, &[same, below, fits]), mul(c, h[k - 1], h[0]));
++    let zt = mul(c, eq, both);
++    let carry = xor(c, &[Bit::One, t0, zt]);
++    let low = lower(c, &t, carry);
++    let beta = no(c, low[13]);
++    let (left, right) = (xor(c, &[low[12], beta]), xor(c, &[Bit::One, h[0], both]));
++    let g = place(c, &[(left, right)], &[Bit::One, sigma, h[0]]);
++    let (flag, mut factors) = (mul(c, eq, g), (zt, beta));
++    for i in 0..4 {
++        w1.push(top(c, &[factors], low[i], count));
++        factors = (xor(c, &[Bit::Is(w1[i]), low[i]]), low[i]);
++    }
++    payload.extend_from_slice(&low[4..12]);
++    payload.push(mul(c, factors.0, factors.1));
++    payload.push(xor(c, &[sigma, zt, Bit::Is(w1[0]), low[0]]));
++    Rounded { w1, flag: wire(c, flag, count), payload: wires(c, &payload, count) }
++}
++
++/// Six places on six bits of weights 1, 1, 2, 4, 8, 16: pairs of factors, the linear part, and a complement.
++#[allow(clippy::type_complexity)]
++const LAST: [(&[(u32, u32)], u32, bool); 6] = [
++    (&[(13, 24), (42, 49)], 0, false),
++    (&[(3, 5)], 0, false),
++    (&[(1, 114), (2, 16), (4, 120), (8, 16), (32, 128), (64, 128)], 158, false),
++    (&[(1, 134), (2, 16), (4, 16), (8, 256), (16, 128)], 423, false),
++    (&[(8, 544), (32, 512)], 819, true),
++    (&[(1, 1298), (2, 1296), (8, 256), (16, 1280), (32, 256)], 31, false),
++];
++/// The sum that the last four places name, or 11.
++const NAMES: [i32; 16] = [10, 4, 5, 8, 0, 3, 11, 7, 11, 2, 11, 6, 11, 1, 11, 9];
++
++/// w_1 / 4 from the four opened bits, or None.
++pub fn name(code: &Code, bits: u32) -> Option<u32> {
++    let (j, shift) = turn(code);
++    let r = NAMES[(bits ^ 4) as usize];
++    if r == 11 { None } else { Some(((r << j) + shift).rem_euclid(11) as u32) }
++}
++
++/// The column that ends with two bits, and the constant that the complements leave.
++fn turn(code: &Code) -> (usize, i32) {
++    if code.dealers() == 25 && code.words() == 3 { (3, 5) } else { (2, 1) }
++}
++
++/// The sum of the members that a mask names.
++fn sum<C: Gates>(c: &mut C, all: &[Bit<C::Wire>], mask: u32) -> Bit<C::Wire> {
++    let mut list = Vec::new();
++    for i in 0..all.len() {
++        if (mask >> i) & 1 == 1 {
++            list.push(all[i]);
++        }
++    }
++    xor(c, &list)
++}
++
++/// Puts a bit of the weight 2^e or -2^e in its column, since 2^5 is -1 modulo 11.
++fn put<C: Gates>(
++    c: &mut C,
++    cols: &mut [Bits<C>],
++    shift: &mut i32,
++    (w, e, minus): (Bit<C::Wire>, usize, bool),
++) {
++    let minus = minus != (e % 10 >= 5);
++    *shift -= (minus as i32) << (e % 5);
++    let w = if minus { no(c, w) } else { w };
++    cols[e % 5].push(w);
++}
++
++/// Four wires that name the sum modulo 11 of bits at the weights 2^e or -2^e.
++fn modulo<C: Gates>(
++    c: &mut C,
++    code: &Code,
++    items: &[(Bit<C::Wire>, usize, bool)],
++    count: usize,
++) -> Vec<C::Wire> {
++    let (mut cols, mut shift, mut left) = (vec![Vec::new(); 5], 0, items.len());
++    for i in 0..items.len() {
++        put(c, &mut cols, &mut shift, items[i]);
++    }
++    while left > 6 {
++        let mut best = (usize::MAX, 5);
++        for j in 0..5 {
++            cols[j].sort_by_key(|w| ready(c, *w));
++            if cols[j].len() > 2 && ready(c, cols[j][2]) < best.0 {
++                best = (ready(c, cols[j][2]), j);
++            }
++        }
++        let j = best.1;
++        let (a, b, d) = (cols[j].remove(0), cols[j].remove(0), cols[j].remove(0));
++        let (x, y, z) = (xor(c, &[a, d]), xor(c, &[b, d]), xor(c, &[a, b, d]));
++        cols[j].push(z);
++        let carry = place(c, &[(x, y)], &[d]);
++        put(c, &mut cols, &mut shift, (carry, j + 1, false));
++        left -= 1;
++    }
++    let j = turn(code).0;
++    assert!(cols[j].len() == 2);
++    let (mut all, mut out) = (cols[j].clone(), Vec::new());
++    for i in 1..5 {
++        let w = cols[(j + i) % 5][0];
++        shift += ((j + i >= 5) as i32) << ((j + i) % 5);
++        all.push(if j + i >= 5 { no(c, w) } else { w });
++    }
++    assert!(shift.rem_euclid(11) == turn(code).1);
++    for s in 0..6 {
++        let mut pairs = Vec::new();
++        for i in 0..LAST[s].0.len() {
++            pairs.push((sum(c, &all, LAST[s].0[i].0), sum(c, &all, LAST[s].0[i].1)));
++        }
++        let linear = sum(c, &all, LAST[s].1);
++        if s < 2 {
++            all.push(place(c, &pairs, &[linear]));
++        } else {
++            out.push(top(c, &pairs, linear, count));
++            all.push(if LAST[s].2 { no(c, Bit::Is(out[s - 2])) } else { Bit::Is(out[s - 2]) });
++        }
++    }
++    out
++}
++
++/// The payload is l_2 to l_12, b_2, the parity and the side.
++pub fn eleven<C: Gates>(c: &mut C, code: &Code, words: &[Vec<C::Wire>]) -> Rounded<C> {
++    let (count, t, mut items) = (c.count(words[0][0]), line(c, code, words, &[]), Vec::new());
++    let (l, plus) = (&t.digits[..23], *code == Code::Leaders(1));
++    let (h, eq2, sigma, t0, low, beta, from);
++    if plus {
++        (h, eq2, sigma, t0, from) = (l[13..].to_vec(), equal(c, &l[15..]), l[22], Bit::Zero, 13);
++        let (carry, mut all) = (no(c, t.digits[23]), Vec::new());
++        for i in 0..13 {
++            all.push(vec![l[i]]);
++        }
++        all[0].push(carry);
++        low = add(c, &all, 14, Top::Joined).0;
++        beta = xor(c, &[carry, low[13]]);
++    } else {
++        let k = (t.digits.len() - 23).max(4);
++        let (digits, u, [same, over, n1, left, right]) = high(c, &t, k);
++        let other = no(c, digits[k - 1]);
++        let (fits, below) = (place(c, &[(left, right), (other, n1)], &[]), equal(c, &digits[2..k]));
++        (eq2, sigma, t0, from) =
++            (every(c, &[same, below, fits]), digits[k - 1], over, if k == 4 { 12 } else { 9 });
++        for i in 0..u.len() {
++            items.push((u[i], 1 + k + i, false));
++        }
++        let carry = no(c, t0);
++        low = lower(c, &t, carry);
++        beta = no(c, low[13]);
++        h = digits;
++    }
++    for i in 0..h.len() {
++        items.push((h[i], 1 + i, false));
++    }
++    let agree = xor(c, &[Bit::One, h[1], sigma]);
++    let eq1 = mul(c, eq2, agree);
++    let (e, e0) = (mul(c, sigma, eq1), place(c, &[(sigma, eq2)], &[eq1]));
++    let agree = xor(c, &[Bit::One, h[0], beta]);
++    let g = place(c, &[(h[0], beta), (t0, agree)], &[Bit::One, sigma, h[0]]);
++    let (flag, mut factors, mut w1) = (place(c, &[(e0, g)], &[e]), (e, g), Vec::new());
++    for i in 0..2 {
++        w1.push(top(c, &[factors], low[i], count));
++        factors = (xor(c, &[Bit::Is(w1[i]), low[i]]), no(c, low[i]));
++    }
++    let b2 = mul(c, factors.0, factors.1);
++    items.push(if from == 13 { (beta, 11, true) } else { (xor(c, &[low[from], l[from]]), from - 2, true) });
++    for i in 2..13 {
++        items.push((if i < from { low[i] } else { l[i] }, i - 2, false));
++    }
++    items.push((b2, 0, true));
++    w1.extend_from_slice(&modulo(c, code, &items, count));
++    let mut payload = low[2..13].to_vec();
++    payload.push(b2);
++    payload.push(xor(c, &[h[0], beta, t0]));
++    payload.push(xor(c, &[sigma, Bit::Is(w1[0]), low[0]]));
++    Rounded { w1, flag: wire(c, flag, count), payload: wires(c, &payload, count) }
++}
+--- a/yedoma/src/lines/tests.rs
++++ b/yedoma/src/lines/tests.rs
+@@ -2,5 +2,7 @@ use super::*;
+ use crate::gates::clear::Clear;
+ use crate::gates::{every, onehot};
++#[cfg(not(feature = "p509"))]
+ use crate::profile::G;
++use crate::profile::{BETA, CELLS, GAMMA1, HIGH_ENTRIES, SET};
+ use mldsa::keccak::Stream;
+ use mldsa::ring;
+@@ -37,5 +39,5 @@ fn filled(code: &Code, mut values: Vec<u32>) -> Vec<u32> {
+ fn enter(c: &mut Clear, code: &Code, targets: &[u32], m: u32, s: &mut Stream) -> Vec<Vec<usize>> {
+     let words = numbers(code, targets, m, s);
+-    words.iter().map(|w| c.inputs(w, if m == Q { 23 } else { 10 }, 1)).collect()
++    words.iter().map(|w| c.inputs(w, if m == Q { 23 } else { BITS }, 1)).collect()
+ }
+ 
+@@ -61,6 +63,6 @@ fn numbers(code: &Code, targets: &[u32], m: u32, s: &mut Stream) -> Vec<Vec<u64>
+ /// Values near all ends that the circuits meet, and some random ones.
+ fn edges() -> Vec<u32> {
+-    let ranges =
+-        [0..150_000, Q - 20_000..Q, (1 << 20) - 9000..(1 << 20) + 600, (7 << 20) - 9000..(7 << 20) - 7000];
++    let (one, last) = (1 << NONCE_BITS, (1 << 23) - (1 << NONCE_BITS));
++    let ranges = [0..150_000, Q - 26_000..Q, one - 9000..one + 600, last - 9000..last - 7000];
+     ranges.into_iter().flatten().chain(draw(&mut coins("edges"), 50_000).iter().map(|x| x % Q)).collect()
+ }
+@@ -77,6 +79,12 @@ fn less(values: &[u32], constant: u32, m: u32) -> Vec<u32> {
+ }
+ 
+-/// Wrong lanes of the rounding on these x, and the circuit.
+-fn round(code: &Code, x: &[u32], fault: Option<usize>, s: &mut Stream) -> (usize, Clear, Rounded<Clear>) {
++/// The rounding on these x.
++fn rounded(
++    code: &Code,
++    x: &[u32],
++    fault: Option<usize>,
++    spread: bool,
++    s: &mut Stream,
++) -> (Clear, Rounded<Clear>) {
+     let (mut c, mut words) =
+         (Clear { fault, ..Clear::default() }, numbers(code, &less(x, rounding_constant(code), Q), Q, s));
+@@ -87,5 +95,12 @@ fn round(code: &Code, x: &[u32], fault: Option<usize>, s: &mut Stream) -> (usize
+     let late = |i| (code.lines() == 1 || i == 0) as usize * 100;
+     let words: Vec<_> = words.iter().enumerate().map(|(i, w)| c.inputs(w, 23, late(i))).collect();
+-    let out = rounding(&mut c, code, &words);
++    let out = rounding(&mut c, code, &words, spread);
++    (c, out)
++}
++
++/// Wrong lanes of the rounding on these x, and the circuit.
++#[cfg(not(feature = "p509"))]
++fn round(code: &Code, x: &[u32], fault: Option<usize>, s: &mut Stream) -> (usize, Clear, Rounded<Clear>) {
++    let (c, out) = rounded(code, x, fault, false, s);
+     let (w1, low, sixteenth) = (c.numbers(&out.w1), c.numbers(&out.payload[..9]), fq::inverse(16));
+     let wrong = |l: &usize| {
+@@ -113,26 +128,28 @@ fn nonces(code: &Code, sums: &[u32], fault: Option<usize>, s: &mut Stream) -> (u
+     let wrong = |l: &usize| {
+         let want = (sums[*l] + (nonce_constant(code) + Q - off) % Q) as u64;
+-        let (top, rest) = (want >> 20 & 7, want % (1 << 20));
+-        let close = rest < 512 || rest >= (1 << 20) - 512;
++        let (top, rest, half) = ((want % (1 << 23)) >> NONCE_BITS, want % (1 << NONCE_BITS), 1 << (BITS - 1));
++        let close = rest < half || rest >= (1 << NONCE_BITS) - half;
+         h[*l] != top
+             || (top > 0 && (u[*l] != rest || (c.bits(near)[*l] == 1) != close))
+-            || (top > 0 && low[*l] != rest % 512 + 512 * (rest >> 19))
++            || (top > 0 && low[*l] != rest % half + half * (rest >> (NONCE_BITS - 1)))
+     };
+     ((0..sums.len()).filter(wrong).count(), c, out)
+ }
+ 
+-/// Wrong lanes of the digit circuit on all residues, with a further word of four bits if four is set.
++/// Wrong lanes of the digit circuit on all residues, with the further word of key generation if four is set.
+ fn digits(code: &Code, four: bool, fault: Option<usize>, s: &mut Stream) -> (usize, Clear, Digit<Clear>) {
+     let (mut c, sums) =
+         (Clear { fault, ..Clear::default() }, filled(code, (0..40 * P).map(|i| i % P).collect()));
+-    let extra: Vec<u64> = draw(s, sums.len()).iter().map(|x| (x % 16 * four as u32) as u64).collect();
++    let (bits, from) = (24 - KEY_BITS, if four { 6 } else { window(code) });
++    let extra: Vec<u64> =
++        draw(s, sums.len()).iter().map(|x| (x % (1 << bits) * four as u32) as u64).collect();
+     let shifted: Vec<u32> = (0..sums.len()).map(|l| (sums[l] + P - extra[l] as u32) % P).collect();
+     let words = enter(&mut c, code, &less(&shifted, (short_constant(code) + P - 3) % P, P), P, s);
+-    let further = vec![(c.inputs(&extra, 4, 1), 15); four as usize];
+-    let out = digit(&mut c, code, &words, &further);
++    let further = vec![(c.inputs(&extra, bits, 1), (1 << bits) - 1); four as usize];
++    let out = digit(&mut c, code, &words, &further, from);
+     let (low, top) = (c.numbers(&out.digits), c.numbers(&out.top));
+     let wrong = |l: &usize| {
+         let want = sums[*l] as u64 + 3;
+-        top[*l] != want >> 6 || (top[*l] > 0 && low[*l] != want % 64)
++        top[*l] != want >> from || (top[*l] > 0 && low[*l] != want % (1 << from))
+     };
+     ((0..sums.len()).filter(wrong).count(), c, out)
+@@ -140,4 +157,5 @@ fn digits(code: &Code, four: bool, fault: Option<usize>, s: &mut Stream) -> (usi
+ 
+ /// Wrong lanes of the mask circuit on all distances, in both forms that the rounding gives. A nonce has b_4 = 1.
++#[cfg(not(feature = "p509"))]
+ fn masks(code: &Code, kind: Kind, fault: Option<usize>, s: &mut Stream) -> (usize, Clear, Vec<usize>) {
+     let (mut c, big) =
+@@ -146,5 +164,5 @@ fn masks(code: &Code, kind: Kind, fault: Option<usize>, s: &mut Stream) -> (usiz
+     let (sums, coin): (Vec<u32>, _) = (draw(s, n).iter().map(|x| x % P).collect(), draw(s, n));
+     let b4 = |l: usize| (low && (512..1023).contains(&big[l]) && coin[l] % 2 == 1) as u32;
+-    let pack = |l| ((big[l] + b4(l)) % 512) | ((b4(l) | !low as u32) << 9) | (((big[l] < 512) as u32) << 10);
++    let pack = |l| ((big[l] + b4(l)) % 512) | ((b4(l) | !low as u32) << 10) | (((big[l] < 512) as u32) << 9);
+     let payload = c.inputs(&(0..n).map(|l| pack(l) as u64).collect::<Vec<_>>(), 11, 0);
+     let words = enter(&mut c, code, &sums, P, s);
+@@ -161,8 +179,8 @@ fn masks(code: &Code, kind: Kind, fault: Option<usize>, s: &mut Stream) -> (usiz
+ /// Wrong lanes of the bits of W.
+ fn keys(code: &Code, fault: Option<usize>, s: &mut Stream) -> (usize, Clear, Vec<usize>) {
+-    let ends = [0, (1 << 20) - 1, 0x88888].into_iter().cycle().take(300);
++    let ends = [0, (1 << KEY_BITS) - 1, 0x88888].into_iter().cycle().take(300);
+     let (mut c, w) = (
+         Clear { fault, ..Clear::default() },
+-        ends.chain(draw(s, 20_000).iter().map(|x| x % (1 << 20))).collect(),
++        ends.chain(draw(s, 20_000).iter().map(|x| x % (1 << KEY_BITS))).collect(),
+     );
+     let w = filled(code, w);
+@@ -174,4 +192,5 @@ fn keys(code: &Code, fault: Option<usize>, s: &mut Stream) -> (usize, Clear, Vec
+ 
+ #[test]
++#[cfg(not(feature = "p509"))]
+ fn the_rounding_is_that_of_decompose() {
+     for code in codes() {
+@@ -194,9 +213,163 @@ fn digits_masks_and_key_bits_follow_from_the_residue() {
+         let s = &mut coins("short");
+         let both = digits(&code, false, None, s).0 + digits(&code, true, None, s).0;
+-        let all = both + masks(&code, Kind::Low, None, s).0 + masks(&code, Kind::Kept, None, s).0;
+-        assert_eq!(all + keys(&code, None, s).0, 0, "{code:?}");
++        #[cfg(not(feature = "p509"))]
++        let both = both + masks(&code, Kind::Low, None, s).0 + masks(&code, Kind::Kept, None, s).0;
++        assert_eq!(both + keys(&code, None, s).0, 0, "{code:?}");
++    }
++}
++
++/// Trim, mask and the tables of Mark on filled slots with these payloads. It gives the slots at which the mark differs,
++/// under some shift e, from refused(slot, e), or at which n + zeta is not held(slot), which is None outside the zone.
++/// shift gives the value that Fetch reads.
++#[allow(clippy::type_complexity)]
++fn marks(
++    code: &Code,
++    kind: Kind,
++    payloads: &[u64],
++    fault: Option<usize>,
++    (shift, refused): (&dyn Fn(usize, i32) -> i32, &dyn Fn(usize, i32) -> bool),
++    held: &dyn Fn(usize) -> Option<i32>,
++    s: &mut Stream,
++) -> (usize, Clear) {
++    let (mut c, eleven) = (Clear { fault, ..Clear::default() }, ELEVEN && kind == Kind::Low);
++    let width = if eleven { 14 } else { BITS + (kind == Kind::Low) as usize };
++    let lanes = filled(code, (0..payloads.len() as u32).collect());
++    let (n, all): (_, Vec<u64>) = (lanes.len(), lanes.iter().map(|&l| payloads[l as usize]).collect());
++    let bits: Vec<_> = c.inputs(&all, width, 0).into_iter().map(Bit::Is).collect();
++    let (live, lone, words) = crate::sort::trim(&mut c, kind, &bits, Bit::One, Bit::One);
++    let (ends, words) = (wires(&mut c, &[live, lone], n), wires(&mut c, &words, n));
++    let sums: Vec<u32> = draw(s, n).iter().map(|x| x % P).collect();
++    let lines = enter(&mut c, code, &sums, P, s);
++    let out = mask(&mut c, code, &lines, &words);
++    let (got, tables): (_, Vec<_>) =
++        (c.numbers(&out), (0..P).map(|v| crate::count::table(v, eleven)).collect());
++    let wrong = |l: &usize| {
++        let zeta = 3 * P - sums[*l] - short_constant(code) - mask_constant(kind);
++        let (h, at) = (got[*l] as usize / 32, got[*l] % 32);
++        let sum = (c.bits(ends[0])[*l] == 1).then_some((got[*l] as u32 + zeta) % P);
++        if h >= HIGH_ENTRIES || sum != held(lanes[*l] as usize).map(|a| a.rem_euclid(P as i32) as u32) {
++            return true;
++        }
++        (-(BETA as i32)..=BETA as i32).any(|e| {
++            let table = &tables[(shift(lanes[*l] as usize, e) + zeta as i32).rem_euclid(P as i32) as usize];
++            let row = table.rows.iter().find(|r| r.0 == h).map_or(0, |r| r.1 >> at & 1) as u64;
++            let entry = (table.full >> h & 1) ^ row == 1;
++            let mark = (c.bits(ends[0])[*l] == 1 && entry) != (c.bits(ends[1])[*l] == 1);
++            mark != refused(lanes[*l] as usize, e)
++        })
++    };
++    ((0..n).filter(wrong).count(), c)
++}
++
++/// Lanes on which the circuits from the rounding to Mark differ from the standard, in the high bits or in the test on
++/// the low bits under some shift, or from the near values and zones of the text. Faults count through the rounding
++/// first.
++fn low_parts(
++    code: &Code,
++    x: &[u32],
++    fault: Option<usize>,
++    spread: bool,
++    s: &mut Stream,
++) -> (usize, Clear, ()) {
++    let (mut c, out) = rounded(code, x, fault, spread, s);
++    let (opened, payload, inverse) = (c.numbers(&out.w1), c.numbers(&out.payload), fq::inverse(CELLS));
++    let w: Vec<u32> = x.iter().map(|&x| ring::mul(ring::sub(Q / 2, x), inverse)).collect();
++    let named = |t: u32| if ELEVEN { narrow::name(code, t >> 2).map(|r| t & 3 | r << 2) } else { Some(t) };
++    let w1: Vec<_> = opened.iter().map(|&t| named(t as u32)).collect();
++    let refused = |l: usize, e: i32| {
++        let low = mldsa::round::decompose(SET, ring::sub(w[l], ring::from_signed(e))).1;
++        low.unsigned_abs() >= SET.params().gamma2 - SET.params().beta
++    };
++    let (near, far): (Vec<usize>, Vec<usize>) = (0..x.len()).partition(|&l| c.bits(out.flag)[l] == 1);
++    let (under, over) = if ELEVEN { (8192, 16385) } else { (16 << (BITS - 1), (16 << (BITS - 1)) + 1) };
++    let lone = if NARROW && !ELEVEN { 0 } else { CELLS - 1 };
++    let high = |l: &usize| {
++        w1[*l] != Some(if x[*l] == Q - 1 { lone } else { mldsa::round::decompose(SET, w[*l]).0 })
++            || (c.bits(out.flag)[*l] == 1) != (x[*l] < under || x[*l] >= Q - over)
++    };
++    let mut wrong = (0..x.len()).filter(high).count();
++    wrong += far.iter().filter(|&&l| refused(l, BETA as i32) || refused(l, -(BETA as i32))).count();
++    if !near.is_empty() {
++        let shift =
++            |i: usize, e: i32| if ELEVEN { 11 * e - (w1[near[i]].unwrap_or(0) >> 2) as i32 } else { e };
++        let payloads: Vec<u64> = near.iter().map(|&l| payload[l]).collect();
++        let later = fault.and_then(|f| f.checked_sub(c.places));
++        let held = |i: usize| {
++            let signed = x[near[i]] as i32 - (x[near[i]] > Q / 2) as i32 * (Q as i32 - 1);
++            let a = signed >> if ELEVEN { 2 } else { 4 };
++            let inside = if ELEVEN {
++                a + 4096 >= 545
++            } else if NARROW {
++                a <= 252
++            } else {
++                a >= -509
++            };
++            (inside && x[near[i]] < Q - 1).then_some(a)
++        };
++        let tests = |i, e| refused(near[i], e);
++        let (bad, next) = marks(code, Kind::Low, &payloads, later, (&shift, &tests), &held, s);
++        (wrong, c.places) = (wrong + bad, c.places + next.places);
++    }
++    (wrong, c, ())
++}
++
++/// The same for the near coefficients of a nonce, y = U - gamma_1 + 1.
++fn nonce_parts(code: &Code, fault: Option<usize>, s: &mut Stream) -> (usize, Clear, ()) {
++    let half = 1 << (BITS - 1);
++    let u: Vec<i32> = (0..half).chain((1 << NONCE_BITS) - half..1 << NONCE_BITS).collect();
++    let payloads: Vec<u64> = u.iter().map(|&u| (u % half + half * (u >> (NONCE_BITS - 1))) as u64).collect();
++    let refused = |u: i32, e: i32| (u - GAMMA1 as i32 + 1 + e).unsigned_abs() >= GAMMA1 - SET.params().beta;
++    assert!(!refused(half, -(BETA as i32)) && !refused((1 << NONCE_BITS) - half - 1, BETA as i32));
++    let held = |i: usize| {
++        let a = u[i] + 1 - (u[i] >> (NONCE_BITS - 1) << NONCE_BITS);
++        (if NARROW { a <= 253 } else { a >= -508 }).then_some(a)
++    };
++    let (wrong, c) =
++        marks(code, Kind::Kept, &payloads, fault, (&|_, e| e, &|i, e| refused(u[i], e)), &held, s);
++    (wrong, c, ())
++}
++
++#[test]
++fn marks_are_the_tests_of_the_standard() {
++    for code in codes() {
++        let s = &mut coins("marks");
++        for spread in [false, true] {
++            let all = cases(&code);
++            assert_eq!(
++                all.iter().map(|x| low_parts(&code, x, None, spread, s).0).sum::<usize>(),
++                0,
++                "{code:?}"
++            );
++        }
++        assert_eq!((0..8).map(|_| nonce_parts(&code, None, s).0).sum::<usize>(), 0, "{code:?}");
+     }
+ }
+ 
++/// The control of the test above.
++#[test]
++fn planted_faults_move_the_marks() {
++    let few: Vec<u32> = edges().into_iter().step_by(23).chain(Q - 40..Q).chain(0..40).collect();
++    for code in [0, 1, 2, 3].map(|i| codes()[i]) {
++        let x: Vec<u32> =
++            filled(&code, few.iter().chain(&[Q - 1; 64]).cycle().take(2 * few.len()).copied().collect());
++        let s = || coins("faults");
++        let none =
++            [idle(&|f| low_parts(&code, &x, f, true, &mut s())), idle(&|f| nonce_parts(&code, f, &mut s()))];
++        // A few carries cannot arise, as where an addend repeats one bit or has digits that are zero.
++        assert!(none.iter().all(|idle| idle.len() <= 5), "{code:?} {none:?}");
++    }
++}
++
++/// Kept bits of the rounding for a place, among three and among 17.
++#[test]
++fn the_rounding_keeps_the_counted_bits() {
++    let kept = |code: Code| {
++        let c = rounded(&code, &vec![5; code.lines()], None, false, &mut coins("kept")).0;
++        c.kept / c.count(0)
++    };
++    let want = if ELEVEN { [73, 155] } else { [51 - NARROW as usize, 132 + NARROW as usize] };
++    assert_eq!([kept(codes()[0]), kept(codes()[4])], want);
++}
++
+ /// The kept places whose products can be left out with no wrong lane.
+ fn idle<T>(run: &dyn Fn(Option<usize>) -> (usize, Clear, T)) -> Vec<usize> {
+@@ -205,4 +378,5 @@ fn idle<T>(run: &dyn Fn(Option<usize>) -> (usize, Clear, T)) -> Vec<usize> {
+ 
+ #[test]
++#[cfg(not(feature = "p509"))]
+ fn each_planted_fault_shows() {
+     let few: Vec<u32> = edges().into_iter().step_by(23).chain(Q - 40..Q).chain(0..40).collect();
+@@ -228,4 +402,5 @@ fn each_planted_fault_shows() {
+ /// Kept bits for a line, as in the table of codes, and bounds on the last rounds, from inputs in round 1.
+ #[test]
++#[cfg(not(any(feature = "p509", feature = "set87")))]
+ fn counts_are_those_of_the_specification() {
+     let nonce_bits = [30, 53, 77, 91, 117, 117, 144, 117, 117, 117];
+--- a/yedoma/src/pool.rs
++++ b/yedoma/src/pool.rs
+@@ -77,5 +77,5 @@ pub fn put_short(out: &mut Vec<u8>, name: &Name) {
+ 
+ fn near_bits(near: &Near) -> usize {
+-    10 * (near.a.len() + near.b.len() + near.zeta.len())
++    seed_engine::fp::BITS * (near.a.len() + near.b.len() + near.zeta.len())
+         + 64 * (near.lambda.len() + near.high.len() + near.low.len())
+ }
+--- a/yedoma/src/profile.rs
++++ b/yedoma/src/profile.rs
+@@ -6,19 +6,51 @@ use seed_engine::program::members;
+ 
+ /// The version of the programs, which each kid names through the profile.
+-const VERSION: u8 = 1;
++const VERSION: u8 = 1
++    + 2 * cfg!(feature = "early") as u8
++    + 4 * cfg!(feature = "short-gates") as u8
++    + 8 * NARROW as u8
++    + 16 * (ROWS as u8 ^ 6);
++/// The parameter set.
++pub const SET: mldsa::Set = if cfg!(feature = "set87") {
++    mldsa::Set::MlDsa87
++} else if cfg!(feature = "set44") {
++    mldsa::Set::MlDsa44
++} else {
++    mldsa::Set::MlDsa65
++};
++/// Whether the rounding has 44 cells.
++pub const ELEVEN: bool = cfg!(feature = "set44");
++/// Whether p is 509.
++pub const NARROW: bool = cfg!(feature = "p509");
++/// Cells of the rounding.
++pub const CELLS: u32 = SET.params().cells;
++/// Bits of a coefficient of the nonce.
++pub const NONCE_BITS: usize = SET.params().z_bits as usize;
++/// Bits that Top opens for a place.
++pub const TOP_BITS: usize = SET.params().w_bits as usize;
++/// Products of Mark for a slot of part number part.
++pub const fn mark_rows(part: usize) -> usize {
++    if ELEVEN && part == 0 { HIGH_ENTRIES } else { 3 }
++}
++/// Rows of the matrix.
++pub const ROWS: usize = SET.params().k;
++/// Columns of the matrix.
++pub const COLS: usize = SET.params().l;
++/// Places of the kept part.
++pub const KEPT: usize = 256 * (COLS - 2);
+ /// G = 2 gamma_2.
+-pub const G: u32 = 523776;
++pub const G: u32 = 2 * SET.params().gamma2;
+ /// gamma_1.
+-pub const GAMMA1: u32 = 1 << 19;
+-/// beta.
+-pub const BETA: u32 = 196;
++pub const GAMMA1: u32 = SET.params().gamma1;
++/// beta, or a value far too low as a control.
++pub const BETA: u32 = if cfg!(feature = "wrong-beta") { 40 } else { SET.params().beta };
+ /// Bits of a summand of a gate.
+-pub const GATE_BITS: usize = 10;
++pub const GATE_BITS: usize = if cfg!(feature = "short-gates") { 8 + ELEVEN as usize } else { 10 };
+ /// Places of the low part, and of a gate.
+-pub const LOW: usize = 1536;
++pub const LOW: usize = 256 * ROWS;
+ /// Coefficients of the key, those of s_1 first.
+-pub const KEY: usize = 2816;
++pub const KEY: usize = 256 * (ROWS + COLS);
+ /// Entries of the table A of a slot.
+-pub const HIGH_ENTRIES: usize = 34;
++pub const HIGH_ENTRIES: usize = (1 << (seed_engine::fp::BITS - 5)) + 2;
+ /// Entries of B.
+ pub const LOW_ENTRIES: usize = 32;
+@@ -35,5 +67,5 @@ pub enum Kind {
+     /// The low part w.
+     Low,
+-    /// The kept part K, the first three polynomials of the nonce.
++    /// The kept part K, all polynomials of the nonce but the last two.
+     Kept,
+     /// The fresh part F, the other two.
+@@ -59,9 +91,42 @@ pub struct Shape {
+     pub caps: [usize; 5],
+     /// The caps of the first 1, 2, ... children of the root, and then zeros.
+-    pub prefixes: [usize; 6],
++    pub prefixes: [usize; 8],
++}
++
++/// A list, and then zeros.
++#[cfg(any(feature = "set87", feature = "set44"))]
++fn padded<const N: usize>(list: &[usize]) -> [usize; N] {
++    core::array::from_fn(|i| if i < list.len() { list[i] } else { 0 })
+ }
+ 
+ impl Kind {
+     /// Its shape.
++    #[cfg(any(feature = "set87", feature = "set44"))]
++    pub fn shape(self) -> Shape {
++        let (places, slots, inner, outer, fans, caps, prefixes): (_, _, _, _, &[usize], &[usize], &[usize]) =
++            match self {
++                Kind::Low if ELEVEN => {
++                    (LOW, 28, 5, 5, &[2, 2, 2, 2, 8], &[8, 10, 12, 14, 16], &[16, 19, 22, 24, 26, 27, 28, 28])
++                }
++                _ if ELEVEN => (512, 19, 5, 4, &[2, 2, 4, 4], &[8, 9, 11, 14], &[14, 17, 19, 19]),
++                Kind::Low if NARROW => {
++                    (LOW, 22, 6, 5, &[2, 2, 2, 4, 8], &[7, 8, 9, 11, 14], &[14, 16, 18, 19, 21, 22, 22, 22])
++                }
++                Kind::Kept if NARROW => {
++                    (KEPT, 16, 6, 5, &[2, 2, 2, 4, 5], &[7, 8, 8, 9, 12], &[12, 14, 15, 16, 16])
++                }
++                Kind::Fresh if NARROW => (512, 12, 5, 4, &[4, 4, 4], &[7, 8, 10], &[10, 12, 12, 12]),
++                Kind::Low => {
++                    (LOW, 32, 6, 5, &[2, 2, 2, 4, 8], &[8, 10, 11, 13, 18], &[18, 21, 24, 27, 29, 31, 32, 32])
++                }
++                Kind::Kept => (KEPT, 21, 6, 5, &[2, 2, 2, 4, 5], &[8, 9, 10, 11, 15], &[15, 18, 20, 21, 21]),
++                Kind::Fresh => (512, 16, 5, 4, &[2, 2, 4, 4], &[7, 9, 10, 13], &[13, 15, 16, 16]),
++            };
++        let (levels, fans, caps, prefixes) = (fans.len() - 1, padded(fans), padded(caps), padded(prefixes));
++        Shape { places, slots, inner, outer, levels, fans, caps, prefixes }
++    }
++
++    /// Its shape.
++    #[cfg(not(any(feature = "set87", feature = "set44")))]
+     pub fn shape(self) -> Shape {
+         match self {
+@@ -74,5 +139,5 @@ impl Kind {
+                 fans: [2, 2, 2, 4, 6],
+                 caps: [8, 9, 11, 12, 17],
+-                prefixes: [17, 20, 23, 25, 26, 26],
++                prefixes: [17, 20, 23, 25, 26, 26, 0, 0],
+             },
+             Kind::Kept => Shape {
+@@ -84,5 +149,5 @@ impl Kind {
+                 fans: [2, 2, 2, 4, 3],
+                 caps: [7, 8, 10, 11, 14],
+-                prefixes: [14, 17, 17, 0, 0, 0],
++                prefixes: [14, 17, 17, 0, 0, 0, 0, 0],
+             },
+             Kind::Fresh => Shape {
+@@ -94,5 +159,5 @@ impl Kind {
+                 fans: [2, 2, 4, 4, 0],
+                 caps: [7, 8, 9, 12, 0],
+-                prefixes: [12, 14, 15, 15, 0, 0],
++                prefixes: [12, 14, 15, 15, 0, 0, 0, 0],
+             },
+         }
+--- a/yedoma/src/rule.rs
++++ b/yedoma/src/rule.rs
+@@ -57,5 +57,5 @@ pub struct Limits {
+ impl Limits {
+     /// All rules.
+-    pub const ALL: Limits = Limits { without: 0, engine: 0, hints: 55 };
++    pub const ALL: Limits = Limits { without: 0, engine: 0, hints: crate::profile::SET.params().omega };
+ 
+     /// Whether a rule holds.
+--- a/yedoma/src/sign.rs
++++ b/yedoma/src/sign.rs
+@@ -13,8 +13,8 @@ use crate::profile::MOST_AT_ONCE;
+ use crate::profile::Profile;
+ use crate::profile::panel;
++use crate::profile::{COLS, ELEVEN, ROWS, SET, TOP_BITS, mark_rows};
+ use crate::rule;
+ use crate::rule::Limits;
+ use mldsa::Poly;
+-use mldsa::Set::MlDsa65;
+ use mldsa::ring;
+ use seed_engine::Set;
+@@ -37,5 +37,5 @@ use seed_engine::run::Run;
+ pub const PARTS: [Kind; 3] = [Kind::Low, Kind::Kept, Kind::Fresh];
+ /// Coefficients of a nonce.
+-pub const NONCE: usize = 1280;
++pub const NONCE: usize = 256 * COLS;
+ 
+ /// The positions in the streams of an attempt. Fetch takes one for each part, and the checks one each. Open places
+@@ -172,4 +172,15 @@ impl Facts {
+     }
+ 
++    /// The same for all slots, in runs that fit a group of the check.
++    pub fn pieces(&self, p: &Profile, part: usize) -> Vec<(usize, Vec<usize>)> {
++        let mut out = Vec::new();
++        for s in 0..p.slots {
++            let held = self.held_in(p, part, s);
++            let size = held.len().div_ceil(held.len().div_ceil(seed_engine::fp::DEGREE));
++            out.extend(held.chunks(size).map(|c| (s, c.to_vec())));
++        }
++        out
++    }
++
+     /// The slots in which Low and Release have parts, rising.
+     pub fn slots(&self) -> Vec<usize> {
+@@ -259,5 +270,5 @@ pub struct Try {
+     pub top: Vec<Public>,
+     /// w_1.
+-    pub w1: [Poly; 6],
++    pub w1: [Poly; ROWS],
+     /// The commitment hash.
+     pub c_tilde: [u8; 64],
+@@ -271,5 +282,12 @@ pub struct Try {
+ 
+ /// Writes count lanes of a reply, from lane number lane on, into the digits of places from first on.
+-pub fn put_lanes(w1: &mut [Poly; 6], bits: &[u64], lane: usize, count: usize, first: usize, places: usize) {
++pub fn put_lanes(
++    w1: &mut [Poly; ROWS],
++    bits: &[u64],
++    lane: usize,
++    count: usize,
++    first: usize,
++    places: usize,
++) {
+     for l in 0..count {
+         let n = first + (lane + l) % places;
+@@ -286,11 +304,12 @@ pub fn put_held(v: &mut [u32], held: &[usize], values: &[u32]) {
+ 
+ /// Writes reply number i of Top into w_1.
+-fn read_piece<S: Shown>(p: &Profile, top: &[Public], i: usize, shown: &S, w1: &mut [Poly; 6]) {
++fn read_piece<S: Shown>(p: &Profile, top: &[Public], i: usize, shown: &S, w1: &mut [Poly; ROWS]) {
+     let (pieces, (first, places)) = (top.len() / p.slots, p.top(i % p.slots));
+-    let (from, to) = (cut(4 * places, i % pieces, pieces), cut(4 * places, i % pieces + 1, pieces));
++    let (from, to) =
++        (cut(TOP_BITS * places, i % pieces, pieces), cut(TOP_BITS * places, i % pieces + 1, pieces));
+     put_lanes(w1, shown.bits(top[i]), from, to - from, first, places);
+ }
+ 
+-fn read_top<S: Shown>(p: &Profile, top: &[Public], shown: &S, w1: &mut [Poly; 6]) {
++fn read_top<S: Shown>(p: &Profile, top: &[Public], shown: &S, w1: &mut [Poly; ROWS]) {
+     for i in 0..top.len() {
+         read_piece(p, top, i, shown, w1);
+@@ -300,7 +319,7 @@ fn read_top<S: Shown>(p: &Profile, top: &[Public], shown: &S, w1: &mut [Poly; 6]
+ /// v of a part, by slot of the test, from the replies of Shift in the slots of the engine.
+ fn shifted<S: Shown>(p: &Profile, facts: &Facts, part: usize, shift: &[Public], shown: &S) -> Vec<u32> {
+-    let mut v = vec![0; PARTS[part].shape().slots];
++    let (mut v, pieces) = (vec![0; PARTS[part].shape().slots], facts.pieces(p, part));
+     for s in 0..shift.len() {
+-        put_held(&mut v, &facts.held_in(p, part, s), shown.residues(shift[s]));
++        put_held(&mut v, &pieces[s].1, shown.residues(shift[s]));
+     }
+     v
+@@ -308,11 +327,23 @@ fn shifted<S: Shown>(p: &Profile, facts: &Facts, part: usize, shift: &[Public],
+ 
+ impl Try {
+-    /// Reads w_1 and forms the challenge. False if SampleInBall runs out of bytes.
+-    fn hash<S: Shown>(&mut self, p: &Profile, mu: &[u8; 64], shown: &S) -> bool {
++    /// Reads w_1 and forms the challenge. False if SampleInBall runs out of bytes, or if four bits have no name. On 44
++    /// cells the test on c t_0, which reads public values only, can drop the attempt.
++    fn hash<S: Shown>(&mut self, group: &Group, mu: &[u8; 64], shown: &S) -> bool {
++        let (p, mut named) = (&group.profile, true);
+         read_top(p, &self.top, shown, &mut self.w1);
+-        self.c_tilde = mldsa::hash::commitment_hash(MlDsa65, mu, &self.w1);
+-        let (c, good) = mldsa::sample::try_challenge(MlDsa65, &self.c_tilde);
++        if ELEVEN {
++            for x in self.w1.as_flattened_mut() {
++                let name = crate::lines::narrow::name(&p.code(), *x >> 2);
++                named &= name.is_some();
++                *x = *x & 3 | name.unwrap_or(0) << 2;
++            }
++        }
++        self.c_tilde = mldsa::hash::commitment_hash(SET, mu, &self.w1);
++        let (c, good) = mldsa::sample::try_challenge(SET, &self.c_tilde);
+         self.c = c;
+-        good
++        if ELEVEN {
++            self.alive &= hint_shifts(group, &c).iter().all(|e| e.unsigned_abs() < SET.params().gamma2);
++        }
++        good & named
+     }
+ 
+@@ -412,5 +443,5 @@ pub fn in_doubt(count: &Count) -> Option<usize> {
+ fn hint_shifts(group: &Group, c: &Poly) -> Vec<i32> {
+     let mut out = Vec::with_capacity(LOW);
+-    for i in 0..6 {
++    for i in 0..ROWS {
+         let t0 = mldsa::round::power2rounds(&group.t[i]).1;
+         out.extend_from_slice(&ring::challenge_times(c, &t0));
+@@ -471,5 +502,5 @@ impl Script {
+     /// The slot, the first lane, the count and the senders of piece i of Top.
+     fn piece(&self, i: usize, pieces: usize, approvers: Set, fixed: bool) -> (usize, usize, usize, Set) {
+-        let (p, count) = (&self.p, 4 * self.p.top(i % self.p.slots).1);
++        let (p, count) = (&self.p, TOP_BITS * self.p.top(i % self.p.slots).1);
+         #[cfg(feature = "sealed")]
+         let approvers = if p.sealed() { self.online } else { approvers };
+@@ -510,5 +541,5 @@ impl Script {
+         self.program.tag(rule::TOP_ROWS);
+         let parts = [Places::default(), Places::default(), Places::default()];
+-        let (w1, c_tilde, c) = ([[0; 256]; 6], [0; 64], [0; 256]);
++        let (w1, c_tilde, c) = ([[0; 256]; ROWS], [0; 64], [0; 256]);
+         self.tries.push(Try { facts, top, w1, c_tilde, c, parts, alive: true });
+     }
+@@ -542,5 +573,5 @@ impl Script {
+                 out.push((a, side));
+             }
+-            if self.tries[a].alive && side == 1 {
++            if self.tries[a].alive && side == !cfg!(feature = "early") as usize {
+                 out.push((a, 2));
+             }
+@@ -550,19 +581,17 @@ impl Script {
+ 
+     /// Reads w_1 and forms the challenge. False if SampleInBall runs out of bytes.
+-    fn hash<S: Shown>(&mut self, shown: &S) -> bool {
++    fn hash<S: Shown>(&mut self, group: &Group, shown: &S) -> bool {
+         let mut whole = true;
+         for a in 0..self.tries.len() {
+-            whole &= self.tries[a].hash(&self.p, &self.mu, shown);
++            whole &= self.tries[a].hash(group, &self.mu, shown);
+         }
+-        whole
++        whole && !self.living(0).is_empty()
+     }
+ 
+-    /// The wires of Fetch on a part in slot s, and its place if keep is set.
+-    fn fetch_in(&mut self, a: usize, part: usize, s: usize, keep: bool) {
+-        let (shape, cols) = (PARTS[part].shape(), self.tries[a].facts.held_in(&self.p, part, s).len());
++    /// The wires of Fetch on piece k of a part, on the shifts e, and its place if keep is set.
++    fn fetch_in(&mut self, a: usize, part: usize, (k, cols, e): (usize, usize, Wire), keep: bool) {
++        let shape = PARTS[part].shape();
+         let (rows, inner) = (shape.rows(), 1 << shape.inner);
+-        self.program.turn_to(s);
+-        let e = self.want(Ring::Short, shape.places, Want::Shifts(a, part, s));
+-        let b = self.want(Ring::Short, cols * inner, Want::Inner(a, part, s));
++        let b = self.want(Ring::Short, cols * inner, Want::Inner(a, part, k));
+         let dot = Dot { left: plain(e, inner), right: plain(b, inner), outer: 1, rows, cols, inner };
+         self.tries[a].parts[part].fetch.push(dot);
+@@ -576,6 +605,12 @@ impl Script {
+     fn fetch(&mut self, a: usize, part: usize, keep: bool) {
+         self.program.named(a, FETCH + part);
+-        for s in 0..self.p.slots {
+-            self.fetch_in(a, part, s, keep);
++        let (pieces, mut shifts) = (self.tries[a].facts.pieces(&self.p, part), Vec::new());
++        for k in 0..pieces.len() {
++            let s = pieces[k].0;
++            self.program.turn_to(s);
++            if shifts.len() == s {
++                shifts.push(self.want(Ring::Short, PARTS[part].shape().places, Want::Shifts(a, part, s)));
++            }
++            self.fetch_in(a, part, (k, pieces[k].1.len(), shifts[s]), keep);
+         }
+         self.program.tag(rule::FETCH_ROWS);
+@@ -588,14 +623,15 @@ impl Script {
+         }
+         self.program.named(a, OPEN);
+-        for s in 0..self.p.slots {
+-            self.shift_in(a, part, s);
++        let pieces = self.tries[a].facts.pieces(&self.p, part);
++        for k in 0..pieces.len() {
++            self.program.turn_to(pieces[k].0);
++            self.shift_in(a, part, k);
+         }
+         self.program.tag(rule::SHIFT_ROWS);
+     }
+ 
+-    /// The same in slot s.
++    /// The same on piece s.
+     fn shift_in(&mut self, a: usize, part: usize, s: usize) {
+         let fetch = self.tries[a].parts[part].fetch[s];
+-        self.program.turn_to(s);
+         let left = plain(self.want(Ring::Short, fetch.rows * fetch.cols, Want::Outer(a, part, s)), 0);
+         let zeta = self.want(Ring::Short, fetch.cols, Want::Masks(a, part, s));
+@@ -616,6 +652,7 @@ impl Script {
+     fn keep_late(&mut self, a: usize, part: usize) {
+         self.program.named(a, FETCH + part);
+-        for s in 0..self.p.slots {
+-            self.program.turn_to(s);
++        let pieces = self.tries[a].facts.pieces(&self.p, part);
++        for s in 0..pieces.len() {
++            self.program.turn_to(pieces[s].0);
+             let y = self.program.late(self.tries[a].parts[part].early[s], self.done);
+             self.tries[a].parts[part].fetched.push(y);
+@@ -640,8 +677,8 @@ impl Script {
+         self.program.named(a, OPEN);
+         self.program.turn_to(facts.bits[part]);
+-        let left = plain(self.want(Ring::Bit, 3 * count, Want::Mark(a, part, 0)), 0);
+-        let right = plain(self.want(Ring::Bit, 3 * count, Want::Mark(a, part, 1)), 0);
++        let left = plain(self.want(Ring::Bit, mark_rows(part) * count, Want::Mark(a, part, 0)), 0);
++        let right = plain(self.want(Ring::Bit, mark_rows(part) * count, Want::Mark(a, part, 1)), 0);
+         let linear = self.want(Ring::Bit, count, Want::Mark(a, part, 2));
+-        let dot = Dot { left, right, outer: count, rows: 1, cols: 1, inner: 3 };
++        let dot = Dot { left, right, outer: count, rows: 1, cols: 1, inner: mark_rows(part) };
+         let mark = self.program.open_dot(dot, Some(linear), self.online, self.done);
+         self.tries[a].parts[part].mark = Some(mark);
+@@ -872,5 +909,5 @@ impl Script {
+         match self.stage {
+             Stage::Top => {
+-                let whole = self.hash(shown);
++                let whole = self.hash(group, shown);
+                 if whole {
+                     self.enter(0);
+--- a/yedoma/src/sort.rs
++++ b/yedoma/src/sort.rs
+@@ -13,4 +13,6 @@ use crate::gates::xor;
+ use crate::profile::Kind;
+ use crate::profile::Shape;
++use crate::profile::{ELEVEN, NARROW};
++use seed_engine::fp::BITS;
+ 
+ #[cfg(test)]
+@@ -509,6 +511,7 @@ fn within<C: Gates>(
+ }
+ 
+-/// Step 9: nu' and the mark of the lone point.
+-fn trim<C: Gates>(
++/// Step 9: nu', the mark of the lone point and the words of the mask.
++#[allow(clippy::type_complexity)]
++pub(crate) fn trim<C: Gates>(
+     c: &mut C,
+     kind: Kind,
+@@ -516,5 +519,8 @@ fn trim<C: Gates>(
+     nu: Bit<C::Wire>,
+     ok: Bit<C::Wire>,
+-) -> (Bit<C::Wire>, Bit<C::Wire>) {
++) -> (Bit<C::Wire>, Bit<C::Wire>, Vec<Bit<C::Wire>>) {
++    if NARROW {
++        return narrow(c, kind, payload, nu, ok);
++    }
+     let mut factors = vec![ok];
+     for i in 2..9 {
+@@ -529,5 +535,49 @@ fn trim<C: Gates>(
+         lone = mul(c, zero, borrow);
+     }
+-    (xor(c, &[nu, cut, lone]), lone)
++    let mut words = payload[..9].to_vec();
++    words.push(payload[payload.len() - 1]);
++    words.push(if kind == Kind::Low { payload[9] } else { Bit::One });
++    (xor(c, &[nu, cut, lone]), lone, words)
++}
++
++/// The same for p = 509. The words of the mask are nine digits, one bit, and on 44 cells four more digits.
++#[allow(clippy::type_complexity)]
++fn narrow<C: Gates>(
++    c: &mut C,
++    kind: Kind,
++    x: &[Bit<C::Wire>],
++    nu: Bit<C::Wire>,
++    ok: Bit<C::Wire>,
++) -> (Bit<C::Wire>, Bit<C::Wire>, Vec<Bit<C::Wire>>) {
++    let (side, mut n) = (x[x.len() - 1], Vec::new());
++    let other = no(c, side);
++    if ELEVEN && kind == Kind::Low {
++        for i in 0..13 {
++            n.push(no(c, x[i]));
++        }
++        let (i0, p1, z) = (mul(c, side, n[12]), gates::every(c, &n[..5]), gates::every(c, &n[6..9]));
++        let q1 = place(c, &[(x[5], p1)], &[n[5]]);
++        let r1 = mul(c, z, q1);
++        let s1 = place(c, &[(x[9], r1)], &[n[9]]);
++        let (less, first, none) = (mul(c, n[10], s1), xor(c, &[side, i0]), xor(c, &[p1, q1, n[5]]));
++        let (cut, lone) =
++            (gates::every(c, &[less, first, ok]), gates::every(c, &[none, z, n[9], n[10], x[11], ok]));
++        let mut words = x[..9].to_vec();
++        words.extend_from_slice(&[n[11], x[9], x[10], i0, other]);
++        return (xor(c, &[nu, cut, lone]), lone, words);
++    }
++    let mut factors = x[2..8].to_vec();
++    factors.push(ok);
++    let (ones, pair) = (gates::every(c, &factors), mul(c, x[0], x[1]));
++    let any = xor(c, &[x[0], x[1], pair]);
++    let highest = mul(c, other, any);
++    let (cut, mut lone, mut words) = (mul(c, ones, highest), Bit::Zero, x[..8].to_vec());
++    if kind == Kind::Low {
++        let carry = mul(c, x[8], pair);
++        lone = mul(c, ones, carry);
++    }
++    words.extend_from_slice(&[other, if kind == Kind::Low { x[8] } else { Bit::Zero }]);
++    words.resize(if ELEVEN { 14 } else { 10 }, Bit::Zero);
++    (xor(c, &[nu, cut, lone]), lone, words)
+ }
+ 
+@@ -651,5 +701,5 @@ pub fn sort<C: Gates>(c: &mut C, kind: Kind, count: usize, flags: C::Wire, paylo
+     let picked = pick(c, each, &one, got, payload.len());
+     let (everywhere, over) = (join(c, &vec![ok; slots], count), no(c, ok));
+-    let (live, lone) = trim(c, kind, &picked, nu, Bit::Is(everywhere));
++    let (live, lone, picked) = trim(c, kind, &picked, nu, Bit::Is(everywhere));
+     let lambda = marked(c, (lone, over), zeros, count, each);
+     let payload = gates::wires(c, &picked, each);
+@@ -669,6 +719,7 @@ fn members<W: Copy>(list: &[W]) -> Vec<Bit<W>> {
+ pub fn tables<C: Gates>(c: &mut C, n: &[C::Wire], live: C::Wire) -> (Vec<C::Wire>, Vec<C::Wire>) {
+     let (lanes, root, digits) = (c.count(live), Bit::Is(live), members(n));
+-    let (low, mut high) = (gates::onehot(c, &digits[..5], Bit::One), gates::onehot(c, &digits[5..10], root));
+-    let top = mul(c, root, digits[10]);
++    let (low, mut high) =
++        (gates::onehot(c, &digits[..5], Bit::One), gates::onehot(c, &digits[5..BITS], root));
++    let top = mul(c, root, digits[BITS]);
+     let odd = mul(c, top, digits[5]);
+     let even = xor(c, &[top, odd]);
+--- a/yedoma/src/sort/tests.rs
++++ b/yedoma/src/sort/tests.rs
+@@ -26,5 +26,24 @@ struct Case {
+ 
+ fn width(kind: Kind) -> usize {
+-    if kind == Kind::Low { 11 } else { 10 }
++    if ELEVEN && kind == Kind::Low { 14 } else { BITS + (kind == Kind::Low) as usize }
++}
++
++/// The words of the mask for a payload.
++fn words(kind: Kind, x: u64) -> u64 {
++    let (bit, low) = (|i: usize| x >> i & 1, kind == Kind::Low);
++    let side = bit(width(kind) - 1);
++    if ELEVEN && low {
++        x & 511 | (1 - bit(11)) << 9 | (x >> 9 & 3) << 10 | (side & (1 - bit(12))) << 12 | (1 - side) << 13
++    } else if NARROW {
++        x & 255 | (1 - side) << 8 | (bit(8) & low as u64) << 9
++    } else {
++        x & 511 | side << 9 | (bit(9) | !low as u64) << 10
++    }
++}
++
++/// Whether the rounding can give a payload: a borrow comes with side 0, and a carry with side 1.
++fn possible(kind: Kind, x: u64) -> bool {
++    let (side, extra) = (x >> (width(kind) - 1), x >> if ELEVEN { 11 } else { BITS - 1 } & 1);
++    kind != Kind::Low || extra == 0 || side == (NARROW && !ELEVEN) as u64
+ }
+ 
+@@ -35,5 +54,8 @@ impl Case {
+         Case {
+             near,
+-            payload: (0..kind.shape().places).map(|_| coins.below(1 << width(kind)) as u64).collect(),
++            payload: core::iter::repeat_with(|| coins.below(1 << width(kind)) as u64)
++                .filter(|&x| possible(kind, x))
++                .take(kind.shape().places)
++                .collect(),
+         }
+     }
+@@ -53,4 +75,11 @@ impl Case {
+ /// Whether a payload is that of the lone point, and whether its value lies in the zone.
+ fn class(kind: Kind, payload: u64) -> (bool, bool) {
++    if ELEVEN && kind == Kind::Low {
++        let (low, lone) = (payload & 2047, payload & 4095 == 2048);
++        return (lone, !lone && !(payload >> 12 == 3 && low < 545));
++    } else if NARROW {
++        let lone = kind == Kind::Low && payload & 511 == 511;
++        return (lone, !lone && !(payload >> (width(kind) - 1) == 0 && payload & 255 > 252));
++    }
+     let (low, side) = (payload & 511, payload >> (width(kind) - 1));
+     let borrow = if kind == Kind::Low { payload >> 9 & 1 } else { 0 };
+@@ -82,8 +111,8 @@ fn wrong(c: &Clear, kind: Kind, cases: &[Case], out: &Sorted<Clear>) -> usize {
+             bad += match (case.fits(&s), case.near.get(j)) {
+                 (false, _) => (got.2, got.3) != (false, j == 0),
+-                (true, None) => got != (0, 0, false, false),
++                (true, None) => got != (0, words(kind, 0), false, false),
+                 (true, Some(&n)) => {
+                     let (lone, live) = class(kind, case.payload[n]);
+-                    got != (n as u64, case.payload[n], live, lone)
++                    got != (n as u64, words(kind, case.payload[n]), live, lone)
+                 }
+             } as usize;
+@@ -191,13 +220,13 @@ fn the_zone_is_trimmed() {
+         for i in 0..2 << width(kind) {
+             let value = i as u64 / 2;
+-            if value & 511 < 6 || value & 511 > 508 || (value & 511).is_power_of_two() {
++            let (low, cut) = (value & 255, value & 2047);
++            if low < 6 || low > 248 || low.is_power_of_two() || (540..550).contains(&cut) {
+                 let mut case = Case::new(kind, spread(5, s.places - 5, 2 + i % 2 * s.slots), &mut coins);
+                 case.payload.fill(value);
+-                // A borrow comes with side 0 only.
+-                cases.extend((kind != Kind::Low || value >> 9 != 3).then_some(case));
++                cases.extend(possible(kind, value).then_some(case));
+             }
+         }
+         let lone = cases.iter().filter(|c| class(kind, c.payload[0]).0).count();
+-        assert_eq!((check(kind, &cases), lone), (0, 2 * (kind == Kind::Low) as usize));
++        assert_eq!((check(kind, &cases), lone), (0, (2 << ELEVEN as usize) * (kind == Kind::Low) as usize));
+     }
+ }
+@@ -205,4 +234,5 @@ fn the_zone_is_trimmed() {
+ /// The control: a fault at any one place shows, so no place is idle and the tests above can fail.
+ #[test]
++#[cfg(not(any(feature = "p509", feature = "set87")))]
+ fn a_fault_at_each_place_shows() {
+     for kind in [Kind::Low, Kind::Fresh] {
+@@ -226,4 +256,5 @@ fn a_fault_at_each_place_shows() {
+ 
+ #[test]
++#[cfg(not(any(feature = "p509", feature = "set87")))]
+ fn counts_are_those_of_the_specification() {
+     let mut got = Vec::new();
+@@ -244,10 +275,12 @@ fn counts_are_those_of_the_specification() {
+ fn tables_are_one_hot() {
+     let mut c = Clear::default();
+-    let n: Vec<u64> = (0..2 * 1088).map(|i| i / 2).collect();
+-    let (digits, live) = (c.inputs(&n, 11, 0), c.input((0..2 * 1088).map(|i| i as u8 & 1).collect(), 0));
++    let rows = crate::profile::HIGH_ENTRIES;
++    let n: Vec<u64> = (0..64 * rows as u64).map(|i| i / 2).collect();
++    let (digits, live) =
++        (c.inputs(&n, BITS + 1, 0), c.input((0..64 * rows).map(|i| i as u8 & 1).collect(), 0));
+     let (a, b) = tables(&mut c, &digits, live);
+-    assert_eq!((a.len(), b.len(), c.kept / n.len()), (34, 32, 60));
++    assert_eq!((a.len(), b.len(), c.kept / n.len()), (rows, 32, if NARROW { 44 } else { 60 }));
+     for (l, &x) in n.iter().enumerate() {
+-        assert!((0..34).all(|h| c.bits(a[h])[l] == (l % 2 == 1 && x as usize / 32 == h) as u8));
++        assert!((0..rows).all(|h| c.bits(a[h])[l] == (l % 2 == 1 && x as usize / 32 == h) as u8));
+         assert!((0..32).all(|k| c.bits(b[k])[l] == (x as usize % 32 == k) as u8));
+     }
+--- a/yedoma/tests/common/mod.rs
++++ b/yedoma/tests/common/mod.rs
+@@ -4,5 +4,4 @@ use harness::meter::{Meter, Phase, Silence, To, all};
+ use harness::seed::Seeds;
+ use keys::Record;
+-use mldsa::Set::MlDsa65;
+ use seed_engine::Set;
+ use seed_engine::keys::{Keys, Long, Terms};
+@@ -11,5 +10,5 @@ use yedoma::coordinator::Turn;
+ use yedoma::import::{keep, split, take};
+ use yedoma::key::{Group, Share};
+-use yedoma::profile::Profile;
++use yedoma::profile::{Profile, SET};
+ use yedoma::{Abort, Approval, Coordinator, Party};
+ 
+@@ -65,9 +64,22 @@ pub fn terms(p: &Profile, long: Long) -> Terms {
+ /// ML-DSA.KeyGen on a seed.
+ pub fn stock_key(seed: &[u8; 32]) -> (Vec<u8>, zeroize::Zeroizing<Vec<u8>>) {
+-    let (mut pk, mut sk) = (vec![0; MlDsa65.pk_len()], zeroize::Zeroizing::new(vec![0; MlDsa65.sk_len()]));
+-    assert!(mldsa::keygen(MlDsa65, seed, &mut pk, &mut sk));
++    let (mut pk, mut sk) = (vec![0; SET.pk_len()], zeroize::Zeroizing::new(vec![0; SET.sk_len()]));
++    assert!(mldsa::keygen(SET, seed, &mut pk, &mut sk));
+     (pk, sk)
+ }
+ 
++/// Whether w - c s_2 = A z - c t passes the test of the standard's signer on its low bits, which no verifier makes.
++pub fn low_part_passes(group: &Group, sig: &[u8]) -> bool {
++    let x = SET.params();
++    let (mut z, mut h, mut w) = (vec![[0; 256]; x.l], vec![[false; 256]; x.k], vec![[0; 256]; x.k]);
++    assert!(mldsa::encode::sig_decode(SET, sig, &mut z, &mut h));
++    let c = mldsa::sample::challenge(SET, sig);
++    group.a.times(&z, &mut w);
++    (0..x.k).all(|i| {
++        mldsa::ring::sub_assign(&mut w[i], &mldsa::ring::multiply(&c, &group.t[i]));
++        mldsa::ring::signed_norm(&mldsa::round::low_bits(SET, &w[i])) < x.gamma2 - x.beta
++    })
++}
++
+ /// The public key that authenticates the links of the owner of imported keys.
+ pub const OWNER: &[u8] = &[9; 32];
+@@ -269,4 +281,8 @@ impl World {
+         m.attempts(self.coordinator.counts.started - before, 1);
+         m.signed_stock(&self.pk(), ctx, message, &sig);
++        assert!(
++            low_part_passes(self.parties[0].group(), &sig),
++            "the standard's signer refuses this low part"
++        );
+         Ok(sig)
+     }
+--- a/yedoma/tests/common/standard.rs
++++ b/yedoma/tests/common/standard.rs
+@@ -1,7 +1,6 @@
+ //! The standard's own pass on a given nonce.
+-use mldsa::Set::MlDsa65;
+ use mldsa::encode::SecretParts;
+ use mldsa::{Poly, ring, round};
+-use yedoma::profile::{BETA, G, GAMMA1};
++use yedoma::profile::{COLS, G, GAMMA1, LOW, ROWS, SET};
+ 
+ /// How a pass of the standard's loop ends.
+@@ -18,6 +17,6 @@ pub struct Pass {
+     pub end: End,
+     pub c: Poly,
+-    pub w1: [Poly; 6],
+-    pub z: [Poly; 5],
++    pub w1: [Poly; ROWS],
++    pub z: [Poly; COLS],
+     /// gamma_2 less the low part of A y - c s_2.
+     pub u: Vec<u32>,
+@@ -31,27 +30,28 @@ pub fn times<const N: usize>(c: &Poly, s: &[Poly]) -> [Poly; N] {
+ /// Lines 12 to 30 of Algorithm 7 of FIPS 204 on the nonce y, with the test on the low bits first.
+ pub fn pass(key: &SecretParts, mu: &[u8; 64], y: &[u32], omega: u32) -> Pass {
+-    let (mut w, mut z): (_, [Poly; 5]) = ([[0; 256]; 6], y.as_chunks().0.try_into().unwrap());
+-    mldsa::sample::expand_a(MlDsa65, &key.rho).times(&z, &mut w);
+-    let w1 = w.map(|w| round::high_bits(MlDsa65, &w));
+-    let c_tilde = mldsa::hash::commitment_hash(MlDsa65, mu, &w1);
+-    let c = mldsa::sample::challenge(MlDsa65, &c_tilde);
+-    let (cs1, cs2, ct0) = (times::<5>(&c, &key.s1), times::<6>(&c, &key.s2), times::<6>(&c, &key.t0));
+-    (0..5).for_each(|i| ring::add_assign(&mut z[i], &cs1[i]));
+-    (0..6).for_each(|i| ring::sub_assign(&mut w[i], &cs2[i]));
+-    let low = w.iter().map(|w| ring::signed_norm(&round::low_bits(MlDsa65, w))).max().unwrap();
++    let (mut w, mut z): (_, [Poly; COLS]) = ([[0; 256]; ROWS], y.as_chunks().0.try_into().unwrap());
++    mldsa::sample::expand_a(SET, &key.rho).times(&z, &mut w);
++    let w1 = w.map(|w| round::high_bits(SET, &w));
++    let c_tilde = mldsa::hash::commitment_hash(SET, mu, &w1);
++    let c = mldsa::sample::challenge(SET, &c_tilde);
++    let (cs1, cs2, ct0) =
++        (times::<COLS>(&c, &key.s1), times::<ROWS>(&c, &key.s2), times::<ROWS>(&c, &key.t0));
++    (0..COLS).for_each(|i| ring::add_assign(&mut z[i], &cs1[i]));
++    (0..ROWS).for_each(|i| ring::sub_assign(&mut w[i], &cs2[i]));
++    let low = w.iter().map(|w| ring::signed_norm(&round::low_bits(SET, w))).max().unwrap();
+     let at = |n: usize| ring::sub(G / 2 + G * w1[n / 256][n % 256], w[n / 256][n % 256]);
+-    let (u, before) = ((0..1536).map(at).collect(), w.map(|w| round::high_bits(MlDsa65, &w)));
+-    (0..6).for_each(|i| ring::add_assign(&mut w[i], &ct0[i]));
++    let (u, before) = ((0..LOW).map(at).collect(), w.map(|w| round::high_bits(SET, &w)));
++    (0..ROWS).for_each(|i| ring::add_assign(&mut w[i], &ct0[i]));
+     let h: Vec<_> =
+-        (0..6).map(|i| round::differences(&round::high_bits(MlDsa65, &w[i]), &before[i])).collect();
+-    let (hints, mut sig) = (mldsa::encode::hint_weight(&h, 6), vec![0; MlDsa65.sig_len()]);
+-    let end = if low >= G / 2 - BETA {
++        (0..ROWS).map(|i| round::differences(&round::high_bits(SET, &w[i]), &before[i])).collect();
++    let (hints, mut sig) = (mldsa::encode::hint_weight(&h, ROWS), vec![0; SET.sig_len()]);
++    let end = if low >= G / 2 - SET.params().beta {
+         End::Low
+-    } else if ring::vector_norm(&z, 5) >= GAMMA1 - BETA {
++    } else if ring::vector_norm(&z, COLS) >= GAMMA1 - SET.params().beta {
+         End::Z
+-    } else if hints > omega {
++    } else if hints > omega || ring::vector_norm(&ct0, ROWS) >= G / 2 {
+         End::Hints
+     } else {
+-        assert!(mldsa::encode::sig_encode(MlDsa65, &c_tilde, &z, &h, &mut sig));
++        assert!(mldsa::encode::sig_encode(SET, &c_tilde, &z, &h, &mut sig));
+         End::Signed(sig)
+     };
+--- a/yedoma/tests/count.rs
++++ b/yedoma/tests/count.rs
+@@ -11,5 +11,5 @@ const B: i32 = BETA as i32;
+ /// The verdict that the table of the reply v gives on the number n.
+ fn marks(v: u32) -> Vec<bool> {
+-    let t = table(v);
++    let t = table(v, false);
+     assert!(t.rows.len() <= 3 && t.rows.iter().all(|&(h, _)| t.full >> h & 1 == 0));
+     let row = |h| t.rows.iter().find(|r| r.0 == h).map_or(0, |r| r.1);
+--- a/yedoma/tests/released.rs
++++ b/yedoma/tests/released.rs
+@@ -6,5 +6,4 @@ use common::standard::{End, pass};
+ use common::{Fail, World};
+ use harness::{Meter, seed::Seeds};
+-use mldsa::Set::MlDsa65;
+ use mldsa::encode::{SecretParts, sig_decode};
+ use mldsa::{MAX_K, MAX_L, ring};
+@@ -12,14 +11,15 @@ use seed_engine::keys::Long;
+ use seed_engine::{fp, fq, wire};
+ use yedoma::key::{GROUP_BYTES, Share};
+-use yedoma::profile::{BETA, G, GAMMA1, KEY, Profile};
++use yedoma::profile::{BETA, COLS, ELEVEN, G, GAMMA1, KEY, LOW, Profile, ROWS, SET};
+ 
+ /// The key from the stored shares. Each f + 1 holders in a row give it, modulo q and in each slot modulo p.
+ fn opened(shares: &[Share]) -> SecretParts {
+     let (g, stored) = (shares[0].group(), shares.iter().map(Share::encode).collect::<Vec<_>>());
+-    let (p, long) = (g.profile, wire::bytes(KEY, 23));
++    let (p, long, short) = (g.profile, wire::bytes(KEY, 23), wire::bytes(KEY, fp::BITS));
+     let points = |j: usize, s: usize| match s {
+         0 => wire::take_values(&stored[j][GROUP_BYTES + 1..][..long], KEY, 23).unwrap(),
+         _ => {
+-            wire::take_values(&stored[j][GROUP_BYTES + 1 + long + (s - 1) * 3520..][..3520], KEY, 10).unwrap()
++            wire::take_values(&stored[j][GROUP_BYTES + 1 + long + (s - 1) * short..][..short], KEY, fp::BITS)
++                .unwrap()
+         }
+     };
+@@ -37,6 +37,6 @@ fn opened(shares: &[Share]) -> SecretParts {
+     };
+     let s = open(0, 0);
+-    let short: Vec<_> = s.iter().map(|&x| ring::centre(x).rem_euclid(1021) as u32).collect();
+-    assert!(s.iter().all(|&x| ring::centre(x).abs() <= 4));
++    let short: Vec<_> = s.iter().map(|&x| ring::centre(x).rem_euclid(fp::MOD as i32) as u32).collect();
++    assert!(s.iter().all(|&x| ring::centre(x).unsigned_abs() <= SET.params().eta));
+     for from in 0..p.n - p.f {
+         assert!(open(from, 0) == s && (1..=p.slots).all(|slot| open(from, slot) == short));
+@@ -44,9 +44,9 @@ fn opened(shares: &[Share]) -> SecretParts {
+     let (s1, s2, t0) = ([[0; 256]; MAX_L], [[0; 256]; MAX_K], [[0; 256]; MAX_K]);
+     let mut key = SecretParts { rho: g.pk[..32].try_into().unwrap(), key: [0; 32], tr: g.tr, s1, s2, t0 };
+-    key.s1.as_flattened_mut()[..1280].copy_from_slice(&s[..1280]);
+-    key.s2.as_flattened_mut()[..1536].copy_from_slice(&s[1280..]);
+-    let mut t = [[0; 256]; 6];
+-    g.a.times(&key.s1[..5], &mut t);
+-    for i in 0..6 {
++    key.s1.as_flattened_mut()[..KEY - LOW].copy_from_slice(&s[..KEY - LOW]);
++    key.s2.as_flattened_mut()[..LOW].copy_from_slice(&s[KEY - LOW..]);
++    let mut t = [[0; 256]; ROWS];
++    g.a.times(&key.s1[..COLS], &mut t);
++    for i in 0..ROWS {
+         ring::add_assign(&mut t[i], &key.s2[i]);
+         key.t0[i] = ring::lifted(&mldsa::round::power2rounds(&t[i]).1);
+@@ -56,4 +56,13 @@ fn opened(shares: &[Share]) -> SecretParts {
+ }
+ 
++/// The chances that an attempt signs, and that it spends its kept part.
++const RATES: (f64, f64) = match (ELEVEN, ROWS, cfg!(feature = "early")) {
++    (true, ..) => (0.2293, 0.3162),
++    (_, 8, true) => (0.2560, 0.3463),
++    (_, 8, false) => (0.2560, 0.3895),
++    (_, _, true) => (0.1946, 0.2605),
++    _ => (0.1946, 0.3157),
++};
++
+ /// Whether a count lies within five deviations of its mean.
+ fn near(count: usize, of: usize, chance: f64) -> bool {
+@@ -77,11 +86,11 @@ fn signs(p: &Profile, meter: &dyn Fn() -> Meter, size: usize, batches: u64, seed
+             end => end.unwrap(),
+         };
+-        let (mut z, mut h) = ([[0; 256]; 5], [[false; 256]; 6]);
+-        assert!(sig_decode(MlDsa65, &sig, &mut z, &mut h));
+-        let c = mldsa::sample::challenge(MlDsa65, &sig[..48]);
++        let (mut z, mut h) = ([[0; 256]; COLS], [[false; 256]; ROWS]);
++        assert!(sig_decode(SET, &sig, &mut z, &mut h));
++        let c = mldsa::sample::challenge(SET, &sig);
+         let mut y = z;
+-        (0..5).for_each(|i| ring::sub_assign(&mut y[i], &ring::multiply(&c, &key.s1[i])));
++        (0..COLS).for_each(|i| ring::sub_assign(&mut y[i], &ring::multiply(&c, &key.s1[i])));
+         let mu = mldsa::hash::mu(&key.tr, b"", &message).unwrap();
+-        let x = pass(&key, &mu, y.as_flattened(), 55);
++        let x = pass(&key, &mu, y.as_flattened(), SET.params().omega as u32);
+         assert!(x.end == End::Signed(sig), "signature {signed}");
+         let (z, u) = (z.as_flattened().iter().map(|&z| ring::centre(z)), x.u.iter().map(|&u| u as i32));
+@@ -102,7 +111,7 @@ fn as_in_the_standard(all: &[Counts]) {
+     let [signed, tries, kept] = [0, 1, 2].map(|i| all.iter().map(|x| x.0[i]).sum());
+     let ends: [usize; 8] = std::array::from_fn(|i| all.iter().map(|x| x.1[i]).sum());
+-    assert!(near(signed, tries, 0.1946) && near(kept, tries, 0.3157), "{all:?}");
++    assert!(near(signed, tries, RATES.0) && near(kept, tries, RATES.1), "{all:?}");
+     for (i, &count) in ends.iter().enumerate() {
+-        let ((places, bound), zone) = ([(1280, GAMMA1), (1536, G / 2)][i / 4], [512, 8192][i / 2 % 2]);
++        let ((places, bound), zone) = ([(KEY - LOW, GAMMA1), (LOW, G / 2)][i / 4], [512, 8192][i / 2 % 2]);
+         let chance = (zone - BETA) as f64 / (2 * (bound - BETA) - 1) as f64;
+         assert!(near(count, places * signed, chance), "{ends:?}");
+--- a/yedoma/tests/sorting.rs
++++ b/yedoma/tests/sorting.rs
+@@ -25,4 +25,9 @@ fn payload(kind: Kind, n: usize, a: usize) -> u64 {
+ }
+ 
++/// The words of the mask for a payload: nine digits, the side, and the borrow, which is 1 for a nonce.
++fn words(kind: Kind, x: u64) -> u64 {
++    if kind == Kind::Low { x & 511 | x >> 10 << 9 | (x >> 9 & 1) << 10 } else { x | 1 << 10 }
++}
++
+ fn parts(c: &mut Builder, kind: Kind, slot: usize, count: usize) -> Parts {
+     let (s, width) = (kind.shape(), if kind == Kind::Low { 11 } else { 10 });
+@@ -111,7 +116,7 @@ fn sorts(n: usize, f: usize, slots: usize, counts: [usize; 3]) {
+                 Some(&at) => assert_eq!(
+                     (get(&p.out.place), get(&p.out.payload), marks),
+-                    (at as u64, payload(p.kind, at, a), 1)
++                    (at as u64, words(p.kind, payload(p.kind, at, a)), 1)
+                 ),
+-                None => assert_eq!((get(&p.out.place), get(&p.out.payload), marks), (0, 0, 0)),
++                None => assert_eq!((get(&p.out.place), get(&p.out.payload), marks), (0, words(p.kind, 0), 0)),
+             }
+         }

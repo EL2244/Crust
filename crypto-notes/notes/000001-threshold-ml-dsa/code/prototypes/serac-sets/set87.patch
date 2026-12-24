@@ -1,0 +1,1998 @@
+diff --git a/nunatak-cores/src/key.rs b/nunatak-cores/src/key.rs
+--- a/nunatak-cores/src/key.rs
++++ b/nunatak-cores/src/key.rs
+@@ -105,12 +105,12 @@ pub fn recorded(keys: &Keys, dealer: Option<&[u8]>, kems: &[Vec<u8>]) -> bool {
+ }
+ 
+-/// The element of F in slot s of eleven transforms: five of a nonce's kind, then six of a core's kind.
++/// The element of F in slot s of eleven transforms, those of first and then those of second.
+ pub fn slot(first: &[Poly], second: &[Poly], s: usize) -> F {
+     let mut out = [0; DEGREE];
+-    for i in 0..5 {
++    for i in 0..first.len() {
+         out[i] = first[i][s];
+     }
+-    for i in 0..6 {
+-        out[5 + i] = second[i][s];
++    for i in 0..second.len() {
++        out[first.len() + i] = second[i][s];
+     }
+     F(out)
+diff --git a/nunatak-cores/src/profile.rs b/nunatak-cores/src/profile.rs
+--- a/nunatak-cores/src/profile.rs
++++ b/nunatak-cores/src/profile.rs
+@@ -16,7 +16,7 @@ pub const BOUND: i64 = 524091;
+ const VERSION: u8 = 1;
+ /// Places of a nonce.
+-pub const NONCE: usize = 1280;
++pub const NONCE: usize = 1792;
+ /// Places of a core.
+-pub const CORE: usize = 1536;
++pub const CORE: usize = 2048;
+ /// The most attempts of a batch.
+ pub const MOST_ATTEMPTS: usize = 64;
+diff --git a/seed-engine/src/roots.rs b/seed-engine/src/roots.rs
+--- a/seed-engine/src/roots.rs
++++ b/seed-engine/src/roots.rs
+@@ -154,4 +154,23 @@ fn thirds(points: &[u32], kept: &[u32], cubes: &[u32], count: usize) -> Result<Z
+ }
+ 
++/// The points of [t = 1] = (t + t^2) / 2 for the trits t that trits gave on the same residues. With r the root that a
++/// residue a names, t^2 = (2 - r - r^2) / 3.
++pub fn ones(
++    points: &[u32],
++    kept: &[u32],
++    cubes: &[u32],
++    trits: &[u32],
++) -> Result<Zeroizing<Vec<u32>>, Abort> {
++    let (pick, inverse) = (picks(cubes, trits.len(), Q as u64)?, powers(cubes, Q - 1 - 1862315));
++    let (mut out, third, half) =
++        (Zeroizing::new(Vec::with_capacity(trits.len())), fq::inverse(3), fq::inverse(2));
++    for i in 0..trits.len() {
++        let t = inverse[pick[i]];
++        let both = ring::mul(ring::add(points[pick[i]], ring::mul(kept[pick[i]], t)), t);
++        out.push(ring::mul(ring::add(ring::mul(ring::sub(2, both), third), trits[i]), half));
++    }
++    Ok(out)
++}
++
+ #[cfg(test)]
+ mod tests {
+diff --git a/seed-engine/src/roots/wide.rs b/seed-engine/src/roots/wide.rs
+--- a/seed-engine/src/roots/wide.rs
++++ b/seed-engine/src/roots/wide.rs
+@@ -79,4 +79,33 @@ pub fn trits(
+ }
+ 
++/// The power of a fifth power that is one of its roots, and the weights on a fifth root of 1 and its powers that give
++/// a value in [-2, 2].
++const FIFTH: u64 = 14_499_381_824_717;
++const FIVE: [u64; 4] =
++    [328_116_083_070_366, 6_678_158_738_984, P - 6_678_158_738_984, P - 328_116_083_070_366];
++
++/// The points of count values in [-2, 2], from the points of a to a^4 and the opened a^5. Test unless each opened
++/// value is a fifth power, and if spares run out.
++pub fn fifths(powers: [&[u64]; 4], opened: &[u64], count: usize) -> Result<Zeroizing<Vec<u64>>, Abort> {
++    let (pick, mut inverse, mut wrong) = (picks(opened, count, P)?, vec![0; opened.len()], false);
++    for i in 0..opened.len() {
++        inverse[i] = prime::power(opened[i], P - 1 - FIFTH);
++        wrong |= opened[i] != 0 && prime::mul(prime::power(inverse[i], 5), opened[i]) != 1;
++    }
++    if wrong {
++        return Err(Abort::Test);
++    }
++    let mut out = Zeroizing::new(Vec::with_capacity(count));
++    for i in 0..count {
++        let (mut t, mut sum) = (1, 0);
++        for e in 0..4 {
++            t = prime::mul(t, inverse[pick[i]]);
++            sum = prime::add(sum, prime::mul(powers[e][pick[i]], prime::mul(t, FIVE[e])));
++        }
++        out.push(sum);
++    }
++    Ok(out)
++}
++
+ #[cfg(test)]
+ mod tests {
+diff --git a/serac/Cargo.toml b/serac/Cargo.toml
+--- a/serac/Cargo.toml
++++ b/serac/Cargo.toml
+@@ -81,4 +81,8 @@ name = "plans"
+ required-features = ["lab"]
+ 
++[[example]]
++name = "numbers"
++required-features = ["lab"]
++
+ [[bench]]
+ name = "rows"
+diff --git a/serac/benches/rows.rs b/serac/benches/rows.rs
+--- a/serac/benches/rows.rs
++++ b/serac/benches/rows.rs
+@@ -4,5 +4,5 @@
+ //! signatures come from an empty pool and small batches, which their setting names. Rows on key generation hold the
+ //! set-up of seeds, and those that end in key-batch leave it out. The engine refuses guards on whitened streams.
+-//! cargo bench -p serac --bench rows [-- quick | T-of-N ...] [stages=1|2|3] [batch=K] [nonces=K] [kits=K]
++//! cargo bench -p serac --bench rows [-- quick | T-of-N ...] [stages=1|2|4] [batch=K] [nonces=K] [kits=K]
+ //! [batches=B] [firsts=F] [runs=R] [streams=aes|keccak|whitened] [keygen=dealt] [ahead=no] [guards=yes, under the feature sealed]
+ #[path = "../tests/common/mod.rs"]
+@@ -233,5 +233,6 @@ fn main() {
+     // T, N, f and the batches of attempts of a run.
+     let cells = [
+-        (2, 3, 1, 6),
++        (3, 3, 1, 6),
++        (3, 4, 1, 6),
+         (3, 5, 2, 6),
+         (5, 5, 2, 6),
+diff --git a/serac/examples/control.rs b/serac/examples/control.rs
+new file mode 100644
+--- /dev/null
++++ b/serac/examples/control.rs
+@@ -0,0 +1,32 @@
++//! Signs on generated keys, and shows the verdicts of the stock verifiers on each signature and on two controls.
++//! cargo run --release -p serac --example control
++#[path = "../tests/common/mod.rs"]
++mod common;
++
++use common::World;
++use harness::stock::verdicts;
++use harness::{Meter, seed::Seeds};
++use seed_engine::keys::Long;
++use serac::profile::Profile;
++
++fn main() {
++    for (t, n, f, stages) in [(3, 3, 1, 2), (3, 4, 1, 1), (2, 3, 1, 2), (3, 5, 2, 4), (7, 10, 3, 2)] {
++        let (p, mut m) = (Profile::row(t, n, f, stages).expect("a row"), Meter::new(n));
++        let mut world = World::generated(&mut m, &p, Long::Aes, Seeds::Run(5)).expect("a key");
++        let (pk, mut counts) = (world.pk(), [0; 3]);
++        for i in 0..10u8 {
++            let sig = world.sign(&mut m, b"", &[i], [16, 16, 32]).expect("a signature");
++            let mut bent = sig.clone();
++            bent[200] ^= 1;
++            let yes =
++                |message: &[u8], s: &[u8]| verdicts(&pk, b"", message, s).iter().filter(|v| v.1).count();
++            counts[0] += yes(&[i], &sig);
++            counts[1] += yes(&[i], &bent);
++            counts[2] += yes(&[i, 0], &sig);
++            assert_eq!((pk.len(), sig.len()), (2592, 4627));
++        }
++        println!(
++            "{t} of {n}, stages {stages}: verdicts that accept, of 30: signature, changed bit, other message {counts:?}"
++        );
++    }
++}
+diff --git a/serac/examples/numbers.rs b/serac/examples/numbers.rs
+new file mode 100644
+--- /dev/null
++++ b/serac/examples/numbers.rs
+@@ -0,0 +1,135 @@
++//! Opens real nonces and kits in the clear. It holds the number of the test against the log-ratio theta, with all rules
++//! and with the term in Gamma left out, and measures how often the test passes and how far passed responses lean along
++//! their shift. Each kit meets 128 pairs of cases, which only a measurement may do.
++//! cargo run --release -p serac --features lab --example numbers
++#[path = "../tests/common/mod.rs"]
++mod common;
++
++use common::World;
++use common::hand::{key, set};
++use harness::{Meter, seed::Seeds};
++use mldsa::Set::MlDsa87;
++use mldsa::{Poly, Q, ring};
++use seed_engine::hash;
++use seed_engine::keys::Long;
++use seed_engine::prime::{self, P};
++use serac::answer::Statistic;
++use serac::coordinator::Want;
++use serac::profile::{NONCE, Profile};
++use serac::tables::{BITS, DOUBLED};
++use serac::view::Limits;
++use serac::{key, kits, rule};
++
++/// T, the part of the nonce along the shift, and the shift, in deviations of the nonce.
++type Case = (u64, f64, f64);
++
++fn over_p(w: &World, point: impl Fn(usize) -> u64) -> u64 {
++    let term = |j: usize| prime::mul(prime::lagrange(set(&w.signers), j), point(j));
++    w.signers.iter().fold(0, |x, &j| prime::add(x, term(j)))
++}
++
++fn dot(a: &[f64], b: &[f64]) -> f64 {
++    a.iter().zip(b).map(|(a, b)| a * b).sum()
++}
++
++/// The variance of the table, the step Delta and the circle L.
++fn sizes(p: &Profile) -> (f64, f64, f64) {
++    let (variance, ring) = (if BITS == 4 { 3.2 } else { 9.0 }, (1 << (17 - DOUBLED)) as f64);
++    let step = p.scale as f64 * Q as f64 / ring;
++    (variance, step, ring / (variance * step))
++}
++
++/// Cases for c and -c on 32 real nonces, and the mean square of their entries.
++fn cases(w: &mut World, without: u64, count: usize) -> (Vec<[Case; 2]>, f64) {
++    let p = w.parties[0].group().profile;
++    w.batch(&mut Meter::new(p.cores.n), Want::Nonces, 32).unwrap();
++    let (names, s, (variance, step, _)) = (w.coordinator.free(0).0, key(w).polys(), sizes(&p));
++    // The shares sum to the scale times x modulo 2^17, doubled on the short table.
++    let value = |y, i: usize| {
++        let sum: u32 = w.signers.iter().map(|&j| w.parties[j].nonce(y).unwrap().share[i]).sum();
++        let fits = |x: &i64| (x * (p.scale << DOUBLED) as i64 - sum as i64) % (1 << 17) == 0;
++        (1 - (1 << BITS)..1 << BITS).find(fits).expect("a value of the table") as f64
++    };
++    let x: Vec<Vec<f64>> = names.iter().map(|y| (0..NONCE).map(|i| value(y, i)).collect()).collect();
++    let limits = Limits::without(&p, without);
++    let case = |y: usize, c: Poly| {
++        let shift: Vec<f64> =
++            s[..7].iter().flat_map(|v| ring::multiply(&c, v)).map(|v| ring::centre(v) as f64).collect();
++        let t = Statistic::new(&limits, &c);
++        let point =
++            |j: usize| t.on(&w.parties[j].nonce(&names[y]).unwrap().u, w.parties[j].secrets().0.points().3);
++        let len = dot(&shift, &shift).sqrt();
++        (over_p(w, point), dot(&x[y], &shift) / (variance.sqrt() * len), len / (variance.sqrt() * step))
++    };
++    let challenge = |i: u32| mldsa::sample::challenge(MlDsa87, &hash::digest("c", &[&i.to_le_bytes()]));
++    let admitted = |c: &Poly| key::spread(&key::correlation(&[ring::centred(c)])) <= 3000;
++    let both = |(i, c): (usize, Poly)| [case(i % 32, c), case(i % 32, c.map(|v| ring::sub(0, v)))];
++    let all = (0..).map(challenge).filter(admitted).take(count).enumerate().map(both).collect();
++    (all, x.iter().map(|v| dot(v, v)).sum::<f64>() / (32 * NONCE) as f64)
++}
++
++/// Masks and products of real kits.
++fn pools(w: &mut World) -> Vec<(u64, u64)> {
++    let (e, mut out) = (w.terms.small(), Vec::new());
++    for _ in 0..8 {
++        w.batch(&mut Meter::new(w.all.len()), Want::Kits, 1024).unwrap();
++        for name in w.coordinator.free(0).1 {
++            let kit = |j: usize| w.parties[j].kit(&name).unwrap();
++            let weight = |j: usize| e.lagrange_at(set(&w.signers), j, w.terms.slot(kit(j).slot));
++            let bit = |a: usize| w.signers.iter().fold(0, |x, &j| x ^ e.mul(weight(j), kit(j).products[a]));
++            out.push((over_p(w, |j| kit(j).mask), (0..64).map(|a| (bit(a) as u64) << a).sum()));
++        }
++        w.discard();
++    }
++    out
++}
++
++/// The mean of eight values, and its error.
++fn mean(v: &[f64]) -> String {
++    let m = v.iter().sum::<f64>() / 8.0;
++    format!("{m:.4} (one deviation {:.4})", ((dot(v, v) / 8.0 - m * m) / 7.0).sqrt())
++}
++
++fn main() {
++    for (t, n, f) in [(3, 3, 1), (3, 4, 1), (7, 10, 3)] {
++        let p = Profile::row(t, n, f, 2).unwrap();
++        let (mut w, (variance, step, circle)) = (World::dealt(&p, Long::Aes, Seeds::Run(7)), sizes(&p));
++        let theta =
++            |t: u64| -circle * (if t > P / 2 { t as i64 - P as i64 } else { t as i64 }) as f64 / P as f64;
++        let gap = |all: &[[Case; 2]]| {
++            all.as_flattened()
++                .iter()
++                .map(|a| (theta(a.0) + a.1 * a.2 + a.2 * a.2 / 2.0).abs())
++                .fold(0.0, f64::max)
++        };
++        let (all, square) = cases(&mut w, 0, 4096);
++        w.discard();
++        let without = gap(&cases(&mut w, rule::GAMMA, 64).0);
++        w.discard();
++        println!(
++            "{t} of {n}, scale {}: mean square of the entries of nonces {square:.3}, for {variance}",
++            p.scale
++        );
++        println!(
++            "    largest gap between the number and theta {:.1e} nat, and {without:.1e} with no term in Gamma",
++            gap(&all)
++        );
++        let (kits, mut rates, mut leans) = (pools(&mut w), Vec::new(), Vec::new());
++        for (kits, cases) in kits.chunks(1024).zip(all.chunks(512)) {
++            let (mut passed, mut along, mut whole) = (0.0, 0.0, 0.0);
++            for (i, &(mask, products)) in kits.iter().enumerate() {
++                let passes =
++                    |c: &Case| (products & kits::verdict(prime::add(c.0, mask))).count_ones() % 2 == 1;
++                for c in (0..128).flat_map(|k| cases[(128 * i + k) % cases.len()]).filter(passes) {
++                    (passed, along, whole) = (passed + 1.0, along + c.1, whole + c.2);
++                }
++            }
++            rates.push(passed / (256 * kits.len()) as f64);
++            leans.push(1.0 + along / whole);
++        }
++        let cell = circle / 64.0;
++        let aim = (-9.05 * 592.0 / (variance.sqrt() * step)).exp() * (1.0 - (-cell).exp()) / cell;
++        println!("    the test passes {}, for {aim:.4}", mean(&rates));
++        println!("    passed responses lean {} of their shift, for 0 (and 1 with no test)", mean(&leans));
++    }
++}
+diff --git a/serac/examples/plans.rs b/serac/examples/plans.rs
+--- a/serac/examples/plans.rs
++++ b/serac/examples/plans.rs
+@@ -1,5 +1,5 @@
+ //! Costs of a later signature, computed with no run: the bytes and rounds of the built programs at the usual sizes of
+-//! batches, times the mean use that the constants give. Challenges are admitted and responses fit the format with
+-//! chance 0.985 each. With one stage the rows of the first kind are left out, since their pools run dry.
++//! batches, times the mean use that the constants give. Challenges are admitted with chance 0.998, and
++//! responses fit the format with chance 0.975. With one stage the rows of the first kind are left out, since their pools run dry.
+ //! cargo run --release -p serac --features lab --example plans [-- STAGES] [ahead=no] [sealed, under this feature]
+ use seed_engine::keys::{Long, Terms};
+@@ -23,12 +23,14 @@ fn plans(p: &Profile, sizes: [usize; 3], ahead: bool) {
+     let terms = Terms { n: c.n, f: c.f, holders: [0; 64], long: Long::Aes, slots: c.slots };
+     let (all, signers) = ((1u32 << c.n) - 1, ((1u32 << t) - 1) << (c.n - t));
+-    let lost = |r: &nunatak_cores::profile::Range| (r.block.0 + r.block.1 + 32 * 196) as f64 / 8380417.0;
++    let lost = |r: &nunatak_cores::profile::Range| (r.block.0 + r.block.1 + 32 * 120) as f64 / 8380417.0;
+     let stage: f64 = c.places().1[..c.block()].iter().map(|r| 1.0 - lost(r)).product();
+-    let (step, format) = (p.scale as f64 * 8380417.0 / 131072.0, 0.985);
+-    let circle = 131072.0 / (9.0 * step) / 64.0;
+-    let test = (-9.05 * 843.0 / (3.0 * step)).exp() * (1.0 - (-circle).exp()) / circle;
+-    let tried = 1.0 / (0.985 * stage.powi(c.stages as i32) * test * format);
+-    let opened: Vec<f64> = (0..c.stages).map(|s| tried * 0.985 * stage.powi(s as i32)).collect();
+-    let void = t as f64 * 1536.0 / 8380417.0;
++    let (ring, variance): (f64, f64) =
++        if serac::tables::BITS == 4 { (65536.0, 3.2) } else { (131072.0, 9.0) };
++    let (step, format) = (p.scale as f64 * 8380417.0 / ring, 0.975);
++    let circle = ring / (variance * step) / 64.0;
++    let test = (-9.05 * 592.0 / (variance.sqrt() * step)).exp() * (1.0 - (-circle).exp()) / circle;
++    let tried = 1.0 / (0.998 * stage.powi(c.stages as i32) * test * format);
++    let opened: Vec<f64> = (0..c.stages).map(|s| tried * 0.998 * stage.powi(s as i32)).collect();
++    let void = t as f64 * 2048.0 / 8380417.0;
+     let (used, calls) = ((tried + ahead as u8 as f64) / (1.0 - void), 1.0 / (test * format));
+     let served = opened[c.stages - 1].max(if first { calls * 2.0 } else { 0.0 });
+@@ -68,5 +70,5 @@ fn plans(p: &Profile, sizes: [usize; 3], ahead: bool) {
+             sum += (0..=c.stages).map(step).sum::<f64>();
+             let last =
+-                if first { answer::OPEN + answer::answer_bytes(t) } else { (FIRST + 32) * (c.f + 1) + 3680 };
++                if first { answer::OPEN + answer::answer_bytes(t) } else { (FIRST + 32) * (c.f + 1) + 5152 };
+             sum += calls * if side == 0 { last } else { 20 + first as usize * 153 } as f64;
+         } else if first && side == 0 {
+@@ -80,6 +82,6 @@ fn plans(p: &Profile, sizes: [usize; 3], ahead: bool) {
+     };
+     // Rounds with a top alone. With look-ahead one more comes if a top is refused and nothing stands ahead.
+-    let ends = |s: usize| (opened[s - 1] - opened.get(s).unwrap_or(&1.0)) * 0.015f64.powi(s as i32);
+-    let tops = if ahead { (1.0 + (1..=c.stages).map(ends).sum::<f64>()) / 0.985 } else { tried };
++    let ends = |s: usize| (opened[s - 1] - opened.get(s).unwrap_or(&1.0)) * 0.002f64.powi(s as i32);
++    let tops = if ahead { (1.0 + (1..=c.stages).map(ends).sum::<f64>()) / 0.998 } else { tried };
+     let rounds = tops + opened.iter().sum::<f64>() + calls * (1 + first as usize) as f64;
+     let kb = |from: std::ops::Range<usize>, side| from.map(|j| total(j, side)).fold(0.0, f64::max) / 1e3;
+@@ -100,8 +102,16 @@ fn main() {
+         "T of N | kB sent; received; sent by a helper | rounds online | attempts, nonces, kits: rounds; kB sent"
+     );
+-    for (t, n, f) in
+-        [(2, 3, 1), (3, 5, 2), (5, 5, 2), (5, 9, 4), (5, 7, 2), (7, 10, 3), (9, 13, 4), (17, 25, 8)]
+-    {
+-        let p = Profile::row(t, n, f, stages.unwrap_or(2)).expect("1, 2 or 3 stages");
++    for (t, n, f) in [
++        (3, 3, 1),
++        (3, 4, 1),
++        (3, 5, 2),
++        (5, 5, 2),
++        (5, 9, 4),
++        (5, 7, 2),
++        (7, 10, 3),
++        (9, 13, 4),
++        (17, 25, 8),
++    ] {
++        let p = Profile::row(t, n, f, stages.unwrap_or(2)).expect("1, 2 or 4 stages");
+         #[cfg(feature = "sealed")]
+         let p = if std::env::args().any(|a| a == "sealed") { p.sealed() } else { p };
+diff --git a/serac/src/attempts.rs b/serac/src/attempts.rs
+--- a/serac/src/attempts.rs
++++ b/serac/src/attempts.rs
+@@ -359,9 +359,9 @@ fn carry(run: &mut Run, wires: &[Wire], bits: &mut [Vec<u64>]) {
+ /// The 256 elements of F that the transform of xi' fills, beside zeros.
+ fn elements(points: &[u32]) -> Secret<F> {
+-    let (mut second, mut out) = ([[0; 256]; 6], Secret::new(Vec::with_capacity(SLOTS)));
++    let (mut second, mut out) = ([[0; 256]; 8], Secret::new(Vec::with_capacity(SLOTS)));
+     second.as_flattened_mut().copy_from_slice(points);
+-    ring::vector_ntt(&mut second, 6);
++    ring::vector_ntt(&mut second, 8);
+     for s in 0..SLOTS {
+-        out.push(slot(&[[0; 256]; 5], &second, s));
++        out.push(slot(&[[0; 256]; 3], &second, s));
+     }
+     second.zeroize();
+@@ -402,5 +402,5 @@ fn centre(p: &Profile, j: usize) -> u32 {
+ /// The term of one attempt, from the dither in out.
+ fn term(a: &Matrix, y: &[u32], low: &[u32], core: &[u32], weight: u32, centre: u32, out: &mut [u32]) {
+-    let (mut v, mut w) = ([[0; 256]; 5], [[0; 256]; 6]);
++    let (mut v, mut w) = ([[0; 256]; 7], [[0; 256]; 8]);
+     v.as_flattened_mut().copy_from_slice(y);
+     a.times(&v, &mut w);
+@@ -421,9 +421,9 @@ fn digits(run: &mut Run, c: &Cores, l: &Slot, reply: &[u32]) {
+ }
+ 
+-/// The points of the 24 elements of K that W fills in each attempt, on one slot.
++/// The points of the 32 elements of K that W fills in each attempt, on one slot.
+ fn packed(run: &Run, e: Small, w: &[Wire], count: usize) -> Secret<K> {
+-    let (z, mut out) = (K::powers(e), Secret::new(Vec::with_capacity(24 * count)));
+-    for i in 0..24 * count {
+-        out.push(k::pack(&z, e.m, run.bits(w[i % 24 / 6]), 24 * count, 24 * (i / 24) + 4 * (i % 6)));
++    let (z, mut out) = (K::powers(e), Secret::new(Vec::with_capacity(32 * count)));
++    for i in 0..32 * count {
++        out.push(k::pack(&z, e.m, run.bits(w[i % 32 / 8]), 32 * count, 32 * (i / 32) + 4 * (i % 8)));
+     }
+     out
+@@ -432,7 +432,7 @@ fn packed(run: &Run, e: Small, w: &[Wire], count: usize) -> Secret<K> {
+ /// The points of the tags over K under one key.
+ fn bit_tags(key: &[K], packed: &[K]) -> Vec<K> {
+-    let mut out = Vec::with_capacity(packed.len() / 24);
+-    for k in 0..packed.len() / 24 {
+-        out.push(K::dot(key, &packed[24 * k..][..24]));
++    let mut out = Vec::with_capacity(packed.len() / 32);
++    for k in 0..packed.len() / 32 {
++        out.push(K::dot(key, &packed[32 * k..][..32]));
+     }
+     out
+@@ -590,5 +590,5 @@ impl Batch {
+         let all = packed(&self.run, e, &self.layout.slots[0].w, self.layout.from.len());
+         for v in 0..signers.len() {
+-            let forms = bit_tags(&share.tags.1[24 * signers[v]..][..24], &all);
++            let forms = bit_tags(&share.tags.1[32 * signers[v]..][..32], &all);
+             self.run.hand_k(self.layout.tags[v].bits.0, forms);
+         }
+diff --git a/serac/src/coordinator.rs b/serac/src/coordinator.rs
+--- a/serac/src/coordinator.rs
++++ b/serac/src/coordinator.rs
+@@ -796,5 +796,5 @@ impl Coordinator {
+     pub fn new(group: &Group, terms: &Terms, signers: Set) -> Result<Coordinator, Abort> {
+         let roles = group.profile.roles(signers, (1 << group.profile.cores.n) - 1, 0);
+-        let key = PublicKey::with_matrix(mldsa::Set::MlDsa65, &group.pk, &group.a, &group.tr);
++        let key = PublicKey::with_matrix(mldsa::Set::MlDsa87, &group.pk, &group.a, &group.tr);
+         if roles.is_none() || !group.profile.fits(terms) || group.holders != terms.holders {
+             return Err(Abort::Order);
+@@ -1221,7 +1221,7 @@ impl Coordinator {
+     /// The signature that the responses give, if Verify accepts it.
+     fn finish(&mut self, live: &Live, z: &[u32]) -> Option<Vec<u8>> {
+-        let (mut polys, mut sig) = ([[0; 256]; 5], vec![0; mldsa::Set::MlDsa65.sig_len()]);
++        let (mut polys, mut sig) = ([[0; 256]; 7], vec![0; mldsa::Set::MlDsa87.sig_len()]);
+         polys.as_flattened_mut().copy_from_slice(z);
+-        self.counts.passed += (ring::vector_norm(&polys, 5) < 1 << 21) as u64;
++        self.counts.passed += (ring::vector_norm(&polys, 7) < 1 << 21) as u64;
+         let made = self.key.assemble_for(&live.view.c, &live.view.c_tilde, &polys, &live.view.w1, &mut sig);
+         let (_, mu) = self.message?;
+diff --git a/serac/src/dealer.rs b/serac/src/dealer.rs
+--- a/serac/src/dealer.rs
++++ b/serac/src/dealer.rs
+@@ -12,5 +12,5 @@ use crate::profile::Profile;
+ use mldsa::Poly;
+ use mldsa::Q;
+-use mldsa::Set::MlDsa65;
++use mldsa::Set::MlDsa87;
+ use mldsa::SignedPoly;
+ use mldsa::keccak::Stream;
+@@ -141,11 +141,11 @@ fn elements(values: &[u32], at: usize, count: usize) -> Vec<F> {
+ }
+ 
+-/// The next value in [-4, 4]: 4 less the low four bits of the first byte in which they lie under 9.
++/// The next value in [-2, 2]: 2 less the low three bits of the first byte in which they lie under 5.
+ fn small(s: &mut Stream) -> i32 {
+     let mut b = [15u8];
+-    while !ct::open(b[0] & 15 < 9) {
++    while !ct::open(b[0] & 7 < 5) {
+         s.squeeze(&mut b);
+     }
+-    4i32.wrapping_sub((b[0] & 15) as i32)
++    2i32.wrapping_sub((b[0] & 7) as i32)
+ }
+ 
+@@ -221,17 +221,17 @@ fn group_of(
+     holders: &Digest,
+     setup: &Digest,
+-    s1: &[Poly; 5],
+-    s2: &[Poly; 6],
++    s1: &[Poly; 7],
++    s2: &[Poly; 8],
+     s: &mut Stream,
+ ) -> Result<Group, Abort> {
+     let mut rho = [0u8; 32];
+     s.squeeze(&mut rho);
+-    let (a, whole) = mldsa::sample::try_expand_a(MlDsa65, &ct::open(rho));
++    let (a, whole) = mldsa::sample::try_expand_a(MlDsa87, &ct::open(rho));
+     if !whole {
+         return Err(Abort::Test);
+     }
+-    let (mut t, mut salt) = ([[0; 256]; 6], [0u8; 64]);
++    let (mut t, mut salt) = ([[0; 256]; 8], [0u8; 64]);
+     a.times(s1, &mut t);
+-    for i in 0..6 {
++    for i in 0..8 {
+         ring::add_assign(&mut t[i], &s2[i]);
+         ct::open_slice(&t[i]);
+@@ -242,6 +242,6 @@ fn group_of(
+ 
+ /// The residues of the transforms of s_1 and s_2, of all K_v and of all sigma_v.
+-fn values_q(s1: &[Poly; 5], s2: &[Poly; 6], tags: &[F]) -> Vec<u32> {
+-    let mut values = Vec::with_capacity(2816 + 22 * tags.len());
++fn values_q(s1: &[Poly; 7], s2: &[Poly; 8], tags: &[F]) -> Vec<u32> {
++    let mut values = Vec::with_capacity(3840 + 22 * tags.len());
+     values.extend_from_slice(s1.as_flattened());
+     values.extend_from_slice(s2.as_flattened());
+@@ -250,5 +250,5 @@ fn values_q(s1: &[Poly; 5], s2: &[Poly; 6], tags: &[F]) -> Vec<u32> {
+     }
+     for i in 0..tags.len() {
+-        let x = slot(&[[0; 256]; 5], s2, i % SLOTS).scale(Q - 16);
++        let x = slot(&[[0; 256]; 3], s2, i % SLOTS).scale(Q - 16);
+         values.extend_from_slice(&tags[i].times(&x).0);
+     }
+@@ -257,5 +257,5 @@ fn values_q(s1: &[Poly; 5], s2: &[Poly; 6], tags: &[F]) -> Vec<u32> {
+ 
+ /// s_1 modulo 2^17, and Gamma modulo P.
+-fn values_wide(first: &[SignedPoly; 5], gamma: &[i64; GAMMA]) -> (Vec<u64>, Vec<u64>) {
++fn values_wide(first: &[SignedPoly; 7], gamma: &[i64; GAMMA]) -> (Vec<u64>, Vec<u64>) {
+     let (mut plain, mut high) = (vec![0u64; NONCE], vec![0u64; GAMMA]);
+     for l in 0..NONCE {
+@@ -292,11 +292,11 @@ fn string(
+         me: j,
+         own: Box::new([0; 32]),
+-        s1: polys(points, 0, 5),
+-        s2: polys(points, NONCE, 6),
++        s1: polys(points, 0, 7),
++        s2: polys(points, NONCE, 8),
+         ring,
+         gamma,
+         tag,
+-        tags: (elements(points, 2816, keyed * SLOTS), bit_points),
+-        sigmas: elements(points, 2816 * (1 + keyed), keyed * SLOTS),
++        tags: (elements(points, 3840, keyed * SLOTS), bit_points),
++        sigmas: elements(points, 3840 + 2816 * keyed, keyed * SLOTS),
+         origin: Origin::Run,
+         keys: Box::new([0; 64]),
+@@ -313,8 +313,8 @@ fn string(
+ fn strings(
+     group: &Group,
+-    first: &[SignedPoly; 5],
++    first: &[SignedPoly; 7],
+     gamma: &[i64; GAMMA],
+-    s1: &[Poly; 5],
+-    s2: &[Poly; 6],
++    s1: &[Poly; 7],
++    s2: &[Poly; 8],
+     s: &mut Stream,
+ ) -> Strings {
+@@ -356,5 +356,5 @@ fn dealt(
+ ) -> Result<Strings, Abort> {
+     let mut s = hash::oracle("serac/deal", &[fresh, &p.encode(), holders, setup, dealer]);
+-    let (mut first, mut second) = ([[0; 256]; 5], [[0; 256]; 6]);
++    let (mut first, mut second) = ([[0; 256]; 7], [[0; 256]; 8]);
+     smalls(&mut s, &mut first);
+     smalls(&mut s, &mut second);
+@@ -363,10 +363,10 @@ fn dealt(
+         return Err(Abort::Test);
+     }
+-    let (mut s1, mut s2) = ([[0; 256]; 5], [[0; 256]; 6]);
++    let (mut s1, mut s2) = ([[0; 256]; 7], [[0; 256]; 8]);
+     lift(&first, &mut s1);
+     lift(&second, &mut s2);
+     let group = group_of(p, holders, setup, &s1, &s2, &mut s)?;
+-    ring::vector_ntt(&mut s1, 5);
+-    ring::vector_ntt(&mut s2, 6);
++    ring::vector_ntt(&mut s1, 7);
++    ring::vector_ntt(&mut s2, 8);
+     Ok(strings(&group, &first, &gamma, &s1, &s2, &mut s))
+ }
+diff --git a/serac/src/key.rs b/serac/src/key.rs
+--- a/serac/src/key.rs
++++ b/serac/src/key.rs
+@@ -9,5 +9,5 @@ use mldsa::Matrix;
+ use mldsa::Poly;
+ use mldsa::Q;
+-use mldsa::Set::MlDsa65;
++use mldsa::Set::MlDsa87;
+ use nunatak_cores::key::SLOTS;
+ use seed_engine::fq::DEGREE;
+@@ -28,7 +28,7 @@ use zeroize::Zeroizing;
+ const POLY: usize = 736;
+ /// Bytes of a group.
+-pub const GROUP_BYTES: usize = 5 + 3 * 64 + 32 + 6 * POLY;
++pub const GROUP_BYTES: usize = 5 + 3 * 64 + 32 + 8 * POLY;
+ /// Elements of K in a tag key.
+-pub(crate) const WORDS: usize = 24;
++pub(crate) const WORDS: usize = 32;
+ /// Bytes of stack that a call on a share overwrites, as a best effort.
+ pub(crate) const STACK: usize = 1 << 17;
+@@ -58,5 +58,5 @@ pub struct Group {
+     pub kid: Digest,
+     pub(crate) pk: Vec<u8>,
+-    pub(crate) t: [Poly; 6],
++    pub(crate) t: [Poly; 8],
+     pub(crate) a: Box<Matrix>,
+     pub(crate) tr: [u8; 64],
+@@ -71,8 +71,8 @@ fn put_polys(out: &mut Vec<u8>, values: &[Poly]) {
+ impl Group {
+     /// From the names of holders, set-up and key, rho and t. None if ExpandA runs out of bytes.
+-    pub(crate) fn new(p: &Profile, names: [&Digest; 3], rho: &[u8; 32], t: &[Poly; 6]) -> Option<Group> {
+-        let (a, whole) = mldsa::sample::try_expand_a(MlDsa65, rho);
+-        let (mut low, mut pk) = (*t, vec![0u8; MlDsa65.pk_len()]);
+-        mldsa::sign::split_public(MlDsa65, rho, &mut low, &mut pk);
++    pub(crate) fn new(p: &Profile, names: [&Digest; 3], rho: &[u8; 32], t: &[Poly; 8]) -> Option<Group> {
++        let (a, whole) = mldsa::sample::try_expand_a(MlDsa87, rho);
++        let (mut low, mut pk) = (*t, vec![0u8; MlDsa87.pk_len()]);
++        mldsa::sign::split_public(MlDsa87, rho, &mut low, &mut pk);
+         let (tr, a, [holders, setup, kid]) = (mldsa::hash::tr(&pk), Box::new(a), names);
+         if whole {
+@@ -83,5 +83,5 @@ impl Group {
+     }
+ 
+-    /// The encoded ML-DSA-65 public key.
++    /// The encoded ML-DSA-87 public key.
+     pub fn pk(&self) -> &[u8] {
+         &self.pk
+@@ -89,5 +89,5 @@ impl Group {
+ 
+     /// All of t.
+-    pub fn t(&self) -> &[Poly; 6] {
++    pub fn t(&self) -> &[Poly; 8] {
+         &self.t
+     }
+@@ -131,12 +131,12 @@ impl Group {
+         #[cfg(feature = "sealed")]
+         let (Some(profile), VERSION) = crate::sealed::form(row, b[4]) else { return Err(Abort::Order) };
+-        let values = wire::take_residues(&b[229..], 1536)?;
++        let values = wire::take_residues(&b[229..], 2048)?;
+         let (mut holders, mut setup, mut kid) = ([0; 64], [0; 64], [0; 64]);
+-        let (mut rho, mut t) = ([0; 32], [[0; 256]; 6]);
++        let (mut rho, mut t) = ([0; 32], [[0; 256]; 8]);
+         holders.copy_from_slice(&b[5..69]);
+         setup.copy_from_slice(&b[69..133]);
+         kid.copy_from_slice(&b[133..197]);
+         rho.copy_from_slice(&b[197..229]);
+-        for i in 0..6 {
++        for i in 0..8 {
+             t[i].copy_from_slice(&values[256 * i..256 * (i + 1)]);
+         }
+@@ -194,5 +194,5 @@ pub(crate) fn tagged(p: &Profile) -> usize {
+ pub(crate) fn vector_bytes(p: &Profile) -> usize {
+     let (ring, n) = (p.cores.slots * wire::bytes(p.cores.small().m * NONCE, 17), tagged(p));
+-    11 * POLY
++    15 * POLY
+         + ring
+         + wire::bytes(GAMMA, 49)
+@@ -318,5 +318,5 @@ impl Share {
+         }
+         let (mut at, n) = (Place::default(), tagged(&p));
+-        let (s1, s2) = (at.polys(b, 5), at.polys(b, 6));
++        let (s1, s2) = (at.polys(b, 7), at.polys(b, 8));
+         let (ring, mut gamma) = (at.rings(b, p.cores.slots, p.cores.small().m * NONCE), vec![0; GAMMA]);
+         at.values(b, &mut gamma, 49, P);
+@@ -430,5 +430,5 @@ impl Share {
+ 
+ /// The key test: the most that Gamma_0 and the sum of the squares of Gamma_1 to Gamma_127 may be.
+-pub const CAPS: [i64; 2] = [9125, 10_212_485];
++pub const CAPS: [i64; 2] = [3780, 1_274_398];
+ 
+ /// Whether Gamma meets the key test. The verdict is as secret as Gamma.
+diff --git a/serac/src/keygen.rs b/serac/src/keygen.rs
+--- a/serac/src/keygen.rs
++++ b/serac/src/keygen.rs
+@@ -17,5 +17,5 @@ use compare::Nodes;
+ use mldsa::Poly;
+ use mldsa::Q;
+-use mldsa::Set::MlDsa65;
++use mldsa::Set::MlDsa87;
+ use mldsa::ring;
+ use nunatak_cores::batch::Secret;
+@@ -26,4 +26,6 @@ use program::BITS;
+ use program::CANDIDATES;
+ use program::DIGITS;
++use program::DRAWN;
++use program::Fifths;
+ #[cfg(not(feature = "lab"))]
+ use program::Layout;
+@@ -71,10 +73,10 @@ fn seed_of(words: &[u64]) -> [u8; 32] {
+ /// The group from the names of holders and set-up, the last digest, rho and t.
+ fn group(profile: &Profile, names: [&Digest; 3], rho: &[u64], t: &[u32]) -> Option<Group> {
+-    let (kid, mut polys) = (seed_engine::name::key_name(names[2]), [[0; 256]; 6]);
++    let (kid, mut polys) = (seed_engine::name::key_name(names[2]), [[0; 256]; 8]);
+     polys.as_flattened_mut().copy_from_slice(t);
+     Group::new(profile, [names[0], names[1], &kid], &seed_of(rho), &polys)
+ }
+ 
+-/// Step 5: for each coefficient, the integer in [-4, P - 4) in the class of the reply e.
++/// Step 5: for each coefficient, the integer in [-2, P - 2) in the class of the reply e.
+ fn lifted(run: &Run, places: &[(Wire, Public)]) -> Vec<i64> {
+     let mut out = Vec::with_capacity(NONCE);
+@@ -89,5 +91,5 @@ fn lifted(run: &Run, places: &[(Wire, Public)]) -> Vec<i64> {
+ 
+ fn unwrapped(e: u64) -> i64 {
+-    if e < P - 4 { e as i64 } else { e as i64 - P as i64 }
++    if e < P - 2 { e as i64 } else { e as i64 - P as i64 }
+ }
+ 
+@@ -103,20 +105,20 @@ fn ends(d: u64, y: i64) -> [u64; 3] {
+ }
+ 
+-/// The points of the residues and of their squares, and the cubes, of all runs modulo P.
+-fn runs_p(run: &Run, runs: &[Trits]) -> (Secret<u64>, Secret<u64>, Vec<u64>) {
+-    let room = 2 * NONCE + roots::SPARES;
+-    let (mut a, mut squares) = (Secret::new(Vec::with_capacity(room)), Secret::new(Vec::with_capacity(room)));
+-    let mut cubes = Vec::new();
++/// The points of the residues and of their powers, and the fifth powers, of all runs modulo P.
++fn runs_p(run: &Run, runs: &[Fifths]) -> ([Secret<u64>; 4], Vec<u64>) {
++    let room = NONCE + roots::SPARES;
++    let (mut powers, mut opened) = ([(); 4].map(|_| Secret::new(Vec::with_capacity(room))), Vec::new());
+     for k in 0..runs.len() {
+-        a.extend_from_slice(run.wide(runs[k].0));
+-        squares.extend_from_slice(run.wide(runs[k].1));
+-        cubes.extend_from_slice(run.public_wide(runs[k].2));
++        for e in 0..4 {
++            powers[e].extend_from_slice(run.wide(runs[k].0[e]));
++        }
++        opened.extend_from_slice(run.public_wide(runs[k].1));
+     }
+-    (a, squares, cubes)
++    (powers, opened)
+ }
+ 
+-/// The same modulo q.
++/// The points of the residues and of their squares, and the cubes, of all runs modulo q.
+ fn runs_q(run: &Run, runs: &[Trits]) -> (Secret<u32>, Secret<u32>, Vec<u32>) {
+-    let room = 2 * CORE + roots::SPARES;
++    let room = DRAWN + roots::SPARES;
+     let (mut a, mut squares) = (Secret::new(Vec::with_capacity(room)), Secret::new(Vec::with_capacity(room)));
+     let mut cubes = Vec::new();
+@@ -142,5 +144,5 @@ fn factor(s2: &[Poly]) -> Vec<F> {
+     let mut out = Vec::with_capacity(SLOTS);
+     for i in 0..SLOTS {
+-        out.push(slot(&[[0; 256]; 5], s2, i).scale(Q - 16));
++        out.push(slot(&[[0; 256]; 3], s2, i).scale(Q - 16));
+     }
+     out
+@@ -252,4 +254,6 @@ pub struct Keygen {
+     bits: Zeroizing<Vec<u64>>,
+     nodes: Nodes,
++    /// The points of the candidates for s_2.
++    drawn: Zeroizing<Vec<u32>>,
+     /// The points of s_1 and s_2 modulo q, as transforms.
+     s1: Vec<Poly>,
+@@ -303,6 +307,7 @@ impl Keygen {
+                 bits: Zeroizing::new(Vec::new()),
+                 nodes: Nodes::default(),
+-                s1: vec![[0; 256]; 5],
+-                s2: vec![[0; 256]; 6],
++                drawn: Zeroizing::new(Vec::with_capacity(DRAWN)),
++                s1: vec![[0; 256]; 7],
++                s2: vec![[0; 256]; 8],
+                 without: 0,
+                 #[cfg(feature = "sealed")]
+@@ -339,6 +344,7 @@ impl Keygen {
+                 bits: Zeroizing::new(Vec::new()),
+                 nodes: Nodes::default(),
+-                s1: vec![[0; 256]; 5],
+-                s2: vec![[0; 256]; 6],
++                drawn: Zeroizing::new(Vec::with_capacity(DRAWN)),
++                s1: vec![[0; 256]; 7],
++                s2: vec![[0; 256]; 8],
+                 without: 0,
+                 shut: true,
+@@ -393,5 +399,6 @@ impl Keygen {
+             }
+             after::SQUARES => self.candidates(run)?,
+-            after::CUBES => {
++            after::CUBES => self.draw_second(run)?,
++            after::PICK => {
+                 self.first_part(run)?;
+                 self.second_part(run)?;
+@@ -429,10 +436,7 @@ impl Keygen {
+     /// Steps 1 and 5: s_1 modulo P, and s_1 + r.
+     fn first_part(&self, run: &mut Run) -> Result<(), Abort> {
+-        let (l, (a, squares, cubes)) = (&self.layout, runs_p(run, &self.layout.trits_p));
+-        let (trits, mut s) = (roots::wide::trits(&a, &squares, &cubes, 2 * NONCE)?, vec![0; NONCE]);
+-        for i in 0..NONCE {
+-            s[i] = prime::add(trits[i], prime::mul(3, trits[NONCE + i]));
+-        }
+-        run.give_primes(l.s1, s);
++        let (l, (x, opened)) = (&self.layout, runs_p(run, &self.layout.fifths));
++        let mut s = roots::wide::fifths([&x[0], &x[1], &x[2], &x[3]], &opened, NONCE)?;
++        run.give_primes(l.s1, core::mem::take(&mut s));
+         let mut at = 0;
+         for k in 0..l.moves.len() {
+@@ -444,12 +448,48 @@ impl Keygen {
+     }
+ 
+-    /// Step 2: s_2, and the factor of all sigma_v.
++    /// The candidates t + 3 b - 1 for s_2, and both factors of the test that drops one.
++    fn draw_second(&mut self, run: &mut Run) -> Result<(), Abort> {
++        let (l, (a, squares, cubes)) = (&self.layout, runs_q(run, &self.layout.trits_q));
++        let (mut under, mut shown) = (Secret::new(Vec::with_capacity(DRAWN + roots::SPARES)), Vec::new());
++        for k in 0..l.bits_q.len() {
++            under.extend_from_slice(run.residues(l.bits_q[k].0));
++            shown.extend_from_slice(run.public_residues(l.bits_q[k].1));
++        }
++        let trits = roots::trits(&a, &squares, &cubes, DRAWN)?;
++        let (ones, bits) = (roots::ones(&a, &squares, &cubes, &trits)?, roots::bits(&under, &shown, DRAWN)?);
++        for i in 0..DRAWN {
++            self.drawn.push(ring::sub(ring::add(trits[i], ring::mul(3, bits[i])), 1));
++        }
++        let mut at = 0;
++        for k in 0..l.drops.len() {
++            let count = run.plan().count(l.drops[k].0);
++            run.give_residues(l.drops[k].0, bits[at..at + count].to_vec());
++            run.give_residues(l.drops[k].1, ones[at..at + count].to_vec());
++            at += count;
++        }
++        Ok(())
++    }
++
++    /// s_2 from the first candidates with the reply 0, and the factor of all sigma_v. Test if a reply is not a bit or
++    /// too few candidates pass.
+     fn second_part(&mut self, run: &mut Run) -> Result<(), Abort> {
+-        let (a, squares, cubes) = runs_q(run, &self.layout.trits_q);
+-        let trits = roots::trits(&a, &squares, &cubes, 2 * CORE)?;
+-        for i in 0..CORE {
+-            self.s2[i / 256][i % 256] = ring::add(trits[i], ring::mul(3, trits[CORE + i]));
++        let (mut dropped, mut i) = (Vec::with_capacity(DRAWN), 0);
++        for k in 0..self.layout.drops.len() {
++            dropped.extend_from_slice(run.public_residues(self.layout.drops[k].2));
++        }
++        for at in 0..DRAWN {
++            if dropped[at] > 1 {
++                return Err(Abort::Test);
++            }
++            if dropped[at] == 0 && i < CORE {
++                self.s2[i / 256][i % 256] = self.drawn[at];
++                i += 1;
++            }
++        }
++        if i < CORE {
++            return Err(Abort::Test);
+         }
+-        ring::vector_ntt(&mut self.s2, 6);
++        self.drawn.zeroize();
++        ring::vector_ntt(&mut self.s2, 8);
+         if let Some(wire) = self.layout.factor {
+             run.give_f(wire, factor(&self.s2));
+@@ -466,5 +506,5 @@ impl Keygen {
+                 ring::sub(e[i].rem_euclid(Q as i64) as u32, run.residues(l.mask.1)[i]);
+         }
+-        ring::vector_ntt(&mut self.s1, 5);
++        ring::vector_ntt(&mut self.s1, 7);
+         rest[..GAMMA - 1].copy_from_slice(&run.wide(l.gamma)[1..]);
+         run.give_primes(l.squares.0, rest);
+@@ -503,11 +543,11 @@ impl Keygen {
+     /// Steps 9 and 10: the points of A s_1 + s_2. Test if ExpandA runs out of bytes.
+     fn public_key(&self, run: &mut Run) -> Result<(), Abort> {
+-        let (a, whole) = mldsa::sample::try_expand_a(MlDsa65, &seed_of(run.public_bits(self.layout.rho)));
++        let (a, whole) = mldsa::sample::try_expand_a(MlDsa87, &seed_of(run.public_bits(self.layout.rho)));
+         if !whole {
+             return Err(Abort::Test);
+         }
+-        let mut t = [[0; 256]; 6];
++        let mut t = [[0; 256]; 8];
+         a.times_ntt(&self.s1, &mut t);
+-        for i in 0..6 {
++        for i in 0..8 {
+             ring::add_assign(&mut t[i], &self.s2[i]);
+             ring::intt(&mut t[i]);
+diff --git a/serac/src/keygen/program.rs b/serac/src/keygen/program.rs
+--- a/serac/src/keygen/program.rs
++++ b/serac/src/keygen/program.rs
+@@ -27,4 +27,6 @@ pub const TOP_DIGITS: usize = 9;
+ pub const CANDIDATES: usize = 12;
+ pub const BITS: usize = TOP_DIGITS * CANDIDATES + 2 * (DIGITS - TOP_DIGITS);
++/// The candidates for the coefficients of s_2.
++pub const DRAWN: usize = 2560;
+ /// The bound on a top. A mask must lie under P, and cover nearly all of it.
+ pub const TOP: u64 = 329;
+@@ -36,5 +38,6 @@ pub mod after {
+     pub const SQUARES: usize = 1;
+     pub const CUBES: usize = 2;
+-    pub const MOVE: usize = 3;
++    pub const PICK: usize = 3;
++    pub const MOVE: usize = 4;
+     pub const CANDIDATES: usize = SQUARES + 4;
+     pub const UNDER: usize = CANDIDATES + 1;
+@@ -48,4 +51,7 @@ pub mod after {
+ pub type Trits = (Wire, Wire, Public);
+ 
++/// A run of residues with their kept powers, and their opened fifth powers.
++pub type Fifths = ([Wire; 4], Public);
++
+ /// A program whose places take their panels in turn.
+ pub struct Turns {
+@@ -97,4 +103,47 @@ impl Turns {
+     }
+ 
++    /// Residues a modulo P with a^2, a^3 and a^4 kept, and a^5 opened.
++    fn fifths(&mut self, count: usize) -> Vec<Fifths> {
++        let (mut kept, mut more, mut out) = (Vec::new(), Vec::new(), Vec::new());
++        for k in 0..self.n {
++            let a = self.program.source(Family::All, Ring::P, self.run(count + SPARES, k));
++            kept.push((a, self.keep(Form::product(a, a, None), 0)));
++        }
++        for &(a, b) in &kept {
++            more.push([
++                a,
++                b,
++                self.keep(Form::product(a, b, None), 0),
++                self.keep(Form::product(b, b, None), 0),
++            ]);
++        }
++        for x in more {
++            out.push((x, self.open(Form::product(x[1], x[2], None), 0)));
++        }
++        out
++    }
++
++    /// Residues modulo q with their opened squares.
++    fn squares(&mut self, count: usize) -> Vec<(Wire, Public)> {
++        let mut out = Vec::new();
++        for k in 0..self.n {
++            let a = self.program.source(Family::All, Ring::Residue, self.run(count + SPARES, k));
++            out.push((a, self.open(Form::product(a, a, None), 0)));
++        }
++        out
++    }
++
++    /// The bit and [t = 1] of each candidate, with their opened product.
++    fn drops(&mut self, count: usize) -> Vec<(Wire, Wire, Public)> {
++        let mut out = Vec::new();
++        for k in 0..self.n {
++            let lanes = self.run(count, k);
++            let b = self.program.given(Ring::Residue, lanes, after::CUBES, 0);
++            let one = self.program.given(Ring::Residue, lanes, after::CUBES, 0);
++            out.push((b, one, self.open(Form::product(b, one, None), 0)));
++        }
++        out
++    }
++
+     fn shown(&mut self, ring: Ring, count: usize, ready: usize) -> (Wire, Public) {
+         let given = self.program.given(ring, count, ready, 0);
+@@ -126,5 +175,5 @@ impl Turns {
+             return (None, out);
+         }
+-        let x = self.program.given(Ring::F, SLOTS, after::CUBES, 0);
++        let x = self.program.given(Ring::F, SLOTS, after::PICK, 0);
+         for v in 0..tags.len() {
+             out.push(self.keep(Form::product(tags[v].0, x, None), after::TEST));
+@@ -140,6 +189,10 @@ impl Turns {
+ /// The wires and public vectors of the program.
+ pub struct Layout {
+-    /// The trits modulo P, run by run.
+-    pub trits_p: Vec<Trits>,
++    /// The powers modulo P, run by run.
++    pub fifths: Vec<Fifths>,
++    /// The residues under the bits of the candidates, and their opened squares.
++    pub bits_q: Vec<(Wire, Public)>,
++    /// The tests that drop candidates.
++    pub drops: Vec<(Wire, Wire, Public)>,
+     /// The trits modulo q, run by run.
+     pub trits_q: Vec<Trits>,
+@@ -194,10 +247,11 @@ impl Layout {
+         #[cfg(feature = "sealed")]
+         p.guard(&mut c.program, all);
+-        let (trits_p, trits_q) = (c.trits(Ring::P, 2 * NONCE), c.trits(Ring::Residue, 2 * CORE));
++        let (fifths, trits_q) = (c.fifths(NONCE), c.trits(Ring::Residue, DRAWN));
++        let (bits_q, drops) = (c.squares(DRAWN), c.drops(DRAWN));
+         let a = c.program.source(Family::All, Ring::P, BITS + SPARES);
+         let (bits, tags) = ((a, c.open(Form::product(a, a, None), 0)), c.tags(key::tagged(p)));
+-        let (mask, moves) = (c.program.source_small(NONCE), c.runs(Ring::P, NONCE, after::CUBES));
++        let (mask, moves) = (c.program.source_small(NONCE), c.runs(Ring::P, NONCE, after::PICK));
+         let zeros = [c.given(GAMMA, after::JOIN), c.given(1, after::JOIN)];
+-        let (s1, rest) = (c.given(NONCE, after::CUBES), c.given(256, after::MOVE));
++        let (s1, rest) = (c.given(NONCE, after::PICK), c.given(256, after::MOVE));
+         let (gamma, squares) = (c.star(s1, zeros[0]), (rest, c.star(rest, zeros[1])));
+         let candidates = Tree::new(&mut c, CANDIDATES, TOP_DIGITS, after::SQUARES);
+@@ -211,5 +265,7 @@ impl Layout {
+         let (t, trees) = (c.runs(Ring::Residue, CORE, after::RHO), [candidates, masks]);
+         let layout = Layout {
+-            trits_p,
++            fifths,
++            bits_q,
++            drops,
+             trits_q,
+             bits,
+diff --git a/serac/src/kits.rs b/serac/src/kits.rs
+--- a/serac/src/kits.rs
++++ b/serac/src/kits.rs
+@@ -380,8 +380,8 @@ impl Batch {
+ }
+ 
+-/// j_0(D) modulo 64, for a public D under P. The level over the circle is 9.05 times 2,529 over 2^17 at each scale.
++/// j_0(D) modulo 64, for a public D under P. 64 times the level over the circle is tables::LEVEL over 2^20 at each scale.
+ pub fn first_cell(d: u64) -> usize {
+-    let under = 204800 * P as u128;
+-    ((204800 * 64 * d as u128 + 2288745 * P as u128).div_ceil(under) % 64) as usize
++    let under = (P as u128) << 20;
++    ((((d as u128) << 26) + tables::LEVEL * P as u128).div_ceil(under) % 64) as usize
+ }
+ 
+diff --git a/serac/src/lib.rs b/serac/src/lib.rs
+--- a/serac/src/lib.rs
++++ b/serac/src/lib.rs
+@@ -1,3 +1,3 @@
+-//! Serac: an honest majority makes stock ML-DSA-65 signatures from a shared Gaussian nonce, a commitment that is
++//! Serac: an honest majority makes stock ML-DSA-87 signatures from a shared Gaussian nonce, a commitment that is
+ //! rounded on cores and a secret test on one number (specs/serac.md).
+ #![forbid(unsafe_code)]
+diff --git a/serac/src/noise.rs b/serac/src/noise.rs
+--- a/serac/src/noise.rs
++++ b/serac/src/noise.rs
+@@ -3,4 +3,5 @@ use crate::profile::CORE;
+ use crate::profile::NONCE;
+ use crate::profile::Profile;
++use crate::tables;
+ use mldsa::Q;
+ use mldsa::ring;
+@@ -44,7 +45,8 @@ impl Noise {
+     /// For a profile. The table has the variance 174.24.
+     pub fn new(p: &Profile) -> Noise {
+-        let (under, step) = (17424 * (p.t - p.cores.f) as u128, p.scale as u128 * Q as u128);
+-        let first = 170 * step * step + ((3200 * 1183 * 1183) << 34);
+-        Noise { chains: [chain(first.div_ceil(under)), chain((100 * 1200 * 1200u128).div_ceil(under))] }
++        let (under, step) =
++            (17424 * (p.t - p.cores.f) as u128, (p.scale as u128 * Q as u128) << tables::DOUBLED);
++        let first = tables::HIDDEN * step * step + ((3200 * 941 * 941) << 34);
++        Noise { chains: [chain(first.div_ceil(under)), chain((100 * 950 * 950u128).div_ceil(under))] }
+     }
+ 
+diff --git a/serac/src/nonces.rs b/serac/src/nonces.rs
+--- a/serac/src/nonces.rs
++++ b/serac/src/nonces.rs
+@@ -9,4 +9,6 @@ use crate::profile::Profile;
+ use crate::rule;
+ use crate::tables;
++use crate::tables::BITS;
++use crate::tables::DOUBLED;
+ use crate::view::Limits;
+ use nunatak_cores::circuit::Builder;
+@@ -38,7 +40,7 @@ pub struct Slot {
+     #[cfg(feature = "lab")]
+     pub fair: Vec<Wire>,
+-    /// The drawn values under the five bits of a place and under the sign, and their squares.
++    /// The drawn values under the bits of a place and under the sign, and their squares.
+     pub lifted: Vec<(Wire, Public)>,
+-    /// The replies of the places that keep the five bits.
++    /// The replies of the places that keep the bits.
+     pub kept: Vec<Public>,
+     /// x.
+@@ -65,6 +67,6 @@ pub struct Layout {
+ fn squares(c: &mut Builder, lanes: usize, sign: usize) -> Vec<(Wire, Public)> {
+     let mut out = Vec::new();
+-    for i in 0..6 {
+-        out.push(items::square(c, if i < 5 { 17 - i } else { sign }, lanes));
++    for i in 0..=BITS {
++        out.push(items::square(c, if i < BITS { 17 - DOUBLED - i } else { sign }, lanes));
+     }
+     out
+@@ -74,5 +76,5 @@ fn squares(c: &mut Builder, lanes: usize, sign: usize) -> Vec<(Wire, Public)> {
+ fn under(c: &mut Builder, forms: &[tables::Term<Wire>], lifted: &[(Wire, Public)]) -> (Vec<Public>, usize) {
+     let (mut kept, mut ready) = (Vec::new(), 0);
+-    for i in 0..5 {
++    for i in 0..BITS {
+         let form = Form::product(forms[i].0, forms[i].1, forms[i].2);
+         kept.push(c.program.keep_under(form, c.wide, 0, lifted[i].0).1);
+@@ -84,8 +86,8 @@ fn under(c: &mut Builder, forms: &[tables::Term<Wire>], lifted: &[(Wire, Public)
+ fn slot(c: &mut Builder, count: usize, sign: usize) -> Slot {
+     let lanes = NONCE * count;
+-    let (fair, lifted) = (items::bits(c, 65, lanes), squares(c, lanes, sign));
++    let (fair, lifted) = (items::bits(c, BITS + tables::FAIR, lanes), squares(c, lanes, sign));
+     let (r, second) = c.program.source_up(256 * count);
+-    let (sign, products) = (c.program.low(lifted[5].0), tables::products(c, &fair[..5]));
+-    let keep = tables::below(c, &tables::NONCE, &products, &fair[5..]);
++    let (sign, products) = (c.program.low(lifted[BITS].0), tables::products(c, &fair[..BITS]));
++    let keep = tables::below(c, &tables::NONCE, &products, &fair[BITS..]);
+     let forms = tables::choice(c, &tables::NONCE, &products, keep, &[sign]);
+     let (kept, ready) = under(c, &forms, &lifted);
+@@ -120,5 +122,5 @@ impl Layout {
+         for s in 0..terms.slots.min(count) {
+             c.program.turn_to(s);
+-            let sign = if limits.holds(rule::SIGN) { 17 } else { 12 };
++            let sign = if limits.holds(rule::SIGN) { 17 - DOUBLED } else { 12 };
+             slots.push(slot(&mut c, items::in_slot(count, terms.slots, s), sign));
+         }
+@@ -152,5 +154,5 @@ fn joined(run: &mut Run, l: &Slot, key: &[u64]) {
+ fn odd(run: &Run, l: &Slot) -> bool {
+     let mut any = 0;
+-    for i in 0..6 {
++    for i in 0..=BITS {
+         let squares = run.public_wide(l.lifted[i].1);
+         for k in 0..squares.len() {
+@@ -161,11 +163,11 @@ fn odd(run: &Run, l: &Slot) -> bool {
+ }
+ 
+-/// Adds 2^i times lifted bit i, or -31 times the lifted sign.
++/// Adds 2^i times lifted bit i, or 1 - 2^BITS times the lifted sign, both doubled on the short table.
+ fn add_bit(run: &Run, l: &Slot, i: usize, x: &mut [u64]) -> Result<(), Abort> {
+     let (rho, squares) = (run.wide(l.lifted[i].0), run.public_wide(l.lifted[i].1));
+-    if i < 5 {
+-        lifts::add(x, rho, squares, Some(run.public_bits(l.kept[i])), 1 << i)
++    if i < BITS {
++        lifts::add(x, rho, squares, Some(run.public_bits(l.kept[i])), 1 << (i + DOUBLED))
+     } else {
+-        lifts::add(x, rho, squares, None, 31u64.wrapping_neg())
++        lifts::add(x, rho, squares, None, (((1u64 << BITS) - 1) << DOUBLED).wrapping_neg())
+     }
+ }
+@@ -174,5 +176,5 @@ fn add_bit(run: &Run, l: &Slot, i: usize, x: &mut [u64]) -> Result<(), Abort> {
+ fn lifted(run: &mut Run, l: &Slot) -> Result<(), Abort> {
+     let (mut x, mut state) = (Zeroizing::new(vec![0; run.wide(l.lifted[0].0).len()]), Ok(()));
+-    for i in 0..6 {
++    for i in 0..=BITS {
+         if state.is_ok() {
+             state = add_bit(run, l, i, &mut x);
+diff --git a/serac/src/profile.rs b/serac/src/profile.rs
+--- a/serac/src/profile.rs
++++ b/serac/src/profile.rs
+@@ -1,3 +1,4 @@
+ //! Profiles: the constants of a key.
++use crate::tables::SCALES;
+ use nunatak_cores::profile::Profile as Cores;
+ use nunatak_cores::profile::Roles;
+@@ -7,9 +8,9 @@ use seed_engine::program::members;
+ 
+ /// Places of a nonce.
+-pub const NONCE: usize = 1280;
++pub const NONCE: usize = 1792;
+ /// Places of a core.
+-pub const CORE: usize = 1536;
++pub const CORE: usize = 2048;
+ /// The version of all rules, tables, constants and labels, those of other crates too. A change takes a new version and new keys.
+-pub const VERSION: u8 = 1;
++pub const VERSION: u8 = 80 + crate::tables::BITS as u8;
+ /// The most attempts of a batch.
+ pub const MOST_ATTEMPTS: usize = 128;
+@@ -33,5 +34,5 @@ pub struct Profile {
+     /// The signers.
+     pub t: usize,
+-    /// The scale k: 320, 384 or 480.
++    /// The scale k, one of tables::SCALES.
+     pub scale: usize,
+     /// Holders, degree, slots, stages and the constants of cores, as for the coarse form of Nunatak on cores.
+@@ -58,15 +59,15 @@ impl Profile {
+     pub fn row(t: usize, n: usize, f: usize, stages: usize) -> Option<Profile> {
+         let [slots, block_digits, cell_bits, kept, scale] = match (t, n, f) {
+-            (2 | 3, 3, 1) | (3, 5, 2) => [1, 18, 10, 9, 480],
+-            (5, 5, 2) => [1, 18, 10, 10, 480],
+-            (5, 9, 4) => [1, 18, 10, 10, 384],
+-            (3, 4, 1) => [2, 18, 10, 9, 480],
+-            (5, 7, 2) => [3, 18, 10, 10, 480],
+-            (7, 10, 3) => [4, 18, 10, 10, 480],
+-            (9, 13, 4) => [5, 18, 10, 10, 480],
+-            (17, 25, 8) => [9, 19, 11, 10, 480],
++            (2, 3, 1) | (3, 5, 2) => [1, 18, 10, 10, SCALES[1]],
++            (3, 3, 1) | (5, 5, 2) => [1, 18, 10, 10, SCALES[2]],
++            (5, 9, 4) => [1, 18, 10, 10, SCALES[0]],
++            (3, 4, 1) => [2, 18, 10, 10, SCALES[2]],
++            (5, 7, 2) => [3, 18, 10, 10, SCALES[2]],
++            (7, 10, 3) => [4, 18, 10, 10, SCALES[2]],
++            (9, 13, 4) => [5, 18, 10, 10, SCALES[2]],
++            (17, 25, 8) => [9, 19, 11, 10, SCALES[2]],
+             _ => return None,
+         };
+-        if !(1..=3).contains(&stages) {
++        if ![1, 2, 4].contains(&stages) {
+             return None;
+         }
+diff --git a/serac/src/sign.rs b/serac/src/sign.rs
+--- a/serac/src/sign.rs
++++ b/serac/src/sign.rs
+@@ -372,5 +372,5 @@ impl Step {
+         let (weight, c_hat, mut z) =
+             (fq::lagrange(self.signers, share.me), transform(&view.c), vec![0; NONCE]);
+-        for i in 0..5 {
++        for i in 0..7 {
+             let mut product = ring::multiply_out(&c_hat, &share.s1[i]);
+             for j in 0..256 {
+@@ -385,9 +385,9 @@ impl Step {
+ /// The 256 elements of the transform of the low part.
+ fn opened(view: &View) -> Vec<F> {
+-    let (mut low, mut out) = ([[0; 256]; 6], Vec::with_capacity(SLOTS));
++    let (mut low, mut out) = ([[0; 256]; 8], Vec::with_capacity(SLOTS));
+     low.as_flattened_mut().copy_from_slice(&view.low);
+-    ring::vector_ntt(&mut low, 6);
++    ring::vector_ntt(&mut low, 8);
+     for s in 0..SLOTS {
+-        out.push(slot(&[[0; 256]; 5], &low, s));
++        out.push(slot(&[[0; 256]; 3], &low, s));
+     }
+     out
+@@ -401,6 +401,6 @@ fn element(words: &[u64], i: usize) -> K {
+ /// The reply to the top as elements of K.
+ fn packed(view: &View) -> Vec<K> {
+-    let mut out = Vec::with_capacity(24);
+-    for i in 0..24 {
++    let mut out = Vec::with_capacity(32);
++    for i in 0..32 {
+         out.push(element(&view.top, i));
+     }
+diff --git a/serac/src/tables.rs b/serac/src/tables.rs
+--- a/serac/src/tables.rs
++++ b/serac/src/tables.rs
+@@ -7,7 +7,16 @@ use seed_engine::program::Wire;
+ 
+ pub use data::DIGITS;
++pub use data::FAIR;
++pub use data::HIDDEN;
++pub use data::LEVEL;
+ pub use data::NONCE;
++pub use data::SCALES;
+ pub use data::TOP;
+ 
++/// The index bits of the nonce's table: five for the long table, four for the short one.
++pub const BITS: usize = NONCE.len().trailing_zeros() as usize;
++/// The short table has a ring of 16 bits. Its values are held doubled in the ring of 17 bits.
++pub const DOUBLED: usize = 5 - BITS;
++
+ /// A cell: its threshold and its alias.
+ pub type Cell = (u64, u8);
+@@ -30,5 +39,5 @@ impl Sums for Builder {
+ /// The number of the tables of a scale.
+ pub fn row(scale: usize) -> usize {
+-    (scale > 320) as usize + (scale > 384) as usize
++    (scale > SCALES[0]) as usize + (scale > SCALES[1]) as usize
+ }
+ 
+diff --git a/serac/src/view.rs b/serac/src/view.rs
+--- a/serac/src/view.rs
++++ b/serac/src/view.rs
+@@ -10,5 +10,5 @@ use crate::rule;
+ use mldsa::Poly;
+ use mldsa::Q;
+-use mldsa::Set::MlDsa65;
++use mldsa::Set::MlDsa87;
+ use mldsa::ring;
+ use nunatak_cores::profile::Runs;
+@@ -20,5 +20,5 @@ use seed_engine::wire;
+ 
+ /// The margin 16 beta.
+-const MARGIN: i64 = 16 * 196;
++const MARGIN: i64 = 16 * 120;
+ /// Bytes of the three first values toward a keeper.
+ pub const FIRST: usize = 64 + Six::BYTES;
+@@ -134,5 +134,5 @@ pub struct View {
+     pub top: Vec<u64>,
+     /// w_1.
+-    pub w1: [Poly; 6],
++    pub w1: [Poly; 8],
+     /// The commitment hash.
+     pub c_tilde: [u8; 64],
+@@ -174,5 +174,5 @@ impl View {
+             parts: limits.profile.parts(signers),
+             top: vec![0; 4 * CORE / 64],
+-            w1: [[0; 256]; 6],
++            w1: [[0; 256]; 8],
+             c_tilde: [0; 64],
+             c: [0; 256],
+@@ -228,9 +228,9 @@ impl View {
+             self.w1[l / 256][l % 256] = high(&self.top, self.difference[l] >> limits.profile.cores.middle, l);
+         }
+-        self.c_tilde = mldsa::hash::commitment_hash(MlDsa65, &self.mu, &self.w1);
+-        let (challenge, whole) = mldsa::sample::try_challenge(MlDsa65, &self.c_tilde);
++        self.c_tilde = mldsa::hash::commitment_hash(MlDsa87, &self.mu, &self.w1);
++        let (challenge, whole) = mldsa::sample::try_challenge(MlDsa87, &self.c_tilde);
+         self.c = challenge;
+         self.square = key::correlation(&[ring::centred(&challenge)]);
+-        Ok(whole && (key::spread(&self.square) <= 1700 || !limits.holds(rule::ADMITTED)))
++        Ok(whole && (key::spread(&self.square) <= 3000 || !limits.holds(rule::ADMITTED)))
+     }
+ }
+diff --git a/serac/tests/attacks.rs b/serac/tests/attacks.rs
+--- a/serac/tests/attacks.rs
++++ b/serac/tests/attacks.rs
+@@ -148,5 +148,5 @@ fn a_block_opens_once() {
+         let entries = until(w, message, 1).unwrap();
+         let sent = answers(w, message, &entries).unwrap();
+-        let (parts, mut sums) = (w.parties[0].group().profile.parts(set(&w.signers)), vec![0; 768]);
++        let (parts, mut sums) = (w.parties[0].group().profile.parts(set(&w.signers)), vec![0; 1024]);
+         for (&j, m) in w.signers.iter().zip(&sent) {
+             let own: Vec<_> =
+@@ -168,5 +168,5 @@ fn a_block_opens_once() {
+         let second = (0u8..).map(|i| open(&mut w, &[i])).find(|x| x.0[1] == first.0[1]).unwrap();
+         let gap: mldsa::Poly = core::array::from_fn(|i| ring::mul(16, ring::sub(second.1[i], first.1[i])));
+-        let shift = (0..3).flat_map(|i| ring::multiply(&gap, &s2[i]));
++        let shift = (0..4).flat_map(|i| ring::multiply(&gap, &s2[i]));
+         assert!(first.1 != second.1 && shift.zip(0..).all(|(x, l)| x == ring::sub(first.2[l], second.2[l])));
+     }
+diff --git a/serac/tests/common/clear.rs b/serac/tests/common/clear.rs
+--- a/serac/tests/common/clear.rs
++++ b/serac/tests/common/clear.rs
+@@ -23,5 +23,5 @@ pub struct Clear {
+ pub fn open(shares: &[Share], panel: Set) -> Clear {
+     let (c, first) = (shares[0].group().profile.cores, &shares[0]);
+-    let (e, mut s, mut gamma) = (c.small(), vec![[0; 256]; 11], vec![0; 128]);
++    let (e, mut s, mut gamma) = (c.small(), vec![[0; 256]; 15], vec![0; 128]);
+     let mut ring: Vec<_> = first.points().2.iter().map(|x| vec![0; x.len()]).collect();
+     let mut tags = [1, 2].map(|i| vec![F::ZERO; first.tags().0[i].len()]);
+@@ -39,5 +39,5 @@ pub fn open(shares: &[Share], panel: Set) -> Clear {
+         bit_tags.iter_mut().zip(k[1]).for_each(|(x, p)| *x = x.plus(&p.times(&l)));
+     }
+-    ring::vector_intt(&mut s, 11);
++    ring::vector_intt(&mut s, 15);
+     ring.iter_mut().flatten().for_each(|x| *x &= gr::mask(17));
+     Clear { s: s.iter().flatten().map(|&x| ring::centre(x)).collect(), ring, gamma, tags, bit_tags }
+@@ -47,9 +47,9 @@ impl Clear {
+     /// Gamma as s_1 gives it.
+     pub fn correlation(&self) -> [i64; 128] {
+-        key::correlation(self.s[..1280].as_chunks().0)
++        key::correlation(self.s[..1792].as_chunks().0)
+     }
+ 
+     pub fn short(&self) -> bool {
+-        self.s.iter().all(|x| x.abs() <= 4)
++        self.s.iter().all(|x| x.abs() <= 2)
+     }
+ 
+@@ -57,5 +57,5 @@ impl Clear {
+     pub fn one_key(&self) -> bool {
+         let same = |i: usize, x: u64| {
+-            x == self.s.get(i).filter(|_| i < 1280).map_or(0, |&s| s as u64 & gr::mask(17))
++            x == self.s.get(i).filter(|_| i < 1792).map_or(0, |&s| s as u64 & gr::mask(17))
+         };
+         self.ring.iter().all(|r| r.iter().enumerate().all(|(i, &x)| same(i, x)))
+@@ -78,7 +78,8 @@ impl Clear {
+     pub fn true_sigmas(&self) -> bool {
+         let mut hat = self.polys();
+-        ring::vector_ntt(&mut hat, 11);
+-        let x =
+-            |s: usize| F(core::array::from_fn(|i| ring::mul(hat[i][s], (i > 4) as u32 * (mldsa::Q - 16))));
++        ring::vector_ntt(&mut hat, 15);
++        let x = |s: usize| {
++            F(core::array::from_fn(|i| ring::mul(hat[i + 4][s], (i > 2) as u32 * (mldsa::Q - 16))))
++        };
+         self.tags[1].iter().enumerate().all(|(i, &sigma)| sigma == self.tags[0][i].times(&x(i % 256)))
+     }
+@@ -101,5 +102,5 @@ pub fn check(shares: &[Share]) -> Clear {
+     let fewer = open(shares, (1 << f) - 1);
+     assert!(fewer.s.chunks(256).zip(first.s.chunks(256)).all(|(a, b)| apart(a, b)));
+-    assert!(fewer.ring.iter().zip(&first.ring).all(|(a, b)| apart(&a[..1280], &b[..1280])));
++    assert!(fewer.ring.iter().zip(&first.ring).all(|(a, b)| apart(&a[..1792], &b[..1792])));
+     assert!(apart(&fewer.gamma, &first.gamma) && apart(&fewer.bit_tags, &first.bit_tags));
+     assert!(apart(&fewer.tags[0], &first.tags[0]) && apart(&fewer.tags[1], &first.tags[1]));
+@@ -114,7 +115,7 @@ pub fn check(shares: &[Share]) -> Clear {
+         );
+     }
+-    let (polys, mut t) = (first.polys(), [[0; 256]; 6]);
+-    g.matrix().times(&polys[..5], &mut t);
+-    (0..6).for_each(|i| ring::add_assign(&mut t[i], &polys[5 + i]));
++    let (polys, mut t) = (first.polys(), [[0; 256]; 8]);
++    g.matrix().times(&polys[..7], &mut t);
++    (0..8).for_each(|i| ring::add_assign(&mut t[i], &polys[7 + i]));
+     assert!(t == *g.t() && first.short() && first.one_key() && first.true_gamma());
+     assert!(first.meets_test() && first.true_sigmas());
+diff --git a/serac/tests/common/hand.rs b/serac/tests/common/hand.rs
+--- a/serac/tests/common/hand.rs
++++ b/serac/tests/common/hand.rs
+@@ -93,13 +93,13 @@ pub fn one(names: [Option<Name>; 3]) -> Task {
+ /// s_2.
+ pub fn secret(w: &World) -> Vec<Poly> {
+-    let mut out = vec![[0; 256]; 6];
++    let mut out = vec![[0; 256]; 8];
+     for &j in &w.all {
+         let (part, weight) = (w.parties[j].secrets().0.points().1, fq::lagrange(set(&w.all), j));
+-        (0..1536).for_each(|l| {
++        (0..2048).for_each(|l| {
+             out[l / 256][l % 256] =
+                 ring::add(out[l / 256][l % 256], ring::mul(weight, part[l / 256][l % 256]))
+         });
+     }
+-    ring::vector_intt(&mut out, 6);
++    ring::vector_intt(&mut out, 8);
+     out
+ }
+diff --git a/serac/tests/e2e.rs b/serac/tests/e2e.rs
+--- a/serac/tests/e2e.rs
++++ b/serac/tests/e2e.rs
+@@ -23,5 +23,5 @@ fn on_slots() {
+     signs(3, 4, 1, 1, Long::Aes, 5);
+     signs(5, 7, 2, 2, Long::Keccak, 5);
+-    signs(7, 10, 3, 3, Long::Aes, 5);
++    signs(7, 10, 3, 4, Long::Aes, 5);
+     signs(9, 13, 4, 2, Long::Aes, 5);
+ }
+@@ -30,5 +30,5 @@ fn on_slots() {
+ fn all_sign_on_one_slot() {
+     signs(3, 3, 1, 2, Long::Aes, 4);
+-    signs(5, 5, 2, 3, Long::Aes, 4);
++    signs(5, 5, 2, 4, Long::Aes, 4);
+ }
+ 
+@@ -40,5 +40,5 @@ fn with_helpers_that_deposit() {
+ 
+ #[test]
+-fn at_the_scale_384() {
++fn at_the_least_scale() {
+     signs(5, 9, 4, 2, Long::Aes, 2);
+ }
+diff --git a/serac/tests/hiding.rs b/serac/tests/hiding.rs
+--- a/serac/tests/hiding.rs
++++ b/serac/tests/hiding.rs
+@@ -79,8 +79,8 @@ fn pads_cover_each_part_of_each_message() {
+                 (_, 0 | 1) => vec![a.len()],
+                 (SLOTS, 2) => vec![a.len() - 7, 7],
+-                (SLOTS, _) => vec![32, 32, 37, 32, 32, 37, 32, 32, 3680],
++                (SLOTS, _) => vec![32, 32, 37, 32, 32, 37, 32, 32, 5152],
+                 (_, 2) => vec![a.len() - 71, 7, 32, 32],
+                 (_, 3) => vec![37, 32],
+-                _ => vec![37, 37, 32, 32, 3680],
++                _ => vec![37, 37, 32, 32, 5152],
+             };
+             assert!(apart(a, b, &sizes), "{cell:?}, step {step}");
+@@ -98,6 +98,6 @@ fn a_bare_top_shows_points_of_w() {
+         for digit in &w.parties[j].attempt(of).unwrap().0.w {
+             let mut term = vec![0; digit.len()];
+-            e.add_scaled(&mut term, digit, 24, e.lagrange(set(&w.signers), j));
+-            wire::put_bits(&mut want, &term[..24], 1536);
++            e.add_scaled(&mut term, digit, 32, e.lagrange(set(&w.signers), j));
++            wire::put_bits(&mut want, &term[..32], 2048);
+         }
+         assert_eq!(sent[1] == want, without != 0);
+@@ -134,5 +134,5 @@ fn a_bare_response_shows_whatever_the_test_says() {
+         z.iter_mut().zip(s1).for_each(|(z, x)| *z = ring::add(*z, ring::mul(weight, x)));
+         let sent = answers(&mut w, b"m", &entries).unwrap();
+-        let shown = wire::take_residues(&sent[2][2 * (FIRST + 32)..], 1280).unwrap();
++        let shown = wire::take_residues(&sent[2][2 * (FIRST + 32)..], 1792).unwrap();
+         assert_eq!(shown == z, without != 0);
+     }
+@@ -335,5 +335,5 @@ fn a_split_kit_opens_no_stage() {
+             w.coordinator.leave_out(without | rule::CLOSE);
+             w.coordinator.round(&sent).unwrap();
+-            w.coordinator.current().map(|x| (x.3.low[768..].to_vec(), x.3.d)).unwrap()
++            w.coordinator.current().map(|x| (x.3.low[1024..].to_vec(), x.3.d)).unwrap()
+         };
+         let (truth, mixed) = (low(0, false), low(rule::KIT_NAME, true));
+@@ -341,5 +341,5 @@ fn a_split_kit_opens_no_stage() {
+         // The first signer opens f + 1 of the 2f + 1 blocks.
+         let moved = low(0, true).0.iter().zip(&truth.0).filter(|(a, b)| a != b).count();
+-        assert!(moved > 768 * (cell.2 + 1) / cell.0 - 12);
++        assert!(moved > 1024 * (cell.2 + 1) / cell.0 - 12);
+     }
+ }
+diff --git a/serac/tests/items.rs b/serac/tests/items.rs
+--- a/serac/tests/items.rs
++++ b/serac/tests/items.rs
+@@ -104,5 +104,5 @@ impl World {
+                 for s in l.slots.iter().filter(|_| run.done() == 0).collect::<Vec<_>>() {
+                     let bits = s.fair.iter().map(|&w| run.bits(w).to_vec()).collect();
+-                    shown[j].push((bits, run.wide(s.lifted[5].0).to_vec()));
++                    shown[j].push((bits, run.wide(s.lifted[tables::BITS].0).to_vec()));
+                 }
+             })
+@@ -173,7 +173,7 @@ impl World {
+ 
+     fn s1(&self) -> Vec<i64> {
+-        let mut s = [[0; 256]; 5];
++        let mut s = [[0; 256]; 7];
+         for (j, l, i) in
+-            members(self.few()).iter().flat_map(|&j| (0..1280).map(move |i| (j, i / 256, i % 256)))
++            members(self.few()).iter().flat_map(|&j| (0..1792).map(move |i| (j, i / 256, i % 256)))
+         {
+             s[l][i] =
+@@ -199,4 +199,6 @@ fn pick(cells: &[tables::Cell], bits: &[Vec<u64>], n: usize, lane: usize) -> u64
+ }
+ 
++/// The round whose reply shows u - r.
++const LAST: usize = 65 - 10 * tables::DOUBLED;
+ const ROWS: [(usize, usize, usize); 5] = [(3, 4, 1), (5, 7, 2), (9, 13, 4), (2, 3, 1), (3, 5, 2)];
+ 
+@@ -209,7 +211,10 @@ fn nonces_are_draws_from_the_table() {
+         for y in 0..count {
+             let ((bits, sign), at) = (w.open(&shown, y % w.terms.slots), y / w.terms.slots);
+-            let value = |i| pick(&tables::NONCE, &bits, 5, i) as i64 * (1 - 2 * (sign[i] & 1) as i64);
+-            let x: Vec<i64> = (1280 * at..1280 * (at + 1)).map(value).collect();
+-            for i in 0..1280 {
++            let value = |i| {
++                pick(&tables::NONCE, &bits, tables::BITS, i) as i64 * (1 - 2 * (sign[i] & 1) as i64)
++                    << tables::DOUBLED
++            };
++            let x: Vec<i64> = (1792 * at..1792 * (at + 1)).map(value).collect();
++            for i in 0..1792 {
+                 let sum: u32 = members(w.signers).iter().map(|&j| made[j][y].share[i]).sum();
+                 assert_eq!(sum % (1 << 17), (w.p.scale as i64 * x[i]).rem_euclid(1 << 17) as u32);
+@@ -218,5 +223,5 @@ fn nonces_are_draws_from_the_table() {
+             for i in 0..256 {
+                 let term = |l: usize, b: usize| [1, -1][(b + i) / 256] * x[l + (b + i) % 256] * s1[l + b];
+-                let u: i64 = (0..1280).map(|k| term(k / 256 * 256, k % 256)).sum();
++                let u: i64 = (0..1792).map(|k| term(k / 256 * 256, k % 256)).sum();
+                 let [a, b] = [w.few(), w.few() << (n - f - 1)].map(|set| w.over_p(set, &|j| made[j][y].u[i]));
+                 let gap = prime::sub(a, prime::up(u.rem_euclid(1 << 17) as u64));
+@@ -225,5 +230,6 @@ fn nonces_are_draws_from_the_table() {
+             assert!(members(w.all & !w.signers).iter().all(|&j| made[j][y].share.is_empty()));
+         }
+-        assert!((8.4..9.6).contains(&(square as f64 / (1280 * count) as f64)));
++        let aim = if tables::BITS == 4 { 4.0 * 3.2 } else { 9.0 };
++        assert!((square as f64 / (1792 * count) as f64 / aim - 1.0).abs() < 0.07);
+         println!("{t} of {n}: {count} nonces, sent, received, rounds {cost:?}");
+     }
+@@ -266,5 +272,5 @@ fn a_false_reply_fails_the_batch() {
+         let w = World::new(t, n, f);
+         for (round, at, bit) in
+-            [(1, 0, 2), (1, 9000, 16), (2, 5, 1), (40, 7, 8), (64, 3, 4), (65, 2, 1), (65, 500, 64)]
++            [(1, 0, 2), (1, 9000, 16), (2, 5, 1), (40, 7, 8), (LAST - 1, 3, 4), (LAST, 2, 1), (LAST, 500, 64)]
+         {
+             let mut lie = |r: usize, all: &mut Vec<Vec<u8>>| {
+@@ -274,5 +280,5 @@ fn a_false_reply_fails_the_batch() {
+         }
+         for (round, at, bit) in
+-            [(1, 70, 2), (1, 200, 32), (2, 0, 1), (2, 60, 2), (30, 3, 1), (70, 0, 2), (93, 1, 1)]
++            [(1, 70, 2), (1, 200, 32), (2, 0, 1), (2, 60, 2), (30, 3, 1), (70, 0, 2), (89, 1, 1)]
+         {
+             let mut lie = |r: usize, all: &mut Vec<Vec<u8>>| {
+@@ -307,5 +313,5 @@ fn an_unchecked_u_moves_by_a_known_amount() {
+     let honest = u(&w, &w.nonces(7, 2, &mut |_, _| {}).unwrap().1);
+     let mut lie =
+-        |r: usize, all: &mut Vec<Vec<u8>>| all.iter_mut().filter(|_| r == 65).for_each(|m| m[2] ^= 1);
++        |r: usize, all: &mut Vec<Vec<u8>>| all.iter_mut().filter(|_| r == LAST).for_each(|m| m[2] ^= 1);
+     assert_eq!(w.nonces(7, 2, &mut lie).err(), Some(Abort::Test));
+     w.without = seed_engine::rule::OPEN_ROWS;
+@@ -357,5 +363,5 @@ fn the_first_kind_releases_on_a_true_pass_only() {
+         let (names, view) =
+             (Names { kit: (pool, y), nonce: (batch, y % 2) }, hash::digest("view", &[&[y as u8]]));
+-        let c = mldsa::sample::try_challenge(mldsa::Set::MlDsa65, &view).0;
++        let c = mldsa::sample::try_challenge(mldsa::Set::MlDsa87, &view).0;
+         let (t, layers): (_, Vec<_>) = (Statistic::new(&limits, &c), (0..5).map(|j| w.layer(j)).collect());
+         let point = |j: usize| prime::add(t.on(&made[j][y % 2].u, w.shares[j].points().3), kits[j].0[y].mask);
+@@ -375,5 +381,5 @@ fn the_first_kind_releases_on_a_true_pass_only() {
+         let mut sent = vec![Vec::new(); 3];
+         for (i, &j) in signers.iter().enumerate() {
+-            let z = [j as u32; 1280];
++            let z = [j as u32; 1792];
+             answer::send_answer(own(j), &names, &kits[j].0[y], &view, &reply, &z, &mut sent[i]).unwrap();
+             assert_eq!(sent[i].len(), answer::answer_bytes(3));
+@@ -389,5 +395,5 @@ fn the_first_kind_releases_on_a_true_pass_only() {
+             && (lie == 0 || (lie == 1 && y < 12));
+         assert_eq!(z.iter().all(|&x| x == 9), passes);
+-        assert!(passes || z.iter().filter(|&&x| x < Q / 2).count().abs_diff(640) < 120);
++        assert!(passes || z.iter().filter(|&&x| x < Q / 2).count().abs_diff(896) < 140);
+         seen[passes as usize] += 1;
+     }
+diff --git a/serac/tests/keygen.rs b/serac/tests/keygen.rs
+--- a/serac/tests/keygen.rs
++++ b/serac/tests/keygen.rs
+@@ -107,6 +107,12 @@ fn first(change: impl Fn(u32) -> u32) -> impl Fn(&mut [u8]) {
+ }
+ 
+-const SQUARES: At = |p, l| p.place_of(l.trits_p[0].1);
+-const CUBES: At = |p, l| p.place_of_public(l.trits_p[0].2);
++const POWERS: [At; 3] = [
++    |p, l| p.place_of(l.fifths[0].0[1]),
++    |p, l| p.place_of(l.fifths[0].0[2]),
++    |p, l| p.place_of(l.fifths[0].0[3]),
++];
++const FIFTHS: At = |p, l| p.place_of_public(l.fifths[0].1);
++const SECOND_BITS: At = |p, l| p.place_of_public(l.bits_q[0].1);
++const DROPS: At = |p, l| p.place_of_public(l.drops[0].2);
+ const SECOND_SQUARES: At = |p, l| p.place_of(l.trits_q[0].1);
+ const SECOND_CUBES: At = |p, l| p.place_of_public(l.trits_q[0].2);
+@@ -128,5 +134,5 @@ fn a_generated_key_has_all_forms_and_signs() {
+     let rows =
+         [(2, 3, 1), (3, 3, 1), (3, 4, 1), (3, 5, 2), (5, 5, 2), (5, 7, 2), (5, 9, 4), (7, 10, 3), (9, 13, 4)];
+-    let (mut pairs, mut runs) = ([[0.0; 81]; 2], 0);
++    let (mut pairs, mut runs) = ([[0.0; 25]; 2], 0);
+     for (t, n, f) in rows {
+         let (p, mut m) = (Profile::row(t, n, f, 2).unwrap(), Meter::new(n));
+@@ -144,6 +150,6 @@ fn a_generated_key_has_all_forms_and_signs() {
+         let shares = (0..4).find_map(&mut passes).unwrap();
+         let s = check(&shares).s;
+-        for (part, seen) in [&s[..1280], &s[1280..]].into_iter().zip(&mut pairs) {
+-            part.chunks(2).for_each(|x| seen[(9 * x[0] + x[1] + 40) as usize] += 1.0);
++        for (part, seen) in [&s[..1792], &s[1792..]].into_iter().zip(&mut pairs) {
++            part.chunks(2).for_each(|x| seen[(5 * x[0] + x[1] + 12) as usize] += 1.0);
+         }
+         if n < 8 {
+@@ -151,55 +157,12 @@ fn a_generated_key_has_all_forms_and_signs() {
+         }
+     }
+-    // Neighbours are uniform pairs: the statistic has the mean 80 and the deviation 13.
++    // Neighbours are uniform pairs: the statistic has the mean 24 and the deviation 7.
+     for seen in pairs {
+-        let mean = seen.iter().sum::<f64>() / 81.0;
+-        assert!(seen.iter().map(|x| (x - mean).powi(2) / mean).sum::<f64>() < 140.0);
++        let mean = seen.iter().sum::<f64>() / 25.0;
++        assert!(seen.iter().map(|x| (x - mean).powi(2) / mean).sum::<f64>() < 60.0);
+     }
+     assert!(runs <= 10);
+ }
+ 
+-/// The longest run of places that stands twice among the low and the high trits, joined.
+-fn longest(part: &[i32]) -> usize {
+-    let low = part.iter().map(|x| (x + 4) % 3 - 1);
+-    let all: Vec<_> = low.clone().chain(part.iter().zip(low).map(|(x, l)| (x - l) / 3)).collect();
+-    let run = |d: usize| {
+-        let lengths = all[d..].iter().zip(&all).scan(0, |n, (a, b)| {
+-            *n = if a == b { *n + 1 } else { 0 };
+-            Some(*n)
+-        });
+-        lengths.max().unwrap()
+-    };
+-    (1..all.len()).map(run).max().unwrap()
+-}
+-
+-/// The largest share of places at which the low trits meet the high ones, over all shifts but the 64 largest.
+-fn overlap(part: &[i32]) -> f64 {
+-    let low: Vec<_> = part.iter().map(|x| (x + 4) % 3 - 1).collect();
+-    let high: Vec<_> = part.iter().zip(&low).map(|(x, l)| (x - l) / 3).collect();
+-    let share =
+-        |a: &[i32], b: &[i32]| a.iter().zip(b).filter(|(x, y)| x == y).count() as f64 / a.len() as f64;
+-    let both = |d: usize| share(&low[d..], &high).max(share(&high[d..], &low));
+-    (0..part.len() - 64).map(both).fold(0.0, f64::max)
+-}
+-
+-#[test]
+-fn no_trit_serves_twice() {
+-    let s = open(&stored(play((3, 4), GOOD, 0, &mut |_, _, _| {})), 3).s;
+-    assert!(longest(&s) < 24);
+-    // The twin takes 64 high trits from the last low ones.
+-    let low = |i: usize| (s[i] + 4) % 3 - 1;
+-    let short = |i: usize| if i < 64 { low(i) + 3 * low(s.len() - 64 + i) } else { s[i] };
+-    assert!(longest(&(0..s.len()).map(short).collect::<Vec<_>>()) >= 64);
+-    for part in [&s[..1280], &s[1280..]] {
+-        assert!(overlap(part) < 2.0 / 3.0);
+-        // The twin takes its high trits from the low ones of this key.
+-        for shift in [2, 256, part.len() - 256] {
+-            let low = |i: usize| (part[i % part.len()] + 4) % 3 - 1;
+-            let twice: Vec<_> = (0..part.len()).map(|i| low(i) + 3 * low(i + shift)).collect();
+-            assert_eq!(overlap(&twice), 1.0);
+-        }
+-    }
+-}
+-
+ /// With the seed of one set changed at all its holders, the same request gives other secrets.
+ #[test]
+@@ -223,6 +186,6 @@ fn each_secret_has_a_piece_from_each_set() {
+     for set in 0..4 {
+         let other = secrets(Some(set));
+-        let same = |from, to| (from..to).filter(|&i| s[i] == other.0[i]).count() * 5 > to - from;
+-        assert!(!same(0, 1280) && !same(1280, 2816) && rho != other.2);
++        let same = |from, to| (from..to).filter(|&i| s[i] == other.0[i]).count() * 3 > to - from;
++        assert!(!same(0, 1792) && !same(1792, 3840) && rho != other.2);
+         assert!((0..2).all(|i| (masks[i] ^ other.1[i]).count_ones() > 7));
+     }
+@@ -248,15 +211,26 @@ fn panels_have_their_sizes_in_all_rows() {
+ 
+ #[test]
+-fn false_squares_and_cubes_give_a_long_key_without_their_rows() {
++fn false_powers_and_drops_give_a_long_key_without_their_rows() {
+     for (t, n, _) in CELLS {
+         let passes = |rows, at, change: &dyn Fn(&mut [u8])| !refused(&lie((t, n), GOOD, rows, at, 0, change));
+-        let d =
+-            (1..40).find(|&d| passes(KEPT_ROWS | KEY_TEST, SQUARES, &lane(0, |x| prime::add(x, d)))).unwrap();
+-        assert!(!twin((t, n), GOOD, KEPT_ROWS | KEY_TEST, SQUARES, &lane(0, |x| prime::add(x, d))).short());
+-        assert!(!twin((t, n), GOOD, OPEN_ROWS | KEY_TEST, CUBES, &lane(0, |x| prime::mul(x, 8))).short());
+-        let d =
+-            (1..40).find(|&d| passes(KEPT_ROWS, SECOND_SQUARES, &first(|x| mldsa::ring::add(x, d)))).unwrap();
+-        assert!(!twin((t, n), GOOD, KEPT_ROWS, SECOND_SQUARES, &first(|x| mldsa::ring::add(x, d))).short());
+-        assert!(!twin((t, n), GOOD, OPEN_ROWS, SECOND_CUBES, &first(|x| mldsa::ring::mul(x, 8))).short());
++        for at in POWERS {
++            let d =
++                (1..60).find(|&d| passes(KEPT_ROWS | KEY_TEST, at, &lane(0, |x| prime::add(x, d)))).unwrap();
++            assert!(!twin((t, n), GOOD, KEPT_ROWS | KEY_TEST, at, &lane(0, |x| prime::add(x, d))).short());
++        }
++        assert!(!twin((t, n), GOOD, OPEN_ROWS | KEY_TEST, FIFTHS, &lane(0, |x| prime::mul(x, 32))).short());
++        // With no candidate dropped s_2 is long, and a reply of 2 stops the run.
++        assert!(!twin((t, n), GOOD, OPEN_ROWS, DROPS, &|b| b.fill(0)).short());
++        assert_eq!(lie((t, n), GOOD, OPEN_ROWS, DROPS, 0, &first(|_| 2)).err(), Some(Test));
++        let quarter = |x| mldsa::ring::mul(x, 4);
++        assert!(refused(&lie((t, n), GOOD, 0, SECOND_BITS, 0, &first(quarter))));
++        // A false trit gets past the test on candidates only beside the bit 0, so some runs stop there.
++        let (more, times) = (|d| first(move |x| mldsa::ring::add(x, d)), first(|x| mldsa::ring::mul(x, 8)));
++        let open =
++            |run, rows, at, change: &dyn Fn(&mut [u8])| !refused(&lie((t, n), run, rows, at, 0, change));
++        let run = (0..12).find(|&run| open(run, OPEN_ROWS, SECOND_CUBES, &times)).unwrap();
++        let d = (1..40).find(|&d| open(run, KEPT_ROWS, SECOND_SQUARES, &more(d))).unwrap();
++        assert!(!twin((t, n), run, KEPT_ROWS, SECOND_SQUARES, &more(d)).short());
++        assert!(!twin((t, n), run, OPEN_ROWS, SECOND_CUBES, &times).short());
+     }
+ }
+@@ -264,5 +238,5 @@ fn false_squares_and_cubes_give_a_long_key_without_their_rows() {
+ #[test]
+ fn replies_with_no_root_fail_the_public_test_and_zeros_use_up_the_spares() {
+-    for (cell, at) in SLOTS.into_iter().flat_map(|cell| [(cell, CUBES), (cell, BITS)]) {
++    for (cell, at) in SLOTS.into_iter().flat_map(|cell| [(cell, FIFTHS), (cell, BITS)]) {
+         let run = |change: &dyn Fn(&mut [u8])| lie(cell, GOOD, OPEN_ROWS, at, 0, change);
+         let rootless = lie(cell, GOOD, OPEN_ROWS | KEY_TEST, at, 0, &lane(3, |x| prime::mul(x, 7)));
+@@ -295,5 +269,5 @@ fn a_key_that_fails_the_test_shows_no_rho_and_is_stored_only_without_a_rule() {
+         });
+         assert!(ends.err() == Some(Test) && !shown);
+-        let less = |x| prime::sub(x, 5_000_000);
++        let less = |x| prime::sub(x, 600_000);
+         let told = |rows, at, change: &dyn Fn(&mut [u8])| {
+             assert!(refused(&lie((t, n), bad, 0, at, 0, change)));
+@@ -372,5 +346,5 @@ fn the_coordinator_cannot_name_rho_t_or_sigma() {
+         };
+         assert!(named(RHO, 9).pk()[..32] == [9; 32]);
+-        assert!(named(T, 0).t().as_flattened()[..1536 / n].iter().all(|&x| x == 0));
++        assert!(named(T, 0).t().as_flattened()[..2048 / n].iter().all(|&x| x == 0));
+     }
+     for cell in [(2, 3), (3, 5)] {
+@@ -397,5 +371,5 @@ fn split_replies_are_refused_by_all() {
+         };
+         [MOVE, GAMMA, SPREAD, SUMS, ROOTS, PASSES, RHO].into_iter().for_each(|at| split(at, &|b| b[0] ^= 1));
+-        split(CUBES, &lane(0, |x| prime::mul(x, 8)));
++        split(FIFTHS, &lane(0, |x| prime::mul(x, 32)));
+         split(BITS, &lane(150, |x| prime::mul(x, 4)));
+         split(UNDER, &primes(|_, _| 1));
+@@ -409,5 +383,5 @@ fn one_lie_to_all_holders_is_refused_at_f_2() {
+         let keys = set_up(&p, Long::Aes, SEEDS);
+         for (at, without) in
+-            [CUBES, MOVE, GAMMA, PASSES, T].into_iter().flat_map(|at| [(at, 0), (at, KEPT_ROWS | OPEN_ROWS)])
++            [FIFTHS, MOVE, GAMMA, PASSES, T].into_iter().flat_map(|at| [(at, 0), (at, KEPT_ROWS | OPEN_ROWS)])
+         {
+             let mut lie = |host: &Host, round: usize, replies: &mut Vec<Vec<u8>>| {
+@@ -450,5 +424,5 @@ fn others_are_refused(t: usize, n: usize) {
+     assert_eq!(at_start(&|r| r.clone_from(&request)), Some(Order));
+     assert_eq!(at_start(&|r| r[1] = [&r[1][..136], &[1, 0, 0, 0, 0], &r[1][140..]].concat()), Some(Order));
+-    let other = Profile::row(t, n, degree(n), 3).unwrap();
++    let other = Profile::row(t, n, degree(n), 4).unwrap();
+     assert_eq!(run(&[&all[1..], &[other]].concat(), &keys, 0, &mut |_, _, _| {}).err(), Some(Order));
+     let mut mixed = row(t, n).1;
+@@ -456,5 +430,5 @@ fn others_are_refused(t: usize, n: usize) {
+     assert_eq!(run(&all, &mixed, 0, &mut |_, _, _| {}).err(), Some(Order));
+     let record = Record::dealt(n);
+-    for bad in [row(t, t).0, Profile { scale: 320, ..p }] {
++    for bad in [row(t, t).0, Profile { scale: 300, ..p }] {
+         assert!(
+             Keygen::new(&bad, record.with(&keys[0]), &[0; 64], &[0; 32]).is_err()
+diff --git a/serac/tests/keys.rs b/serac/tests/keys.rs
+--- a/serac/tests/keys.rs
++++ b/serac/tests/keys.rs
+@@ -63,5 +63,5 @@ fn a_holder_takes_only_what_its_caller_names_and_forms_the_name_itself() {
+     assert!(last.group().kid == kid && dealer::kid(&[9; 64], &strings[1][..GROUP_BYTES]) == kid);
+     for other in [
+-        Known { profile: Profile::row(3, 4, 1, 3).unwrap(), ..known(&p) },
++        Known { profile: Profile::row(3, 4, 1, 4).unwrap(), ..known(&p) },
+         Known { setup: None, ..known(&p) },
+         Known { setup: Some(vec![6; 32]), ..known(&p) },
+@@ -138,5 +138,5 @@ fn a_share_admits_the_keys_of_its_set_up_alone() {
+ #[test]
+ fn a_share_comes_back_from_its_bytes() {
+-    for (t, n, ring) in [(2, 3, 5440), (3, 4, 2 * 10880)] {
++    for (t, n, ring) in [(2, 3, 7616), (3, 4, 2 * 15232)] {
+         let p = row(t, n);
+         let keys = set_up(&p, Long::Aes, SEEDS);
+@@ -151,17 +151,17 @@ fn a_share_comes_back_from_its_bytes() {
+         let (bad, vectors, end) = (Some(Abort::Malformed), GROUP_BYTES + 33, b.len() - 129);
+         assert_eq!(
+-            [bent(0, &[9]), bent(1, &[6]), bent(2, &[2]), bent(3, &[4]), bent(4, &[2])],
++            [bent(0, &[9]), bent(1, &[6]), bent(2, &[2]), bent(3, &[3]), bent(4, &[2])],
+             [Some(Abort::Order); 5]
+         );
+         assert_eq!(
+-            [bent(3, &[3]), bent(GROUP_BYTES, &[0]), bent(GROUP_BYTES, &[n as u8])],
++            [bent(3, &[4]), bent(GROUP_BYTES, &[0]), bent(GROUP_BYTES, &[n as u8])],
+             [None, None, bad]
+         );
+         assert_eq!([bent(end, &[0]), bent(end, &[2]), bent(end, &[0; 65])], [bad, bad, None]);
+-        let mut residues = vec![229, vectors, vectors + 3680, vectors + 7360];
+-        let gamma = vectors + 8096 + ring;
++        let mut residues = vec![229, vectors, vectors + 5152, vectors + 10304];
++        let gamma = vectors + 11040 + ring;
+         if t == 2 {
+             let tags = gamma + 784;
+-            residues.extend([tags, tags + 8960, tags + 8960 + 24576 + 2304, end - 32]);
++            residues.extend([tags, tags + 9216, tags + 9216 + 24576 + 3072, end - 32]);
+             assert_eq!(
+                 [bent(end - 1, &[0x1f & b[end - 1]]), bent(end - 1, &[0x20 | b[end - 1]])],
+@@ -175,5 +175,5 @@ fn a_share_comes_back_from_its_bytes() {
+         let near = |x: u64| bent(gamma, &(x | (b[gamma + 6] as u64 & 0xfe) << 48).to_le_bytes()[..7]);
+         assert_eq!([near(seed_engine::prime::P - 1), near(seed_engine::prime::P)], [None, bad]);
+-        assert_eq!(bent(vectors + 8096, &[0xff; 17]), None);
++        assert_eq!(bent(vectors + 11040, &[0xff; 17]), None);
+         for len in [0, GROUP_BYTES + 97, GROUP_BYTES + 161, b.len() - 1] {
+             assert_eq!(Share::decode(&b[..len]).err(), bad);
+diff --git a/serac/tests/labels.rs b/serac/tests/labels.rs
+--- a/serac/tests/labels.rs
++++ b/serac/tests/labels.rs
+@@ -63,7 +63,7 @@ fn a_deal_and_its_shares() {
+             hash::oracle("serac/deal", &[&fresh, &p.encode(), &holders, &keys[0].name, &known.dealer]);
+         let (mut small, mut byte, mut rho, mut salt) = (Vec::new(), [0], [0; 32], [0; 64]);
+-        while small.len() < 11 * 256 {
++        while small.len() < 15 * 256 {
+             s.squeeze(&mut byte);
+-            small.extend((byte[0] & 15 < 9).then_some(4 - (byte[0] & 15) as i32));
++            small.extend((byte[0] & 7 < 5).then_some(2 - (byte[0] & 7) as i32));
+         }
+         s.squeeze(&mut rho);
+diff --git a/serac/tests/once.rs b/serac/tests/once.rs
+--- a/serac/tests/once.rs
++++ b/serac/tests/once.rs
+@@ -178,5 +178,5 @@ fn generated(p: &Profile, label: &'static str) -> World {
+ #[test]
+ fn views_are_as_specified() {
+-    for (t, n, stages) in [(2, 3, 1), (3, 3, 1), (2, 3, 3), (3, 4, 3)] {
++    for (t, n, stages) in [(2, 3, 1), (3, 3, 1), (2, 3, 4), (3, 4, 4)] {
+         for p in forms(t, n, 1, stages) {
+             let mut w = generated(&p, "views");
+@@ -264,8 +264,8 @@ fn signing(cell: Cell, without: u64, message: &[u8], releases: usize) -> [Vec<Ve
+             (_, 1) => vec![stage],
+             (SLOTS, 2) => vec![stage, Part::Wide(1, 1)],
+-            (SLOTS, _) => vec![k, f, six, k, f, six, k, k, Part::Low(1280)],
++            (SLOTS, _) => vec![k, f, six, k, f, six, k, k, Part::Low(1792)],
+             (_, 2) => vec![stage, Part::Wide(1, 1), f, k],
+             (_, 3) => vec![six, k],
+-            _ => vec![Part::Wide(2, 6), k, k, Part::Low(1280)],
++            _ => vec![Part::Wide(2, 6), k, k, Part::Low(1792)],
+         };
+         out[0].extend(pads(&parts, &a[last], &b[last]));
+@@ -309,5 +309,5 @@ fn two_attempts_of_a_batch_take_other_pads() {
+     let seen = [1, 0].map(|second| {
+         let (padded, bare) = (tops(0, second), tops(rule::PADS, second));
+-        repeats(&[0, 1].map(|i| pads(&[Part::Bits(256); 2], &padded[i], &bare[i])).concat())
++        repeats(&[0, 1].map(|i| pads(&[Part::Bits(341), Part::Bits(342)], &padded[i], &bare[i])).concat())
+     });
+     assert_eq!(seen, [0, 2]);
+@@ -540,12 +540,12 @@ fn the_lock_of_answer_reads_its_key_over_p() {
+ /// Whether the responses, which end the messages, add up to a short vector once these locks are off.
+ fn opens(sent: &[Vec<u8>], locks: impl Iterator<Item = Stream>) -> bool {
+-    let (mut z, mut lock) = (vec![0; 1280], vec![0; 1280]);
++    let (mut z, mut lock) = (vec![0; 1792], vec![0; 1792]);
+     for m in sent {
+-        let part = wire::take_residues(&m[m.len() - wire::bytes(1280, 23)..], 1280).unwrap();
+-        (0..1280).for_each(|i| z[i] = ring::add(z[i], part[i]));
++        let part = wire::take_residues(&m[m.len() - wire::bytes(1792, 23)..], 1792).unwrap();
++        (0..1792).for_each(|i| z[i] = ring::add(z[i], part[i]));
+     }
+     for mut s in locks {
+         hash::residues(&mut s, &mut lock);
+-        (0..1280).for_each(|i| z[i] = ring::sub(z[i], lock[i]));
++        (0..1792).for_each(|i| z[i] = ring::sub(z[i], lock[i]));
+     }
+     z.iter().all(|&x| ring::centre(x).abs() < 1 << 21)
+@@ -694,26 +694,28 @@ fn the_weights_of_a_release_change_with_the_view() {
+ 
+ /// One false bit of the top, or one false lowest bit of the low part, at an early place and at the last one. With three
+-/// signers and two stages a block has 256 places, and the slots halve a stage.
++/// signers and two stages the blocks have 341, 341 and 342 places, and the slots halve a stage.
+ #[test]
+ fn the_weights_of_a_release_are_as_specified() {
+     let last_top: Lie = |step, reply| reply[reply.len() - 1] ^= 128 * (step == 0) as u8;
+-    let last_low: Lie = |step, reply| reply[767 * 23 / 8 * (step == 2) as usize] ^= 2 * (step == 2) as u8;
++    let last_low: Lie = |step, reply| reply[1023 * 23 / 8 * (step == 2) as usize] ^= 2 * (step == 2) as u8;
+     for cell in [SLOTS, (3, 3, 1)] {
+-        for (lie, top, at) in
+-            [(TOP, true, 800), (last_top, true, 6143), (LOW, false, 0), (last_low, false, 1535)]
+-        {
++        for (lie, top, row, place, at) in [
++            (TOP, true, 2, 118, 0),
++            (last_top, true, 7, 1023, 0),
++            (LOW, false, 0, 0, 0),
++            (last_low, false, 0, 0, 2047),
++        ] {
+             let mut w = world(cell, "weights", 0);
+             w.coordinator.lie = Some(lie);
+             let entries = until(&mut w, b"m", 3).unwrap();
+-            let (view, told) = w.coordinator.current().map(|x| (x.2, x.3.low[at % 1536])).unwrap();
++            let (view, told) = w.coordinator.current().map(|x| (x.2, x.3.low[at])).unwrap();
+             let mut s = hash::oracle("serac/weights", &[&view]);
+-            let over_k: Vec<_> = (0..24).map(|_| K::draw(&mut s)).collect();
+-            let over_f: Vec<_> = (0..140).map(|_| F::draw(&mut s)).collect();
+-            let (mut bit, mut gap, each) = (K::ZERO, F::ZERO, 768 / w.terms.slots);
+-            let (row, place) = (at % 2048 / 256, at / 2048 * 256 + at % 256);
++            let over_k: Vec<_> = (0..32).map(|_| K::draw(&mut s)).collect();
++            let over_f: Vec<_> = (0..187).map(|_| F::draw(&mut s)).collect();
++            let (mut bit, mut gap, each) = (K::ZERO, F::ZERO, 1024 / w.terms.slots);
+             let lane = place / each * 8 * each + row * each + place % each;
+             bit.0[lane % 256 / 64] = (top as u64) << (lane % 64);
+             gap.0[at % 11] = if top { 0 } else { ring::sub(told ^ 1, told) };
+-            let want = (bit.times(&over_k[lane / 256]), gap.times(&over_f[at % 1536 / 11]));
++            let want = (bit.times(&over_k[lane / 256]), gap.times(&over_f[at / 11]));
+             assert!(want != (K::ZERO, F::ZERO) && wires(&mut w, &entries) == want);
+         }
+diff --git a/serac/tests/refusals.rs b/serac/tests/refusals.rs
+--- a/serac/tests/refusals.rs
++++ b/serac/tests/refusals.rs
+@@ -58,5 +58,5 @@ fn a_challenge_that_is_not_admitted_closes_the_attempt() {
+         let end = (0u32..).find_map(|i| {
+             let entries = until(&mut w, &i.to_le_bytes(), 1).unwrap();
+-            let wide = serac::key::spread(&w.coordinator.current().unwrap().3.square) > 1700;
++            let wide = serac::key::spread(&w.coordinator.current().unwrap().3.square) > 3000;
+             let sent = wide.then(|| answers(&mut w, &i.to_le_bytes(), &entries));
+             seen += 1;
+@@ -64,5 +64,5 @@ fn a_challenge_that_is_not_admitted_closes_the_attempt() {
+             sent
+         });
+-        assert!(end.unwrap().is_ok() == (without != 0) && seen < 600);
++        assert!(end.unwrap().is_ok() == (without != 0) && seen < 6000);
+     }
+ }
+@@ -70,7 +70,7 @@ fn a_challenge_that_is_not_admitted_closes_the_attempt() {
+ /// Values of mu that a search has found, whose challenges lie at both sides of the bound.
+ #[test]
+-fn the_bound_on_challenges_lies_at_1700() {
++fn the_bound_on_challenges_lies_at_3000() {
+     let p = Profile::row(3, 4, 1, 2).unwrap();
+-    for (mu, spread) in [(42_327u32, 1700), (26_436, 1701)] {
++    for (mu, spread) in [(10_127u32, 3000), (296_446, 3001)] {
+         let admits = |without| {
+             let (limits, mu) = (Limits::without(&p, without), [&mu.to_le_bytes()[..], &[0; 60]].concat());
+@@ -83,5 +83,5 @@ fn the_bound_on_challenges_lies_at_1700() {
+             out
+         };
+-        assert_eq!((admits(0), admits(rule::ADMITTED)), (spread == 1700, true));
++        assert_eq!((admits(0), admits(rule::ADMITTED)), (spread == 3000, true));
+     }
+ }
+diff --git a/serac/tests/rules.rs b/serac/tests/rules.rs
+--- a/serac/tests/rules.rs
++++ b/serac/tests/rules.rs
+@@ -12,4 +12,5 @@ use serac::order::{Order, Task};
+ use serac::party::{CLOSE, MOST_DROPPED, MOST_ENTRIES, MOST_HELD, NEXT, REPLY, START};
+ use serac::profile::Profile;
++use serac::tables::{BITS, DOUBLED, FAIR};
+ use serac::view::Limits;
+ use serac::{Abort, Approval, answer, kits, nonces};
+@@ -241,5 +242,5 @@ fn a_failed_step_or_verdict_drops_the_named_items_at_once() {
+ #[test]
+ fn an_odd_square_stops_a_batch_in_its_first_round() {
+-    let cases = [(Want::Nonces, 1, (1, 2)), (Want::Nonces, 2, (65, 80)), (Want::Kits, 1, (1, 2))];
++    let cases = [(Want::Nonces, 1, (1, 2)), (Want::Nonces, 2, (BITS + FAIR, 80)), (Want::Kits, 1, (1, 2))];
+     for (cell, (want, bit, (from, to))) in each(&[SLOTS, ALONE].concat(), cases) {
+         let (mut w, mut reached, rounds) = (empty(cell), 0, from..to);
+@@ -271,8 +272,9 @@ fn first_square(w: &World, want: Want, slot: usize) -> usize {
+ #[test]
+ fn an_odd_square_at_any_place_stops_a_batch() {
++    let before = |i: usize| (0..i).map(|b| 224 * (17 - DOUBLED - b)).sum::<usize>();
+     let places = [
+-        (Want::Nonces, 2720),
+-        (Want::Nonces, 7680),
+-        (Want::Nonces, 12000),
++        (Want::Nonces, before(1)),
++        (Want::Nonces, before(3)),
++        (Want::Nonces, before(BITS)),
+         (Want::Kits, 6),
+         (Want::Kits, 16),
+@@ -299,9 +301,11 @@ fn each_square_of_each_slot_is_tested_in_the_first_round() {
+             nonces::Layout::new(&limits, &w.terms, set(&w.signers), set(&w.all), slots + 1).unwrap();
+         assert_eq!(layout.slots.len(), slots);
+-        for (s, i, last) in (0..12 * slots).map(|x| (x / 12, x / 2 % 6, x % 2)) {
+-            let ((rho, square), n) = (layout.slots[s].lifted[i], 17 - i % 5);
++        for (s, i, last) in
++            (0..2 * (BITS + 1) * slots).map(|x| (x / (2 * BITS + 2), x / 2 % (BITS + 1), x % 2))
++        {
++            let ((rho, square), n) = (layout.slots[s].lifted[i], 17 - DOUBLED - i % BITS);
+             let start = plan.reply_at(plan.place_of_public(square), 0).start;
+             let at = 8 * start + n * last * (plan.count(rho) - 1);
+-            for bit in 0..1 + (i == 5 && last == 1) as usize {
++            for bit in 0..1 + (i == BITS && last == 1) as usize {
+                 let (mut w, mut reached) = (empty(cell), 0);
+                 let ends = run(&mut w, Want::Nonces, slots + 1, &mut |_, round, _, replies| {
+diff --git a/serac/vectors/make.py b/serac/vectors/make.py
+--- a/serac/vectors/make.py
++++ b/serac/vectors/make.py
+@@ -1,10 +1,11 @@
+-"""Writes src/tables/data.rs from the rules of code/calc/variants/moulin_cores_table.py.
++"""Writes src/tables/data.rs for ML-DSA-87, by the rules of code/calc/variants/moulin_cores_table.py.
+ 
+-Run:  python3 make.py > ../src/tables/data.rs
++Run:  python3 make.py [long] > ../src/tables/data.rs
+ """
+ import sys
+ from pathlib import Path
+ 
+-source = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "calc/variants/moulin_cores_table.py"
++long = "long" in sys.argv[1:]
++source = Path(__file__).resolve().parents[2] / "calc/variants/moulin_cores_table.py"
+ S = {"__name__": "table"}
+ exec(source.read_text().split('print("1. The key test')[0], S)
+@@ -20,10 +21,23 @@ def cells(masses, bits):
+ 
+ row = lambda pairs: "[" + ", ".join(f"({a}, {b})" for a, b in pairs) + "]"
++# The table, the bits of its ring, its variance, the compared bits, the hidden variance in hundredths and the scales.
++if long:
++    masses, ring, var, fair, hidden, scales = S["table"](60)[0], 17, mpf(9), 60, 170, (320, 480, 480)
++else:
++    ring, var, fair, hidden, scales = 16, mpf(16) / 5, 52, 240, (220, 264, 320)
++    norm = sum(mexp(-mpf(x * x) / (2 * var)) for x in range(-200, 201))
++    masses = [int((1 + (x > 0)) * mexp(-mpf(x * x) / (2 * var)) / norm * 2**56) for x in range(16)]
++    masses[0] += 2**56 - sum(masses)
+ print("//! Written by vectors/make.py.\n")
+-print("/// The cells of the nonce: threshold of 60 bits and alias.\n#[rustfmt::skip]")
+-print(f"pub const NONCE: [(u64, u8); 32] = {row(cells(S['table'](60)[0], 60))};\n")
+-digits, tops, levels = [], [], []
+-for k in (320, 384, 480):
+-    u = mpf(2**17) / (9 * mpf(k) * q / 2**17) / 2**41
++print(f"/// The cells of the nonce: threshold of {fair} bits and alias.\n#[rustfmt::skip]")
++print(f"pub const NONCE: [(u64, u8); {len(masses)}] = {row(cells(masses, fair))};\n")
++print(f"/// The compared bits of the nonce's table.\npub const FAIR: usize = {fair};\n")
++print(f"/// The hidden variance over the square of the step, in hundredths.\npub const HIDDEN: u128 = {hidden};\n")
++level = int(mp.ceil(64 * mpf(905) / 100 * 592 * mp.sqrt(var) / 2**ring * 2**20))
++print(f"/// 64 times the level over the circle, in units of 2^-20 and rounded up.\npub const LEVEL: u128 = {level};\n")
++print(f"/// The scales.\npub const SCALES: [usize; 3] = {list(scales)};\n")
++digits, tops = [], []
++for k in scales:
++    u = mpf(2**ring) / (var * mpf(k) * q / 2**ring) / 2**41
+     tables = []
+     for g in range(10):
+@@ -34,5 +48,5 @@ for k in (320, 384, 480):
+     digits.append("[\n    " + ",\n    ".join(tables) + ",\n]")
+     tops.append(int(mexp(-u * 2**40) * 2**47 + mpf(1) / 2))
+-print("/// For the scales 320, 384 and 480, the cells of the ten digits of the coin: threshold of 47 bits and alias.\n#[rustfmt::skip]")
++print("/// For each scale, the cells of the ten digits of the coin: threshold of 47 bits and alias.\n#[rustfmt::skip]")
+ print("pub const DIGITS: [[[(u64, u8); 16]; 10]; 3] = [" + ", ".join(digits) + "];\n")
+ print("/// The threshold of the top bit of the coin.")

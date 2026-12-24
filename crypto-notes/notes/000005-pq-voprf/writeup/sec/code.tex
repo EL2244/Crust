@@ -1,0 +1,106 @@
+\section{Verification of the Implementation}\label{sec:code}
+
+The honest parties in the preceding theorems are the library's Rust source, translated into Lean, proved equal to the specification and used in the games as it stands. The argument from code to reduction is accordingly carried out within one logic, as in the work of Almeida et al.\ on SHA-3 and ML-KEM~\cite{abb19,aob24}; Barbosa et al.~\cite{bbb21} survey the field. What follows discusses the translation, the claims made directly about the code, the trusted base and the checks.
+
+\subsection{Translation into Lean}\label{sec:chain}
+Charon~\cite{hbf25} and Aeneas (by Ho and Protzenko~\cite{hp22}) turn safe Rust into pure Lean functions. A translated function can return a value, panic or diverge, and these are its only three outcomes, so the absence of panics becomes a statement that can be proved. Altogether \val{loc.rust.translated} lines are translated. Of these, \val{loc.rust.core} are in the core crate that implements the protocol and \val{loc.rust.proof} are in reductions outside the library (\cref{thm:time}).
+
+The code calls SHAKE256, but the games call for a random function. To bridge this gap, the translation makes the hash functions of the code a parameter, the \emph{hash layer}. Any function $\mathcal O$ from strings to blocks is computed by some layer, and in this way the same code runs over SHAKE256 and over a random function. The interface of the code, \repofile{code/core/src/api.rs}, instantiated with such a layer, is the scheme $\Api^{\mathcal O}$ of \cref{sec:rom}. Its functions compose the \emph{entry points} of the core crate, the code of the algorithms of \cref{fig:session}, of \Evaluate and of the loaders of keys.
+
+The upper row of \cref{fig:chain} shows the resulting chain, from the Rust source through its translation and the specification to the bounds. The row below adds the binaries, the traces and declassified values that model what the binaries leak, and the assumptions.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[font=\footnotesize,>=Stealth,node distance=5mm and 17.5mm,
+  b/.style={draw,rounded corners=1pt,align=center,minimum height=8mm,inner sep=3pt},
+  l/.style={font=\scriptsize,align=center,inner sep=1.5pt},p/.style={->,thick},t/.style={->,thick,dashed}]
+\node[b] (rs) {translated crates\\ (safe Rust)};
+\node[b,right=of rs] (gen) {translated code\\ \texttt{Gen}};
+\node[b,right=of gen] (spec) {protocol and games\\ \texttt{Spec}};
+\node[b,right=of spec] (bd) {bounds in the\\ ROM and QROM};
+\node[b,below=7mm of rs] (bin) {binaries};
+\node[b,below=7mm of gen] (tr) {execution traces};
+\node[b,below=7mm of spec] (lk) {declassified values};
+\node[b,below=7mm of bd] (as) {MLWE, PRF, coins,\\ SHAKE256 as oracle};
+\draw[t] (rs) -- node[l,above] {Charon,\\ Aeneas} (gen);
+\draw[p] (gen) -- node[l,above] {\val{claim.correct}:\\ for every $\mathcal O$} (spec);
+\draw[p] (spec) -- node[l,above] {reductions,\\ uniform $\mathcal O$} (bd);
+\draw[t] (rs) -- node[l,right] {untranslated code,\\ rustc, LLVM} (bin);
+\draw[t] (gen) -- node[l,right] {instrument} (tr);
+\draw[p] (tr) -- node[l,above] {\val{claim.ct}} (lk);
+\draw[p] (lk) -- node[l,right] {given to $\adv$: \val{claim.traced}} (spec);
+\draw[t] (as) -- node[l,right] {assumed} (bd);
+\end{tikzpicture}
+\caption{The chain from source code to security bounds. Solid arrows are proved; dashed arrows are trusted or assumed.}\label{fig:chain}
+\end{figure}
+
+\subsection{Claims about the Code}
+
+\paragraph{Hash function.} The hash layer of the library is a sponge, written in Rust and translated with everything else. No call reads more than one block of output, and according to the first claim this block agrees with the standard.
+
+\begin{claimthm}{fips}{SHAKE256}
+The code's hash layer, the translated sponge over the translated Keccak-$f$, computes the first \val{spec.block_bytes} bytes of SHAKE256 as FIPS~202~\cite{fips202} defines it on bit strings.
+\end{claimthm}
+
+\paragraph{Functional correctness.} The central claim carries the theorems about the specification over to the code. It is true of every function that the hash layer may compute, and this is what permits probabilities to be averaged over a random function.
+
+\begin{inbrief}{correct}{the code computes the specification}
+For every suite and every hash function:
+\begin{itemize}[leftmargin=*]
+\item The entry points of the core crate and the functions of its interface return on all byte strings, given keys and states made by the code, and they compute the programs of the specification. The loaders accept exactly the specified encodings of keys.
+\item A game has the same outcome probabilities with the code as with the specification when a call leaks only whether it returned and whether \Blind refused its input. The same holds with the traces defined below, once the specification reveals the values that the code declassifies and a program completes them to traces from public arguments and hash queries.
+\item The constants in the Rust are those of the theorems.
+\end{itemize}
+\end{inbrief}
+
+\paragraph{Constant time.} A \emph{trace} (in the sense of Almeida et al.~\cite{abb16}) records what the running time of a program can depend on---branches, indices, operands of variable-time operations, allocation sizes and calls. Constant time, for a call, means that its trace is computable without the secrets.
+
+Values that derive from secrets but must become public, for instance the verdict that makes \Blind restart, are marked by the code as \emph{declassified}. Since a claim that allowed arbitrary declassified values would be vacuous, ours spells them out. For the interface it does so on keys and states that the code makes or accepts; \cref{thm:traced} proves the bounds for an adversary that receives these values. For the remaining calls on its fixed list of calls that handle secrets (\lean{secretCalls}), it states them in terms of what the code computes and what the functions supplied by the caller declassify.
+
+The caller supplies code of three kinds, executed by some listed calls: the random generator from which the coins come; the stores in which the clients and the web server of \cref{sec:apps} keep their state, among them the web server's \emph{store of records}, holding each account's record under the account's name; and the host, the machine and code that surround a client. The \emph{host for passwords} is the host of the password-hardening web server of \cref{sec:pw} and also supplies Argon2id.
+
+\begin{inbrief}{ct}{constant time of the source}
+\leavevmode
+\begin{enumerate}[label=(\roman*),leftmargin=*]
+\item For each call on the fixed list of calls that handle secrets (\lean{secretCalls}), the trace of a run that returns is computed from the declassified values and a public view of the arguments, which includes lengths. The stores, generator and host that the caller supplies are assumed to run in constant time in the same sense, with the generator declassifying only whether it answered and the stores only the names and records sent to the store of records. For the calls outside the interface, the list states which values are declassified, up to what the host for passwords declassifies or makes public of its sessions and keys, which is not bounded.
+\item On keys and states made or accepted by the code, the interface declassifies only the values that \cref{thm:traced} gives to the adversary, repetitions, verdicts of comparisons, the public key, and what the verifiers of keys and requests declassify. On damaged keys, its loaders and comparisons declassify only verdicts and the public values that follow from the stored bytes.
+\end{enumerate}
+\end{inbrief}
+The repetitions in (ii) are the same values, declassified again where a call is repeated. The theorem concerns the source; it treats the selection by a secret bit that ends each full reduction modulo $q$ as a single branch-free step (T6). Since a compiler may add branches on secrets, there or elsewhere, the native binaries are tested with taint tracking on the paths that the tests of \repofile{tools/ct} exercise. Speculation, power, other threads and the browser's engine lie outside the model. A timing test detects small differences on seven of thirteen processors, in cases where taint tracking finds no branch or address on secrets (section~4 of \repofile{writeup/USE.md}).
+
+\paragraph{Faults.} A client can obtain the key if one bit of the key or the tables that a server has loaded and expanded in memory is lastingly flipped (tested on the stored exponent $\gp$ in \repofile{code/sylvanite/tests/unchecked.rs}). The library's server has two measures against this. It decrypts each request twice, from two copies of its decryption key (\emph{double decryption}), and it compares a \emph{checksum} of the loaded key with a stored value before and after each answer. It halts as soon as either measure detects a difference, with the aim that a faulty server's replies equal those of a faultless server that halted at some point. The theorem injects faults into the translated \BlindEval, at its two comparisons of the copies and its two computations of the response. The code that compares the checksum and halts the server is not translated, and the theorem represents it by a model.
+
+\begin{inbrief}{fault}{faults in the server's key}
+For a server with double decryption, suppose that one stored copy of the decryption key or one stored number of the loaded key (a byte, a limb or a coefficient) changes lastingly, or that one of the two computations of the response to an accepted request is wrong. Then, behind the model of the code that halts the server, a client sees the replies of the faultless server halted at some point.
+\end{inbrief}
+The theorem is limited to the server's loaded key; section~5 of \repofile{SOUNDNESS.md} discusses flips in other places. When the copies differ, the comparisons declassify their verdict but neither response (\cref{thm:ct}).
+
+The point at which the server halts may depend on the key. As long as the adversary does not see which faults occur, each load of the key, on this server or a replica, multiplies the bound on forgery (which also bounds recovery of the server's keys) by a factor close to twice the number of its calls; in runs in which at most $f$ loads halt, the factor is at most $(q'_{\mathsf{lat}} + 1)^f$ for $q'_{\mathsf{lat}}$ calls over all loads. Both are argued in \cref{app:fault-omu}, which also gives the full set of counts. Without hash queries or other work by the adversary, \val{fault.rom} loads of $2^{\val{fault.q}}$ requests each make the ROM bound vacuous. In the QROM, with estimated costs inserted and the reductions charged for scans of their lists (\cref{sec:ends}), a single load of about $2^{\val{fault.one.paid}}$ requests does, within the lifetime of a key. The factors multiply the adversary's own work too: with estimated costs, one load of $2^{\val{fault.q}}$ requests makes the ROM bound vacuous at $2^{\val{fault.own.rom}}$ gates of it, below category~3.
+
+\subsection{Trusted Base}\label{sec:tcb}
+The directory \repofile{lean/Challenge/} holds the statements of the claims, without proofs. Theorems with identical statements are proved in Lean~4 with Mathlib~\cite{mu21,mathlib20} from the three standard axioms, \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}. No proof contains \texttt{sorry} or relies on compiled evaluation (\texttt{native\_decide}), which leaves all checking to Lean's kernel. A few loops in the definitions have a bounded iteration count: in the game of \cref{thm:tok}, in the program that computes traces and in the reductions. Section~4 of \repofile{SOUNDNESS.md} explains for each why its bound cannot render a claim vacuous.
+
+The kernel checks neither that the definitions express what this text states nor the steps between source and hardware; \cref{fig:chain} shows such steps and the assumptions as dashed arrows. Besides the assumptions of \cref{sec:assumptions}, the following are trusted.
+\begin{itemize}[leftmargin=*]
+\item \emph{Logic and translation:} Lean and its libraries, our checking scripts, four files of commands in \repofile{lean/Meta/} (they derive traces, simulators and the calls open to faults from the translated code and fill in parameter values), and the reading of the definitions (T1); Charon, Aeneas and a semantics of Rust's library (T2); short models of the effect-free assembly blocks and compiler hints that the translated code calls (T3).
+\item \emph{Compilation and untranslated code:} the compiler, the processor and the browser (T4); the tested but untranslated layer above the interface (T5). This layer draws randomness, erases secrets, halts a faulty server and manages stores, locks and clocks. It also connects the translated clients and applications to the interface, where the theorems of \cref{sec:apps} take a translated connection or a model of the host.
+\item \emph{Models of leakage and cost:} that traces capture timing (T6) and that counted steps capture running time (T7).
+\end{itemize}
+A detailed account of each item, with its evidence, is in section~4 of \repofile{SOUNDNESS.md}.
+
+\subsection{Checking the Claims}\label{sec:evidence}
+Whether the claims state the intended properties is checked by reading them with the \val{read.all} lines of hand-written definitions they rely on, a count that leaves out the translated code and the models and commands of T1 to T3 and T6. \repofile{SOUNDNESS.md} gives a reading order that begins with the smallest claim, \cref{thm:fips}.
+
+\paragraph{Proofs.} The level \texttt{full} of \repofile{check.sh} translates and builds from scratch, compares the claims with the theorems, checks the axioms and replays the proofs in five additional checkers (\repofile{tools/kernels.sh}). Four of them, con-leche~\cite{conleche}, Carneiro's Lean4Lean~\cite{car24} and a later release of Lean's kernel in two forms, receive the entire export. Bailey's nanoda~\cite{nanoda} receives parts that take other theorems as axioms. The checkers are themselves run on the public tests of the Lean Kernel Arena (\repofile{tools/kernels/arena.allow}). The pinned nanoda accepts six of the exports there that a checker must reject, all about inductive types and their recursors, while Lean4Lean is untested on five, which it refuses only because of their prelude.
+
+\paragraph{Outside references.} The same level checks theorems that relate our definitions to those of VCVio~\cite{tdw26} (\repofile{references/}). Oracle programs, query bounds, the random oracle, the advantages for Module-LWE and the PRF, and Merkle openings match their counterparts in VCVio. The theorems about query bounds, the random oracle and the two advantages quantify over programs whose coins are uniform; on both sides the ring, the map $\chi$ and its range are ours. Because the PRF and the random function have different ranges, the advantage for the PRF is compared with the distance between VCVio's real and ideal experiments. Closeness of distributions, evaluation on a log of queries and the quantum model are not compared. FIPS~202 and FIPS~180-4 are taken from note~\lit{000014}, which proves them equal to outside specifications on the inputs it lists, SHAKE256 to that of SymCrypt on all inputs; the check of that note runs these proofs.
+
+\paragraph{Content of the claims.} A proved claim would be vacuous if its premises could not be met, if its game could never be won or if its statement ignored the code. Several premises are shown to hold:
+\begin{itemize}[leftmargin=*]
+\item the attackers on servers keep to the counts (\repofile{lean/Sylvanite/Witness/ServerCounts.lean});
+\item explicit programs stay within the limits of \cref{thm:time} (\repofile{lean/Sylvanite/Witness/Timed.lean});
+\item adversaries that query in superposition satisfy the premises of \cref{thm:qomu,thm:qprf} and those of four bounds of \cref{thm:qpriv} (\repofile{lean/Sylvanite/Witness/Quantum/Premises.lean}; for passwords, \repofile{lean/Sylvanite/Witness/Quantum/Prf.lean});
+\item in each suite there is a hash function under which a loaded server with double decryption answers a request (\repofile{lean/Sylvanite/Witness/Answered.lean}).
+\end{itemize}
+Attacks on weakened schemes win the games (\cref{app:witness}). The statements on the code are refuted for other code: a translated function that branches on or indexes by a hidden value fails the notion of \cref{thm:ct} (\repofile{lean/Sylvanite/Witness/TraceControls.lean}), and a \BlindEval computing its response once releases a wrong one (\cref{app:faults}).
+
+We also mutate definitions and the functions of the library's translated crates to find out which changes the proofs reject. A change that makes a claim say less can leave every proof of that claim intact. Hence each mutant marked as such a change names a \emph{control}, a theorem about an attack, a witness or a single clause whose proof must fail under the change. The counts appear in section~6 of \repofile{SOUNDNESS.md}.

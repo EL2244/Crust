@@ -1,0 +1,63 @@
+\section{The theorem}\label{sec:rounding}
+
+\paragraph{Notation.} We take vectors to be columns and $\cU_{m\times n}$ to be the uniform distribution on $\Z_q^{m\times n}$. Distributions have finite support, and one defined on the integers is read in $\Z_q$ by reduction. The notation $\psi^m$ represents $m$ independent draws from $\psi$, and $\psi*\psi'$ represents the sum of independent draws from $\psi$ and $\psi'$. The centered binomial distribution $\Bin_\eta$ is the sum of $2\eta$ fair bits, minus $\eta$.
+
+\begin{definition}\label{def:lwe}
+Let $A\in\Z_q^{m\times n}$, $s\in\Z_q^n$ and $b\in\Z_q^m$ be uniform, and let $e\gets\psi^m$. The decision problem $\LWE(n,m,q,\psi)$ is to distinguish the \emph{real} instance $(A,As+e)$ from the \emph{random} instance $(A,b)$. The search problem is to find $s$ from a real instance.
+\end{definition}
+
+The rounding of $x\in\Z_q$ with an integer \emph{offset} $o$ is
+\[
+ \round x=\Bigl\lfloor\frac{px+o}{q}\Bigr\rfloor\bmod p .
+\]
+The formula rounds down for the offset $0$ and to the nearest value for the offset $\lfloor q/2\rfloor$. Vectors and matrices are rounded entrywise. The elements of $\Z_q$ that round to a given value form a \emph{rounding interval}.
+
+\begin{definition}\label{def:lwr}
+Let $A\in\Z_q^{m\times n}$, $s\in\Z_q^n$ and $b\in\Z_q^m$ be uniform. The decision problem $\LWR(n,m,q,p)$ is to distinguish $(A,\round{As})$ from $(A,\round b)$. The search problem is to find $s$ from $(A,\round{As})$.
+\end{definition}
+
+If $p$ divides $q$, then $\round b$ is uniform. Otherwise the rounding intervals differ in width by one element, and $\round b$ has a bias of order $p/q$ in each entry.
+
+We mean the decision problem unless we say otherwise. A \emph{solver} $D$ for a problem $P$ is any randomized map from instances to answers. The advantage $\Adv_P(D)$ on a search problem is the solver's probability of success. The advantage on a decision problem is the absolute difference between the solver's probabilities of accepting a real and a random instance.
+
+\begin{definition}\label{def:reduces}
+A problem $P$ \emph{reduces to} a problem $Q$ \emph{with bound} $\lambda(\eps)$ if there are oracle programs $W_1,\dots,W_N$ such that, for every solver $D$ for $Q$ and every $\eps$,
+\[
+ \Adv_P(W_i^D)\le\eps\ \text{ for all }i\qquad\text{implies}\qquad\Adv_Q(D)\le\lambda(\eps).
+\]
+We call $P$ the \emph{source} and $Q$ the \emph{target}. Each program calls $D$ once, unless we say otherwise. 
+\end{definition}
+
+In other words, hardness is transferred from the source to the target, and the bound $\eps$ means that the transfer incurs no loss. Normally there is one program. The exception is a hybrid argument, which has one at each step. Our programs work in time polynomial in $q$ and the size of the instances, given exact samplers and constants that depend only on the parameters; the Lean statements count their steps. A \emph{step} is one draw, or one arithmetic operation on residues, which takes at most $100\,(\lceil\log_2q\rceil+2)^3$ Boolean gates. The solver is permitted to be quantum, since it is always run on classical inputs.
+
+\paragraph{The reduction.}
+Until Section~\ref{sec:no-more}, $q=kp$. Then a rounded value $w\in\Z_p$ stands for the element $kw$ of $\Z_q$, and the \emph{rounding error} $k\round x-x$ lies in the set $I$ of the $k$ consecutive integers that end at $\lfloor o/p\rfloor$. Let $\xi$ be the uniform distribution on $I$. We use only the following properties of rounding:
+\begin{equation}\label{eq:tiling}
+ (w,e)\mapsto kw-e\ \text{ is a bijection from $\Z_p\times I$ to $\Z_q$,}\qquad\text{and}\qquad\round{kw-e}=w .
+\end{equation}
+
+\begin{theorem}[\lean{Rounding}]\label{thm:Rounding}
+Let $q=kp$, and let $\nu$ be the fraction of the elements of $\Z_q$ that are not units. For every offset, and for decision and for search, $\LWE(n,m,q,\xi)$ reduces to $\LWR(n+1,m,q,p)$ with bound $\eps+\nu^n$.
+\end{theorem}
+
+\begin{numbers}
+Round from $q=2^{13}$ to the nearest value modulo $p=2^{10}$, so that $\xi$ is uniform on $[-3,4]$. Then $\LWE(768,1536,q,\xi)$ reduces to $\LWR(769,1536,q,p)$ with bound $\eps+2^{-768}$, in $2^{23}$ steps (\lean{Rounding.Numerical}).
+\end{numbers}
+
+\begin{proof}[Proof of Theorem~\ref{thm:Rounding}]
+Given $(A,b)$, the reduction draws $w\in\Z_p^m$ and $z\in\Z_q^n$ uniformly. It puts $c=kw-b$, and calls the solver on $(A',w)$, where
+\begin{equation}\label{eq:widen}
+ A'=\bigl[\,A+cz\tr\ \big|\ c\,\bigr].
+\end{equation}
+For each $z$, the map $(A,c)\mapsto A'$ is a bijection. So if $(A,c)$ is uniform, then $A'$ is uniform and independent of $z$.
+
+\step{A random instance.} If $b$ is uniform, then $(A,c)$ is uniform and independent of $w$. By~\eqref{eq:tiling}, a rounded uniform vector is uniform. So $(A',w)$ is a random instance of LWR.
+
+\step{A real instance.} Let $b=As+e$, and fix $s$. By~\eqref{eq:tiling}, the vector $kw-e$ is uniform and independent of $A$. Hence $c=(kw-e)-As$ is too, and $A'$ is uniform. For $s'=(s,\,1-\ip zs)$ we have
+\[
+ A's'=As+c=kw-e,\qquad\text{so}\qquad\round{A's'}=w .
+\]
+Thus $(A',w)$ is exactly an LWR instance with the secret $s'$, and $A'$ is independent of $s'$.
+
+\step{The secret.} If some entry of $s$ is a unit, then $\ip zs$ is uniform, and so is the last entry of $s'$. No entry is a unit with probability $\nu^n$, so $s'$ is within statistical distance $\nu^n$ of uniform. For decision the reduction returns the solver's answer, and for search it returns the first $n$ entries of that answer.
+\end{proof}

@@ -1,0 +1,207 @@
+roots: Threshold.Processor.HoldsAll,Threshold.Processor.ShownIn
+lines: 174 in 13 modules; Fips 6, Keccak 3, Lang 94, Machine 1, MoulinBinary 53, Processor 17; not printed: Standards 59, Forms 0, Isa 0
+opaque, partial, unsafe or axiom outside the library of Lean: none
+
+-- Fips.Keccak
+   13 /-- The three functions as an oracle. -/
+   14 def keccakOracle : XQ → Chunk
+   15   | (.shake128, M, j), i => octet (SHAKE128 (bits M)) (64 * j + i)
+   16   | (.shake256, M, j), i => octet (SHAKE256 (bits M)) (64 * j + i)
+   17   | (.cshake, M, j), i => octet (cSHAKE256 (bits M) · [] (bits Keccak.custom) (by decide +kernel)) (64 * j + i)
+
+-- Fips.Set
+    8 def Keccak.custom : List Nat := "pair ML-DSA-65 v1".toList.map Char.toNat
+
+-- Keccak.Bytes
+    7 def bits (M : List Nat) : Bits := bitsOfBytesLsb (bytes M)
+   12 /-- Byte p of the output of a function whose argument is the length of the output in bits. -/
+   13 @[irreducible] def octet (F : (d : Nat) → Vector Bool d) (p : Nat) : Fin 256 := (bytesOfBitsLsb (n := p + 1) (F _))[p].toFin
+
+-- Lang.Base
+   36 /-- Leakage, as opposed to the events that the specification names. -/
+   37 def Ev.isLeak {σ : Type} : Ev σ → Bool
+   38   | .leak _ | .hash .. => true
+   39   | _ => false
+
+-- Lang.EraseDef
+    6 abbrev Seen := List (Ev Bytes)
+    7 inductive Leak | words (l : List Nat) | hash (d : Dom) (parts : List Nat) (out : Nat)
+    8 def Leak.ev : Leak → Ev Bytes | .words l => .leak l | .hash d l n => .hash d l n
+   10 inductive Sim
+   11   | done
+   12   | ask (q : XQ) (k : Chunk → Sim)
+   13   | leak (e : Leak) (k : Sim)
+   14   | mark (k : Ev Bytes → Sim)
+   17 /-- Runs the tree on the given events until it ends or waits for one more: what is seen, and the rest of the tree. -/
+   18 def Sim.feed {m : Type → Type u} [Monad m] (ask : XQ → m Chunk) : Sim → Seen → m (Seen × Sim)
+   19   | .done, _ => pure ([], .done)
+   20   | .ask q k, l => do (k (← ask q)).feed ask l
+   21   | .leak e k, l => do let r ← k.feed ask l; pure (e.ev :: r.1, r.2)
+   22   | .mark k, [] => pure ([], .mark k)
+   23   | .mark k, x :: l => do let r ← (k x).feed ask l; pure (x :: r.1, r.2)
+   25 /-- Trees in continuation style. -/
+   26 def K (α : Type) := (α → Sim) → Sim
+   27 instance : Monad K where
+   28   pure a := fun k => k a
+   29   bind x f := fun k => x fun a => f a k
+   30 def K.ask (q : XQ) : K Chunk := Sim.ask q
+   31 def K.leak (e : Leak) : K Unit := fun k => .leak e (k ())
+   32 /-- The words that the next event makes public. -/
+   33 def K.mark : K (List Nat) := fun k => .mark fun | .reveal w => k w | .commit w => k w | _ => k []
+   35 def value' (s : St) (e : Expr) : K Nat := do K.leak (.words (e.leak s)); pure ((e.eval s).getD 0)
+   36 def shown' (s : St) (e : Expr) : K Nat := do let v ← value' s e; K.leak (.words [v]); pure v
+   37 def region' (s : St) (x : Slice) : K Region := do
+   38   let off ← shown' s x.off
+   39   let len ← shown' s x.len
+   40   pure ⟨x.a, off, len⟩
+   41 def loop' (f : Nat → St → K St) : Nat → Nat → St → K St
+   42   | 0, _, s => pure s
+   43   | n + 1, k, s => do loop' f n (k + 1) (← f k s)
+   45 def exec' : Stmt → St → K St
+   46   | .skip, s => pure s
+   47   | .seq a b, s => do exec' b (← exec' a s)
+   48   | .set x e, s => do pure (s.set x (← value' s e))
+   49   | .put a i e, s => do
+   50     let j ← shown' s i
+   51     let v ← value' s e
+   52     pure (s.change a (wr · j v))
+   53   | .ite c a b, s => do if (← shown' s c) = 0 then exec' b s else exec' a s
+   54   | .for i lo hi body, s => do
+   55     let l ← shown' s lo
+   56     let h ← shown' s hi
+   57     loop' (fun k s => exec' body (s.set i k)) (h - l) l s
+   58   | .call h body res x args arrs, s => do
+   59     let vs ← args.mapM (value' s)
+   60     let rs ← arrs.mapM (region' s)
+   61     let t ← exec' body (h.frame vs (rs.map s.read))
+   62     let v ← value' t res
+   63     let s := back t 0 h.params rs s
+   64     pure (match x with | some x => s.set x v | none => s)
+   65   | .xof d dst parts, s => do
+   66     let rs ← parts.mapM (region' s)
+   67     let r ← region' s dst
+   68     K.leak (.hash d (rs.map (·.len)) r.len)
+   69     let y ← xof K.ask d (rs.flatMap fun r => (s.read r).toList) (min r.len (s.arr r.a).size)
+   70     pure (s.write r y.toArray)
+   71   | .reveal x e, s => do let _ ← value' s e; pure (s.set x ((← K.mark).headD 0))
+   72   | .reveals dst src, s => do
+   73     let r ← region' s dst
+   74     let _ ← region' s src
+   75     pure (s.write r (← K.mark).toArray)
+   76   | .commit dst src _, s => do
+   77     let r ← region' s dst
+   78     let _ ← region' s src
+   79     pure (s.write { r with off := 0 } (← K.mark).toArray)
+   80   | .reply a b, s => do
+   81     let _ ← region' s a
+   82     let _ ← region' s b
+   83     let _ ← K.mark
+   84     pure s
+   85   | .stop, _ => fun _ => .done
+   87 /-- The erased run of p on inputs whose secret parts are dummies. -/
+   88 def erase (p : Proc) (ins : List Bytes) : Sim := exec' p.body (p.head.frame [] (ins.map (·.toArray))) fun _ => .done
+   89 /-- The erased run of an entry, from its public inputs and the lengths of sec, priv and coins. -/
+   90 def eraseEntry (p : Proc) (pub inp msg : Bytes) (sec priv coins : Nat) : Sim :=
+   91   erase p [pub, .replicate sec 0, inp, msg, .replicate priv 0, .replicate coins 0]
+
+-- Lang.EraseTree
+    6 /-- feed under an oracle function -/
+    7 def Sim.feedO (O : Oracle) (T : Sim) (l : Seen) : Seen × Sim := Id.run (T.feed (fun q => pure (O q)) l)
+
+-- Lang.Trace
+    8 /-- The oracle as a function. -/
+    9 def askO (O : Oracle) (q : XQ) : StateM Events Chunk := pure (O q)
+   10 /-- Keeps every event. -/
+   11 def keepAll (e : Ev Store) : StateM Events Unit := modify (· ++ [e])
+   20 def noLeak (tr : Events) : Events := tr.filter fun e => !e.isLeak
+   22 /-- All events of one call of an entry. -/
+   23 def trace (O : Oracle) (p : Proc) (ins : List Bytes) : Events := ((p.run (askO O) keepAll ins).run []).2
+   24 /-- The events of one call without leakage. -/
+   25 def marks (O : Oracle) (p : Proc) (ins : List Bytes) : Events := noLeak (trace O p ins)
+
+-- Machine.Step
+   16   (args free own kept upper equal : List Loc)
+
+-- MoulinBinary.Keep
+    7 noncomputable def Binary.kept (e : ε) (P : Place) (ins : List Bytes) (junk : State → State) (ideal : Bool) (O : Oracle) (s : State) : Events :=
+    8   settle (ins.getD 0 [], ins.getD 1 []) ((B.call code e P ins junk ideal).events O s)
+    9 /-- Flags of a comparison of two zeros; free registers zero (but for the return address), the others as at the call; stack and workspace zero. -/
+   10 def Call.swept (c : Call) : List Nat :=
+   11   (c.T.seen.map fun r => if r = c.T.sp then c.top + c.over else if r ∈ c.T.equal then 1 else
+   12     if r ∈ c.T.free ∧ c.T.link ≠ some r then 0 else (c.P.regs r).toNat) ++ .replicate (c.I.stack + c.work) 0
+   13 /-- For all places, contents of registers and memory, inputs and oracles, if the program does not fault: with the hash functions as
+   14 oracles, the machine stops without a fault, with the reveals, commits and replies of the program, and the transducer F computes all that
+   15 shows from the leakage of the program; with its own code for them, it has the events of the run under Keccak, with leakage G that depends on
+   16 addresses and lengths in the place of each call, and ends swept. The entries in bare are called on empty stores. -/
+   17 def InPlace (bare : ε → Prop) (F : ε → Place → List Nat → Tr) : Prop :=
+   18   ∃ G, ∀ e P ins junk s O, let c := B.call code e P ins junk true
+   19     c.Ready s ins → (bare e → ins.take 2 = [[], []]) →
+   20     (Ev.fault ∉ trace O (code e) ins → let u := B.kept code e P ins junk true O s
+   21       noLeak u = marks O (code e) ins ∧ u = ((F e P c.lens).feed (trace O (code e) ins)).1) ∧
+   22     (Ev.fault ∉ trace keccakOracle (code e) ins → let u := B.kept code e P ins junk false O s
+   23       u = replace G (B.kept code e P ins junk true keccakOracle s) ∧ u.getLast? = some (.leak c.swept))
+
+-- MoulinBinary.Shown
+    7 /-- replace, on what is seen from outside. -/
+    8 def swap (G : Dom → List Nat → List (List Nat)) : Lang.Seen → Lang.Seen
+    9   | .leak l :: .hash d _ _ :: t => (G d l).map .leak ++ swap G t
+   10   | e :: t => e :: swap G t
+   11   | [] => []
+   12 /-- All that a call reveals, with Keccak as code, is computed from the place, the public inputs, the lengths of the secret ones and the
+   13 public parts of reveals, commits and replies: by the erased run, the transducer F, and G for the calls of Keccak. -/
+   14 def ShownIn {ε : Type} (B : Binary ε) (code : ε → Proc) (bare : ε → Prop) (F : ε → Place → List Nat → Tr) : Prop :=
+   15   ∃ G, ∀ e P pub sec inp msg priv coins junk s O,
+   16     let ins := [pub, sec, inp, msg, priv, coins]
+   17     let c := B.call code e P ins junk false
+   18     c.Ready s ins → (bare e → pub = [] ∧ sec = []) → Ev.fault ∉ trace keccakOracle (code e) ins →
+   19     (B.kept code e P ins junk false O s).map open_ = swap G ((F e P c.lens).feed
+   20       ((eraseEntry (code e) pub inp msg sec.length priv.length coins.length).feedO keccakOracle
+   21         ((marks keccakOracle (code e) ins).map open_)).1).1
+
+-- MoulinBinary.Time
+    6 /-- All but the secret parts of stores and replies. -/
+    7 def open_ : Ev Store → Ev Bytes
+    8   | .leak l => .leak l | .hash d l n => .hash d l n | .reveal l => .reveal l | .commit s => .commit s.1
+    9   | .reply a _ => .reply a [] | .fault => .fault
+   11 /-- Two calls on the same public inputs, at the same place, that reveal, commit and reply the same reveal the same. -/
+   12 def Steady : Prop :=
+   13   ∀ e P (pub inp msg sec sec' priv priv' coins coins' : Bytes) junk junk' s s' O, (bare e → pub = [] ∧ sec = []) →
+   14     sec.length = sec'.length ∧ priv.length = priv'.length ∧ coins.length = coins'.length →
+   15     let ins := [pub, sec, inp, msg, priv, coins]
+   16     let ins' := [pub, sec', inp, msg, priv', coins']
+   17     (B.call code e P ins junk false).Ready s ins → (B.call code e P ins' junk' false).Ready s' ins' →
+   18     Ev.fault ∉ trace keccakOracle (code e) ins ∧ Ev.fault ∉ trace keccakOracle (code e) ins' →
+   19     (marks keccakOracle (code e) ins).map open_ = (marks keccakOracle (code e) ins').map open_ →
+   20     (B.kept code e P ins junk false O s).map open_ = (B.kept code e P ins' junk' false O s').map open_
+   21 /-- Calling programs that keep their rules exist, and one that sets up the calls whose lengths meet p is part of such a calling program. -/
+   22 def Served : Prop :=
+   23   ∀ (H : Caller ε) (p : ε → List Nat → Prop),
+   24     (∀ e ins, p e (ins.map (·.length)) → (∀ b ∈ ins, ∀ x ∈ b, x < 256) → (H.call B code e ins).Ready (H.start e ins) ins) →
+   25     ∃ H' : Caller ε, H'.Ok B code ∧ ∀ e ins, p e (ins.map (·.length)) → H'.call B code e ins = H.call B code e ins ∧ H'.start e ins = H.start e ins
+   26 def HoldsAll (F : ε → Place → List Nat → Tr) : Prop :=
+   27   InPlace B code bare F ∧ Steady B code bare ∧ (∃ H : Caller ε, H.Ok B code) ∧ Served B code
+
+-- Processor.Events
+   15 /-- G d l in the place of each call of the function d, which reveals the addresses and lengths l. -/
+   16 def replace (G : Dom → List Nat → List (List Nat)) : Events → Events
+   17   | .leak l :: .hash d _ _ :: t => (G d l).map .leak ++ replace G t
+   18   | e :: t => e :: replace G t
+   19   | [] => []
+
+-- Processor.Feed
+    5 /-- get: the words of the next event if it is leakage, else none. -/
+    6 inductive Tr
+    7   | done
+    8   | put (l : List Nat) (k : Tr)
+    9   | get (k : Option (List Nat) → Tr)
+   10 /-- Words of leakage are dropped, all other events pass unread. The result: what is seen, and the rest of the tree. -/
+   11 def Tr.feed {σ : Type} : Tr → List (Ev σ) → List (Ev σ) × Tr
+   12   | .done, _ => ([], .done)
+   13   | .put l k, t => let r := k.feed t; (.leak l :: r.1, r.2)
+   14   | .get k, [] => ([], .get k)
+   15   | .get k, .leak l :: t => (k (some l)).feed t
+   16   | .get k, x :: t => let r := (k none).feed t; (x :: r.1, r.2)
+
+-- Standards.Basic: 2 lines, not printed
+
+-- Standards.Sp800185: 57 lines, not printed

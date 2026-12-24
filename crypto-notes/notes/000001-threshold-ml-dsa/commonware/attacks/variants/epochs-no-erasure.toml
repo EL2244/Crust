@@ -1,0 +1,26 @@
+rule = "old keys are erased (here a copy of each running key stays in a file)"
+package = "chain-attacks"
+test = "epochs"
+filter = "disks_read_terms_later"
+features = "terms"
+workspace = "commonware"
+
+[[edit]]
+file = "epochs/src/node.rs"
+old = '''
+        if let Some(old) = self.secret.take() {
+            old.erase();
+        }
+        let running = self.keys.get(Slot::Running).filter(|_| self.current);
+'''
+new = '''
+        if let Some(old) = self.secret.take() {
+            old.erase();
+        }
+        let running = self.keys.get(Slot::Running).filter(|_| self.current);
+        if let Some(coins) = &running {
+            let (file, end) = self.context.open(&format!("{}-kept", self.partition), b"keys").await.unwrap();
+            let sync = commonware_runtime::WriteOptions::SYNC;
+            commonware_runtime::Blob::write_at(&file, end, coins.vote.to_vec(), sync).await.unwrap();
+        }
+'''

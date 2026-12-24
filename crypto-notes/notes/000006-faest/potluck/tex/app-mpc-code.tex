@@ -1,0 +1,32 @@
+\subsection{The code and the proofs}\label{app:mpc-code}
+
+The proofs are about the protocols in the form given in this paper. The Rust code (its tests are described in \cref{app:eval}) differs from them at several points that bear on the proofs. It also makes the caller responsible for some of the proofs' hypotheses.
+
+\paragraph{Differences that affect a bound or its scope.}
+\begin{itemize}[nosep,leftmargin=1.2em]
+\item The identifier of a run is a 256-bit SHAKE256 hash of its terms, the members' names, the settings of the MPC, a checksum of the sources and a nonce from each member. A hash does not show $S$, $t$ or the options, so a signer stores them beside $\ch_2$. The checksum also enters an unkeyed 128-bit hash that protects this stored state against accidental change. The advantage in finding a collision of identifiers and the probability of a repeated nonce add to the bounds.
+\item The library accepts any committee of key holders and helpers, and any implementation of $\Fabb$ that reports tolerating $t-1$ corruptions. \Cref{thm:e2e,cor:e2e-shamir} are limited to the code's two honest-majority implementations, together with their checks, and our command-line tool rejects any committee with fewer than $2t-1$ members.
+\item Resharing is outside \cref{thm:e2e}, and so is import inside $\Fabb$ by an honest member. Against static corruptions they add to it the terms of \cref{prop:reshare} and one run of the MPC per attempt. Neither is proved for direct signing.
+\end{itemize}
+
+\paragraph{Comparison of challenges.} The code has a test that the figures do not show. Before each opening that depends on a challenge ($\ch_1$ and $\ch_2$, and in direct signing also $\ch_3$), the members exchange a digest of it and stop unless all copies agree. This protects against a member that miscomputes a challenge. The digest is a public function of verified openings, so the simulators of \cref{thm:rep3,thm:shamir} send it and predict the test, and no bound changes.
+
+\paragraph{Sizes of checks.} The theorems hold for checks with $f\le5$ folds and certifications with $s\le32$. The code tests both bounds and stops before the first message of a larger check or certification. Both sizes follow from the listing, so the simulators predict this stop, and nothing is opened after it.
+
+\paragraph{Choices covered by the proofs.} Presigning always uses options O1 and O2 of \cref{lem:variants}, and O3 (the compact form) on request. It opens $\ivp$ before the key check, as \cref{lem:keycheck} allows. $\PRF$ is SHAKE256 with tags of its own, and each presignature has its own seed. Bytes from the operating system are padded with a hash of a second draw and the time, and stay uniform if the system's generator is.
+
+The remaining choices concern framing and the seeds of streams. Layers are padded with bits that depend on no wire and are dropped or checked as products of zeros. The MPC returns each opened value immediately, and the caller may use its channels after an opening. In \cref{fig:rep3} a party may send one more empty message, inputs and openings are padded with zeros, unused bits of a stream are skipped, a round may take several messages, and a party also stops when a channel fails. In \cref{fig:shamir} the other members also contribute to the seed of a private stream, and member $i$ multiplies its contributions to a seed by the $i$-th power of the generator of $\KK$ over $\F_2$. The bits of one product may go to different courts and take masks from different batches, and the hash covers padded words. The figures omit these choices. None of them, by our reading, changes the arguments, and the Lean model covers the last three.
+
+The code builds its listings from the gadgets of \cref{app:mpc-listing}. One test propagates random labels from the masks and verifies condition (L1) of \cref{def:listing} on the top three levels of the tree, on paired layers of S-boxes and on masked Keccak. It covers only these parts and this condition, so it supplements the argument of \cref{app:mpc-listing} and does not replace it.
+
+\paragraph{Hypotheses left to the caller.} Five hypotheses are the caller's responsibility, and a violation of any one of them can expose the key (\cref{tab:failures}):
+\begin{itemize}[nosep,leftmargin=1.2em]
+\item single use, which is the most important;
+\item a new instance of the MPC for each run;
+\item secure channels, under unambiguous names, to the members for whom the key was shared, new for each run, dropped after an error and, for a resharing, forward-secret and independent of the old secrets;
+\item the same code and settings of the MPC for all honest members;
+\item erasure of the old secrets once a resharing is confirmed, for which the caller must itself know which sharing is the older one.
+\end{itemize}
+Of these, the library checks only that the members of one run agree on names, on settings of the MPC and on the checksum of its sources. That checksum is a 64-bit FNV-1a sum of the files' contents. It guards against accidents, is not collision resistant and does not cover the compiler or the processor. For single use, the tool has the operator pick among rules (b) and (c) of \cref{prop:single} and an external mechanism for rule (a), for example a trusted log, which the tool leaves unchecked. A change of rule for an existing pool, or a rollback of a signer's storage, may go undetected. The old secrets include the intermediate values of the MPC (\cref{app:reshare}). The library erases these only in a program that installs its \texttt{WipingAllocator}, as the tool does, and the erasure does not extend to swap space. When a protocol call returns, copies on the stack and in registers are cleared, as a best effort.
+
+A key that is imported or dealt must serve one scheme and one parameter set for its whole life (\cref{app:crossset}), and the library cannot check how it was used before. The proofs do not cover bad randomness, side channels or faults, nor any key that has ever been used with either of two options the code includes for measurements and tests (the setting that makes the MPC only passively secure, and the backend \texttt{Clear}, which keeps no secrets).

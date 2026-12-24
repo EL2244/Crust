@@ -1,0 +1,88 @@
+import MoulinMajority.Sealed.Keys.Proof.Eval
+import MoulinMajority.Sealed.Proof.NodesStill
+/-! # The steps of a machine draw nothing -/
+noncomputable section
+namespace MoulinMajority.Sealed.Keys
+open Classical Finset Function Common Common.Threshold Common.Hop
+open MoulinMajority.Sessions hiding Use Oracle Form Link Cell Books Both move counts play Place Book cell answer front relay toGame startRuns failing forgery model setup
+  Cells eager ideal named Room moves
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+variable {G : Setup} {α β : Type}
+
+theorem still_wish (x : Wish G) : Still (wish x) := ⟨fun _ => trivial⟩
+theorem still_old (κ : Ring G) {p : Steps G α} (h : Still p) : Still (old κ p) := h.via fun x => still_wish (.old κ x)
+theorem still_list {f : α → Acts G β} (h : ∀ a, Still (f a)) (l : List α) : Still (l.mapM f) := ⟨noDraw_mapM (fun a => (h a).1) l⟩
+theorem still_asking (own : OutputShares) (p : PostCommit G α) : Still (asking own p) := by
+  induction p with
+  | ask x k ih =>
+    cases x with
+    | store => exact (ih _).map _
+    | _ => exact (still_answered _).bind ih
+  | _ => exact .ret _
+variable (i : Party G) (t : Task G) (m : Memory G)
+theorem still_onward (a p) : Still (onward t m a p) :=
+  Still.bind ((still_asking _ p).via fun z => .call (Need.ora z)) fun _ => (still_send ..).bind fun _ => .ret _
+theorem still_dealt : Still (dealt i t) :=
+  Still.bind (Still.each fun j => Still.bind (.call (Need.stream _ j true)) fun _ => Still.bind (.call (Need.stream _ j false)) fun _ => .ret _) fun _ =>
+    (still_send ..).bind fun _ => .ret _
+theorem still_entered (share rid w a κ) : Still (entered i t m share rid w a κ) := by
+  cases t
+  exacts [still_onward .., .ret _, still_onward ..]
+theorem still_replied (share rid w r handed tags) : Still (replied i t m share rid w r handed tags) := by
+  unfold replied; split
+  · refine (still_hear ..).bind fun y => ?_
+    rcases y with _ | y | p
+    exacts [.ret _, .ret _, still_onward ..]
+  · refine (still_hear ..).bind fun y => ?_
+    rcases y with _ | y | p
+    · exact .ret _
+    · exact .ret _
+    cases p with
+    | done κ => exact still_entered ..
+    | _ => exact (still_send ..).map _
+  · exact .ret _
+variable (W : Wire G) (a : Seat G)
+theorem still_needs' (u v) (x : Need G) : Still (a.needs i u v x) := by
+  cases x with
+  | stream => exact still_wish _
+  | _ => exact still_old _ (still_needs ..)
+theorem still_greet (nonces cts list) : Still (a.greet i nonces cts list) := by
+  refine (still_wish _).bind fun _ => ?_
+  split
+  · exact .ret _
+  exact (still_old _ (still_want _)).bind fun _ => (still_old _ (still_want _)).bind fun _ => ((still_dealt ..).via (still_needs' _ _ _ _)).bind fun _ => .ret _
+theorem still_reply (r handed tags sum list) : Still (a.reply i W r handed tags sum list) := by
+  have rep (w u v) : Still ((replied i a.proc.t a.proc.memory a.share a.proc.rid w r handed tags).via (a.needs i u v)) :=
+    (still_replied ..).via (still_needs' _ _ _ _)
+  have old' (x : Want G) : Still (old a.ring (want x)) := still_old _ (still_want _)
+  have due (s) : Still (sum.elim (pure false) fun y => old a.ring (want (.due a.proc.th s y))) := by cases sum; exacts [.ret _, old' _]
+  unfold Seat.reply Seat.drop
+  dsimp only
+  repeat' first | exact .ret _ | exact old' _ | exact due _ | exact rep .. | exact still_wish (.wide ..) | refine Still.bind ?_ fun _ => ?_ | split
+theorem still_seat (armed x) : Still (a.take i W armed x) := by
+  cases x with
+  | layer x =>
+    unfold Seat.take; dsimp only; split_ifs
+    · exact (still_old _ (still_take ..)).map _
+    · split
+      exacts [still_reply .., .ret _]
+    · split <;> exact .ret _
+  | greet =>
+    unfold Seat.take; dsimp only; split_ifs
+    exacts [still_greet .., .ret _]
+theorem still_desk (d : Desk G) (x) : Still (d.step i W x) := by
+  unfold Desk.step
+  split
+  · exact .ret _
+  · exact .ret _
+  · split
+    · split_ifs
+      exacts [(still_wish _).bind fun _ => Still.bind (still_list (fun _ => by exact still_wish (.send ..)) _) fun _ => .ret _, .ret _]
+    · exact .ret _
+  · exact .ret _
+  · split
+    swap; · exact .ret _
+    refine (still_seat ..).bind fun y => ?_
+    split <;> exact .ret _
+end MoulinMajority.Sealed.Keys

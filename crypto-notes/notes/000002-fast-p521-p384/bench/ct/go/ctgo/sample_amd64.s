@@ -1,0 +1,161 @@
+#include "textflag.h"
+
+// The timed pieces of sample.c and the two controls on reloads.
+
+#define N4 BYTE $0x90; BYTE $0x90; BYTE $0x90; BYTE $0x90
+#define N20 N4; N4; N4; N4; N4
+#define N100 N20; N20; N20; N20; N20
+#define M4 IMULQ AX, AX; IMULQ AX, AX; IMULQ AX, AX; IMULQ AX, AX
+#define M24 M4; M4; M4; M4; M4; M4
+#define A10 ADDQ DX, AX; ADDQ DX, AX; ADDQ DX, AX; ADDQ DX, AX; ADDQ DX, AX; ADDQ DX, AX; ADDQ DX, AX; ADDQ DX, AX; ADDQ DX, AX; ADDQ DX, AX
+#define D1 VDIVSD X0, X2, X0
+#define D4 D1; D1; D1; D1
+#define D16 D4; D4; D4; D4
+#define L1 MOVQ (AX), AX
+#define L4 L1; L1; L1; L1
+#define L16 L4; L4; L4; L4
+
+TEXT ·ticks(SB),NOSPLIT,$0-8
+	MOVQ ·clock(SB), SI
+	LFENCE
+	CMPQ SI, $1
+	JNE  other
+	MOVQ ·counter(SB), CX
+	MOVL 12(CX), CX // the index, which the kernel may change
+	DECL CX
+	RDPMC
+done:
+	LFENCE
+	SHLQ $32, DX
+	ORQ  DX, AX
+	MOVQ AX, ret+0(FP)
+	RET
+other:
+	JA   third
+	RDTSC
+	JMP  done
+third:
+	CMPQ SI, $2
+	JNE  fake
+	MOVL $1, CX
+	BYTE $0x0f; BYTE $0x01; BYTE $0xfd // RDPRU
+	JMP  done
+fake:
+	MOVQ  $6364136223846793005, AX
+	IMULQ ·fake+8(SB), AX
+	INCQ  AX
+	MOVQ  AX, ·fake+8(SB)
+	SHRQ  $59, AX
+	ADDQ  $4000, AX
+	ADDQ  ·fake(SB), AX
+	MOVQ  AX, ·fake(SB)
+	MOVQ  AX, ret+0(FP)
+	RET
+
+TEXT ·chain(SB),NOSPLIT,$0-0
+	MOVL $1, AX
+	MOVL $1, DX
+	MOVL $30, CX
+loop:
+	A10; A10; A10; A10; A10; A10; A10; A10; A10; A10
+	DECL CX
+	JNE  loop
+	RET
+
+TEXT ·probe180(SB),NOSPLIT,$0-0
+	MOVL $8, CX
+	PCALIGN $64
+loop:
+	MOVL $7, AX
+	M24; N100; N20; N20; N20; N20
+	DECL CX
+	JNE  loop
+	RET
+
+TEXT ·probe400(SB),NOSPLIT,$0-0
+	MOVL $8, CX
+	PCALIGN $64
+loop:
+	MOVL $7, AX
+	M24; N100; N100; N100; N100
+	DECL CX
+	JNE  loop
+	RET
+
+#define DIVGROUP(i) VMOVSD i(SI), X1; VMULSD X1, X1, X2; VMULSD X3, X0, X0; VADDSD X1, X0, X0
+
+TEXT ·divisions(SB),NOSPLIT,$0-8
+	MOVQ unit+0(FP), CX
+	MOVQ ·steps(SB), SI
+	VXORPD X0, X0, X0
+	VXORPD X3, X3, X3
+	LFENCE
+loop:
+	DIVGROUP(0); D1
+	DIVGROUP(8); D4
+	DIVGROUP(16); D16
+	DIVGROUP(24); D16; D16; D16; D16
+	DECQ CX
+	JNE  loop
+	RET
+
+#define LOADGROUP(i) ANDQ DX, AX; ADDQ i(SI), AX
+
+TEXT ·loads(SB),NOSPLIT,$0-8
+	MOVQ unit+0(FP), CX
+	MOVQ ·steps(SB), SI
+	MOVBQZX 128(SI), AX
+	MOVBQZX 192(SI), BX
+	ADDQ BX, AX
+	XORL DX, DX
+	LFENCE
+loop:
+	LOADGROUP(32); L1
+	LOADGROUP(40); L4
+	LOADGROUP(48); L16
+	LOADGROUP(56); L16; L16; L16; L16
+	DECQ CX
+	JNE  loop
+	RET
+
+TEXT ·setcsr(SB),NOSPLIT,$0-4
+	LDMXCSR x+0(FP)
+	RET
+
+#define GAP1 ADDQ DX, BX; BYTE $0x90; BYTE $0x90
+#define GAP10 GAP1; GAP1; GAP1; GAP1; GAP1; GAP1; GAP1; GAP1; GAP1; GAP1
+#define GAP70 GAP10; GAP10; GAP10; GAP10; GAP10; GAP10; GAP10
+#define PLAIN(i) MOVQ i(SI), AX; IMUL3Q $0x2545f491, AX, AX; MOVQ AX, i(SI)
+#define INDEXED(i) MOVQ i(SI)(DX*1), AX; IMUL3Q $0x2545f491, AX, AX; MOVQ AX, i(SI)
+
+TEXT ·reloadPlain(SB),NOSPLIT,$0-16
+	MOVQ w+0(FP), SI
+	MOVL $80, CX
+	MOVL $1, BX
+	XORL DX, DX
+	PCALIGN $64
+loop:
+	PLAIN(0); PLAIN(8); PLAIN(16); PLAIN(24); PLAIN(32); PLAIN(40); PLAIN(48); PLAIN(56); PLAIN(64); PLAIN(72); PLAIN(80); PLAIN(88)
+	GAP70
+	DECQ CX
+	JNE  loop
+	XORQ (SI), BX
+	XORQ 88(SI), BX
+	MOVQ BX, ret+8(FP)
+	RET
+
+TEXT ·reloadIndexed(SB),NOSPLIT,$0-16
+	MOVQ w+0(FP), SI
+	MOVL $80, CX
+	MOVL $1, BX
+	XORL DX, DX
+	PCALIGN $64
+loop:
+	INDEXED(0); INDEXED(8); INDEXED(16); INDEXED(24); INDEXED(32); INDEXED(40); INDEXED(48); INDEXED(56); INDEXED(64); INDEXED(72); INDEXED(80); INDEXED(88)
+	GAP70
+	DECQ CX
+	JNE  loop
+	XORQ (SI), BX
+	XORQ 88(SI), BX
+	MOVQ BX, ret+8(FP)
+	RET

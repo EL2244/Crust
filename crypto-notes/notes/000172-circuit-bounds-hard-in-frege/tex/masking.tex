@@ -1,0 +1,91 @@
+\section{Masking the pointers}\label{sec:masking}
+
+The last section overlooked something. Because the generator is part of the circuit, its gates are also variables that the refutation is allowed to use. In particular, the refutation can read the pointers. For any set of gates, on any inputs, it can write
+\[
+\bigvee_{g}\ \bigvee_{\sigma}\ \bigl(p_g=\sigma\ \wedge\ X_g[\sigma]\bigr),
+\]
+where $\sigma$ runs over the $K$ positions. Each term has only $1+\log K$ variables. Under every key, this DNF becomes the OR of all those true values, and that OR is not settled by a few questions. The switching lemma requires a DNF chosen without knowledge of the restriction, whereas this one uses the restriction to decide what to read.
+
+\subsection{Every term misses a share}\label{sec:idea}
+
+A term with $k$ variables reads $k$ wires of the circuit. It is the \emph{probing attacker} of Ishai, Sahai and Wagner~\cite{ISW03}, whose defence we adopt. We split each pointer into $q$ random \emph{shares},
+\[
+p_g=p_{g,1}+\dots+p_{g,q},
+\]
+where the sum is bitwise exclusive or and $q$ is larger than $k$. There are now $q$ generators with independent keys. The $i$th generator produces the $i$th share of every pointer. We say that this generator and its shares have \emph{index} $i$. The shares of a pointer are not added together anywhere in the circuit.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small,x=1cm,y=1cm]
+\fill[black!12] (2.2,-2.4) rectangle (3.3,0.55);
+\node at (2.2,0.9) {shares, by index};
+\node at (5.9,0.9) {pointer};
+\node at (5.9,0.35) {\footnotesize(never computed)};
+\node at (9.6,0.9) {copies, by position};
+\foreach \i in {1,2,3,4} \node at (1.1*\i-0.55,0.28) {$\i$};
+\foreach \s [count=\i] in {00,01,10,11} \node at (6.85+1.1*\i,0.28) {$\s$};
+\fill[blue!15] (9.6,-0.8) rectangle (10.7,0);
+\fill[blue!15] (7.4,-1.6) rectangle (8.5,-0.8);
+\fill[blue!15] (10.7,-2.4) rectangle (11.8,-1.6);
+\foreach \r in {1,2,3} {
+  \node[anchor=east] at (-0.15,0.4-0.8*\r) {input $\r$};
+  \foreach \i in {1,2,3,4} {
+    \draw (1.1*\i-1.1,-0.8*\r) rectangle ++(1.1,0.8);
+    \draw (6.3+1.1*\i,-0.8*\r) rectangle ++(1.1,0.8);
+  }
+}
+\foreach \v [count=\i] in {01,11,10,10} \node at (1.1*\i-0.55,-0.4) {$\v$};
+\foreach \v [count=\i] in {00,10,01,11} \node at (1.1*\i-0.55,-1.2) {$\v$};
+\foreach \v [count=\i] in {11,01,00,01} \node at (1.1*\i-0.55,-2.0) {$\v$};
+\foreach \v [count=\r] in {10,00,11} \node at (5.9,0.4-0.8*\r) {$\v$};
+\foreach \v [count=\i] in {1,0,y_1,0} \node at (6.85+1.1*\i,-0.4) {$\v$};
+\foreach \v [count=\i] in {y_2,1,1,0} \node at (6.85+1.1*\i,-1.2) {$\v$};
+\foreach \v [count=\i] in {0,0,1,y_3} \node at (6.85+1.1*\i,-2.0) {$\v$};
+\foreach \x/\y in {0.55/-0.4,3.85/-1.2,10.15/-0.4} \draw[very thick] (\x,\y) circle (0.32);
+\end{tikzpicture}
+\caption{One gate on three inputs, with true values $y_1,y_2,y_3$. A term that reads the circled cells misses index~$3$ (grey). Even if all other shares are known, the shares of this index make every pointer random.}\label{fig:shares}
+\end{figure}
+
+After this change, each term misses some index, as Figure~\ref{fig:shares} illustrates. A DNF $F$ is stronger than a probing attacker, since its terms may read every share between them. However, as there are only $q$ indices to miss, we can divide the terms into $q$ groups:
+\begin{equation}\label{eq:groups}
+F=F_1\vee\dots\vee F_q,\qquad\text{where $F_i$ has no variable of index $i$.}
+\end{equation}
+We analyse $F_i$ by first fixing the keys of all the other indices. Every share read by $F_i$ becomes a constant, so $F_i$ is a fixed DNF in the copies. The $i$th key has not been chosen yet. It makes all the pointers random, as well as the decoys, because every generator contributes to them. Hence the switching lemma applies to $F_i$. Since this holds for each $i$, a union bound shows that all the groups become simple together. We settle $F$ by settling the groups in sequence.
+
+\subsection{Moving a value without knowing where it is}\label{sec:rounds}
+
+The circuit must still evaluate its gates as in Figure~\ref{fig:gate}, by moving the arguments into line and applying the gate at every position. The move is the only step that involves pointers. Along a wire from $a$ to $g$, the circuit must take the true value from position $p_a$ to position $p_g$, without computing either. It does so in $q$ \emph{rounds}. Round $i$ \emph{shifts} the entire row by adding $p_{a,i}+p_{g,i}$ to the position of every entry. The gates of this round have index $i$.
+
+The rounds need some further protection. Even a term that stays away from round $i$ could learn something about the shift by comparing a decoy before that round with a decoy after it. We prevent this by also storing the row in shares, as a sum of rows $V_0+\dots+V_q$. Round $i$ shifts all of them and then adds masks from the $i$th generator, which cancel in the sum. Coron~\cite{Cor14} masks the S-boxes of a block cipher by this method.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small,x=1cm,y=1cm,>=Stealth]
+\fill[black!12] (4.35,-2.9) rectangle (6.85,1.45);
+\fill[black!12] (1.35,-2.0) rectangle (11.3,-1.2);
+\foreach \i in {1,2,3} {
+  \node at (3*\i-0.4,1.15) {round $\i$};
+  \node at (3*\i-0.4,0.65) {$p_{a,\i}+p_{g,\i}$};
+  \foreach \j in {0,1,2,3} \node[draw,minimum width=2.1cm,minimum height=0.56cm,inner sep=1pt] (b\i\j) at (3*\i-0.4,-0.8*\j) {shift, mask};
+}
+\node[anchor=east] at (0.7,0) {$V_0=X_a$};
+\foreach \j in {1,2,3} \node[anchor=east] at (0.7,-0.8*\j) {$V_\j=0$};
+\draw (10.5,-2.7) rectangle (11.3,0.3); \node at (10.9,-0.8) {$+$};
+\foreach \j in {0,1,2,3} {
+  \draw[->] (0.75,-0.8*\j) -- (b1\j); \draw[->] (b1\j) -- (b2\j); \draw[->] (b2\j) -- (b3\j); \draw[->] (b3\j) -- (10.5,-0.8*\j);
+}
+\draw[->] (11.3,-1.2) -- (11.9,-1.2);
+\node[anchor=west,align=left] at (11.9,-1.2) {value of $a$ at\\position $p_g$};
+\end{tikzpicture}
+\caption{Moving a value from position $p_a$ to position $p_g$, with $q=3$. Each arrow carries a row of $K$ bits. A term that misses index $2$ sees nothing of the grey cross. The rows that bring fresh decoys are not shown.}\label{fig:rounds}
+\end{figure}
+
+We also assign index $i$ to the gates that handle $V_i$, so that an index covers one round and one row (Figure~\ref{fig:rounds}). If a term misses index $i$, it cannot look inside round $i$. It can read the other rows that come out of that round, but without $V_i$ they look like noise and do not reveal anything about the shift. Because a gate now has up to two indices, we take $q=2k+1$ to ensure that each term still misses one.
+
+At the end, the rows must be summed. If nothing else were added, the result would be a plain shift of $X_a$, which a term could again compare with the original. We stop the plain shift from appearing anywhere by putting the fresh decoys into the same sum, share by share. Each generator produces one of these shares, namely a random row with a $0$ in position $0$. These shares go through rounds that shift only by the $p_{g,i}$, so that the $0$ in their sum lands on $p_g$ and the true value is unchanged.
+
+\subsection{More layers than the proof has levels}\label{sec:layers}
+
+A deeper formula can sum the shares and read the true values. Doing so uses some of its depth, however, and we can make sure that all it finds is another masked circuit. The result of our construction is again a circuit with a seed, and this circuit, including its generators, can be masked as well. This leads us to wrap the lookup table in several \emph{layers} of masking. By fixing their keys from the outside in, we remove the layers from the circuit and, at the same time, the levels from the refutation. We end with a refutation for the lookup table in which a few questions settle each line. As Section~\ref{sec:plan} showed, a refutation like this cannot exist.
+
+Let us work out the size of the circuit we use against refutations of size $2^h$, where $h\ge n$. A layer against $k$-DNFs multiplies the circuit's size by $O((hk)^5)$, with the generators accounting for nearly all of the increase. The layer reduces a $k$-DNF to an OR of $q$ trees of height $O(h)$. If we ran these trees in sequence and went on to the next level, then $k$ would grow by a factor of $h$ each time, making each layer cost more than the last. But regardless of $k$, an OR of these trees is an $O(h)$-DNF, which a second layer reduces to one tree of height $O(h^2)$. For this reason we use two layers per level, with $k=O(h^2)$ and $k=O(h)$. Together they multiply the size by $O(h^{15}\cdot h^{10})$.
+
+This brings the full circuit to about $h^{25d}$ gates. Theorem~\ref{circuit-bounds-hard-in-frege:thm:frege} follows by taking $h$ to be about $s^{1/(25d)}$, so that the circuit fits into $s$ gates.

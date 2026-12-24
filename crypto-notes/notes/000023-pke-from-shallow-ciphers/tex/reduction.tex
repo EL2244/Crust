@@ -1,0 +1,39 @@
+\section{How a solver computes a sum: an outline}\label{sec:reduction}
+
+We have yet to prove Theorem~\ref{pke-from-shallow-ciphers:sums:thm:main}. We describe the reduction informally in this section before giving all the details in the next one. Recall the tree of partial sums from Section~\ref{sec:half}. The reduction must produce an instance of the hint problem whose hidden bits include the values of some nodes, although it does not know these values. It has two resources. Because it is a non-uniform circuit, anything that does not depend on its input can be built in as \emph{advice}, no matter how hard it is to compute. Pseudorandom formulas in this advice also provide the reduction with ordinary secret-key encryption and garbled circuits.
+
+\subsection{One level of the tree}
+
+Let $P_i$ be the polynomial for level $i$. We temporarily cheat by allowing the map $\varphi$ to make a few \emph{queries} to an oracle for $P_i$, at points written explicitly in the hidden bits. At first there is one query, for the root. A step converts the answers into new hidden bits, which $\varphi$ can read directly. The map $\varphi$ computes the labels of these new bits using queries to $P_{i+1}$. The queries that remain after the last step are all about leaves, which $\varphi$ can evaluate without an oracle. By then we have stopped cheating, and the solver finds the hidden bit that stores the root.
+
+Let us focus on one bit $w$ of one answer. This bit is the XOR of $2^\rho$ bits $\beta_j$, one from each child $j$. The reduction adds two uniform entries $Y_0,Y_1$ for it to the instance. It must enable $\varphi$ to recover $Y_w$ but must not reveal anything about the other entry.
+
+The reduction does this with the help of a \emph{two-outcome ciphertext} for a child $j$. The ciphertext contains two messages $a^0,a^1$. It opens to $a^{\beta_j}$ while hiding the other message. Most importantly, there is an asymmetry between writing and opening. \emph{Writing such a ciphertext takes no queries and no knowledge of $\beta_j$. Opening it takes a few queries to $P_{i+1}$,} and some extra hidden bits, whose labels are inside the ciphertext.
+
+An easy method of using these ciphertexts starts with random strings $a^0_j$ whose XOR is $Y_0$. We set $a^1_j=a^0_j\oplus Y_0\oplus Y_1$ and write a ciphertext for every child. The opened messages sum to $Y_w$. Unfortunately, this method is brute force again, as it opens all $2^\rho$ ciphertexts. We improve on it by writing many ciphertexts and opening only a few. We first see how to write one, and then how to open few.
+
+\subsection{Encrypting under a claim that one cannot check}
+
+Writing a two-outcome ciphertext reduces to encrypting one message under a \emph{claim} that a bit of $P(y)$ equals $e$, where $P$ is a low-degree polynomial. The ciphertext should open if the claim is true and look uniform if it is false. The encryptor is allowed arbitrary advice about $P$, but the advice is fixed before $y$.
+
+We split the point into two random summands, $y=b_0+b_1$. Each monomial of $P(b_0+b_1)$ has at most half of its degree in one of them. It follows that $P(y)$ is a sum of two terms, where fixing $b_0$ brings the first down to half the degree and fixing $b_1$ does the same for the second. We also split the claim, into random claims about the two terms that add up to the \emph{opposite} of $e$. When the original claim is true, exactly one of these two is true. When the original is false, either both are true or neither is.
+
+The encryptor tosses a secret coin $\sigma$ and uses only claim number $\sigma$. Since the truth value of this claim is to be a new hidden bit, the encryptor recursively encrypts the label for ``true'' under the claim. (The solver can be adapted to work without a label for ``false''.) By choosing $b_\sigma$ beforehand, the encryptor fixes a polynomial of half the degree, so the recursion makes progress. Logarithmically many halvings reduce the polynomial to a constant, which is advice.
+
+After making many copies of this construction, the encryptor derives a key from all its coins. It encrypts the message and all the inner ciphertexts with that key. Consider the case where the original claim is true. In each copy the decryptor uses its queries to determine which of the two claims holds, and the hidden bit indicates whether that is the one the encryptor used. From this the decryptor learns every coin, then the key, and finally the labels of these hidden bits. If, on the other hand, the original claim is false, then in roughly half of the copies neither claim holds, so the inner ciphertext is noise and the coin leaves no trace. As a result, the key is hidden, along with everything else. A second, similar layer hides which child a ciphertext is for.
+
+\subsection{Opening only a few}
+
+Given that a few terms carry no information about an XOR, it may seem impossible to check $w$ from a few openings. Indeed, $\varphi$ does not check it. We rely instead on the unopened ciphertexts, which switch a table between two modes.
+
+The modes are defined in terms of a long random string $X$ and a function $H$ that hashes long strings to short keys. Each key generates a table with two entries per bit of $X$. Let $\psi(z)$ be the list of entries that $z$ selects in the table generated by $H(z)$. We publish a table $V$ with $\psi(X)$ at the entries that $X$ selects.
+\begin{itemize}
+\item If the other entries of $V$ are uniform, then $V$ is an instance of the hint problem for $\psi$, with the hidden bits $X$.
+\item If $H(X)$ also generates the other entries, then no entry is special, and $V$ depends on $X$ only through its short hash. By the leftover hash lemma, this hash is close to uniform. There is no circularity, and ordinary security implies that $V$ is pseudorandom.
+\end{itemize}
+
+For each candidate value $d$ of $w$, the reduction constructs one of these tables, with one more position for the bit $d$. It uses the table as a one-time pad to encrypt $Y_0,Y_1$ and the entries for the bits of $X$. When $d$ is right, $(d,X)$ will be hidden bits, and $\varphi$ will decrypt their labels with $\psi$. The table for this value should be in the first mode, where the other entries remain hidden, as a proper instance requires. The table for the wrong $d$ should be in the second mode, where the entire encryption looks like noise. For this reason the reduction prepares two keys, each with a public correction that is added to its table. Although both generate the selected entries of $V$, only one also generates the other entries. The mode depends on which of the keys is $H(X)$.
+
+The choice of key must follow $d\oplus\bigoplus_j\beta_j$. The reduction divides the description of $\psi$ into \emph{shares}. Because each share depends on at most one $\beta_j$, it fits in a two-outcome ciphertext. A small set of shares suffices to evaluate $\psi$ at one point. At $X$ both keys yield the same value, so the set for this point does not have to contain any information about the mode. The mode is determined by all the shares together, whereas $\varphi$ opens only that small set.
+
+The number of openings has now dropped by a small power. However, the values $\varphi$ needs from the opened shares are again a few XORs, with fewer terms than before. This means we can apply the same method to these values, repeating it until very few terms remain. The result is the small factor $g$ for one level of the tree. The complete argument is in Section~\ref{pke-from-shallow-ciphers:sums}.

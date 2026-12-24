@@ -1,0 +1,1356 @@
+roots: Threshold.Moulin.SecureOn,Threshold.Processor.written,Machine.x64,Machine.a64
+lines: 1195 in 40 modules; Base 106, Calls 16, Fips 6, Kem 64, Lang 263, Machine 79, Model 237, Moulin 201, MoulinBinary 21, OnLists 56, Oracle 2, Processor 144; not printed: Standards 734, Forms 0, Isa 4792
+opaque, partial, unsafe or axiom outside the library of Lean: none
+
+-- Base.Dist
+   17 /-- Sum of `f` over the entries of a list. -/
+   18 def lsum {ι : Type u} : List ι → (ι → Rat) → Rat
+   19   | [], _ => 0
+   20   | x :: u, f => f x + lsum u f
+  156 /-- A finite sub-probability distribution: weighted atoms, weights nonnegative, mass at most 1. -/
+  157 structure Dist (α : Type) where
+  158   atoms : List (α × Rat)
+  159   nn : ∀ p ∈ atoms, 0 ≤ p.2
+  160   le1 : lsum atoms (fun p => p.2) ≤ 1
+  165 /-- Indicator of a Boolean. -/
+  166 def ind (b : Bool) : Rat := if b then 1 else 0
+  178 /-- Expectation of `f`. -/
+  179 def E (d : Dist α) (f : α → Rat) : Rat := lsum d.atoms (fun p => p.2 * f p.1)
+  184 /-- Probability of an event. -/
+  185 def Pr (d : Dist α) (p : α → Bool) : Rat := d.E (fun x => ind (p x))
+  187 /-- `x` carries positive weight in some atom. -/
+  188 def Supp (d : Dist α) (x : α) : Prop := ∃ w, (x, w) ∈ d.atoms ∧ 0 < w
+  288 /-- The point mass. -/
+  289 def pure (x : α) : Dist α := ⟨[(x, 1)], by simp, by simp⟩
+  291 /-- The empty sub-distribution (abort). -/
+  292 def zero : Dist α := ⟨[], by simp, by simp⟩
+  294 /-- Monadic bind: draw from `d`, then from `k`. -/
+  295 def bind (d : Dist α) (k : α → Dist β) : Dist β where
+  296   atoms := d.atoms.flatMap (fun p => (k p.1).atoms.map (fun r => (r.1, p.2 * r.2)))
+  297   nn := by
+  298     intro r hr
+  299     obtain ⟨p, hp, hr⟩ := List.mem_flatMap.mp hr
+  300     obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hr
+  301     exact Rat.mul_nonneg (d.nn p hp) ((k p.1).nn s hs)
+  302   le1 := by
+  303     rw [lsum_flatMap]
+  304     refine Rat.le_trans (lsum_le (g := fun p => p.2) ?_) d.le1
+  305     intro p hp
+  306     rw [lsum_map]
+  307     show lsum (k p.1).atoms (fun r => p.2 * r.2) ≤ p.2
+  308     rw [lsum_mul_left]
+  309     have := Rat.mul_le_mul_of_nonneg_left (k p.1).le1 (d.nn p hp)
+  310     simpa using this
+  312 /-- Push-forward along a deterministic map. -/
+  313 def map (f : α → β) (d : Dist α) : Dist β := d.bind (fun x => pure (f x))
+  359 /-- Uniform distribution on the entries of a list (the zero distribution on the empty list). -/
+  360 def unif (u : List α) : Dist α where
+  361   atoms := u.map (fun x => (x, (u.length : Rat)⁻¹))
+  362   nn := by
+  363     intro p hp
+  364     obtain ⟨x, _, rfl⟩ := List.mem_map.mp hp
+  365     exact inv_nonneg' Rat.natCast_nonneg
+  366   le1 := by
+  367     rw [lsum_map, lsum_const]
+  368     by_cases h : (u.length : Rat) = 0
+  369     · simp [h]
+  370     · rw [Rat.mul_inv_cancel _ h]; exact Rat.le_refl
+
+-- Base.Prog
+    6 /-- Adaptive probabilistic programs with access to an oracle with queries `Q`, answers `A`. -/
+    7 inductive Prog (Q A : Type) (α : Type) : Type 1 where
+    8   | ret : α → Prog Q A α
+    9   | ask : Q → (A → Prog Q A α) → Prog Q A α
+   10   | coin : {β : Type} → Dist β → (β → Prog Q A α) → Prog Q A α
+   12 /-- One step of a stateful challenger. -/
+   13 abbrev Step (σ Q A : Type) := σ → Q → Dist (A × σ)
+   15 /-- A challenger with a (possibly hidden) state and an initial distribution. -/
+   16 structure Sys (Q A : Type) : Type 1 where
+   17   σ : Type
+   18   init : Dist σ
+   19   step : Step σ Q A
+   24 /-- Joint distribution of the program's output and the challenger's final state. -/
+   25 def run (st : Step σ Q A) : Prog Q A α → σ → Dist (α × σ)
+   26   | ret x, s => Dist.pure (x, s)
+   27   | ask q k, s => (st s q).bind (fun r => run st (k r.1) r.2)
+   28   | coin d k, s => d.bind (fun b => run st (k b) s)
+   30 /-- Distribution of the output against a system whose state stays hidden. -/
+   31 def out (T : Prog Q A α) (S : Sys Q A) : Dist α :=
+   32   (S.init.bind (fun s => T.run S.step s)).map Prod.fst
+   34 def bind : Prog Q A α → (α → Prog Q A β) → Prog Q A β
+   35   | ret x, f => f x
+   36   | ask q k, f => ask q (fun a => (k a).bind f)
+   37   | coin d k, f => coin d (fun b => (k b).bind f)
+   39 def map (f : α → β) (T : Prog Q A α) : Prog Q A β := T.bind (fun x => ret (f x))
+   53 /-- Answer each query of `T` by a stateful program over a lower interface (a reduction's wrapper). -/
+   54 def via (impl : τ → Q → Prog Q' A' (A × τ)) : Prog Q A α → τ → Prog Q' A' (α × τ)
+   55   | ret x, t => ret (x, t)
+   56   | ask q k, t => (impl t q).bind (fun r => via impl (k r.1) r.2)
+   57   | coin d k, t => coin d (fun b => via impl (k b) t)
+   74 /-- Along every path the costs of the queries add up to at most `n` (a cap of the proof). -/
+   75 def Budget (c : Q → Nat) : Prog Q A α → Nat → Prop
+   76   | ret _, _ => True
+   77   | ask q k, n => c q ≤ n ∧ ∀ a, Budget c (k a) (n - c q)
+   78   | coin d k, n => ∀ b, d.Supp b → Budget c (k b) n
+  133 /-- n independent draws. -/
+  134 def iid (d : Dist σ) : Nat → Dist (List σ)
+  135   | 0 => Dist.pure []
+  136   | n + 1 => d.bind (fun s => (iid d n).map (fun l => s :: l))
+  147 abbrev Table (X Y : Type) := List (X × Y)
+  151 /-- First entry of the table at `x`. -/
+  152 def look : Table X Y → X → Option Y
+  153   | [], _ => none
+  154   | (x', y) :: τ, x => if x' = x then some y else look τ x
+  156 /-- The lazily sampled random oracle with outputs uniform on `uY`. -/
+  157 def lazy (uY : List Y) : Step (Table X Y) X Y := fun τ x =>
+  158   match look τ x with
+  159   | some y => Dist.pure (y, τ)
+  160   | none => (unif uY).map (fun y => (y, (x, y) :: τ))
+  228 def setAt {γ : Type} (e : J → γ) (j : J) (x : γ) : J → γ := fun j' => if j' = j then x else e j'
+  245 /-- Entry j drawn from `k j`, independently, for each j in the list. -/
+  246 def prodF (k : J → Dist Ev) (e₀ : J → Ev) : List J → Dist (J → Ev)
+  247   | [] => Dist.pure e₀
+  248   | j :: u => (k j).bind (fun x => (prodF k e₀ u).map (fun e => setAt e j x))
+
+-- Calls.Answers
+    7 abbrev Octets := List (Fin 256)
+    8 def Octets.nat (x : Octets) : Bytes := x.map (·.val)
+    9 inductive Ans where
+   10   | y (y : Y)
+   11   | seen (l : List (Ev Bytes))
+   13 def Ev.isFault {σ : Type} : Ev σ → Bool | .fault => true | _ => false
+
+-- Calls.Base
+    8 instance {Q A : Type} : Monad (Prog Q A) where
+    9   pure := .ret
+   10   bind := Prog.bind
+   11 /-- Programs over the three hash functions. -/
+   12 abbrev Orc := Prog XQ Y
+   13 /-- The first n bytes of the output of d on x. -/
+   14 def hash (d : Dom) (x : Bytes) (n : Nat) : Orc Bytes := xof (fun p => Prog.ask p .ret) d x n
+   16 /-- Public input, the approved message M', private input, and 128 fresh bytes. -/
+   17 structure In where
+   18   (inp msg priv coins : Bytes)
+
+-- Fips.Set
+    5 abbrev dsa := Standards.Fips204.ML_DSA_65
+    6 instance : Standards.Fips204.ParameterSet := dsa
+    7 abbrev kem := Standards.Fips203.ML_KEM_768
+
+-- Fips.Verify
+    5 /-- The result is none if a stream ran out. -/
+    6 def verify (pk M σ : Bytes) : Orc (Option Bool) :=
+    7   OnLists.verify (hash .shake256) (hash .shake128) 256 pk M σ
+
+-- Isa.A64.Decode: 331 lines, not printed
+
+-- Isa.A64.Forms.Base: 374 lines, not printed
+
+-- Isa.A64.Forms.Crypto: 7 lines, not printed
+
+-- Isa.A64.Forms.Lanes: 42 lines, not printed
+
+-- Isa.A64.Forms.Other: 19 lines, not printed
+
+-- Isa.A64.Forms.Sat: 12 lines, not printed
+
+-- Isa.A64.Forms.Sve: 29 lines, not printed
+
+-- Isa.A64.Forms.Wide: 21 lines, not printed
+
+-- Isa.A64.Sem: 948 lines, not printed
+
+-- Isa.A64.Syntax: 212 lines, not printed
+
+-- Isa.Abi: 2 lines, not printed
+
+-- Isa.Fetch: 6 lines, not printed
+
+-- Isa.Instr: 61 lines, not printed
+
+-- Isa.Micro: 72 lines, not printed
+
+-- Isa.Observer: 111 lines, not printed
+
+-- Isa.Run: 73 lines, not printed
+
+-- Isa.Sem: 8 lines, not printed
+
+-- Isa.Word: 187 lines, not printed
+
+-- Isa.X86.Decode: 15 lines, not printed
+
+-- Isa.X86.Decode.Blocks: 106 lines, not printed
+
+-- Isa.X86.Decode.Compiled: 48 lines, not printed
+
+-- Isa.X86.Decode.Doubles: 31 lines, not printed
+
+-- Isa.X86.Decode.Fields: 169 lines, not printed
+
+-- Isa.X86.Decode.Lanes: 64 lines, not printed
+
+-- Isa.X86.Decode.Masks: 86 lines, not printed
+
+-- Isa.X86.Decode.Mixed: 50 lines, not printed
+
+-- Isa.X86.Decode.Products: 84 lines, not printed
+
+-- Isa.X86.Decode.Rare: 52 lines, not printed
+
+-- Isa.X86.Decode.Shuffles: 58 lines, not printed
+
+-- Isa.X86.Decode.Words: 402 lines, not printed
+
+-- Isa.X86.Scalar: 353 lines, not printed
+
+-- Isa.X86.Syntax: 59 lines, not printed
+
+-- Isa.X86.Vector: 700 lines, not printed
+
+-- Kem.Fips203
+   10 /-- SHA3-256, SHA3-512, and the first n bytes of SHAKE128 and SHAKE256. -/
+   11 structure Hashes (m : Type → Type u) where
+   12   (H G : Bytes → m Bytes)
+   13   (shake128 shake256 : Bytes → Nat → m Bytes)
+   18 /-- Algorithm 7, steps 5 to 7, along a string. -/
+   19 def candidates : Bytes → List Nat
+   20   | c₀ :: c₁ :: c₂ :: s => (c₀ + 256 * (c₁ % 16)) :: (c₁ / 16 + 16 * c₂) :: candidates s
+   21   | _ => []
+   22 /-- Algorithm 7: the candidates below q, in order; places that are not filled are 0. -/
+   23 def sampleNTT (seed : Bytes) : m Tq := do
+   24   let s ← h.shake128 seed 840
+   25   pure (.ofFn fun j => ((candidates s).filter (· < q)).getD j 0 mod q)
+   26 def matrix (ρ : Bytes) : m (Vector (Vector Tq k) k) := do
+   27   let l ← (List.range (k * k)).mapM fun n => sampleNTT h (ρ ++ [n % k, n / k])
+   28   pure (.ofFn fun i => .ofFn fun j => l.getD (k * i + j) 0)
+   29 /-- Algorithm 8 on PRF(s, N), and on k values of N from N₀ on. -/
+   30 def noise (η : Nat) (s : Bytes) (N : Nat) : m Rq := do
+   31   let y ← h.shake256 (s ++ [N]) (64 * η)
+   32   pure (SamplePolyCBD η (fit _ y))
+   33 def noises (η : Nat) (s : Bytes) (N₀ : Nat) : m (Vector Rq k) := do
+   34   let l ← (List.range' N₀ k).mapM (noise h η s)
+   35   pure (.ofFn fun i => l.getD i 0)
+   37 /-- Algorithm 16 with Algorithm 13, on d ‖ z: the keys ek and dk. -/
+   38 def keyGen (seed : Bytes) : m (Bytes × Bytes) := do
+   39   let g ← h.G (seed.take 32 ++ [k])
+   40   let Â ← matrix h (g.take 32)
+   41   let s ← noises h η₁ (g.drop 32) 0
+   42   let e ← noises h η₁ (g.drop 32) k
+   43   let ek := nats (ByteEncode.vec 12 (mulVec Â (s.map NTT) + e.map NTT)).toList ++ g.take 32
+   44   let t ← h.H ek
+   45   pure (ek, nats (ByteEncode.vec 12 (s.map NTT)).toList ++ ek ++ t ++ seed.drop 32)
+   46 /-- Algorithm 14. -/
+   47 def encrypt (ek μ r : Bytes) : m Bytes := do
+   48   let Â ← matrix h (ek.drop (384 * k))
+   49   let y ← noises h η₁ r 0
+   50   let e₁ ← noises h η₂ r k
+   51   let e₂ ← noise h η₂ r (2 * k)
+   52   let u := (transposeMulVec Â (y.map NTT)).map NTTinv + e₁
+   53   let v := NTTinv (dot (ByteDecode.vec 12 (fit _ ek)) (y.map NTT)) + e₂ + (ByteDecode 1 (fit _ μ)).map (Decompress 1)
+   54   pure (nats (ByteEncode.vec du (u.map (·.map (Compress du)))).toList ++ nats (ByteEncode dv (v.map (Compress dv))).toList)
+   55 def decrypt (dk c : Bytes) : Bytes := nats (K_PKE.Decrypt (fit _ dk) (fit _ c)).toList
+   56 /-- Algorithm 17: the key K and the ciphertext c. -/
+   57 def encaps (ek μ : Bytes) : m (Bytes × Bytes) := do
+   58   let t ← h.H ek
+   59   let g ← h.G (μ ++ t)
+   60   let c ← encrypt h ek μ (g.drop 32)
+   61   pure (g.take 32, c)
+   62 /-- Algorithm 18. -/
+   63 def decaps (dk c : Bytes) : m Bytes := do
+   64   let μ := decrypt dk c
+   65   let g ← h.G (μ ++ (dk.drop (768 * k + 32)).take 32)
+   66   let K ← h.shake256 (dk.drop (768 * k + 64) ++ c) 32
+   67   let c' ← encrypt h ((dk.drop (384 * k)).take (384 * k + 32)) μ (g.drop 32)
+   68   pure (if c' = c then g.take 32 else K)
+   71 /-- The functions of FIPS 202, or others in their place. -/
+   72 def sha3 [Fips202.Functions] : Hashes Id where
+   73   H x := nats (SHA3_256 (bytes x)).toList
+   74   G x := nats (SHA3_512 (bytes x)).toList
+   75   shake128 x n := nats (SHAKE128 (bytes x) (8 * n) (ℓ := n)).toList
+   76   shake256 x n := nats (SHAKE256 (bytes x) (8 * n) (ℓ := n)).toList
+   79 def keyGen : Bytes → Bytes × Bytes := On.keyGen sha3
+   80 def encaps : Bytes → Bytes → Bytes × Bytes := On.encaps sha3
+   81 def decaps : Bytes → Bytes → Bytes := On.decaps sha3
+   83 def checkKey (ek : Bytes) : Bool := (EncapsulationKeyCheck (bytes ek)).isSome
+
+-- Lang.Base
+    4 abbrev Bytes := List Nat
+    6 /-- The three extendable-output functions. -/
+    7 inductive Dom | shake256 | shake128 | cshake
+    8   deriving DecidableEq, Repr, Inhabited
+   10 /-- An oracle point: function, input, number of the chunk of 64 bytes in the output stream. -/
+   11 abbrev XQ := Dom × Bytes × Nat
+   12 abbrev Chunk := Fin 64 → Fin 256
+   13 def Chunk.bytes (y : Chunk) : Bytes := (List.finRange 64).map fun i => (y i).val
+   16 /-- The first n bytes of the stream of d on x, asked chunk by chunk. -/
+   17 def xof {m : Type → Type u} [Monad m] (ask : XQ → m Chunk) (d : Dom) (x : Bytes) (n : Nat) : m Bytes := do
+   18   let ys ← (List.range ((n + 63) / 64)).mapM fun j => ask (d, x, j)
+   19   pure ((ys.flatMap Chunk.bytes).take n)
+   21 /-- What a call does that can be seen from outside; σ is the type of stores. -/
+   22 inductive Ev (σ : Type)
+   23   /-- branch conditions, loop bounds, addresses, lengths, shift amounts, operands of divisions -/
+   24   | leak (words : List Nat)
+   25   /-- a call of an extendable-output function: lengths of the parts of the input, length of the output -/
+   26   | hash (d : Dom) (parts : List Nat) (out : Nat)
+   27   /-- values that turn public -/
+   28   | reveal (words : List Nat)
+   29   /-- atomic durable write of the store -/
+   30   | commit (store : σ)
+   31   /-- a message, with a part for the network and a part for private channels -/
+   32   | reply (pub sec : Bytes)
+   33   /-- an access out of bounds or a result out of range -/
+   34   | fault
+
+-- Lang.Eval
+   23 /-- The program draws no coin. -/
+   24 def NoCoin : Prog Q A α → Prop
+   25   | .ret _ => True
+   26   | .ask _ k => ∀ a, NoCoin (k a)
+   27   | .coin .. => False
+   29 /-- Under the oracle function O the program draws no coin and returns v. -/
+   30 def Gives (O : Q → A) : Prog Q A α → α → Prop
+   31   | .ret x, v => v = x
+   32   | .ask q k, v => Gives O (k (O q)) v
+   33   | .coin .., _ => False
+
+-- Lang.Machine
+    7 /-- The events of one call, as a program over the three hash functions. -/
+    8 def Proc.events (p : Proc) (ins : List Bytes) : Orc (List (Ev Store)) :=
+    9   ((p.run (m := StateT (List (Ev Store)) Orc) (fun q => StateT.lift (Prog.ask q .ret)) (fun e => modify (· ++ [e])) ins).run []).map (·.2)
+
+-- Lang.Sem
+    6 abbrev Store := Bytes × Bytes
+    8 def rd (a : Array Nat) (i : Nat) : Nat := a.getD i 0
+    9 def wr (a : Array Nat) (i v : Nat) : Array Nat := a.setIfInBounds i v
+   10 def zeros (n : Nat) : Array Nat := Array.replicate n 0
+   11 def slice (a : Array Nat) (off len : Nat) : Array Nat := a.extract off (off + len)
+   12 /-- a with b written over it from off on -/
+   13 def splice (a : Array Nat) (off : Nat) (b : Array Nat) : Array Nat := (List.range b.size).foldl (fun a i => wr a (off + i) (rd b i)) a
+   14 def bit (p : Prop) [Decidable p] : Nat := if p then 1 else 0
+   15 def given (p : Prop) [Decidable p] (v : Nat) : Option Nat := if p then some v else none
+   17 structure St where
+   18   vars : Array Nat
+   19   arrs : Array (Array Nat)
+   20 def St.var (s : St) (x : Nat) : Nat := rd s.vars x
+   21 def St.arr (s : St) (a : Nat) : Array Nat := s.arrs.getD a #[]
+   22 def St.set (s : St) (x v : Nat) : St := { s with vars := wr s.vars x v }
+   23 def St.change (s : St) (a : Nat) (f : Array Nat → Array Nat) : St := { s with arrs := s.arrs.modify a f }
+   25 def Op.eval (w : W) (a b : Nat) : Op → Option Nat
+   26   | .add => given (a + b < w.lim) (a + b)
+   27   | .sub => given (b ≤ a) (a - b)
+   28   | .mul => given (a * b < w.lim) (a * b)
+   29   | .shl => given (b < w.bits ∧ a <<< b < w.lim) (a <<< b)
+   30   | .wadd => some ((a + b) % w.lim)
+   31   | .wsub => some ((a + w.lim - b) % w.lim)
+   32   | .wmul => some (a * b % w.lim)
+   33   | .wshl => given (b < w.bits) (a <<< b % w.lim)
+   34   | .mulhi => some (a * b / w.lim)
+   35   | .and => some (a &&& b)
+   36   | .or => some (a ||| b)
+   37   | .xor => some (a ^^^ b)
+   38   | .shr => given (b < w.bits) (a >>> b)
+   39   | .rotl => given (b < w.bits) (a <<< b % w.lim ||| a >>> (w.bits - b))
+   40   | .div => given (b ≠ 0) (a / b)
+   41   | .mod => given (b ≠ 0) (a % b)
+   42   | .lt => some (bit (a < b))
+   43   | .le => some (bit (a ≤ b))
+   44   | .eq => some (bit (a = b))
+   45   | .ne => some (bit (a ≠ b))
+   47 def Expr.eval (s : St) : Expr → Option Nat
+   48   | .lit n => some n
+   49   | .var x => some (s.var x)
+   50   | .len a => some (s.arr a).size
+   51   | .get a i => do let j ← i.eval s; given (j < (s.arr a).size) (rd (s.arr a) j)
+   52   | .tab T i => do let j ← i.eval s; given (j < T.data.size) (rd T.data j)
+   53   | .bin op w a b => do op.eval w (← a.eval s) (← b.eval s)
+   54   | .sel c a b => do let c ← c.eval s; let a ← a.eval s; let b ← b.eval s; given (c ≤ 1) (if c = 1 then a else b)
+   55   | .low w e => do some ((← e.eval s) % w.lim)
+   56   | .fit w e => do let v ← e.eval s; given (v < w.lim) v
+   58 /-- What the time of an operation may depend on. Some processors end a product of 64-bit words early. -/
+   59 def Op.leak (w : W) (a b : Nat) : Op → List Nat
+   60   | .shl | .wshl | .shr | .rotl => [b]
+   61   | .div | .mod => [a, b]
+   62   | .mul | .wmul | .mulhi => if w = .u64 then [a / 2 ^ 32, b / 2 ^ 32] else []
+   63   | _ => []
+   65 def Expr.leak (s : St) : Expr → List Nat
+   66   | .lit _ | .var _ | .len _ => []
+   67   | .get _ i | .tab _ i => i.leak s ++ [(i.eval s).getD 0]
+   68   | .bin op w a b => a.leak s ++ b.leak s ++ op.leak w ((a.eval s).getD 0) ((b.eval s).getD 0)
+   69   | .sel c a b => c.leak s ++ a.leak s ++ b.leak s
+   70   | .low _ e | .fit _ e => e.leak s
+   72 /-- A slice after evaluation. -/
+   73 structure Region where
+   74   a : Nat
+   75   off : Nat
+   76   len : Nat
+   77 def St.read (s : St) (r : Region) : Array Nat := slice (s.arr r.a) r.off r.len
+   78 def St.write (s : St) (r : Region) (b : Array Nat) : St := s.change r.a (splice · r.off b)
+   80 /-- The arguments match the parameters in number and size. -/
+   81 def Head.fits (h : Head) (nargs : Nat) (lens : List Nat) : Bool :=
+   82   nargs == h.nargs && lens.length == h.params.length && (h.params.zip lens).all fun (p, n) => p.size.all (· == n)
+   83 def Head.frame (h : Head) (vs : List Nat) (as : List (Array Nat)) : St :=
+   84   ⟨(vs ++ List.replicate (h.vars.length - h.nargs) 0).toArray, (as ++ h.locals.map fun l => zeros (l.size.getD 0)).toArray⟩
+   85 /-- Copies the arrays j, j + 1, ... of the callee back where they are parameters marked out. -/
+   86 def back (t : St) : Nat → List Arr → List Region → St → St
+   87   | j, p :: ps, r :: rs, s => back t (j + 1) ps rs (if p.out then s.write r (t.arr j) else s)
+   88   | _, _, _, s => s
+   93 @[inline] def check (b : Bool) : OptionT m Unit := if b then pure () else do emit .fault; failure
+   94 @[inline] def value (s : St) (e : Expr) : OptionT m Nat := do
+   95   emit (.leak (e.leak s))
+   96   match e.eval s with
+   97   | some v => pure v
+   98   | none => do emit .fault; failure
+   99 /-- A value that shows in the timing. -/
+  100 @[inline] def shown (s : St) (e : Expr) : OptionT m Nat := do let v ← value emit s e; emit (.leak [v]); pure v
+  101 @[specialize] def region (s : St) (x : Slice) : OptionT m Region := do
+  102   let off ← shown emit s x.off
+  103   let len ← shown emit s x.len
+  104   check emit (off + len ≤ (s.arr x.a).size)
+  105   pure ⟨x.a, off, len⟩
+  106 @[specialize] def loop (f : Nat → St → OptionT m St) : Nat → Nat → St → OptionT m St
+  107   | 0, _, s => pure s
+  108   | n + 1, k, s => do loop f n (k + 1) (← f k s)
+  110 @[specialize] def exec : Stmt → St → OptionT m St
+  111   | .skip, s => pure s
+  112   | .seq a b, s => do exec b (← exec a s)
+  113   | .set x e, s => do pure (s.set x (← value emit s e))
+  114   | .put a i e, s => do
+  115     let j ← shown emit s i
+  116     let v ← value emit s e
+  117     check emit (j < (s.arr a).size)
+  118     pure (s.change a (wr · j v))
+  119   | .ite c a b, s => do if (← shown emit s c) = 0 then exec b s else exec a s
+  120   | .for i lo hi body, s => do
+  121     let l ← shown emit s lo
+  122     let h ← shown emit s hi
+  123     loop (fun k s => exec body (s.set i k)) (h - l) l s
+  124   | .call h body res x args arrs, s => do
+  125     let vs ← args.mapM (value emit s)
+  126     let rs ← arrs.mapM (region emit s)
+  127     check emit (h.fits vs.length (rs.map (·.len)))
+  128     let t ← exec body (h.frame vs (rs.map s.read))
+  129     let v ← value emit t res
+  130     let s := back t 0 h.params rs s
+  131     pure (match x with | some x => s.set x v | none => s)
+  132   | .xof d dst parts, s => do
+  133     let rs ← parts.mapM (region emit s)
+  134     let r ← region emit s dst
+  135     emit (.hash d (rs.map (·.len)) r.len)
+  136     let y ← OptionT.lift (xof ask d (rs.flatMap fun r => (s.read r).toList) r.len)
+  137     pure (s.write r y.toArray)
+  138   | .reveal x e, s => do let v ← value emit s e; emit (.reveal [v]); pure (s.set x v)
+  139   | .reveals dst src, s => do
+  140     let r ← region emit s dst
+  141     let r' ← region emit s src
+  142     check emit (r.len = r'.len)
+  143     emit (.reveal (s.read r').toList)
+  144     pure (s.write r (s.read r'))
+  145   | .commit dst src b, s => do
+  146     let r ← region emit s dst
+  147     let r' ← region emit s src
+  148     check emit (r.len = r'.len)
+  149     let s := s.write r (s.read r')
+  150     emit (.commit ((s.arr r.a).toList, (s.arr b).toList))
+  151     pure s
+  152   | .reply a b, s => do
+  153     let r ← region emit s a
+  154     let r' ← region emit s b
+  155     emit (.reply (s.read r).toList (s.read r').toList)
+  156     pure s
+  157   | .stop, _ => failure
+  159 /-- One call of an entry on byte strings. Only its events remain. -/
+  160 @[specialize] def Proc.run (p : Proc) (ins : List Bytes) : m Unit := do
+  161   let _ ← OptionT.run do
+  162     check emit (p.head.fits 0 (ins.map (·.length)))
+  163     exec ask emit p.body (p.head.frame [] (ins.map (·.toArray)))
+
+-- Lang.Syntax
+    6 /-- Unsigned words. -/
+    7 inductive W | u8 | u16 | u32 | u64
+    8   deriving DecidableEq, Repr, Inhabited
+    9 def W.bits : W → Nat | .u8 => 8 | .u16 => 16 | .u32 => 32 | .u64 => 64
+   10 def W.lim : W → Nat | .u8 => 2 ^ 8 | .u16 => 2 ^ 16 | .u32 => 2 ^ 32 | .u64 => 2 ^ 64
+   12 /-- add, sub, mul, shl are exact (a result out of range is a fault); wadd, wsub, wmul, wshl work modulo 2^w; mulhi is the
+   13 upper half of the product; comparisons give 0 or 1. -/
+   14 inductive Op
+   15   | add | sub | mul | shl | wadd | wsub | wmul | wshl | mulhi | and | or | xor | shr | rotl | div | mod | lt | le | eq | ne
+   16   deriving DecidableEq, Repr, Inhabited
+   18 /-- A constant array. -/
+   19 structure Table where
+   20   name : String
+   21   w : W
+   22   data : Array Nat
+   24 inductive Expr
+   25   | lit (n : Nat)
+   26   | var (x : Nat)
+   27   /-- the length of array a -/
+   28   | len (a : Nat)
+   29   | get (a : Nat) (i : Expr)
+   30   | tab (T : Table) (i : Expr)
+   31   | bin (op : Op) (w : W) (a b : Expr)
+   32   /-- a if c = 1, b if c = 0, without a branch -/
+   33   | sel (c a b : Expr)
+   34   /-- the value modulo 2^w -/
+   35   | low (w : W) (e : Expr)
+   36   /-- the same value as a shorter word (a fault if it does not fit) -/
+   37   | fit (w : W) (e : Expr)
+   38   deriving Inhabited
+   40 /-- The len entries of array a from off on. -/
+   41 structure Slice where
+   42   a : Nat
+   43   off : Expr
+   44   len : Expr
+   46 /-- Public, secret, or as the data of the call. -/
+   47 inductive Lab | pub | any | sec
+   48   deriving DecidableEq, Repr, Inhabited
+   50 structure Var where
+   51   name : String
+   52   w : W
+   53   lab : Lab
+   55 /-- An array parameter (size none: any length; out: written back) or a local array. -/
+   56 structure Arr where
+   57   name : String
+   58   w : W
+   59   lab : Lab
+   60   size : Option Nat
+   61   out : Bool
+   63 /-- The first nargs variables are parameters. Local arrays are numbered after the array parameters and start as zeros. -/
+   64 structure Head where
+   65   name : String
+   66   nargs : Nat
+   67   vars : List Var
+   68   params : List Arr
+   69   locals : List Arr
+   71 inductive Stmt
+   72   | skip
+   73   | seq (a b : Stmt)
+   74   | set (x : Nat) (e : Expr)
+   75   | put (a : Nat) (i e : Expr)
+   76   | ite (c : Expr) (a b : Stmt)
+   77   | for (i : Nat) (lo hi : Expr) (body : Stmt)
+   78   /-- the callee stands in the call, so there is no recursion; its result res goes to x -/
+   79   | call (h : Head) (body : Stmt) (res : Expr) (x : Option Nat) (args : List Expr) (arrs : List Slice)
+   80   | xof (d : Dom) (dst : Slice) (parts : List Slice)
+   81   | reveal (x : Nat) (e : Expr)
+   82   | reveals (dst src : Slice)
+   83   /-- src turns public and is written over dst, a slice of the public store; then both stores are written durably -/
+   84   | commit (dst src : Slice) (sec : Nat)
+   85   | reply (pub sec : Slice)
+   86   /-- ends the call of the entry -/
+   87   | stop
+   88   deriving Inhabited
+   90 structure Proc where
+   91   head : Head
+   92   body : Stmt
+   93   res : Expr
+
+-- Lang.Trace
+    5 abbrev Oracle := XQ → Chunk
+    6 abbrev Events := List (Ev Store)
+
+-- Machine.Forms
+    6 /-- On vector registers: moves, lane-wise addition, subtraction and logic, products of 16 bits, shifts by a constant, and broadcasts. -/
+    7 def listed (i : Instr) : Bool := i.mask == 0 && match i.mn with
+    8   | .s m => (m matches .nop | .mov | .movzx | .lea | .add | .sub | .and | .or | .xor | .not | .cmp | .mul | .imul | .div | .shl | .shr | .rol
+    9       | .cmov _ | .set _ | .jmp | .jcc _ | .push | .pop | .call | .ret)
+   10   | .v m => (m matches .movdqa | .movdqu | .movq | .paddw | .paddd | .paddq | .psubw | .psubd | .psubq | .pand | .por | .pxor | .pmullw
+   11       | .pshufd | .punpcklqdq) ||
+   12     (m matches .psllw | .pslld | .psllq | .psrlw | .psrld | .psrlq) && (i.ops matches [_, .imm _])
+   13   | .a j => (j matches .nop | .movw .. | .adr _ | .addsub .. | .logic .. | .bitfield .ubfm .. | .extr .. | .shiftv .lsl .. | .shiftv .lsr ..
+   14       | .madd false .. | .mulh false .. | .udiv .. | .csel .csel .. | .csel .csinc .. | .ld _ false .. | .st .. | .b | .bcond _ | .bl | .br true _ | .ret
+   15       | .vldr .. | .vstr .. | .v3 .add .. | .v3 .sub .. | .v3 .and .. | .v3 .orr .. | .v3 .eor .. | .v3 .mul ⟨16, _⟩ .. | .dupGen .. | .umov ..
+   16       | .vshift .shl .. | .vshift .ushr ..)
+   17   | .micro _ => false
+   18 /-- Of the words w that the model reads as an AArch64 no-op, only bti c. -/
+   19 def plain (i : Instr) (w : Nat) : Bool := !(i.mn matches .a .nop) || w == 0xd503245f
+
+-- Machine.Step
+    8 /-- link: the register of the return address; none if a call pushes it. args: the registers of the first arguments; the others lie on
+    9 the stack. free: flags and registers that a function may change. own: those that the code uses besides, with fp, and gives back; kept:
+   10 the others that a function gives back. upper: parts of vector registers that a write to the lower part clears. equal: the flags that a
+   11 comparison of equal words sets. The result is in res. -/
+   12 structure Target where
+   13   fetch : Mem → Env
+   14   (sp fp res : Loc)
+   15   link : Option Loc
+   16   (args free own kept upper equal : List Loc)
+   17 def Target.held (T : Target) : List Loc := T.sp :: T.fp :: T.own ++ T.kept
+   18 /-- What shows of the registers at a call out and at the return. -/
+   19 def Target.seen (T : Target) : List Loc := T.free ++ T.held
+   20 def flags : List Loc := [.cf, .zf, .sf, .of]
+   21 /-- A location that the model does not use. It stands for the flags PF and AF of x86-64, which the model leaves out. -/
+   22 def parity : Loc := 21
+   23 /-- The 128 bits of vector registers. -/
+   24 def lanes (vs : List Nat) : List Loc := vs.flatMap fun v => [.v v 0, .v v 1]
+   25 /-- System V. -/
+   26 def x64 : Target :=
+   27   ⟨X86.fetch, 4, 15, 0, none, [7, 6, 2, 1, 8, 9], parity :: flags ++ [0, 1, 2, 6, 7, 8, 9, 10, 11] ++ lanes (.range 16), [3, 12, 13, 14], [5], [], [.zf]⟩
+   29 /-- AAPCS64, without x18. -/
+   30 def a64 : Target :=
+   31   ⟨A64.fetch, spLoc, xLoc 28, xLoc 0, xLoc 30, (List.range 8).map xLoc,
+   32     flags ++ (List.range 18 ++ [30]).map xLoc ++ lanes (.range 8 ++ .range' 16 16), (List.range' 19 9).map xLoc,
+   33     xLoc 29 :: (List.range' 8 8).map (.v · 0), (List.range 32).flatMap fun v => [.v v 2, .v v 3], [zLoc, cLoc]⟩
+   34 /-- All rules of the model but those on reloads and on vector multiplication. -/
+   35 def observer : Observer :=
+   36   [.prefetch, .bitMask, .accessMask, .predicate, .stringStore, .division, .urshr, .dot, .fmov, .shiftCount, .highHalves, .pushed, .branch]
+   38 def val (s : State) (l : Loc) : Nat := (s.reg l).toNat
+   39 def load (m : Mem) (a n : Nat) : Nat := m.readNat (.ofNat 64 a) n
+   40 def bytes (m : Mem) (a n : Nat) : List Nat := (List.range n).map fun k => (m (.ofNat 64 (a + k))).toNat
+   41 /-- The bytes y from address a on. -/
+   42 def splice (m : Mem) (a : Nat) (y : List Nat) : Mem :=
+   43   fun x => if a ≤ x.toNat ∧ x.toNat < a + y.length then .ofNat 8 (y.getD (x.toNat - a) 0) else m x
+   45 /-- Ranges (start, length) that may be read, written, and used as the stack. -/
+   46 structure Rights where
+   47   (read write : List (Nat × Nat))
+   48   stack : Nat × Nat
+   49 def inside (l : List (Nat × Nat)) (a n : Nat) : Bool := l.any fun r => r.1 ≤ a && a + n ≤ r.1 + r.2
+   50 /-- The access e of an instruction that moves sp from a to b. Only a store of 8 bytes or more at the new sp lowers it, by 16 at
+   51 most, and only a load of 8 bytes or less at the old sp that raises it reads the stack. -/
+   52 def Rights.allow (R : Rights) (a b : Nat) (e : Event) : Bool :=
+   53   let (x, n) := (e.addr.toNat, e.size)
+   54   if b < a then e.isStore ∧ x = b ∧ (8 ≤ n ∧ n ≤ a - b ∧ a - b ≤ 16) ∧ inside [R.stack] b (a - b) else
+   55   (a = b ∨ b ≤ R.stack.1 + R.stack.2) ∧ (n = 0 ∨ if e.isStore then inside R.write x n else
+   56     inside (R.read ++ R.write) x n ∨ x = a ∧ (n ≤ 8 ∧ n ≤ b - a) ∧ inside [R.stack] a (b - a))
+   57 /-- Registers that do not show keep their value, or are cleared with a write to the lower part. -/
+   58 def Target.keeps (T : Target) (s t : State) : Bool :=
+   59   ∀ l < Loc.count, l ∈ T.seen ∨ t.reg l = s.reg l ∨ l ∈ T.upper ∧ t.reg l = 0
+   60 def words (e : Event) : List Nat := e.rip.toNat :: e.addr.toNat :: e.size :: e.isStore.toNat :: e.leaks.map (·.toNat)
+   61 /-- After a comparison of 64-bit words the low bytes of both, which fix PF and AF; after another instruction that writes flags, anything. -/
+   62 def shadow (i : Instr) (e : Event) (u : Loc → W) (s : State) : W :=
+   63   match i.mn, i.ops.map (·.read 64) with
+   64   | .s .cmp, [some a, some b] =>
+   65     let low (x : E) := (x.eval (fun _ => 0) 0 s.reg (s.mem.word e.addr e.size)).toNat % 256
+   66     .ofNat 64 (low a + 256 * low b)
+   67   | .s m, _ => if m matches .nop | .mov | .movzx | .lea | .not | .cmov _ | .set _ | .jmp | .jcc _ | .push | .pop | .call | .ret
+   68       then s.reg parity else u parity
+   69   | _, _ => s.reg parity
+   70 /-- One listed instruction, whose bytes lie in the range code; u gives the values that the model leaves open. none: a fault. -/
+   71 def Target.step (T : Target) (R : Rights) (code : Nat × Nat) (u : Loc → W) (s : State) : Option (List Nat × State) := do
+   72   let (i, next) ← (T.fetch s.mem).code s.rip
+   73   let (t, e) ← stepM T.fetch observer u s
+   74   guard ((listed i ∧ plain i (load s.mem s.rip.toNat 4)) ∧ inside [code] s.rip.toNat (next - s.rip).toNat ∧ R.allow (val s T.sp) (val t T.sp) e ∧ T.keeps s t)
+   75   pure (words e, { t with reg := fun l => if l = parity then shadow i e u s else t.reg l })
+
+-- Model.Base
+    6 /-- A type with a duplicate-free list of all its elements. -/
+    7 class FinT (α : Type) where
+    8   elems : List α
+    9   nodup : elems.Nodup
+   10   complete : ∀ a, a ∈ elems
+   12 /-- All elements of a finite type. -/
+   13 abbrev univ (α : Type) [FinT α] : List α := FinT.elems
+  337 instance (n : Nat) : FinT (Fin n) := ⟨List.finRange n, List.nodup_finRange n, List.mem_finRange⟩
+  343 /-- All pairs. -/
+  344 def pairs {α β : Type} (l : List α) (m : List β) : List (α × β) := l.flatMap fun a => m.map fun b => (a, b)
+  421 /-- Change a function at one place. -/
+  422 noncomputable def upd {ι α : Type} (g : ι → α) (i : ι) (a : α) : ι → α := fun j => if j = i then a else g j
+  427 /-- All functions that take the value d outside l. -/
+  428 noncomputable def funsOn {ι α : Type} (vals : List α) (d : α) : List ι → List (ι → α)
+  429   | [] => [fun _ => d]
+  430   | i :: l => (pairs vals (funsOn vals d l)).map fun x => upd x.2 i x.1
+  486 noncomputable instance {ι α : Type} [FinT ι] [FinT α] [h : Nonempty α] : FinT (ι → α) where
+  487   elems := funsOn (univ α) (Classical.choice h) (univ ι)
+  488   nodup := nodup_funsOn nodup_univ _ nodup_univ
+  489   complete := fun _ => mem_funsOn mem_univ fun j hj => absurd (mem_univ j) hj
+
+-- Model.Fields
+  427 /-- The residue of a natural number. -/
+  428 def nat {p : Nat} [FermatPrime p] (n : Nat) : Zp p := Zp.ofNat p n
+
+-- Model.Iface
+   13 /-- n independent draws from d. -/
+   14 def draws {α : Type} (d : Dist α) (a₀ : α) (n : Nat) : Dist (Nat → α) := prodF (fun _ => d) (fun _ => a₀) (List.range n)
+   15 /-- Uniform on 0, …, n − 1. -/
+   16 def unifNat (n : Nat) : Dist Nat := Dist.unif (List.range n)
+  107 def polysQ (v : Nat → Int) (i : Nat) : Rq := ofInts fun j => v (256 * i + j)
+  108 /-- Ā v = A v_1 + v_2, row i. -/
+  109 def abar (A : Nat → Nat → Rq) (v : Nat → Rq) (i : Nat) : Rq := matVec A v i + v (5 + i)
+  129 abbrev Mat := Nat → Nat → Rq
+  130 /-- The matrix with the 30 · 256 coefficients v, entry (r, l) from place 256 (5 r + l) on. -/
+  131 def matOf (v : Nat → Nat) : Mat := fun r l => ofInts fun j => v (256 * (5 * r + l) + j)
+  132 def matLaw : Dist Mat := (draws (unifNat 𝐪ₙ) 0 (30 * 256)).map matOf
+
+-- Model.Primes
+    5 /-- The modulus of FIPS 204. -/
+    6 abbrev q : Nat := 8380417
+
+-- Model.Problems
+   19 abbrev Bytes := List Nat
+   20 def tab {α : Type} (n : Nat) (g : Nat → α) : List α := (List.range n).map g
+   22 abbrev Rho := Fin (2 ^ 256)
+   28 /-- Uniform on a finite type. -/
+   29 noncomputable def unifT (α : Type) [FinT α] : Skel.Dist α := Skel.Dist.unif (univ α)
+   30 def upd {α β : Type} [DecidableEq α] (g : α → β) (a : α) (b : β) : α → β := fun x => if x = a then b else g x
+   35 /-- An output of H: 64 bytes. c̃ is its first 48. -/
+   36 abbrev Y := Fin 64 → Fin 256
+   37 def bytesOf {n : Nat} (y : Fin n → Fin 256) : Bytes := (List.finRange n).map fun i => (y i).val
+   40 /-- ExpandA, and SHAKE256 on inputs of 48 bytes (256 bytes of it), as random functions that everyone reads freely. No party
+   41 and no verifier calls H on 48 bytes, so the two parts of SHAKE256 are independent. -/
+   42 structure Env where
+   43   xa : Rho → Mat
+   44   sb : (Fin 48 → Fin 256) → Fin 256 → Fin 256
+   45 /-- specs/moulin-majority-bytes.md, section 8: SampleInBall reads the first 256 bytes of its stream alone, and positions that it has not
+   46 filled by then stay 0. -/
+   47 def Env.sib (E : Env) (ct : Bytes) : Sig.NP Int :=
+   48   let s := bytesOf (E.sb fun i => Fin.ofNat 256 (ct.getD i 0))
+   49   Sig.sampleInBall (fun t => (s.getD (t / 8) 0).testBit (t % 8)) (s.drop 8)
+   50 def Env.chal (E : Env) (y : Y) : Sig.NP Int := E.sib ((bytesOf y).take 48)
+   52 def polyQ (v : Nat → Fq) (o i : Nat) : Rq := .ofCoeffs fun j => v (o + 256 * i + j)
+   62 def askH (x : Bytes) : Prog Bytes Y Y := .ask x .ret
+   81 abbrev Sb := (Fin 48 → Fin 256) → Fin 256 → Fin 256
+   84 /-- t = Ā s modulo q. -/
+   85 def tOf (A : Mat) (s : Nat → Int) : List Fq := tab 1536 fun n => (abar A (polysQ s) (n / 256)).coeff (n % 256)
+   88 noncomputable def sysH : Sys Bytes Y := ⟨Table Bytes Y, .pure [], lazy (univ Y)⟩
+   89 /-- The key of FIPS 204 at η = 4. -/
+   90 def keyLaw : Dist (Nat → Int) := draws ((unifNat 9).map fun x : Nat => (x : Int) - 4) 0 2816
+   96 def flatT : Dist (List Fq) := (draws (unifNat 8380417) 0 1536).map fun v => tab 1536 fun n => nat (v n)
+   97 /-- Decision MLWE at (k, ℓ, η) = (6, 5, 4). -/
+   98 noncomputable def advMLWE (D : Mat → List Fq → Dist Bool) : Rat :=
+   99   matLaw.E (fun A => keyLaw.E fun s => (D A (tOf A s)).Pr id) - matLaw.E fun A => flatT.E fun t => (D A t).Pr id
+  100 /-- A claimed solution of SelfTargetMSIS: μ, w_1, z and e. -/
+  101 structure Sol where
+  102   μ : Bytes
+  103   w1 : Nat → Nat → Int
+  104   z : Nat → Int
+  105   e : Nat → Int
+  106 /-- [I | A | t] (e, z, −c) = 2γ₂ w_1 with all coefficients at most ζ = 724,481 in size. -/
+  107 def Sol.Ok (A : Mat) (t : List Fq) (c : Sig.NP Int) (x : Sol) : Prop :=
+  108   (∀ i j, 0 ≤ x.w1 i j ∧ x.w1 i j < 16) ∧ (∀ n, n < 1280 → -724481 ≤ x.z n ∧ x.z n ≤ 724481) ∧
+  109   (∀ n, n < 1536 → -724481 ≤ x.e n ∧ x.e n ≤ 724481) ∧ ∀ i, i < 6 →
+  110     Sig.Assemble.matVec A (polysQ x.z) i - toq c * polyQ (t.getD · 0) 0 i + polysQ x.e i = ofInts fun j => 523776 * x.w1 i j
+  111 /-- SelfTargetMSIS for a uniform (A, t), with the hash chain of ML-DSA: c = SampleInBall(H(μ‖w1Encode(w_1), 48)), cut form. -/
+  112 noncomputable def succSTM (B : Sb → Mat → List Fq → Prog Bytes Y Sol) : Rat :=
+  113   (unifT Sb).E fun sb => matLaw.E fun A => flatT.E fun t =>
+  114     (((B sb A t).bind fun x => (askH (x.μ ++ Sig.Encode.w1Encode x.w1)).map fun y =>
+  115       decide (x.Ok A t (Env.chal ⟨fun _ => A, sb⟩ y))).out sysH).Pr id
+
+-- Model.Quad
+   48 /-- Residues modulo p.  A type of its own, so that division is the field's and not that of Fin. -/
+   49 abbrev Zp (p : Nat) : Type := Sig.ZP p
+   51 /-- What the construction needs of p: p ≥ 3 and Fermat's little theorem (proved for P and q in Primes.lean). -/
+   52 class FermatPrime (p : Nat) : Prop where
+   53   three_le : 3 ≤ p
+   54   fermat : ∀ x : Nat, x % p ≠ 0 → x ^ (p - 1) % p = 1
+   66 /-- The residue of a natural number. -/
+   67 abbrev ofNat (p : Nat) [FermatPrime p] (n : Nat) : Zp p := Sig.ZP.ofNat n
+  104 /-- specs/moulin-majority.md, section 1: sharings modulo P or q. -/
+  105 abbrev Fq := Zp q
+
+-- Model.RO.Kem
+    5 /-- A KEM with shared keys of 32 bytes. ok is the check of FIPS 203 on an encapsulation key. -/
+    6 structure Kem where
+    7   EK : Type
+    8   DK : Type
+    9   CT : Type
+   10   gen : Dist (EK × DK)
+   11   ok : EK → Bool
+   12   enc : EK → Dist (CT × (Fin 32 → Fin 256))
+   13   dec : DK → CT → (Fin 32 → Fin 256)
+   16 /-- The KEM keys of the honest parties, made at first use. real = false: a ciphertext made for an honest party carries a fresh
+   17 uniform key, which that party reads back from the list made. The game ends beyond nk keys or cm ciphertexts for one key. -/
+   18 structure KSt where
+   19   keys : Party → Option (K.EK × K.DK) := fun _ => none
+   20   nk : Nat := 0
+   21   cnt : Party → Nat := fun _ => 0
+   22   made : List (Party × K.CT × (Fin 32 → Fin 256)) := []
+   23 inductive KemQ | ek (p : Party) | enc (p : Party) | dec (p : Party) (ct : K.CT)
+   24 inductive KemA | ek (e : K.EK) | ct (ct : K.CT) (k : Fin 32 → Fin 256) | key (k : Fin 32 → Fin 256)
+   25 noncomputable def withKey {α : Type} (nk : Nat) (s : KSt K) (p : Party) (f : KSt K → K.EK × K.DK → Dist α) : Dist α :=
+   26   match s.keys p with
+   27   | some x => f s x
+   28   | none => if nk ≤ s.nk then .zero else K.gen.bind fun x => f { s with keys := upd s.keys p (some x), nk := s.nk + 1 } x
+   29 noncomputable def kemSys (nk cm : Nat) (real : Bool) : Sys (KemQ K) (KemA K) where
+   30   σ := KSt K
+   31   init := .pure {}
+   32   step s q := match q with
+   33     | .ek p => withKey K nk s p fun s x => .pure (.ek x.1, s)
+   34     | .enc p => withKey K nk s p fun s x => if cm ≤ s.cnt p then .zero else (K.enc x.1).bind fun r =>
+   35         let s := { s with cnt := upd s.cnt p (s.cnt p + 1) }
+   36         if real then .pure (.ct r.1 r.2, s)
+   37         else (unifT (Fin 32 → Fin 256)).map fun k => (.ct r.1 k, { s with made := (p, r.1, k) :: s.made })
+   38     | .dec p ct => withKey K nk s p fun s x =>
+   39         .pure (.key (match s.made.find? fun e => e.1 = p ∧ e.2.1 = ct with | some e => e.2.2 | none => K.dec x.2 ct), s)
+   55 /-- A KEM whose encapsulation is a function of 32 bytes of coins (Encaps_internal). -/
+   56 structure Kem1 extends Kem where
+   57   encI : EK → (Fin 32 → Fin 256) → CT × (Fin 32 → Fin 256)
+   58   enc_eq : ∀ e, enc e = (unifT (Fin 32 → Fin 256)).map (encI e)
+
+-- Model.Sign.Assemble
+   72 /-- (Av)_i for a matrix with ℓ = 5 columns. -/
+   73 def matVec {R : Type _} [CommRing R] (A : Nat → Nat → R) (v : Nat → R) (i : Nat) : R :=
+   74   sumTo 5 (fun l => A i l * v l)
+   85 abbrev Rq := NP Fq
+   90 /-- The class of an integer polynomial given by its coefficients. -/
+   91 def ofInts (f : Nat → Int) : Rq := NP.ofCoeffs (fun j => (f j : Fq))
+   93 /-- The class of an element of ℤ[X]/(X^256 + 1). -/
+   94 def toq (c : NP Int) : Rq := NP.map NP.isHom_intCast c
+
+-- Model.Sign.Fp
+  133 /-- Integers modulo p. -/
+  134 def ZP (p : Nat) : Type := Fin p
+  139 instance instCommRing : CommRing (ZP p) := inferInstanceAs (CommRing (Fin p))
+  145 /-- The class of a natural number. -/
+  146 def ofNat (n : Nat) : ZP p := Fin.ofNat p n
+  205 /-- The field 𝔽_q of FIPS 204. -/
+  206 abbrev Fq := ZP 𝐪ₙ
+
+-- Model.Sign.Nega
+    8 /-- Elements of R[X]/(X^256 + 1). -/
+    9 structure NP (R : Type) [CommRing R] where
+   10   f : Int → R
+   11   anti : ∀ i, f (i + 256) = - f i
+   37 /-- Coefficient i, for i < 256. -/
+   38 def coeff (a : NP R) (i : Nat) : R := a.f i
+   40 /-- The polynomial with coefficients c 0, …, c 255. -/
+   41 def ofCoeffs (c : Nat → R) : NP R where
+   42   f k := if k % 512 < 256 then c (k % 256).toNat else - c (k % 256).toNat
+   43   anti i := by
+   44     rw [show (i + 256) % 256 = i % 256 by omega]
+   45     by_cases h : i % 512 < 256
+   46     · rw [if_pos h, if_neg (by omega)]
+   47     · rw [if_neg h, if_pos (by omega)]; grind
+   67 /-- The sequence of the polynomial 1. -/
+   68 def delta (k : Int) : R := if k % 512 = 0 then 1 else if k % 512 = 256 then -1 else 0
+   78 /-- The constant polynomial r. -/
+   79 def C (r : R) : NP R := ⟨fun k => r * delta k, fun i => by rw [delta_anti]; grind⟩
+   85 instance : Add (NP R) := ⟨fun a b => ⟨fun k => a.f k + b.f k, fun i => by rw [a.anti, b.anti]; grind⟩⟩
+   86 instance : Neg (NP R) := ⟨fun a => ⟨fun k => - a.f k, fun i => by rw [a.anti]⟩⟩
+   87 instance : Sub (NP R) := ⟨fun a b => ⟨fun k => a.f k - b.f k, fun i => by rw [a.anti, b.anti]; grind⟩⟩
+   88 instance : Mul (NP R) := ⟨fun a b => ⟨fun k => sumTo 256 (fun i => a.f i * b.f (k - i)), fun k => by
+   89   rw [← sumTo_neg]
+   90   exact sumTo_congr (fun i _ => by rw [show k + 256 - i = k - i + 256 by omega, b.anti]; grind)⟩⟩
+  137 def npow (a : NP R) : Nat → NP R
+  138   | 0 => C 1
+  139   | n + 1 => npow a n * a
+  141 instance : CommRing (NP R) where
+  142   natCast := ⟨fun n => C (n : R)⟩
+  143   ofNat n := ⟨C (OfNat.ofNat n)⟩
+  144   nsmul := ⟨fun n a => C (n : R) * a⟩
+  145   npow := ⟨npow⟩
+  146   intCast := ⟨fun n => C (n : R)⟩
+  147   zsmul := ⟨fun n a => C (n : R) * a⟩
+  148   add_zero a := ext' (fun k => by show a.f k + 0 * delta k = a.f k; grind)
+  149   add_comm a b := ext' (fun k => by rw [add_f, add_f]; grind)
+  150   add_assoc a b c := ext' (fun k => by simp only [add_f]; grind)
+  151   mul_assoc := NP.mul_assoc
+  152   mul_comm := NP.mul_comm
+  153   mul_one a := ext' (fun k => by
+  154     show (a * C 1).f k = a.f k
+  155     rw [NP.mul_comm, C_mul_f]; grind)
+  156   one_mul a := ext' (fun k => by
+  157     show (C 1 * a).f k = a.f k
+  158     rw [C_mul_f]; grind)
+  159   left_distrib := NP.left_distrib
+  160   right_distrib a b c := by rw [NP.mul_comm, NP.left_distrib, NP.mul_comm c, NP.mul_comm c]
+  161   mul_zero a := ext' (fun k => by
+  162     show (a * C 0).f k = 0 * delta k
+  163     rw [NP.mul_comm, C_mul_f]; grind)
+  164   zero_mul a := ext' (fun k => by
+  165     show (C 0 * a).f k = 0 * delta k
+  166     rw [C_mul_f]; grind)
+  167   pow_zero _ := rfl
+  168   pow_succ _ _ := rfl
+  169   ofNat_succ n := by
+  170     show C (OfNat.ofNat (n + 1)) = C (OfNat.ofNat n) + C 1
+  171     rw [Semiring.ofNat_succ, C_add]
+  172   ofNat_eq_natCast n := by
+  173     show C (OfNat.ofNat n) = C (n : R)
+  174     rw [Semiring.ofNat_eq_natCast]
+  175   nsmul_eq_natCast_mul _ _ := rfl
+  176   neg_add_cancel a := ext' (fun k => by show - a.f k + a.f k = 0 * delta k; grind)
+  177   sub_eq_add_neg a b := ext' (fun k => by rw [sub_f, add_f, neg_f]; grind)
+  178   neg_zsmul i a := ext' (fun k => by
+  179     show (C ((-i : Int) : R) * a).f k = - (C (i : R) * a).f k
+  180     rw [C_mul_f, C_mul_f, Ring.intCast_neg]; grind)
+  181   zsmul_natCast_eq_nsmul n a := by
+  182     show C (((n : Int)) : R) * a = C (n : R) * a
+  183     rw [Ring.intCast_natCast]
+  184   intCast_ofNat n := by
+  185     show C (((OfNat.ofNat n : Int)) : R) = C (OfNat.ofNat n)
+  186     rw [Ring.intCast_ofNat]
+  187   intCast_neg i := by
+  188     show C ((-i : Int) : R) = - C (i : R)
+  189     rw [Ring.intCast_neg, C_neg]
+  348 /-- A ring homomorphism. -/
+  349 structure IsHom {S : Type} [CommRing S] (φ : R → S) : Prop where
+  350   map_one : φ 1 = 1
+  351   map_add : ∀ a b, φ (a + b) = φ a + φ b
+  352   map_mul : ∀ a b, φ (a * b) = φ a * φ b
+  377 /-- Apply a homomorphism to each coefficient. -/
+  378 def map (h : IsHom φ) (a : NP R) : NP S := ⟨fun k => φ (a.f k), fun i => by rw [a.anti, h.map_neg]⟩
+
+-- Model.Sign.SBase
+   50 /-- sumTo n f = f 0 + f 1 + … + f (n-1). -/
+   51 def sumTo {R : Type _} [Add R] [OfNat R 0] : Nat → (Nat → R) → R
+   52   | 0, _ => 0
+   53   | n + 1, f => sumTo n f + f n
+
+-- Model.Sign.Sample
+   13 /-- SampleInBall at τ = 49 on the bytes that follow the 8 sign bytes (248 of them in the cut form). -/
+   14 def sampleInBall (sign : Nat → Bool) (bytes : List Nat) : NP Int :=
+   15   ofCoeffs (sibLoop sign bytes 207 (fun _ => 0)).1
+
+-- Model.Vault
+  175 /-- A party: the number of its committee's description, and its index less one. An operator in two committees runs two parties. -/
+  176 abbrev Party := Nat × Fin 128
+
+-- Moulin.Game
+   10 /-- The set-up of a party; round 1 of a key generation, of a batch, and of a resharing at an old and at a new party; the reply to
+   11 round 1; a later reply; the request for M' at a holder that approves; a step of an online phase; the end of a batch with disclosure; handed
+   12 tags; the key that ends a phase and returns its later nonces; the request at a holder that is not asked to approve; a call of a dispute. -/
+   13 inductive Entry where | make | keygen | batch | leave | join | first | step | begin | phase | close | handed | free | assist | hear
+   14   deriving DecidableEq
+   15 /-- The blank store with parts of given lengths, the public part of a store, and the entries. -/
+   16 structure Machine (Q σ : Type) : Type 1 where
+   17   blank : Nat → Nat → σ
+   18   view : σ → Bytes
+   19   exec : Entry → σ → In → Prog Q Y (List (Ev σ))
+   21 /-- Threshold of approvals, degree of the sharing, number of parties, overlap, corrupt parties. -/
+   22 structure Com where
+   23   (T f N b : Nat)
+   24   bad : List Nat
+   25 /-- The least size of a run; of w holders, max(least, ⌈(w + b)/2⌉) bind a request, and two such sets meet in gap parties or more. -/
+   26 def Com.least (c : Com) : Nat := max c.T (2 * c.f + 1)
+   27 def Com.gap (c : Com) (w : Nat) : Nat := 2 * max c.least ((w + c.b + 1) / 2) - w
+   28 def Com.Fit (c : Com) : Prop := 1 ≤ c.f ∧ c.f < c.T ∧ c.least ≤ c.N ∧ c.N ≤ 128 ∧ c.bad.length ≤ c.f ∧ c.f < c.b ∧ c.b ≤ c.least
+   29 /-- The number of a committee, and a party: number and index. -/
+   30 abbrev Num := Fin (2 ^ 64)
+   31 abbrev Id := Num × Nat
+   32 inductive Cmd (Q : Type) where
+   33   | xof (p : Q)
+   34   /-- an honest party makes its keys; a corrupt party names its key -/
+   35   | make (p : Id)
+   36   | claim (p : Id) (ek : Octets)
+   37   /-- a party starts a process on a blank store; other is the second committee of a resharing -/
+   38   | start (p : Id) (e : Entry) (other : Num) (pub sec : Nat) (inp coins : Octets)
+   39   | call (h : Nat) (e : Entry) (inp msg : Octets)
+   40   /-- a clone of process h becomes a further process; kg says whether h is a key generation -/
+   41   | copy (h : Nat) (kg : Bool)
+   42   /-- a party answers from the stored share with the name at the start of inp -/
+   43   | hear (p : Id) (inp : Octets)
+   45 structure Call where
+   46   e : Entry
+   47   other : Num
+   48   (inp msg coins : Bytes)
+   49 /-- A process: its party, its first call, the later calls that count, in order, those up to the last one that was answered, and its store. -/
+   50 structure Proc (σ : Type) where
+   51   who : Id
+   52   task : Call
+   53   (calls said : List Call)
+   54   store : σ
+   55 /-- Public keys and secrets of the parties; stored shares (party, public part, secret part); processes; the phases begun (party, those asked
+   56 to approve, public key, M'); whether a call has faulted or broken the order of commit and reply. -/
+   57 structure World (σ : Type) where
+   58   ek : Id → Option Bytes
+   59   secret : Id → Bytes
+   60   files : List (Id × Bytes × Bytes)
+   61   procs : List (Proc σ)
+   62   begun : List (Id × List Nat × Bytes × Bytes)
+   63   flag : Bool
+   65 /-- A task: the name of a sharing (64 bytes), K, the packing factor, the number of holders, and a set of parties. The second mask of
+   66 16 bytes in a request names those that are asked to approve. -/
+   67 def setOf (inp : Bytes) : List Nat := (inp.drop 68).take (inp.getD 67 0)
+   68 def holders (inp : Bytes) : List Nat := (setOf inp).take (inp.getD 66 0)
+   69 def asked (inp : Bytes) : List Nat := (List.range 128).filter fun i => (inp.getD (16 + i / 8) 0).testBit (i % 8)
+   70 /-- A call of phase counts only if it is one of the two replies and was answered; the others change nothing. -/
+   71 def Call.Counts (c : Call) (answered : Bool) : Prop := c.e = .phase → answered ∧ c.inp.getD 1 0 ∈ [1, 2]
+   74 def Honest (p : Id) : Prop := p.2 < (W p.1).N ∧ p.2 ∉ (W p.1).bad
+   75 def head (d : Num) : Bytes := (List.range 8).map (d.val / 256 ^ · % 256) ++ [(W d).T, 192 + (W d).f, (W d).N, (W d).b]
+   76 def World.comDescr (d : Num) : Option Bytes := ((List.range (W d).N).mapM fun i => w.ek (d, i)).map (head W d ++ ·.flatten)
+   77 /-- What the operator and the disk add to a task: descriptions, and the stored share with the name in the task. A new party starts only on a
+   78 name that an honest party has written. -/
+   79 noncomputable def World.input (p : Id) (e : Entry) (other : Num) (inp : Bytes) : Option (Bytes × Bytes) :=
+   80   let named := w.files.filter fun x => x.2.1.take 64 = inp.take 64
+   81   let file := (named.find? (·.1 = p)).map (·.2)
+   82   match e with
+   83   | .keygen => (w.comDescr W p.1).map fun r => (p.2 :: r, [])
+   84   | .batch => file
+   85   | .leave => file.bind fun x => (w.comDescr W other).map fun r => (x.1 ++ r, x.2)
+   86   | .join => if named = [] then none else (w.comDescr W p.1).bind fun r => (w.comDescr W other).map fun r' => (p.2 :: r ++ r', [])
+   87   | _ => none
+   88 /-- The adversary sees all but the secret parts of stores and replies. -/
+   89 def see : Ev σ → Ev Bytes
+   90   | .leak x => .leak x
+   91   | .hash d l n => .hash d l n
+   92   | .reveal x => .reveal x
+   93   | .commit s => .commit (m.view s)
+   94   | .reply out _ => .reply out []
+   95   | .fault => .fault
+   96 def replies (l : List (Ev σ)) : List (Bytes × Bytes) := l.filterMap fun | .reply a b => some (a, b) | _ => none
+   97 def stored (l : List (Ev σ)) : Option σ := (l.filterMap fun | .commit s => some s | _ => none).getLast?
+   98 /-- One reply, after at most one commit. -/
+   99 def orderly (l : List (Ev σ)) : Prop :=
+  100   l.filterMap (fun | .commit _ => some true | .reply .. => some false | _ => none) ∈ [[false], [true, false]]
+  101 /-- A call runs whole. A reply with a secret part writes a stored share, whose public part is the start of the reply. A phase is begun
+  102 when the request is answered: by begin, or by assist at a party that is not asked to approve. put gives the processes after the call, from the store and whether the reply holds a byte. -/
+  103 noncomputable def World.run (P : Proc σ) (c : Call) (priv : Bytes) (put : σ → Bool → List (Proc σ)) : Prog Q Y (Ans × World σ) :=
+  104   (m.exec c.e P.store ⟨c.inp, c.msg, priv, c.coins⟩).map fun l => (.seen (l.map (see m)), { w with
+  105     procs := put ((stored l).getD P.store) ((replies l).any (·.1 ≠ []))
+  106     files := ((replies l).filter (·.2 ≠ [])).map (fun o => (P.who, o.1.take 6637, o.2)) ++ w.files
+  107     begun := if (c.e = .begin ∨ c.e = .assist ∧ P.who.2 ∉ asked c.inp) ∧ P.task.e = .batch ∧ ∃ o ∈ replies l, o.1 ≠ [] then
+  108       (P.who, asked c.inp, (P.task.msg.drop 1248).take 1952, c.msg) :: w.begun else w.begun
+  109     flag := w.flag || l.any (·.isFault) || ¬ orderly l })
+  110 noncomputable def step : Cmd Q → Prog Q Y (Ans × World σ)
+  111   | .xof p => .ask p fun y => .ret (.y y, w)
+  112   | .make p => if Honest W p ∧ w.ek p = none then .coin (iid (Dist.unif (MM.univ Y)) 2) fun ys =>
+  113       (m.exec .make (m.blank 0 0) ⟨[], [], [], ys.flatMap bytesOf⟩).map fun l => let o := (replies l).headD ([], [])
+  114         (.seen (l.map (see m)), { w with ek := upd w.ek p (some o.1), secret := upd w.secret p o.2, flag := w.flag || l.any (·.isFault) || ¬ orderly l })
+  115     else .ret (.seen [], w)
+  116   | .claim p ek => .ret (.seen [], if ¬ Honest W p ∧ w.ek p = none ∧ ek.length = 1184 then { w with ek := upd w.ek p (some ek.nat) } else w)
+  117   | .start p e other a b inp coins => match w.ek p, w.input W p e other inp.nat with
+  118     | some ek, some x => if Honest W p then
+  119         let c : Call := ⟨e, other, inp.nat, ek ++ x.1, coins.nat⟩
+  120         w.run m ⟨p, c, [], [], m.blank a b⟩ c (w.secret p ++ x.2) fun s _ => w.procs ++ [⟨p, c, [], [], s⟩]
+  121       else .ret (.seen [], w)
+  122     | _, _ => .ret (.seen [], w)
+  123   | .call h e inp msg => match w.procs[h]? with
+  124     | some P => if e ∈ [.first, .step, .begin, .phase, .close, .handed, .free, .assist] then
+  125         let c : Call := ⟨e, 0, inp.nat, msg.nat, []⟩
+  126         w.run m P c [] fun s a => w.procs.set h (if c.Counts a then
+  127           { P with calls := P.calls ++ [c], said := if a then P.calls ++ [c] else P.said, store := s } else { P with store := s })
+  128       else .ret (.seen [], w)
+  129     | none => .ret (.seen [], w)
+  130   | .copy h kg => .ret (.seen [], { w with procs := w.procs ++ w.procs[h]?.toList.filter fun P => decide (P.task.e = .keygen) == kg })
+  131   | .hear p inp => match w.input W p .batch 0 inp.nat with
+  132     | some x => (m.exec .hear (m.blank 0 0) ⟨inp.nat, x.1, x.2, []⟩).map fun l =>
+  133         (.seen (l.map (see m)), { w with flag := w.flag || l.any (·.isFault) || ¬ orderly l })
+  134     | none => .ret (.seen [], w)
+  136 /-- A run: whether it is a batch, the old and the new committee (the same, but in a resharing), and the task. -/
+  137 abbrev Run := Bool × Num × Num × Bytes
+  138 def Proc.run (P : Proc σ) : Run := match P.task.e with
+  139   | .leave => (false, P.who.1, P.task.other, P.task.inp)
+  140   | .join => (false, P.task.other, P.who.1, P.task.inp)
+  141   | e => (e = .batch, P.who.1, P.who.1, P.task.inp)
+  142 def parties (d : Num) : List Id := (List.range (W d).N).map (d, ·)
+  143 def places (r : Run) : List Id :=
+  144   if r.1 then (setOf r.2.2.2).map (r.2.1, ·) else if r.2.1 = r.2.2.1 then parties W r.2.1
+  145   else (setOf r.2.2.2).map (r.2.1, ·) ++ parties W r.2.2.1
+  146 /-- L carries the run: in a batch with w distinct parties as holders, enough for a run, it lists gap w of them; else all places. -/
+  147 def Supports (r : Run) (L : List Id) : Prop :=
+  148   let c := W r.2.1; let H := holders r.2.2.2
+  149   if r.1 then H.Nodup ∧ (∀ i ∈ H, i < c.N) ∧ c.least ≤ H.length ∧ L.Nodup ∧ L ⊆ H.map (r.2.1, ·) ∧ c.gap H.length ≤ L.length else L = places W r
+  150 /-- P is a process of party p in the session of the run r with the nonces ns, which open the reply to round 1. -/
+  151 def Proc.In (P : Proc σ) (p : Id) (r : Run) (ns : Bytes) : Prop :=
+  152   P.who = p ∧ P.run = r ∧ ∃ c, P.said.find? (·.e = .first) = some c ∧ c.inp.take (64 * (places W r).length) = ns
+  153 /-- Two processes of p in the session come from one start, or from starts on equal coins, and each has answered after calls that the other
+  154 has not taken. -/
+  155 def World.Cloned (p : Id) (r : Run) (ns : Bytes) : Prop := ∃ P ∈ w.procs, ∃ P' ∈ w.procs, P.In W p r ns ∧ P'.In W p r ns ∧
+  156   P.task.coins = P'.task.coins ∧ ¬ P.said <+: P'.calls ∧ ¬ P'.said <+: P.calls
+  157 /-- Distinct parties of committee d, enough for a run, T or more of them in A. -/
+  158 def Quorum (d : Num) (A L : List Nat) : Prop :=
+  159   (W d).least ≤ L.length ∧ (W d).T ≤ (L.filter (· ∈ A)).length ∧ L.Nodup ∧ ∀ i ∈ L, i < (W d).N
+  160 /-- A session has all its honest places, and all honest parties of a set that carries it are cloned. -/
+  161 def World.NoGood : Prop := ∃ r ns L, Supports W r L ∧
+  162   (∀ p ∈ places W r, Honest W p → ∃ P ∈ w.procs, P.In W p r ns) ∧ ∀ p ∈ L, Honest W p → w.Cloned W p r ns
+  163 /-- All honest parties of such a set have begun a phase on M' under pk, with A asked to approve. -/
+  164 def World.Signed (pk M : Bytes) : Prop := ∃ d A L, Quorum W d A L ∧ ∀ i ∈ L, Honest W (d, i) → ((d, i), A, pk, M) ∈ w.begun
+  165 /-- A key generation has reported pk: byte 0 of the public part of its store is 5, and the key follows. -/
+  166 def World.Born (pk : Bytes) : Prop := ∃ P ∈ w.procs, P.task.e = .keygen ∧ (m.view P.store).take 1953 = 5 :: pk
+  168 /-- Public key, M' and signature. -/
+  169 abbrev Forgery := Octets × Octets × Octets
+  171 /-- The flag is set; or every session has a good party, the key was reported, M' is not signed, and the verifier accepts or runs out of its
+  172 bounded streams (none). -/
+  173 noncomputable def won (verify : Bytes → Bytes → Bytes → Prog Q Y (Option Bool)) (o : Forgery) : Prog Q Y Bool :=
+  174   if w.flag then .ret true
+  175   else if ¬ w.NoGood W ∧ w.Born m o.1.nat ∧ ¬ w.Signed W o.1.nat o.2.1.nat then (verify o.1.nat o.2.1.nat o.2.2.nat).map (· != some false)
+  176   else .ret false
+  177 def start (σ : Type) : World σ := ⟨fun _ => none, fun _ => [], [], [], [], false⟩
+  182 /-- Budgets: queries to the oracles, other commands, set-ups, starts of key generations and resharings, starts and clones of key
+  183 generations. -/
+  184 def Cmd.isXof : Cmd Q → Nat | .xof _ => 1 | _ => 0
+  185 def Cmd.isCall : Cmd Q → Nat | .xof _ => 0 | _ => 1
+  186 def Cmd.isMake : Cmd Q → Nat | .make _ => 1 | _ => 0
+  187 def Cmd.isKeyRun : Cmd Q → Nat | .start _ e .. => if e = .batch then 0 else 1 | _ => 0
+  188 def Cmd.isKeygen : Cmd Q → Nat | .start _ .keygen .. | .copy _ true => 1 | _ => 0
+
+-- Moulin.Kem
+    8 def key32 (x : Bytes) : Fin 32 → Fin 256 := fun i => Fin.ofNat 256 (x.getD i 0)
+    9 def encI (ek : Bytes) (m : Fin 32 → Fin 256) : Bytes × (Fin 32 → Fin 256) :=
+   10   ((Kem.encaps ek (bytesOf m)).2, key32 (Kem.encaps ek (bytesOf m)).1)
+   11 noncomputable abbrev mlkem : Kem1 where
+   12   EK := Bytes
+   13   DK := Bytes
+   14   CT := Bytes
+   15   gen := (Orc.octets 64).map Kem.keyGen
+   16   ok := Kem.checkKey
+   17   enc ek := (unifT (Fin 32 → Fin 256)).map (encI ek)
+   18   dec dk c := key32 (Kem.decaps dk c)
+   19   encI := encI
+   20   enc_eq _ := rfl
+   21 abbrev KemAdv := Prog (KemQ mlkem.toKem) (KemA mlkem.toKem) Bool
+   22 /-- k keys and r ciphertexts for each: true keys, against uniform keys that the receiver reads back. -/
+   23 noncomputable def advKem (k r : Nat) (D : KemAdv) : Rat :=
+   24   (D.out (kemSys mlkem.toKem k r true)).Pr id - (D.out (kemSys mlkem.toKem k r false)).Pr id
+   25 /-- Under a generated key no ciphertext has a chance above γ. -/
+   26 def Spread (γ : Rat) : Prop := ∀ x, mlkem.gen.Supp x → ∀ c, (mlkem.enc x.1).Pr (fun r => decide (r.1 = c)) ≤ γ
+
+-- Moulin.Stmt
+   10 /-- The code as a machine. Stores start as zero strings. -/
+   11 def codeMachine (code : Entry → Lang.Proc) : Machine XQ Lang.Store where
+   12   blank a b := (.replicate a 0, .replicate b 0)
+   13   view := (·.1)
+   14   exec e s x := (code e).events [s.1, s.2, x.inp, x.msg, x.priv, x.coins]
+   15 /-- A distinguisher for MLWE, a solver for SelfTargetMSIS, and an adversary against ML-KEM. -/
+   16 structure Red : Type 1 where
+   17   dist : Mat → List Fields.Fq → Dist Bool
+   18   solve : Sb → Mat → List Fields.Fq → Prog Bytes Y Sol
+   19   kem : KemAdv
+   20 /-- The small terms, for q queries in all, n commands, and c ciphertexts. -/
+   21 def delta (γ : Rat) (q n c : Nat) : Rat :=
+   22   1 / 2 ^ 278 + 65 * q / 2 ^ 262 + 6 * (q : Rat) ^ 2 / 2 ^ 512 + (c * (c + 2 ^ 8 * n) + n * q / 2 ^ 239) * γ
+   23 /-- Guessed late coins and keys of phases, keys that meet, and collisions of H, for each key. -/
+   24 def seeds (q n : Nat) : Rat := q * (n + 1) / 2 ^ 321 + ((n : Rat) + 1) ^ 2 / 2 ^ 300 + (q : Rat) ^ 2 / 2 ^ 512
+
+-- MoulinBinary.Stmt
+   11 abbrev CmdOn (ι : Type) := Cmd XQ × ι × Caller Entry
+   12 /-- The entries run on the binary x.1 under the calling program x.2, and the store stays in memory. -/
+   13 noncomputable def machine (x : ι × Caller Entry) : Machine XQ Lang.Store := { codeMachine code with
+   14   exec e s y := (x.2.events (B x.1) code e [s.1, s.2, y.inp, y.msg, y.priv, y.coins]).map (settle s) }
+   15 /-- Not 0 for a call whose calling program does not keep its rules, or that has a string of more than 2^31 bytes, or a part of a store of 2^31 or more. -/
+   16 noncomputable def off : CmdOn ι → Nat
+   17   | (.make _, i, H) => unfit (B i) code H []
+   18   | (.start _ _ _ a b inp coins, i, H) => unfit (B i) code H [inp, coins] + a / 2 ^ 31 + b / 2 ^ 31
+   19   | (.call _ _ inp msg, i, H) => unfit (B i) code H [inp, msg]
+   20   | (.hear _ inp, i, H) => unfit (B i) code H [inp]
+   21   | _ => 0
+   22 /-- As Secure, on the binaries B. -/
+   23 def SecureOn (red : (Num → Com) → Prog (CmdOn ι) Ans Forgery → (n k r g : Nat) → Red) : Prop :=
+   24   ∀ (W : Num → Com) (A : Prog (CmdOn ι) Ans Forgery) (q n k r g : Nat) (γ : Rat), (∀ d, (W d).Fit) → Spread γ → q ≤ 2 ^ 252 → n ≤ 2 ^ 59 →
+   25     A.Budget (off B code) 0 → A.Budget (·.1.isXof) q → A.Budget (·.1.isCall) n → A.Budget (·.1.isMake) k →
+   26     A.Budget (·.1.isKeyRun) r → A.Budget (·.1.isKeygen) g →
+   27     let all := q + 2 ^ 33 * (n + 1)
+   28     let R := red W A n k r g
+   29     Processor.wins (fun w c => step (machine B code c.2) W w c.1) (start _) (fun o w => won (codeMachine code) W w Fips.verify o) A ≤
+   30       21 / 20 * (g * (153 / 100 * (advMLWE R.dist + succSTM R.solve) + 1 / 2 ^ 195 + seeds all n) + advKem k r R.kem + delta γ all n (k * r)) ∧
+   31     (∀ sb M t, Prog.Budget (fun _ => 1) (R.solve sb M t) all) ∧ Prog.Budget (fun | .ek _ => 0 | _ => 1) R.kem (2 ^ 9 * n)
+
+-- OnLists.Base
+    6 /-- Entries count modulo 256. -/
+    7 def bytes (x : List Nat) : Bytes := x.map (.ofNat 8)
+    8 def nats (x : Bytes) : List Nat := x.map (·.toNat)
+    9 /-- The first n entries, with zeros beyond the end. -/
+   10 def fit (n : Nat) (x : List Nat) : Vector Byte n := .ofFn fun i => .ofNat 8 (x.getD i 0)
+   11 /-- The m rows of 256 values f i j, and the value at (i, j), with z outside. -/
+   12 def rows {α : Type} (m : Nat) (f : Nat → Nat → α) : Vector (Vector α 256) m := .ofFn fun i => .ofFn fun j => f i j
+
+-- OnLists.Dsa
+   25 @[irreducible] def w1Encode (w₁ : Nat → Nat → Int) : List Nat :=
+   26   nats (Fips204.w1Encode (rows k fun i j => ((w₁ i j).toNat mod ((q - 1) / (2 * γ₂))).val) fun i j => by
+   27     have := ((w₁ i j).toNat mod ((q - 1) / (2 * γ₂))).isLt
+   28     simp only [rows, Fin.getElem_fin, Vector.getElem_ofFn]; omega)
+   44 /-- CoeffFromThreeBytes along a string: the values below q, in order. -/
+   45 def coeffs : List Nat → List Nat
+   46   | b₀ :: b₁ :: b₂ :: s => ((CoeffFromThreeBytes (.ofNat 8 b₀) (.ofNat 8 b₁) (.ofNat 8 b₂)).map (·.val)).toList ++ coeffs s
+   47   | _ => []
+   49 /-- One step of Algorithm 29: c_i ← c_j, then c_j ← (-1)^h. -/
+   50 def sibStep (c : Nat → Int) (i j : Nat) (h : Bool) : Nat → Int :=
+   51   fun n => if n = j then (if h then -1 else 1) else if n = i then c j else c n
+   52 /-- The loop of Algorithm 29 on a finite list of bytes. It returns the coefficients and the next position to fill. A byte above i
+   53 is skipped. When the bytes run out the loop stops, and positions that it has not filled stay 0. sign t is bit t of the first 8 bytes. -/
+   54 def sibLoop (sign : Nat → Bool) : List Nat → Nat → (Nat → Int) → (Nat → Int) × Nat
+   55   | [], i, c => (c, i)
+   56   | j :: rest, i, c =>
+   57     if 256 ≤ i then (c, i)
+   58     else if i < j then sibLoop sign rest i c
+   59     else sibLoop sign rest (i + 1) (sibStep c i j (sign (i + τ - 256)))
+   66 /-- Algorithm 30 on 1,008 bytes. The stream ran out if there are fewer than 256 values. -/
+   67 def rejNTTPoly (seed : List Nat) : m (List Nat) := do
+   68   let s ← G seed 1008
+   69   pure ((coeffs s).take 256)
+   70 /-- Algorithm 32. Entry (r, s) of the matrix stands at place ℓ r + s. -/
+   71 def expandA (ρ : List Nat) : m (List (List Nat)) := (List.range (k * ℓ)).mapM fun n => rejNTTPoly G (ρ ++ [n % ℓ, n / ℓ])
+   72 /-- Algorithm 29 on n bytes: the coefficients, and the next place to fill, which is below 256 if the stream ran out. -/
+   73 def sampleInBall (n : Nat) (ct : List Nat) : m ((Nat → Int) × Nat) := do
+   74   let s ← H ct n
+   75   pure (sibLoop (fun t => (s.getD (t / 8) 0).testBit (t % 8)) (s.drop 8) (256 - τ) fun _ => 0)
+   77 /-- Steps 9 and 10 of Algorithm 8. -/
+   78 def w1Approx (Â : Vector (Vector Tq ℓ) k) (t₁ : Vector R k) (c : R) (z : Vector R ℓ) (h : Vector R₂ k) : Vector R k :=
+   79   UseHint.vec h ((MatrixVectorNTT Â ((cast z).map NTT) -
+   80     ScalarVectorNTT (NTT c.cast) ((cast (t₁.map (·.map (· * 2 ^ d)))).map NTT)).map NTTinv)
+   82 /-- Algorithm 8, after the tests of length of section 3.6.2, with n bytes for SampleInBall. The result is none if a stream ran out. -/
+   83 def verify (n : Nat) (pk M σ : List Nat) : m (Option Bool) := do
+   84   if pk.length ≠ 32 + 32 * k * (bitlen (q - 1) - d) ∨ σ.length ≠ lam / 4 + ℓ * 32 * (1 + bitlen (γ₁ - 1)) + ω + k then
+   85     return some false
+   86   let (ρ, t₁) := pkDecode (fit _ pk)
+   87   let (ct, z, h) := sigDecode (fit _ σ)
+   88   let some h := h | return some false
+   89   let A ← expandA G (nats ρ)
+   90   let tr ← H pk 64
+   91   let μ ← H (tr ++ M) 64
+   92   let c ← sampleInBall H n (nats ct)
+   93   if (∃ a ∈ A, a.length < 256) ∨ c.2 < 256 then return none
+   94   let Â := .ofFn fun r => .ofFn fun s => .ofFn fun j => A[ℓ * r + s]![j.val]! mod q
+   95   let w₁ := w1Approx Â t₁ (.ofFn (c.1 ·)) z h
+   96   let ct' ← H (μ ++ nats (Fips204.w1Encode w₁ fun i j => by simpa [w₁, w1Approx, UseHint.vec] using UseHint_range ..)) (lam / 4)
+   97   return some (‖z‖∞ < γ₁ - β ∧ nats ct = ct')
+
+-- Oracle.OctetsDef
+    5 /-- n uniform bytes. -/
+    6 def octets (n : Nat) : Dist Bytes := iid (unifNat 256) n
+
+-- Processor.Call
+   11 /-- What the calling program chooses from public data: the addresses of the binary, of the table of callbacks, of the workspace and of the six arrays, the words of
+   12 this table that are read (ctx, commit, reveal, reply), the return address, and the registers. -/
+   13 structure Place where
+   14   (code io work : Nat)
+   15   (arr caller : List Nat)
+   16   back : Nat
+   17   regs : Loc → W
+   18 /-- A call: place in the binary and bytes of workspace of the entry, its head, the lengths of the arrays; what calls out
+   19 leave in registers and memory, and instructions in flags that the model leaves open; whether the hash functions are oracles. -/
+   20 structure Call where
+   21   (T : Target) (I : Image) (P : Place)
+   22   (entry work : Nat) (head : Head) (lens : List Nat)
+   23   junk : State → State
+   24   ideal : Bool
+   27 def Call.top : Nat := (c.P.regs c.T.sp).toNat
+   28 def Call.over : Nat := if c.T.link = none then 8 else 0
+   29 /-- The arguments: io, work, and each array with its length unless this is fixed. -/
+   30 def Call.args : List Nat :=
+   31   c.P.io :: c.P.work :: ((c.head.params.zip (c.P.arr.zip c.lens)).flatMap fun (p, a, n) => if p.size.isSome then [a] else [a, n])
+   32 def Call.rights : Rights :=
+   33   let a := c.P.arr.zip c.lens
+   34   ⟨(c.P.code, c.I.bytes.length) :: (c.P.io, 32) :: (c.top + c.over, 8 * (c.args.length - c.T.args.length)) :: a.drop 2,
+   35     (c.P.work, c.work) :: a.take 2, (c.top - c.I.stack, c.I.stack + c.over)⟩
+   36 /-- The state s is at the entry. Its memory holds the binary, the table of callbacks, the arguments and the inputs, and ranges that are written meet
+   37 no other. Flags and registers hold anything, but for arguments, the return address and the registers that a call gives back. -/
+   38 structure Call.Ready (s : State) (ins : List Bytes) : Prop where
+   39   start : s.rip.toNat = c.P.code + c.entry
+   40   lens : c.lens = ins.map (·.length) ∧ c.P.arr.length = 6 ∧ c.P.caller.length = 4
+   41   image : bytes s.mem c.P.code c.I.bytes.length = c.I.bytes ∧ c.P.code % 16 = 0
+   42   io : (List.range 4).map (fun k => load s.mem (c.P.io + 8 * k) 8) = c.P.caller
+   43   arrays : (c.P.arr.zip c.lens).map (fun r => bytes s.mem r.1 r.2) = ins
+   44   regs : c.T.args.map (val s) = c.args.take c.T.args.length ∧ ∀ r ∈ c.T.held ++ c.T.link.toList ++ c.T.args, s.reg r = c.P.regs r
+   45   stack : c.I.stack ≤ c.top ∧ (c.top + c.over) % 16 = 0 ∧
+   46     (List.range (c.args.length - c.T.args.length)).map (fun k => load s.mem (c.top + c.over + 8 * k) 8) = c.args.drop c.T.args.length
+   47   back : c.T.link.elim (load s.mem c.top 8) (val s) = c.P.back
+   48   ranges : (c.rights.stack :: c.rights.write).Pairwise apart ∧ (∀ r ∈ c.rights.stack :: c.rights.write, ∀ q ∈ c.rights.read, apart r q) ∧
+   49     ∀ r ∈ c.rights.stack :: c.rights.read ++ c.rights.write, r.1 + r.2 + 2 ^ 33 ≤ 2 ^ 64
+   50   outside : (c.P.back :: c.P.caller.drop 1).Nodup ∧ ∀ a ∈ c.P.back :: c.P.caller.drop 1, apart (a, 1) (c.P.code, c.I.bytes.length)
+   52 /-- The bytes of a range that may be read. -/
+   53 def Call.read (s : State) (a n : Nat) : Option Bytes :=
+   54   if inside (c.rights.read ++ c.rights.write) a n then some (bytes s.mem a n) else none
+   55 /-- The bytes that lie in no range of the call. -/
+   56 def Call.foreign (a : Nat) : Bool := !inside (c.rights.stack :: c.rights.read ++ c.rights.write) a 1
+   57 /-- The return from a function outside the code: flags and registers but those in keep, the stack below sp and the memory in free hold
+   58 anything. -/
+   59 def Call.leave (s : State) (keep : List Loc) (free : Nat → Bool) : Option State :=
+   60   let (j, sp) := (c.junk s, val s c.T.sp)
+   61   let reg l := if l ∈ keep then s.reg l else j.reg l
+   62   let mem (a : W) := if c.rights.stack.1 ≤ a.toNat ∧ a.toNat < sp ∨ free a.toNat then j.mem a else s.mem a
+   63   match c.T.link with
+   64   | some l => some ⟨reg, mem, s.reg l⟩
+   65   | none => if inside [c.rights.stack] sp 8 then
+   66       some ⟨fun l => if l = c.T.sp then s.reg l + 8 else reg l, mem, .ofNat 64 (load mem sp 8)⟩ else none
+   67 /-- Function k of the calling program (1 commit, 2 reveal, 3 reply), which may write outside the call. Flags and registers show. A fourth argument, which reveal ignores,
+   68 gives the size of the words that are revealed. A commit returns the int 1. -/
+   69 def Call.out (k : Nat) (s : State) : Option (List (Ev Store) × State) := do
+   70   let x (j : Nat) := val s (c.T.args.getD j 0)
+   71   guard (x 0 = c.P.caller.getD 0 0 ∧ (val s c.T.sp + c.over) % 16 = 0 ∧ (k = 2 → x 2 % x 3 = 0))
+   72   let a ← c.read s (x 1) (x 2)
+   73   let t ← c.leave s c.T.held c.foreign
+   74   let shown := Ev.leak (s.rip.toNat :: c.T.seen.map (val s))
+   75   if k = 2 then pure ([shown, .reveal ((List.range (x 2 / x 3)).map fun i => load s.mem (x 1 + x 3 * i) (x 3))], t) else
+   76   let b ← c.read s (x 3) (x 4)
+   77   if k = 3 then pure ([shown, .reply a b], t) else
+   78   pure ([shown, .commit (a, b)], { t with reg := fun l => if l = c.T.res then t.reg l >>> 32 <<< 32 + 1 else t.reg l })
+   79 /-- One instruction. -/
+   80 def Call.step (s : State) : Option (List (Ev Store) × State) := do
+   81   let (l, t) ← c.T.step c.rights (c.P.code, c.I.bytes.length) (c.junk s).reg s
+   82   pure ([.leak l], t)
+   83 /-- The return to the caller: sp and the registers that are not free are as before. Flags, registers, the stack below sp and all
+   84 memory that may be written show. -/
+   85 def Call.last (s : State) : List (Ev Store) :=
+   86   if val s c.T.sp = c.top + c.over ∧ ∀ r ∈ c.T.held.tail, s.reg r = c.P.regs r then
+   87     [.leak (c.T.seen.map (val s) ++ ((c.top - c.I.stack, c.I.stack) :: c.rights.write).flatMap fun r => bytes s.mem r.1 r.2)] else [.fault]
+   89 /-- The hash function d on k parts under the oracle function O. The words from fp + 8 on are address and length of each part and of the
+   90 output. The workspace from fp on holds anything afterwards. -/
+   91 def Call.hash (O : XQ → Chunk) (d : Dom) (k : Nat) (s : State) : Option (List (Ev Store) × State) := do
+   92   let fp := val s c.T.fp
+   93   let x (j : Nat) := load s.mem (fp + 8 + 8 * j) 8
+   94   let parts ← (List.range k).mapM fun j => c.read s (x (2 * j)) (x (2 * j + 1))
+   95   guard (inside [(c.P.work, c.work)] fp (24 + 16 * k) ∧ inside c.rights.write (x (2 * k)) (x (2 * k + 1)))
+   96   let t ← c.leave s (c.T.sp :: c.T.fp :: c.T.kept) fun a => fp ≤ a ∧ a < c.P.work + c.work
+   97   pure ([.leak (s.rip.toNat :: t.rip.toNat :: fp :: val s c.T.sp :: load s.mem fp 8 :: (List.range (2 * k + 2)).map x), .hash d (parts.map (·.length)) (x (2 * k + 1))],
+   98     { t with mem := Machine.splice t.mem (x (2 * k)) (xof (m := Id) O d parts.flatten (x (2 * k + 1))) })
+   99 /-- One move from s: a call out to the calling program, a call of a hash function or an instruction. -/
+  100 def Call.move (O : XQ → Chunk) (s : State) : Option (List (Ev Store) × State) :=
+  101   match (c.P.caller.drop 1).idxOf? s.rip.toNat, c.I.hooks.lookup (s.rip.toNat - c.P.code) with
+  102   | some k, _ => c.out (k + 1) s
+  103   | none, some (d, k) => if c.ideal ∧ c.P.code ≤ s.rip.toNat then c.hash O d k s else c.step s
+  104   | none, none => c.step s
+  105 /-- The run from s with these moves ends, by the return or where no move is defined, and has these events. A machine that never stops has no run. -/
+  106 inductive Call.Ends (move : State → Option (List (Ev Store) × State)) : State → List (Ev Store) → Prop
+  107   | back {s} : s.rip.toNat = c.P.back → Ends move s (c.last s)
+  108   | stuck {s} : s.rip.toNat ≠ c.P.back → move s = none → Ends move s [.fault]
+  109   | step {s t l r} : s.rip.toNat ≠ c.P.back → move s = some (l, t) → Ends move t r → Ends move s (l ++ r)
+  111 /-- The events of the run from s; a fault if it never stops. -/
+  112 noncomputable def Call.result (move : State → Option (List (Ev Store) × State)) (s : State) : List (Ev Store) :=
+  113   if h : ∃ l, c.Ends move s l then choose h else [.fault]
+
+-- Processor.Events
+    6 /-- The bytes of code and tables, the bytes of stack that a call needs, and the places of the hash functions with the number of parts
+    7 of their input. -/
+    8 structure Image where
+    9   bytes : Bytes
+   10   stack : Nat
+   11   hooks : List (Nat × Dom × Nat)
+   12 /-- Parts (n, v): the n bytes of the number v, low byte first, one part after the other. -/
+   13 def unpack (parts : List (Nat × Nat)) : Bytes := parts.flatMap fun p => (List.range p.1).map fun k => p.2 >>> (8 * k) % 256
+   14 def apart (r q : Nat × Nat) : Prop := r.2 = 0 ∨ q.2 = 0 ∨ r.1 + r.2 ≤ q.1 ∨ q.1 + q.2 ≤ r.1
+   20 /-- The last event of a run ends with the bytes of pub and sec. Here these do not show. They are the store, and must be those of the
+   21 last commit, or those at the call, s. Commits keep the lengths. -/
+   22 def settle (s : Store) : Events → Events
+   23   | [.leak w] => let k := w.length - (s.1.length + s.2.length); if w.drop k = s.1 ++ s.2 then [.leak (w.take k)] else [.fault]
+   24   | .commit s' :: t => if s'.1.length = s.1.length ∧ s'.2.length = s.2.length then .commit s' :: settle s' t else [.fault]
+   25   | e :: t => e :: settle s t
+   26   | [] => []
+
+-- Processor.Game
+   10 /-- 1 if the calling program does not keep its rules or an input has more than 2^31 bytes. -/
+   11 noncomputable def unfit {ε : Type} (B : Binary ε) (code : ε → Lang.Proc) (H : Caller ε) (l : List Octets) : Nat :=
+   12   if H.Ok B code ∧ l.all (·.length ≤ 2 ^ 31) then 0 else 1
+   13 /-- The chance that A wins the game with these steps, start and test, over lazily drawn oracles. -/
+   14 noncomputable def wins {C R W F : Type} (step : W → C → Orc (R × W)) (w : W) (won : F → W → Orc Bool) (A : Prog C R F) : Rat :=
+   15   (((A.via step w).bind fun r => won r.1 r.2).run (lazy (MM.univ Y)) []).Pr (·.1)
+
+-- Processor.Image
+    5 /-- hooks: a key, then place, function and number of parts. entries: name, place and workspace. -/
+    6 def written {ε : Type} (T : Target) (parts : List (Nat × Nat)) (stack : Nat) (hooks : List (Nat × Nat × Dom × Nat))
+    7     (entries : List (String × Nat × Nat)) (code : ε → Lang.Proc) : Binary ε :=
+    8   ⟨T, ⟨unpack parts, stack, hooks.map (·.2)⟩, fun e => (entries.lookup (code e).head.name).getD (0, 0)⟩
+
+-- Processor.Stmt
+   10 /-- A compiled program: target, binary, and place and workspace of each entry. -/
+   11 structure Binary (ε : Type) where
+   12   T : Target
+   13   I : Image
+   14   entry : ε → Nat × Nat
+   16 def Binary.call (e : ε) (P : Place) (ins : List Bytes) (junk : State → State) (ideal : Bool) : Call :=
+   17   ⟨B.T, B.I, P, (B.entry e).1, (B.entry e).2, (code e).head, ins.map (·.length), junk, ideal⟩
+   18 noncomputable def Call.events (c : Call) (O : Oracle) (s : State) : Events := c.result (c.move O) s
+   20 /-- What the calling program does around a call: the place from the lengths of the arrays; the first state and leftovers from anything. -/
+   21 structure Caller (ε : Type) where
+   22   place : ε → List Nat → Place
+   23   start : ε → List Bytes → State
+   24   junk : ε → List Bytes → State → State
+   26 def Caller.call (e : ε) (ins : List Bytes) : Call := B.call code e (S.place e (ins.map (·.length))) ins (S.junk e ins) true
+   27 /-- The calling program sets up each call on byte strings of at most 2^32 bytes that fit the head of the entry. -/
+   28 def Caller.Ok : Prop := ∀ e ins, (∀ b ∈ ins, b.length ≤ 2 ^ 32 ∧ ∀ x ∈ b, x < 256) → (code e).head.fits 0 (ins.map (·.length)) = true →
+   29   (S.call B code e ins).Ready (S.start e ins) ins
+   30 /-- A program that asks the oracles, draws no coin and, under each oracle function, gives the events of the call. -/
+   31 noncomputable def Caller.events (e : ε) (ins : List Bytes) : Orc Events :=
+   32   @Classical.epsilon _ ⟨.ret []⟩ fun X => NoCoin X ∧ ∀ O, Gives O X ((S.call B code e ins).events O (S.start e ins))
+
+-- Standards.Basic: 34 lines, not printed
+
+-- Standards.Fips202: 154 lines, not printed
+
+-- Standards.Fips202.Functions: 16 lines, not printed
+
+-- Standards.Fips203: 206 lines, not printed
+
+-- Standards.Fips204: 311 lines, not printed
+
+-- Standards.Pseudocode: 13 lines, not printed

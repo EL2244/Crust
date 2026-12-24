@@ -1,0 +1,173 @@
+import Block.Late.Proof.Books
+import Block.Sets.Late.Statement
+import Block.Sets.Proof.Core.All
+import Block.Sets.Proof.Cheap
+import Common.Hops.Proof.Basic
+/-! # The book of the core and the book of the signer -/
+noncomputable section
+namespace Block.Sets.Late
+open Common Moulin Classical Function Core
+open IdealSigner (Oracle)
+open MoulinTracked.Signer (lines18)
+open Block.Late (Book leaves_imp onward_set Onward)
+open Block.Core (Public Call Notes leaves_seq leaves_pure leaves_map)
+set_option linter.unusedSectionVars false
+attribute [local instance] lines18
+variable [U : Rules]
+variable {α : Type} (Q : Caps)
+
+/-- The signer under the key s, with its book. -/
+def booked (s : Pair) (x : BlockSigner.Call) (σ : BlockSigner.State × BlockSigner.Book) :
+    Prog Oracle Oracle.Answer (x.Reply × BlockSigner.State × BlockSigner.Book) :=
+  (fun y => (y.1, y.2, σ.2.note y.2.log.head? x y.1)) <$> BlockSigner.answer U.D U.R (Sets.signer Q) s x σ.1
+/-- The calls that write the signer's book. -/
+def loud : BlockSigner.Call → Bool | .commit .. | .release .. => true | _ => false
+theorem calm_leaves {s P} {p : Boxed α} (c : p.Calls loud 0) (h : Leaves P p) (σ) (B : BlockSigner.Book) :
+    Leaves (fun r => P r.1 ∧ r.2.2 = B) (p.serve (booked Q s) (σ, B)) := by
+  induction p generalizing σ with
+  | ret a => exact ⟨h, rfl⟩
+  | draw d k ih => exact fun b => ih b (c b) (h b) σ
+  | ask x k ih =>
+    have e (l r) : B.note l x r = B := by
+      have := c.1; cases x <;> first | rfl | simp [loud] at this
+    show Leaves _ (booked Q s x (σ, B) >>= _)
+    rw [booked, bind_map_left]
+    exact leaves_seq _ fun y => by simp only [e]; exact ih _ ((c.2 _).mono (Nat.sub_le ..)) (h _) _
+open Prog.Calls in
+theorem calm (x : Call) (h₁ : ∀ a b c, x ≠ .commit a b c) (h₂ : ∀ a b c d, x ≠ .respond a b c d) (s) : (simulate Q x s).Calls loud 0 := by
+  have ora (z) : (viaBox z).Calls loud 0 := call_zero rfl 0
+  have msg (y : BlockSigner.Call) (h : loud y = false) : (Common.call y : Boxed y.Reply).Calls loud 0 := call_zero h 0
+  obtain ⟨p, n⟩ := s
+  cases x <;> simp only [simulate]
+  · exact (ora _).map
+  · refine Prog.Calls.ite (bind (msg _ rfl) fun _ => bind (msg _ rfl) fun _ => bind (msg _ rfl) (b := 0) fun _ => ?_) (pure _ _)
+    split_ifs
+    · exact bind (msg _ rfl) fun _ => sample_bind fun _ => pure _ 0
+    · exact sample_bind fun _ => sample_bind fun _ => pure _ _
+  · split
+    · exact bind (calls_check _) fun _ => Prog.Calls.ite (bind (ora _) fun _ => pure _ 0) (pure _ _)
+    · exact pure _ _
+  · split
+    · exact bind (ora _) fun _ => bind (calls_check _) fun _ => pure _ 0
+    · exact pure _ _
+  · exact Prog.Calls.ite (bind (msg _ rfl) fun _ => pure _ 0) (pure _ _)
+  · exact Prog.Calls.ite (bind (msg _ rfl) fun _ => sample_bind fun _ => pure _ 0) (pure _ _)
+  · split
+    · exact bind (calls_check _) fun _ => pure _ 0
+    · exact pure _ _
+  · exact (h₁ _ _ _ rfl).elim
+  · split
+    · refine bind_le (calls_pickOn ora _ _ _) (fun r => ?_) (b := 0) (by omega)
+      split
+      · exact bind (msg (.test ..) rfl) fun _ => pure _ 0
+      · exact pure _ _
+    · exact pure _ _
+  · split
+    · exact sample_bind fun _ => pure _ _
+    · exact pure _ _
+  · exact (h₂ _ _ _ _ rfl).elim
+attribute [local irreducible] pick pickOn digest in
+theorem onward (x : Call) (p : Public) (n : Notes) : Leaves (fun r => Onward p r.2.1) (simulate Q x (p, n)) := by
+  have same : Onward p p := fun _ _ => id
+  cases x <;> simp only [simulate]
+  case oracle z => exact leaves_map _ fun _ => same
+  case keying sid old => split_ifs <;> first | exact same | (repeat (first | exact same | refine leaves_seq _ fun _ => ?_))
+  case seed sid D sd τ =>
+    split
+    · refine leaves_seq _ fun _ => ?_
+      split; exacts [leaves_seq _ fun _ => same, same]
+    · exact same
+  case opened sid X b t τ =>
+    split
+    · refine leaves_seq _ fun _ => leaves_seq _ fun _ => leaves_pure ?_
+      simp only [Public.finish]
+      split <;> exact same
+    · exact same
+  case coin => split_ifs; exacts [leaves_seq _ fun _ => same, same]
+  case batch => split_ifs; exacts [leaves_seq _ fun _ => leaves_seq _ fun _ => same, same]
+  case loaded => split; exacts [leaves_seq _ fun _ => same, same]
+  case commit =>
+    split
+    · split_ifs; exacts [leaves_seq _ fun _ => onward_set p _ _ nofun, same]
+    · exact same
+  case test =>
+    split
+    · refine leaves_seq _ fun _ => ?_
+      split; exacts [leaves_seq _ fun _ => onward_set p _ _ nofun, onward_set p _ _ nofun]
+    · exact same
+  case mask => split; exacts [leaves_seq _ fun _ => onward_set p _ _ nofun, same]
+  case respond =>
+    split
+    · split_ifs <;> exact leaves_seq _ fun _ => leaves_seq _ fun _ => onward_set p _ _ nofun
+    · exact same
+
+/-- What the signer released, the core answered. -/
+structure Link (p : Public) (K : Book) (B : BlockSigner.Book) : Prop where
+  released : ∀ e ∈ B.released, e.1 ∈ K.answered
+  opened : ∀ sid (a : Slot) e, B.opened (named sid, a) = some e → p.tries sid a ≠ .fresh ∧ K.opened (sid, a) = some e.1
+theorem Link.onward {p p' K B} (l : Link p K B) (h : Onward p p') : Link p' K B :=
+  ⟨l.released, fun sid a e q => (l.opened sid a e q).imp_left (mt (h _ _))⟩
+attribute [local irreducible] pick digest in
+theorem head_commit (C s no j m r p σ) : Leaves (fun y => y.1 = none ∨ ∃ mu, y.2.log.head? = some (m, mu))
+    (BlockSigner.answer U.D U.R C s (.commit no j m r p) σ) := by
+  simp only [BlockSigner.answer]
+  split
+  · split_ifs
+    · refine leaves_seq _ fun _ => ?_
+      refine leaves_seq _ fun _ => ?_
+      exact leaves_pure (.inr ⟨_, rfl⟩)
+    · exact .inl rfl
+  · exact .inl rfl
+theorem link_step (s) (x : Call) {p K B} (l : Link p K B) (n σ) :
+    Leaves (fun r => Link r.1.2.1 (K.note x r.1.1) r.2.2) ((simulate Q x (p, n)).serve (booked Q s) (σ, B)) := by
+  by_cases h : (∀ a b c, x ≠ .commit a b c) ∧ ∀ a b c d, x ≠ .respond a b c d
+  · have e (r) : K.note x r = K := by cases x <;> first | rfl | exact (h.1 _ _ _ rfl).elim | exact (h.2 _ _ _ _ rfl).elim
+    refine leaves_imp (calm_leaves Q (calm Q x h.1 h.2 _) (onward Q x p n) σ B) fun r q => ?_
+    rw [e, q.2]; exact l.onward q.1
+  cases x
+  case commit sid a msg =>
+    simp only [simulate]
+    split
+    swap; · exact l
+    rename_i k pub _ dw _ fresh
+    split_ifs
+    swap; · exact l
+    rw [serve_seq, serve_call, booked, bind_map_left]
+    refine Hop.leaves_bind (head_commit _ _ _ _ _ _ _ _) fun y hy => ?_
+    have old (sid') (a' : Slot) (e) (q : B.opened (named sid', a') = some e) :
+        (p.setTry sid a (.opened msg)).tries sid' a' ≠ .fresh ∧ update K.opened (sid, a) msg (sid', a') = some e.1 := by
+      obtain ⟨u, v⟩ := l.opened _ _ _ q
+      exact ⟨mt (onward_set p sid a (x := .opened msg) nofun _ _) u, (update_of_ne (fun c => by cases c; exact u fresh) ..).trans v⟩
+    obtain ⟨_ | w, σ'⟩ := y
+    · exact ⟨l.released, old⟩
+    obtain ⟨mu, hm⟩ := hy.resolve_left nofun
+    refine ⟨l.released, fun sid' a' e q => ?_⟩
+    by_cases c : (sid', a') = (sid, a)
+    · cases c
+      have q' : σ'.log.head? = some e := by simpa only [BlockSigner.Book.note, update_self] using q
+      cases q'.symm.trans hm
+      exact ⟨by simp [Public.setTry], update_self ..⟩
+    · exact old _ _ _ ((update_of_ne (fun e => c (by cases Prod.mk.inj e with | intro x y => rw [named_inj.1 x, y])) ..).symm.trans q)
+  case respond sid a τ known =>
+    simp only [simulate]
+    split
+    swap; · exact l
+    rename_i old k _ _ _ c _ _
+    have more (y) (B' : BlockSigner.Book) (o : B'.opened = B.opened) (r : ∀ e ∈ B'.released, e ∈ B.released ∨ B.opened (named sid, a) = some e) :
+        Link (p.setTry sid a .done) (K.note (.respond sid a τ known) (some y)) B' :=
+      ⟨fun e he => List.mem_append.2 ((r e he).elim (fun q => .inr (l.released e q)) fun q => .inl (by simp [(l.opened _ _ _ q).2])),
+        fun _ _ _ q => (l.onward (onward_set p sid a (x := .done) nofun)).opened _ _ _ (o ▸ q)⟩
+    have rest {β : Type} (z : Option β) (f : β → Vec 5 Fp) (σ') (B' : BlockSigner.Book) (o : B'.opened = B.opened)
+        (r : ∀ e ∈ B'.released, e ∈ B.released ∨ B.opened (named sid, a) = some e) :
+        Leaves (fun r => Link r.1.2.1 (K.note (.respond sid a τ known) r.1.1) r.2.2) (((z.elim (sample (unif _)) fun z => pure (f z)) >>= fun y =>
+          (pure (some (Field.z.of y), p.setTry sid a .done, n) : Boxed (Option Val × Public × Notes))).serve (booked Q s) (σ', B')) := by
+      cases z; exacts [fun _ => more _ _ o r, more _ _ o r]
+    split_ifs
+    · rw [serve_seq, serve_map, serve_call, booked, Functor.map_map, bind_map_left]
+      refine leaves_seq _ fun y => rest _ _ _ _ ?_ fun e he => ?_
+      · rcases y with ⟨_ | _ | _, _⟩ <;> rfl
+      · rcases y with ⟨_ | _ | _, _⟩
+        exacts [.inl he, .inl he, (List.mem_append.1 he).symm.imp_right Option.mem_toList.1]
+    · exact rest (β := Unit) none (fun _ => 0) _ _ rfl fun _ => .inl
+  all_goals exact (h ⟨nofun, nofun⟩).elim
+end Block.Sets.Late

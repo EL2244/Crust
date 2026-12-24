@@ -1,0 +1,115 @@
+import Glaze.Game.Quantum.At228.Proof.Argument.StepsBase
+import Glaze.Game.Proof.Argument.StepsStay
+/-! # What a table gives under the name of a cheater stays
+
+The preimages of a known string stay, and the children of a node are known, so that each walk from a known string stays. -/
+namespace Glaze.Game.At228.Argument
+export Glaze.Game.Argument (anyOf_spec bind_same lawWith_each_still walk_stays)
+end Glaze.Game.At228.Argument
+noncomputable section
+namespace Glaze.Game.At228.Argument
+open Common hiding Vec
+open Common.Threshold Polynomial Function Classical
+open Finset hiding image
+variable {Γ : Setting} {α β : Type} {C : Finset (Party Γ.ρ)} {s s' : Lab Γ}
+
+namespace Extends
+variable (h : Extends C s s') (t : Tidy C s)
+include h t
+theorem nodeWalk {root : Dig} (k : root ∈ s.known) (p : ℕ) :
+    HashTree.walk (fun x => anyOf fun z => s'.book.table (.node z.1 z.2) = some x) 13 p root =
+      HashTree.walk (fun x => anyOf fun z => s.book.table (.node z.1 z.2) = some x) 13 p root ∧
+    ∀ y, HashTree.walk (fun x => anyOf fun z => s.book.table (.node z.1 z.2) = some x) 13 p root = some y → y ∈ s.known :=
+  walk_stays (K := (· ∈ s.known)) (fun x hx => congrArg anyOf (funext fun z => propext (h.old (z := .node z.1 z.2) trivial hx)))
+    (fun x y e => have e := anyOf_spec e; have c := (t.closed (.node y.1 y.2) x e).2; ⟨c (by simp [holds]), c (by simp [holds])⟩) 13 p k
+theorem poolLeaf {root : Dig} (k : narrow root ∈ s.known) (B p : ℕ) :
+    s'.book.table.poolLeaf root B p = s.book.table.poolLeaf root B p ∧ ∀ y, s.book.table.poolLeaf root B p = some y → narrow y ∈ s.known :=
+  walk_stays (K := (narrow · ∈ s.known)) (fun x hx => congrArg anyOf (funext fun z => propext (h.old (z := .tree z.1 z.2) trivial hx)))
+    (fun x y e => have e := anyOf_spec e; have c := (t.closed (.tree y.1 y.2) x e).2; ⟨c (by simp [holds]), c (by simp [holds])⟩) _ p k
+omit t in
+theorem leafBehind {b : Name Γ} (c : b.2.1 ∈ C) (p : Fin 8192) {x : Dig} (k : x ∈ s.known) :
+    (anyOf fun v : (Rows × (Fin 22 → Score)) × B32 => s'.book.table (.leaf b p v.1 v.2) = some x) =
+      anyOf fun v : (Rows × (Fin 22 → Score)) × B32 => s.book.table (.leaf b p v.1 v.2) = some x :=
+  congrArg anyOf (funext fun v => propext (h.old (z := .leaf b p v.1 v.2) c k))
+theorem leafAt {b : Name Γ} (c : b.2.1 ∈ C) {root : Dig} (k : root ∈ s.known) : leafAt s'.book.table b root = leafAt s.book.table b root :=
+  funext fun p => bind_same (h.nodeWalk t k p).1 fun x e => congrArg _ (h.leafBehind c p ((h.nodeWalk t k p).2 x e))
+theorem passing {b : Name Γ} (c : b.2.1 ∈ C) {y : Dig × Test} (k : y.1 ∈ s.known) (γ) :
+    s'.book.table.passing b y γ = s.book.table.passing b y γ :=
+  funext fun p => bind_same (h.nodeWalk t k p).1 fun x e => bind_same (h.leafBehind c p ((h.nodeWalk t k p).2 x e)) fun _ _ => rfl
+theorem rowsOf {b : Name Γ} (c : b.2.1 ∈ C) {y : Dig × Test} (k : y.1 ∈ s.known) : rowsOf s'.book.table b y = rowsOf s.book.table b y :=
+  funext fun γ => by unfold Argument.rowsOf; rw [h.passing t c k]
+theorem columns {b : Name Γ} (c : b.2.1 ∈ C) {y : Dig × Test} (k : y.1 ∈ s.known) : s'.book.table.columns b y = s.book.table.columns b y :=
+  funext fun γ => by unfold Table₃.columns; rw [h.passing t c k]
+theorem behind {r : Root Γ} (k : narrow r.2.2 ∈ s.known) (B b : ℕ) : s'.book.table.behind r B b = s.book.table.behind r B b :=
+  bind_same (h.poolLeaf t k B b).1 fun d e => congrArg anyOf (funext fun y => propext
+    (h.old (z := .block (r.1, r.2.1, b) y.1 y.2) trivial ((h.poolLeaf t k B b).2 d e)))
+theorem rows {u : Start Γ} (c : u.1.2.1 ∈ C) (o : s.chal (tested u) ≠ none) : s'.rows u = s.rows u := by
+  unfold Lab.rows; rw [h.chal_eq o, h.rowsOf t c (y := (u.2.2.2.2.1, u.2.2.2.2.2.1)) (t.roots u.1 _ o)]
+theorem spots {u : Start Γ} (c : u.1.2.1 ∈ C) (o : s.chal (tested u) ≠ none) (e v) : s'.spots u e v = s.spots u e v := by
+  unfold Lab.spots; rw [h.rows t c o, h.chal_eq o, funext (h.passing t c (y := (u.2.2.2.2.1, u.2.2.2.2.2.1)) (t.roots u.1 _ o))]
+/-- The test of luck stays at the challenge of a cheater whose earlier challenges are drawn. -/
+theorem unlucky {z : Ora₃ Γ} (c : Foul C z) (r : Ready s z) (k : holds z ⊆ s.known ∨ s'.book.table = s.book.table) (w : z.Ans) :
+    s'.Unlucky z w ↔ s.Unlucky z w := by
+  cases z with
+  | degree b root =>
+    simp only [Lab.Unlucky]
+    rcases k with k | k
+    · rw [h.leafAt t c (k (mem_singleton_self _))]
+    · rw [k]
+  | mix u => simp only [Lab.Unlucky]; rw [h.rows t c r]
+  | points u q => simp only [Lab.Unlucky]; rw [h.rows t c r.1, h.chal_eq r.2]
+  | finish u q v n => simp only [Lab.Unlucky]; rw [h.chal_eq r.2.2]; simp only [h.spots t c r.1]
+  | _ => exact c.elim
+/-- The old challenges of cheaters stay lucky. -/
+theorem lucky (z w) (o : s.chal z = some w) (c : Foul C z) : Ready s' z ∧ ¬ s'.Unlucky z w :=
+  ⟨h.ready (t.lucky z w o c).1, fun u => (t.lucky z w o c).2 ((h.unlucky t c (t.lucky z w o c).1 (.inl (by
+    cases z with
+    | degree b root => exact singleton_subset_iff.2 (t.roots b root (by simp [o]))
+    | node | tree => exact c.elim
+    | _ => exact empty_subset _)) w).1 u)⟩
+end Extends
+
+/-- The degree test of a block in the table has its challenge. -/
+theorem Tidy.behind (t : Tidy C s) {r : Root Γ} {B b : ℕ} {y} (e : s.book.table.behind r B b = some y) :
+    s.chal (.degree (r.1, r.2.1, b) y.1) ≠ none := by
+  obtain ⟨d, -, e⟩ := Option.bind_eq_some_iff.1 e
+  exact t.tested _ _ y.2 (by rw [anyOf_spec e]; simp)
+theorem pulled_eq (s : Lab Γ) (r : Root Γ) (B n : ℕ) : pulled s r B n = if n / Γ.ρ.K < B then
+    s.book.table.behind r B (n / Γ.ρ.K) >>= fun y =>
+      (s.chal (.degree (r.1, r.2.1, n / Γ.ρ.K) y.1)).bind (s.book.table.columns (r.1, r.2.1, n / Γ.ρ.K) y) >>= fun col =>
+      s.book.table.poolLeaf r.2.2 B (B + n) >>= fun d =>
+      (anyOf fun x : Opened × B32 => (s.book.table (.entries (r.1, r.2.1, n / Γ.ρ.K) (n % Γ.ρ.K) x.1 x.2)).map widen = some d) >>= fun x =>
+      pure (leafOf fun c => held col c + offset x.1 0 c) else none := by
+  unfold pulled; split <;> rfl
+theorem stays : Stays := fun Γ C s s' r B t h c k => funext fun n => by
+  rw [pulled_eq, pulled_eq]; split_ifs; swap; · rfl
+  refine bind_same (h.behind t k _ _) fun y e => bind_same ?_ fun col _ => bind_same (h.poolLeaf t k _ _).1 fun d e => bind_same ?_ fun _ _ => rfl
+  · rw [h.chal_eq (t.behind e), h.columns t (b := (r.1, r.2.1, n / Γ.ρ.K)) c (t.roots _ _ (t.behind e))]
+  · refine congrArg anyOf (funext fun x => propext ?_)
+    simp only [Option.map_eq_some_iff]
+    refine exists_congr fun v => and_congr_left fun w => h.old (z := .entries (r.1, r.2.1, n / Γ.ρ.K) (n % Γ.ρ.K) x.1 x.2) c ?_
+    have := (h.poolLeaf t k _ _).2 d e
+    rwa [← w, narrow_widen] at this
+
+/-! ## Extraction reads nothing new -/
+theorem Tidy.extract (t : Tidy C s) (r : Root Γ) (B : ℕ) :
+    lawWith (ro Ora₃.law) (s.book.table.extract r B) s.chal = .pure (pulled s r B, s.chal) := by
+  unfold Table₃.extract
+  rw [lawWith_seq, lawWith_each_still (v := fun b : Fin B => s.book.table.behind r B b >>= fun y =>
+    (s.chal (.degree (r.1, r.2.1, b) y.1)).bind (s.book.table.columns (r.1, r.2.1, b) y)), PMF.pure_bind, lawWith_pure]
+  · refine congrArg (fun x => PMF.pure (x, s.chal)) (funext fun n => ?_)
+    rw [pulled_eq]; split_ifs with c
+    · simp only [c, dif_pos, bind_assoc]
+    · simp only [c, dif_neg, not_false_eq_true]; rfl
+  · intro b
+    rcases e : s.book.table.behind r B b with _ | y
+    · rfl
+    · obtain ⟨γ, g⟩ := Option.ne_none_iff_exists'.1 (t.behind e)
+      simp only [Option.elim, Option.bind_eq_bind, Option.bind_some, g]
+      rw [lawWith_map, ora₃, lawWith_call, ro_some _ g, PMF.pure_map]
+theorem looks : Looks := fun Γ C s s' r B e t h => by
+  obtain ⟨T, m, rfl, -⟩ := goes_look.1 h
+  rw [t.extract, PMF.mem_support_pure_iff] at m
+  cases m; exact ⟨rfl, rfl⟩
+
+end Glaze.Game.At228.Argument

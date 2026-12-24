@@ -1,0 +1,230 @@
+\section{The simulator, and the map between the worlds}\label{quantum-feistel-ideal-cipher:sec:sim}
+The test circuits built in this section implement the sides of the square in Section~\ref{sec:reversible}. The circuit $\Ore$ answers a query from $D$ (Lemma~\ref{quantum-feistel-ideal-cipher:lem:real}), $\Psi$ converts $D$ into $S$ (Lemma~\ref{quantum-feistel-ideal-cipher:lem:G}), and $\Oid$ answers a query from $S$ (Lemma~\ref{quantum-feistel-ideal-cipher:lem:ideal}). The simulator and $\Psi$ follow one common pattern: they flag the existing entries, complete chains, and erase the flags by recovering the old database from the new. We first write this out for $\Psi$, which is not used outside the analysis and may read the cipher entries. We then repeat it for the simulator (Procedure~\ref{quantum-feistel-ideal-cipher:proc:sim}), whose sole access to them is by queries.
+
+For a fixed $q\ge1$, let
+\[t=(2r+1)q,\qquad s=(r-2)(t+r),\qquad d=2 .\]
+The number $t$ bounds the number of entries in the real world, $s$ is the bound of Lemma~\ref{quantum-feistel-ideal-cipher:lem:size}\ref{quantum-feistel-ideal-cipher:s:all}, and $d$ is the number of words in a message of the cipher. Implied constants depend only on $r$.
+
+\subsection{Registers and representations}\label{quantum-feistel-ideal-cipher:sec:regs}
+All circuits act on the following registers.
+\begin{itemize}
+\item The \emph{query register}, which consists of a control register for a key and a symbol in $\{1,\dots,r,+,-\}$ and of words $\zeta=(\zeta_0,\zeta_1)$, and the \emph{response register}, which consists of words $y=(y_0,y_1)$. For a round point, only the words $\zeta_0$ and $y_0$ are used.
+\item The \emph{round table}, a table for the primitive with $s$ \emph{round cells}, and the \emph{cipher table}, a table for the cipher with $s'$ \emph{cipher cells} and its own registers $p$ and $\beta$. The number $s'\ge s+s^2$ is fixed after Procedure~\ref{quantum-feistel-ideal-cipher:proc:sim}. Every cell has an extra control bit as its \emph{flag}.
+\item The \emph{stack}: words $g_1,\dots,g_L$ with $L=d(s+1)+r$ and a control register $h\in\{0,\dots,L\}$. The instruction $\alg{Push}(\xi)$ increases $h$ by $1$ modulo $L+1$ and then, if $h\ne0$, exchanges the word $\xi$ with $g_h$; its inverse is $\alg{Pop}(\xi)$.
+\item $O(s^2)$ \emph{work words}, and the \emph{work registers}, which are further control registers.
+\end{itemize}
+The cells occupied by a completion hold $d$ more uniform words than the completion needs. The role of the stack is to keep these surplus words, which no step of a test circuit erases. By marking the entries that are present before the completions, the flags make it possible to erase the work registers. The group $\Grp=\Sym_{\{1,\dots,s\}}\times\Sym_{\{1,\dots,s'\}}$ permutes the cells of the two tables with their labels, flags and words, and acts trivially on the other registers.
+
+Fix $K_0$ and the content of the query register, with $\zeta\in\VV^2$. This content defines a query point $z$ in $K_1=K_0+\operatorname{span}(\zeta)$. No circuit below changes the query register or makes a uniformity test that is nonzero at one of the words $\zeta_0,\zeta_1,y_0,y_1$. All symbolic states under consideration have the content just fixed, and an isomorphism between two of them is given by an automorphism over $K_1$.
+
+\begin{definition}[Representation of a configuration]\label{quantum-feistel-ideal-cipher:def:Enc}
+\leavevmode
+\begin{itemize}
+\item The \emph{spare registers} are the words of the empty cells and of the stack. They are \emph{fresh} if the output parts of the empty cells and the $g_j$ with $j\le h$ form a uniform set and the other spare registers hold $0$.
+\item A symbolic state \emph{stores} a set $A$ of entries if the labels of both tables are well-formed, the spare registers are fresh, and there is a bijection from the occupied cells to $A$ under which each cell has the tag and the components of its entry.
+\item A symbolic state \emph{represents} the configuration $(y,A)$ if it stores $A$, the response register holds $y$, $h=d\gamma(A)$, and the work words, the flags, the work registers, $p$ and $\beta$ hold $0$.
+\item Let $\Rep(y,A)$ be the set of isomorphism classes of symbolic states that represent a configuration isomorphic to $(y,A)$. Let $\Aut(y,A)$ be the group of permutations of $A$ that are induced by automorphisms $\varphi$ over $K_1$ with $\varphi(y)=y$ and $\varphi(A)=A$.
+\end{itemize}
+\end{definition}
+By Lemma~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:cv:spare}, fresh spare registers and words that hold $0$ can be ignored in uniformity tests. For a state that represents $(y,A)$, this means that a word of an occupied cell is uniform if and only if the component of $A$ in it is free. By Lemma~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:U:span}, $\alg{Query}$ in the situation of Lemma~\ref{quantum-feistel-ideal-cipher:lem:qsym} preserves the property that the spare registers are fresh, and does not change the uniformity of the words in other cells. Part \ref{quantum-feistel-ideal-cipher:c:inv} of the next lemma describes the action of inverse circuits.
+
+\begin{lemma}\label{quantum-feistel-ideal-cipher:lem:count}
+Let $(y,A)$ and $(y,B)$ be configurations with $A\subseteq B$ and $|B|\le s$.
+\begin{enumerate}[label=(\alph*)]
+\item\label{quantum-feistel-ideal-cipher:c:trans} $\Grp$ acts transitively on $\Rep(y,A)$, and $|\Rep(y,A)|=|\Grp|/|\Aut(y,A)|$.
+\item\label{quantum-feistel-ideal-cipher:c:inv} Let $B=\scl(A)$, or let $A$ be closed and $B=\cl(A[z])$. If a test circuit $T$ maps $\Rep(y,A)$ into $\Rep(y,B)$, then $T^{-1}$ maps $\Rep(y,B)$ into $\Rep(y,A)$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+\ref{quantum-feistel-ideal-cipher:c:trans} Every element of $\Rep(y,A)$ contains a state that represents $(y,A)$. After a permutation of the cells, two such states differ only in the uniform spare registers, so they are isomorphic under an automorphism over $\spn A$. If $\sigma\in\Grp$ fixes the isomorphism class of such a state, then it fixes the empty cells, whose labels are distinct in each table, and it permutes the occupied cells by an element of $\Aut(y,A)$. Conversely, every element of $\Aut(y,A)$ is induced by an automorphism that fixes the contents of the spare registers.
+
+\ref{quantum-feistel-ideal-cipher:c:inv} Let $\varphi$ induce an element of $\Aut(y,A)$. Then $\varphi(B)$ is a database of the same form as $B$, so $\theta\varphi(B)=B$ for some $\theta$ over $\spn A$, by Corollary~\ref{quantum-feistel-ideal-cipher:cor:uniq}. Thus every element of $\Aut(y,A)$ extends to an element of $\Aut(y,B)$, and $|\Rep(y,B)|\le|\Rep(y,A)|$. By Lemma~\ref{quantum-feistel-ideal-cipher:lem:symb}\ref{quantum-feistel-ideal-cipher:sy:perm}, $T$ maps $\Rep(y,A)$ injectively into $\Rep(y,B)$, hence bijectively.
+\end{proof}
+
+\subsection{The real world}
+A query at a cipher point computes the $r$ rounds with the compressed oracle for the primitive, copies the result, and uncomputes the rounds.
+\begin{procedure}[$\Ore$]\label{quantum-feistel-ideal-cipher:proc:real}
+For a round point, run $\alg{Query}$ on the round table with query word $\zeta_0$ and response word $y_0$. For $z=(+,k,X)$ use work words $\xi_0,\dots,\xi_{r+1}$ as follows; the case $z=(-,k,Y)$ is symmetric.
+\begin{enumerate}[label=\arabic*.,ref=\arabic*]
+\item\label{quantum-feistel-ideal-cipher:re:go} Add $\zeta$ to $(\xi_0,\xi_1)$. For $i=1,\dots,r$, run $\alg{Query}$ on the round table with tag $(i,k)$, query word $\xi_i$ and response word $\xi_{i+1}$, and add $\xi_{i-1}$ to $\xi_{i+1}$.
+\item Add $(\xi_r,\xi_{r+1})$ to $y$, and apply the inverse of instruction \ref{quantum-feistel-ideal-cipher:re:go}.
+\end{enumerate}
+\end{procedure}
+These applications of $\alg{Query}$ use work registers for $p$ and $\beta$. The circuits $\Ore$ and $\Ore^{-1}$ act identically on symbolic states, since for each query point the instructions that are run form a conjugate of an addition. The circuit $\Ore$ consists of linear steps and $2r+1$ controlled applications of $\alg{Query}$ (forward and inverse cipher points share the same $2r$ applications).
+
+\begin{lemma}\label{quantum-feistel-ideal-cipher:lem:real}
+Let $(y,D)$ be the reduced member of a class $\cls$ and $(y',D')$ the reduced member of $\tau\cls$. If $|D|+r\le s$, then $\Ore$ maps $\Rep(y,D)$ into $\Rep(y',D')$, and $|D'|\le|D|+r$.
+\end{lemma}
+\begin{proof}
+The following condition holds initially. By Lemmas~\ref{quantum-feistel-ideal-cipher:lem:qsym} and~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:U:span}, it is preserved by each $\alg{Query}$ and by the additions among words outside the tables.
+\begin{description}[font=\normalfont]
+\tagitem{Non-uniform}{quantum-feistel-ideal-cipher:N:unif} The state stores a cipher-free database, and no occupied cell has a uniform output part.
+\end{description}
+Put $y''=y+\hat D^z(z)$. The configuration $(y'',\hat D^z)$ belongs to $\tau\cls$, and so does $(y'',D^z)$, since removing the cipher entry of a complete chain is a real reduction step. For a round point, $\alg{Query}$ extends $D$ to $D^z$, replaces $y$ by $y''$, and removes the entry at $z$ if it is useless. For a cipher point, each query in instruction \ref{quantum-feistel-ideal-cipher:re:go} copies the answer into a word that held $0$, so it keeps the entry. After instruction \ref{quantum-feistel-ideal-cipher:re:go} the state stores $D^z$, and the $\xi_i$ hold the coordinates of the chain $\vx_0,\dots,\vx_r$. Then $y$ is replaced by $y''$. Each remaining query finds the entry at $z_i$, restores the value $0$ of its response word, and removes the entry only if its answer side is uniform; then the entry is useless with respect to $K_1+\operatorname{span}(y'')$. In both cases the final state represents a configuration $(y'',D'')$ with $D''\subseteq D^z$, which lies in $\tau\cls$ by Lemma~\ref{quantum-feistel-ideal-cipher:lem:nf}\ref{quantum-feistel-ideal-cipher:n:inv} and is reduced by \ref{quantum-feistel-ideal-cipher:N:unif}.
+\end{proof}
+
+\subsection{The map \texorpdfstring{$\Psi$}{Psi}}
+The circuits of this subsection act directly on both tables and do not act on the query and response registers. At an intermediate stage of $\Psi$, the database is the strong closure of $D$. This strong closure is isomorphic to that of $S$ by Lemma~\ref{quantum-feistel-ideal-cipher:lem:least}\ref{quantum-feistel-ideal-cipher:l:full}. A chain is \emph{recorded} in a work register by the indices and tags of the cells of its entries, listed by position.
+
+\begin{procedure}[$\alg{Detect}(\SSS)$]\label{quantum-feistel-ideal-cipher:proc:detect}
+This algorithm reads the labels and words of a set $\SSS$ of occupied cells. It enumerates the cipher cells in $\SSS$, and the pairs of round cells in $\SSS$ with tags $(i,k)$ and $(i+1,k)$, in the order of the indices of the cells. In each case it expresses a vertex of the cipher entry, or the vertex between the two round entries, by sums of word registers, and it follows at most $r+1$ edges forwards and at most $r+1$ edges backwards. To follow an edge it takes the first cell in $\SSS$ whose entry matches the right or left point.
+\end{procedure}
+The algorithm makes $O(|\SSS|^3)$ equality tests. If the cells in $\SSS$ contain a database whose chains are $(b+2)$-admissible, it finds the record of every chain that has a cipher entry or length at least $2$. A chain is complete if and only if its record has an entry at every position. The record determines an expression of each coordinate on the chain as a sum of word registers.
+
+\begin{procedure}[$\alg{Complete}$]\label{quantum-feistel-ideal-cipher:proc:complete}
+A work register $\mu$ records a partial chain $Z$ with key $k$. The circuit uses work registers $\nu=(\nu_0,\dots,\nu_r)$ and work words $\xi_0,\dots,\xi_{r+1}$.
+\begin{enumerate}[label=\arabic*.,ref=\arabic*]
+\item\label{quantum-feistel-ideal-cipher:co:take} For each position $i$ at which $Z$ has no entry: add to $\nu_i$ the index of the top cell of the table for position $i$, apply $\alg{Occupy}$ to cell $\nu_i$ and the tag for $i$ and $k$, and apply $\alg{Push}$ to each word of its output part.
+\item\label{quantum-feistel-ideal-cipher:co:draw} For each coordinate $x_j$ on $Z$, add its expression to $\xi_j$. For each coordinate $x_j$ off $Z$, apply $\alg{Pop}(\xi_j)$.
+\item\label{quantum-feistel-ideal-cipher:co:write} Add to the words of the cells $\nu_i$ the sums of the $\xi_j$ given by \eqref{quantum-feistel-ideal-cipher:eq:chain}.
+\item\label{quantum-feistel-ideal-cipher:co:erase} With $w_i$ the entry of position $i$, add $\inp(w_j)$ to $\xi_j$ for $1\le j\le r$, $\outp(w_1)+\inp(w_2)$ to $\xi_0$, and $\outp(w_r)+\inp(w_{r-1})$ to $\xi_{r+1}$.
+\end{enumerate}
+\end{procedure}
+Let $\ell$ be the length of $Z$. If $Z$ has no cipher entry, $\alg{Push}$ is applied $r-\ell+d$ times and $\alg{Pop}$ is applied $r-\ell$ times. For a chain with a cipher entry, the numbers are $r-\ell$ and $r-\ell-d$. Either way, the net increase in $h$ is $d$.
+
+In the setting of Lemma~\ref{quantum-feistel-ideal-cipher:lem:find}, suppose we have a round entry $w\in J_1$ and a state that stores $B$. We define a test that decides whether $\outp(w)$ is free in $J_1$. By part \ref{quantum-feistel-ideal-cipher:r:big} of that lemma, each $\alpha_Z$ contains the cipher entry or two consecutive round entries, which means that every component of an entry of $Z\setminus\alpha_Z$ is a sum of coordinates off $\alpha_Z$ and components of entries of $\alpha_Z$. Fix a choice of these expressions that depends only on the positions. The test $u^w$ is defined to have a $1$ at $\outp(w)$ and at the components of the sets $Z\setminus\alpha_Z$ whose expression contains $\outp(w)$, and a $0$ at all other registers.
+
+\begin{procedure}[$\Gre$ and $\Gid$]\label{quantum-feistel-ideal-cipher:proc:G}
+Instruction \ref{quantum-feistel-ideal-cipher:G:loop} runs the strong closure procedure, instruction \ref{quantum-feistel-ideal-cipher:G:replay} erases its work registers using the flags, and instruction \ref{quantum-feistel-ideal-cipher:G:find} erases the flags using Lemma~\ref{quantum-feistel-ideal-cipher:lem:find}.
+\begin{enumerate}[label=\arabic*.,ref=\arabic*]
+\item\label{quantum-feistel-ideal-cipher:G:flag} Flip the flags of the occupied cells.
+\item\label{quantum-feistel-ideal-cipher:G:loop} For $j=1,\dots,s$: $\mu^j\gets\mu^j\xor f_\mu(\SSS)$, where $\SSS$ is the set of occupied cells and $f_\mu(\SSS)$ is the record of the first partial chain found by $\alg{Detect}(\SSS)$ that has length greater than $a$ or a cipher entry, and $0$ if there is none. If $\mu^j\ne0$, run $\alg{Complete}$ with $\mu^j$ and $\nu^j$.
+\item\label{quantum-feistel-ideal-cipher:G:replay} $(\mu^j,\nu^j)_j\gets(\mu^j,\nu^j)_j\xor(\tilde\mu^j,\tilde\nu^j)_j$. Here $\SSS_0$ is the set of occupied cells with flag $1$, $\tilde\mu^j=f_\mu(\SSS_{j-1})$, $\tilde\nu^j$ is $0$ if $\tilde\mu^j=0$ and otherwise lists by position the further cells that are found by following $r+1$ edges forwards among all occupied cells from the vertex at which $\tilde\mu^j$ was found, and $\SSS_j$ is the union of $\SSS_{j-1}$ and these cells.
+\item\label{quantum-feistel-ideal-cipher:G:list} $\Lambda\gets\Lambda\xor f_\Lambda$, where $f_\Lambda$ lists the records of the distinct complete chains found by $\alg{Detect}$ on all occupied cells, or the first $s$ of them if there are more.
+\item\label{quantum-feistel-ideal-cipher:G:find} Flip the flags of a set of cells that is computed from $\Lambda$ and the labels as follows, in the real mode for $\Gre$ and in the ideal mode for $\Gid$. For each chain $Z$ in $\Lambda$ and each $j$, make the uniformity test that has a $1$ exactly at the components in which $x_j$ occurs, and regard $x_j$ as a free coordinate if the outcome is $\yes$. Choose subpaths $\alpha_Z$ as in Lemma~\ref{quantum-feistel-ideal-cipher:lem:find}, by a fixed rule, and form $J_1$. For each round entry $w\in J_1$ make the uniformity test $u^w$, and let $J_2$ be $J_1$ without the $w$ with outcome $\yes$. The set is $J_2$ for $\Gre$, and for $\Gid$ it is the least superset of $J_2$ that contains all cells of each chain in $\Lambda$ of which it contains $a+1$ cyclically consecutive round cells.
+\item Repeat instruction \ref{quantum-feistel-ideal-cipher:G:list}.
+\end{enumerate}
+\end{procedure}
+We define
+\[\Psi=\Gid^{-1}\,\Gre .\]
+
+\begin{lemma}\label{quantum-feistel-ideal-cipher:lem:G}
+Let $(y,D)$, $(y,S)$ and $(y,B)$ be the reduced, the least closed and the least strongly closed member of a class, and let $|B|\le s$. Then $\Gre$ maps $\Rep(y,D)$ bijectively onto $\Rep(y,B)$, and $\Gid$ maps $\Rep(y,S)$ bijectively onto $\Rep(y,B)$. In these executions at most $s$ cells are occupied at any time.
+\end{lemma}
+\begin{proof}
+Let the initial state represent $(y,A)$ with $A\in\{D,S\}$.
+
+\step{Instructions \ref{quantum-feistel-ideal-cipher:G:loop} and \ref{quantum-feistel-ideal-cipher:G:replay}.} We claim that after each iteration the state stores an intermediate database $G$ of the strong closure procedure for $A$, $h=d\gamma(G)$, and the work words hold $0$. The chains of $G$ are $(b+2)$-admissible, so $f_\mu$ finds a chain $Z$ to be completed if there is one. By Lemma~\ref{quantum-feistel-ideal-cipher:lem:least}\ref{quantum-feistel-ideal-cipher:l:full} the procedure ends with $|B|\le s$ entries, so there are enough empty cells and $h\le L$ throughout. After instruction \ref{quantum-feistel-ideal-cipher:co:take} of $\alg{Complete}$ the new cells hold $0$. The words obtained by $\alg{Pop}$ and the remaining uniform spare registers are linearly independent modulo $\spn G$, so $\alg{Complete}$ completes $Z$ over $\spn A$ and leaves the spare registers fresh. After $s$ iterations the state stores $\scl(A)$, which is isomorphic to $B$. An entry stays in its cell once it is written, so by induction $\SSS_j$ is the set of cells that are occupied after iteration $j$, and instruction \ref{quantum-feistel-ideal-cipher:G:replay} sets all $\mu^j$ and $\nu^j$ to $0$.
+
+\step{Instruction \ref{quantum-feistel-ideal-cipher:G:find}.} The first tests identify the free coordinates, by Lemma~\ref{quantum-feistel-ideal-cipher:lem:wit}. If the outcome of $u^w$ is $\yes$, then $\outp(w)$ is free in $J_1$. Conversely, if $\outp(w)$ is free in $J_1$, take a functional on $\spn{J_1}$ that shows this and extend it by $0$ on the coordinates off the subpaths, using Lemma~\ref{quantum-feistel-ideal-cipher:lem:free}\ref{quantum-feistel-ideal-cipher:f:dual}; its values on the components are given by $u^w$. So the computed set is $A$ by Lemma~\ref{quantum-feistel-ideal-cipher:lem:find}, and all flags become $0$. Bijectivity follows from Lemma~\ref{quantum-feistel-ideal-cipher:lem:count}\ref{quantum-feistel-ideal-cipher:c:inv}.
+\end{proof}
+
+\subsection{Completing chains with queries to the cipher}\label{quantum-feistel-ideal-cipher:sec:open}
+The register of the simulator consists of the round table with its flags, the stack, the work words and the work registers. The simulator has no access to the cipher except by the instruction $\alg{QueryE}$, which is equal to its inverse and makes a forward or inverse cipher query with given key, query words and response words. In $\Simu^E$ this is a query to $E$, and a controlled query is implemented by the method of the remark after Definition~\ref{quantum-feistel-ideal-cipher:def:qp}, with $d$ more words that start and end with the value $0$. The test circuits below execute the instruction as $\alg{Query}$ on the cipher table. The simulator queries the cipher at every point determined by two entries of the first two or the last two rounds, so that it can follow a chain through a cipher entry.
+
+\begin{definition}[Outer pair]\label{quantum-feistel-ideal-cipher:def:outer}
+An ordered pair $\pi$ of round cells is \emph{outer} if the cells are occupied with tags $(1,k),(2,k)$ or $(r,k),(r-1,k)$ for some $k$. Let $w,w'$ be their entries. The \emph{cipher point of $\pi$} is $(+,k,(\outp(w)+\inp(w'),\inp(w)))$ in the first case and $(-,k,(\inp(w),\outp(w)+\inp(w')))$ in the second.
+\end{definition}
+Equivalently, this point is the left point of the vertex of level $0$ (respectively, the right point of the vertex of level $r$) that is joined to the vertex between $w$ and $w'$ by an edge given by $w$. If the round table contains a database, distinct outer pairs have distinct cipher points. We reserve $d$ work words $\eta_\pi$ for each ordered pair $\pi$. The instruction $\alg{Check}(\pi)$ does nothing if $\pi$ is not outer. On an outer pair, it computes the vectors of the cipher point in work words, applies $\alg{QueryE}$ with response words $\eta_\pi$, and then erases the vectors. In the process, it makes the cipher query of $\alg{CheckFwd}$ or $\alg{CheckBwd}$ in \cite[Section~4.2]{DKT16} and adds the answer to $\eta_\pi$. For a set $\SSS$ of round cells, the algorithm $\alg{SimDetect}(\SSS)$ is $\alg{Detect}(\SSS)$ with a change in how it follows an edge at a cipher point: having reached the point through an outer pair $\pi$, it takes $\eta_\pi$ as the answer. All cells listed in its records are round cells.
+
+The positions of the round entries on a chain determine whether it is completed by a forward query, an inverse query or no query.
+\begin{definition}[Cyclic intervals]\label{quantum-feistel-ideal-cipher:def:int}
+Let $\JJ$ be the set of all sets of at least $a$ and at most $b$ cyclically consecutive positions in $\{1,\dots,r\}$, called \emph{cyclic intervals}. An element of $\JJ$ \emph{wraps around} if it contains $1$ and $r$. Otherwise it has the form $\{i,\dots,j\}$, and it is \emph{low} if $j\le r-d$ and \emph{high} otherwise.
+\end{definition}
+A high element has $i>d$, so it is low with respect to the reversed order of the rounds. All procedures and proofs are written out for the low case. One obtains the high case by reversing the order of the rounds and using inverse queries.
+
+\begin{procedure}[$\alg{SimComplete}$]\label{quantum-feistel-ideal-cipher:proc:complete2}
+The register $\mu$ records the round entries on a partial chain $Z$, and their positions form a set $I\in\JJ$ with $|I|>a$. Run $\alg{Complete}$ with instructions \ref{quantum-feistel-ideal-cipher:co:take} and \ref{quantum-feistel-ideal-cipher:co:write} restricted to positions $i\ge1$, and with instruction \ref{quantum-feistel-ideal-cipher:co:draw} changed as follows.
+\begin{itemize}
+\item If $I$ wraps around, the expressions use the words $\eta_\pi$ of the first outer pair $\pi$ in $\mu$.
+\item If $I=\{i,\dots,j\}$ is low, add the expressions of $x_{i-1},\dots,x_{j+1}$ to $\xi_{i-1},\dots,\xi_{j+1}$, apply $\alg{Pop}$ to the other $\xi_l$ with $l\notin\{r,r+1\}$, and apply $\alg{QueryE}$ forwards with query words $(\xi_0,\xi_1)$ and response words $(\xi_r,\xi_{r+1})$.
+\end{itemize}
+\end{procedure}
+
+\begin{procedure}[$\alg{CompleteAll}$]\label{quantum-feistel-ideal-cipher:proc:close}
+The query register holds a round point $z$.
+\begin{enumerate}[label=\arabic*.,ref=\arabic*]
+\item Flip the flags of the occupied round cells.
+\item\label{quantum-feistel-ideal-cipher:cl:leaf} Run instructions \ref{quantum-feistel-ideal-cipher:q:look} and \ref{quantum-feistel-ideal-cipher:q:occ} of $\alg{Query}$ for $z$ on the round table, with work registers $p',\beta'$. Flip $\beta'$ if cell $p'$ has flag $0$. Add to $p'$ the index of the first cell that matches $z$.
+\item\label{quantum-feistel-ideal-cipher:cl:probe} Run $\alg{Check}(\pi)$ for all pairs $\pi$.
+\item\label{quantum-feistel-ideal-cipher:cl:loop} For $j=1,\dots,s$: $\mu^j\gets\mu^j\xor f'_\mu(\SSS)$, where $\SSS$ is the set of occupied round cells and $f'_\mu(\SSS)$ is the first record found by $\alg{SimDetect}(\SSS)$ that has more than $a$ and at most $b$ cells, and $0$ if there is none. If $\mu^j\ne0$, run $\alg{SimComplete}$ with $\mu^j$ and $\nu^j$, and then run $\alg{Check}(\pi)$ once for each pair $\pi$ that contains a cell listed in $\nu^j$; these are $O(s)$ instructions, whose cells are selected by $\nu^j$.
+\item\label{quantum-feistel-ideal-cipher:cl:replay} Run instruction \ref{quantum-feistel-ideal-cipher:G:replay} of Procedure~\ref{quantum-feistel-ideal-cipher:proc:G} on the round table with $f'_\mu$ in place of $f_\mu$, edges followed as in $\alg{SimDetect}$, and the first cell that matches $z$ added to $\SSS_0$.
+\item\label{quantum-feistel-ideal-cipher:cl:unprobe} Run $\alg{Check}(\pi)$ for all pairs $\pi$.
+\end{enumerate}
+\end{procedure}
+
+\begin{lemma}\label{quantum-feistel-ideal-cipher:lem:close}
+Let $z$ be a round point and $(y,S)$ the least closed member of a class. Let $\cl(S[z])$ have at most $s$ round entries, at most $s$ complete chains and at most $e_0$ cipher entries, where $e_0+s^2\le s'$. Then $\alg{CompleteAll}$ maps a state that represents $(y,S)$ to a state that represents $(y,B)$ for a closure $B$ of $S[z]$, except that the cells of the round entries of $S$ have flag $1$. At most $e_0+s^2$ cipher cells are occupied at any time.
+\end{lemma}
+\begin{proof}
+After instruction \ref{quantum-feistel-ideal-cipher:cl:leaf} the state stores $S[z]$, and $p'=\beta'=0$. Let $G$ be an intermediate database of the closure procedure for $S[z]$. It is an extension of $S$ over $\spn S$ with no boundary cipher entry, so its partial chains have length at most $b$ by Lemma~\ref{quantum-feistel-ideal-cipher:lem:ext}, and every cipher entry of $G$ lies in $S$ or on a complete chain. By Lemmas~\ref{quantum-feistel-ideal-cipher:lem:least}\ref{quantum-feistel-ideal-cipher:l:core} and~\ref{quantum-feistel-ideal-cipher:lem:free}\ref{quantum-feistel-ideal-cipher:f:leaf}, no cipher entry of $G$ is useless. For a set $\Omega$ of outer pairs, the \emph{invariant for $(G,\Omega)$} is the following condition.
+\begin{itemize}
+\item The state stores a database $G\cup G'$, where $G'$ has one entry for each cipher point of a pair in $\Omega$ at which $G$ is not defined, and $h=d\gamma(G)$.
+\item The vectors of the answers of $G'$ at these points are linearly independent modulo $\spn G$.
+\item For $\pi\in\Omega$ the words $\eta_\pi$ hold the answer at the cipher point of $\pi$, and all other work words hold $0$.
+\end{itemize}
+
+\step{The instruction $\alg{Check}(\pi)$.} Let the invariant hold for $(G,\Omega)$, and let $\pi$ be outer with cipher point $z'$, which lies in $\spn G$. We apply Lemma~\ref{quantum-feistel-ideal-cipher:lem:qsym} to the cipher query.
+\begin{itemize}
+\item If $G$ is defined at $z'$, the answer side is not uniform at any time, so the query keeps the entry and adds the answer to $\eta_\pi$.
+\item If $G$ is not defined at $z'$ and $\pi\notin\Omega$, then no entry of $G'$ matches $z'$, so the query adds an entry, and keeps it by Lemma~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:U:span}.
+\item If $G$ is not defined at $z'$ and $\pi\in\Omega$, the answer side is not uniform before the query and is uniform once $\eta_\pi=0$, so the query removes the entry.
+\end{itemize}
+Thus $\alg{Check}(\pi)$ preserves the invariant and adds $\pi$ to $\Omega$ or removes it from $\Omega$.
+
+\step{Detection.} Let $\Omega$ contain all outer pairs. The answer of an entry of $G'$ determines a vertex of level $0$ or $r$, and $G$ is not defined at the round point among the left and right points of this vertex. So $\alg{SimDetect}$ finds the round entries on every chain of $G$ that has round entries at two positions $i,i+1$, and no other records. Since $a\ge2$, this includes all chains of length greater than $a$, and $f'_\mu$ finds a partial chain $Z$ of length greater than $a$ if there is one.
+
+\step{Completion.} Let $I\in\JJ$ be the set of positions of the round entries on $Z$. If $I$ wraps around, $\alg{SimComplete}$ completes $Z$ as in the proof of Lemma~\ref{quantum-feistel-ideal-cipher:lem:G}. Let $I=\{i,\dots,j\}$ be low. If $i=1$, the query is made at the cipher point of a pair in $\Omega$, and it keeps the entry by Lemma~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:U:span}. This entry lies on $Z$ if it belongs to $G$. Otherwise it belongs to the new database instead of $G'$, and its answer provides the vectors that are assigned to $x_r,x_{r+1}$ in Definition~\ref{quantum-feistel-ideal-cipher:def:compl}. If $i>1$, then $Z$ has no cipher entry and the content of $\xi_0$ is outside $\spn{G\cup G'}$, so the query adds an entry and keeps it. In all cases $Z$ is completed over $\spn S$, $h$ increases by $d$, and the invariant holds for the new database and the same $\Omega$. The new outer pairs are those that contain a new cell.
+
+\step{Conclusion.} By Corollary~\ref{quantum-feistel-ideal-cipher:cor:uniq} and the bounds on $\cl(S[z])$, there are at most $s$ completions, there are enough empty cells in both tables, and $h\le L$ throughout. So after instruction \ref{quantum-feistel-ideal-cipher:cl:loop} the invariant holds for a closure $B$ of $S[z]$ and the set of all outer pairs. The words $\eta_\pi$ do not change while $\pi\in\Omega$, so instruction \ref{quantum-feistel-ideal-cipher:cl:replay} sets all $\mu^j,\nu^j$ to $0$. After instruction \ref{quantum-feistel-ideal-cipher:cl:unprobe} the invariant holds for $(B,\emptyset)$.
+\end{proof}
+
+\subsection{Erasing the flags}
+After $\alg{CompleteAll}$, the flags still show which round entries were there before the query. Lemma~\ref{quantum-feistel-ideal-cipher:lem:find} recovers that set from the free coordinates. But some coordinates occur in a cipher cell. Unable to test them there, the simulator tentatively undoes the completion, erasing its own copy of the cipher's answer by a query. If that answer is uniform, the compressed oracle removes the cipher entry, and the simulator's remaining tests are all on its own words.
+\begin{definition}[Tested coordinates, end coordinates]\label{quantum-feistel-ideal-cipher:def:tested}
+For a complete chain $Z$ and $I\in\JJ$, a subpath \emph{has the round positions} $I$ if it contains the round entries at the positions in $I$ and no others; let $\alpha(I)$ be the least such subpath. The \emph{tested} coordinates are those off $\alpha(I)$, without $x_r,x_{r+1}$ if $I$ is low and without $x_0,x_1$ if $I$ is high. The \emph{end coordinates} are the two coordinates on $\alpha(I)$ that are off its set of inner vertices.
+\end{definition}
+If $I$ begins with $i$ and ends with $j$, and $w_l$ is the entry of position $l$, the end coordinates are
+\begin{equation}\label{quantum-feistel-ideal-cipher:eq:end}
+x_{i-1}=\outp(w_i)+x_{i+1},\qquad x_{j+1}=\outp(w_j)+x_{j-1}.
+\end{equation}
+
+\begin{procedure}[$\alg{Undo}(Z,I)$]\label{quantum-feistel-ideal-cipher:proc:cut}
+A work register records the round entries of $Z$, and $\xi^Z_0,\dots,\xi^Z_{r+1}$ are work words. Run instruction \ref{quantum-feistel-ideal-cipher:co:erase} of $\alg{Complete}$ with the words $\xi^Z$. Add to the words of the round entries at positions outside $I$ the sums of the $\xi^Z_l$ given by \eqref{quantum-feistel-ideal-cipher:eq:chain}. If $I$ is low, apply $\alg{QueryE}$ forwards with query words $(\xi^Z_0,\xi^Z_1)$ and response words $(\xi^Z_r,\xi^Z_{r+1})$. If $I$ wraps around, make no query.
+\end{procedure}
+
+\begin{procedure}[$\alg{EraseFlags}$]\label{quantum-feistel-ideal-cipher:proc:rec}
+Run the following instructions, flip the flags of the cells in the set held by the work register $R$, and run the inverses of the instructions in reverse order.
+\begin{enumerate}[label=\arabic*.,ref=\arabic*]
+\item\label{quantum-feistel-ideal-cipher:rc:list} $\Lambda\gets\Lambda\xor f'_\Lambda$, where $f'_\Lambda$ lists the records of the distinct chains of length $r$ found by $\alg{Detect}$ on the occupied round cells, or the first $s$ of them.
+\item\label{quantum-feistel-ideal-cipher:rc:try} For each $Z$ in $\Lambda$ and each $I\in\JJ$: run $\alg{Undo}(Z,I)$, flip a bit $\beta_{Z,I}$ if the uniformity tests for the words $\xi^Z_l$ of all tested coordinates have the outcome $\yes$, and run $\alg{Undo}(Z,I)^{-1}$.
+\item\label{quantum-feistel-ideal-cipher:rc:cut} For each $Z$ with $\beta_{Z,I}=1$ for some $I$, let $I_Z$ be the first such set of least size. Run $\alg{Undo}(Z,I_Z)$, and add to the words $\xi^Z_l$ of the two end coordinates the right sides of \eqref{quantum-feistel-ideal-cipher:eq:end}, taken from the cells of $w_i,w_j$ and the words $\xi^Z$.
+\item\label{quantum-feistel-ideal-cipher:rc:leaf} $R\gets R\xor R_3$. Here $R_1$ is the set of occupied round cells other than those at positions outside $I_Z$ of the chains $Z$ for which $I_Z$ is defined; $R_2$ is the set of cells in $R_1$ for whose output part the uniformity test has the outcome $\no$; and $R_3$ is the least superset of $R_2$ that contains all cells of each chain in $\Lambda$ of which it contains $a+1$ cyclically consecutive cells.
+\end{enumerate}
+\end{procedure}
+
+\begin{lemma}\label{quantum-feistel-ideal-cipher:lem:rec}
+Let $z$, $y$, $S$, $B$ and $e_0$ be as in Lemma~\ref{quantum-feistel-ideal-cipher:lem:close}. On a state that represents $(y,B)$ except that the cells of the round entries of $S$ have flag $1$, $\alg{EraseFlags}$ sets all flags to $0$ and changes nothing else. At most $e_0$ cipher cells are occupied at any time.
+\end{lemma}
+\begin{proof}
+By Lemma~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:cv:unc} it suffices to show that $R_3$ is the set of cells of the round entries of $S$. Since $B$ is closed, $\Lambda$ lists the complete chains of $B$. Again by Lemma~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:cv:unc}, instruction \ref{quantum-feistel-ideal-cipher:rc:try} changes only the bits $\beta_{Z,I}$. Let $\ZZ$ and $J_1$ be as in Lemma~\ref{quantum-feistel-ideal-cipher:lem:find}, case \ref{quantum-feistel-ideal-cipher:r:sim}, for the subpaths $\alpha_Z$ chosen below.
+
+\step{Instruction \ref{quantum-feistel-ideal-cipher:rc:try}.} Before the cipher query in $\alg{Undo}(Z,I)$, the words $\xi^Z_l$ hold the coordinates of $Z$, the round cells of $Z$ outside $I$ hold $0$, and only coordinates on $\alpha(I)$ occur in the entries of $\alpha(I)$. If $I$ wraps around, $\alpha(I)$ is the only subpath with the round positions $I$, and for a tested coordinate $\xi^Z_l$ is uniform if and only if $x_l$ is a free coordinate. Let $I=\{i,\dots,j\}$ be low. Then $x_r,x_{r+1}$ are off $\alpha(I)$. The query finds the cipher entry $e$ of $Z$, whose answer side is not uniform by Lemma~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:U:span}, and sets $\xi^Z_r=\xi^Z_{r+1}=0$. It removes $e$ if and only if $x_r$ and $x_{r+1}$ are free coordinates; in either case the output part of its cell still holds $(x_r,x_{r+1})$. So for a tested coordinate, $\xi_l^Z$ is uniform if and only if $x_l$ is a free coordinate and, for $l\in\{0,1\}$, $e$ was removed.
+\begin{itemize}
+\item If $i>1$, then $x_0$ is tested and $\alpha(I)$ is the only subpath with the round positions $I$. So $\beta_{Z,I}=1$ if and only if $\alpha(I)$ is supporting, and then $e$ is removed.
+\item If $i=1$, there is a second subpath $\alpha'\supseteq\alpha(I)$, which contains $e$, and the tested coordinates are those off $\alpha'$. So $\beta_{Z,I}=1$ if and only if $\alpha'$ is supporting, and then $e$ is removed if and only if $\alpha(I)$ is supporting.
+\end{itemize}
+In all cases, $\beta_{Z,I}=1$ if and only if some supporting subpath has the round positions $I$, and then the entries of $Z$ that $\alg{Undo}$ neither erases nor removes are those of the least such subpath.
+
+\step{Instruction \ref{quantum-feistel-ideal-cipher:rc:cut}.} By Lemma~\ref{quantum-feistel-ideal-cipher:lem:find}\ref{quantum-feistel-ideal-cipher:r:big}, $I_Z$ is defined exactly for $Z\in\ZZ$, and the least supporting subpath $\alpha_Z$ with the round positions $I_Z$ is minimal among the ideal supporting subpaths. By induction over $\ZZ$, the operations on words for $Z'\in\ZZ$ are additions and exchanges that read only $\xi^{Z'}$ and cells of $Z'$ and change only $\xi^{Z'}$ and cells of $Z'\setminus\alpha_{Z'}$. By Lemma~\ref{quantum-feistel-ideal-cipher:lem:free}\ref{quantum-feistel-ideal-cipher:f:gap} they commute with the additions for another chain $Z\in\ZZ$, and they do not involve the cipher cell of $Z$. So by Lemma~\ref{quantum-feistel-ideal-cipher:lem:conv}\ref{quantum-feistel-ideal-cipher:U:span} the query for $Z$ removes $e$ under the same condition as in instruction \ref{quantum-feistel-ideal-cipher:rc:try}.
+
+\step{Instruction \ref{quantum-feistel-ideal-cipher:rc:leaf}.} After instruction \ref{quantum-feistel-ideal-cipher:rc:cut} the cells of $J_1$ are unchanged, and every other word outside the query and response registers holds a vector of an inner vertex of some $\alpha(I_Z)$, a coordinate off some $\alpha_Z$, the content of a uniform spare register of the initial state, or $0$. If the output part of a cell in $R_1$ is uniform, its entry is useless in $J_1$. Conversely, let $w\in J_1\setminus S$. By Lemma~\ref{quantum-feistel-ideal-cipher:lem:find}\ref{quantum-feistel-ideal-cipher:r:leaf}, the coefficient of the boundary variable of $w$ vanishes on $K$, on the inner vertices and on all components of $J_1$ other than this variable. Restrict it to the span of $\spn{J_1}$ and the vertices of the $\alpha_Z$, and extend it by $0$ on the coordinates off the $\alpha_Z$, using Lemma~\ref{quantum-feistel-ideal-cipher:lem:free}\ref{quantum-feistel-ideal-cipher:f:dual}, and on the spare contents. This shows that the cell of $w$ is not in $R_2$. Now Lemma~\ref{quantum-feistel-ideal-cipher:lem:find}\ref{quantum-feistel-ideal-cipher:r:back} applies.
+\end{proof}
+
+\subsection{The ideal world}
+\begin{procedure}[Simulator, $\Oid$]\label{quantum-feistel-ideal-cipher:proc:sim}
+Let $\alg{Decomp}$ be $\alg{CompleteAll}$ followed by $\alg{EraseFlags}$.
+\begin{itemize}
+\item An invocation of the simulator runs $\alg{Decomp}$, adds to $p'$ the index of the first round cell that matches $z$, adds the answer side of cell $p'$ to $y_0$, adds the index to $p'$ again, and runs $\alg{Decomp}^{-1}$.
+\item In the initial state of the simulator the round table is in the state $\rep\ket\emptyset$, and all other registers hold $0$.
+\item The test circuit $\Oid$ invokes the simulator for a round point, and runs $\alg{Query}$ on the cipher table with query words $\zeta$ and response words $y$ for a cipher point.
+\end{itemize}
+\end{procedure}
+An invocation has the structure of a compressed oracle \cite[Section~3]{Zha19}, in that it decompresses at $z$, copies the answer, and compresses again. The number $q_E$ of instructions $\alg{QueryE}$ in an invocation satisfies $2s^2\le q_E=O(s^2)$. Put $s'=q(q_E+1)$.
+
+\begin{lemma}\label{quantum-feistel-ideal-cipher:lem:ideal}
+Let $z$ be any query point, and let $(y,S)$ and $(y',S')$ be the least closed members of classes $\cls$ and $\tau\cls$. Then $\tau(y,\cl(S[z]))$ is isomorphic to $(y',\cl(S'[z]))$. If $|\cl(S[z])|\le s$, then $\Oid$ maps $\Rep(y,S)$ into $\Rep(y',S')$, and at most $s+s^2$ cipher cells are occupied at any time.
+\end{lemma}
+\begin{proof}
+The first claim follows from Lemmas~\ref{quantum-feistel-ideal-cipher:lem:least}\ref{quantum-feistel-ideal-cipher:l:z} and~\ref{quantum-feistel-ideal-cipher:lem:tau}. Let $z$ be a round point. Every complete chain has its own cipher entry, so Lemmas~\ref{quantum-feistel-ideal-cipher:lem:close} and~\ref{quantum-feistel-ideal-cipher:lem:rec} apply with $e_0=s$. Hence $\alg{Decomp}$ maps $\Rep(y,S)$ into $\Rep(y,\cl(S[z]))$ and $\Rep(y',S')$ into $\Rep(y',\cl(S'[z]))$. The three middle instructions apply $\tau$, and the claim follows from Lemma~\ref{quantum-feistel-ideal-cipher:lem:count}\ref{quantum-feistel-ideal-cipher:c:inv}; the execution of $\alg{Decomp}^{-1}$ is an execution of $\alg{Decomp}$ on $\Rep(y',S')$ in reverse. Let $z$ be a cipher point. Then $\cl(S[z])=S[z]$, and Lemma~\ref{quantum-feistel-ideal-cipher:lem:qsym} applies because $S$ has no useless entry. So $\alg{Query}$ extends $S$ to $S[z]$, applies $\tau$, which gives a configuration isomorphic to $(y',S'[z])$, and removes the entry at $z$ if and only if its answer consists of free components. This is the case if $S'[z]\ne S'$, and it is not the case if $S'[z]=S'$, because $S'$ has no useless entry.
+\end{proof}

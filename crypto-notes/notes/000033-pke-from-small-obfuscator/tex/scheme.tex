@@ -1,0 +1,58 @@
+\section{Shifting the secret out}\label{sec:ph-scheme}
+
+The scheme we build is a key encapsulation. The sender produces a ciphertext and a session key, and the receiver recovers the key from the ciphertext. Throughout, $+$ on strings is XOR.
+
+\paragraph{Why the usual proof fails.} Sahai and Waters~\cite[Section~5.4]{SW14} have the receiver keep a key $k$ for a pseudorandom function $F$ and publish one obfuscated program. Inside the program, a generator stretches the sender's secret $x$ to the ciphertext $y$. The outputs are $y$ and the session key $F_k(y)$. The proof replaces $y$ by a random string. Almost surely no input leads to this string, so $k$ can be punctured there without changing which function the program computes.
+
+This claim concerns all inputs at once, and a procedure for checking it could be used to break the generator, as Liu and Zhandry point out for a related scheme~\cite[Section~1.5]{LZ17}. The same difficulty is apparent from our design rule. The program has to carry all of $k$ to every node, because it does not know $y$ before it has finished reading $x$.
+
+\paragraph{Small steps.} If reading each bit of $x$ immediately fixed the next piece of $y$, the program could walk towards $y$. But an eavesdropper running that program could recover $x$ bit by bit. Our alternative is to use many programs and have each of them change so little that its input is already most of its result.
+
+The sender maintains a \emph{word}, which at first is $x$. A step drops the word's first bit $b$ and appends a \emph{block} $\beta$, computed as a pseudorandom function of the whole word:
+\[bp\ \longrightarrow\ p\beta .\]
+The program for this step reads only the overlap $p$. It stores one key for the old words and one for the new. In the course of reading $p$, it walks down the old key's tree to both $0p$ and $1p$, and down the new key's tree to $p$. At the leaf it computes a block for each value of $b$ and takes the last few steps to $p\beta$. The ciphertext is the word that is left after every bit of $x$ has been shifted out.
+
+\paragraph{Tags.} The last program reads a prefix of the ciphertext, so it can be run by an eavesdropper as well as by the sender, and it must not output the session key in the clear. We assign a pseudorandom \emph{tag} to every word. A step outputs the new block and the new word's tag, encrypted with the old word's tag as a one-time pad. One more program, $\ProgStart$, returns the tag of any $x$. The tag of the ciphertext is the session key, as illustrated in Figure~\ref{fig:chain}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\node[box,text width=1.6cm] (w0) at (3.0,0) {$x_0\,x_1\,x_2$\\[3pt] tag $t_0$};
+\node[box,text width=1.6cm] (w1) at (6.8,0) {$x_1\,x_2\,y_0$\\[3pt] tag $t_1$};
+\node[box,text width=1.6cm] (w2) at (10.6,0) {$x_2\,y_0\,y_1$\\[3pt] tag $t_2$};
+\node[box,text width=1.6cm,fill=black!10] (w3) at (14.4,0) {$y_0\,y_1\,y_2$\\[3pt] tag $t_3$};
+\draw[arr] (0.2,0) -- (w0.west);
+\draw[arr] (w0.east) -- (w1.west);
+\draw[arr] (w1.east) -- (w2.west);
+\draw[arr] (w2.east) -- (w3.west);
+\node[note] at (1.05,0.32) {$\ProgStart$};
+\node[note] at (1.05,-0.32) {at $x_0x_1x_2$};
+\node[note] at (4.9,0.32) {$\ProgStep_0$};
+\node[note] at (4.9,-0.32) {at $x_1x_2$};
+\node[note] at (8.7,0.32) {$\ProgStep_1$};
+\node[note] at (8.7,-0.32) {at $x_2y_0$};
+\node[note] at (12.5,0.32) {$\ProgStep_2$};
+\node[note] at (12.5,-0.32) {at $y_0y_1$};
+\node[note] at (3.0,0.92) {sender's secret};
+\node[note] at (14.4,0.92) {ciphertext};
+\node[note] at (14.4,-0.92) {session key};
+\end{tikzpicture}
+\caption{Encapsulation, drawn for three bits. Each program replaces one secret bit $x_i$ by a pseudorandom block $y_i$ and gives the tag of the new word to whoever knows the tag of the old one. The receiver computes the last tag directly.}\label{fig:chain}
+\end{figure}
+
+In outline the scheme looks like this, with keys and blocks of $N$ bits. Each tag is one block longer than the next, since it has to mask both. Constructions~\ref{pke-from-small-obfuscator:obf:con:prog} and~\ref{pke-from-small-obfuscator:obf:con:kem} fill in the details.
+
+\begin{construction}\label{con:kem}
+Let $r=3N$.
+\begin{description}[leftmargin=1.2em]
+\item[Key generation.] Draw keys $k_0,\dots,k_r\in\bits{N}$ of tree pseudorandom functions. The key $k_i$ assigns to each word $w$ of $r-i+iN$ bits a string $\Blk_i(w)$ of $N$ bits and a string $\Tag_i(w)$ of $(r-i+2)N+1$ bits. The public key consists of path-hiding encodings of $r+1$ programs. The program $\ProgStart$ maps $x\in\bits r$ to $\Tag_0(x)$; it also has a hidden branch, described in Section~\ref{sec:ph-branch}. For $i<r$ the program $\ProgStep_i$ maps a word $p$ to the two strings
+\[
+\Tag_i(bp)+\bigl(\beta,\ \Tag_{i+1}(p\beta)\bigr),\qquad\text{where }b\in\{0,1\}\text{ and }\beta=\Blk_i(bp).
+\]
+At a word $p$ the state of $\ProgStep_i$ is $(k_i[0p],k_i[1p],k_{i+1}[p])$, and of $k_0$ the state of $\ProgStart$ keeps only $k_0[p]$.
+\item[Encapsulation.] Draw $x=x_0\cdots x_{r-1}\in\bits r$ and put $t_0=\ProgStart(x)$. For $i=0,\dots,r-1$ run $\ProgStep_i$ on $p=x_{i+1}\cdots x_{r-1}\,y_0\cdots y_{i-1}$, take the string for $b=x_i$, and add $t_i$ to obtain $(y_i,t_{i+1})$. The ciphertext is $y=y_0\cdots y_{r-1}$, and the session key is $t_r$.
+\item[Decapsulation.] Compute $\Tag_r(y)$ from $k_r$.
+\end{description}
+\end{construction}
+
+The receiver's secret is an ordinary symmetric key, and the receiver does not invert anything. An eavesdropper can obtain the session key under the pad $t_{r-1}$, and can obtain that pad under the one before it. She can keep going, but at each step back she has to guess one more bit of $x$. If the blocks were output in the clear, she could compare them with the ciphertext to confirm her guesses one by one. Since they are encrypted like the tags, she has nothing to check against until she reaches $\ProgStart$ with all of $x$.

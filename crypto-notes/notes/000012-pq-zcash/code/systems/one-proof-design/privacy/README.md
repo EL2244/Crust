@@ -1,0 +1,7 @@
+# What the ledger leaks
+
+Programs for Appendix E of [the one-proof design](../../../../notes/systems/one-proof-design.md). Each runs as `python3 NAME.py` with the standard library, and its output is in `NAME.out`.
+
+- `closure.py` writes the wallet and device of Appendix D as symbolic terms, with keys and envelopes as in A.6 of [the sealed-cell design](../../../../notes/systems/sealed-cell-design.md), for four mints, one payment and one joint payment. It computes what 43 observers, and all pairs of them, can value, and compares the keys with the chain of key levels. Signatures, proofs and the KEM are ideal. A link inside a span, the cells that one approval signs, is masked from the change key, and a link between spans from a secret of the session. Three faulty variants serve as controls.
+- `ties.py [N]` runs the appendix's interpreter with tie classes as a simulator, on 32-bit words, for N random programs that hash short slices of keys (100,000 by default, about two core-hours). An attacker calls the cipher on everything that it can guess, and a run fails if the simulator contradicts itself. The second line tests every call block by block, and the others break one rule each. An open call that joins a named class must keep the cipher's value, which the line "name open calls" shows. The test is classical.
+- `bits.py` computes the table of bits, the online budgets when classical calls are charged, and the terms that grow with the honest load.

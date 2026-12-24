@@ -1,0 +1,58 @@
+import Proof.Frodo.Aes
+import Witness.FrodoContracts
+
+/-!
+# Known answers of the terms of AES in the table of the aarch64 products
+
+The round keys are arbitrary bytes, and the answers were computed by two rounds of AES in Python.
+Each check rewrites the transformations to the quick forms proved equal to them, and the kernel
+evaluates the result.
+-/
+
+namespace FrodoAsm.Witness.FrodoTerms
+
+open Frodo Fips197 FrodoContracts
+
+instance (layout table rk by_column n) : Decidable (holds_terms layout table rk by_column n) := by
+  unfold holds_terms; infer_instance
+
+def K : List (BitVec 8) := data 6 176
+
+theorem index_term_known_answers : [index_term K true 258, index_term K false 258] =
+    [[0xa3, 0x9c, 0x3f, 0x8f, 0x0a, 0x2d, 0xb2, 0x27, 0x5b, 0xcc, 0x5c, 0x07, 0xcb, 0xab, 0x76,
+      0xdd],
+     [0xd0, 0xef, 0x00, 0xd0, 0x00, 0x27, 0x9e, 0xb9, 0xdd, 0x45, 0x98, 0x74, 0xb4, 0xc2, 0xb8,
+      0x76]] := by
+  simp only [index_term_words, two_rounds128, CIPHER_rounds,
+    SUBBYTES_eq_table, MIXCOLUMNS_eq_xtimes]
+  decide +kernel
+
+/-- The terms of columns 0 to 2, 32 bytes apart. -/
+theorem mla_column_terms_0_to_2 : exactly (fun table => holds_terms .Mla table K true 3)
+    (List.replicate 16 0 ++ data 7 16 ++
+      [0xc1, 0x58, 0x99, 0xc1, 0x3c, 0x28, 0x14, 0x14, 0x85, 0xcf, 0xcf, 0x4a, 0x62, 0x62, 0xa6,
+       0xc4] ++ data 8 16 ++
+      [0x99, 0xb0, 0x29, 0x99, 0x9f, 0xea, 0x75, 0x75, 0x13, 0x84, 0x84, 0x97, 0xfb, 0xfb, 0x16,
+       0xed] ++ data 9 16)
+    [0, 15, 64, 79] := by
+  simp only [exactly, holds_terms, index_term_words, two_rounds128, CIPHER_rounds,
+    SUBBYTES_eq_table, MIXCOLUMNS_eq_xtimes]
+  decide +kernel
+
+/-- The terms of rows 0 to 4, four at the start of each 128 bytes. -/
+theorem dot_row_terms_0_to_4 : exactly (fun table => holds_terms .Dot table K false 5)
+    (List.replicate 16 0 ++
+      [0x6d, 0xbb, 0xbb, 0xd6, 0x9b, 0x9b, 0xb6, 0x2d, 0x07, 0x09, 0x0e, 0x07, 0x96, 0xe4, 0x72,
+       0x72] ++
+      [0x2a, 0x15, 0x15, 0x3f, 0x9e, 0x9e, 0xb9, 0x27, 0xad, 0xec, 0x41, 0xad, 0x7a, 0xa5, 0xdf,
+       0xdf] ++
+      [0x0f, 0x8a, 0x8a, 0x85, 0x68, 0x68, 0xb8, 0xd0, 0xd1, 0x68, 0xb9, 0xd1, 0x52, 0x95, 0xc7,
+       0xc7] ++ data 7 64 ++
+      [0xa4, 0x52, 0x52, 0xf6, 0xe7, 0xe7, 0x32, 0xd5, 0xda, 0x75, 0xaf, 0xda, 0x7e, 0x54, 0x2a,
+       0x2a] ++ data 8 16)
+    [0, 143] := by
+  simp only [exactly, holds_terms, index_term_words, two_rounds128, CIPHER_rounds,
+    SUBBYTES_eq_table, MIXCOLUMNS_eq_xtimes]
+  decide +kernel
+
+end FrodoAsm.Witness.FrodoTerms

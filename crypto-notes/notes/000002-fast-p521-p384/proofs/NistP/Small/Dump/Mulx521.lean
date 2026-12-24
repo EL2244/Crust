@@ -1,0 +1,7 @@
+import NistP.Small.Main
+import NistP.Small.Dump.Data
+namespace NistP.Small.Dumps
+
+theorem mulx521_ok [Routines] : mulx521.Ok P521 (2 ^ 576) := .plain (by kernel_decide)
+
+end NistP.Small.Dumps

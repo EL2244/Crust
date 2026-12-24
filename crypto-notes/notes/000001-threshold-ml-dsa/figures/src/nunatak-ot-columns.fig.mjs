@@ -1,0 +1,23 @@
+import { figure } from "./kit.mjs";
+export default figure({ alt: "Rows of packed bits for three signers, drawn as long strips of positions. A cheater can test bits at a few positions, a coin opens a few columns of all rows, and together these stay under the number of positions that show nothing. A false result must change a wide set of positions, which the opened columns meet." }, (f) => {
+  const x0 = 112, w = 500, n = 50, cw = w / n, rows = [["signer 1", "secret"], ["signer 2", "secret"], ["signer 3", "secret"], ["opened row $O$", "public"]];
+  const opened = [3, 9, 16, 22, 29, 35, 41, 47], tested = [12, 26, 38];
+  const top = 46, rh = 26, gap = 10;
+  f.text(x0 + w / 2, 16, "$M$ positions, each multiplied by transfers", { anchor: "middle", size: 14, color: "ink2" });
+  rows.forEach(([name, tone], r) => { const y = top + r * (rh + gap);
+    f.text(x0 - 10, y + rh / 2, name, { anchor: "end", size: 14 });
+    f.rect(x0, y, w, rh, { fill: "panel", stroke: "ink3", sw: 1, r: 2 });
+    for (const c of opened) f.rect(x0 + c * cw + 1, y + 1, cw - 2, rh - 2, { fill: "public", r: 1 });
+    if (r === 0) for (const c of tested) f.rect(x0 + c * cw + 1, y + 1, cw - 2, rh - 2, { fill: "budget", r: 1 });
+  });
+  const yb = top + 4 * (rh + gap) + 4;
+  f.rect(x0 + 19 * cw, yb, 14 * cw, rh, { fill: "none", stroke: "ink", sw: 2.5, r: 2 });
+  f.rect(x0, yb, w, rh, { fill: "none", stroke: "ink3", sw: 1, r: 2 });
+  for (const c of [22, 29]) f.rect(x0 + c * cw + 1, yb + 3, cw - 2, rh - 6, { fill: "public", r: 1 });
+  f.text(x0 - 10, yb + rh / 2, "a false $O$", { anchor: "end", size: 14 });
+  f.text(x0 + 26 * cw, yb + rh + 16, "differs at $D$ positions or more", { anchor: "middle", size: 14 });
+  const ly = yb + rh + 46;
+  f.rect(x0, ly - 7, 14, 14, { fill: "public", r: 1 }); f.text(x0 + 22, ly, "opened by the last coin: $P'$", { size: 14 });
+  f.rect(x0 + 250, ly - 7, 14, 14, { fill: "budget", r: 1 }); f.text(x0 + 272, ly, "tested by a cheater: at most 128", { size: 14 });
+  f.text(x0, ly + 26, "any $P = P' + 128$ positions show nothing of the packed bits", { size: 14, weight: 600 });
+});

@@ -1,0 +1,8 @@
+// per-child accumulation work of the product-lane claim, minimum of 20 runs
+use prover::{circuit::*, field::*, hash::prg, prove::*}; use mldsa::{native, *}; use std::time::Instant;
+fn main() { let sh = Shape::parse("11,50,1,1,8,0,382,6,12,46,19,4,13,25,19@40"); for (s, v) in [(native::S65, 5), (native::S87, 5), (native::S65, 6), (native::S87, 6)] { let mut g = Gad::new(s, v, false); g.r.place(&sh); let x = g.r.x.as_ref().unwrap();
+    let p: Vec<F> = prg(&[3; 4], 0, 300).chunks(3).map(|c| F([c[0], c[1], c[2]])).collect(); let e = |a: usize, n: usize| eq_table(&p[a..a + n], F::ONE); let (ej, eb, er, el, n) = (e(30, 8), e(40, g.r.s), e(60, 6), e(70, 6), x.e() + 2); let ph = x.phi(&er, &el);
+    let t = |f: &dyn Fn() -> F| (0..20).map(|_| { let t = Instant::now(); std::hint::black_box(f()); t.elapsed().as_secs_f64() * 1e3 }).fold(1e9, f64::min); let ev = || x.eval(&e(0, 4)[..9], &p[4..8], &[&p[60..66], &p[8..n]].concat(), &ej[..x.nw], &eb, &el);
+    let sc = |mut a: Vec<F>, mut b: Vec<F>| { let mut s = F::ZERO; while a.len() > 1 { s += sc_msg(&a, &b)[1]; (a, b) = (fold1(&a, p[1]), fold1(&b, p[1])); } s };
+    assert!(ev() == prover::verify::bil(&x.lanes(F::ONE, &p, &ej, &eb), &er, &el) && ev() == prover::verify::dot(&x.right(&ph, &ej, &eb), &e(0, n)) && ev() == x.leftw(F::ONE, &p, &ph).iter().fold(F::ZERO, |s, y| s + y.1 * ej[y.0 as usize & 255] * eb[y.0 as usize >> 8]));
+    println!("{} var {v} {:?}: eval {:.2} lanes+rounds {:.2} right+rounds {:.2} | per node phi {:.2} left {:.2} ms", s.k, x.size(), t(&ev), t(&|| sc(e(0, 12), x.lanes(F::ONE, &p, &ej, &eb))), t(&|| sc(e(0, n), x.right(&ph, &ej, &eb))), t(&|| x.phi(&er, &el)[0][0]), t(&|| x.leftw(F::ONE, &p, &ph)[0].1)); } }

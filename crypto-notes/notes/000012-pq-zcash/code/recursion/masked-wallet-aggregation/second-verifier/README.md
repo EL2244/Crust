@@ -1,0 +1,3 @@
+# A second verifier
+
+`verify.py IMAGE LIST SEAL` checks a seal in plain Python, in about twenty seconds. It follows Sections 2 to 4 of [the page](../../../../notes/recursion/masked-wallet-aggregation.md), Sections S1 to S3 of [the supplement](../../../../notes/recursion/masked-wallet-aggregation-layouts.md) and [the description of the files](../circuit/FILES.md), and shares no code with [the first verifier](../../../shared/masked-seal/). It hashes the circuit files, and tests the slot program, the schedule and the parameters on loading. `gf128.py` holds its multiplication. [`../prototype/formats.out`](../prototype/formats.out) has its verdicts.

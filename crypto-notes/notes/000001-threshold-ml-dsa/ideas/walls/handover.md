@@ -1,0 +1,119 @@
+# Resharing a threshold key under unbounded delays
+
+We present a lower bound on resharing a threshold signing key from one committee to its successor when message delays have no known bound. If the premises stated below hold, $`N - 2f`$ parties of the new committee can sign with the key, although $`N - f`$ were supposed to be necessary. With 25 parties, up to $`f = 8`$ of whom may be faulty, the figure is 9 rather than 17. ML-DSA is not the only scheme affected: the bound holds for BLS and Schnorr keys too. In the BLS case a much cheaper workaround exists, encryption to a future signature; hedged ML-DSA signatures make that impossible. A survey of the workarounds and their respective costs follows the bound.
+
+## Late parties and silent parties
+
+Waiting for the $`f`$ faulty parties is not an option for a protocol built to tolerate them. In a committee of 25 with threshold 17, it moves on after 17 answers. When delays are not known to be bounded, the 8 parties it did not wait for could be cheaters keeping quiet or honest parties on slow links, and there is no way for any party to tell which. An adversary that sets the delays opts for the second case. It shuts 8 honest parties out and makes sure the 8 parties it has corrupted are among the 17 that count. Any measure a protocol takes against a silent cheater falls on a late honest party in the same way. The reasoning is the scenario argument of [Dwork, Lynch and Stockmeyer, 1988](https://doi.org/10.1145/42282.42283) (section 4.3).
+
+The consequences are most severe when a key passes from one committee to another. So that clients never need a new public key, the outgoing parties reshare the secret key to the incoming ones whenever the committee changes, and then depart. They depart at a point where up to $`f`$ newcomers have not yet answered, and these newcomers must later be able to sign even though nobody remains to deal them a share. Nothing about this obstacle is peculiar to lattices; BLS and Schnorr keys run into it just the same.
+
+## The bound N − 2f
+
+In a small example there are four new parties and a threshold of three. Party 4 being late, the old parties deal to parties 1, 2 and 3 and stop. Party 3 then crashes. It must remain possible for parties 1, 2 and 4 to sign. Beyond public data, party 4 has only what parties 1 and 2 send it, since party 3 may have been corrupt and sent it nothing. Nothing stops parties 1 and 2 from running the code of party 4 themselves, and a signature meant to need three parties comes out of two.
+
+The trick the adversary plays turns up repeatedly among the [lower bounds](walls.md): it snapshots the parties' state and runs copies of them itself, each behaving as if the others had gone down. In this case the copies are of parties that were never corrupted: their state is public. Figure 1 depicts the same attack with 25 parties.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../figures/bounds-late-parties-dark.svg">
+  <img src="../../figures/bounds-late-parties.svg" width="640" alt="Two runs of a resharing to 25 parties with the same first half: 8 parties are kept late until the old parties stop. In the honest run 8 others then crash, and the remaining 9 sign with the 8 late ones. In the attack the 9 are corrupt and play the 8 late ones from public data on one machine, and the same signature comes out.">
+</picture>
+
+Figure 1. The attack recreates an honest run ($`N = 25`$, $`f = 8`$). $`L`$ is the set of 8 late parties, $`F`$ the 8 that crash and $`Z`$ the other 9, who sign with the late parties. In the first run the members of $`Z`$ are honest; in the second they are corrupt. Until the dashed line, at which the old parties stop, the runs are identical, and past it the late parties contribute nothing secret.
+
+All signing protocols under one fixed key fall within the statement. Apart from its share of that key, each newcomer may hold a personal signature key (a validator key, for example), and what the protocol may do with it is restricted by the premises. The five premises are:
+
+1. From the moment the old parties stop, any $`N - f`$ new parties can sign without them.
+2. The old parties stop even with any $`f`$ new parties still late.
+3. A late party gets by without anything private from the old parties or from the $`f`$ new parties that drop out, and $`f`$ newcomers start out empty, holding nothing but public data and their personal signature keys.
+4. Delays are unbounded; being late does not make a party faulty.
+5. The only use the protocol makes of a party's personal key is to request signatures, and those signatures can be simulated efficiently without the key, in a way the verifier cannot detect. The next section states the conditions for this.
+
+One more rule concerns the verifier: it checks a signature under the committee's key only. If the five premises and this rule hold, an adversary in control of the network and of $`N - 2f`$ new parties forges a signature.<sup>[Lean](../../lean/LowerBounds/Resharing/Statement.lean)</sup> The outcome is an actual forgery attack, not just a limit on what can be proved. With $`N = 3f + 1`$ the attack needs $`f + 1`$ parties (9 of 25, 13 of 37, 34 of 100), while the quorums are 17, 25 and 67. For 25 parties with an ideal joint signer, nine parties manage a forgery and eight fail, whether late shares are published, the threshold is lowered or shares are reconstructed; the attack is blocked by [sealed shares](../test-hidden/obstacles.md#matching-both-thresholds-of-bls), our sketch for ML-KEM, and by old parties that wait.<sup>[measured](../../code/calc/security/attacks-bounds-copies.py)</sup> The [proof](../../proofs/lower-bounds/resharing.md) combines the argument of Figure 1 with an induction on steps.
+
+Because nine exceeds eight, the bound does not enable the $`f`$ corrupt parties that the protocol is designed to tolerate to get a signature on a message no honest party approved. The casualty is the higher threshold. A key that never leaves its committee can tolerate 16 corrupt parties out of 25, but under these premises it is impossible to carry one key across asynchronous committees at full threshold.
+
+Premise 3 deserves two comments. Where faulty parties can deviate arbitrarily, the part of it about parties that drop out loses no generality: a cheater can withhold its private messages to late parties, and the omission goes unnoticed while those parties are late. Members who stay on the committee hold on to their shares and so are not empty, and they push the count up: if the empty newcomers number only $`e \le f`$, it is $`N - f - e`$.
+
+The count shows up in Commonware's library, which in each epoch reshares its BLS key to the next committee. A dealer posts the share of any newcomer that failed to acknowledge it, and 8 revealed shares and 9 corrupt ones then total 17. [Its documentation](https://docs.rs/commonware-cryptography/2026.10.0/commonware_cryptography/bls12381/dkg/feldman_desmedt/index.html) addresses the situation of 8 corrupt and 8 revealed shares. It needs timely links, and directs the reader to a module that does not, one for Golden, a published protocol that encrypts each share to its owner (an approach that appears among the workarounds below). Another effect noted in the documentation is that certificates are hit before the key: with BLS, 8 corrupt and 8 revealed shares add up to 16, and one honest vote then completes a certificate of 17 that should contain nine honest votes.
+
+Restoring late shares offers no escape. [Haven](https://eprint.iacr.org/2021/118) is one of several sharing schemes that set the threshold above $`f + 1`$ and allow a late party to reconstruct its share from $`f + 1`$ other parties. But that lets $`f + 1`$ corrupt parties reconstruct all the shares. The authors of Haven make this argument for secret sharing, and the count $`N - 2f`$ can be found in [Kokoris-Kogias, Malkhi and Spiegelman, 2020](https://eprint.iacr.org/2019/1015) (section 3).
+
+## Premise 5 and hedged ML-DSA signatures
+
+There is a secret that a late party has and the adversary does not: the party's own signature key. If the keys are BLS keys, that secret can keep the threshold intact. A BLS signature is determined by a hash point that is publicly computable before the signature exists. That makes the signature unique, and it is why BLS can yield a [random beacon](../seeds/seeds.md). With the pairing, the old parties are able to encrypt a share to a signature its owner has yet to produce, and the share becomes decryptable as soon as the owner signs. [McFly](https://eprint.iacr.org/2022/433) is a construction of this kind.
+
+Premise 5 rules out this very mechanism. By default ML-DSA signing is hedged, with fresh random bytes mixed into each nonce. The resulting signatures provide no comparable handle, because the point they hash to is tied to that nonce.
+
+Moreover, these signatures admit simulation. Since the adversary acts for the late parties and responds to their hash queries, it is free to fix the response first and program the hash consistently with it. ML-DSA's security proof, in the version corrected by [Barbosa et al., 2023](https://eprint.iacr.org/2023/246) and [Devevey et al., 2023](https://eprint.iacr.org/2023/245), obtains its signatures the same way. The upshot, in the random oracle model, is that the forgery by $`N - 2f`$ parties goes through even when the protocol's code hashes or verifies those signatures, with a loss under $`2^{-147}`$ for $`2^{30}`$ signatures and $`2^{64}`$ hash queries.<sup>[proof](../../proofs/lower-bounds/resharing.md#signatures-as-bytes)</sup> A Lean proof covers this claim for one schedule, with nonces drawn fresh, keys drawn apart from the oracles and uniform matrices, in the cases where $`\mathbf{t}_0`$ is public or the keys are unused.<sup>[Lean](../../lean/LowerBounds/Resharing/Joined/Statement.lean)</sup>
+
+Four conditions of the simulation proof bear on implementation.
+
+- Protocol code may ask for signatures under a party's ML-DSA key but must never read that key, because an ML-DSA key pair doubles as an LWE encryption key.
+- It is the signer that must form the digest $`\mu`$. FIPS 204 lets some other module compute it (Algorithm 7, line 6), and that case lies outside our proof. The danger there is a matrix in common. Consider a late party whose key was dealt on the committee key's matrix. In that situation a holder of the difference between the two keys can convert the late party's signature on the committee's digest: 39 of 40 such signatures convert, and not one converts when the key has a matrix of its own, or when the signer forms $`\mu`$.<sup>[measured](../../code/calc/security/attacks-bounds-copies.py)</sup> Standard FIPS 204 key generation draws a new matrix each time it produces a key.
+- Only hedged signing is allowed. A deterministic signature handed to the old parties in private can be used to mask a share, as its owner is able to regenerate it. Our chain's [vote keys](../../specs/simplex-lists.md) and [identity keys](../../specs/pq-links.md) sign deterministically. For such keys the bound is proved only if the handover leaves them unused; keys that repeat no private signature are covered by [a sketch](../../proofs/lower-bounds/resharing.md#signatures-as-bytes).
+- The simulator cannot run without $`\mathbf{t}_0`$, the portion of the public vector that FIPS 204 places in the secret key. That is why the proof applies to keys whose $`\mathbf{t}_0`$ is public. If MLWE is hard, the proof extends to keys that were generated by their owners with no other party involved and have never been used, with two MLWE terms added to the loss for each such key. Should the old parties know $`\mathbf{t}_0`$ while it is private, or privately possess a few signatures by that key on salted messages, they can mask a share and the bound no longer holds, on the heuristic that the mask stays hidden from anyone who lacks $`\mathbf{t}_0`$.<sup>[estimated](../../proofs/lower-bounds/resharing.md#where-the-bound-fails)</sup> A validator's key will usually have produced public signatures while its $`\mathbf{t}_0`$ stays private. The section on open cases, further down, reports where that case stands.
+
+## Ways around the bound
+
+Each of the five premises, and the rule that the verifier checks only under the committee's key, is a point at which the bound can be circumvented. For all of them except the first there is a small Lean system that omits only that premise and in which the attack fails.<sup>[Lean](../../lean/LowerBounds/Resharing/Witness)</sup> Table 1 lists the known approaches, which form five groups, together with their costs.
+
+### Retaining the old committee or generating a new key
+
+The old parties can stay on until every newcomer holds a share, and in that case a single newcomer who stays silent halts the resharing. This approach is followed by the three Moulins ([majority, helped and unaided](../../terms.md#majority)), by majority [Gyre](../test-opened/gyre.md), which removes incorrect shares by decoding, and by [Graupel](../test-hidden/graupel.md), whose parties all expand one encrypted seed under FHE. [Glaze](../test-hidden/glaze.md), whose signers each give a zero-knowledge proof of their contribution to the test, follows it on small groups for a few committees. In majority Gyre a silent newcomer halts nothing beyond the erasure of old shares and a move from the new ones.
+
+Alternatively, as in Nilas, the parties that will sign can generate a new key themselves. Clients then learn each key from signatures by those parties, while a single silent party among the generators ends it. Generating a new key is not enough to escape the bound, since a fresh key dealt while $`f`$ empty newcomers are late falls to $`N - 2f`$ in the same manner.
+
+A threshold signer can run alongside each validator of a chain and sign finalized blocks under a single [group key](../chain/group-key-on-a-chain.md). For that setting we add a rule under which departing parties stay until the key has arrived. In other words, they stay until public evidence shows that enough honest newcomers hold it. The rule safeguards the key's lifetime without raising its threshold. Resharing does not end the old key either, because enough shares held by a past committee can still sign. Hence [a long-term key needs an end](../across/keys.md).
+
+### Giving the late party private data
+
+Leaving a share, or pieces of it, on private links does not work. The share cannot be checked by others, so a single cheater is then enough to halt signing. The classical approach encrypts each share to its owner and attaches a public proof that the encryption is correct. Its drawback is that the encryption key must be registered before resharing begins, because a newly created key may itself be late. In addition, learning $`N - f`$ of these decryption keys at any later point suffices to read the committee's key from the public record. For discrete logarithms the proof is affordable, with Golden estimating 223 kB and 13.5 seconds per party for a complete key generation among 50 parties (394 kB and 36 seconds in the [proceedings version](https://doi.org/10.1007/978-3-032-35374-0_8)).
+
+[Sealed shares](../test-hidden/obstacles.md#matching-both-thresholds-of-bls), our sketch for ML-KEM, are conjectural and come with no such proof. Instead they rely on cut-and-choose, encoding each share into 160 ciphertexts of which 134 are opened as a test. With the opened pieces in hand, any 8 correct pieces among the 26 unopened ones determine the share. A false dealing therefore needs 19 bad pieces, and the chance that all of them stay unopened is $`\binom{141}{7}/\binom{160}{26} = 2^{-61.4}`$.<sup>[computed](../../code/calc/variants/enrol_costs.py)</sup> Hence a classical cheater's false dealing passes with probability at most $`2^{-61}`$ per run, provided every ciphertext decapsulates (an open question), and any one cheater can abort the run. McFly, for BLS, uses a signature as a decryption key and also belongs in this group.
+
+Proofs on ciphertexts can be avoided by reversing the direction. In enrolment, which precedes a resharing, a candidate deals a pad among the old parties, who later post its share minus the pad. This requires a round that reaches every old party. Otherwise the bound shifts to the old committee.<sup>[proof](../../proofs/lower-bounds/enrolment.md#enrolment-on-links-is-a-key-agreement)</sup> The sketch [enrolled pads](../chain/enrolled-pads.md) is built on a bulletin board whose rules are also only sketched. In it the newcomer encrypts a separate pad to each old party beforehand, so that a false ciphertext harms only its sender.
+
+### Bounding the delays
+
+Commonware's interactive resharing puts a bound on the delays and reveals the shares of late parties, and its documentation states the limit. Long delays with $`f`$ faults lose the key, or, at $`T = 2f + 1`$, leave only one share between it and exposure.
+
+### Changing the verifier
+
+If the verifier checks the parties' signatures directly, as with [lists of votes](../chain/vote-lists.md), then no committee key exists to be forged. The overhead at 17 of 25 is 25 keys and 56 kB.
+
+### Accepting the threshold f + 1
+
+Designs that depend on an honest majority in any case give up little by accepting $`f + 1`$. Their computations run at degree $`f`$, and at that degree $`f + 1`$ shares already fix the key. In asynchronous Gyre, shares are stored at degree no higher than $`2f`$. The shares of $`f`$ late parties may then be opened, and $`f + 1`$ more would still be missing from the $`2f + 1`$ that reconstruct the key.
+
+Table 1. The ways around the bound and the choice to accept it, with the designs that take each.
+
+| Way round | Price | Taken by |
+|-|-|-|
+| A new key, made by the parties that will sign with it | clients learn each key from the parties' signatures, and one silent maker ends it | [Nilas](../test-skipped/nilas.md) |
+| Old parties stay until all newcomers hold shares | one silent newcomer stops the resharing, or in Gyre the erasure of old shares and a move from the new ones | [the three Moulins](../across/keys.md), [majority Gyre](../test-opened/gyre.md), [Graupel](../test-hidden/graupel-keys.md), [Glaze on small groups](../test-hidden/glaze-renewal.md) for a few committees |
+| Leave a share, or pieces of it, on private links | nobody else can check it, so one cheater stops signing | none of our designs |
+| Encrypt each share to its owner, with a public proof | the proof, and long-lived decryption keys | [Golden](https://eprint.iacr.org/2025/1924) for discrete-log keys; sealed shares, a conjecture, for ML-KEM |
+| A signature acts as a decryption key | as for encrypted shares | McFly, for BLS |
+| *Enrolment ahead of a resharing*: a candidate deals a pad among the old parties, who later post its share minus the pad | a round that reaches every old party, or the bound moves to the old committee | none of our designs |
+| The same with one pad for each old party, encrypted by the newcomer, so that a false ciphertext harms only its sender | one post per candidate ahead, and a hash-based proof per dealer | [enrolled pads](../chain/enrolled-pads.md), on a board whose rules are sketches |
+| Bound the delays | long delays with $`f`$ faults lose the key, or, at $`T = 2f + 1`$ where late shares are revealed, leave it one share from exposure | Commonware's interactive resharing, which reveals them and documents this limit |
+| The verifier checks the parties' own signatures | 25 keys and 56 kB at 17 of 25 | [lists of votes](../chain/vote-lists.md) |
+| Accept $`f + 1`$ | the lower threshold | [asynchronous Gyre](../test-opened/gyre-async.md), [majority Moulin for changing committees](../chain/moulin-majority-ahead.md), [Frazil's move on rows](../test-hidden/seed-key-moves.md), [range keys](../chain/range-keys.md), [the stateless signers](../test-opened/stateless.md#key-generation-without-a-clock) |
+
+The literature contains related forms of the rule that departing parties stay until the key has arrived. [APSS, 2005](https://www.cs.cornell.edu/fbs/publications/apssTISS.pdf), proactive secret sharing for asynchronous systems, discards old shares only after $`2f+1`$ servers sign that they have built new ones, a rule it applies also to changes in the set of servers (sections 5 and 6.3). In [DFINITY Team, 2022](https://eprint.iacr.org/2022/087), the voters of the last epoch hold the signing key, a removed replica takes part for one more epoch, and older committees stay active if dealings are missing (sections 8.1 and 8.3). [Levrat, Rambaud and Urban, 2022](https://eprint.iacr.org/2022/619) have the old committee step down on a certificate from a quorum of the new one (section 6.1).
+
+## Other set-ups dealt to a committee
+
+Any set-up that deals secrets to a committee and goes ahead without its silent parties is vulnerable to the same attack, in which $`f`$ honest parties are kept late until the set-up is complete. Where the votes of the $`f`$ excluded honest parties count toward a quorum all the same and carry nothing secret, the adversary can play them. Counted with the adversary's $`f`$ corrupt parties, those votes mean that, at a quorum of $`2f + 1`$, a random beacon value or a timelock opens on the first honest vote. If the set-up dealt to every party, including the late ones, the beacon value can be kept closed until $`f + 1`$ honest votes are out, but not past that point.<sup>[proof](../../proofs/lower-bounds/seeds.md#a-set-up-leaves-f-honest-parties-out); [Lean](../../lean/LowerBounds/Seeds/Statement/Short.lean) for the counts that open the value, and [at 3 of 4](../../lean/LowerBounds/Seeds/Witness/LeftOut.lean) that it stays closed before</sup> The page on [random beacons](../seeds/seeds.md) goes into this in more depth.
+
+## Open cases
+
+Premise 5 says that the ML-DSA signatures of a late party can be simulated without that party's key. A proof exists for keys whose $`\mathbf{t}_0`$ is public and for keys that their owners generated single-handedly and have not yet signed with. Neither case covers a validator's key that has signed in public and keeps $`\mathbf{t}_0`$ private. For such a key the bound holds as well, in the random oracle model, for hedged signing and assuming strong unforgeability, if the protocol's code handles each signature made after the old parties stop only as an unbroken unit, by storing, sending, testing or hashing it.<sup>[proof](../../proofs/lower-bounds/opaque-tokens.md)</sup> With code that reads inside these signatures, the bound can fail if the old parties know $`\mathbf{t}_0`$ or hold a few private signatures.<sup>[estimated](../../proofs/lower-bounds/resharing.md#where-the-bound-fails)</sup> If they have public signatures alone, whether the bound can fail is [open](../../proofs/lower-bounds/resharing.md#where-the-bound-fails) until somewhere between 200,000 and 500,000 of the key's signatures reveal $`\mathbf{t}_0`$ ([Azevedo Oliveira et al., 2025](https://eprint.iacr.org/2024/1373)). Beyond that, the proof does not cover a signer whose digest $`\mu`$ is formed by another module.
+
+## Related pages
+
+- [The resharing bound](../../proofs/lower-bounds/resharing.md): the model, the proofs, the premises one by one, and published protocols. [Lean](../../lean/LowerBounds/Resharing/Statement.lean).
+- [Prepared nonces meet BLS's two thresholds](two-thresholds.md): how silence and corruption combine in one committee.
+- [Keys across designs](../across/keys.md) and [when an old share may go](../across/old-shares.md), for an adversary that passes from one committee to another.
+- [Renewing a key on small groups](../test-hidden/glaze-renewal.md#a-lower-bound-for-refreshing-short-secrets): an extra cost of moving a key, in that each committee holding short pieces exposes one more noisy copy of the key.

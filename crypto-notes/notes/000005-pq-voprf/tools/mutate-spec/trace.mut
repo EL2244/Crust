@@ -1,0 +1,226 @@
+# Constant time at the level of Gen: traces, simulators and views.
+
+## ct-view-inputs | fails | input lengths not public
+@ Spec/Traced/Views.lean
+- lens s.st.inputs, lenV s.st.src
++ (), lenV s.st.src
+! needed: Finalize hashes the inputs, so the trace shows their lengths
+
+## ct-view-used | fails | whether the session is spent is not public
+@ Spec/Traced/Views.lean
+- (s.id, s.used, lenV
++ (s.id, (), lenV
+! needed: Finalize branches on it
+
+## ct-view-check | fails | the fault-check flag is not public
+@ Spec/Traced/Views.lean
+- lenV s.sk, s.check)
++ lenV s.sk, ())
+! needed: BlindEvaluate branches on it
+
+## ct-view-mx | fails | the public matrices are not public
+@ Spec/Traced/Views.lean
+- (shapeServer s, s.key.key.mx)
++ (shapeServer s, ())
+! needed: the verifier branches on values computed from them
+
+## ct-view-ek | fails | the length of the evaluation key is not public
+@ Spec/Traced/Views.lean
+- (s.cx, lenV s.ek.k)
++ (s.cx, ())
+! needed: a loop runs over it
+
+## ct-lenS-zero | fails | lengths of slices are not public
+@ Spec/Leak/Trace.lean
+- (s : Slice α) : ℕ := s.val.length
++ (s : Slice α) : ℕ := 0 * s.val.length
+! needed: absorb loops over its input
+
+## ct-rotate-value | fails | a rotation shows the rotated word
+@ Spec/Leak/Prim.lean
+- U64.rotate_left (x : U64) (s : U32) : Trace := [.see (obs s)]
++ U64.rotate_left (x : U64) (s : U32) : Trace := [.see (obs x ++ obs s)]
+! needed: Keccak rotates the state
+
+## ct-no-tape | fails | the simulator gets no declassified value
+@ Spec/Leak/Sim.lean
+- view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, [])\n
++ view x = view y → f x = ok a → ∃ b, s y [] = ok (b, t x, [])\n
+@ Spec/Leak/Sim.lean
+- view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out a = out b
++ view x = view y → f x = ok a → ∃ b, s y [] = ok (b, t x, []) ∧ out a = out b
+! needed: Blind branches on declassified values
+
+## ct-any-view | fails | the simulator need not know the view
+@ Spec/Leak/Sim.lean
+- view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out
++ (view x = view y ∨ True) → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out
+! needed: the position in the block shows
+
+## ct-out-whole | fails | the simulator finds the whole result
+@ Spec/Leak/Sim.lean
+- view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out a = out b
++ view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out a = out b ∧ a = b
+! needed: the state is secret
+
+## ct-div-blind | weaker | division shows nothing (weaker)
+@ Spec/Leak/Prim.lean
+- [HDiv α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.see (obs a ++ obs b)]
++ [HDiv α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.op]
+! needed: the witness packed_words is false
+? packed_words
+
+## ct-obs-blind | weaker | unsigned operands show nothing (weaker)
+@ Spec/Leak/Prim.lean
+- Obs (UScalar t) := ⟨fun x => [x.val]⟩
++ Obs (UScalar t) := ⟨fun _ => []⟩
+! needed: the witness packed_words is false
+? packed_words
+
+## ct-seq-stops | weaker | the trace ends after the first step (weaker)
+@ Spec/Leak/Trace.lean
+- : Trace := t ++ after m u
++ : Trace := t ++ (after m u).take 0
+! needed: the witness packed_words is false
+? packed_words
+
+## ct-arm-blind | weaker | both arms look alike (weaker)
+@ Spec/Leak/Trace.lean
+- : Trace := .arm i :: t
++ : Trace := .arm (0 * i) :: t
+! needed: the witness not_simulates is false
+? not_simulates
+
+## ct-trace-free | weaker | the simulator may give any trace (empty)
+@ Spec/Leak/Sim.lean
+- view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out
++ view x = view y → f x = ok a → ∃ b t', s y (pubs (t x)) = ok (b, t', []) ∧ out
+! needed: not_simulatesTo is false
+? not_simulatesTo
+
+## ct-to-same-arg | weaker | SimulatesTo: the simulator runs on the real arguments (empty)
+@ Spec/Leak/Sim.lean
+- view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out a = out b
++ view x = view y ∧ x = y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out a = out b
+~ Spec/Lemmas/Traced/FwdMore.lean
+- by simpa using h x y e a [] ha
++ by simpa using h x y e.1 a [] ha
+! needed: not_simulatesTo and secret_result are false; the theorems on the code pass after repair
+? secret_result
+
+## ct-to-no-out | weaker | SimulatesTo: the shape of the result is free (weaker)
+@ Spec/Leak/Sim.lean
+- view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ out a = out b
++ view x = view y → f x = ok a → ∃ b, s y (pubs (t x)) = ok (b, t x, []) ∧ (out a = out b ∨ True)
+~ Spec/Lemmas/Traced/FwdMore.lean
+- by simpa using h x y e a [] ha
++ by obtain ⟨b, hb, -⟩ := h x y e a [] ha; exact ⟨b, by simpa using hb, .inr trivial⟩
+! needed: the witness secret_result is false; the theorems on the code pass after repair
+? secret_result
+
+## ct-mod-blind | weaker | remainder shows nothing (weaker)
+@ Spec/Leak/Prim.lean
+- [HMod α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.see (obs a ++ obs b)]
++ [HMod α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.op]
+! needed: the witness prims_show is false; the theorems on the code pass
+? prims_show
+
+## ct-mod-divisor | weaker | remainder hides the divisor
+@ Spec/Leak/Prim.lean
+- [HMod α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.see (obs a ++ obs b)]
++ [HMod α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.see (obs a)]
+? prims_show
+
+## ct-div-dividend | weaker | division hides the dividend
+@ Spec/Leak/Prim.lean
+- [HDiv α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.see (obs a ++ obs b)]
++ [HDiv α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.see (obs b)]
+? prims_show
+
+## ct-div-divisor | weaker | division hides the divisor
+@ Spec/Leak/Prim.lean
+- [HDiv α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.see (obs a ++ obs b)]
++ [HDiv α β γ] [Obs α] [Obs β] (a : α) (b : β) : Trace := [.see (obs a)]
+? prims_show
+
+## ct-shift-blind | weaker | left shifts show nothing (weaker)
+@ Spec/Leak/Prim.lean
+- [HShiftLeft α β γ] [Obs β] (a : α) (b : β) : Trace := [.see (obs b)]
++ [HShiftLeft α β γ] [Obs β] (a : α) (b : β) : Trace := [.op]
+! needed: the witness prims_show is false; the theorems on the code pass
+? prims_show
+
+## ct-index-blind | weaker | slice indices show nothing (weaker)
+@ Spec/Leak/Prim.lean
+- Slice.index_usize (v : Slice T) (i : Usize) : Trace := [.see (obs i)]
++ Slice.index_usize (v : Slice T) (i : Usize) : Trace := [.op]
+! needed: the witness prims_show is false; the theorems on the code pass
+? prims_show
+
+## ct-vec-index-blind | weaker | vector indices show nothing (weaker)
+@ Spec/Leak/Prim.lean
+- def alloc.vec.Vec.index {T I O : Type} (inst : core.slice.index.SliceIndex I (Slice T) O) [Obs I]\n  (v : alloc.vec.Vec T) (i : I) : Trace := [.see (obs i)]
++ def alloc.vec.Vec.index {T I O : Type} (inst : core.slice.index.SliceIndex I (Slice T) O) [Obs I]\n  (v : alloc.vec.Vec T) (i : I) : Trace := [.op]
+! needed: the witness prims_show is false; the theorems on the code pass
+? prims_show
+
+## ct-try-blind | weaker | the operator ? shows nothing (weaker)
+@ Spec/Leak/Prim.lean
+- | .Err _ => [.arm 1]
++ | .Err _ => [.arm 0]
+! needed: the witness prims_show is false; the theorems on the code pass
+? prims_show
+
+## ct-alloc-blind | weaker | with_capacity shows no size (weaker)
+@ Spec/Leak/Prim.lean
+- (T : Type) (sz : ℕ) (n : Usize) : Trace := [.alloc (n.val * sz)]
++ (T : Type) (sz : ℕ) (n : Usize) : Trace := [.alloc 0]
+! needed: the witness prims_show is false; the theorems on the code pass
+? prims_show
+
+## ct-copy-blind | weaker | copies show no length (weaker)
+@ Spec/Leak/Prim.lean
+-   .see [src.val.length] :: ops src.val.length
++   [.op]
+! needed: the witness prims_show is false; the theorems on the code pass
+? prims_show
+
+## ct-call-blind | weaker | calls leave no mark (weaker; depth is empty)
+@ Spec/Leak/Trace.lean
+- : Trace := .call :: t ++ [.ret]
++ : Trace := .op :: t ++ [.op]
+! needed: the witness prims_show is false; the depth bound would be empty
+? prims_show
+
+## ct-view-blind | weaker | the blinds count as public (weaker)
+@ Spec/Traced/Views.lean
+- lenV s.st.blind,
++ s.st.blind,
+! needed: the view is also the shape of Blind's result, which the simulator cannot find
+? blinds_hidden
+
+## ct-view-key | weaker | the secret key counts as public (weaker)
+@ Spec/Traced/Views.lean
+- lenV s.key.st, lenV s.key.ek.k,
++ s.key.st, s.key.ek.k,
+! needed: the view is also the shape of the result of KeyGen and of loading, which the simulator cannot find
+? key_hidden
+
+## ct-words-free | weaker | the stated values need not be those of the trace (weaker)
+@ Spec/Claims/Call.lean
+- → pubs ((c.over i).trace x) = w x
++ → pubs ((c.over i).trace x) = w x ∨ True
+! needed: the witness unstated_word is false
+? unstated_word
+
+## ct-words-differ | fails | a comparison shows nothing
+@ Spec/Traced/Says/Forms.lean
+- then [[if a = b then 0 else 1]] else []
++ then [] else []
+! needed: ct_eq declassifies its verdict
+
+## ct-words-held | fails | the end of a stored token is not declassified
+@ Spec/Traced/Says/Tokens.lean
+- ++ [[x.ends.val]] ++ whole
++ ++ whole
+! needed: the reader of wallets declassifies it

@@ -1,0 +1,36 @@
+import { figure, SIZE } from "./kit.mjs";
+
+export default figure({ alt: "The check value is extended to 429 points, each point is multiplied by a key of its own, and a matrix folds the products onto the coefficients of z. A zero check value gives a zero cover, so z opens. Any other value vanishes at two points at most and gives a uniform cover, which hides z." }, (f) => {
+  let seed = 12345; const u = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - u())) * Math.cos(2 * Math.PI * u());
+  const gx = 20, gw = 150, cw = 212, cols = [186, 408], H = 62, rows = [96, 190, 284, 378], n = 17;
+  f.head(cols[0] + cw / 2, 28, "true pass: $\\delta' = 0$", { anchor: "middle", size: SIZE.label });
+  f.head(cols[1] + cw / 2, 28, "anything else: $\\delta' \\ne 0$", { anchor: "middle", size: SIZE.label });
+  const labels = ["extend $[\\delta']$ to 429 points", "multiply by one-time keys $[\\hat{\\Delta}_j]$", "fold onto 1,280 coefficients", "add to $[\\mathbf{z}]$ and open"];
+  rows.forEach((y, k) => f.text(gx, y, labels[k], { size: SIZE.small, width: gw, weight: 500 }));
+  const stems = (x0, y, vals, tone, o = {}) => { const m = vals.length, dx = (cw - 24) / (m - 1);
+    f.panel(x0, y - H / 2 - 8, cw, H + 16);
+    f.line([x0 + 6, y], [x0 + cw - 6, y], { stroke: "ink3", sw: 1 });
+    vals.forEach((v, i) => { const x = x0 + 12 + i * dx, yy = y - v * H / 2, big = o.big && i < 3;
+      if (Math.abs(v) > 0.02) f.line([x, y], [x, yy], { stroke: tone, sw: o.sw ?? 1.4 });
+      if (o.dots !== false) f.circle(x, yy, big ? 4.6 : 2.6, { fill: big || !o.big ? tone : "bg", stroke: tone, sw: 1.3, layer: "top" }); });
+    return (i) => x0 + 12 + i * dx; };
+  const poly = Array.from({ length: n }, (_, i) => (i - 4) * (i - 13) / 52), wide = 46;
+  stems(cols[0], rows[0], poly.map(() => 0), "shared", { big: true });
+  const X = stems(cols[1], rows[0], poly, "shared", { big: true });
+  for (const i of [4, 13]) f.circle(X(i), rows[0], 7.5, { stroke: "ink", sw: 1.3, layer: "top" });
+  f.note(cols[1] + cw / 2 + 6, rows[0] - 22, "two roots at most", { anchor: "middle", size: SIZE.min });
+  f.note(cols[0] + 8, rows[0] - 22, "three coordinates", { size: SIZE.min });
+  stems(cols[0], rows[1], poly.map(() => 0), "shared");
+  stems(cols[1], rows[1], poly.map((p) => (p === 0 ? 0 : (u() < 0.5 ? -1 : 1) * (0.15 + 0.85 * u()))), "shared");
+  for (const i of [4, 13]) f.circle(X(i), rows[1], 7.5, { stroke: "ink", sw: 1.3, layer: "top" });
+  const noise = () => Array.from({ length: wide }, () => 2 * u() - 1);
+  stems(cols[0], rows[2], noise().map(() => 0), "shared", { dots: false });
+  f.line([cols[0] + 12, rows[2]], [cols[0] + cw - 12, rows[2]], { stroke: "shared", sw: 2.5 });
+  stems(cols[1], rows[2], noise(), "shared", { dots: false, sw: 2 });
+  stems(cols[0], rows[3], Array.from({ length: wide }, () => 0.13 * gauss()), "public", { dots: false, sw: 2 });
+  stems(cols[1], rows[3], noise(), "public", { dots: false, sw: 2 });
+  for (const x0 of cols) for (let k = 0; k < 3; k++) f.arrow([x0 + cw / 2, rows[k] + H / 2 + 8], [x0 + cw / 2, rows[k + 1] - H / 2 - 8], { gap: 1, sw: 1.2 });
+  f.text(cols[0] + cw / 2, rows[3] + H / 2 + 16, "the short response $\\mathbf{z}$", { tone: "public", weight: 600, size: SIZE.small, anchor: "middle", v: "top" });
+  f.text(cols[1] + cw / 2, rows[3] + H / 2 + 16, "a uniform string", { tone: "public", weight: 600, size: SIZE.small, anchor: "middle", v: "top" });
+});

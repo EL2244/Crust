@@ -1,0 +1,318 @@
+import MoulinMajority.Sealed.Keys.Proof.CoreGive
+import MoulinMajority.Sealed.Keys.Proof.CoreMarkA
+noncomputable section
+namespace MoulinMajority.Sealed.Keys.Core
+open Classical Finset Function Common Common.Threshold Common.Hop
+open MoulinMajority.Sessions hiding Use Oracle Form Link Cell Books Both move counts play Place Book cell answer front relay toGame startRuns failing forgery model setup
+  Cells eager ideal named Fix ora val up Rel Party Live Phased Phases Logged Signed' Good Base Seats world opening Did Ideal Sim Now start moving judged closing left moves
+  Room Given
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+open Moulin.Engine (nth)
+open MoulinMajority.Sealed.Core (lockAt answers Hist batchAt spend phaseAt commons Like Shade rooted sidOf Late lastOf)
+variable {G : Setup} {α β : Type} {W : Wire G}
+variable {w : Both W} {m : ℕ} {i : Party G} {run p : ℕ}
+
+namespace Both
+/-- A live process that waits for a reply of its run holds the true state. -/
+theorem ProcOk.waiting {c c' : Seat G} (ok : w.ProcOk i c c') (lv : c.proc.live) (wt : c.proc.waits) : ∃ o H, Follows i o c ∧ c.share = o.share ∧ w.Shifted o c' ∧
+    w.At i o c.proc.th H ∧ w.Passed i o H ∧ w.Known o ∧ c.proc.past = H.map (·.1) ∧ w.Aged i c.proc.rid c.proc.age ∧ c.proc.memory = (w.A o H).2 ∧ w.Sent o H ∧
+    c.proc.age = H.length + 1 ∧ c.proc.depth = H.length + 1 ∧ (H = [] → w.Spoke c.proc.th i (w.msg o H)) ∧ (H ≠ [] → w.B.Gave .view c.proc.th i) ∧
+    i ∈ tagging c.proc.t (H.length + 1) ∧ (isBatch c.proc.t → i ∉ c.proc.t.signers → ¬ commits c.proc.memory) ∧
+    (¬ isBatch c.proc.t → ¬ Writes c.proc.t i → H.length < 4) := by
+  rcases ok.2.2.2.2.2 lv with ⟨e, -⟩ | ⟨o, H, p₀, p₆, p₇, p₁, p₂, p₃, p₄, p₅, ⟨q₁, q₂, q₃, q₄⟩ | ⟨bt, -, rd, -, b, spent, q₁, q₂, -⟩⟩
+  · rw [e] at wt; cases wt
+  · refine ⟨o, H, p₀, p₆, p₇, p₁, p₂, p₃, p₄, p₅, q₁, q₂, q₃, ?_, q₄⟩
+    have := (q₂.stage p₁.2.2.1 p₁.mem).2.2.2.2.1
+    rw [Proc.depth, q₁, if_pos this, p₄, List.length_map]
+  · rw [p₀.1] at bt
+    rcases H with _ | ⟨e, H⟩
+    · exact (((sent_nil p₁.2.2.1 p₁.mem).stage p₁.2.2.1 p₁.mem).2.2.2.1 rd).elim
+    rw [Both.A, run_batch bt] at rd q₁
+    obtain ⟨-, -, -, -, -, c, _, _, _, _, u, -, u', -⟩ := Sealed.Core.ready_stage (p₁.admits bt) ((sent_batch bt).1 (p₂ e H rfl).2.2.1) rd
+    cases u.symm.trans q₁
+    simp [Proc.waits, q₂, spend, u'] at wt
+theorem Inv.holds (h : w.Inv m) (t : Task G) : ((w.B.desk i).holds i t).map (·.2) = ((w.S.desk i).holds i t).map (·.2) := by
+  have e (l : List (Record G)) (k : KeyInfo) : (l.lookup k).map (·.2) = (l.map fun y => (y.1, y.2.2)).lookup k := by
+    induction l with
+    | nil => rfl
+    | cons y l ih => rw [List.map_cons, List.lookup_cons, List.lookup_cons]; split <;> [rfl; exact ih]
+  unfold Desk.holds; split_ifs
+  · cases keyIn t
+    · rfl
+    · simp only [Option.elim_some, e, h.stores.shadow i]
+  · rfl
+/-- The books take the new desk of i and say the word of the shadow. -/
+theorem acts_desk {x y d} (r : rights w.g (((w.mendedDesk i).step i W x).via (w.B.mock i (.keygen 0) 0)) w.σ = .pure ((y, d), w.σ))
+    (n : ∀ p z, x ≠ .inr (.give p z)) : acts w.g (stepping i x) w.B w.σ = .pure ((y, { w.B with
+      desk := update w.B.desk i d
+      drawn := w.B.drawn ++ match x, y.word with | .inr (.start _ t s), .nonce u => [((i, u, t), s)] | _, _ => [] }), w.σ) := by
+  unfold stepping
+  refine (acts_then _ (acts_get ..)).trans ?_
+  refine (acts_then (a := (y, d)) (b' := w.B) (σ' := w.σ) _ (acts_lift _ ?_)).trans ?_
+  swap; refine (acts_then _ (acts_set ..)).trans ?_; swap
+  · rcases x with _ | _ | _ | _
+    exacts [r, r, r, (n _ _ rfl).elim]
+  · obtain ⟨wd, _, _, _⟩ := y
+    rcases x with _ | _ | _ | _
+    · simp only [List.append_nil]; exact acts_pure ..
+    · cases wd <;> simp only [List.append_nil] <;> first | exact acts_pure .. | exact (acts_then _ (acts_modify ..)).trans (acts_pure ..)
+    · simp only [List.append_nil]; exact acts_pure ..
+    · exact (n _ _ rfl).elim
+/-- Both desks of i change alike, and nothing else but the log. -/
+theorem Inv.moved (h : w.Inv m) (A : w.s.seen.Apart) {x} {y : Said G} {d d' : Desk G} (n : y.stored = none) (r : d.records = (w.S.desk i).records)
+    (r' : d'.records = (w.B.desk i).records) (arm : d'.armed = d.armed ∧ ∀ r ∈ d.armed, r ∈ (w.S.desk i).armed ∨ x = .inl (.sign r))
+    (old : ∀ q, ∃ q', d.procs q = (w.S.desk i).procs q' ∧ d'.procs q = (w.mendedDesk i).procs q') : let e : Event (layered W) := .step i run x y []
+    Inv ⟨w.g, ⟨w.S.log.add e, update w.S.desk i d⟩, w.s, { w.B with desk := update w.B.desk i d', drawn := w.B.drawn ++ [], log := w.B.log.add e },
+      w.d, w.z, w.u, w.used, w.fedX, w.opened⟩ m := by
+  have V := h.wider (new := []) (dS := update w.S.desk i d) A ⟨nofun, nofun⟩ (later_step (i := i) (run := run) w.S.log x y []) fun j => by rw [recs_same _ r]
+  have := h.desks (d' := d') (dr := w.B.drawn) V (h.names_hashed V nofun) (h.stores_ext V (recs_same _ r) (recs_same _ r') (stored_step n))
+    ⟨arm.1, fun r u => (arm.2 r u).elim (fun u => ((h.static.armed i).2 r u).ext V) fun e => ⟨run, y, [], e ▸ .head _⟩⟩ fun q => .inr (old q)
+  rw [← h.static.log, List.append_nil]; exact this
+end Both
+open Both
+
+/-! ## Commands, starts, copies and handed tags -/
+theorem Both.Inv.less (h : w.Inv (m + 1)) : w.Inv m := h.mono (Nat.le_succ m)
+theorem step_command (hG : G.Ok) (sd : Sound w.g) (h : w.Inv (m + 1)) (hi : i ∉ G.corrupt) (c) : w.Steps i run (.inl c) m := by
+  intro A _ _
+  cases c with
+  | sign r =>
+    exact ⟨_, _, _, _, _, w.fedX, w.opened, acts_desk (d := { w.mendedDesk i with armed := r :: (w.mendedDesk i).armed }) (rights_pure ..) (fun _ _ e => by cases e),
+      h.less.moved (d := { w.S.desk i with armed := r :: (w.S.desk i).armed }) A.1 rfl rfl rfl
+        ⟨congrArg (r :: ·) (h.static.armed i).1, fun r' u => (List.mem_cons.1 u).symm.imp_right fun e => by rw [e]⟩ fun q => ⟨q, rfl, rfl⟩⟩
+  | _ => exact ⟨_, _, _, _, _, w.fedX, w.opened, acts_desk (d := w.mendedDesk i) (rights_pure ..) (fun _ _ e => by cases e),
+      h.less.moved (d := w.S.desk i) A.1 rfl rfl rfl ⟨(h.static.armed i).1, fun _ => .inl⟩ fun q => ⟨q, rfl, rfl⟩⟩
+theorem procs_none (h : w.Inv m) (hi : i ∉ G.corrupt) : (w.mendedDesk i).procs p = none ↔ (w.S.desk i).procs p = none := by
+  rcases h.procs i hi p with ⟨u, v⟩ | ⟨_, _, u, v, -⟩ <;> simp [u, v]
+theorem step_copy (hG : G.Ok) (sd : Sound w.g) (h : w.Inv (m + 1)) (hi : i ∉ G.corrupt) (p') : w.Steps i run (.inr (.copy p p')) m := by
+  intro A _ _
+  refine ⟨_, _, _, _, _, w.fedX, w.opened, acts_desk (rights_pure ..) (fun _ _ e => by cases e), h.less.moved
+    (d := if (w.S.desk i).procs p' = none then { w.S.desk i with procs := update (w.S.desk i).procs p' ((w.S.desk i).procs p) } else w.S.desk i) A.1 rfl ?_ ?_ ?_ fun q => ?_⟩
+  all_goals simp only [procs_none h hi]; split_ifs
+  any_goals rfl
+  · exact ⟨(h.static.armed i).1, fun _ => .inl⟩
+  · exact ⟨(h.static.armed i).1, fun _ => .inl⟩
+  · by_cases c : q = p'
+    · subst c; exact ⟨p, by simp, by simp⟩
+    · exact ⟨q, by simp [c], by simp [c]⟩
+  · exact ⟨q, rfl, rfl⟩
+theorem mates_ne {t : Task G} {j} (h : j ∈ mates i t) : j ≠ i := by
+  cases t with
+  | batch => cases h
+  | keygen => exact (mem_erase.1 h).1
+  | reshare =>
+    unfold mates at h; dsimp only at h; split_ifs at h with c
+    exacts [(mem_erase.1 h).1, fun e => c (e ▸ h)]
+/-- The ciphertext from a partner in a name was handed to the party. -/
+theorem Tied.took {l n κ} {o : Origin G} {v H j} (h : Tied l n κ o v H) (mj : j ∈ mates o.x.i o.t) : ∀ h' ∈ o.ring j, ∃ c v, (.inr (.inr c), v) ∈ l ∧ c j = h'.from j o.x.i := by
+  induction h with
+  | batch _ _ b => rw [Both.mates_batch (isBatch_iff.trans b)] at mj; cases mj
+  | key _ _ cts sent _ _ _ _ _ a _ e =>
+    intro h' u
+    refine ⟨_, _, a, ?_⟩
+    rw [e, ringAfter, if_pos mj] at u
+    cases u
+    rcases lt_trichotomy o.x.i j with c | c | c
+    · simp [only, mj, Handle.from, c, c.le.not_gt]
+    · exact (mates_ne mj c.symm).elim
+    · simp [only, mj, Handle.from, c, c.le.not_gt]
+  | next _ _ _ _ _ _ _ _ _ ih => exact ih
+theorem lefts_sends {g : Fix G} (u t) (l : List (Party G)) (s : Mid G) : ∃ E, lefts g i (l.mapM fun j => wish (.send u t j)) s =
+    (l.map fun j => extraAt g (.sent i u t j), { s with sends := (l.map fun j => ((i, u, t, j), extraAt g (.sent i u t j))).reverse ++ s.sends, early := E }) ∧
+    (E = false → s.early = false ∧ ∀ j ∈ l, s.sends.lookup (i, u, t, j) = none → extraAt g (.sent i u t j) ∉ s.took) := by
+  induction l generalizing s with
+  | nil => exact ⟨s.early, rfl, fun e => ⟨e, nofun⟩⟩
+  | cons a l ih =>
+    obtain ⟨E, e, f⟩ := ih (s.sentBy g i u t a)
+    refine ⟨E, ?_, fun c => ?_⟩
+    · simp only [lefts, List.mapM_cons, runs_bind, runs_pure] at e ⊢
+      rw [show runs g true true true i (wish (.send u t a)) s = (extraAt g (.sent i u t a), s.sentBy g i u t a) from runs_wish .., e]; simp [Mid.sentBy]
+    · obtain ⟨f₁, f₂⟩ := f c
+      simp only [Mid.sentBy, Bool.or_eq_false_iff, decide_eq_false_iff_not, not_and, Option.isNone_iff_eq_none] at f₁ f₂
+      refine ⟨f₁.1, fun j mj n => ?_⟩
+      by_cases k : j = a
+      · exact k ▸ f₁.2 (k ▸ n)
+      · exact f₂ j ((List.mem_cons.1 mj).resolve_left k) ((Sealed.Core.lookup_ne fun e => k (by cases e; rfl)).trans n)
+theorem some_of_mem {A C : Type} [BEq A] [LawfulBEq A] {L : List (A × C)} {a c} (h : (a, c) ∈ L) : (L.lookup a).isSome :=
+  List.lookup_isSome_iff.2 ⟨_, h, by simp⟩
+theorem zip_lookup {A C : Type} [BEq A] [LawfulBEq A] (f : A → C) {l : List A} {a} (h : a ∈ l) : (l.zip (l.map f)).lookup a = some (f a) := by
+  induction l with
+  | nil => cases h
+  | cons b l ih =>
+    by_cases c : a = b
+    · subst c; exact Sealed.Core.lookup_at
+    · exact (Sealed.Core.lookup_ne c).trans (ih ((List.mem_cons.1 h).resolve_left c))
+theorem step_start (hG : G.Ok) (sd : Sound w.g) (h : w.Inv (m + 1)) (hi : i ∉ G.corrupt) (t s) : w.Steps i run (.inr (.start p t s)) m := by
+  have hh := h.holds (i := i) t
+  have idle (l : w.left i (.inr (.start p t s)) = (({}, w.S.desk i), w.s))
+      (r : (w.mendedDesk i).step i W (.inr (.start p t s)) = pure ({}, w.mendedDesk i)) : w.Steps i run (.inr (.start p t s)) m := by
+    intro A _ _
+    simp only [seats, l] at A ⊢
+    exact ⟨_, _, _, _, _, w.fedX, w.opened, acts_desk (d := w.mendedDesk i) (by rw [r]; exact rights_pure ..) (fun _ _ e => by cases e),
+      h.less.moved A.1 rfl rfl rfl ⟨(h.static.armed i).1, fun _ => .inl⟩ fun q => ⟨q, rfl, rfl⟩⟩
+  have eB : (w.mendedDesk i).holds i t = (w.B.desk i).holds i t := rfl
+  rcases e : (w.S.desk i).holds i t with _ | y <;> rw [e] at hh
+  · exact idle (by simp only [left, Desk.step, e]; rfl) (by simp only [Desk.step, eB, Option.map_eq_none_iff.1 hh])
+  obtain ⟨y', e', ey⟩ := Option.map_eq_some_iff.1 hh
+  by_cases c : (w.S.desk i).procs p = none ∧ t.Ok ∧ i ∈ everyone t
+  swap
+  · exact idle (by simp only [left, Desk.step, e, if_neg c]; rfl)
+      (by simp only [Desk.step, eB, e', if_neg fun u : _ ∧ _ => c ⟨(procs_none h hi).1 u.1, u.2⟩])
+  let u := cellAt w.g (.nonce i s); let l := (mates i t).sort (· ≤ ·); let ct (j : Party G) := extraAt w.g (.sent i s t j)
+  let a (x : Vals) : Seat G := ⟨{ t := t, source := s, nonce := u }, y.2, x, fun j => ((l.zip (l.map ct)).lookup j).getD 0⟩
+  let put (d : Desk G) (c : Option (Seat G)) : Desk G := { d with procs := update d.procs p c }
+  obtain ⟨E, L, fE⟩ := lefts_sends (g := w.g) (i := i) s t l { w.s with seen := (.inr (.inl (i, s)), u) :: w.s.seen }
+  let new := (l.map fun j => ((i, s, t, j), ct j)).reverse
+  let N : Notes G := { notes w.s with seen := (.inr (.inl (i, s)), u) :: w.s.seen, sends := new ++ w.s.sends, early := E }
+  let sd : Said G := { word := .nonce u, cts := l.map ct }
+  have lf : w.left i (.inr (.start p t s)) = ((sd, put (w.S.desk i) (some (a y.1))), noted w.s N) := by
+    simp only [left, Desk.step, e, if_pos c, lefts, runs_bind] at L ⊢
+    rw [show runs w.g true true true i (wish (.old y.2 (.nonce s))) w.s = (u, { w.s with seen := (.inr (.inl (i, s)), u) :: w.s.seen }) from runs_wish .., L]; rfl
+  intro A _ _
+  simp only [seats, lf] at A ⊢
+  refine ⟨_, _, _, _, _, w.fedX, w.opened, acts_desk (d := put (w.mendedDesk i) (some (a y'.1))) ?_ (fun _ _ e => by cases e), ?_⟩
+  · simp only [Desk.step, eB, e', if_pos (And.intro ((procs_none h hi).2 c.1) c.2), Common.via_bind]
+    refine (rights_then _ ((rights_then _ (rights_cell ..)).trans (rights_pure ..))).trans ?_
+    have : (l.mapM fun j => wish (.send s t j)).via (w.B.mock i (.keygen 0) 0) = l.mapM fun j => extra (.sent i s t j) := by
+      generalize l = o; induction o with
+      | nil => rfl
+      | cons j o ih => simp only [List.mapM_cons, Common.via_bind, ih]; rfl
+    rw [this, rights_then _ (rights_mapM (v := ct) l fun j _ => rights_extra (.sent i s t j) _), ey]; exact rights_pure ..
+  have mn {x} (mx : x ∈ new) : ∃ j ∈ mates i t, x = ((i, s, t, j), ct j) :=
+    let ⟨j, mj, ej⟩ := List.mem_map.1 (List.mem_reverse.1 mx); ⟨j, (mem_sort _).1 mj, ej.symm⟩
+  have nm {j} (mj : j ∈ mates i t) : ((i, s, t, j), ct j) ∈ new := List.mem_reverse.2 (List.mem_map.2 ⟨j, (mem_sort _).2 mj, rfl⟩)
+  let ev : Event (layered W) := .step i run (.inr (.start p t s)) sd []
+  let dS := update w.S.desk i (put (w.S.desk i) none); let dB := update w.B.desk i (put (w.mendedDesk i) none); let dr := w.B.drawn ++ [((i, u, t), s)]
+  have V : w.Wider N (w.S.log.add ev) dS := ⟨List.subset_cons_self .., List.subset_append_right .., fun _ _ => id, fun _ => id, fun _ _ _ => id, later_step ..,
+    fun j => (recs_same (d' := put (w.S.desk i) none) w.S.desk rfl j).symm ▸ List.prefix_refl _, A.1, fun x mx => (List.mem_cons.1 mx).elim (fun e => by rw [e]; rfl) (h.static.seen.1 x),
+    fun x mx => (List.mem_append.1 mx).elim (fun mx => by obtain ⟨j, -, rfl⟩ := mn mx; rfl) (h.static.seen.2 x)⟩
+  obtain ⟨a₁, a₂, a₃, a₄, a₅, a₆, a₇, a₈, a₉, a₀⟩ := h.names
+  have nms : (w.ext N (w.S.log.add ev) dS dB dr).Names := by
+    refine ⟨a₁, a₂, fun j x t' src f => ?_, fun x mx => ?_, fun c v mc => a₅ c v ((List.mem_cons.1 mc).resolve_left nofun), fun x mx => (a₆ x mx).mono V.seen,
+      fun x mx => let ⟨i, j, o, a, b⟩ := a₇ x mx; ⟨i, j, o, a.ext V, b⟩, fun x mx => let ⟨i, j, o, a, b, c, d, e⟩ := a₈ x mx; ⟨i, j, o, a.ext V, b, c, d, hint_ext V e⟩,
+      fun x mx => ?_, fun x mx => (a₀ x mx).imp_left fun ⟨t, n, a⟩ => ⟨t, n, V.seen a⟩⟩
+    · have f' : (w.B.drawn ++ [((i, u, t), s)]).lookup (j, x, t') = some src := f
+      rw [List.lookup_append] at f'
+      rcases Option.or_eq_some_iff.1 f' with f' | ⟨-, f'⟩
+      · refine ⟨V.seen (a₃ _ _ _ _ f').1, fun k mk => ?_⟩
+        obtain ⟨z, ez⟩ := Option.isSome_iff_exists.1 ((a₃ _ _ _ _ f').2 k mk)
+        exact some_of_mem (V.sends (Sealed.Core.lookup_mem ez))
+      · cases List.mem_singleton.1 (Sealed.Core.lookup_mem f')
+        exact ⟨.head _, fun k mk => some_of_mem (List.mem_append_left _ (nm mk))⟩
+    · rcases List.mem_append.1 mx with mx | mx
+      · obtain ⟨j, mj, rfl⟩ := mn mx
+        exact ⟨mj, u, .head _, some_of_mem (List.mem_append_right _ (.head _))⟩
+      · obtain ⟨b₁, z, b₂, b₃⟩ := a₄ x mx
+        obtain ⟨q, eq⟩ := Option.isSome_iff_exists.1 b₃
+        exact ⟨b₁, z, V.seen b₂, some_of_mem (List.mem_append_left _ (Sealed.Core.lookup_mem eq))⟩
+    · obtain ⟨i', j, o, b₁, b₂, b₃, b₄, b₅⟩ := a₉ x mx
+      refine ⟨i', j, o, b₁.ext V, b₂, b₃, b₄, fun f ⟨t', n, r, k⟩ => b₅ (fE f).1 ?_⟩
+      obtain ⟨n₀, -, -, r₀, -⟩ := b₁.named
+      obtain ⟨rfl, rfl⟩ := Hashed.rid.inj (V.apart.eq (V.seen r₀) r)
+      by_cases mj : j ∈ mates i' o.t
+      swap; · exact ⟨_, _, r₀, .inl mj⟩
+      obtain ⟨h', c', z, s₁, s₂⟩ := k.resolve_left (not_not.2 mj)
+      have s₃ : ((j, z, o.t, i'), h'.from j i') ∈ w.s.sends := by
+        refine (List.mem_append.1 s₂).elim (fun q => ?_) id
+        obtain ⟨k₁, mk, ek⟩ := mn q
+        obtain ⟨e₁, e₂⟩ := Prod.mk.inj ek
+        rcases q' : w.s.sends.lookup (i, s, t, k₁) with _ | c₀
+        · obtain ⟨rfl, -, -, -, ⟨_, -, td⟩, -⟩ := b₁
+          obtain ⟨c₁, v₁, m₁, e₃⟩ := td.took mj h' c'
+          exact ((fE f).2 k₁ ((mem_sort _).2 mk) q' (by rw [← show h'.from j o.x.i = extraAt w.g (.sent i s t k₁) from e₂, ← e₃]; exact a₅ _ _ m₁ j)).elim
+        · have m₀ := Sealed.Core.lookup_mem q'
+          rw [e₁, e₂, show ct k₁ = c₀ from (h.static.seen.2 _ m₀).symm]; exact m₀
+      obtain ⟨-, z', s₄, -⟩ := a₄ _ s₃
+      have := (V.true.1 _ s₁).trans (V.true.1 _ (V.seen s₄)).symm
+      exact ⟨_, _, r₀, .inr ⟨h', c', z, (show n₀ j = z' from this) ▸ s₄, s₃⟩⟩
+  have I := h.less.desks (d' := put (w.mendedDesk i) none) (dr := dr) V nms (h.stores_ext V (recs_same _ rfl) (recs_same _ rfl) (stored_step rfl))
+    ⟨(h.static.armed i).1, fun r u => ((h.static.armed i).2 r u).ext V⟩ fun q => by
+      by_cases c : q = p
+      · subst c; exact .inl ⟨update_self .., update_self ..⟩
+      · exact .inr ⟨q, update_of_ne c .., update_of_ne c ..⟩
+  have := I.seat (p := p) A.1 hi (a := a y.1) (a' := a y'.1) ⟨⟨rfl, rfl, rfl, .inl ⟨rfl, rfl⟩, fun _ => .inl ⟨rfl, rfl⟩⟩, c.2.1, c.2.2, .head _,
+    fun j mj => by
+      show ((i, s, t, j), ((l.zip (l.map ct)).lookup j).getD 0) ∈ new ++ w.s.sends
+      rw [zip_lookup ct ((mem_sort _).2 mj)]; exact List.mem_append_left _ (nm mj),
+    fun _ => .inl ⟨rfl, holds_ext V e⟩⟩ fun _ _ _ _ _ _ _ _ _ _ _ u => (u rfl).elim
+  simp only [seated, Both.ext, dS, dB, put, update_self, update_idem] at this
+  rw [← h.static.log]; exact this
+theorem take_old {c : Seat G} (b : isBatch c.proc.t) (armed x) : c.take i W armed (.layer x) = Option.map (fun y => (y.1, { c with proc := y.2 }, none)) <$>
+    old c.ring (c.proc.take i (formOf W) ((keyIn c.proc.t).toList.map (i, ·, c.share)) armed x) := if_pos (isBatch_iff.symm.trans b)
+theorem step_handed (hG : G.Ok) (sd : Sound w.g) (h : w.Inv (m + 1)) (hi : i ∉ G.corrupt) (marks) :
+    w.Steps i run (.inr (.give p (.layer (.handed marks)))) m := by
+  by_cases go : ∃ a, (w.S.desk i).procs p = some a ∧ isBatch a.proc.t ∧ a.proc.live ∧ a.proc.waits ∧ 2 ≤ a.proc.depth
+  swap
+  · refine Both.steps_none h (Nat.le_succ m) hi fun a a' hl hr ok => ?_
+    have sh := ok.1.mended (i := i) w.B
+    obtain ⟨e₁, e₂, -⟩ := sh.public
+    have lv : (w.B.mended i a').proc.live = a.proc.live := by rw [sh.2.2.1]
+    have et : (w.B.mended i a').proc.t = a.proc.t := by rw [sh.2.2.1]
+    have no {c : Seat G} (n : ¬ (isBatch c.proc.t ∧ c.proc.live ∧ c.proc.waits ∧ 2 ≤ c.proc.depth)) :
+        c.take i W (w.S.desk i).armed (.layer (.handed marks)) = pure none := by
+      by_cases b : isBatch c.proc.t
+      swap; · exact if_neg fun u => b (isBatch_iff.trans u)
+      have {l} : c.proc.take i (formOf W) l (w.S.desk i).armed (.handed marks) = pure none := by
+        by_cases u : c.proc.live
+        exacts [(if_neg (not_not.2 u)).trans (if_neg fun v => n ⟨b, u, v⟩), if_pos u]
+      rw [take_old b, this]; rfl
+    refine ⟨[], ?_, ⟨nofun, nofun⟩, fun _ _ => List.not_mem_nil, fun _ => ?_⟩
+    · rw [no fun n => go ⟨a, hl, n⟩]; rfl
+    · dsimp only; rw [no (by rw [lv, et, e₁, e₂]; exact fun n => go ⟨a, hl, n⟩)]; exact rights_pure ..
+  obtain ⟨a, hl, bt, lv, wt, dp⟩ := go
+  obtain ⟨u, -⟩ | ⟨_, a', u, hr, ok⟩ := h.procs i hi p
+  · cases hl.symm.trans u
+  cases hl.symm.trans u
+  have sh := ok.1.mended (i := i) w.B
+  obtain ⟨e₁, e₂, -⟩ := sh.public
+  have er := sh.1
+  obtain ⟨μ, e⟩ : ∃ μ, (w.B.mended i a').proc = { a.proc with memory := μ } := ⟨_, sh.2.2.1⟩
+  let l := others (taggers a.proc.t a.proc.depth) i
+  let f (j : Party G) : Bool := (does w.g true true true i (.old a.ring (.expects a.proc.th j (marks j))) w.s).1
+  let wd : Word G := ((l.zip (l.map f)).find? (!·.2)).elim .nothing (.complaint ·.1)
+  let b : Seat G := { a with proc.live := false }; let b' : Seat G := { w.B.mended i a' with proc.live := false }
+  have dd : b'.proc.depth = b.proc.depth := e₁
+  refine steps_some (wd := wd) (b := b) (y := none) (s' := w.s) h hl hr ?_ fun A _ _ => ⟨wd, b', none,
+    w.booked i p (aged (w.B.mended i a') b'), w.d, w.z, w.u, w.used, w.fedX, w.opened, ?_, ?_, rfl, ?_, ?_⟩
+  · simp only [take_old bt, Proc.take, lv, wt, dp, not_true, if_false, and_self, if_true, Proc.handed, lefts, runs_map, old_bind, old_mapM, old_want, runs_bind]
+    rw [runs_mapM (f := fun j => old a.ring (want (.expects a.proc.th j (marks j)))) (v := f) _ fun j _ => (runs_wish w.g true true true i w.s (.old a.ring (.expects a.proc.th j (marks j)))).trans (Prod.ext rfl (by rw [does_expects]))]; rfl
+  · obtain ⟨o, H, fl, -, -, at', -, -, -, -, -, -, -, dH, -, gave, -⟩ := ok.waiting lv wt
+    obtain ⟨o₁, H₁, a₁, -, -, -, -, -, fm⟩ := h.gave_at A.1 at' (gave fun c => by rw [dH, c] at dp; cases dp with | step u => cases u)
+    obtain ⟨rfl, -⟩ := a₁.same A.1 h.static.seen at'
+    rw [← fl.1, ← fl.2.2, ← dH, tagging_batch bt] at fm
+    have lv' : (w.B.mended i a').proc.live = true := by rw [e]; exact lv
+    have et : (w.B.mended i a').proc.t = a.proc.t := by rw [e]
+    have eth : (w.B.mended i a').proc.th = a.proc.th := by rw [e]
+    have bt' : isBatch (w.B.mended i a').proc.t := by rw [e]; exact bt
+    simp only [take_old bt', Proc.take, lv', e₁, e₂, wt, dp, not_true, if_false, and_self, if_true, Proc.handed, er, et, eth, old_bind, old_mapM]
+    have r : rights w.g ((l.mapM fun j => old a.ring (want (.expects a.proc.th j (marks j)))).via (w.B.mock i (.keygen 0) 0)) w.σ = .pure (l.map f, w.σ) := by
+      rw [show (l.mapM fun j => old a.ring (want (.expects a.proc.th j (marks j)))).via (w.B.mock i (.keygen 0) 0) =
+          l.mapM fun j => w.B.mock i (.keygen 0) 0 (.old a.ring (.expects a.proc.th j (marks j))) by
+        generalize l = o; induction o with
+        | nil => rfl
+        | cons j o ih =>
+          simp only [List.mapM_cons, Common.via_bind, ih]
+          exact congrArg₂ (· >>= ·) (bind_pure (w.B.mock i (.keygen 0) 0 (.old a.ring (.expects a.proc.th j (marks j))))) rfl]
+      refine rights_mapM _ fun j mj => ?_
+      have mj' : j ∈ (taggers a.proc.t a.proc.depth).erase i := (mem_sort _).1 mj
+      simp only [f, does_expects, Books.mock, markAt_eq, fm, h.met]
+      split_ifs with c
+      · refine (rights_map _ (rights_mark h.static.shown ..)).trans (congrArg (fun b => PMF.pure (b, _)) (decide_eq_decide.2 ?_))
+        have := c.imp_left (not_not_intro); simp only [Option.mem_def, Option.some.injEq, exists_eq_left', mj']; tauto
+      · refine (rights_pure ..).trans (congrArg (fun b => PMF.pure (b, _)) (decide_eq_false fun u => u.1 (.inr ⟨trivial, by tauto⟩)).symm)
+    rw [Hop.via_map, Common.via_bind]
+    simp only [mockFor, told']
+    rw [show (fun j => old a.ring (want (.expects (w.B.mended i a').proc.th j (marks j)))) = fun j => old a.ring (want (.expects a.proc.th j (marks j))) by rw [eth]]
+    refine (rights_map (a := some (wd, { (w.B.mended i a').proc with live := false })) (σ' := w.σ) _ ((rights_then _ r).trans ?_)).trans ?_
+    · simp only [Proc.drop, old_pure]; exact rights_pure ..
+    · simp only [b', er, Option.map_some]
+  · simp only [stamp, dd, b', b]; rw [e]
+  · cases wd <;> exact acts_pure ..
+  · obtain ⟨V, I⟩ := h.less.grow_hashed (i := i) (p := p) (run := run) (new := []) (x := .inr (.give p (.layer (.handed marks)))) (y := spoke' wd a b none)
+      A.1 ⟨nofun, nofun⟩ nofun rfl
+    have ok' := ok.ext (dB := update w.B.desk i (Both.placed (w.mendedDesk i) p none)) (dr := w.B.drawn) V
+    have := I.seat (p := p) A.1 hi (a := aged a b) (a' := aged (w.B.mended i a') b')
+      ⟨⟨sh.1, sh.2.1, by simp only [aged, dd, b', b]; rw [e], sh.2.2.2⟩, ok.2.1, ok.2.2.1, ok'.2.2.2.1, ok'.2.2.2.2.1, nofun⟩ fun _ _ _ _ _ _ _ _ _ _ u => by cases u
+    rwa [seated_grown h.static.log] at this
+end MoulinMajority.Sealed.Keys.Core

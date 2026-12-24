@@ -1,0 +1,61 @@
+\subsection{The construction}
+
+Fix $0<\epsilon<1/8$ and a number $n$ that is the square of a positive multiple of $32$. The cost of one puzzle can be any integer $D\ge n^3$. Define
+\[ N=D\sqrt n,\qquad c=\lceil\lg(N/\epsilon)\rceil,\qquad a=cn,\qquad W=68\,cnD, \]
+and let $p$ be the least prime that is at least $c(nD)^2/\epsilon$.
+
+The table has $N$ rows of $a$ bits. A row consists of $c$ segments of $n$ bits, and the segment containing column $i$ is denoted by $k(i)$. For $z\in\bits a$, let $\mathrm{wt}_k(z)$ be the number of ones in segment $k$. The nodes of the graph are the pairs $(i,x)$ with $0\le i\le a$ and $x\in\mathbb Z_{n^3}$. For each row $j$, a \emph{start edge} with no tail leads into layer $0$. For $i\in[a]$, $x\in\mathbb Z_{n^3}$ and each bit $z_i$, an edge $(i,x,z_i)$ leads from $(i-1,x)$ into layer $i$. It is up to the sender to choose the heads.
+
+The oracle is defined at the points $(\mathsf{row},j,i)$ for $j\in[N]$ and $i\in[a]$, at $(\mathsf{edge},e,d)$ for each edge $e$ and $d\in[D]$, and at $(\mathsf{end},x,h)$ for $x\in\mathbb Z_{n^3}$ and $h\in\Fp$. At any of these points it returns a value with four parts: a bit, a \emph{tag} in $\Fp$, a \emph{pad} in $\mathbb Z_{n^3}\times\Fp$ and a string of $\varkappa$ bits. Let $M_{j,i}$ be the bit at $(\mathsf{row},j,i)$, and let $M_j$ be row $j$.
+
+\begin{construction}\label{con:short}\leavevmode
+\begin{description}[leftmargin=1.5em,itemsep=2pt]
+\item[$\Gen$.] Draw a uniform $j^*\in[N]$ and read $M_{j^*}$. The secret key is $(j^*,M_{j^*})$, and the public key is the list of counts $y_k=\mathrm{wt}_k(M_{j^*})$ for $k\in[c]$.
+\item[$\Enc$.] Draw $64c\sqrt n$ independent uniform columns, let $C$ be the set of them, and read them in every row. Draw uniformly from $\Fp$ a coefficient $\alpha_k$ for each segment, a coefficient $\beta_i$ for each $i\in C$, and a mask $\varphi(i,x)$ for each node. Put $\beta_i=0$ for $i\notin C$. Give each edge $e$ an independent uniform head $x_e\in\mathbb Z_{n^3}$ in the layer that it leads to, and the label
+\[ \ell_e=\begin{cases}\varphi(0,x_e)-\sum_k\alpha_ky_k-\sum_i\beta_iM_{j,i}&\text{if $e$ is the start edge of row $j$,}\\[2pt]
+\varphi(i,x_e)-\varphi(i-1,x)+z_i(\alpha_{k(i)}+\beta_i)&\text{if $e=(i,x,z_i)$.}\end{cases} \]
+For each edge draw a uniform $d_e\in[D]$, query $(\mathsf{edge},e,d_e)$, and send its tag and the sum of its pad and $(x_e,\ell_e)$. Draw a uniform shared key $K\in\bits\varkappa$. For each $x\in\mathbb Z_{n^3}$, send the XOR of $K$ and the string at $(\mathsf{end},x,\varphi(a,x))$.
+\item[$\Dec$.] To open an edge $e$, query $(\mathsf{edge},e,d)$ for $d=1,\dots,D$ until the tag fits, and subtract the pad; if no tag fits, output $\bot$. Open the start edge of row $j^*$, and go on along the path whose bits are $M_{j^*}$. If it ends at $(a,x)$ and its labels add up to $h$, recover $K$ with the string at $(\mathsf{end},x,h)$.
+\end{description}
+\end{construction}
+
+A \emph{full path} begins with the start edge of some row $j$ and follows some bits $z\in\bits a$ until it ends at a node $(a,x)$. The sum of the labels along it is $\varphi(a,x)$ plus
+\begin{equation}\label{eq:test}
+\sum_{k\in[c]}\alpha_k\bigl(\mathrm{wt}_k(z)-y_k\bigr)+\sum_{i\in C}\beta_i\bigl(z_i-M_{j,i}\bigr).
+\end{equation}
+The displayed expression is zero on the recipient's path, so any failure of decapsulation is caused by a wrong $d$ that has the right tag. Therefore $\delta\le(a+1)D/p\le2\epsilon/(nD)$. The query count is at most $64c\sqrt n\,N+(N+2an^3)+n^3\le W$ for the sender and at most $a+(a+1)D+1\le W$ for the recipient.
+
+\subsection{Security}
+
+\begin{lemma}\label{lem:short}
+Every attacker on Construction~\ref{con:short} that makes at most $q=\epsilon^3n^{3/2}D/c^2$ queries has advantage at most $8\epsilon$.
+\end{lemma}
+\begin{proof}
+The experiment is unchanged if we draw each component of the ciphertext uniformly from its range, and then program the oracle at the points $(\mathsf{edge},e,d_e)$ and $(\mathsf{end},x,\varphi(a,x))$ to match it. Call the latter the \emph{key points}. They are the only places where the oracle depends on $K$. So the advantage is at most the probability that the attacker queries a key point in the game where these points are not programmed and its challenge is a uniform string.
+
+In this game the attacker \emph{opens} an edge $e$ when it first queries $(\mathsf{edge},e,d_e)$. We tell it when this happens, and it then learns $x_e$ and $\ell_e$. Until then it has seen nothing that was computed from them. Put $R=\epsilon^2n^{3/2}$. We list five unlikely events. If one of the first two occurs, we stop the game and leave the edge in question unopened, so that at most $R$ edges are ever opened.
+
+\step{Event 1: it opens more than $R$ edges.} Each of its first $D/2$ tries on an edge opens it with conditional probability at most $2/D$, and at most $2q/D$ edges get more tries than that. So it opens at most $4q/D\le\epsilon R$ edges on average, since $c\ge2$. The event has probability at most $\epsilon$.
+
+\step{Event 2: it opens an edge whose head is the head or tail of an edge that it opened earlier.} The new head is uniform in its layer, and each earlier edge has at most one end there. The event has probability at most $R^2/n^3\le\epsilon$.
+
+\smallskip
+As long as the game runs, the opened edges form a forest in which each node has at most one incoming edge, and each new label contains a mask that has not occurred before. So the labels are independent and uniform, and the attacker's view can be generated from the table, the counts and fresh coins. Given the view, the table and $j^*$, the triple $(C,\alpha,\beta)$ has its original distribution. Independently of it, the mask is still uniform at every node that is not the head of an opened edge.
+
+\step{Event 3: it opens the start edge of row $j^*$, or queries more than $m=\lfloor\epsilon^2n/c^2\rfloor$ bits of that row.} Generate the view as just described, and suppose first that the counts were taken from an independent row outside the table. Then $j^*$ is independent of the view. The attacker opens at most $R$ start edges and queries more than $m$ bits in at most $q/(m+1)$ rows, so the event has probability at most $R/N+q/(N(m+1))\le2\epsilon$.
+
+Now compare this with the true counts. In both cases the bits within a segment of row $j^*$ are exchangeable given the counts, so we may answer the attacker's successive new queries to a segment with its first bit, its second bit, and so on. The event is then determined by the counts, the first $m$ bits of each segment, and independent data that have the same distribution in both cases. Let $w$ be the number of ones among the first $m$ bits of segment $k$. Then $y_k$ is $w+B$ in one case and $w'+B$ in the other, where $w'$ is an independent copy of $w$ and $B$ counts the ones among $n-m$ further uniform bits. The statistical distance between $B$ and $B+1$ is the largest probability of a value of $B$, which is at most $1/\sqrt{n-m}$. Also $\E|w-w'|\le\sqrt{m/2}$ and $m\le n/2$. So over all segments the two cases have distance at most $c\sqrt{m/n}\le\epsilon$, and the event has probability at most $3\epsilon$.
+
+\step{Event 4: some row other than $j^*$ is within $c\sqrt n/64$ bits of a string with the counts $y_1,\dots,y_c$.} At least half of the segments of such a row have $|\mathrm{wt}_k(M_j)-y_k|<\sqrt n/32$. Each segment has this property independently, with probability at most $1/16$. So the event has probability at most $N\cdot2^c\,16^{-c/2}=N2^{-c}\le\epsilon$.
+
+\step{Event 5: Events 3 and 4 do not occur, and some opened full path has the counts $y_1,\dots,y_c$ and agrees with its row on $C$.} The bits of such a path differ from its row in at least a fraction $1/(64\sqrt n)$ of the columns. The set $C$ is independent of the view, the table and $j^*$, so it misses these columns with probability at most $\mathrm e^{-c}$. The forest has at most $R$ full paths, and so the event has probability at most $R\mathrm e^{-c}\le\epsilon$.
+
+\smallskip
+Suppose that none of the five events occurs, and condition on the final view, the table, $j^*$ and $C$. On each opened full path, the multipliers of the $\alpha_k$ and $\beta_i$ in~\eqref{eq:test} are less than $p$ in absolute value and are not all zero. So~\eqref{eq:test} is uniform, and so is the mask at the end of the path. Every other node $(a,x)$ lies in a tree without a start edge, possibly by itself, and its mask is uniform because the mask at the root is. Hence the attacker has queried a key point with probability at most $q/p\le\epsilon$. The bounds add up to $8\epsilon$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:short}]
+Take $D=n^3$. Then $W=68cn^4$ and $c=\Theta(\lg W)$. The public key has $c\lceil\lg(n+1)\rceil$ bits, and the ciphertext has $O(\lg W)$ bits for each of at most $W$ edges and nodes. Finally $q=\epsilon^3n^{9/2}/c^2=\Theta(W^{9/8}/c^{25/8})$, which exceeds $W^{9/8}/\lg^4W$ for large $n$.
+\end{proof}
+
+For every $D\ge n^3$ we have $q=\epsilon^3W\sqrt a/(68c^{7/2})$. This formula shows that, for fixed small $\epsilon$, the attack of Theorem~\ref{thm:attack} is the best possible against Construction~\ref{con:short}, up to logarithmic factors.

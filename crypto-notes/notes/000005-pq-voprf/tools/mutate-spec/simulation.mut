@@ -1,0 +1,659 @@
+# Simulation: single clauses of the functionality, the simulators and the claims.
+
+## j-rcv-free | weaker | RcvComplete needs no ticket (looser)
+@ Spec/Uc/Jkx.lean
+- if i = srv ∧ s.tx = 0 ∧ p ≠ none then none else
++ if i = srv ∧ s.tx = 0 ∧ p ≠ none ∧ s.inited = false then none else
+? Witness.Paid.rcv
+
+## j-no-spend | weaker | RcvComplete keeps the ticket (looser)
+@ Spec/Uc/Jkx.lean
+- { s with tx := s.tx - 1 } else s)
++ { s with tx := s.tx - 0 } else s)
+? Witness.Paid.rcv
+
+## j-offline-open | weaker | the adversary evaluates the server's function offline at will (looser)
+@ Spec/Uc/Jkx.lean
+- if i ≠ srv ∨ s.compromised then (some ·, s)
++ if i ≠ srv ∨ s.compromised ∨ s.inited then (some ·, s)
+? Jkx.Witness.act_paid
+
+## j-sndr-always | weaker | the adversary sends SndrComplete without a compromise (looser)
+@ Spec/Uc/Jkx.lean
+- if a.complete ∧ s.compromised then
++ if a.complete ∧ (s.compromised ∨ s.inited) then
+? Jkx.Witness.act_paid
+
+## j-eval-tells | weaker | Eval hands the input to the simulator (looser)
+@ Spec/Uc/Jkx.lean
+- sim a srv X (.inr (.eval n server)) (t, s.evalBy (n, false) x.1)
++ sim a srv X (.inr (.eval n (server ++ x.1))) (t, s.evalBy (n, false) x.1)
+? Jkx.Witness.receive_erase
+
+## j-two-tickets | weaker | SndrComplete gives two tickets (looser)
+@ Spec/Uc/Jkx.lean
+- then s.tx else s.tx + 1 }
++ then s.tx else s.tx + 2 }
+? Witness.Paid.prefixS
+
+## j-match-ticket | weaker | a matching prefix gives a ticket too (looser)
+@ Spec/Uc/Jkx.lean
+- then s.tx else s.tx + 1 }
++ then s.tx + 1 else s.tx + 1 }
+? Witness.Paid.prefixS
+
+## j-prefix-reuse | weaker | a user's prefix may repeat (looser)
+@ Spec/Uc/Jkx.lean
+- | .waiting x => if p ∈ s.used then s else
++ | .waiting x => if p ∈ s.used ∧ s.inited = false then s else
+? Witness.Paid.prefixU
+
+## j-sender-free | weaker | prefixes of the server need no SndrComplete (looser)
+@ Spec/Uc/Jkx.lean
+- if s.sender k ≠ .waiting then s else
++ if s.sender k ≠ .waiting ∧ s.inited = false then s else
+? Witness.Paid.prefixS
+
+## j-no-init | weaker | environments never send Init (says less)
+@ Spec/Uc/JkxClaims.lean
+- init : Calls Z Call.wInit 1
++ init : Calls Z Call.wInit 1\n  never : Calls Z Call.wInit 0
+? relayed_bounded
+
+## j-no-live | fails | no term for a failing server
+@ Spec/Uc/JkxClaims.lean
+- n.count T) + live n.calls ∧
++ n.count T) + 0 * live n.calls ∧
+
+## s-block-all | weaker | the filter drops every response under an honest key (says less)
+@ Spec/Uc/Sealed.lean
+- j ∈ c.done ∨ ((i, e.2), resp) ∉ c.answers
++ j ∈ c.done ∨ ((i, e.2), resp) ∉ c.answers ∨ c.altered = 0
+? UcClauses.filter
+
+## s-foreign | weaker | the filter drops responses under the adversary's keys (says less)
+@ Spec/Uc/Sealed.lean
+- (c.keys.idxOf? (some e.1)).any fun i =>
++ (c.keys.idxOf? (some e.1)).all fun i =>
+? UcClauses.filter
+
+## s-one-more | fails | the filter lets m + 1 altered responses through
+@ Spec/Uc/Sealed.lean
+- if c.alters j resp ∧ m ≤ c.altered then
++ if c.alters j resp ∧ m + 1 ≤ c.altered then
+
+## s-batch | fails | batches with altered responses
+@ Spec/Uc/Sealed.lean
+- m = 0 ∨ S.nOut = 1 →
++ m = 0 ∨ S.nOut = 1 ∨ 0 < m →
+
+## f-grant-started | weaker | the prefix of a session gives tickets (looser)
+@ Spec/Uc/Functionality.lean
+- f.started pre r tag (pre req)) then f else
++ f.started pre r tag (pre req) && false) then f else
+? session_no_ticket
+
+## f-fresh-started | weaker | two sessions may share a prefix (looser)
+@ Spec/Uc/Functionality.lean
+- !f.started pre ref tag (pre req) && !(
++ (!f.started pre ref tag (pre req) || true) && !(
+? prefix_new
+
+## f-fresh-served | weaker | a session may take a prefix that was served (looser)
+@ Spec/Uc/Functionality.lean
+- !(f.owner ref).any fun i => f.served pre i tag (pre req)
++ !(f.owner ref).any fun i => f.served pre i tag (pre req) && false
+? prefix_new
+
+## f-pin | weaker | a client may get another reference than it named (looser)
+@ Spec/Uc/Functionality.lean
+- | .full pk ref => ref.toList ++ (f.named.lookup pk).toList
++ | .full pk ref => ref.toList.take 0 ++ (f.named.lookup pk).toList
+? UcClauses.references
+
+## f-named | weaker | a public key may change its reference (looser)
+@ Spec/Uc/Functionality.lean
+- | .full pk ref => ref.toList ++ (f.named.lookup pk).toList
++ | .full pk ref => ref.toList ++ (f.named.lookup pk).toList.take 0
+? UcClauses.references
+
+## f-short | weaker | a short key may get another reference (looser)
+@ Spec/Uc/Functionality.lean
+- | .short _ ref => [ref]
++ | .short _ ref => [ref].take 0
+? UcClauses.references
+
+## f-served-tag | weaker | an answer under any tag frees a session (looser)
+@ Spec/Uc/Functionality.lean
+- (a.1.1, a.1.2.1, pre a.1.2.2) = (i, tag, p)
++ (a.1.1, tag, pre a.1.2.2) = (i, tag, p)
+? other_tag_pays
+
+## f-buy-free | weaker | the simulator keeps its ticket (looser)
+@ Spec/Uc/Functionality.lean
+- | .inr (i, t, x), f => match f.spend i t 1 with
++ | .inr (i, t, x), f => match f.spend i t 0 with
+? UcClauses.buys
+
+## f-spend-keep | weaker | spending takes no ticket (looser)
+@ Spec/Uc/Functionality.lean
+- f.tickets j t - if (j, t) = (i, tag) then n else 0 }
++ f.tickets j t - if (j, t) = (i, tag) then 0 * n else 0 }
+? ticket_spent
+
+## f-not-verifiable | weaker | the verifiable form admits fingerprints (looser)
+@ Spec/Uc/Functionality.lean
+- (verifiable → ls.all (· = none)))
++ (verifiable → ls.all (· = none) ∨ True))
+? UcClauses.fingerprints
+
+## f-hash-sim | weaker | the simulator answers the hashes of other protocols (looser)
+@ Spec/Uc/Functionality.lean
+- | .hash q _, s => (·, s) <$> hash q
++ | .hash q _, s => sim X (.inl (.inr q)) s
+? shared_hash
+
+## f-key-held | weaker | a new key may take a reference that a client holds (looser)
+@ Spec/Uc/Functionality.lean
+- some k.2 ∉ f.keys ∧ some k.2 ∉ f.held ∧
++ some k.2 ∉ f.keys ∧ some k.2 ∉ f.held.take 0 ∧
+? key_new
+
+## f-key-twice | weaker | two honest keys may share a reference (looser)
+@ Spec/Uc/Functionality.lean
+- some k.2 ∉ f.keys ∧ some k.2 ∉ f.held ∧
++ some k.2 ∉ f.keys.take 0 ∧ some k.2 ∉ f.held ∧
+? key_new
+
+## c-no-factor | fails | hash calls are not multiplied by m + 1
+@ Spec/Uc/Claims.lean
+- 2 ^ 9 * (m + 1) * (n.hash + g)
++ 2 ^ 9 * (0 * m + 1) * (n.hash + g)
+
+## c-no-tries | fails | no term for rejected responses
+@ Spec/Uc/Claims.lean
+- bound C k F n T + R / 2 ^ k.e ∧
++ bound C k F n T + 0 * R / 2 ^ k.e ∧
+
+## c-no-fresh | fails | no term for the forger's fresh inputs
+@ Spec/Uc/Claims.lean
+- + n.start / 2 ^ 126
++ + 0 * n.start / 2 ^ 126
+
+## c-h2-free | fails | other protocols may call H2
+@ Spec/Uc/Data.lean
+- ∉ [0, 2, 0x82, 0x83, 0xbf]
++ ∉ [0, 0x82, 0x83, 0xbf]
+
+## c-leaf-free | fails | other protocols may hash the leaves of key proofs
+@ Spec/Uc/Data.lean
+- ∉ [0, 2, 0x82, 0x83, 0xbf]
++ ∉ [0, 2, 0x83, 0xbf]
+
+## c-nothing-free | weaker | no string is shared (says less)
+@ Spec/Uc/Data.lean
+- Prop := free C b ∨ kindOf b ∉ [0, 2, 0x82, 0x83, 0xbf]
++ Prop := (free C b ∨ kindOf b ∉ [0, 2, 0x82, 0x83, 0xbf]) ∧ b ≠ b
+? UcClauses.shared
+
+## c-pin-nothing | weaker | the check on Upkeep lets every key through (says less)
+@ Spec/Uc/Frugal.lean
+- r.2.filter (s[i]?.join = some ·)
++ r.2.filter (s[i]?.join = some · ∨ True)
+? pin_drops
+
+## b-work-huge | weaker | the count starts at 2^200
+@ Spec/Uc/Claims.lean
+- 2 ^ 24 * n.finish + 2 ^ 10
++ 2 ^ 24 * n.finish + 2 ^ 200
+? UcZero.sealed_small
+
+## b-bound-huge | weaker | each session costs 2^-26
+@ Spec/Uc/Claims.lean
+- + n.start / 2 ^ 126
++ + n.start / 2 ^ 26
+? UcZero.sealed_small
+
+## b-corrupt-barred | weaker | a compromise counts as two keys
+@ Spec/Uc/Claims.lean
+- | .corrupt i => [.corrupt i]
++ | .corrupt i => [.corrupt i, .key none, .key none]
+? every_call
+
+## b-finish-barred | weaker | Finalize counts as a session at the servers
+@ Spec/Uc/Claims.lean
+- | .check i t x y => [.check i t x y]\n  | _ => []
++ | .check i t x y => [.check i t x y]\n  | .cli (.finish j r) => [.finish j r]\n  | _ => []
+? every_call
+
+## b-jkx-compromise | weaker | Compromise counts as two calls of Init
+@ Spec/Uc/JkxClaims.lean
+- | .party .init => 1 | _ => 0
++ | .party .init => 1 | .adv .compromise => 2 | _ => 0
+? every_call_jkx
+
+## b-jkx-calls | weaker | the server's failure is charged 2^220 calls
+@ Spec/Uc/JkxClaims.lean
+- n.hash + n.free + 2 ^ 43
++ n.hash + n.free + 2 ^ 220
+? UcZero.jkx_small
+
+## b-forger-short | weaker | the forger claims a missing ticket at every load
+@ Spec/Uc/Forger.lean
+- valid := r.2.toList ++ s.valid })) <$>
++ valid := r.2.toList ++ s.valid, short := some (0, []) })) <$>
+? UcZero.call_fine
+
+## f-foreign-free | weaker | the verifiable form binds honest keys only
+@ Spec/Uc/Functionality.lean
+- (verifiable → ls.all (· = none)))
++ (verifiable → o.isSome → ls.all (· = none)))
+? UcClauses.fingerprints
+
+## f-key-named | weaker | a new key may take a public key that has a reference (looser)
+@ Spec/Uc/Functionality.lean
+- ∧ f.named.lookup k.1 = none
++ ∧ (f.named.take 0).lookup k.1 = none
+? key_named
+
+## f-key-unnamed | weaker | the reference of a new key is not recorded (looser)
+@ Spec/Uc/Functionality.lean
+- named := k.toList ++ f.named
++ named := k.toList.take 0 ++ f.named
+? key_names
+
+## f-load-named | weaker | a load does not check the reference that the client names (looser)
+@ Spec/Uc/Functionality.lean
+- (f.wanted ld).all (· = r)
++ ((f.wanted ld).take 0).all (· = r)
+? load_named
+
+## f-load-kept | weaker | a load does not check the reference that the key had (looser)
+@ Spec/Uc/Functionality.lean
+- (f.wanted ld).all (· = r)
++ (Fn.wanted { f with named := [] } ld).all (· = r)
+? load_kept
+
+## f-load-unnamed | weaker | the reference of an accepted key is not recorded (looser)
+@ Spec/Uc/Functionality.lean
+- named := naming ld r ++ f.named
++ named := (naming ld r).take 0 ++ f.named
+? load_names
+
+## f-corrupt-more | weaker | a compromise unlocks another key too (looser)
+@ Spec/Uc/Functionality.lean
+- corrupt := i :: f.corrupt
++ corrupt := i :: 0 :: f.corrupt
+? corrupt_one
+
+## f-corrupt-early | weaker | a key can be unlocked before it exists (looser)
+@ Spec/Uc/Functionality.lean
+- if f.keys[i]?.join = none then pure (none, t, f) else
++ if f.keys[i]?.join = none then pure (none, t, { f with corrupt := i :: f.corrupt }) else
+? corrupt_one
+
+## f-access-locked | weaker | the simulator reads locked points (looser)
+@ Spec/Uc/Functionality.lean
+- if f.locked p then pure (W.blank, f)
++ if f.locked p ∧ f.keys = [] then pure (W.blank, f)
+? locked_blank
+
+## f-eval-more | weaker | an answer gives a ticket more than it has outputs (looser)
+@ Spec/Uc/Functionality.lean
+- f.grant S.reqId S.nOut i tag req
++ f.grant S.reqId (S.nOut + 1) i tag req
+? eval_grants
+
+## f-eval-forgets | fails | answers are not recorded
+@ Spec/Uc/Functionality.lean
+- answers := ((i, tag, req), resp) :: f.answers
++ answers := [((i, tag, req), resp)].take 0 ++ f.answers
+? eval_grants
+
+## f-eval-refused | weaker | a refused request gives tickets (looser)
+@ Spec/Uc/Functionality.lean
+- if !ok then pure ((l, none), t, f) else
++ if !ok then pure ((l, none), t, f.grant S.reqId S.nOut i tag req) else
+? eval_refused
+
+## f-value-tag | fails | Value ignores the tag
+@ Spec/Uc/Functionality.lean
+- ((l, some (W.bytes y)), s)) <$> read (.own i, tag, x)
++ ((l, some (W.bytes y)), s)) <$> read (.own i, [], x)
+? value_reads
+
+## f-check-yes | fails | Check accepts every output
+@ Spec/Uc/Functionality.lean
+- decide (W.bytes y' = y))
++ decide (W.bytes y' = y) || ok)
+? check_reads
+
+## f-check-refused | fails | a refused test accepts the output
+@ Spec/Uc/Functionality.lean
+- read (.own i, tag, x) else pure false
++ read (.own i, tag, x) else pure true
+? check_refused
+
+## f-verdict-input | weaker | the verdict hands a number of the input to the simulator (looser)
+@ Spec/Uc/Functionality.lean
+- .verdict i tag x.length y.length b
++ .verdict i tag (x.length + (x.map BitVec.toNat).sum) y.length b
+? verdict_tells
+
+## f-verdict-output | weaker | the verdict hands a number of the output to the simulator (looser)
+@ Spec/Uc/Functionality.lean
+- .verdict i tag x.length y.length b
++ .verdict i tag x.length (y.length + (y.map BitVec.toNat).sum) b
+? verdict_tells
+
+## f-start-fresh | weaker | a session need not have a fresh prefix (looser)
+@ Spec/Uc/Functionality.lean
+- f.fresh S.reqId ref tag req ∧
++ (f.fresh S.reqId ref tag req || true) ∧
+? start_fresh
+
+## f-start-count | weaker | a session has any number of inputs (looser)
+@ Spec/Uc/Functionality.lean
+- ∧ xs.length = S.nOut
++ ∧ (xs.length = S.nOut ∨ True)
+? start_count
+
+## f-start-ref | fails | a session runs under another reference than the held one
+@ Spec/Uc/Functionality.lean
+- req.map (⟨ref, tag, ·, xs, true⟩)
++ req.map (⟨ref.take 0, tag, ·, xs, true⟩)
+? start_held
+
+## f-start-tells | weaker | the start of a session hands numbers of the inputs to the simulator (looser)
+@ Spec/Uc/Functionality.lean
+- k tag (xs.map List.length)
++ k tag (xs.map fun x => x.length + (x.map BitVec.toNat).sum)
+? start_tells
+
+## f-finish-tag | fails | Finalize ignores the tag
+@ Spec/Uc/Functionality.lean
+- read (p.1, s.tag, p.2)
++ read (p.1, [0], p.2)
+? finish_reads
+
+## f-finish-again | weaker | the simulator may finish a session again (looser)
+@ Spec/Uc/Functionality.lean
+- f.settle S.reqId verifiable s resp v else none with
++ f.settle S.reqId verifiable s resp v else f.settle S.reqId verifiable { s with req := [] } resp v with
+? finish_once
+
+## f-settle-count | weaker | the simulator may drop outputs of a batch (looser)
+@ Spec/Uc/Functionality.lean
+- ls.length = s.inputs.length ∧
++ ls.length ≤ s.inputs.length ∧
+? each_output
+
+## f-settle-one | weaker | a batch of values costs one ticket (looser)
+@ Spec/Uc/Functionality.lean
+- f.spend i s.tag (ls.count none)
++ f.spend i s.tag (min 1 (ls.count none))
+? each_output
+
+## s-counts-more | weaker | an altered response counts twice (says less)
+@ Spec/Uc/Sealed.lean
+- c.altered + (c.alters j resp).toNat
++ c.altered + 2 * (c.alters j resp).toNat
+? Seal.counts
+
+## s-counts-all | weaker | every response counts as altered (says less)
+@ Spec/Uc/Sealed.lean
+- c.altered + (c.alters j resp).toNat
++ c.altered + (c.alters j resp || true).toNat
+? Seal.counts
+
+## s-done-more | weaker | a response marks the next session too (says less)
+@ Spec/Uc/Sealed.lean
+- done := j :: c.done
++ done := j :: (j + 1) :: c.done
+? Seal.counts
+
+## s-one-less | weaker | the filter lets m - 1 altered responses through (says less)
+@ Spec/Uc/Sealed.lean
+- m ≤ c.altered then
++ m ≤ c.altered + 1 then
+? Seal.passes_one
+
+## s-first-key | weaker | every session counts as one under the first key held (says less)
+@ Spec/Uc/Sealed.lean
+- c.held[k]?.join.bind
++ c.held[0 * k]?.join.bind
+? Seal.notes
+
+## c-verifiable-plain | weaker | the claim for verifiable suites is about the plain form (says less)
+@ Spec/Uc/Claims.lean
+- ideal S X true R E true
++ ideal S X false R E true
+? verifiable_form
+
+## j-rcv-tells | weaker | RcvComplete hands the output of a user to the simulator (looser)
+@ Spec/Uc/Jkx.lean
+- (none, { s with out := s.out ++ [.eval n
++ (some y, { s with out := s.out ++ [.eval n
+? Jkx.Witness.act_erase
+
+## j-notify-always | weaker | the simulator is told of every offline evaluation (looser)
+@ Spec/Uc/Jkx.lean
+- if a.notify then sim
++ if a.notify || true then sim
+? offline_silent
+
+## j-two-amendments | weaker | the claim always uses the second amendment (says less)
+@ Spec/Uc/JkxClaims.lean
+- ideal ⟨true, shown⟩
++ ideal ⟨true, true⟩
+? one_amendment
+
+## p-no-init | weaker | Init hands out no public key (says less)
+@ Spec/Uc/Jkx.lean
+- (([], r.1, r.2.toList.flatMap fun k => [k.1, k.2]),
++ (([], r.1, r.2.toList.flatMap fun k => [k.2]),
+? gives_key
+
+## p-no-secret | weaker | Compromise hands out no key (says less)
+@ Spec/Uc/Jkx.lean
+- (([], [], r.toList), s)
++ (([], [], r.toList.take 0), s)
+? gives_key
+
+## p-no-offline | weaker | an offline evaluation outputs nothing (says less)
+@ Spec/Uc/Jkx.lean
+- (r.2.toList.map .offline,
++ ((r.2.toList.take 0).map .offline,
+? gives_value
+
+## p-never-shown | weaker | the leakage of offline evaluations is never shown (says less)
+@ Spec/Uc/Jkx.lean
+- if shown then r.1 else []
++ if shown then r.1.take 0 else []
+? gives_value
+
+## p-no-prefix | weaker | users output no prefix (says less)
+@ Spec/Uc/Jkx.lean
+- (r.2.toList.map fun req => .prefixU
++ ((r.2.toList.take 0).map fun req => .prefixU
+? user_runs
+
+## p-no-request | weaker | users send no request (says less)
+@ Spec/Uc/Jkx.lean
+- k.1 ++ r.1, r.2.toList)
++ k.1 ++ r.1, r.2.toList.take 0)
+? user_runs
+
+## p-no-leak | weaker | the leakage of Validate and Blind is not shown (says less)
+@ Spec/Uc/Jkx.lean
+- k.1 ++ r.1, r.2.toList)
++ (k.1 ++ r.1).take 0, r.2.toList)
+? user_runs
+
+## p-no-output | weaker | users output nothing on a response (says less)
+@ Spec/Uc/Jkx.lean
+- ((r.2.getD []).map (.eval n)
++ (((r.2.getD []).take 0).map (.eval n)
+? user_runs
+
+## p-drop-response | weaker | users drop every response (says less)
+@ Spec/Uc/Jkx.lean
+- ask (.cli (.finish j resp))
++ ask (.cli (.finish (j + 1) resp))
+? relayed_real
+
+## p-drop-request | weaker | the server drops every request (says less)
+@ Spec/Uc/Jkx.lean
+- if s.sender n ≠ .waiting then pure (([], [], []), s) else
++ if s.sender n ≠ .waiting ∨ s.inited then pure (([], [], []), s) else
+? server_runs
+
+## p-no-response | weaker | the server sends no response (says less)
+@ Spec/Uc/Jkx.lean
+- pre req)), r.1, r.2.toList)
++ pre req)), r.1, r.2.toList.take 0)
+? server_runs
+
+## p-one-user | weaker | only the first user runs (says less)
+@ Spec/Uc/Jkx.lean
+- count := s.count + 1
++ count := s.count + 2
+? Jkx.Witness.apart
+
+## p-one-request | weaker | the server answers in one sub-session only (says less)
+@ Spec/Uc/Jkx.lean
+- sender := Function.update s.sender n .done
++ sender := fun _ => .done
+? Jkx.Witness.apart
+
+## k-hashes | weaker | a hash query may cost twice the hashes (says less)
+@ Spec/Uc/Frugal.lean
+- s).Cost wQ κ
++ s).Cost wQ (2 * κ)
+? UcFrugal.three_hashes
+
+## k-values | weaker | a hash query may cost two values (says less)
+@ Spec/Uc/Frugal.lean
+- s).Cost wP 1
++ s).Cost wP 2
+? UcFrugal.two_values
+
+## k-bought | weaker | bought values are not counted (says less)
+@ Spec/Uc/Price.lean
+- | .inr _ => 1 | _ => 0
++ | .inr _ => 0 | _ => 0
+? UcFrugal.two_values
+
+## k-foreign-twice | weaker | the simulator may hash a foreign string twice (says less)
+@ Spec/Uc/Frugal.lean
+- s).Cost (wOn out) 1
++ s).Cost (wOn out) 2
+? UcFrugal.foreign_twice
+
+## k-foreign-other | weaker | the simulator may hash another foreign string (says less)
+@ Spec/Uc/Frugal.lean
+- s).Cost (wOn fun b => out b ∧ b ≠ q) 0
++ s).Cost (wOn fun b => out b ∧ b ≠ q) 1
+? UcFrugal.foreign_other
+
+## k-call-hashes | weaker | a call may cost twice its price (says less)
+@ Spec/Uc/Frugal.lean
+- Cost wQ (price q)
++ Cost wQ (2 * price q)
+? UcFrugal.call_hashes
+
+## k-call-value | weaker | a call may cost a value (says less)
+@ Spec/Uc/Frugal.lean
+- s).Cost wP 0
++ s).Cost wP 1
+? UcFrugal.call_value
+
+## k-call-foreign | weaker | a call may hash a foreign string (says less)
+@ Spec/Uc/Frugal.lean
+- s).Cost (wOn out) 0
++ s).Cost (wOn out) 1
+? UcFrugal.call_foreign
+
+## k-jkx-hashes | weaker | Fig. 3: a hash query may cost twice the hashes (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost wHash κ
++ A.Cost wHash (2 * κ)
+? Fig3.three_hashes
+
+## k-jkx-values | weaker | Fig. 3: a hash query may cost two values (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost wValue 1
++ A.Cost wValue 2
+? Fig3.two_values
+
+## k-jkx-rcv | weaker | Fig. 3: values from RcvComplete are not counted (says less)
+@ Spec/Uc/Frugal.lean
+- | .cmd (.offline ..) | .cmd (.rcv _ true _) => 1
++ | .cmd (.offline ..) => 1
+? Fig3.two_values
+
+## k-jkx-messages | weaker | Fig. 3: a hash query may cost four messages (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost wValue 1 ∧ A.Cost wCmd 3
++ A.Cost wValue 1 ∧ A.Cost wCmd 4
+? Fig3.four_messages
+
+## k-jkx-foreign-twice | weaker | Fig. 3: the simulator may hash a foreign string twice (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost (wOn out) 1
++ A.Cost (wOn out) 2
+? Fig3.foreign_twice
+
+## k-jkx-foreign-other | weaker | Fig. 3: the simulator may hash another foreign string (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost (wOn fun b => out b ∧ b ≠ q) 0
++ A.Cost (wOn fun b => out b ∧ b ≠ q) 1
+? Fig3.foreign_other
+
+## k-jkx-call-hashes | weaker | Fig. 3: an activation may cost twice the hashes (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost wHash c
++ A.Cost wHash (2 * c)
+? Fig3.call_hashes
+
+## k-jkx-call-value | weaker | Fig. 3: an activation may cost a value (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost wValue 0
++ A.Cost wValue 1
+? Fig3.call_value
+
+## k-jkx-call-messages | weaker | Fig. 3: an activation may cost four messages (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost wValue 0 ∧ A.Cost wCmd 3
++ A.Cost wValue 0 ∧ A.Cost wCmd 4
+? Fig3.call_messages
+
+## k-jkx-call-foreign | weaker | Fig. 3: an activation may hash a foreign string (says less)
+@ Spec/Uc/Frugal.lean
+- A.Cost (wOn out) 0
++ A.Cost (wOn out) 1
+? Fig3.call_foreign
+
+## k-hash-huge | weaker | a hash query may cost 2^200 hashes
+@ Spec/Uc/DataSealed.lean
+- (D.ucSim.mapLeak f).Cheap (Uc.outside C) (2 ^ 31)
++ (D.ucSim.mapLeak f).Cheap (Uc.outside C) (2 ^ 200)
+? UcFrugal.numbers
+
+## k-call-huge | weaker | a load may cost 2^200 hashes
+@ Spec/Uc/DataSealed.lean
+- (2 ^ 41) (2 ^ 30)
++ (2 ^ 41) (2 ^ 200)
+? UcFrugal.numbers
+
+## k-jkx-huge | weaker | Fig. 3: an activation may cost 2^200 hashes
+@ Spec/Uc/DataSealed.lean
+- (2 ^ 31) (2 ^ 42)
++ (2 ^ 31) (2 ^ 200)
+? UcFrugal.numbers_fig3
+
+## s-none-altered | weaker | the claim behind the filter covers no altered response (says less)
+@ Spec/Uc/Sealed.lean
+- m = 0 ∨ S.nOut = 1 →
++ m = 0 ∨ S.nOut = 1 ∧ m = 0 →
+? sealed_form

@@ -1,0 +1,8 @@
+// public_rounds.h: the helper rounds. B[s][i] = weight of row i in g2 at x_s, before the projection to F; xi, al = seeds
+AI E f2e(const F*p){V i=_mm512_setr_epi64(0,2,4,6,8,10,12,14);return{_mm512_permutex2var_epi64(VL(p),i,VL(p+4)),_mm512_permutex2var_epi64(VL(p),i+1,VL(p+4))};}
+static F hz_[32];static int helper(u64(*col)[520],const u32*xs,const F*xi,const F*al,F(*B)[1024],F*P,F*Q){int n4=1<<2*nh,in=tq+3&~3,nb=rho/8+1,nw=nh>4&&NS<513?512:n4;static E U[32][130],z[130],a[130];F m[32],X[1040];memset(P,0,16*n4*in);memset(Q,0,16*n4*in);
+ for(int s=0;s<tq;s++){m[s]=F0;for(int i=0;i<NS;i++)m[s]^=fm(P[i*in+s]=B[s][i],Q[i*in+s]=sv(psy(col[s],i)));if(cheat==11)m[s]^=hz_[s]^sv(lm_ap(&CWI,m[s])[0]);}
+ ST(m,16*tq,gb(tq+1));F x=CI(0),y=x,r=CI(1);for(int s=0;s<tq;s++,y=fm(y,x)){for(int i=0;i<NS;i++)Q[i*in+s]=fm(Q[i*in+s],y);P[s]=r;P[in+s]=fm(r,uf(TH[1]));X[0]=F1;for(int j=0;j<8*nb;j++)ep(U[s]+j/8,j%8,X[j]=j?fm(X[j&j-1],om(xs[s]>>__builtin_ctz(j))):F1);}
+ for(int j=0;j<8*nb;j++)ep(a+j/8,j%8,j>rho?F0:al[j]),ep(z+j/8,j%8,j>rho?F0:fm(fm(r,xi[j]),fs(al[j])));for(int i=2;i<nw;i++){for(int s=0;s<tq;s++){A3 p={ZE,ZE,ZE};for(int b=0;b<nb;b++)mc3(&p,U[s][b],z[b]);P[i*in+s]^=rd3(p);}for(int b=0;b<nb;b++)z[b]=em(z[b],a[b]);} // the test of g joins with weight r; its weights z_i(x_s) run on past the last row
+ for(int n=n4/4;n;n/=4){F h[8]={};for(int d=0;d<16;d++)if(d%5)h[3+d%4-d/4-(d%4>d/4)]^=fdot(P+d/4*n*in,Q+d%4*n*in,n*in);
+  ST(h,96,gb(6));F x=CI(0),y=fqi(x),u[4]={x,x},w[4]={y,y};if(fz(x))return 0;for(int d=2;d<4;d++)u[d]=fm(u[d-1],x),w[d]=fm(w[d-1],y);for(int d=1;d<4;d++)axpy(Q,u[d],Q+d*n*in,n*in),axpy(P,w[d],P+d*n*in,n*in);}return 1;}

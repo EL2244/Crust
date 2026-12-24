@@ -1,0 +1,12 @@
+use prover::{circuit::*, field::*, hash::*, pcs::*, verify::*, prove::*};
+fn mk(s: &str) -> (Circuit, impl Fn() -> Witness) { let sh = Shape::parse(s); let f = move |m: Mode| { let mut c = Cx::new(m, &sh); let x = c.digest(&[1; 4]); let d = c.kh(&x, vec![In::New(3)]).1; for i in 0..4 { c.public(1 + i, &d[i]); } c.finish() }; (f(Mode::Setup).1.unwrap(), move || f(Mode::Witness).0) }
+const S: &str = "10,50,1,1,8,1,224,6,12,41,19,4,11,17,20/43,351,4@1";
+fn st(ci: &Circuit, x: &[u64; 8], p: &[u64]) -> (bool, Vec<u64>) { let mut c = Cx::native(); let (k, x) = (c.cd(&ci.vk), std::array::from_fn(|i| c.ck(x[i + 1]))); let s = verify_in(&mut c, ci, k, &x, p); (c.ok, [s.z.v.0.to_vec(), s.st.iter().map(|k| k.v()).collect()].concat()) }
+#[test] fn t_is_absorbed_and_fresh() { let (ci, w) = mk(S); let x = w().x; let pr = |s| prove_dbg(&ci, &ci.vk, w(), &[s; 4], false, &mut Default::default()).unwrap(); let (mut p, q) = (pr(1), pr(2)); let a = st(&ci, &x, &p); assert!(a.0);
+    for i in 0..4 + ci.sh.nkey() { assert!(p[i] != q[i] && p[i] != 0); p[i] ^= 1; let b = st(&ci, &x, &p); assert!(!b.0 && a.1[..3] != b.1[..3], "word {i} is not absorbed before the first challenges"); p[i] ^= 1; }
+    for i in 0..p.len() { p[i] ^= 1 << (i * 7 % 64); assert!(!st(&ci, &x, &p).0, "word {i}"); p[i] ^= 1 << (i * 7 % 64); } }
+#[test] fn hiding_leaf_is_the_reference() { let w = 53; let f = Fmt { level: 0, w, ns: 8, sid: 1 << 32, mk: None }; let mut msg = prg(&[3; 4], 0, w << 4); msg.resize((w << 4) + 12296, 0); let mut a = prg(&[4; 4], 0, w + 7); a.resize(w + 8, 0);
+    for sd in [[5; 4], [6; 4]] { let c = commit(&msg[..(w << 4) + 8], f, 4, 6, 41, &a, &sd, &[]); let xs: Vec<u64> = (0..41 << 6).collect(); let cols = open_columns(&c, &msg, w, 4, &xs, 16); let k = f.key();
+    let mut l: Vec<Dg> = cols.iter().zip(&xs).map(|(x, &i)| { let s = salts(&sd, i); let m: Vec<u64> = (0..w).map(|q| (0..8).fold(x[q], |v, j| v ^ kmul(a[q + j], s[j]))).collect(); kh(&kx(&k, 0), &[&s[..], &m, &[i]].concat()) }).collect();
+    for h in 1..6 { l = l.chunks(2).map(|p| kh(&kx(&k, h), &p.concat())).collect(); } assert_eq!(c.root, kh(&kx(&k, 31), &l.concat())); } }
+#[test] fn grinding_is_checked() { let mut n = 0; for v in 0..4096u64 { let mut c = Cx::native(); let s = c.cd(&[1; 4]); let mut t = Tr::new(&mut c, s, T_TR, 0, &Kv::default()); t.fresh(&mut c, &[v]); let z = t.st[0].v() & 63 == 0; query_bits(&mut c, &mut t, &Level { k: 4, d: 8, t: 9, g: 6 }); assert_eq!(c.ok, z); n += z as u32; } assert!(n > 30 && n < 110); }

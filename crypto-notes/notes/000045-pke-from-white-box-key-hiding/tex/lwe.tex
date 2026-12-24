@@ -1,0 +1,62 @@
+\section{A compiler from LWE}\label{sec:lwe}
+
+\subsection{Lookups with other operations}\label{sec:operations}
+
+The lookups considered until now replace a $b$-bit word $y$ of the state by $y\oplus s$, where $s$ is the entry. We generalize this to an operation $y*s$ that can differ between lookups and is fixed together with the parameters. We require that any two of the words $y$, $s$ and $y*s$ determine the third, and that it can be computed from them in polynomial time and without oracles.
+
+Theorem~\ref{pke-from-white-box-key-hiding:thm:main} and its proof carry over to these ciphers. Alice solves for $y$ to undo each later lookup and solves for $s$ to find the withheld entry. The separations of Section~\ref{pke-from-white-box-key-hiding:sec:obfuscation} are preserved if an instance also specifies its operations. They use only that a lookup is a bijection which makes no oracle queries, and that the states on its two sides determine the entry.
+
+We read words as integers and add them modulo $q_1=2^b$ and modulo $q_2=2^b-1$. The second modulus leaves over the word $2^b-1$, which we call $\infty$. We can still meet the requirement above with the operation
+\[
+ y*s=\begin{cases}
+ \infty&\text{if }y=s,\\
+ 2y\bmod q_2&\text{if }s=\infty\ne y,\\
+ 2s\bmod q_2&\text{if }y=\infty\ne s,\\
+ y+s\bmod q_2&\text{otherwise.}
+ \end{cases}
+\]
+Since $q_2$ is odd, every word occurs once in each row and each column of the table of this operation.
+
+\subsection{The construction}
+
+Let $b=\lceil\log_2t\rceil^2$, $Q=q_1q_2$ and $N=2bt+2t$. Let $\chi$ be the discrete Gaussian distribution of width $t$ on the integers, truncated to $[-t^2,t^2]$. We assume the search form of LWE~\cite{Reg05} with $N+1$ samples. That is, for a uniform matrix $A'\in\Z_Q^{t\times(N+1)}$, a uniform row vector $z\in\Z_Q^t$ and $e'\leftarrow\chi^{N+1}$, every efficient adversary has negligible probability of finding $z$ from $(A',zA'+e')$. The ratio of the modulus to the noise is $t^{\Theta(\log t)}$.
+
+\begin{theorem}\label{thm:lwe}
+Under this assumption there is a secure compiler, with a statistically uniform access pattern, for a cipher whose lookups use the two operations above.
+\end{theorem}
+
+\step{The cipher.} The public coins $\rho_0$ define a matrix $A\in\Z_Q^{t\times N}$. Its entries are numbers of $2b+t$ bits reduced modulo $Q$. The state consists of a string $r\in\bitset^N$, two vectors $w_1,w_2$ of $t$ words each, and a word $y$. The cipher makes two passes, $h=1,2$, through a sequence of three steps.
+\begin{enumerate}
+\item Use each of the $bt$ bits of $w_h$ as the address into a table reserved for that bit, then combine the entry with $y$ by the operation for $q_h$.
+\item Replace $w_h$ by $w'_h=w_h+Ar\bmod q_h$. For $h=2$, a word equal to $\infty$ does not change.
+\item Repeat the first step with $w'_h$ and new tables.
+\end{enumerate}
+In the sense of Section~\ref{sec:operations}, this is a table cipher with $a=1$, $L=4bt$ and no whitening key. Apart from computing Step~2, its round permutations only rearrange bits. The addresses encode $Ar$ as the differences $w'_h-w_h$.
+
+\step{The compiler.} Sample a uniform $z\in\Z_Q^t$ and noise $e\leftarrow\chi^N$ and $e_0\leftarrow\chi$, and compute $p=zA+e\bmod Q$. For each table $\ell$ of pass $h$, sample two \emph{masks} $M_\ell[0],M_\ell[1]\in\Z_{q_h}$ uniformly subject to
+\begin{equation}\label{eq:masks}
+ \sum_{\ell\text{ in pass }h}M_\ell[c_\ell]\equiv(-1)^{h-1}\bigl(\langle z,w'-w\rangle+e_0\bigr)\pmod{q_h}
+\end{equation}
+for all vectors $w,w'$ of $t$ words, where the addresses $c_\ell$ are the bits of $w$ and $w'$. As the right side is affine in these bits, the condition is another way of saying that $M_\ell[1]-M_\ell[0]$ is the coefficient of $c_\ell$, which has the form $\pm2^iz_j$, and that the total of the $M_\ell[0]$ is $(-1)^{h-1}e_0$.
+
+The program contains $A$, $p$ and the masked tables $T'_\ell=T_\ell+M_\ell\bmod q_h$. It runs the cipher with these tables and with ordinary addition modulo $q_h$. At the end of the first pass the program also subtracts $\langle p,r\rangle$ from $y$ modulo $q_1$; at the end of the second it adds the same quantity modulo $q_2$. The public string $W$ consists of the program, $\rho_0$, and circuits for the round permutations and their inverses.
+
+\subsection{Proof of Theorem~\ref{thm:lwe}}
+
+The matrix $A$ is statistically close to uniform, and so is a uniform word modulo $q_2$. The table entries and the words of $w_2$ are uniform, and at each lookup $y$ is uniform and independent of the entry. So with overwhelming probability none of these words is $\infty$, and $y$ never equals the entry. We ignore these negligible differences, and treat every operation of the cipher as ordinary modular addition.
+
+\step{Correctness.} Put $\nu=e_0-\langle e,r\rangle$, so that $|\nu|\le(N+1)t^2$. By~\eqref{eq:masks}, the first pass of the program adds
+\[
+ \langle z,Ar\rangle+e_0-\langle p,r\rangle\equiv\nu\pmod{q_1}
+\]
+more to $y$ than that of the cipher does. In the same way, its second pass adds $\nu$ less, modulo $q_2$. Between the passes the cipher's word $y$ is uniform and independent of $\nu$. So except with probability $(|\nu|+1)/2^b$, both $y$ and $y+\nu$ lie in $\{0,\dots,q_2-1\}$, and then the two differences cancel.
+
+\step{Access pattern.} The access pattern is $(w_1,w'_1,w_2,w'_2)$, which depends on no coins but $\rho_0$. By the Chinese remainder theorem, it is in bijection with $(w_1,w_2,Ar\bmod Q)$. The map $r\mapsto Ar$ is a universal hash function on $\bitset^N$, and $2^N\ge Q^t\,2^{2t}$. So by the leftover hash lemma~\cite{HILL99}, $Ar$ is statistically close to uniform given $A$.
+
+\step{Unbreakability under leakage.} Split the $N+1$ samples into $(A,p)$ and $(u,\langle z,u\rangle+e_0)$. We simulate the public string and the leakage from them. Choose $\rho_0$ uniformly among the coins that give $A$. Choose the masked tables uniformly: for a uniform key, they are uniform and independent of the masks. For the addresses, choose $w_h\in\Z_{q_h}^t$ uniformly and put $w'_h=w_h+u\bmod q_h$, for $h=1,2$. Since $u$ is uniform, so are these addresses. The masks at these addresses are uniform subject to their sum in each pass, and by~\eqref{eq:masks} the two sums are determined by $\langle z,u\rangle+e_0$. So we can sample these masks, and subtract them from the masked tables to get the leaked entries.
+
+The unknown $z$ now determines the other mask of each table, and hence a key $T=T'-M$. The joint distribution of $z$, this key, the public string and the leakage is statistically close to the real one. An adversary that outputs the key gives us all the masks. The differences $M_\ell[1]-M_\ell[0]$ for the lowest bit of each word then give $z$ modulo $q_1$ and modulo $q_2$, and hence $z$. So every efficient adversary has negligible probability of success, and we may take $\delta=1/2$.\qed
+
+\begin{remark}
+No exact program for this cipher is secure, even as a black box. Suppose $r$, $w_1$ and $w_2$ are held fixed while the input word $y$ varies. The total change to $y$ modulo $q_2$ drops by $1$ where the first pass begins to wrap around. An adversary can find this point by bisection. The point and the total change together give the sum of the entries in each pass. After doing this for many choices of the fixed values, the adversary can compute each table up to a constant by linear algebra and deduce the constants from the leakage. Our program moves the point by the unknown amount $\nu$, and the key is hidden by the few wrong outputs this causes.
+\end{remark}

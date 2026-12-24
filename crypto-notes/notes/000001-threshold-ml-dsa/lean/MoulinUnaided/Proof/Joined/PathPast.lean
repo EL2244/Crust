@@ -1,0 +1,57 @@
+import MoulinUnaided.Proof.EngineWitness.Past
+/-! # An account in which the coordinator names no share -/
+open Moulin.Engine
+noncomputable section
+namespace MoulinUnaided.Engine.Witness
+open Classical Finset MoulinUnaided.Engine.Witness.Calm
+variable {G : Setup}
+
+theorem past_zero (hR : Reaches) {t : Moulin.Engine.Task G} {L : Layout G} {n} (g : Coin) (hG : G.Ok) (ht : t.Ok) (hF : L.Fits t)
+    (hP : Plain t L n) (hL : Lives t L) : ∃ (a : Account G) (u : Secrets) (out : Results), a.t = t ∧ a.L = L ∧ a.Ok out ∧
+      (honest t.old).head? = some a.h ∧ a.lo none = 0 ∧ a.Agrees u u ∧ (t.to.isSome → a.last.g = g) ∧ a.σ none = 0 := by
+  obtain ⟨z, hz⟩ := hL
+  obtain ⟨s, -, τ, c, hD, -, hf, -⟩ := hR G t L n g z hG ht hF hP
+  let D : Scene G := ⟨s, t, L, 0, 0, 0, 0⟩
+  let X : Crew G := ⟨τ, c, g⟩
+  have hn : (X.ran D).1 ≠ none := hz D g (fun j => (τ j).x) hD rfl rfl hf
+  obtain ⟨out, ho⟩ := Option.ne_none_iff_exists'.1 hn
+  obtain ⟨h, hh⟩ : ∃ h, (honest t.old).head? = some h := by
+    obtain ⟨j, hj⟩ := honest_old hG ht
+    exact Option.isSome_iff_exists.1 (List.isSome_head?.2 (List.ne_nil_of_mem ((mem_sort _).2 hj)))
+  have hm : h ∈ t.old \ G.C := (mem_sort _).1 (List.mem_of_mem_head? hh)
+  have hv : X.val D = L.exact z := congrArg _ hf
+  have last := truly_last (F := program D.L (X.shown D) (X.g0 D)) _ (hF.lists (X.shown D) (X.g0 D)) (ran_eq X D ▸ hn)
+  rw [← ran_eq] at last
+  let a : Account G := ⟨t, L, h, X.shown D, X.g0 D, (X.ran D).2.2, (X.ran D).2.1, 0, 0, 0⟩
+  let u : Secrets := (z, ∑ j ∈ t.old, (τ j).x.loose)
+  have holds {ρ} (hρ : ρ ∈ t.to) (i) : a.holds u i = X.given D i := by
+    have e : t.to = some ρ := hρ
+    rw [Account.holds, show a.off i = 0 from rfl, add_zero, sum_eq_single_of_mem (some h)
+      (mem_insert_of_mem (mem_image_of_mem _ (mem_sdiff.1 hm).1)) fun o _ ho => ?_]
+    · refine Prod.ext (funext fun p => ?_) (funext fun l => ?_)
+      · rw [given_fst X (D := D) hρ, hv]
+        simp only [Account.dealt, a, e, Option.elim_some, Account.name, Account.loose, if_true, u, Pi.zero_apply, sum_const_zero, sub_zero,
+          Prod.fst_sum, Prod.snd_sum, Sum.nth_sum, Finset.sum_apply]
+        rfl
+      · rw [given_snd X (D := D) hρ]
+        simp only [Account.dealt, a, e, Option.elim_some, Account.loose, if_true, u, Prod.fst_sum, Prod.snd_sum, Sum.nth_sum,
+          Finset.sum_apply]
+        rfl
+    · have n0 {α : Type} [Zero α] (e) : nth (0 : Fin 127 → α) e = 0 := by unfold nth; split <;> rfl
+      simp only [Account.dealt, a, e, Option.elim_some, Account.name, Account.loose, if_neg ho, Pi.zero_apply, Prod.fst_zero,
+        Prod.snd_zero, n0, mul_zero, sum_const_zero, add_zero, Int.cast_zero, base, one_on]
+      rfl
+  refine ⟨a, u, out, rfl, rfl, ⟨hG, ht, hF, hm, fun _ _ => ⟨rfl, rfl⟩, ?_⟩, hh, rfl, ⟨fun p c hs => ?_, ?_, fun ρ hρ =>
+    ⟨fun i hi => ?_, fun _ _ => rfl⟩⟩, fun e => last.1.trans (if_pos e), rfl⟩
+  · have := truly_ran (X.val D) X.g (fun i => if i ∈ D.t.new then said X.g (X.given D i) else 0)
+      (program D.L (X.shown D) (X.g0 D)) ⟨X.g0 D, 0, []⟩
+    rwa [← ran_eq, ho] at this
+  · exact (if_pos hs).trans (congrFun hv _)
+  · intro y hy
+    rw [show a.L.exact u.1 = X.val D from hv.symm]
+    exact truly_true _ _ _ _ _ y hy
+  · have e : t.to.isSome = true := by rw [Option.mem_def.1 hρ]; rfl
+    have hi' : i ∈ D.t.new := by rw [Task.new, show D.t.to = some ρ from hρ]; exact (mem_sdiff.1 hi).1
+    rw [holds hρ, show a.last.g = X.g from last.1.trans (if_pos e), show a.last.y = _ from last.2.trans (if_pos e)]
+    exact (if_pos hi').symm
+end MoulinUnaided.Engine.Witness

@@ -1,0 +1,18 @@
+# Scripts for a self-verifying proof from hashes
+
+These scripts go with [A self-verifying proof from hashes](../../../notes/recursion/self-verifying-proof-format.md). Four work at full size, and three try its arguments on toys. Run each with `python3 NAME.py`, and the last with `python3 hostile_oracle.py 300`; `NAME.out` is its output.
+
+- `levels.py` computes, for the four shapes, the agreement thresholds, the list sizes, the bits of each round under uniform challenges, and the length of a proof (section 4 and Appendix A). It also evaluates the unique-decoding bound on the last test, and the extractor's time in Proposition 1.
+- `block_triples.py` builds the narrow and wide bit matrices from section 2 and Appendix B, counts their ones, and checks the constants phi and psi. It then solves the constraints on 64 random inputs and compares the outputs with BLAKE3's. With bits 57 to 62 set one at a time, then bit 63 of a narrow block, and then random sets of control bits, it checks that the right cur passes and that a flipped bit of it fails. It also prints a fingerprint of each matrix, to compare with [Lean's](../../../lean/recursion/self-verifying-proof-format), and runs both tests on a wrong matrix. It needs numpy.
+- `hash_keys.py` counts the hash keys of section 6 and checks that the offsets are distinct. Given a registry key in hexadecimal, it also checks that all the keys are distinct, as Theorem 3 requires. The stored output is for the key of [our circuits](../../shared/recursive-proof). It needs blake3.
+- `hash_format.py` computes where the two terms of Theorem 3(a) cross and where its bound reaches 1/2. From the shapes in `levels.out`, it also gives the highest counters of the verifier's calls (section 6).
+- `merge_weight.py` tries the two checksums of round W0 over GF(8). It checks that every nonzero input gives at least three nonzero words, and computes how often the merge loses a defect in one variable. It repeats this with each checksum dropped, and with one weakened.
+- `fold_cheater.py` finds the best cheater against a four-round fold over GF(16), on three random tables, by trying every message. It does the same for four faulty variants of the fold.
+- `hostile_oracle.py GAMES` tests the bookkeeping in the proof of Theorem 3 on a toy hash format. Its malicious oracle returns any value that the proof does not bar. The stored output has GAMES = 300, which plays 300 games with each bar dropped in turn, and four times as many with none dropped.
+
+The tests of section 8 run on [our prover](../../shared/recursive-proof) and its sixteen circuits. `sh run.sh lean` builds the circuits and writes four files. The programs are in `circuits/src/bin`.
+
+- `solver.out`: a solver reads each circuit file and makes only the deductions that the constraints force, from random children, hints, pads and messages. It counts the words that it must be given, compares all the frame's words with the prover's table, and counts the rows that fail. It then removes each row of `seal` in turn. It does not model adders, and takes the selectors of ids as given.
+- `cheaters.out`: the verifier's counts, the checks that random children fail, and the ranks and selectors that pass. Then the test ledger runs once more, with one check cut from each of three circuits. It keeps the true registry key, and puts all hints and folds on the weakened table.
+- `variants.out`: the same counts for [the three other variants](../../../notes/short-proofs/self-verifying-proof-coding.md).
+- `second_verifier.out`: [Lean's executable verifier and decider](../../../lean/systems/recursive-machine-checks/tools/CheckObjects.lean) on an object of each circuit, on flipped bits, and on the cheaters' objects.

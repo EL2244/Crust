@@ -1,0 +1,168 @@
+import NistP.Routines.Doubles.Net
+import NistP.Routines.Doubles.Front
+import NistP.Routines.Doubles.Base.Model
+import NistP.Routines.Doubles.Times.Correct
+import NistP.Cores.P384Avx2.Link
+/-! # The stages are the steps of the models -/
+set_option maxRecDepth 100000
+namespace NistP.Routines.Doubles
+open Isa NistP.Arith NistP.Arith.Net NistP.Arith.Glue NistP.Formulas NistP.Models.P384Avx2 NistP.Cores.P384Avx2
+
+def chains : List Chain := [default, default, tree.chain, start.chain, step.chain, finish.chain, words.chain, default, point.chain, enter.chain, double.chain, tables.chain, columns.chain]
+
+/-- What each stage computes. -/
+def rel (id : ℕ) (a b : List K) : Prop :=
+  if id = 0 then Spell b ((a.getD 0 0).val + offset) else if id = 1 then LeavesRel Base.points a b else if id = 7 then Spell b (Times.bits (a.getD 0 0).val)
+  else if id < 13 then b = (chains.getD id default).eval a else PickRel (id - 13) a b
+
+/-- The state of the slope plane from what the code keeps. -/
+def plane (v : ℕ → K) (b : ℕ) : List K := [v b, v b + v (b + 1), v (b + 2), v (b + 3)]
+
+variable {v : ℕ → K} {fs : List FStep} (hs : ∀ x ∈ fs, x.Holds (withPick rel) v)
+include hs
+
+theorem chain_link {id args b n} (h : ⟨id, args, b, n⟩ ∈ fs) (c : Chain) (hc : chains[id]? = some c := by rfl) (hi : 1 < id ∧ id ≠ 7 ∧ id < 13 := by decide) :
+    at' v b n = c.eval (args.map (·.eval v)) := by
+  have := Cores.P384Avx2.stage hs h (by omega)
+  rwa [rel, if_neg (by omega), if_neg (by omega), if_neg hi.2.1, if_pos hi.2.2, List.getD_eq_getElem?_getD, hc] at this
+
+theorem start_link {c : Net.Lin} {a b} (h : ⟨3, c :: vs a 4, b, 6⟩ ∈ fs) : at' v b 6 = chainStart (at' v a 5) (c.eval v) := by
+  obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, e⟩ := start.steps (c.eval v) (v a) (v (a + 1)) (v (a + 2)) (v (a + 3))
+  rw [chain_link hs h start.chain, List.map_cons, vs_eval]
+  refine e.trans ?_
+  simp [chainStart, at', List.range', mul_assoc, sq]
+
+theorem step_link {s a b} (h : ⟨4, vs s 6 ++ vs a 5, b, 6⟩ ∈ fs) : at' v b 6 = chainStep (at' v s 6) (at' v a 5) := by
+  rw [chain_link hs h step.chain, List.map_append, vs_eval, vs_eval]
+  exact one_eval (q := win4_full_8r4_twice_ready.prog) (n := 11) (by simp [length_at])
+
+theorem end_link {c : Net.Lin} {s a b} (h : ⟨5, vs s 2 ++ vs (s + 4) 2 ++ [c], a, 3⟩ ∈ fs) (k : ⟨6, vs a 3, b, 3⟩ ∈ fs) : at' v b 3 = chainEnd (at' v s 6) (c.eval v) := by
+  obtain ⟨_, _, _, rfl, rfl, rfl, e⟩ := finish.steps (v s) (v (s + 1)) (v (s + 4)) (v (s + 4 + 1)) (c.eval v)
+  have e1 := chain_link hs h finish.chain
+  rw [List.map_append, List.map_append, vs_eval, vs_eval] at e1
+  rw [chain_link hs k words.chain, vs_eval, e1.trans e]
+  simp [words.chain, Chain.eval, Chain.run, Slp.eval, Slp.runLines, Expr.eval, chainEnd, at', List.range', mul_assoc]
+
+omit hs in
+theorem tree_eval (f : ℕ → K) {l} (hl : l < 4) : let x c t := f (7 + (32 * l + 16 * c + 2 * t)); let y c t := f (7 + (32 * l + 16 * c + 2 * t + 1))
+    slice (tree.chain.eval (at' f 7 128)) (5 * l) 5 = Base.powers (splitTree.eval
+      ((List.range 4).flatMap (fun i => [x 0 (2 * i) - x 0 (2 * i + 1), x 0 (2 * i) + x 0 (2 * i + 1), y 0 (2 * i) - y 0 (2 * i + 1), y 0 (2 * i) + y 0 (2 * i + 1)]) ++
+      (List.range 4).flatMap fun i => [x 1 (2 * i) - x 1 (2 * i + 1), x 1 (2 * i) + x 1 (2 * i + 1), y 1 (2 * i + 1) - y 1 (2 * i), -y 1 (2 * i) - y 1 (2 * i + 1)])) := by
+  simp only [Base.powers, sq]; interval_cases l <;> kernel_rfl
+
+omit hs in
+theorem tables_eval (f : ℕ → K) : let T := tables fun i => plane f (11 + 4 * i)
+    tables.chain.eval ([0, 96, 192, 288, 48, 144, 240, 336].flatMap fun i => at' f (11 + 4 * i) 4) = slice T 0 64 ++ [((2 : ℤ) : K) * T.getD 64 0] := by
+  intro T; unfold T; kernel_rfl
+
+omit hs in
+theorem columns_eval (f : ℕ → K) (b : ℕ) {l} (hl : l < 4) : slice (columns.chain.eval (at' f b 32)) (5 * l) 5 = Times.columnSum (at' f (b + 8 * l) 8) := by
+  simp only [Times.columnSum, sq]; interval_cases l <;> kernel_rfl
+
+omit hs in
+theorem base_steps : base.res = vs 182 3 ∧ ⟨0, vs 0 1, 1, 6⟩ ∈ base.steps ∧ ⟨1, vs 1 6, 7, 128⟩ ∈ base.steps ∧ ⟨2, vs 7 128, 135, 20⟩ ∈ base.steps ∧
+    ⟨3, ⟨[], 1⟩ :: vs 150 4, 155, 6⟩ ∈ base.steps ∧ (∀ i < 3, ⟨4, vs (155 + 6 * i) 6 ++ vs (135 + 5 * (2 - i)) 5, 155 + 6 * (i + 1), 6⟩ ∈ base.steps) ∧
+    ⟨5, vs 173 2 ++ vs 177 2 ++ [⟨[], 1⟩], 179, 3⟩ ∈ base.steps ∧ ⟨6, vs 179 3, 182, 3⟩ ∈ base.steps := by decide +kernel
+
+omit hs in
+theorem base_link {a b : List K} (ha : a.length = 1) (h : Rel (withPick rel) base.steps base.res a b) (h0 : 0 < (a.getD 0 0).val) (hk : (a.getD 0 0).val < params384.n) :
+    Rep.jac ((a.getD 0 0).val • P384.G) (b.getD 0 0) (b.getD 1 0) (b.getD 2 0) := by
+  obtain ⟨v, e1, hs, e2⟩ := h
+  obtain rfl : a = [v 0] := by rw [e1, ha]; rfl
+  obtain ⟨r, s0, s1, s2, s3, s4, s5, s6⟩ := base_steps
+  rw [r, vs_eval] at e2
+  have one : Net.Lin.eval v ⟨[], 1⟩ = 1 := by simp [Net.Lin.eval, linSum]
+  have sp := Cores.P384Avx2.stage hs s0
+  rw [vs_eval] at sp
+  have lv : LeavesRel Base.points (at' v 1 6) (at' v 7 128) := vs_eval v 1 6 ▸ Cores.P384Avx2.stage hs s1
+  have t := chain_link hs s2 tree.chain
+  rw [vs_eval] at t
+  obtain ⟨X, Y, Z, e, j⟩ := Base.base_rel h0 hk (C := fun l => at' v (135 + 5 * l) 5) (St := fun i => at' v (155 + 6 * i) 6) (fun l hl => by
+      beta_reduce
+      rw [show Base.column Base.tableX Base.tableY _ l = _ from Base.column_of (x := fun c t => v (7 + (32 * l + 16 * c + 2 * t))) (y := fun c t => v (7 + (32 * l + 16 * c + 2 * t + 1))) fun c hc t ht => by
+        have := lv _ sp l hl c hc t ht
+        rwa [getD_at v (by omega), getD_at v (by omega)] at this]
+      have p (x : List K) (h : x.length = 32) : Base.powers (splitTree.eval x) = Base.powers (lanes_comb_tree.prog.eval x) := by
+        rw [split_eval x h]; exact congrArg _ (one_eval (n := 32) h)
+      rw [← p _ (by simp)]
+      have s : at' v (135 + 5 * l) 5 = slice (at' v 135 20) (5 * l) 5 := by interval_cases l <;> rfl
+      exact s.trans ((congrArg (slice · (5 * l) 5) t).trans (tree_eval v hl)))
+    (one ▸ start_link hs s3) fun i hi => step_link hs (s4 i hi)
+  rw [e2, (end_link hs s5 s6).trans (one ▸ e)]
+  exact j
+
+omit hs in
+theorem times_steps : times.res = vs 1883 3 ∧ ⟨7, vs 0 1, 3, 6⟩ ∈ times.steps ∧ ⟨8, vs 1 2, 9, 2⟩ ∈ times.steps ∧ ⟨9, vs 9 2, 11, 4⟩ ∈ times.steps ∧
+    (∀ i < 336, ⟨10, vs (11 + 4 * i) 4, 11 + 4 * (i + 1), 4⟩ ∈ times.steps) ∧
+    ⟨11, [0, 96, 192, 288, 48, 144, 240, 336].flatMap fun i => vs (11 + 4 * i) 4, 1359, 65⟩ ∈ times.steps ∧
+    (∀ g < 6, ⟨13 + g, vs 3 6 ++ vs 1359 64, 1424 + 52 * g, 32⟩ ∈ times.steps ∧ ⟨12, vs (1424 + 52 * g) 32, 1456 + 52 * g, 20⟩ ∈ times.steps) ∧
+    ⟨3, .var 1423 :: vs 1731 4, 1736, 6⟩ ∈ times.steps ∧
+    (∀ i < 23, ⟨4, vs (1736 + 6 * i) 6 ++ vs (1456 + 52 * ((22 - i) / 4) + 5 * ((22 - i) % 4)) 5, 1736 + 6 * (i + 1), 6⟩ ∈ times.steps) ∧
+    ⟨5, vs 1874 2 ++ vs 1878 2 ++ [.var 1423], 1880, 3⟩ ∈ times.steps ∧ ⟨6, vs 1880 3, 1883, 3⟩ ∈ times.steps := by decide +kernel
+
+omit hs in
+theorem times_link {a b : List K} (ha : a.length = 3) (h : Rel (withPick rel) times.steps times.res a b) (h0 : 0 < (a.getD 0 0).val) (hk : (a.getD 0 0).val < params384.n)
+    {P : P384.Point} (hP : IsAff P (a.getD 1 0) (a.getD 2 0)) : Rep.jac ((a.getD 0 0).val • P) (b.getD 0 0) (b.getD 1 0) (b.getD 2 0) := by
+  obtain ⟨v, e1, hs, e2⟩ := h
+  obtain rfl : a = [v 0, v 1, v 2] := by rw [e1, ha]; rfl
+  obtain ⟨r, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9⟩ := times_steps
+  rw [r, vs_eval] at e2
+  have t := chain_link hs s4 tables.chain
+  simp only [List.map_flatMap, vs_eval] at t
+  replace t := t.trans (tables_eval v)
+  generalize hT : (tables fun i => plane v (11 + 4 * i)) = T at t
+  have tv (i) (hi : i < 64) : v (1359 + i) = T.getD i 0 := by
+    rw [← getD_at v (show i < 65 by omega) 0, t]; simp [slice, List.getD_eq_getElem?_getD, List.getElem?_append_left, hi]
+  have sc : v 1423 = 2 * T.getD 64 0 := by
+    rw [← getD_at v (b := 1359) (show 64 < 65 by omega) 0, t]; simp [slice, List.getD_eq_getElem?_getD]
+  obtain ⟨X, Y, Z, e, j⟩ := Times.times_rel hP h0 hk (fun i => plane v (11 + 4 * i)) (by
+      have p : at' v 9 2 = [v 1, v 2] := (chain_link hs s1 point.chain).trans (by simp [point.chain, Chain.eval, Chain.run, Slp.eval, Slp.runLines, Expr.eval, vs, List.range'])
+      obtain ⟨_, _, _, _, _, e, rfl, c⟩ := enter.steps (v 1) (v 2)
+      have := chain_link hs s2 enter.chain
+      rw [vs_eval, p, c] at this
+      simp only [at', List.range', List.map, List.cons.injEq] at this
+      obtain ⟨a, b, c, d, -⟩ := this
+      refine Eq.trans ?_ e.symm
+      rw [plane, show v (11 + 4 * 0 + 2) = _ from c, show v (11 + 4 * 0 + 3) = _ from d, show v (11 + 4 * 0) = _ from a, show v (11 + 4 * 0 + 1) = _ from b, add_sub_cancel])
+    (fun i hi => by
+      obtain ⟨_, _, _, _, _, e, rfl, c⟩ := double.steps (v (11 + 4 * i)) (v (11 + 4 * i + 1)) (v (11 + 4 * i + 2)) (v (11 + 4 * i + 3))
+      have := chain_link hs (s3 i hi) double.chain
+      rw [vs_eval] at this
+      replace this := this.trans c
+      simp only [at', List.range', List.map, List.cons.injEq] at this
+      obtain ⟨a, b, c, d, -⟩ := this
+      refine Eq.trans ?_ e.symm
+      rw [plane, show v (11 + 4 * (i + 1) + 2) = _ from c, show v (11 + 4 * (i + 1) + 3) = _ from d, a, b, add_sub_cancel])
+    hT.symm sc (fun c => at' v (1456 + 52 * (c / 4) + 5 * (c % 4)) 5) (fun c hc => by
+      obtain ⟨g1, g2⟩ := s5 (c / 4) (by omega)
+      have pk : PickRel (c / 4) (at' v 3 6 ++ at' v 1359 64) (at' v (1424 + 52 * (c / 4)) 32) := by
+        have := Cores.P384Avx2.stage hs g1 (by omega)
+        rwa [rel, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega), Nat.add_sub_cancel_left, List.map_append, vs_eval, vs_eval] at this
+      have sp := Cores.P384Avx2.stage hs s0
+      rw [vs_eval] at sp
+      replace sp : Spell (at' v 3 6) (Times.bits (v 0).val) := sp
+      have one (j) (hj : j < 4) := pk _ ⟨sp.1, fun i hi => (sp.2 i hi) ▸ by simp [List.getD_eq_getElem?_getD, List.getElem?_append_left, length_at, hi]⟩ (c % 4) (by omega) j hj
+      rw [List.drop_left' (length_at ..), Nat.div_add_mod] at one
+      have pt (j) (hj : j < 4) (d) : pick (at' v 1359 64) j d = pick T j d ∨ 8 ≤ place d := by
+        refine (Nat.lt_or_ge (place d) 8).imp_left fun p => ?_
+        rw [pick, pick, getD_at v (by omega), getD_at v (by omega), tv _ (by omega), tv _ (by omega)]
+      have pl (j) : ¬8 ≤ place (digit (Times.bits (v 0).val) j c) := by unfold place digit; split <;> omega
+      have cs := chain_link hs g2 columns.chain
+      rw [vs_eval] at cs
+      have s : at' v (1456 + 52 * (c / 4) + 5 * (c % 4)) 5 = Times.columnSum (at' v (1424 + 52 * (c / 4) + 8 * (c % 4)) 8) := by
+        have hq : c % 4 < 4 := by omega
+        have : at' v (1456 + 52 * (c / 4) + 5 * (c % 4)) 5 = slice (at' v (1456 + 52 * (c / 4)) 20) (5 * (c % 4)) 5 := by
+          generalize c % 4 = q at hq; interval_cases q <;> rfl
+        rw [this, cs, columns_eval v _ hq]
+      refine s.trans (congrArg Times.columnSum (?_ : (_ : List K) = Times.picked T (Times.bits (v 0).val) c))
+      rw [Times.picked, ← (pt 0 (by omega) _).resolve_right (pl 0), ← (pt 1 (by omega) _).resolve_right (pl 1), ← (pt 2 (by omega) _).resolve_right (pl 2),
+        ← (pt 3 (by omega) _).resolve_right (pl 3), ← one 0 (by omega), ← one 1 (by omega), ← one 2 (by omega), ← one 3 (by omega)]
+      have hq : c % 4 < 4 := by omega
+      generalize c % 4 = q at hq; interval_cases q <;> rfl)
+    (fun i => at' v (1736 + 6 * i) 6) (by have := start_link hs s6; rw [Lin.eval_var] at this; exact this) fun i hi => step_link hs (s7 i hi)
+  have last := end_link hs s8 s9
+  rw [Lin.eval_var] at last
+  rw [e2, last.trans e]
+  exact j
+
+end NistP.Routines.Doubles

@@ -1,0 +1,21 @@
+# Lean for merging at bounded depth
+
+These proofs go with [Bounding the depth of recursion limits what strangers can merge](../../../notes/recursion/bounded-depth-merging.md). In the sources a *cell* is a group of four actions, *rows* are constraints, and the *capped recursive design* is the page's capped construction.
+
+**Ranks** (`Ranks/`). `rank_iff_no_path`, `no_back`, `rank_log_floor`, `rank_product_floor` and `rank_sum_floor` are the counting in Corollary 2, for ranks that depend only on a list's length and anchor. They leave out its bound for adding one word at a time. `kraftQ` is the test of Lemma 3. `class_ten_bound`, `build_my_capped`, `halves` and `raise_capped` check the weights in Lemmas 4(b) and 5(a). `room_le` and `room_eq` count the trees of Proposition A.
+
+**One rank** (`RecursiveVerifier/`). `step_named` and `step_all` extract the proofs of one rank. The cipher is wholly ideal, and running time is not modeled. The related `step_r`, and the bound for folds, `fold_rare`, are in `shared/recursive-ledger`.
+
+**Paths and circuits.** `rlCap_local`, `Rg.link`, `app_rd` and `CounterCensus.census` show that an assignment does what the page says, given a mechanical check of the circuit files, which runs as compiled code. They hold up to a collision or an output 0 among the listed hash calls, a bad fold or a preimage of the simulation trapdoor's constant, and `census` speaks of the assignment with its unread hash calls switched off.
+
+**The end theorem** is `CompiledCircuits.Cfg.cap_end`. It assumes that the seven circuit files pass that check, that the blocks and their proofs are accepted under fixed parameters, that no id of a transparent input or a mint repeats, and that the honest signing devices follow their rules. It also takes as given, at each rank, a log of hash calls that decodes and holds the verifier's calls for all children, and one more such log for the history proofs. It concludes that the chain is safe up to a forgery, or else shows a collision in BLAKE3 or in the Keccak hash of the epoch trees, a preimage of zero, a bad fold or a preimage of the trapdoor's constant. Beside this it states that bad logs are rare for an ideal cipher, rank by rank. It gives no overall probability or extraction cost, and is about Lean's model of the verifier.
+
+That an attacker has such logs is an assumption, made once per rank and once for the history proofs; `held_exists` shows only that some log holds the calls. A log is tied to BLAKE3 only on those calls (`HeldC`, and `LogsC` for the history proofs). Because collisions exist, we expect some such logs always to exist; the theorem is informative only about logs that someone can produce.
+
+**Running the checks.** `tools/ExportCapped.lean` prints the application constraints, which [the prototype](../../../code/recursion/bounded-depth-merging/) compiles into the circuit files. `tools/CheckCapped.lean` runs the mechanical check `capOk` on these files, with advice from `tools/CappedAdvice.lean` that it does not trust. The run is outside the kernel, so a use of `cap_end` on these files also trusts Lean's compiler and runtime. `tools/CheckChain.lean` runs the validator and the verifier of block proofs on a chain that the prototype makes. `sh tools/check.sh DIR` does all this on the folder that the prototype's `run.sh` has filled, repeats the check with one constraint removed from each circuit in turn, and prints [the results](../../../code/recursion/bounded-depth-merging/build/lean.out).
+
+**Mempools** (`StampRelay/`). `good_run`, `memStay` and `leave_ex` cover staying stamps in one mempool, and `small_grow` shows that a mempool's live set meets their premise.
+
+**Posts to the ledger** (`ChainReceipts.lean`). `grounding` treats a variant in which a block records the digest of a list, and a later proof may take words from that list. It shows by induction on the height that every mined word goes back to a leaf. The model is symbolic, with injective hashes, and decoding and the typing of leaves are assumed. `two_ok` meets these hypotheses on a chain whose second block takes a word from the first block's post.
+
+`tools/shape_certificates.py` recomputes the certificates for the shapes `shZ`, `shY`, `shS` and `shO` of the shared verifier. The first three are the page's small, large and final shapes.

@@ -1,0 +1,22 @@
+spec link61 link61 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff
+in range 0xe50000000000 0x3eb0000000000 : 0
+in range 0xf90000000000 0x3ff0000000000 : 1
+in range 0xf90000000000 0x3ff0000000000 : 2
+in range 0xf90000000000 0x3ff0000000000 : 3
+in range 0xf90000000000 0x3ff0000000000 : 4
+in range 0xf90000000000 0x3ff0000000000 : 5
+in range 0xd20000000000 0x3d70000000000 : 6
+in range 0xf90000000000 0x3ff0000000000 : 7
+in elem 0*2^96 1*2^288 2*2^144 3*2^336 4*2^48 5*2^240 6*1 7*2^192
+out range 0x359c6d5fc1f 0x105283e920409 : 0
+out range 0x3d3d8c1e41a 0x1046dfba1e57c : 1
+out range 0x3b4d2f1ec1b 0x1048d0171ed9c : 2
+out range 0x172ae7a1201e 0x11957978f2e17 : 3
+out range 0x2d23b2efc18 0x103f708ebfd4c : 4
+out range 0x395a63ade4d 0x104ab6779e5bd : 5
+out range 0x2aa20000155e 0x12bf600001409 : 6
+out range 0x376906bd86f 0x104da5d69e5de : 7
+out elem 0*2^144 1*2^336 2*2^288 3*2^96 4*2^48 5*2^240 6*1 7*2^192
+line sq v0
+outs 1
+end

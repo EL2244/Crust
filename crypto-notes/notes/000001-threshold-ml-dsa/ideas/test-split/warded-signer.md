@@ -1,0 +1,117 @@
+# The warded signer
+
+This page describes the warded signer, a threshold ML-DSA-65 signer in which a helper, the *warden*, runs the rejection test on one share of the key while the parties flood the other share. The design lifts the signature cap of a flooded key, and the key keeps the protection of $`T`$ of $`N`$ parties through a bounded number of breaks of the warden. Its starting points are [flooding](../test-skipped/flooding.md) and [Rime](rime.md).
+
+The setting is a group of $`N`$ parties that holds one ML-DSA-65 key. Any $`T`$ of them can produce a signature, and as many as $`f = T - 1`$ of them may be corrupt from the start. [Whiteout](../test-skipped/flooding.md) signs for such a group and runs no rejection test. Instead, each nonce is wide enough to drown the key, and the name for this is *flooding*. Every signature remains a noisy equation in the secret $`\mathbf{s}`$, and corrupt signers can subtract from it the noise they put in. These equations mount up, which is why a flooded key has a *cap*, a number of signatures after which it is spent. The public key $`\mathbf{t}`$ fixes $`\mathbf{s}`$, and no refresh of the Shamir shares gets around that.
+
+A rejection test plugs the leak, but the runner of the test must know the whole secret that the test guards. Give that job to a machine that the parties trust most of the time, and the key is lost the first time the machine is broken. The warded signer limits this machine, the warden, to one share of the key and to one period of time.
+
+## Splitting the key in each epoch
+
+Time is divided into *epochs*, which might be days. In each epoch the key is re-split into two short shares.
+
+- The *flooded share* $`\mathbf{s}^F`$ comes from a new draw that is independent of the key. The parties hold it in Shamir shares, no party knows it whole, and they flood it as Whiteout floods a key.
+- The *warden's share* is the difference $`\mathbf{s}^R = \mathbf{s} - \mathbf{s}^F`$. The parties open it to the warden of that epoch, which knows it whole and runs the Gaussian rejection test on it alone, as a Rime signer does on its own share.
+
+The warden's nonce is $`\bar{\mathbf{y}}^R`$, and $`\bar{\mathbf{y}}^F`$ is the sum of the parties' nonces. A barred vector has two parts, one for $`\mathbf{s}_1`$ and one for $`\mathbf{s}_2`$. The two nonces split between them the margin that the verifier allows, and the response is the sum of two parts:
+
+```math
+\bar{\mathbf{z}} = \underbrace{\bar{\mathbf{y}}^R + c\mathbf{s}^R}_{\text{tested until it shows nothing}} + \underbrace{\bar{\mathbf{y}}^F + c\mathbf{s}^F}_{\text{leaks on } \mathbf{s}^F} .
+```
+
+Nothing can be learned from the warden's part. The parties' part leaks, but on $`\mathbf{s}^F`$ and on nothing else. At the end of the epoch the warden erases $`\mathbf{s}^R`$ and the parties delete their shares of $`\mathbf{s}^F`$. The next epoch then draws a new one. Whiteout's cap ends up applying to a deleted share instead of to the key.
+
+Care is needed over which share is fresh. Reverse the roles, with the warden's share fresh and the flooded share the difference $`\mathbf{s} - \mathbf{s}^R`$, and in each epoch the public sees a noisy $`\mathbf{s}`$ minus a fresh zero-mean vector. Over the epochs these average to the key, and the cap is back.
+
+## Broken epochs
+
+Each epoch's warden makes fresh keys for its links to the parties, at the time when that epoch is prepared. An epoch is *broken* if the adversary reads the memory of its warden, or if the parties accept a warden key held by the adversary. Either way the adversary ends up holding $`\mathbf{s}^R = \mathbf{s} - \mathbf{s}^F`$, the key as blurred by the part of $`\mathbf{s}^F`$ that honest parties chose. Such a blurred value is a *look*. A look is far less informative than the key, but looks accumulate, each one narrowing the set of values the key could take.
+
+This is why the key is drawn in a form that withstands them. During set-up a dealer draws it as the sum of a stock secret, drawn in the same way as unmodified FIPS 204 draws one, and a Gaussian vector. The width of the Gaussian part is set so that the key stays secure through a fixed number $`m`$ of looks (equivalently, $`m`$ broken epochs). Nothing changes for the verifier, which is the stock one and receives one ordinary signature under one key.
+
+Here is an example with a coefficient of $`\mathbf{s}_2`$ equal to 5. The part of $`\mathbf{s}^F`$ chosen by corrupt parties is known to them and can be set aside. Suppose that the honest part has standard deviation 3.45 and takes the value $`-2.3`$ in this epoch. The warden holds $`5 - (-2.3) = 7.3`$, and all an adversary learns by reading it is that the key's coefficient is at $`7.3 \pm 3.45`$.
+
+Over the epoch, the answers of honest parties narrow $`\mathbf{s}^F`$ too, and the blur of a look shrinks with it. To counter this, each party tracks in a [ledger](../test-skipped/short-lived-keys.md) how much its answers in this epoch have leaked about $`\mathbf{s}^F`$, and stops answering as soon as that tally reaches a fixed *allowance*. In this way the blur never gets narrower than a set width.
+
+## Protocol for one epoch
+
+Throughout, the key is held in Shamir shares of degree $`T - 1`$, and these are used once in each epoch. The warden doubles as coordinator. Steps 1 to 3 prepare an epoch during a clock window equal to the second half of the epoch before it, and a run of this preparation is a *draw*.
+
+1. Drawing the flooded share. No party may know $`\mathbf{s}^F`$, which is why it is a sum of short *pieces*; the parties contributing them are the *dealers*. More than $`(N + f)/2`$ dealers (21 or more for 17 of 25) each commit to a piece and share it. The warden then picks a random *signed permutation* for each piece. It reorders the piece's coefficients and flips their signs, so that corrupt pieces cannot be lined up into a long sum. As the permutation is a public linear map, each party applies it to the shares it holds.
+2. Certification. A party signs one draw in each epoch, and only one that names the warden key it learned for that epoch, the full number of distinct dealers and, if it deals, its own commitment; a broken warden that could pass a draw of corrupt pieces alone would read the key at the opening. A draw becomes valid when more than $`(N + f)/2`$ parties have signed it. Two such signer sets always overlap in an honest party, so never more than one draw is opened.
+3. Opening. Any $`T`$ parties give the warden masked shares of $`\mathbf{s} - \mathbf{s}^F`$, whose sum is $`\mathbf{s}^R`$. Each dealer sends its part of the public key, the *image* $`[\mathbf{A} \mid \mathbf{I}]\mathbf{a}`$ of its permuted piece $`\mathbf{a}`$, together with a proof that the piece is short coefficient by coefficient and in Euclidean norm. The proof must be zero knowledge, since proofs that show the pieces would give the key at one read of the warden. Once all proofs have passed, the warden checks that the images, with the image of $`\mathbf{s}^R`$ added, sum to $`\mathbf{t}`$, and that each coefficient of $`\mathbf{s}^R`$ is within a fixed bound.
+4. Signing. The parties and the warden commit in advance to their parts of $`\mathbf{w}`$. During the first round the parties open their commitments to the warden, which adds its part, computes the challenge by hashing and runs its test. In round two the warden opens to the parties an attempt that its test accepted. Each party checks every opening, the warden's included, against its commitment, [computes the challenge itself](../walls/walls.md#omitted-hash-queries) and answers once. To these answers the warden adds its own response, then computes the hint.
+5. End of the epoch. The clock ends the epoch. The warden erases $`\mathbf{s}^R`$, while the parties delete their ledgers and their shares of $`\mathbf{s}^F`$.
+
+An attempt passes the warden's test with probability $`1/M`$, where the constant $`M`$ becomes larger as $`c\mathbf{s}^R`$ gets longer. With the warden moving last, no rejected commitment is ever opened, and all a rejection takes from a party is its commitment, not a response. Attaching its next commitment to its opening spares a party any further round when an attempt is repeated, and one request may hold several attempts, each with its own masks.
+
+The protocol needs two more details. Pieces are multiples of $`1/64`$ so that sums of many narrow Gaussians stay Gaussian, and the parties work with each piece scaled by 64, then divide by 64 modulo $`q`$. The messages of step 3, and the openings and answers of step 4, travel to the warden under hashed pads, with the pad keys erased at both ends, since the masked shares of step 3 sum to $`\mathbf{s}^R`$ and the argument for broken epochs breaks down if the network sees the sum of the parties' answers apart from $`\mathbf{z}`$. Nothing is stored by the warden from one epoch to the next, and the parties are free to appoint a different warden.
+
+## Security
+
+The analysis takes corruption to be static, the key to be dealt and hash queries to be classical. The adversary controls the network, and honest clocks run forward and differ by less than half an epoch. A party's disk records its share of the key and the largest epoch in which it dealt or signed. In memory that is erased on a schedule, the party holds the epoch's share, its ledger and its nonces. Copying or rolling back disk or memory is ruled out. A message is considered signed as soon as one honest party has opened its commitment for it to the warden. Should a party send a false value, signing aborts without identifying the cheater.
+
+If no epoch is broken, the reduction itself samples each $`\mathbf{s}^F`$ and plays the parties. The warden is simulated like a lone signer, by choosing the response and the challenge, solving for the commitment and programming the hash. In this case we sketch a reduction to MLWE and SelfTargetMSIS as instantiated in ML-DSA-65, the very lattice problems the standard is built on (rung 2). As in Rime, the test clips a little mass in each attempt, and the bound pays for the sum. Our sketch counts at most $`2^{24}`$ epochs of $`2^{20}`$ attempts, so the warden stops at $`2^{20}`$ attempts in an epoch and the key is retired after its last epoch.
+
+When the adversary may break up to $`m`$ epochs, picking the times adaptively, our argument is a sketch. Breaks also leak the images of honest pieces, and these add $`m(N - f)`$ terms to the MLWE instance. The rest of the argument proceeds in four steps. In step 2 the sum of the honest pieces is taken to be one Gaussian on the multiples of $`1/64`$, and in step 3 the warden's commitment is taken to be uniform even given the response. Both readings are accurate up to small factors as soon as two widths each exceed the relevant smoothing parameter. For the lattice of these multiples the width is that of a piece. For the kernel lattice of $`[\mathbf{A} \mid \mathbf{I}]`$ it is the width the warden's nonce still has given the response.
+
+1. The ledgers cap what the answers of one epoch reveal at one *noisy copy* of $`\mathbf{s}^F`$. From that copy the answers can be generated, because Gaussian hints on the same secret add their precisions. A copy whose precision is above the allowance therefore produces each answer in sequence with its true distribution. The step follows the posterior argument of Hint-MLWE ([Kim et al., 2023](https://eprint.iacr.org/2023/623)), here with challenges that depend on earlier answers.
+2. Conditioned on the copy, $`\mathbf{s}^F`$ decomposes into a known centre and an unknown rest. Written this way, the warden's share is $`(\mathbf{s} - \text{rest}) - \text{centre}`$, which is a look shifted by a known amount.
+3. At the start the reduction draws $`m`$ looks and hands one to each epoch. For an epoch that is never broken, the look enters only the warden's commitments. These are uniform given the responses, so the look never leaks and the next epoch may reuse it.
+4. At most $`m`$ looks are revealed. Conditioned on those, the Gaussian part of the key is a narrower Gaussian about a known centre. That is an MLWE secret whose width differs from the standard's (rung 3).
+
+Because the reduction does not guess which epochs will be broken, the adversary's adaptive choice costs no factor for the number of epochs. What remains is one factor for all epochs, from the bounds on honest pieces. Suppose an epoch can still be broken once it is over, and such a break leaks only what its warden held at the end. In that case the choice costs one more factor $`m^m/m!`$, which is 2 when $`m = 2`$.
+
+## Limits and attacks
+
+An attacker who breaks the warded signer's helper gains a look but not the key. In [Frazil for outside signers](../test-hidden/outside-tables.md) the key is held by a committee of helpers, and reading any $`h + 1`$ of them, where $`h`$ is below half the committee (two of three; of 25, nine at $`h = 8`$ and 13 at $`h = 12`$), loses it. [Graupel](../test-hidden/graupel.md) needs no additional trusted party, but its security leans on rung 4b, an assumption for which no reduction to a studied problem is known. With no epoch broken, the sketched reduction puts the warded signer on rung 2. Its costs come from the demands it places on its setting.
+
+- No mechanism halts signing after $`m`$ breaks, and each new look narrows the key. If the warden never erases, it gathers a look in each epoch with no help from any corrupt party, so the design gives no protection against a user who runs the warden and attacks their own key. Where all epochs share one machine, reading it while it prepares the next epoch breaks two.
+- In practice the cap acts as a rate. A broken epoch is invisible to the parties, so they keep ledgers in all epochs, and an epoch is over once its allowance is used up. Faster signing means shorter epochs, and for a given signing rate the length of an epoch is the longest time a break may go unnoticed. A lasting break on a machine shared by all epochs needs to be detected sooner. Depending on when it begins and how early in its window a warden is prepared, it reaches a third warden after between half an epoch and two epochs.
+- An epoch cannot run without its dealers. When all $`N`$ parties deal, losing any one of them ends the key; with fewer dealers (at least 21 of 25), an epoch permits fewer signatures. Every draw can be spoiled by one corrupt dealer or by one corrupt party among the parties that open to the warden. After a restart, a party takes no part in the remainder of the epoch, nor in the next one if preparation for that epoch has begun. Any $`T`$ parties could start an epoch from a supply of draws prepared at one ceremony, but that idea is only a sketch.
+- The warden's key must come from a trusted source. A break that also controls how later wardens are named breaks all later epochs.
+- Clocks count the epochs, and the design leaves their rate and source unspecified. A network that can move all clocks forward lets one brief presence on the warden's machine break many epochs. Were a clock set back across a restart, a party could deal and sign twice; to prevent this, each party writes to disk the largest epoch in which it has dealt or signed.
+- The parties cannot take turns as warden. If the warden were taken from the parties, it would be corrupt with probability $`f/N`$ and epochs would be broken at that frequency; moreover, [short shares cannot be refreshed for ever](../../proofs/refresh-short-shares.md). Replacing the warden with an honest-majority engine run by the parties fails in the same way once half of them are permanently corrupt.
+
+## Cost
+
+Each additional break that the design tolerates raises the number of attempts. More looks call for a wider blur. Corrupt dealers lengthen $`\mathbf{s}^R`$ but contribute no blur to it, as the adversary knows their pieces. Since the warden's test must conceal all of that length, a longer share needs a larger $`M`$ or a wider nonce for the warden. In our sketch the warden's share has a variance that grows as $`(1 + \sqrt{m\lambda})^2`$, with $`\lambda`$ the ratio of the number of dealers to the number of honest dealers.
+
+A lighter form of the draw omits the proofs on pieces. The warden instead checks the share it holds, signs a verdict and erases the verdict key in the same step, since a later read of that key could let a failure count as a pass. Because a verdict depends on the key, the parties count draws and failed checks on disk, treat a draw whose verdict has not come as failed, and sign no further draw of this form after one failure or after $`2^{12}`$ draws. This form exists only as a sketch; it can also end the key early. A single corrupt party or a single broken warden suffices to use up the one allowed failure. The key halts permanently if five of the 25 parties each miss a draw or if a verdict never arrives. The network can cause either event without help from anyone else.
+
+An existing stock key can also be warded. If no epoch is broken, a forger has had no help from the key and so [forges against ML-DSA itself](../../proofs/key-only.md); the signature itself then rests on the standards alone (rung 1), while a draw with proofs on pieces still needs ML-DSA-65's MSIS. However, such a key has no spare Gaussian width, so each look costs bits, and the more answers the ledgers allow, the more bits a look costs. After a break, the key moves to rung 3, with no reduction to plain MLWE known. How many bits a look costs there is open.
+
+## Protocol rules and the attacks they prevent
+
+The rules below each close one route to the key.
+
+- One permutation per piece. An image is a system of 1,536 equations in 2,816 unknowns. Linear algebra recovers a piece from two of its images, and from all the pieces together comes $`\mathbf{s}^F`$. Accordingly, a draw is certified, within the clock's window, before any image goes out.
+- Masks that are not shared between attempts. If the attempts of the same request share masks, those masks cancel across answers to different challenges. Having read the warden, an adversary opens a different attempt to each honest party and recovers the key from the equations that these requests give.
+- One opening and one ledger per epoch. If each opening of $`\mathbf{s}^R`$ renews the ledger, the ledger bounds nothing, since the opening could be requested over and over.
+- No fallback to flooding $`\mathbf{s}`$ itself when the warden is silent, for this leaks in epochs that were never broken.
+- Pieces bounded in every coefficient. A piece bounded in Euclidean norm and not coefficient by coefficient can be a spike, with its length concentrated in a handful of coefficients. If a spike can reach the bound that the warden places on its share, spikes make the warden's check an oracle on individual coefficients. With a bound on each coefficient, the warden's bound is set above every value that passing pieces can reach, so the outcome of its check does not depend on the key.
+- No repeated nonce. At an honest party a repeated nonce reveals the key if the epoch is broken. At the warden it breaks one epoch.
+
+## Related designs and prior work
+
+[Flurry](../test-skipped/flurry.md) brings the key as a whole to an early end and needs a certificate. Here the end comes to one share only, and the public key does not change. [Rejecting part of the shift](rime-shorter.md) $`c\mathbf{s}`$ leaves a fraction of the key in each response, and the fractions add up. [A renewal of Glaze](../test-hidden/glaze-renewal.md) accumulates looks in the same way with no helper, each committee contributing one look.
+
+The warden can also be chosen in other ways. Of those below, the first three are conjectures and the fourth fails:
+
+- a warden holding [one-round tokens](one-round.md) redraws its nonce until its test passes; since the parties pay nothing for this, a larger $`M`$ affords more breaks or more signatures, but in a broken epoch the warden acts as a corrupt coordinator over tokens already issued, and a proof must then [guess the request](one-round.md#tokens) that a token answers and pay for this guess;
+- a warden with [a private choice among challenges](stretching-local-rejection.md) lacks any proof covering broken epochs;
+- three servers that run [the scalar test](../test-hidden/one-scalar-test.md) on shares of $`\mathbf{s}^R`$ tolerate one of them being corrupt throughout its lifetime;
+- a box test on a uniform nonce, the kind the standard uses, fails, since its loss grows with the range of $`c\mathbf{s}^R`$.
+
+The threshold ML-DSA scheme [Mithril](https://eprint.iacr.org/2026/013) (section 3.3 of the ePrint version) splits an existing key into short shares drawn so that they sum to it. To bound what a coalition sees, it treats that view as the key under noise.
+
+Lattice-based proofs offer precedents for the fresh share. [Lyubashevsky, Nguyen and Seiler, 2021](https://eprint.iacr.org/2020/1448) (section 1.1) let a response leak on a one-time value. [Lyubashevsky, Nguyen and Plançon, 2022](https://eprint.iacr.org/2022/284) (section 3.1) apply the test that leaks nothing to the lasting part of a witness, and a leaky test to its one-time part. [Kim et al., 2023](https://eprint.iacr.org/2023/623) do without rejection on the fresh part and sum the precision that each leak contributes, as we do with looks.
+
+Four lines of work bear on the warden.
+
+- Classical two-party signing. The online helper is already present in [Mediated RSA](https://www.usenix.org/legacy/events/sec01/full_papers/boneh/boneh.pdf). In [MacKenzie and Reiter, 2001](https://doi.org/10.1007/s00446-003-0098-4), a newly named server is handed the rest of a fresh share. [Nicolosi et al., 2003](https://cims.nyu.edu/~dodis/ps/2schnorr.pdf) refresh a server's share of a Schnorr key. Like the argument above, their proof never guesses which period is broken.
+- Broken periods. [Key-insulated signatures](https://doi.org/10.1007/3-540-36288-6_10) (section 4) withstand a fixed number of broken periods, periods in which the signer is broken but the helper is not. [Intrusion-resilient signatures](https://eprint.iacr.org/2002/054) tolerate any number of separate breaks and include the period in the signature.
+- Leakage. Against continual leakage, [Dziembowski and Faust, 2011](https://eprint.iacr.org/2011/519) refresh two shares for signing, as [Akavia, Goldwasser and Hazay, 2012](https://dspace.mit.edu/handle/1721.1/137546) do for decryption. In [Alwen, Dodis and Wichs, 2009](https://eprint.iacr.org/2009/160) (section 7), a helper device issues fresh certified keys to reset leakage under one public key, a form resembling the fresh share.
+- Enclaves. The enclave sees the nonce or $`c\mathbf{s}_2`$ in [the enclave profiles](../published/published-stock.md) of *TALUS* and of Kao's scheme. TALUS states that an attacker who breaks the enclave learns the key (section 6), and Kao declares such a break out of scope (section 4.1).
+
+[Dwork et al., 2010](https://www.cs.toronto.edu/~toni/Papers/panprivacy.pdf) have a notion like the look. There a trusted machine holds data only under noise, which bounds the loss that a read of it causes (Definition 2.3), and after an announced read fresh noise is added (section 3). The rule that a party which restarts sits out until a later epoch is also found in [RFC 10033](https://www.rfc-editor.org/rfc/rfc10033) (section 5.8): a device there that lost its state signs nothing until the next time window.

@@ -1,0 +1,37 @@
+{ let pp = &p; let s = &sh; let (st, lo, wd) = (s.stride(), s.lo(), s.words()); let sc0 = o[0].4.clone(); let l = sc0.len();
+    let play = |w: &HW, sc: &[Vec<u64>], fr: u64, mut d: Dbg| { let (a, mut b) = crate::prove::Link::pair(); for m in sc { a.tx.send(m.clone()).unwrap(); } let h = !d.as_b as usize; let y = party(h, &ci, hwit(pp, &cl, s, h, w), &[1; 4], &[fr; 4], false, &mut b, &mut d).unwrap_or(vec![]); (y, d, a.rx.try_iter().collect::<Vec<_>>()) };
+    // B replayed from one seed, with its masks ("coins") drawn from the seed alone, with a failed random generator, and with fresh bytes
+    let truth = hwit(pp, &cl, s, 1, &jw[1]); for (nm, so, fr) in [("seed-only coins", true, 1), ("bound coins, no fresh bytes", false, 0), ("bound coins, fresh bytes", false, 1)] { let cnt = std::cell::Cell::new(0);
+        let run = |rr: [F; 5], l3: F| { let mut sc = sc0.clone(); for i in 0..5 { sc[l - 8 + i] = rr[i].0.to_vec(); } sc[l - 3] = F::ONE.0.to_vec(); sc[l - 2] = l3.0.to_vec(); cnt.set(cnt.get() + fr); let m = play(&jw[1], &sc, cnt.get(), Dbg { seed_only: so, ..Default::default() }).2; m[m.len() - 2].chunks(3).map(|c| F([c[0], c[1], c[2]])).collect::<Vec<F>>() };
+        let rf = |i: u64| { let v = prg(&[77; 4], i, 3); F([v[0], v[1], v[2]]) }; let rrs: Vec<[F; 5]> = (0..3).map(|i| [rf(3 * i), rf(3 * i + 1), F::ONE, F::ZERO, rf(3 * i + 2)]).collect();
+        let (f0, f1) = (run(rrs[0], F::ONE), run(rrs[0], F::Y)); let iv = (F::ONE + F::Y).inv(); let g: Vec<F> = f0.iter().zip(&f1).map(|(a, b)| (*a + *b) * iv).collect();
+        let fs: Vec<Vec<F>> = [f0, run(rrs[1], F::ONE), run(rrs[2], F::ONE)].iter().map(|f| f.iter().zip(&g).map(|(a, b)| *a + *b).collect()).collect(); let rows = [4, 5, 6, 7, 20, 21, 22, 23];
+        let mut m: Vec<Vec<u64>> = (0..9).map(|e| { let c = eq_table(&rrs[e / 3], F::ONE); rows.iter().map(|&q| c[q].0[e % 3]).chain(fs[e / 3].iter().map(|f| f.0[e % 3])).collect() }).collect(); gauss(&mut m, 8);
+        let (mut ok, mut tot) = (0, 0); for q in 256..fs[0].len().min(truth.used << lo) { for i in 4..8 { let j = (rows[i] << lo) + (q & 7); if j >= J_M && j < J_M + 12 { tot += 1; ok += (m[i][8 + q] == truth.w[(q >> lo) * st + j]) as usize; } } } println!("{nm}: input words recovered {ok}/{tot}"); }
+    for so in [true, false] { let g = |n: u64| { let mut sc = sc0.clone(); sc[0][0] ^= n; play(&jw[1], &sc, 0, Dbg { seed_only: so, ..Default::default() }).2.remove(0) }; println!("honest A, B without fresh bytes, seed-only {so}: same digests {}", g(0) == g(1)); }
+    // A's shares under two challenges with the same masks; then each real half against its trapdoor half, all 77 port words equal
+    { let g = |w: &HW, fr: u64| { let m = |e: u64| { let mut sc = sc0.clone(); sc[0] = vec![0; 4 * s.lv[0].t << s.lv[0].d]; sc[4][0] ^= e; play(w, &sc, fr, Dbg { as_b: true, ..Default::default() }).2.remove(5) }; m(0).iter().zip(m(1)).map(|(a, b)| a ^ b).collect::<Vec<_>>() };
+      println!("replayed A: message difference free of coins {}, free of witness {}", g(&jw[0], 1) == g(&jw[0], 2), g(&jw[0], 1) == g(&td(0, S)[0], 1)); }
+    for h in [1, 0] { let (mut eqv, mut stop, mut dif) = (0, 0, 0); let w2 = td(h, S)[h].clone(); let mut w3 = w2.clone(); w3.td.as_mut().unwrap().1[60] ^= 1;
+    for it in 0..26usize { let mut sc = sc0.clone(); if h == 0 { sc[0] = vec![0; 4 * s.lv[0].t << s.lv[0].d]; } if it > 1 { let q = prg(&[it as u64; 4], 0, l); for i in 3..l - 1 { if q[i] % 6 == 0 { sc[i][..3].copy_from_slice(&[[1u64, 0, 0], [5, 0, 0], [0, 1, 0], [0, 0, 0]][(q[i] as usize >> 8) % (3 + it % 2)]); } } }
+    let mut r = (prg(&[1; 4], 0, s.zb() * st), prg(&[1; 4], 1, 3 << s.m(0)).chunks(3).map(|c| F([c[0], c[1], c[2]])).collect::<Vec<_>>());
+    let rw = |w: &HW, r: &(Vec<u64>, Vec<F>)| play(w, &sc, 0, Dbg { rnd: Some(r.clone()), as_b: h == 0, ..Default::default() }); let (p, d, m0) = rw(&jw[h], &r); if p.is_empty() { stop += 1; continue; }
+    if it == 0 && h == 1 { let t = d.xs.len(); let mut m: Vec<Vec<u64>> = (0..t).map(|j| tensor(d.xs[j], 6)[..t + 1].to_vec()).collect(); gauss(&mut m, t); let mut u = r.clone();
+        for q in 20..25 { for i in 0..=t { let v = kmul(77 + q as u64, if i < t { m[i][t] } else { 1 }); u.0[(i >> lo) * st + (q << lo) + (i & 7)] ^= v; u.1[i] += d.comb[q].mulk(v) * d.l3.inv(); } }
+        let m1 = rw(&jw[1], &u).2; println!("shift on Q: later messages equal {}, digests kept {} of {} (t = {t})", m0[1..] == m1[1..], m0[0].chunks(4).zip(m1[0].chunks(4)).filter(|(a, b)| a == b).count(), m0[0].len() / 4); }
+    let run = |r: &(Vec<u64>, Vec<F>)| { let x = rw(if it == 1 { &w3 } else { &w2 }, r); (x.0, x.1) };
+    let df = |q: &[u64], o: usize| F([p[o] ^ q[o], p[o + 1] ^ q[o + 1], p[o + 2] ^ q[o + 2]]); let at = |row: usize, pos: usize| (pos >> lo) * st + (row << lo) + (pos & ((1 << lo) - 1));
+    let span: Vec<F> = d.comb[..16].iter().flat_map(|e| (0..64).map(move |i| e.mulk(1 << i))).collect();
+    let (q, _) = run(&r);
+    for (i, c) in solve2(&d.mw, &(0..64).map(|i| df(&q, d.s_off + 3 * i)).collect::<Vec<_>>()).iter().enumerate() { for (k, &b) in c.iter().enumerate() { r.0[((64 >> lo) + k / wd) * st + k % wd] ^= (b as u64) << i; } }
+    let (_, e) = run(&r); for (k, &b) in solve2(&span, &[(e.inner + d.inner) * d.astar.inv()])[0].iter().enumerate() { r.0[at(k / 64, P_STAR)] ^= (b as u64) << (k % 64); }
+    for _ in 0..2 { let (q, _) = run(&r); for &(o, pos, c) in &d.pads { r.1[pos] += df(&q, o) * c.inv(); } }
+    let (_, e) = run(&r); for (i, c) in solve2(&span, &(97..256).map(|i| e.f[i] + d.f[i]).collect::<Vec<_>>()).iter().enumerate() { for (k, &b) in c.iter().enumerate() { r.0[at(k / 64, 97 + i)] ^= (b as u64) << (k % 64); } }
+    let (_, e) = run(&r); let t = d.xs.len();
+    let mut m: Vec<Vec<u64>> = (0..t).map(|j| tensor(d.xs[j], 6)[..t].iter().cloned().chain((0..s.rows).map(|q| e.cols[j][q] ^ d.cols[j][q])).collect()).collect();
+gauss(&mut m, t);
+    for i in 0..t { for q in 0..s.rows { r.0[at(q, i)] ^= m[i][t + q]; } }
+    let (_, e) = run(&r); for i in 0..r.1.len() { r.1[i] += (e.f[i] + d.f[i]) * d.l3.inv(); }
+    let (q, e) = run(&r); let l = p.len(); let nd: Vec<usize> = (0..l).filter(|&i| p[i] != q[i]).collect();
+
+    if it == 1 { println!("other port: differing words {nd:?} of {l}"); } else if nd.is_empty() && e.f == d.f && e.cols == d.cols { eqv += 1 } else { dif += 1 } } println!("real vs trapdoor half {h}: equal {eqv} stop {stop} differ {dif}"); } }

@@ -1,0 +1,87 @@
+import Rime.Estimates.Proof.KeyGeneration.Plan
+import Rime.Estimates.Repair.Proof.Dealt
+import Rime.Estimates.Repair.Proof.KeyGeneration.Up
+import Rime.Proof.Tools.BoxSpec
+noncomputable section
+namespace Rime.Estimates.Repair.Still.Keygen
+open Classical Finset Function Shared.Games Common
+variable {G : Setting} {T : Signer G}
+export Rime.Estimates.Keygen (Barred Pos width HonestParty HiddenKey Hop)
+/-- A bound on the calls of one step of each game and layer here, for a signer whose step makes at most w calls. G.width
+is the number of parties plus the number of pieces. -/
+def work (G : Setting) (w : ℕ) : ℕ := 200 * (G.width + 1) ^ 2 + (2 * (G.n * (G.n + 1)) + 8) * (G.n * (G.n + 1) + w)
+/-- A bound on the calls of honest code for N messages, with the first and the last step. -/
+def calls (G : Setting) (w N : ℕ) : ℕ := work G w * (N + 2)
+/-- The premises of the steps: 1 ≤ T < N, pair keys, the party h is honest, C' contains the corrupt set, ld deals the
+piece of C', there are at most 2^256 runs, and a signature that the identity scheme returns verifies. One step of the
+signer makes at most w calls, none of them barred, and does not read ks. -/
+structure Fit (T : Signer G) (C' : PieceSet G) (ld : Party G) (w : ℕ) : Prop where
+  (pos : 1 ≤ G.t) (le : G.t ≤ G.n) (honest : Honest G.W.h) (sub : G.W.C ⊆ C'.1) (lead : dealer C' = some ld)
+  (small : G.W.qRun ≤ 2 ^ 256)
+  (count : ∀ x, Countable (T.A x))
+  (sound : ∀ x c m rnd s, G.W.identity.sign (G.W.identity.gen x).2 c m rnd = some s → G.W.identity.verify (G.W.identity.gen x).1 c m s)
+  (work : ∀ g a r x l, Law.Calls (fun _ => true) (T.step g a r x l) w ∧ Law.Calls (Barred a.i) (T.step g a r x l) 0)
+  (wide : G.t < G.n) (pairs : G.pairs) (blind : ∀ g i k k' E, T.step g ⟨i, k, E⟩ = T.step g ⟨i, k', E⟩)
+
+/-- How honest code of party i reads the oracles when its seed is replaced by a private table. -/
+def priv (i : Party G) : (z : Ora T) → Low T z.Ans
+  | .h (.identity _) => cell (.seed i .host) | .h (.run _ V r) => cell (.seed i (.run V r))
+  | .h (.mac _ gid j x) => cell (.seed i (.mac gid j x)) | .h (.box _ m) => cell (.seed i (.box m))
+  | z => base z
+/-- The party whose code answers a call. It is h for a call that reads no seed. -/
+def partyOf (s : State T) : Call T → Party G
+  | .start i | .recover i _ | .away i _ => i | .step m _ => (s.runs[m]?.map (·.1)).getD G.W.h | _ => G.W.h
+/-- The answer of the inner game, with the seed of the acting party replaced by its private table. The adversary's own
+oracle calls go to the oracles. -/
+def answer₁ (x : Call T) (s : State T) : Low T (x.Reply × State T) := (Still.answer x s).via (if x.isOra then base else priv (partyOf s x))
+/-- The game below repair, with a private table for each party in place of H under its seed. -/
+def seeded (T : Signer G) (c : Win) : Game (Party G → Option G.W.identity.VK) (Call.Reply (T := T)) (Forgery G) :=
+  Game.on (laws Ora.law Cell.law) (V := Below T)
+    (do let xi ← each G.n fun i => if Honest i then some <$> cell (T := T) (.seed i .host) else pure none
+        let vk := fun i => (xi i).map fun x => (G.W.identity.gen x).1
+        pure (vk, (⟨0, vk, none, [], [], [], fun _ => T.empty, []⟩ : State T)))
+    answer₁ fun f s => Hop.raise ((game T c).last f s) |>.via base
+
+/-- A caller of the box of secrets. It ends with a context, a message and two signatures, or with none. -/
+abbrev Caller (T : Signer G) := Unit → Prog (Op T) Op.Reply (Option Dealt.Output)
+/-- A layer from the inner game to forgery under one of the honest identity keys. -/
+abbrev ToEuf (T : Signer G) := Layer (Party G → Option G.W.identity.VK) (Call.Reply (T := T)) (Forgery G) (HonestParty G → G.W.identity.VK)
+  (Signing G.W.identity (HonestParty G)) (Option (HonestParty G × Signed × G.W.identity.Sig))
+/-- A layer from the box of secrets to the game on the ML-KEM keys of up to qRun runs. -/
+abbrev ToKem (T : Signer G) := Layer Unit (Op.Reply (T := T)) (Option Dealt.Output) Unit (Pairing.Reply G.W.kem (ι := Fin G.W.qRun)) Bool
+/-- A layer from the box of secrets to the game on F under the hidden keys. -/
+abbrev ToPrf (T : Signer G) := Layer Unit (Op.Reply (T := T)) (Option Dealt.Output) Unit (fun c : HiddenKey G × Use => c.2.Ans) Bool
+/-- A layer from the box of secrets to the game after key generation. -/
+abbrev Bottom (T : Signer G) := Layer Unit (Op.Reply (T := T)) (Option Dealt.Output) (Dealt.Input G) (Dealt.Call.Reply (T := T)) Dealt.Output
+/-- A claim on each adversary of the inner game that gains no more than v and sends at most N messages. The last argument
+of P bounds the calls of honest code. -/
+def Outer (P : ∀ {G} (T : Signer G) (_ : Win) (_ : PieceSet G) (_ : Party G) (_ : Attacker T) (_ : Gains) (_ : ℕ), Prop) : Prop :=
+  ∀ G (T : Signer G) c C' ld w A (v : Gains) N, Fit T C' ld w → v.Bounds Call.isOra A → Sends Call.isOra A N → P T c C' ld A v (calls G w N)
+/-- A claim on each caller of the box that gains no more than v and sends at most M messages. P reads the caller's chance
+at each level, v, M and a bound on the box's own calls. -/
+def Inner (P : ∀ {G} (T : Signer G) (_ : Win) (_ : PieceSet G) (_ : Party G) (_ : Caller T) (_ : ℕ → ℝ) (_ : Gains) (_ _ : ℕ), Prop) : Prop :=
+  ∀ G (T : Signer G) c C' ld w B (v : Gains) M, Fit T C' ld w → v.Bounds Op.isOra B → Sends Op.isOra B M →
+    P T c C' ld B (fun lv => (boxed C' ld lv T c).chance B) v M (calls G w M)
+def Shell (toEuf : ∀ {G} (T : Signer G), ToEuf T) : Prop := Outer fun {G} T c C' ld A v n => (seeded T c).chance A ≤
+  v.collide 1 n (1 / 2 ^ 512) + ∑ i, euf G.W.identity ((toSigner G.W.identity i).run ((toEuf T).run A)) +
+  ∑ r ∈ range (G.W.qG + 1), (boxed C' ld 0 T c).chance ((upper C' ld T r).run A)
+def Draws : Prop := Inner fun {G} _ _ _ _ _ b v _ n => b 0 ≤ b 1 + G.W.qRun ^ 2 / 2 ^ 257 ∧ Hop v n (b 1) (b 2) G.W.qRun G.W.qRun 512
+def Roles : Prop := Inner fun {G} _ _ _ _ _ b v _ n => Hop v n (b 2) (b 3) G.W.qRun G.W.qRun 512
+def Kems (toKem : ∀ {G} (T : Signer G), Win → PieceSet G → Party G → ToKem T) : Prop := Inner fun {G} T c C' ld B b _ _ _ =>
+  b 3 ≤ b 4 + ∑ j ∈ range (G.n ^ 2), ∑ i, cca G.W.kem ((toPair G.W.kem (G.n ^ 2) j i).run ((toKem T c C' ld).run B))
+def Names : Prop := Inner fun {G} _ _ _ _ _ b v _ n => Hop v n (b 4) (b 5) G.n (G.n ^ 2 + G.n + 1) 256
+def Pads : Prop := Inner fun {G} _ _ _ _ _ b v _ n =>
+  Hop v n (b 5) (b 6) (G.n ^ 2) (G.n ^ 2) 512 ∧ b 6 ≤ b 7
+def Lates : Prop := Inner fun {G} _ _ C' _ _ b v _ n =>
+  Hop v n (b 7) (b 8) (#(cover C') * G.W.qRun) (#(cover C') * G.W.qRun) 256 ∧ Hop v n (b 8) (b 9) 1 1 384
+def Randoms (toPrf : ∀ {G} (T : Signer G), Win → PieceSet G → Party G → ToPrf T) : Prop := Inner fun {G} T c C' ld B b _ _ _ =>
+  b 9 ≤ b 10 + ∑ i, prf G.W.prf ((toKey G.W.prf i).run ((toPrf T c C' ld).run B) ())
+def Tosses : Prop := Inner fun {G} _ _ _ _ _ b v _ n => b 10 ≤ b 11 + #G.W.C * v.factor (width G) n (2 ^ 512)
+def Opens : Prop := Inner fun {G} _ _ _ _ _ b v M n =>
+  b 11 ≤ b 12 + v.factor (width G) n (2 ^ 512) ∧ b 12 ≤ b 13 + (G.W.qRun * M + 1 : ℕ) / 2 ^ 256
+def Idles : Prop := Inner fun {G} _ _ _ _ B b _ M _ => Law.Calls (· matches .star _) (B ()) 0 → b 2 ≤ (G.W.qRun * M : ℕ) / 2 ^ 256
+def Ends (bottom : ∀ {G} (T : Signer G), PieceSet G → Party G → Bottom T) : Prop := Inner fun T c C' ld B b _ _ _ =>
+  b 13 ≤ (dealtGame T c C').chance ((bottom T C' ld).run B)
+def Counts : Prop := ∀ G (T : Signer G) C' ld w r, Fit T C' ld w → (upper C' ld T r).Profile Call.isOra Op.isOra id ∧
+  (upper C' ld T r).Steps Call.isOra (fun _ => true) (fun _ => True) (work G w)
+end Rime.Estimates.Repair.Still.Keygen

@@ -1,0 +1,55 @@
+\section{Sampling the differences}\label{sec:differences}
+
+Since Arthur cannot recognize the right labels, we give him something easier to do. The algorithm keeps a \emph{labeling}, which is a guess at the label of every node, and asks Merlin for a better one. Arthur's only task is to judge whether it is better. The two labelings might still differ in too few places for him to hit one by chance. Unlike errors, though, differences can be located by checksums.
+
+For the purposes of this section, assume Merlin can send exponentially large tables, of which Arthur reads a few entries.
+
+\subsection{Checksums reveal a few changes}\label{sec:example}
+
+Consider the labels $(3,1,4,1)$ and $(3,1,2,1)$. They become $(13,21,34,41)$ and $(13,21,32,41)$ after we write each label's position in front of it. Suppose Arthur knows only the sum of each list and the sum of its squares. When he subtracts, the common entries cancel. If one entry has changed, from $v$ to $v'$, he finds that
+\[
+v-v'=2,\qquad v^2-v'^2=132 .
+\]
+He divides to get $v+v'=66$, and from there $v=34$ and $v'=32$. These values tell him that the label at position $3$ went from $4$ to $2$. The length of the lists did not enter the calculation. More power sums allow him to recover any polynomial number of changes.
+
+Of course, there could be exponentially many changes, so each labeling is accompanied by power sums over many sets of positions. The sets grow geometrically in size, from one position to all of them. For any number of changes, there is a size at which a random set contains at least one change but few enough to recover (Figure~\ref{fig:sets}). A set with too many could mislead Arthur. As a precaution, he works upward from the smallest size and sees the count growing before it gets that high.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small,x=0.19cm,y=0.8cm]
+\foreach \i in {3,11,12,20,29,30,37,44} {\draw[red!25] (\i+0.5,0)--(\i+0.5,-3);\fill[red!70!black] (\i,0) rectangle (\i+1,0.45);}
+\foreach \i in {0,...,47} \draw[gray] (\i,0) rectangle (\i+1,0.45);
+\foreach \i in {7,24,40} \draw[fill=blue!15] (\i,-1) rectangle (\i+1,-0.55);
+\foreach \i in {1,6,9,16,22,25,27,33,41,46} \draw[fill=blue!15] (\i,-2) rectangle (\i+1,-1.55);
+\foreach \i in {12,37} \draw[fill=red!70!black] (\i,-2) rectangle (\i+1,-1.55);
+\foreach \i in {0,1,4,5,6,7,9,10,13,15,16,17,18,19,21,22,24,25,27,28,31,33,34,35,36,38,40,41,43,45,46} \draw[fill=blue!15] (\i,-3) rectangle (\i+1,-2.55);
+\foreach \i in {3,11,12,29,30,37,44} \draw[fill=red!70!black] (\i,-3) rectangle (\i+1,-2.55);
+\foreach \y/\l/\r in {0/the labelings differ/,-1/a small set/finds none,-2/the right size/finds two,-3/a large set/too many to recover}
+ {\node[anchor=east] at (-0.5,\y+0.22) {\l};\node[anchor=west] at (48.5,\y+0.22) {\r};}
+\end{tikzpicture}
+\caption{The dark positions are those at which two labelings differ. Arthur subtracts the checksums of one random set of each size. He reads only the checksums, so an exponentially large set costs him no more than a small one.}\label{fig:sets}
+\end{figure}
+
+Intervals are the wrong choice for the sets, because the changes might be crowded into a few of them. We regard positions as vectors over $\F_2$ and take all $n$ translates of one pseudorandom set of each size. This way, no matter how the changes are arranged, a random translate provides Arthur with a fair sample of them.
+
+Merlin might also send numbers that are not the checksums of any labeling. We prevent this with a PCP of proximity~\cite{BS08}, which is an attached proof that Arthur can check by reading a few bits. It assures him that nearly all the numbers come from one labeling. Together, the checksums and this proof make up the \emph{encoding} of the labeling.
+
+\subsection{What counts as better}
+
+We correct the tree one height at a time, from the leaves up. While we work on one height, the labels directly below it are already right. Arthur confirms from the checksums that Merlin has not touched those labels. The number we sum for a node includes both its label and its children's labels, so in recovering a change Arthur also learns which block the label should be a preimage of. He counts a change as an \emph{improvement} if the new label is a preimage and the old one either was not or was larger.
+
+A preimage can get smaller exponentially many times, so relying on improvements alone would be too slow. We are aiming for something like binary search, run on all the labels simultaneously. Define the \emph{distance} of a preimage as the number of bits from its first wrong bit to the end. A label that is not a preimage has distance $N+1$. Arthur does not know the least preimage and therefore cannot see distances. He can see the \emph{size} of a change, defined as the number of bits from the first changed bit to the end (again $N+1$ if the old label was not a preimage). The table below compares two improvements of the label $1101$ when the least preimage is $0110$.
+\begin{center}\small
+\begin{tabular}{@{}cccc@{}}\toprule
+Change&Old distance&Size of the change&New distance\\\midrule
+$1101\to1\underline{011}$&$4$&$3$&$4$\\
+$1101\to\underline{0111}$&$4$&$4$&$1$\\\bottomrule
+\end{tabular}
+\end{center}
+The size of an improvement is always at most the old distance. When the two are equal, the first wrong bit has been corrected and the distance falls.
+
+The algorithm maintains an upper bound $\varphi$ on the total distance and asks Merlin for improvements of total size $\varphi$, give or take a fraction of order $1/N$. Arthur estimates their total size from his sample. We make progress with either answer from the oracle.
+\begin{itemize}
+\item If Merlin cannot meet the request, then even the true labels were not enough. The total size of their changes is exactly the total distance, so the distance was already noticeably below $\varphi$.
+\item If he can meet it, then the total size is so close to the total distance that most of the sizes, being integers, must equal the corresponding distances. All those labels move closer. Arthur's sample may have missed a few changes for the worse, but too few to undo this progress.
+\end{itemize}
+Thus every round multiplies $\varphi$ by $1-\Omega(1/N)$. From an initial value of $2^{O(N)}$, it drops below $1$ in $O(N^2)$ rounds. By then the total distance is zero, as it is an integer. The labels at this height are now exact, even though all the estimates were rough and the oracle may have steered us arbitrarily. At the top of the tree we have the root label (Lemma~\ref{range-avoidance-ma-oracle:lem:find}).

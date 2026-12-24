@@ -1,0 +1,136 @@
+\providecommand{\val}[1]{[\![#1]\!]}
+\providecommand{\emb}{\varphi}
+\providecommand{\byt}{\mathsf{B}}
+\providecommand{\Inv}{\mathsf{inv}}
+\providecommand{\Aff}{\mathsf{A}}
+\providecommand{\Sb}{\mathsf{S}}
+\providecommand{\SR}{\mathsf{SR}}
+\providecommand{\MC}{\mathsf{MC}}
+\providecommand{\Nst}{N_{\mathsf{st}}}
+\providecommand{\Ske}{S_{\mathsf{ke}}}
+\providecommand{\lke}{\ell_{\mathsf{ke}}}
+\providecommand{\lenc}{\ell_{\mathsf{enc}}}
+
+\section{The constraint system}\label{sec:cs}
+
+The security proofs rely on the AES and Rijndael constraints solely via properties (CS0)--(CS2) of Definition~\ref{def:cs} and their sizes $\ell$ and $C$ (Lemma~\ref{lem:hash}). Below, these properties are established for the constraints of \spec, \S7 (Figs.~7.1 and 7.3--7.19, App.~A). The section also shows that any valid key has a unique witness, even over the extension field $\KK$, and that signer and verifier evaluate the same polynomials $G_c$, where $f_c(w)=G_c(w,1)$.
+
+The constraints are of degree 7: inversion in $\F_{2^8}$ is $z^{254}=z^2z^4\cdots z^{128}$, a product of seven factors, each linear in the bits of $z$. As a result, the witness needs the cipher state only after every second round. From a committed state the constraints evaluate one S-box layer forwards, from the next one they evaluate one layer backwards, and for each byte a single equation of degree 7 sets the two results equal.
+
+The argument proceeds line by line through the pseudocode of \spec{}; the theorem and the computer checks behind it concern that pseudocode, not an implementation of it. Figures, appendices, pages, Table~3.3 and sections cited by number alone are those of \spec, and so is the notation: $\beta$ encrypted blocks, $R$ rounds, $N_k$ and $\Nst$ words of 32 bits in a key and in a state ($N_{\mathsf{st\text{-}bits}}=32\Nst$), and $\Ske$ and $S_{\mathsf{enc}}$ S-boxes in the key schedule and in one encryption.
+
+\begin{theorem}\label{thm:cs}
+For each of the six one-way functions (FAEST-$\secp$ and FAEST-EM-$\secp$, $\secp\in\{128,192,256\}$), the $C$ constraints computed in \spec, Fig.~7.19 (lines 9 and 11), together with $\mathsf{Ext}_x=\mathsf{ExtendWitness}$ (Fig.~7.13), satisfy \textup{(CS0)--(CS2)}, for every $x\in\X$ and every $y\in\bits^{\beta N_{\mathsf{st\text{-}bits}}}$. Moreover:
+\begin{enumerate}[nosep,label=(\alph*)]
+\item (unique witness) if $w\in\KK^\ell$ and $f_c(w)=0$ for all $c$, then $w=\mathsf{Ext}_x(w[0,\secp))$;
+\item (verifier) given $Q,d,\Delta$, \textsf{OWFVerify} computes $b_c=G_c(Q_0+d_0\Delta,\dots,Q_{\ell-1}+d_{\ell-1}\Delta,\Delta)$;
+\item (signer) given $V\in\KK^\ell$ and $w\in\KK^\ell$, the vectors $\mathbf a_0,\dots,\mathbf a_6$ in line 12 of \textsf{OWFProve} are the coefficients of $X^0,\dots,X^6$ in $G_c(V_0+w_0X,\dots,V_{\ell-1}+w_{\ell-1}X,X)$, a polynomial whose coefficient of $X^7$ is $f_c(w)$.
+\end{enumerate}
+$C\in\{1121,1985,2537,721,1297,2017\}$, so $C\le2^{13}$ and $\ell+6\le 2^{12}$.
+\end{theorem}
+
+\paragraph{Conventions.} The pseudocode is interpreted under the conventions below.
+\begin{enumerate}[nosep,label=(\roman*)]
+\item A string of $8n$ bits is taken as $n$ bytes, and the coefficient of $\alpha^j$ in byte $i$ is bit $8i+j$, as \textsf{ByteCombine} (Fig.~3.4) and ``least significant bits $k[0],k[1]$'' (\S8.1) imply; states are column-major (\S4.1).
+\item A range written $[a..b]$ is inclusive, and one written $[a..b)$ is half-open.
+\item Figs.~7.4, 7.7, 7.8 multiply a commitment by a public constant, an operation that Fig.~7.1 leaves implicit. It multiplies every coefficient (signer) or the value (verifier), and the degree does not change.
+\item The $\langle k_i\rangle$ of Fig.~7.18, line 21, is the $i$-th block of $N_{\mathsf{st\text{-}bits}}$ entries in the vector $\langle k\rangle$ of line 16.
+\item $\mathsf{rconEvry}=4\lfloor\secp/128\rfloor$ and $\Ske=56-\secp/8+28\lfloor\secp/256\rfloor$. With a ceiling in $\mathsf{rconEvry}$, completeness would fail for $\secp=192$.
+\item Subtraction $\langle a\rangle-\langle b\rangle$, used in Figs.~7.16, 7.17, 7.19 and also implicit in Fig.~7.1, is \textsf{Add}, including its degree alignment, as $\KK$ has characteristic 2.
+\item $x\oplus1$ flips bit 0 (\spec, \S3.1.1).
+\item The numbers of constraints are the $S_{\mathsf{enc}}/2$ and $2\Ske$ of Figs.~7.17 and 7.16 and Table~3.3; the text on pp.~56--57 has $S_{\mathsf{enc}}$ and $\Ske$.
+\end{enumerate}
+
+\paragraph{Fields and constants.} An exhaustive computer check (\S\ref{sec:cs-checks}) verifies the facts below about the fields and constants of \spec{}. Here $P_n$ is the polynomial that defines $\F_{2^n}$.
+\begin{description}[nosep]
+\item[(F1)] $P_8,P_{128},P_{192},P_{256}$ are irreducible, and $\alpha_8\in\KK$, the element defined in App.~A.1, is a root of $P_8$. Hence the map $\emb:\F_{2^8}\to\KK$, $\sum b_j\alpha^j\mapsto\sum b_j\alpha_8^j$, is an injective field homomorphism, and $\mathsf{ByteCombine}(b)=\emb(\byt(b))$ for $b\in\F_2^8$, where $\byt(b)=\sum_jb_j\alpha^j$.
+\item[(F2)] The $\F_2$-linear map of \textsf{SquareBits} (Fig.~7.5) satisfies $\byt(\mathsf{SquareBits}(b))=\byt(b)^2$.
+\item[(F3)] The $\F_2$-affine map that \textsf{InverseAffine} (Fig.~7.6) computes inverts the affine map $\Aff$ of the S-box (\S4.1.1).
+\item[(F4)] Write $\xi_i$ for the constants $\chi_i$ of Fig.~7.7. Then $\Aff(z)=\xi_8+\sum_{i=0}^7\xi_iz^{2^i}$ for all $z\in\F_{2^8}$, and the $\zeta_i$ of App.~A.2 equal $\emb(\xi_i)$.
+\item[(F5)] For each $\Nst\in\{4,6,8\}$, the index map of Fig.~7.10 is $\SR$ and that of Fig.~7.11 is $\SR^{-1}$; the matrix of Fig.~7.8 is $\emb(\MC)$, and the $\F_2$-linear map of Fig.~7.9 is $\MC$ acting on bits.
+\end{description}
+Define $\Inv(z)=z^{254}$ (inversion with $0\mapsto0$) and write $\Sb=\Aff\circ\Inv$ for the S-box. The S-box is a permutation of $\F_{2^8}$, and $\Sb^{-1}=\Inv\circ\Aff^{-1}$ since $\Inv$ is an involution.
+
+\subsection{The constraints as polynomials}
+
+One program produces the verifier's values, the signer's coefficients and the values $f_c(w)$, and only the inputs differ. We exploit this by attaching a polynomial to each variable of the program and recovering all three by substitution.
+
+For a fixed public key $\pk$, Figs.~7.4--7.12 and 7.14--7.19 define a straight-line program. Its control flow depends only on the parameters, $\pk$ appears in it only as constants (the bits of $x$, $y$ and, for FAEST-EM, of $\mathsf{KeyExpansion}(x)$), and its instructions are \textsf{Add}, \textsf{AddConstant}, \textsf{Multiply}, multiplication by a public constant, \textsf{ConstantToVOLE} and \textsf{DegLift}.
+
+Every variable $\langle z\rangle$ has a formal degree $\deg z$ and is assigned a polynomial $G_z\in\KK[Z_0,\dots,Z_{\ell-1},X]$ by these rules: $G_{w[i]}=Z_i$; $G=cX$ for $\mathsf{ConstantToVOLE}(c)$; $X^{d-d_1}G_1+X^{d-d_2}G_2$ with $d=\max(d_1,d_2)$ for \textsf{Add}; $G_1+cX^{d_1}$ for \textsf{AddConstant}; $G_1G_2$ for \textsf{Multiply}; $cG_1$ for scaling; $X^fG_1$ for $\mathsf{DegLift}(\cdot;f)$. Let $G_1,\dots,G_C$ be the polynomials of the $C$ outputs.
+
+\begin{lemma}\label{lem:cs0}
+(CS0), (b) and (c) hold.
+\end{lemma}
+\begin{proof}
+Induction over the program shows that $G_z$ is homogeneous of degree $\deg z$, with the convention that zero is homogeneous of every degree. Every output has formal degree 7: the bit constraints, the key-space constraint and the key-schedule constraints have degree 2 and are lifted by $\dz-2=5$; the encryption constraints are sums of two degree-7 variables (Fig.~7.7: a product of seven degree-1 variables, and $3+4$; Figs.~7.8, 7.10, 7.12 keep degree 7). (CS0) follows.
+
+(b) holds because the verifier's operations in Figs.~7.1 and 7.3 are exactly the rules above, evaluated at $(Z,X)=(Q+d\Delta,\Delta)$.
+
+For (c), the signer's operations in Fig.~7.1 are the rules above after the substitution $Z_i\mapsto V_i+w_iX$, so each signer variable holds the coefficient list of $G_z(V+wX,X)$, a polynomial of degree at most $\deg z$. \textsf{Signer.DegLift} (Fig.~7.3), which overwrites the top coefficient by $0$, is the only exception. It is applied to outputs only (Fig.~7.18 lines 5, 17; Fig.~7.19 line 9), never to a variable that is used again, and after it the coefficients of $X^0,\dots,X^6$ are still correct. Finally, a homogeneous $G$ of degree 7 satisfies $G(V+wX,X)=X^7G(w+V/X,1)$, and the coefficient of $X^7$ on the right is $G(w,1)$.
+\end{proof}
+
+The remaining claims concern the evaluation at $X=1$. For $w\in\KK^\ell$ set $\val z=G_z(w,1)$. The rules then become ordinary arithmetic in $\KK$: $\val{\cdot}$ is additive and multiplicative, constants evaluate to themselves, and \textsf{DegLift} is the identity. In the lemmas below, $w\in\F_2^\ell$. A list of degree-1 variables obtained from witness bits and public bits by \textsf{Add}, \textsf{AddConstant} and \textsf{ConstantToVOLE} with constants in $\F_2$ evaluates to bits; we call such a list a \emph{bit list} and identify its value with a byte string.
+
+\begin{lemma}[Gadgets]\label{lem:gadgets}
+Let $s$ be a bit list of $n$ bytes with values $s_0,\dots,s_{n-1}\in\F_{2^8}$. Then
+(1) $\mathsf{Conjugates}(s)$ evaluates to $\emb(s_i^{2^j})$, $j\in[0,8)$;
+(2) $\mathsf{InverseSBoxEval}(s)$ evaluates to $\emb(\Sb^{-1}(s_i))$;
+(3) $\mathsf{SBoxEval}(s)$ evaluates to $\emb(\Sb(s_i))$;
+(4) for bit lists $a,b$ of one byte, $\mathsf{SquareAndCombine}(a)\cdot\mathsf{ByteCombine}(b)-\mathsf{ByteCombine}(a)$ and $\mathsf{ByteCombine}(a)\cdot\mathsf{SquareAndCombine}(b)-\mathsf{ByteCombine}(b)$ both evaluate to $0$ iff $b=\Inv(a)$.
+\end{lemma}
+\begin{proof}
+(1) By (F2), the $j$-fold \textsf{SquareBits} is a bit list with value $s_i^{2^j}$; apply (F1).
+
+(2) The input of \textsf{Conjugates} has value $z=\Aff^{-1}(s_i)$ by (F3), and $\prod_{j=1}^7z^{2^j}=z^{254}$.
+
+(3) Let $c_j=\emb(s_i^{2^j})$. Lines 8--14 of Fig.~7.7, expanded as a polynomial identity, compute $\zeta_8+\sum_{t=0}^7\zeta_t\prod_{j\ne t}c_j$, because $f_{1,i}=\sum_{t\in\{2i,2i+1\}}\zeta_t\prod_{j\in\{2i,2i+1\}\setminus t}c_j$, and likewise for $f_{2,i}$ over $\{4i,\dots,4i+3\}$ and for the output over $\{0,\dots,7\}$. For $z\ne0$, $\prod_{j\neq t}z^{2^j}=z^{255-2^t}=\Inv(z)^{2^t}$, and for $z=0$ both sides vanish. The claim follows from (F4) and (F1).
+
+(4) Using (F1), (F2) and the injectivity of $\emb$, the conditions become $a^2b=a$ and $ab^2=b$ in $\F_{2^8}$. If $a\ne0$, the first forces $b=a^{-1}$, which satisfies the second; if $a=0$, the first holds and the second forces $b=0$.
+\end{proof}
+
+\subsection{Key schedule (FAEST only)}
+
+For FAEST, the witness contains the key and those words of the expanded key whose computation involves an S-box. The other words are linear in these.
+
+Let $k=w[0,\secp)$, and let $\bar k[0],\dots,\bar k[4(R+1)-1]$ be the words of $\mathsf{KeyExpansion}(k)$ (Fig.~4.2, $\Nst=4$). Let $\kappa[j]$, a bit list, be the value of word $j$ of $\mathsf{KeyExpFwd}$ (Fig.~7.14). Let $J=\{j\in[N_k,4(R+1)):N_k\mid j\ \text{or}\ (N_k>6,\ j\equiv4\bmod 8)\}$, and list its elements in increasing order as $j_0<j_1<\cdots$. Then $|J|=\Ske/4$ and $j_t=N_k+st$, where $s=6$ for $\secp=192$ and $s=4$ otherwise: $J=\{4,8,\dots,40\}$, $\{6,12,\dots,48\}$, $\{8,12,\dots,56\}$. \textsf{KeyExpFwd} sets $\kappa[j]=k[j]$ for $j<N_k$, $\kappa[j_t]=w[\secp+32t,\secp+32t+32)$, and $\kappa[j]=\kappa[j-N_k]\oplus \kappa[j-1]$ otherwise. It reads exactly $w[0,\lke)$, where $\lke$ is the number of witness bits for the key and its schedule; $\lenc$, used below, is the number for one encrypted block.
+
+\begin{lemma}\label{lem:ks}
+The eight constraints $z_{8t},\dots,z_{8t+7}$ of Fig.~7.16 evaluate to $0$ iff $\kappa[j_t]=\kappa[j_t-N_k]\oplus T_{j_t}(\kappa[j_t-1])$, where $T_j=\mathsf{SubWord}\circ\mathsf{RotWord}\oplus\mathsf{Rcon}[j/N_k-1]\cat0^{24}$ if $N_k\mid j$ and $T_j=\mathsf{SubWord}$ otherwise. Consequently all $2\Ske$ constraints vanish iff $w[\secp+32t,\secp+32t+32)=\bar k[j_t]$ for all $t$, and in that case $\kappa=\bar k$.
+\end{lemma}
+\begin{proof}
+Fig.~7.15 processes S-box number $4t+r$ ($r\in[0,4)$) with $i_{\mathsf{wd}}=32st=32(j_t-N_k)$, so line 7 forms byte $r$ of $\kappa[j_t]\oplus \kappa[j_t-N_k]$. Line 10 adds a round constant iff $\mathsf{rconEvry}\mid 4t+r$. For $\secp\in\{128,192\}$, $\mathsf{rconEvry}=4$ and the condition reduces to $r=0$; the constant added has index $t=j_t/N_k-1$, and $N_k\mid j_t$ for all $t$. For $\secp=256$, $\mathsf{rconEvry}=8$ and the condition reduces to $r=0$ and $t$ even, i.e.\ $8\mid j_t=8+4t$; the index of the constant is $t/2=j_t/8-1$. In every case, byte $r$ of $\bar w[32t,32t+32)$, in that figure's output $\bar w$, has value $\hat w_r=\Aff^{-1}(g_r)$, with $g=\kappa[j_t]\oplus \kappa[j_t-N_k]\oplus(\text{round constant of }T_{j_t})$.
+
+Iteration $t$ of Fig.~7.16 runs with $i_{\mathsf{wd}}=32(N_k-1)+32st=32(j_t-1)$, and \textsf{doRotWord} is true iff $\secp\neq256$ or $t$ is even, i.e.\ iff $N_k\mid j_t$. Byte $r$ of $\kappa[j_t-1]$ is stored at position $r'=r-1\bmod4$ if \textsf{doRotWord} and $r'=r$ otherwise, so $\hat k_r$ is byte $r$ of $\mathsf{RotWord}(\kappa[j_t-1])$, resp.\ of $\kappa[j_t-1]$. By Lemma~\ref{lem:gadgets}(4), $z_{8t+2r}$ and $z_{8t+2r+1}$ vanish iff $\Aff^{-1}(g_r)=\Inv(\hat k_r)$, i.e.\ $g_r=\Sb(\hat k_r)$. This proves the first claim.
+
+If all $2\Ske$ constraints vanish, the recurrence for $\kappa$ coincides with that of Fig.~4.2 for every $j$, and $\kappa=\bar k$ follows by induction on $j$. Conversely, if $\kappa[j_t]=\bar k[j_t]$ for all $t$, then again $\kappa=\bar k$ by induction on $j$ (the words $j<N_k$ are $k$, and the words $j\notin J$ obey the linear rule of Fig.~4.2), and $\bar k$ satisfies the recurrence at every $j_t$.
+\end{proof}
+
+\subsection{Encryption}
+
+Let $\mathsf{in},\mathsf{out}$, $\tilde w$ and $k_0,\dots,k_R$ be bit lists, where $R$ is even. Define the Rijndael states for plaintext $\mathsf{in}$ and round keys $k_j$: $s_0=\mathsf{in}\oplus k_0$, $t_j=\SR(\Sb(s_{j-1}))$ for $1\le j\le R$, $s_j=\MC(t_j)\oplus k_j$ for $1\le j<R$, and $\mathsf{Enc}=t_R\oplus k_R$ (Fig.~4.3). For $r\in[0,R/2-1)$, let $\tilde w_r$ be the $r$-th block of $N_{\mathsf{st\text{-}bits}}$ bits of $\tilde w$, and let $\tilde w_{R/2-1}=\mathsf{out}\oplus k_R$.
+
+\begin{lemma}\label{lem:enc}
+The constraints of $\mathsf{EncCstrnts}$ (Fig.~7.17) all evaluate to $0$ iff $\tilde w_r=t_{2r+2}$ for all $r\in[0,R/2)$, i.e.\ iff $\tilde w=t_2\cat t_4\cat\cdots\cat t_{R-2}$ and $\mathsf{out}=\mathsf{Enc}$.
+\end{lemma}
+\begin{proof}
+Let $\sigma_r$ be the value of \textsf{state-bits} when iteration $r$ begins: $\sigma_0=s_0$ and $\sigma_{r+1}=\MC(\tilde w_r)\oplus k_{2r+2}$ by (F5). After line 7, $\mathsf{st}$ evaluates bytewise to $\emb$ of $\MC(\SR(\Sb(\sigma_r)))\oplus k_{2r+1}$, by Lemma~\ref{lem:gadgets}(3), (F5) and (F1). By (F5) and Lemma~\ref{lem:gadgets}(2), $b$ evaluates to $\emb$ of $\Sb^{-1}(\SR^{-1}(\tilde w_r))$. Since $\emb$ is injective and $\Sb,\SR$ are bijections, the constraints of iteration $r$ vanish iff $\tilde w_r=\SR(\Sb(\MC(\SR(\Sb(\sigma_r)))\oplus k_{2r+1}))$. If $\sigma_r=s_{2r}$ the right-hand side is $t_{2r+2}$, and $\tilde w_r=t_{2r+2}$ implies $\sigma_{r+1}=s_{2r+2}$. Both directions follow by induction on $r$.
+\end{proof}
+
+\subsection{Proof of Theorem~\ref{thm:cs}}
+
+(CS0), (b) and (c) hold by Lemma~\ref{lem:cs0}. The first $\ell$ constraints are $f_{i+1}(w)=w_i(1-w_i)$ for $i\in[0,\ell)$, and the next one is $f_{\ell+1}(w)=w_0w_1$. For $w\in\KK^\ell$, these $\ell+1$ constraints all vanish iff $w\in\F_2^\ell$ and $k=w[0,\secp)\in\K$. This step uses only that $\KK$ is a field. For the rest of the proof, $w$ is such a vector, so the lemmas above apply.
+
+\emph{FAEST.} By Lemma~\ref{lem:ks}, the key-schedule constraints vanish iff $w[\secp,\lke)=\bar k[j_0]\cat\bar k[j_1]\cat\cdots$. In that case \textsf{EncCstrnts} receives the round keys of $k$. Block $b\in[0,\beta)$ has $\mathsf{in}=x\oplus b$ (line 20 of Fig.~7.18 flips bit 0), $\mathsf{out}_b=y[128b,128b+128)$ and the segment $w[\lke+b\lenc,\lke+(b+1)\lenc)$. By Lemma~\ref{lem:enc}, the constraints of this block vanish iff that segment lists the states $t_2,\dots,t_{R-2}$ of $E_k(x\oplus b)$ and $\mathsf{out}_b=E_k(x\oplus b)$.
+
+\emph{FAEST-EM.} The round keys are the constants $\mathsf{KeyExpansion}(x)$, and $\mathsf{in}=k$, $\mathsf{out}_0=k\oplus y$, $\lke=\secp$, $\beta=1$. By Lemma~\ref{lem:enc}, the constraints vanish iff $w[\secp,\ell)$ lists the states $t_2,\dots,t_{R-2}$ of $\mathsf{Rijndael}_x(k)$ and $k\oplus y=\mathsf{Rijndael}_x(k)$.
+
+Fig.~7.13 outputs $k$ first, next the words $\bar k[N_k+st]=\bar k[j_t]$ (FAEST only), and last, for each block, the states after $\SR$ in rounds $2,4,\dots,R-2$. In both cases, then, all $C$ constraints vanish at $w\in\KK^\ell$ iff $w\in\F_2^\ell$, $k=w[0,\secp)\in\K$, $w=\mathsf{Ext}_x(k)$ and $F_x(k)=y$. This proves (CS1), (CS2) and (a). The number of constraints is $C=\ell+1+2\Ske+\beta\cdot\frac R2\cdot4\Nst$ (with $\Ske=0$ for FAEST-EM), and its values are those of Table~3.3. \qed
+
+\subsection{Remarks}\label{sec:cs-issues}
+
+\paragraph{Necessity of the bit constraints.} Without the bit constraints, (CS2) can fail; FAEST-EM-128 is an example. Byte $i$ of $w[0,\secp)$ feeds only two S-boxes in FAEST-EM, one evaluated forwards and one backwards. The eight conjugate forms of a byte are, moreover, linearly independent over $\KK$. For this reason, if $t_2,\dots,t_{R-2}$ are set to the states of an arbitrary key, the constraints on $w[0,\secp)$ are heavily underdetermined over $\KK$. Running \file{python/constraints/check_bits_needed.py} on FAEST-EM-128 with a random $(x,y)$ produces a $w\in\KK^{640}$ satisfying all 81 other constraints. When the bit constraints are included, each valid key has a unique witness in version 3. The norm witness of version 2, by contrast, is unconstrained at S-box input $0$ \cite[\S6.3]{ep:2026/2235}.
+
+\paragraph{The leading coefficient.} The signer does not send the coefficient of $X^7$, which is equal to $f_c(w)$. \textsf{Signer.DegLift} (Fig.~7.3) sets the leading coefficient to zero, as it would be for an honest signer. On an invalid witness, then, \textsf{OWFProve} does not produce the error vector $Z$ of the soundness proof in \spec{} (Lemma~10.40, p.~113). That proof gives two descriptions of $Z$, ``run ZK.OWFProve'' and ``apply the verifier side VOLE operations'', and we adopt the second as the definition. The same reasoning leads us to interpret the ``lift'' on p.~54 as the alignment inside \textsf{Add} (Fig.~7.12), not as \textsf{DegLift}.
+
+\textsf{DegLift} is not applied to the encryption constraints; line 12 of \textsf{OWFProve} drops their coefficient of $X^7$. If the caller modifies a byte of $y$, this coefficient becomes non-zero for one of these constraints, and a signer that leaves its public key unchecked leaks it (\S\ref{sec:misuse}).

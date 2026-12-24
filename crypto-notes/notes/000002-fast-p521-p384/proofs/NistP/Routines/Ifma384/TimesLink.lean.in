@@ -1,0 +1,72 @@
+import NistP.Routines.Ifma384.Times0
+import NistP.Routines.Ifma384.TimesDigits
+import NistP.Routines.Ifma384.TimesSound
+import NistP.Cores.P384Ifma256.Finish
+import NistP.Cores.Glue.Find
+import NistP.Cores.Common.Scaled
+/-! # The word function of fastp384_times computes [k]P -/
+namespace NistP.Routines.Ifma384.Times0
+open Isa Isa.Core Isa.X86 Isa.Sym NistP.Arith NistP.Arith.Net NistP.Arith.Glue NistP.Cores NistP.P384Ifma256 NistP.Word Isa.Word
+
+def stages : List Stage :=
+  [@STAGES@,
+   ⟨baseIn params384.n fmt384, recodeOut, .call code.recode.id⟩, ⟨oddIn, digitsOut, .call code.digits.id⟩]
+
+def flows : List Flow := [@CHAINS@].map (·.flow)
+
+glue whole params384.p stages (scaledIn params384.p params384.n fmt384) (looseOut 3 fmt384) code.core_2.fn
+
+def recodeStep : FStep := (whole.steps.find? (·.id == @N@)).getD default
+def digitsStep : FStep := (whole.steps.find? (·.id == @N@ + 1)).getD default
+def inputs : List Nat := List.range' digitsStep.base 192 ++ [recodeStep.base + 2, 1, 2, 3]
+
+theorem realised : Flow.found params384.p 100000 flows whole.steps timesFlow (inputs.map .var) whole.res = true := by
+  native_decide
+
+theorem found_steps : (⟨@N@, [.var 0], recodeStep.base, 3⟩ : FStep) ∈ whole.steps ∧
+    (⟨@N@ + 1, [.var recodeStep.base, .var (recodeStep.base + 1)], digitsStep.base, 192⟩ : FStep) ∈ whole.steps := by
+  native_decide
+
+def R : Nat → List (ZMod params384.p) → List (ZMod params384.p) → Prop :=
+  Flow.rel _ flows fun id a b =>
+    if id = @N@ then b = [(makeOdd params384.n (a.getD 0 0).val).1, 1 - (a.getD 0 0).val % 2, if (makeOdd params384.n (a.getD 0 0).val).1 = K0 then 0 else 1].map Nat.cast
+    else b = ((List.range 96).map (mulNumber (signBits 384 (a.getD 0 0).val)) ++ (List.range 96).map (timesSign (signBits 384 (a.getD 0 0).val) (a.getD 1 0).val)).map Nat.cast
+
+theorem stages_meet {F : Calls} (I : Implements F table) (id : Nat) (g : Stage) (h : stages[id]? = some g) : Meets params384.p g.i g.o (g.src.fn F) (R id) := by
+  have e : ∀ i f, table[i]? = some (some f) → ∀ {a b r}, Meets params384.p a b (f.eval F) r → Meets params384.p a b (F.fn i) r :=
+    fun i f e _ _ _ h => (funext fun x => (I i f e x).1 : F.fn i = f.eval F) ▸ h
+  match id, h with
+@MEET@  | @N@, h => cases h; exact e code.recode.id _ rfl (recode_meets F)
+  | @N@ + 1, h => cases h; exact e code.digits.id _ rfl (digits_meets F)
+  | _ + @N@ + 2, h => cases h
+
+theorem correct {F : Calls} (I : Implements F table) : CoreScaled P384 fmt384 (code.core_2.fn.eval F) := fun x hx => by
+  obtain ⟨h1, v, ha, hs, hb⟩ := whole.meets (stages_meet I) x hx
+  refine ⟨h1, fun P hP => ?_⟩
+  obtain ⟨k1, k2⟩ := Flow.scalar_range (p := params384.p) (by decide +kernel) hx rfl (List.mem_cons_self ..)
+  have h0 : ∀ i < 4, ((scaledIn params384.p params384.n fmt384).res params384.p x).getD i 0 = v i := fun i hi => by
+    rw [ha, Side.length_res]; match i, hi with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+  have f := found_steps
+  generalize hr : recodeStep.base = r at f
+  have r2 : [v r, v (r + 1), v (r + 2)] = [(makeOdd params384.n (Lin.eval v (.var 0)).val).1, 1 - (Lin.eval v (.var 0)).val % 2,
+    if (makeOdd params384.n (Lin.eval v (.var 0)).val).1 = K0 then 0 else 1].map Nat.cast := hs _ f.1
+  have hd : (List.range' digitsStep.base 192).map v = ((List.range 96).map (mulNumber (signBits 384 (Lin.eval v (.var r)).val)) ++
+    (List.range 96).map (timesSign (signBits 384 (Lin.eval v (.var r)).val) (Lin.eval v (.var (r + 1))).val)).map Nat.cast := hs _ f.2
+  rw [Lin.eval_var, ← h0 0 (by decide)] at r2
+  generalize hk : (((scaledIn params384.p params384.n fmt384).res params384.p x).getD 0 0).val = k at r2
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at r2
+  have lt : (makeOdd params384.n k).1 < params384.p := by
+    have : params384.n < params384.p := by decide +kernel
+    have : k < params384.n := hk ▸ k2
+    unfold makeOdd; split <;> dsimp only <;> omega
+  rw [Lin.eval_var, Lin.eval_var, r2.1, r2.2.1, ZMod.val_cast_of_lt lt, ZMod.val_cast_of_lt (lt_of_le_of_lt (Nat.sub_le ..) (by decide +kernel))] at hd
+  have hr' := Flow.found_sound realised Flow.rel_flow hs
+  rw [Flow.map_var, inputs, hr, List.map_append, hd, show [r + 2, 1, 2, 3].map v = [v (r + 2)] ++ [v 1, v 2, v 3] from rfl, r2.2.2, ← List.append_assoc,
+    ← h0 1 (by decide), ← h0 2 (by decide), ← h0 3 (by decide), ← hb] at hr'
+  have key : ∀ (b : List P384.F) (k : ℕ) (x y z : P384.F), b = timesFlow.eval ZMod.val ((timesDigits k).map Nat.cast ++ [x, y, z]) →
+      Rep.jac P x y z → 1 ≤ k → k < P384.n → Rep.jac (k • P) (b.getD 0 0) (b.getD 1 0) (b.getD 2 0) := by
+    rintro _ k x y z rfl h a b; exact timesFlow_correct h a b
+  subst hk
+  exact key _ _ _ _ _ (by rw [timesDigits, List.map_append]; exact hr') hP k1 k2
+
+end NistP.Routines.Ifma384.Times0

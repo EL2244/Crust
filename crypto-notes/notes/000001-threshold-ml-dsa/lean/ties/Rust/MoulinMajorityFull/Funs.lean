@@ -1,0 +1,97 @@
+-- Written by code/translate.sh from the crate moulin-majority-full. Do not edit.
+import Rust.MoulinMajorityFull.Funs.AllocSrcAlloc
+import Rust.MoulinMajorityFull.Funs.AllocSrcSync
+import Rust.MoulinMajorityFull.Funs.AllocSrcVecMod
+import Rust.MoulinMajorityFull.Funs.Audit
+import Rust.MoulinMajorityFull.Funs.Batch
+import Rust.MoulinMajorityFull.Funs.Circuit
+import Rust.MoulinMajorityFull.Funs.CircuitHot
+import Rust.MoulinMajorityFull.Funs.Coordinator
+import Rust.MoulinMajorityFull.Funs.CoordinatorRelay
+import Rust.MoulinMajorityFull.Funs.CoordinatorRound
+import Rust.MoulinMajorityFull.Funs.CoordinatorRun
+import Rust.MoulinMajorityFull.Funs.CoreSrcArrayEquality
+import Rust.MoulinMajorityFull.Funs.CoreSrcArrayMod
+import Rust.MoulinMajorityFull.Funs.CoreSrcBorrow
+import Rust.MoulinMajorityFull.Funs.CoreSrcClone
+import Rust.MoulinMajorityFull.Funs.CoreSrcConvertNum
+import Rust.MoulinMajorityFull.Funs.CoreSrcDefault
+import Rust.MoulinMajorityFull.Funs.CoreSrcOption
+import Rust.MoulinMajorityFull.Funs.CoreSrcSliceCmp
+import Rust.MoulinMajorityFull.Funs.CoreSrcTuple
+import Rust.MoulinMajorityFull.Funs.Dealt
+import Rust.MoulinMajorityFull.Funs.Dist
+import Rust.MoulinMajorityFull.Funs.EngineCheck
+import Rust.MoulinMajorityFull.Funs.EngineDeal
+import Rust.MoulinMajorityFull.Funs.EngineGauss
+import Rust.MoulinMajorityFull.Funs.EngineGaussScan
+import Rust.MoulinMajorityFull.Funs.EngineGaussTables
+import Rust.MoulinMajorityFull.Funs.EngineMod
+import Rust.MoulinMajorityFull.Funs.Error
+import Rust.MoulinMajorityFull.Funs.Field
+import Rust.MoulinMajorityFull.Funs.Fips
+import Rust.MoulinMajorityFull.Funs.Hadamard
+import Rust.MoulinMajorityFull.Funs.Hash
+import Rust.MoulinMajorityFull.Funs.Identify
+import Rust.MoulinMajorityFull.Funs.Key
+import Rust.MoulinMajorityFull.Funs.KeyKemExchange
+import Rust.MoulinMajorityFull.Funs.KeyShare
+import Rust.MoulinMajorityFull.Funs.Lib
+import Rust.MoulinMajorityFull.Funs.Lift
+import Rust.MoulinMajorityFull.Funs.Link
+import Rust.MoulinMajorityFull.Funs.LinkReceived
+import Rust.MoulinMajorityFull.Funs.Moved
+import Rust.MoulinMajorityFull.Funs.Ntt
+import Rust.MoulinMajorityFull.Funs.Open
+import Rust.MoulinMajorityFull.Funs.PackedBlocks
+import Rust.MoulinMajorityFull.Funs.PackedCheck
+import Rust.MoulinMajorityFull.Funs.PackedClaims
+import Rust.MoulinMajorityFull.Funs.PackedCommit
+import Rust.MoulinMajorityFull.Funs.PackedCover
+import Rust.MoulinMajorityFull.Funs.PackedDeal
+import Rust.MoulinMajorityFull.Funs.PackedGiven
+import Rust.MoulinMajorityFull.Funs.PackedLayout
+import Rust.MoulinMajorityFull.Funs.PackedProducts
+import Rust.MoulinMajorityFull.Funs.PackedProgram
+import Rust.MoulinMajorityFull.Funs.PackedReveal
+import Rust.MoulinMajorityFull.Funs.PackedRoots
+import Rust.MoulinMajorityFull.Funs.PackedRoutes
+import Rust.MoulinMajorityFull.Funs.PackedShape
+import Rust.MoulinMajorityFull.Funs.PackedSizes
+import Rust.MoulinMajorityFull.Funs.PackedSlots
+import Rust.MoulinMajorityFull.Funs.PackedSums
+import Rust.MoulinMajorityFull.Funs.PackedUnits
+import Rust.MoulinMajorityFull.Funs.PackedWeights
+import Rust.MoulinMajorityFull.Funs.PackedWiden
+import Rust.MoulinMajorityFull.Funs.Params
+import Rust.MoulinMajorityFull.Funs.Participant
+import Rust.MoulinMajorityFull.Funs.ParticipantRuns
+import Rust.MoulinMajorityFull.Funs.Pick
+import Rust.MoulinMajorityFull.Funs.Plan
+import Rust.MoulinMajorityFull.Funs.Prep
+import Rust.MoulinMajorityFull.Funs.Program
+import Rust.MoulinMajorityFull.Funs.Quorum
+import Rust.MoulinMajorityFull.Funs.Replay
+import Rust.MoulinMajorityFull.Funs.Resharing
+import Rust.MoulinMajorityFull.Funs.ResharingApproval
+import Rust.MoulinMajorityFull.Funs.RingInteger
+import Rust.MoulinMajorityFull.Funs.Rounds
+import Rust.MoulinMajorityFull.Funs.Secret
+import Rust.MoulinMajorityFull.Funs.Shamir
+import Rust.MoulinMajorityFull.Funs.SignerParty
+import Rust.MoulinMajorityFull.Funs.SignerSession
+import Rust.MoulinMajorityFull.Funs.SignerValues
+import Rust.MoulinMajorityFull.Funs.Signing
+import Rust.MoulinMajorityFull.Funs.Statistic
+import Rust.MoulinMajorityFull.Funs.Task
+import Rust.MoulinMajorityFull.Funs.Wire
+import Rust.MoulinMajorityFull.Funs.ZeroizeSrcLib
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.unusedVariables false
+set_option maxHeartbeats 1000000
+set_option maxRecDepth 20000
+
+namespace moulin_majority_full
+
+end moulin_majority_full

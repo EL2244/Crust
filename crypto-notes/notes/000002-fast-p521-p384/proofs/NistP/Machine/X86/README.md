@@ -1,0 +1,73 @@
+# The x86-64 model
+
+[This note](../../../../README.md) states its theorems about the x86-64 assembly of our P-384 and P-521 implementations in [the processor model of note 000015](../../../../../000015-processor-model/README.md). The model is not a theorem but a trusted definition. That note describes it, gives the evidence for it and [compares it with established models](../../../../../000015-processor-model/README.md#what-is-borrowed). Established models of x86-64 include [the model in K](https://fsl.cs.illinois.edu/publications/dasgupta-park-kasampalis-adve-rosu-2019-pldi.html) (Dasgupta, Park, Kasampalis, Adve and Roşu), which covers the user-level instructions of Haswell, and x86isa in ACL2 (Goel, Hunt and Kaufmann) with [its translation to Sail](https://github.com/rems-project/sail-x86-from-acl2). This page says what the model means for the assembly that our [C and Rust implementations](../../../../code/small/README.md) share and for the assembly of our [Go implementation](../../../../go/README.md). [The page above](../README.md) gives the statements, for example `SysV` for a whole function and the stricter `Strict` and `Ordered`.
+
+For this code the model is supported by a proof and by tests. On the encodings that its decoder reads, it is [proved to refine](../../../../../000015-processor-model/lean/sail/README.md#what-is-proved) another model, [sail-x86](https://github.com/shina-lab/sail-x86), in patched form, under assumptions on the system. The refinement covers readable memory and every register and flag of the model's state. The directory [`sail`](../../../sail/README.md) carries our results over. This proof does not extend to the observer or to [other listed parts](../../../../../000015-processor-model/lean/sail/README.md#what-is-not-proved).
+
+The [tests](#tests) compare the model with processors and assemblers. They are the only evidence in two places. The first is the fused multiply-add on doubles, which two [routines](../../../../code/small/MACHINE.md#verification-in-floating-point) use and which a patch defines for sail-x86. The second is `vpshufb` under a mask, which the IFMA code for P-384 uses and for which a patch repairs sail-x86. Sums, differences and products of doubles rely on Lean's model of IEEE 754, which a patch gives sail-x86, and the width of the routines' 128-bit `vxorpd` relies on a further patch. The tests do not demonstrate that the observer captures everything that timing depends on, that a form is modelled correctly in states that the tests do not sample, or that it is correct on other processors.
+
+## The machine
+
+An instruction form that the model does not list has no semantics, so nothing can be proved about code that executes it. Results that the manuals leave undefined are arbitrary, and the theorems are proved for every choice of them. These simplifications affect how our theorems are read ([all limits](../../../../../000015-processor-model/SOUNDNESS.md#limitations)):
+
+* Memory does not include the code. Theorems show that stores go only to the buffers that their statements name and to the stack frame; their disjointness from the code is an assumption. Where a [handler](../../../../code/small/MACHINE.md#bytecode-programs) loads the text of its routine [ahead](../../../../code/small/MACHINE.md#routines), the model reads a table of the size loaded, with any contents, and it is trusted that this code is readable as data.
+* Memory is total and never page-faults. Theorems identify the bytes accessed, and mapping them is the caller's responsibility. The faults of instructions that require alignment are part of the model; alignment checking (#AC) and non-canonical addresses are not.
+* There is one thread, with no interrupts, signals or speculation. The model therefore accepts code that holds data below the stack pointer, and the statement about a call says which stack bytes are used. The [symbolic executor](../README.md#how-it-is-checked), by contrast, refuses any access more than 128 bytes below `rsp`, and it forgets a word that has been below that line at some point since it was written. That a call does not depend on data below that line is a theorem only under [the stricter statements](../README.md#the-stricter-statements).
+* A floating-point instruction faults if MXCSR is not 0x1fbf (round to nearest, exceptions masked, flags set), or if, in some lane that is not masked off, an operand or the result is neither zero nor a normal number.
+* A masked load reads the whole of its memory operand, and a masked store reads and writes the whole of it.
+* The model omits PF and AF, which none of its instructions reads, and assumes that DF is clear, as the calling convention requires. Except under the stricter statements, the statements that a call clears secrets do not cover the values that an instruction leaves in PF and AF.
+* NOPs that an assembler adds for alignment do not count as instructions of the program. The environment of a theorem (`Env`, the loaded code by address, with its symbols) is the decoded object file with this padding skipped. The skipped bytes include the jump that GNU as may place before long padding.
+* The processor is assumed to have the extensions that the code uses.
+* The model omits shadow stacks and indirect branch tracking. Every indirect jump in our texts is a `ret` instruction, and only `Strict` states that each `ret` pops what a `call` pushed.
+* The model represents 16 bits of MXCSR: `stmxcsr` stores zeros above them and `ldmxcsr` faults on them, so the model does not describe callers that set AMD's bit 17. `SysV` with clearing assumes that MXCSR is below 2^16, and the statements on calls of the shared assembly promise that its low 16 bits are restored.
+* `lfence` has no effect. For [the calls that it covers](../README.md#the-stricter-statements), `Ordered` states where an `lfence` must be placed. For the Go implementation, `fences_ok` (`../../GoSmall/Asm/Small.lean`) states that an `lfence` follows each `ldmxcsr`.
+
+## What an observer sees
+
+"Constant time" means that the sequence of observations depends only on addresses and public inputs. At each step, the [*observer*](../../../../writeup/14-assurance.md#the-correctness-statement) receives the address of the instruction, the address and size of the memory it accesses, and the words named by [the rules of the standard observer](../../../../../000015-processor-model/README.md#the-rules). These rules apply to our code:
+
+* the address of a prefetch;
+* the mask of a masked access, except as noted below;
+* the sources of vector integer multiplications and the accumulator of `vpmadd52`, unless MXCSR is 0x1fbf;
+* the word read by a plain load (`mov` of 32 or 64 bits or `movzx` of a byte from register + constant, `pop`, `leave`).
+
+Code can be marked as code for public data (`#@ public-code`), which exempts its plain loads, but nothing in the text of the implementations is marked. The statements on calls of the shared assembly on secrets also say that no marked code is reached (`Program.forSecrets`). This clause takes for granted that each `ret` returns to the instruction after its `call`, and the statements on a routine by itself do not contain it. For Go, `forks_ok` says that no instruction is marked.
+
+The processor is assumed to execute the remaining instructions in time that does not depend on their operands. This assumption covers [more instructions](../../../../code/small/README.md#security-claims) than Intel's list of such instructions does. In the model, a `cmov` reads its memory operand [whether or not it moves](../../../../writeup/13-constant-time.md#assumptions-about-instruction-timing). Neither the shared assembly ([`machine_moves`](../../Small/X86/Moves.lean)) nor Go's assembly contains such an instruction. The next three subsections describe what else the sequence leaves out.
+
+### Masks on instructions that move elements
+
+Permutations, shuffles, alignments, packs, unpacks and the like are assumed to read their entire memory operand regardless of the mask, so that the observer does not see that mask (the list is `readsWhole` in [Observer](../../../../../000015-processor-model/lean/Isa/Observer.lean)). In the shared assembly, six `vpshufb` of the IFMA [instruction handlers](../../../../code/small/MACHINE.md#bytecode-programs) for P-384 have both a mask and a memory operand. In each of them, the pattern and the mask are constants of the file. No other such instruction in the shared assembly or in Go's assembly has both.
+
+### Loads in other forms
+
+We assume that the loaded word does not leak through indexed loads, operands of arithmetic instructions, vector loads, loads into mask registers, sign-extending loads, `movbe`, `mov` of 8 or 16 bits and `movzx` of 16 bits. The shared assembly loads secrets through indexed `mov` and `movzx`, through vector loads and as operands of `mulx`, `adc` and similar instructions. It loads no mask register from memory.
+
+Samples of these forms showed no dependence when [measured on Ice Lake](../../../../bench/uarch/README.md#stored-words-on-ice-lake), a core on which a plain load does leak its word ([chapter 13](../../../../writeup/13-constant-time.md#avoiding-plain-loads)). The measurements cover indexed `mov` at 64 bits, vector loads at eight bytes, and operands for `add`, `adcx`, `mulx`, `or`, `rorx` and `cmov`. They do not cover:
+
+* operands of `adc`, `sub`, `sbb` and others;
+* indexed loads narrower than 64 bits (`movzx` of a byte or of 16 bits, and `mov` of 32 bits).
+
+The observer has no rule for [loaded words on Zen 3 and Zen 4](../../../../writeup/13-constant-time.md#loaded-words-on-zen-3-and-zen-4). On those cores, time can depend on a secret word with indexed loads as well. `Ordered` states the rule against this for [the calls that it covers](../README.md#the-stricter-statements).
+
+### Floating-point operands
+
+The model accepts a floating-point instruction only when MXCSR is 0x1fbf and the operands are zero or normal, and in that case none of its operands leaks. The shared assembly does floating-point arithmetic in two routines for public numbers, and Go's assembly does none. [`Cpu.fields`](../../Small/Cpu/Fields.lean) states that no fused multiply-add in the text is reachable from the entries of the backends. No theorem states that calls on secrets never reach other floating point; `make check-reach` in `code/small` ([reach.py](../../../../code/small/tools/reach.py)) checks that on the code.
+
+## The text
+
+The parser reads AT&T syntax with one instruction per line. It also reads labels, a few directives for alignment and constants, and the macros of `../include/fastp_asm.h`, which act as markers. Anything else fails to parse, and the parser also rejects trigraphs and names that compilers define for some target (`WIN64`, `linux`). Data is read-only and reached through addressing relative to the instruction pointer. Nothing is assumed about how blocks of data are placed relative to one another.
+
+`../../Small/X86/text.py` puts the shared assembly into this form, assembles both texts and requires them to give the same bytes of code and data and the same exported entries. `../../GoSmall/Asm/dump.py` disassembles the Go implementation's assembly from the linked bytes. Both scripts are trusted. In `Twins.lean`, the instruction parsers of both architectures are copied in a form that Lean's kernel can run, and each copy is proved equal to its original. Compiled code splits the two texts into lines, and Lean's kernel reads them with these copies and with a short parser of labels, padding and data for each text, which the fuzzer [below](#tests) does not cover. The texts cut out for the routines are parsed by compiled code.
+
+## Tests
+
+Note 000015 [compares the model](../../../../../000015-processor-model/README.md#what-is-tested) with eight Intel and AMD processors form by form, and it tests that comparison with wrong definitions. Three additional tests run on the code of this note.
+
+*Text, objects and forms.* `../../Small/X86/model.sh` uses the programs of note 000015 and the scripts in `test/`. It has GNU as and LLVM assemble ELF objects from the shared assembly and the stubs that call it (`../../Small/Check/Stub.lean`), and disassembles the result. Every instruction has to decode to the instruction in the text, falling through has to reach the next instruction, and data has to match byte for byte. The script then executes on a processor each form that these texts use, starting from random and special states, and compares registers, flags, memory, the next address and faults with the model. For floating point it also checks that, whenever the model sees only zeros and normal numbers, the processor flags no invalid, subnormal, overflowing or underflowing case. Text and objects agree. All of the 2,316 forms (one for each mnemonic, kinds of operands and immediate) except two traps ran on Sapphire Rapids, across 592,384 states. Processor and model agreed except in 685 states, in which a masked access leaves the buffer in the model but not on the processor ([record](../../Small/X86/model.txt)).
+
+*Linked code.* The programs in [tools-linked](../../../tools-linked/README.md) compare model and processor step by step, on single instructions of the shared assembly and of Go's assembly (except `drainSlowly`, a loop of zero stores), and on whole calls of this assembly once it is linked into programs of the C and Go implementations. Model and processor agree on all seven x86-64 cores of the record, each of which runs the forms that it has. The exceptions are [outcomes that are counted separately](../../../tools-linked/README.md#results), such as states in which only the model faults. In a full run on a core with IFMA, the calls of the C implementation cover all routines and all of the 102,152 instructions of the shared assembly that have a meaning, except 164 ([record](../../../tools-linked/results.txt)).
+
+*The parser.* [A fuzzer](../../../tools-machine/fuzz/README.md) compares the parser with GNU as and LLVM on generated texts. The parser accepts 532,795 of 1.52 million generated texts. Of these, gcc assembles 287,918 and clang assembles 240,844. Text and objects agree whenever the model gives the text a meaning, except for [limits of the comparison](../../../tools-machine/fuzz/README.md#differences-that-are-set-aside). 112,517 enumerated forms ran on Granite Rapids without a difference across 2,700,408 states, except for 17,081 in which only the model faults; 20 forms fault in every state ([record](../../../tools-machine/fuzz/results.txt)).
+
+The observer cannot be tested on a processor in this way. Its rules are tested [through the executor](../README.md#injected-faults).

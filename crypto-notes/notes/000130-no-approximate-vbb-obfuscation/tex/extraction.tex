@@ -1,0 +1,134 @@
+\section{Extracting the key}\label{no-approximate-vbb-obfuscation:sec:extraction}
+
+Now for the proof of Proposition~\ref{no-approximate-vbb-obfuscation:prop:extraction}. Pseudorandomness does us no good here, since the circuit may depend on the key in any way. We use that the $\pi_i$ are permutations and ignore their other properties. Put $\eps=10\delta=10^{-4}/n$.
+
+\subsection{The extractor}\label{no-approximate-vbb-obfuscation:sec:extractor}
+
+For a component $\mathsf{X}$, a \emph{call} $C_{\mathsf{X}}(\cdot)$ evaluates $C$ on the input that selects $\mathsf{X}$ and has the given arguments and fresh uniform padding, and truncates the result to the output length of $\mathsf{X}$. The following procedure attempts to produce an encryption of $\val(q)$.
+
+\paragraph{Procedure $\Eval(q)$.}
+Choose uniform $a\in\bits^\ell$ and $t_1,t_2\in\bits^n$, then return the ciphertext $(r,z)$ with
+\[
+r=C_{\Add}\bigl(C_{\Lab_1}(a,t_1),\,C_{\Lab_2}(a\oplus q,t_2)\bigr),\qquad z=C_{\Hom}(q,t_1\oplus t_2).
+\]
+
+\paragraph{Algorithm $\Ext(C)$.}
+\begin{enumerate}
+\item Fix a uniform padding for $\Perm$, and convert $x\mapsto C_{\Perm}(x)$, with this padding, into a circuit of $O(|C|)$ NAND gates without constants. Let $d$ be the least even integer with $4^{-d}\le\eps$. Extend each of the $n$ outputs by its own chain of $d$ gates $b\mapsto\NAND(b,b)$. The added gates preserve the function computed but will reduce the fraction of wrong ciphertexts at the outputs. Write $D$ for the resulting circuit and $W$ for the number of its \emph{nodes}, meaning its inputs and gates. Let $m$ be the least power of two with $m\ge36\,\eps^{-2}\lceil\log(300W)\rceil$.
+\item Choose a uniform $\sigma\in\bits^n$. For each node $v$ of $D$, in topological order, compute a list $B_v$ of $m$ ciphertexts (a \emph{bundle} in the terminology of~\cite{vN56}). Generate each entry by running $\Eval(q)$ for a new random instruction $q$:
+\begin{itemize}
+\item if $v$ is the $i$th input, then $q=(0,\sigma,i,\tau)$ with $\tau$ uniform;
+\item if $v=\NAND(v',v'')$, then $q=(1,c_1,\dots,c_6)$, where $c_1,c_2,c_3$ are entries of $B_{v'}$ and $c_4,c_5,c_6$ are entries of $B_{v''}$, at six independent uniform positions.
+\end{itemize}
+\item For $i=1,\dots,n$, let $(r_i,z_i)$ be the entry at a uniform position in the list of the $i$th output gate. With $\br=(r_1,\dots,r_n)$, output
+\[
+C_{\Key}(\sigma,\br)\oplus C_{\Mask}\bigl(\br,(z_1,\dots,z_n)\bigr).
+\]
+\end{enumerate}
+The algorithm makes $O(Wm)$ calls, for a running time of $\poly(|C|)$.
+
+\subsection{The nonces are fresh}
+
+We fix a circuit $C$ and a key $k$ with $\mu(\err_{k,[C]})\le\delta$ for the remainder of Section~\ref{no-approximate-vbb-obfuscation:sec:extraction}. A call to $\Perm$, $\Lab_1$, $\Lab_2$, $\Add$ or $\Hom$ \emph{errs} if its result differs from the value of that component under the key $k$. Because each component is selected by an eighth of the inputs, a call with uniform arguments errs with probability at most $8\delta\le\eps$. For the same reason,
+\begin{equation}\label{no-approximate-vbb-obfuscation:eq:keyerr}
+\Pr_{\sigma,\br}\bigl[C_{\Key}(\sigma,\br)\oplus C_{\Mask}(\br,y_k(\sigma,\br))\ne k\bigr]\le\eps .
+\end{equation}
+
+The \emph{correct nonce} of an execution of $\Eval(q)$, and of the list entry that it produces, is $r^*=\pi_3(Mq\oplus t_1\oplus t_2)$.
+
+\begin{lemma}\label{no-approximate-vbb-obfuscation:lem:nonce}
+For every instruction $q$, in an execution of $\Eval(q)$ the correct nonce $r^*$ is uniform, and $\Pr[r\ne r^*]\le3\eps$.
+\end{lemma}
+
+\begin{proof}
+The first claim holds because $t_1\oplus t_2$ is uniform. Each of the pairs
+\[
+(a,t_1),\qquad(a\oplus q,t_2),\qquad\bigl(\Lab_1(a,t_1),\Lab_2(a\oplus q,t_2)\bigr)
+\]
+is uniform. Hence, except with probability $3\eps$, the calls to $\Lab_1$ and $\Lab_2$ do not err and $C$, with the padding chosen for the call to $\Add$, is correct on the third pair. In this case the call to $\Add$ is made on the third pair and does not err, so $r=r^*$ by \eqref{no-approximate-vbb-obfuscation:eq:nonce}.
+\end{proof}
+
+Every execution of $\Eval$ chooses $t_1$ and $t_2$ independently of its instruction and of all earlier random choices. It follows by Lemma~\ref{no-approximate-vbb-obfuscation:lem:nonce} that its correct nonce is uniform conditioned on all earlier choices.
+
+\begin{corollary}\label{no-approximate-vbb-obfuscation:cor:nonces}
+Conditioned on any $D$ and $\sigma$, the correct nonces of all $Wm$ entries are uniform and independent.
+\end{corollary}
+
+\subsection{Bad entries do not multiply}
+
+The masked bits may depend on earlier errors in any way, so we take the worst choice of them when bounding the errors of $\Hom$. The quantity left to bound is purely a function of the correct nonces. These are independent, and no single one has much influence, so the value of the function lies near its mean.
+
+We use McDiarmid's inequality~\cite{McD89}. Let $Y$ be a function of independent random variables such that a change in the $i$th variable changes $Y$ by at most $c_i$. For $\eps>0$, the inequality reads
+\begin{equation}\label{no-approximate-vbb-obfuscation:eq:mcdiarmid}
+\Pr[Y>\Ex Y+\eps]\le\exp\Bigl(-2\eps^2\big/\sum\nolimits_i c_i^2\Bigr).
+\end{equation}
+It specializes to Hoeffding's bound $\exp(-2\eps^2m)$ for the average of $m$ independent bits.
+
+An entry of $B_v$ is \emph{good} if its nonce is its correct nonce and it encrypts the value of $v$ in the computation of $D$ on input $\pi_4(\sigma)$. All other entries are \emph{bad}. We denote by $\beta_v$ the fraction of bad entries in $B_v$ and define
+\[
+\eta_i(\sigma)=\Pr\bigl[C_{\Hom}((0,\sigma,i,\tau),t)\text{ errs}\bigr],
+\]
+where the probability is over uniform $\tau$, $t$ and padding.
+
+\begin{lemma}\label{no-approximate-vbb-obfuscation:lem:recursion}
+Conditioned on any $D$ and $\sigma$, with probability at least $0.99$ every node $v$ satisfies
+\[
+\beta_v\le
+\begin{cases}
+\eta_i(\sigma)+4\eps&\text{if $v$ is the $i$th input,}\\
+158\eps+6\max(\beta_{v'},\beta_{v''})^2&\text{if $v=\NAND(v',v'')$.}
+\end{cases}
+\]
+\end{lemma}
+
+\begin{proof}
+\emph{Step 1: concentration within a list.}
+Let $\alpha_v$ be the fraction of entries of $B_v$ whose nonce is not the correct nonce. Conditioned on all random choices made before $B_v$ is computed, the $m$ entries of $B_v$, each with its correct nonce, are independent and identically distributed. Let $p_v$ be the conditional probability that an entry is bad. By Lemma~\ref{no-approximate-vbb-obfuscation:lem:nonce} and Hoeffding's bound, each of the inequalities
+\begin{equation}\label{no-approximate-vbb-obfuscation:eq:lists}
+\alpha_v\le4\eps,\qquad\beta_v\le p_v+\eps
+\end{equation}
+fails with probability at most $\exp(-2\eps^2m)\le1/(300W)$.
+
+\step{Step 2: errors of $\Hom$ on correct nonces.}
+For nonces $r_1,\dots,r_6$ put
+\[
+\varphi(r_1,\dots,r_6)=\max_{z\in\bits^6}\Pr\bigl[C_{\Hom}\bigl((1,(r_1,z_1),\dots,(r_6,z_6)),t\bigr)\text{ errs}\bigr],
+\]
+where the probability is over uniform $t$ and padding. Half of all instructions begin with $1$. Bounding the maximum by the sum, we see that the expectation of $\varphi$ at independent uniform nonces is at most $64\cdot2\eps$.
+
+For a gate $v=\NAND(v',v'')$, let $\Phi_v$ be the average, over all $m^6$ choices of three positions in $B_{v'}$ and three in $B_{v''}$, of $\varphi$ at the correct nonces of the chosen entries. The six entries are distinct for all but a $15/m\le\eps$ fraction of the choices, so $\Ex\Phi_v\le129\eps$ by Corollary~\ref{no-approximate-vbb-obfuscation:cor:nonces}. Moreover, $\Phi_v$ is a function of at most $2m$ independent correct nonces, and changing one of them changes $\Phi_v$ by at most $6/m$. By \eqref{no-approximate-vbb-obfuscation:eq:mcdiarmid}, the inequality
+\begin{equation}\label{no-approximate-vbb-obfuscation:eq:Phi}
+\Phi_v\le130\eps
+\end{equation}
+fails with probability at most $\exp(-\eps^2m/36)\le1/(300W)$.
+
+\step{Step 3: the bound on $p_v$.}
+With probability at least $0.99$, \eqref{no-approximate-vbb-obfuscation:eq:lists} holds for all nodes and \eqref{no-approximate-vbb-obfuscation:eq:Phi} holds for all gates. If $r=r^*$ and the call to $\Hom$ does not err, then $\Eval(q)$ returns an encryption of $\val(q)$. Hence $p_v\le3\eps+\eta_i(\sigma)$ if $v$ is the $i$th input. If $v=\NAND(v',v'')$, then an entry of $B_v$ is good unless one of the following events occurs. The probabilities are conditioned as in Step~1, which fixes the quantities in the bounds.
+\begin{itemize}
+\item Its nonce is not its correct nonce. This has probability at most $3\eps$.
+\item One of $c_1,\dots,c_6$ does not have its correct nonce. This has probability at most $3\alpha_{v'}+3\alpha_{v''}$.
+\item All of $c_1,\dots,c_6$ have their correct nonces, and the call to $\Hom$ errs. This has probability at most $\Phi_v$.
+\item At least two of $c_1,c_2,c_3$, or at least two of $c_4,c_5,c_6$, are bad. This has probability at most $3\beta_{v'}^2+3\beta_{v''}^2$.
+\end{itemize}
+Under \eqref{no-approximate-vbb-obfuscation:eq:lists} and \eqref{no-approximate-vbb-obfuscation:eq:Phi}, the first three bounds add up to at most $(3+24+130)\eps=157\eps$. The lemma follows from $\beta_v\le p_v+\eps$.
+\end{proof}
+
+\subsection{From the last lists to the key}
+
+The recursion keeps every list mostly good. For the last two queries, though, $n$ entries must all be good at once. Along the chains of gates that the extractor added at the outputs, the fraction of bad entries has time to drop well below $1/n$.
+
+\begin{proof}[Proof of Proposition~\ref{no-approximate-vbb-obfuscation:prop:extraction}]
+We have $\Ex_\sigma\sum_i\eta_i(\sigma)\le2n\eps=2\cdot10^{-4}$. By Markov's inequality, $\eta_i(\sigma)\le0.02$ for all $i$, except with probability $0.01$. Suppose that this and the conclusion of Lemma~\ref{no-approximate-vbb-obfuscation:lem:recursion} hold. Then $\beta_v\le1/24$ for every input $v$. Since $6\beta^2\le\beta/4$ for $0\le\beta\le1/24$, and $158\eps+1/96\le1/24$, induction shows that every gate $v=\NAND(v',v'')$ satisfies
+\[
+\beta_v\le158\eps+\tfrac14\max(\beta_{v'},\beta_{v''})\le\tfrac1{24}.
+\]
+Applying this along a chain of $d$ gates gives $\beta_v\le\frac43\cdot158\eps+4^{-d}/24\le211\eps$ for every output gate $v$.
+
+Let $\br^*$ be the tuple of correct nonces of the $n$ entries chosen in the last step of $\Ext$. Consider the following events, with probabilities taken over all random choices of $\Ext$.
+\begin{enumerate}[label=(\alph*)]
+\item One of these entries is bad. By the preceding paragraph, this has probability at most $0.02+211n\eps<0.05$.
+\item $D(\pi_4(\sigma))\ne\pi_5(\pi_4(\sigma))$. This has probability at most $\eps$, because $\pi_4(\sigma)$ and the padding for $\Perm$ are uniform and independent.
+\item $C_{\Key}(\sigma,\br^*)\oplus C_{\Mask}(\br^*,y_k(\sigma,\br^*))\ne k$. The entries come from $n$ different lists, at positions that are independent of the correct nonces, so $(\sigma,\br^*)$ is uniform by Corollary~\ref{no-approximate-vbb-obfuscation:cor:nonces}. By \eqref{no-approximate-vbb-obfuscation:eq:keyerr}, this has probability at most $\eps$.
+\end{enumerate}
+If neither (a) nor (b) occurs, then $\br=\br^*$ and $(z_1,\dots,z_n)=y_k(\sigma,\br^*)$. If (c) does not occur either, then the output is $k$. The failure probability is less than $0.05+2\eps<1/10$.
+\end{proof}

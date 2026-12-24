@@ -1,0 +1,56 @@
+\section{Functional encryption with programmable keys}\label{deniable-encryption-from-io:sec:fe}
+
+The layers of Alice's state all consist of keys of the scheme in this section. We require functional encryption for randomized functions~\cite{GJKS15} that is selectively secure for one ciphertext and one function key, and in which a function key can be programmed at one ciphertext. The scheme for plaintexts $w\in\bits^d$ is specified by the four randomized algorithms below.
+\begin{itemize}
+\item $\Gen$ outputs a public key $\pk$ and a master key $\msk$.
+\item $\Enc(\pk,w)$ outputs a ciphertext $c\in\bits^e$, for a polynomial $e$.
+\item $\KeyGen(\msk,f)$ takes a randomized circuit $f$ with $d$ input bits and outputs a \emph{function key} $K$, which is a deterministic circuit with $e$ input bits and the output length of $f$. The decryption of $c$ with $K$ is $K(c)$.
+\item $\Prog(\msk,f,c,o)$ takes as additional inputs $c\in\bits^e$ and a string $o$ of the output length of $f$. It outputs a function key \emph{programmed at} $c$, of the same size as an output of $\KeyGen(\msk,f)$.
+\end{itemize}
+The scheme is \emph{compact}~\cite{AJ15}, meaning that $\Gen$ and $\Enc$ do not depend on the size or the output length of $f$. Because of this property, $f$ will be able to compute ciphertexts of the same scheme under independent keys.
+
+\begin{proposition}\label{deniable-encryption-from-io:prop:fe}
+Under the assumptions of Theorem~\ref{deniable-encryption-from-io:thm:main}, for every polynomial $d$ there is a compact scheme $(\Gen,\Enc,\KeyGen,\Prog)$ for $d$-bit plaintexts with the following properties, for all polynomial-size $f$ and all $w$ and $o$. Here $(\pk,\msk)\gets\Gen$, $c\gets\Enc(\pk,w)$, and $\tilde c$ is uniform in $\bits^e$.
+\begin{description}[font=\normalfont\upshape]
+\item[(Programming)] For every $c'\in\bits^e$, every output $K$ of $\Prog(\msk,f,c',o)$ satisfies $K(c')=o$.
+\item[(Pseudorandomness)] $\bigl(\pk,\ c,\ \Prog(\msk,f,c,o)\bigr)\approx\bigl(\pk,\ \tilde c,\ \Prog(\msk,f,\tilde c,o)\bigr)$.
+\item[(Simulation)] $\bigl(\pk,\ c,\ \KeyGen(\msk,f)\bigr)\approx\bigl(\pk,\ \tilde c,\ \Prog(\msk,f,\tilde c,f(w))\bigr)$.
+\end{description}
+\end{proposition}
+
+The values $f$, $w$ and $o$ are fixed before the keys are generated. In (Simulation), $f(w)$ is computed on fresh coins. The combination of (Simulation) and (Programming) ensures correctness, in the sense that decrypting $c$ with a key from $\KeyGen(\msk,f)$ is indistinguishable from sampling $f(w)$. Note that (Pseudorandomness) implies $(\pk,c)\approx(\pk,\tilde c)$.
+
+Goyal, Jain, Koppula and Sahai~\cite{GJKS15} construct functional encryption for randomized functions from iO and one-way functions, and obtain selective simulation security for many keys and against dishonest encryptors. In their scheme a function key is an obfuscated program that takes the coins of $f$ from a puncturable pseudorandom function applied to the ciphertext, and the simulator hardwires the output at the challenge ciphertext. The algorithms $\KeyGen$ and $\Prog$ below are built in the same way, as part of a scheme whose ciphertexts look uniform.
+
+The construction combines the scheme of Waters~\cite[Section~5]{Wat15} with the hidden triggers of Hofheinz et~al.~\cite[Section~5]{HJKSWZ16}. In the resulting scheme, a ciphertext consists of a tag and one pseudorandom label for each bit of the plaintext. A property similar to (Pseudorandomness) appears in puncturable encryption~\cite[Section~5]{CHNVW16}.
+
+\begin{construction}\label{deniable-encryption-from-io:con:fe}
+Let $\PRF$ be a puncturable pseudorandom function that maps a \emph{tag} $\tau\in\bits^{2n}$ to a pair $(\Gamma,u)$, where $\Gamma=(\Gamma_{j,\gamma})_{1\le j\le d,\,\gamma\in\bits}$ is a table of $n$-bit \emph{labels} and $u\in\bits^n$ is a seed. Write $G(\Gamma)$ for the table with entries $G(\Gamma_{j,\gamma})$. Ciphertexts have the form $(\tau,\sigma)$ with $\sigma=(\sigma_1,\dots,\sigma_d)\in(\bits^n)^d$, so $e=(d+2)n$.
+
+For a randomized circuit $f$, let $a$ be its number of coins. For a table $Y=(Y_{j,\gamma})$ of $2n$-bit strings, define $\Apply_f(Y,u,\sigma)$ as follows. For each $j$, let $\hat w_j$ be the least $\gamma$ with $G(\sigma_j)=Y_{j,\gamma}$. Output $f(\hat w;G_a(u))$ if all $\hat w_j$ exist, and the zero string otherwise. We use three circuits.
+\begin{itemize}
+\item $E[\kappa]$, on input $w\in\bits^d$ and $\rho\in\bits^n$, computes $\tau=G(\rho)$ and $(\Gamma,u)=\PRF_\kappa(\tau)$, and outputs $(\tau,(\Gamma_{1,w_1},\dots,\Gamma_{d,w_d}))$.
+\item $Q[\kappa,f]$, on input $(\tau,\sigma)$, computes $(\Gamma,u)=\PRF_\kappa(\tau)$ and outputs $\Apply_f(G(\Gamma),u,\sigma)$.
+\item $Q[\kappa,f,c,o]$, for $c=(\tau^*,\sigma^*)$, acts as $Q[\kappa,f]$ on inputs with $\tau\ne\tau^*$. On input $(\tau^*,\sigma)$ it outputs $o$ if $G(\sigma_j)=G(\sigma^*_j)$ for all $j$, and the zero string otherwise.
+\end{itemize}
+The algorithm $\Gen$ samples a key $\kappa$ and outputs $\pk\gets\iO(E[\kappa])$ and $\msk=\kappa$. Further,
+\[
+\Enc(\pk,w;\rho)=\pk(w,\rho),\qquad \KeyGen(\kappa,f)=\iO(Q[\kappa,f]),\qquad \Prog(\kappa,f,c,o)=\iO(Q[\kappa,f,c,o]).
+\]
+The circuit $E[\kappa]$ and its variant in the proof below are padded to a common size, which depends only on $n$ and $d$. The circuits $Q$ and their variants are padded to a common size, which also depends on the size of $f$.
+\end{construction}
+
+\begin{proof}[Proof of Proposition~\ref{deniable-encryption-from-io:prop:fe}]
+(Programming) holds by the definition of $Q[\kappa,f,c',o]$. For the other properties, write $c=(\tau^*,\sigma^*)$ and $(\Gamma^*,u^*)=\PRF_\kappa(\tau^*)$, so that $\sigma^*_j=\Gamma^*_{j,w_j}$. To prove (Simulation), we start from its left side and use a hybrid argument with the following steps.
+\begin{enumerate}
+\item Choose $\tau^*$ uniformly, and compute $\sigma^*$ from $\PRF_\kappa(\tau^*)$ as before. This is indistinguishable by the security of $G$. Except with probability $2^{-n}$, the tag $\tau^*$ is now outside the image of $G$, so $E[\kappa]$ never evaluates $\PRF_\kappa$ at $\tau^*$.
+\item Replace $\kappa$ by $\kappa\{\tau^*\}$ in both obfuscated circuits. In the function key, hardwire $\tau^*$, $Y^*=G(\Gamma^*)$ and $u^*$, and output $\Apply_f(Y^*,u^*,\sigma)$ on input $(\tau^*,\sigma)$. Neither function changes, so this is indistinguishable by the security of $\iO$.
+\item Choose $(\Gamma^*,u^*)$ uniformly, by the security of $\PRF$. Now $c$ is uniform and independent of $\kappa$.
+\item For each $j$, the label $\Gamma^*_{j,1-w_j}$ is used only through $Y^*_{j,1-w_j}$. Replace these $d$ entries of $Y^*$ by uniform strings, by the security of $G$. Except with probability $d2^{-n}$, none of them is in the image of $G$.
+\item Assume that neither of the exceptional events in steps 1 and 4 occurs. Then $\Apply_f(Y^*,u^*,\sigma)$ equals $o^*=f(w;G_a(u^*))$ if $G(\sigma_j)=G(\sigma^*_j)$ for all $j$, and the zero string otherwise. By the security of $\iO$, we may therefore replace the function key by $\iO(Q[\kappa,f,c,o^*])$, and the public key by $\iO(E[\kappa])$.
+\item The seed $u^*$ is now used only through $G_a(u^*)$. Replace this string by uniform coins, by the security of $G_a$.
+\end{enumerate}
+The result is the right side of (Simulation).
+
+To prove (Pseudorandomness), start from its left side and apply step~1. Neither $E[\kappa]$ nor $Q[\kappa,f,c,o]$ then evaluates $\PRF_\kappa$ at $\tau^*$, except with probability $2^{-n}$. Replace $\kappa$ by $\kappa\{\tau^*\}$ in both circuits, choose $\Gamma^*$ uniformly, and restore $\kappa$ in both circuits. The result is the right side of (Pseudorandomness).
+\end{proof}

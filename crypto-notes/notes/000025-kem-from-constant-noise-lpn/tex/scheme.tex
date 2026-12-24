@@ -1,0 +1,69 @@
+\section{The scheme}\label{kem-from-constant-noise-lpn:sec:scheme}
+
+Vectors and matrices are over~$\F$. We identify a set of rows of a matrix~$A$ with its indicator vector~$x$, so that $xA$ is the sum of these rows. We refer to this sum as the \emph{syndrome} of~$x$ because $A$ is the transpose of a parity-check matrix. The \emph{bias} of a random bit~$e$ is $\E(-1)^e$. A \emph{noise bit} is~$1$ with probability $1/16$; thus its bias is $\rho=7/8$. A \emph{noise matrix} consists of independent noise bits. The parameters are shown in Table~\ref{kem-from-constant-noise-lpn:tab:parameters}. 
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{@{}lrl@{}}
+\toprule
+$n$&$1\,371\,904$&rows of the public matrix $A$\\
+$k$&$4032$&columns of $A$, the length of each of the sender's $64$ secrets\\
+$w$&$27$&rows in each of the recipient's secret sets\\
+$P$&$3456$&secret sets for each of the six blocks of the code\\
+$L=6P$&$20\,736$&secret sets in all; $n+L=85\cdot2^{14}$\\
+\midrule
+public key&$10\,450\,984$&bytes\\
+ciphertext&$7\,718\,836$&bytes\\
+secret key, shared key&$64$, $32$&bytes\\
+\bottomrule
+\end{tabular}
+\caption{Parameters and sizes of the scheme.}\label{kem-from-constant-noise-lpn:tab:parameters}
+\end{table}
+
+\subsection{Three components}
+
+\paragraph{The error-correcting code.} A \emph{message} is a tuple $m=(v_0,\dots,v_5)$ of six \emph{symbols} of $30$ bits, subject to two conditions. The upper ten bits of the symbols form a word of a Reed--Solomon code of length~$6$ and dimension~$3$ over the field with $2^{10}$ elements, while their lower twenty bits add to zero. It follows that the set~$\cM$ of messages has $2^{30+100}=2^{130}$ elements.
+
+We encode each symbol by a random linear code. An \emph{inner code} is a family~$\ell$ of vectors $\ell_{j,r}\in\F^{30}$, for $0\le j<L$ and $0\le r<64$. The indices $j$ with $\lfloor j/P\rfloor=g$ form \emph{block}~$g$. The codeword $C_\ell(m)$ is the $(n+L)\times64$ matrix whose first $n$ rows are zero and whose entry in row $n+j$ and column~$r$ is $\ip{\ell_{j,r}}{v_g}$, where $g$ is the block of~$j$.
+
+The decoder receives $\ell$ and a noisy copy of the last $L$ rows. After scoring all $2^{30}$ symbols in each block by a Walsh--Hadamard transform, it combines high-scoring symbols into a list of at most $737\,568$ messages. The messages on this list, which is defined in Section~\ref{sec:decoder}, are called \emph{candidates}.
+
+\paragraph{The compression.} Given a matrix $Z\in\F^{(n+L)\times64}$, a public random string and secret coins, the algorithm $\Compress$ either \emph{aborts} or outputs a string~$y$ of $7\,718\,684$ bytes ($69.3\%$ of the length of~$Z$). From $y$ and the public string, $\Expand$ computes a matrix~$Y$ with the same dimensions as~$Z$. For every~$Z$, up to a statistical distance of $2^{-131}$, $\Compress$ does not abort, $Y+Z$ is a noise matrix, and $y$ and the public string can be sampled from $Y$ alone. Section~\ref{sec:compression} defines both algorithms, and Theorem~\ref{kem-from-constant-noise-lpn:thm:compress} makes this statement precise.
+
+\paragraph{Two expensive hash functions.} SHAKE128 and SHAKE256~\cite{FIPS202} do all of our hashing. Their output is a sequence of \emph{hash blocks} of $168$ and $136$ bytes, respectively, numbered from~$1$. They read their padded input in blocks of those same sizes. We encode an integer~$x$ as a string $[x]$ of eight bytes.
+
+Each string $\xi$ of $88$ bytes has nine \emph{chains}, of lengths $d_0=\dots=d_7=2^{21}$ and $d_8=128$. Chain~$i$ starts from the string $b_0$ of $256$ zeros. For $1\le j\le d_i$, its block $B_j$ is the first hash block of
+\[
+\text{SHAKE256}\bigl(\xi\cat[2^{32}i+j]\cat b_{j-1}\bigr),
+\]
+and the \emph{link} $b_j$ consists of the first $256$ bits of~$B_j$. The last block is the \emph{end} of the chain, written $\ChainEnd(\xi,i)$. Define
+\begin{align*}
+\Tag(\xi)&=\text{the first $384$ bits of }\ChainEnd(\xi,8),\\
+\Slow(\xi)&=\ChainEnd(\xi,0)+\dots+\ChainEnd(\xi,7).
+\end{align*}
+The eight summands of $\Slow$ can be computed in parallel.
+
+\subsection{The algorithms}
+
+\begin{construction}\label{kem-from-constant-noise-lpn:con:kem}
+The KEM consists of $\Gen$, $\Encaps$ and $\Decaps$, which use the deterministic encryption~$\Enc$. Throughout, $h$ is a $256$-bit hash of the public key.
+\begin{description}[leftmargin=1.5em,font=\normalfont]
+\item[$\Gen$.] Draw a secret key $\sk$ of $512$ bits, and hash it to a secret $\seedx$ of $512$ bits and a public $\seedA$ of $256$ bits. By hashing, derive $A\in\F^{n\times k}$ from $\seedA$, and derive sets $x_0,\dots,x_{L-1}$ of $w$ rows each from $\seedx$. Let $\Sigma\in\F^{L\times k}$ have the rows $u_j=x_jA$. The public key is $\pk=(\seedA,\Sigma)$, preceded by a fixed label.
+\item[$\Enc(\pk,\salt,m)$,] for $\salt\in\F^{256}$ and $m\in\cM$.
+\begin{enumerate}[nosep]
+\item Put $\xi=h\cat\salt\cat m$ and $\tau=\Tag(\xi)$. Split $\Slow(\xi)$ into $(r_0,K,\sd,r_1)$, of $384$, $256$, $256$ and $192$ bits. Let $\sigma$ be the first $256$ bits of~$r_0$.
+\item By hashing, derive the inner code~$\ell$ from~$r_0$ and the public string of the compression from~$\sigma$. Derive $S\in\F^{k\times64}$ and the coins of the compression from $(\sigma,\sd)$.
+\item With $M=\binom A\Sigma$, let $y$ be the output of $\Compress$ on $MS+C_\ell(m)$. If it aborts, there is no output.
+\item Output the ciphertext $\ct=(\salt,\tau,r_0,r_1,y)$ and the shared key~$K$.
+\end{enumerate}
+\item[$\Encaps(\pk)$.] Hash $h$ and $512$ fresh random bits to a salt and a message, and run $\Enc$.
+\item[$\Decaps(\sk,\ct)$.] Recompute $\pk$ and the sets~$x_j$ from~$\sk$.
+\begin{enumerate}[nosep]
+\item Derive $\ell$ and the public string from~$r_0$, and expand $y$ to~$Y$.
+\item For each $j$, add to row $n+j$ of~$Y$ the $w$ rows of~$Y$ that are indexed by~$x_j$. Run the decoder on the resulting $L$ rows.
+\item Find a candidate $m$ with $\Tag(h\cat\salt\cat m)=\tau$. If there is one and $\Enc(\pk,\salt,m)$ gives the ciphertext~$\ct$, output its key~$K$. Otherwise reject.
+\end{enumerate}
+\end{description}
+\end{construction}
+
+The pair $(\salt,m)$ is a \emph{salted message}. The last step is the Fujisaki--Okamoto transform with a salt and explicit rejection~\cite{FO99,HHK17,GHS25}. Using the tag~$\tau$, the recipient can pick the message from the list with just one evaluation of~$\Slow$. The string~$r_1$ is a further check value, but our proof does not rely on it.

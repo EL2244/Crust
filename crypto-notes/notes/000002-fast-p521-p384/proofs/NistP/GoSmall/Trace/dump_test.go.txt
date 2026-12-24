@@ -1,0 +1,289 @@
+package fastp
+
+// Prints the constants of the running program as Go text, which follows drivers.go.txt: go test -run TestDump DIR.
+
+import (
+	"crypto/ecdh"
+	"crypto/elliptic"
+	"crypto/sha512"
+	"fmt"
+	"math/big"
+	"os"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"unsafe"
+)
+
+var (
+	tables, heads int
+	pooled       bool // what a pool keeps beside the workspace is unknown
+	secret       bool // but it is zero if the shape is for secrets
+	once         bool
+	empty        string
+	formats      map[uintptr]string
+	named        map[*shape]string
+	text         string
+)
+
+func typeName(t reflect.Type) string { return strings.ReplaceAll(t.String(), "fastp.", "") }
+
+// constant declares the_NAME, which gives a pointer to a copy of what v points to.
+func constant(name string, v reflect.Value, original bool) string {
+	s := dump(v.Elem())
+	text += "\nfunc the_" + name + "() " + typeName(v.Type()) + " {\n\tx := new(" + typeName(v.Type().Elem()) + ")\n\t*x = " + s + "\n"
+	if original {
+		text += "\toriginal(x)\n"
+	}
+	text += "\treturn x\n}\n"
+	return "the_" + name + "()"
+}
+
+// cells counts the words in arrays.
+func cells(t reflect.Type) (n int) {
+	if t.Kind() == reflect.Array && t.Elem().Kind() == reflect.Uint64 {
+		return t.Len()
+	} else if t.Kind() == reflect.Array {
+		return t.Len() * cells(t.Elem())
+	} else if t.Kind() == reflect.Struct {
+		for i := range t.NumField() {
+			n += cells(t.Field(i).Type)
+		}
+	}
+	return n
+}
+
+// choose drops the configs above the one of this name.
+func choose(name string) {
+	for _, l := range []*[]config{&configs384, &configs521} {
+		if i := slices.IndexFunc(*l, func(c config) bool { return c.name == name }); i >= 0 {
+			*l = (*l)[:i+1]
+		} else if name != "words" {
+			panic("no config " + name)
+		}
+	}
+}
+
+func digits(v reflect.Value) string {
+	pooled = true
+	return dump(v)
+}
+
+func dump(v reflect.Value) string {
+	if !v.CanAddr() {
+		p := reflect.New(v.Type()).Elem()
+		p.Set(v)
+		v = p
+	}
+	{
+		v = reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem()
+	}
+	t := v.Type()
+	switch x := v.Interface().(type) {
+	case words:
+		b := make([]byte, 72)
+		x.fillBytes(b)
+		return "literal(\"" + new(big.Int).SetBytes(b).Text(16) + "\")"
+	case func() *comb:
+		if once {
+			return ""
+		}
+		name := fmt.Sprint("base", tables)
+		s := dump(reflect.ValueOf(x()))
+		text += "\nfunc the_" + name + "() *comb { return " + s + " }\nfunc made_" + name + "() *comb { return the_curve().newComb(" + named[x().shape] + ", the_g(), nil) }\n" +
+			"func " + name + "() *comb {\n\twaits()\n\tif whole() {\n\t\treturn made_" + name + "()\n\t}\n\treturn the_" + name + "()\n}\n"
+		return name
+	case *modulus, *curve:
+		return constant(fmt.Sprint(typeName(t)[1:], len(text)), v, true)
+	case [11]uint64:
+		return "eleven(" + strings.Trim(strings.ReplaceAll(fmt.Sprint(x), " ", ", "), "[]") + ")"
+	case *shape:
+		if named[x] == "" {
+			named[x] = fmt.Sprint("the_shape", len(named), "()")
+			constant(named[x][4:10], v, true)
+		}
+		return named[x]
+	case pace: // the units are proved for all
+		return "pace{input[uint64](999), input[uint64](999), input[uint64](999)}"
+	case []uint64:
+		if x == nil {
+			return "nil"
+		}
+		heads++
+		return fmt.Sprintf("inputTable(%d, %d)", heads-1, len(x))
+	case *sync.Pool:
+		return strings.Replace(dump(v.Elem()), "cast[sync.Pool](", "cast[*sync.Pool](&", 1)
+	case [][]uint64:
+		if once && x != nil { // in a pool
+			return fmt.Sprintf("[][]uint64{make([]uint64, %d)}", len(x[0]))
+		} else if x == nil {
+			return "nil"
+		}
+		var l []string
+		for _, e := range x {
+			l = append(l, fmt.Sprintf("inputTable(%d, %d)", tables, len(e)))
+			tables++
+		}
+		return "[][]uint64{" + strings.Join(l, ", ") + "}"
+	}
+	if t.Kind() == reflect.Pointer && slices.Contains([]string{"format", "pairing", "trioFormat"}, t.Elem().Name()) {
+		if p := v.Pointer(); formats[p] == "" {
+			formats[p] = constant(fmt.Sprint("format", len(formats)), v, true)
+		}
+		return formats[v.Pointer()]
+	}
+	if t == reflect.TypeFor[sync.Pool]() {
+		x, capacity := v.Addr().Interface().(*sync.Pool).New(), 0
+		s := dump(reflect.ValueOf(x))
+		if w, ok := x.(*work); ok {
+			x = w.field
+		}
+		if f := reflect.Indirect(reflect.ValueOf(x)); f.Kind() == reflect.Struct && f.FieldByName("capacity").IsValid() {
+			capacity = int(f.FieldByName("capacity").Int())
+			s += fmt.Sprintf(" /* capacity: %d, cells %d */", capacity, cells(f.Type()))
+		}
+		n, more := fmt.Sprint(len(text)), fmt.Sprint(", ", capacity)
+		text += "\nfunc pooled_" + n + "() any { return " + s + " }\n"
+		return "cast[sync.Pool](pool{pooled_" + n + more + "})"
+	}
+	switch t.Kind() {
+	case reflect.Bool:
+		return fmt.Sprint(v.Bool())
+	case reflect.Int:
+		return fmt.Sprint(v.Int())
+	case reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uint:
+		if pooled && !secret {
+			return "input[" + typeName(t) + "](999)"
+		}
+		return fmt.Sprint(v.Uint())
+	case reflect.Interface, reflect.Pointer:
+		if v.IsNil() {
+			return "nil"
+		}
+		if t.Kind() == reflect.Interface {
+			if t.PkgPath() != "fastp" {
+				return ""
+			}
+			return dump(v.Elem())
+		}
+		if s := dump(v.Elem()); t.Elem().Name() == "trios" { // the units are proved for both kinds of core
+			name := fmt.Sprint("trios_", len(text))
+			text += "\nfunc " + name + "() *trios {\n\tx := &" + s + "\n\tx.w.sve, x.w.digits = input[uint64](999), " + digits(v.Elem().Field(0).FieldByName("digits")) + "\n\treturn x\n}\n"
+			return name + "()"
+		} else if s != "" {
+			return "&" + s
+		}
+	case reflect.Func:
+		if v.IsNil() {
+			return "nil"
+		}
+		if name, own := strings.CutPrefix(runtime.FuncForPC(v.Pointer()).Name(), "fastp."); own && !strings.ContainsAny(name, ".-") {
+			return name
+		}
+	case reflect.Slice, reflect.Array:
+		if v.Len() > 64 && t.Elem().Kind() != reflect.Uint16 {
+			return fmt.Sprintf("make(%s, %d)", typeName(t), v.Len())
+		}
+		var l []string
+		for i := range v.Len() {
+			if l = append(l, dump(v.Index(i))); l[i] == "" {
+				return ""
+			}
+		}
+		return typeName(t) + "{" + strings.Join(l, ", ") + "}"
+	case reflect.Struct:
+		if t.PkgPath() != "fastp" {
+			return ""
+		}
+		if g, ok := v.Interface().(generator); ok {
+			if !reflect.DeepEqual(g, generator{h: g.h}) || string(g.h.Sum(nil)) != empty {
+				panic("generator")
+			}
+			return "generator{h: keptHash()}"
+		}
+		if c, ok := v.Interface().(comb); ok && c.shape == nil {
+			return "comb{}"
+		}
+		if s, ok := v.Addr().Interface().(*shape); ok {
+			secret, once = s.secret, s.once
+		}
+		var l []string
+		for i := range t.NumField() {
+			f := t.Field(i)
+			pooled = t.Name() == "work" || f.Name == "digits"
+			if f.Name == "sve" {
+				l = append(l, "sve: unknown[uint64]()")
+			} else if cells(f.Type) > 0 && slices.Contains([]string{"planes", "pairs", "trios"}, t.Name()) { // new cells
+			} else if s := dump(v.Field(i)); t.Name() == "modulus" && f.Name != "m" && f.Name != "units" || t.Name() == "curve" && f.Name == "first" || s == "" {
+				l = append(l, f.Name+": unknown["+typeName(f.Type)+"]()") // nothing can be done with it
+			} else {
+				l = append(l, f.Name+": "+s)
+			}
+		}
+		return typeName(t) + "{" + strings.Join(l, ", ") + "}"
+	}
+	return ""
+}
+
+func TestDump(t *testing.T) {
+	if standard {
+		t.Fatal("standard") // init in nonce.go has left it false
+	}
+	form(os.Getenv("FORM"))
+	for _, ec := range []elliptic.Curve{elliptic.P384(), elliptic.P521()} {
+		c, _ := curveOf(ec)
+		empty = string(newHash(c.hash).Sum(nil))
+		formats, named, tables = map[uintptr]string{}, map[*shape]string{}, 100
+		heads = 300
+		text = ""
+		s := dump(reflect.ValueOf(c))
+		bits := ec.Params().Name[2:]
+		if c.Curve != ec || c.ecdh != map[string]ecdh.Curve{"384": ecdh.P384(), "521": ecdh.P521()}[bits] {
+			t.Fatal("curves")
+		}
+		text = strings.NewReplacer("unknown[elliptic.Curve]", "elliptic.P"+bits, "unknown[ecdh.Curve]", "ecdh.P"+bits).Replace(text)
+		text += "\nfunc the_curve() *curve { return " + s + " }\nfunc the_var_p" + bits + "() *func() *curve {\n\tf := the_curve\n\treturn &f\n}\n" +
+			"func otherCurve() ecdh.Curve { return ecdh.P" + map[string]string{"384": "521", "521": "384"}[bits] + "() }\n"
+		g := append(append([]byte{4}, ec.Params().Gx.FillBytes(make([]byte, c.size))...), ec.Params().Gy.FillBytes(make([]byte, c.size))...)
+		text += fmt.Sprintf("\nfunc the_g() []byte { return %#v }\n", g)
+		for i, p := range []any{&zero, &one, &head, &entries01, &standard, &clearRegisters} {
+			constant(strings.Fields("var_zero var_one var_head var_entries01 var_standard var_clearRegisters")[i], reflect.ValueOf(p), false)
+		}
+		if errCurve == nil || errCurves == nil || errZero == nil {
+			t.Fatal("errCurve")
+		}
+		for _, e := range []string{"errCurve", "errCurves", "errZero"} {
+			text += "\nfunc the_var_" + e + "() *error {\n\tx := foreign[error](" + map[bool]string{false: "true", true: "1"}[e == "errZero"] + ")\n\treturn &x\n}\n"
+		}
+		once = false
+		for _, s := range []*shape{c.public, c.secret} {
+			if again := c.newComb(s, g, nil); !reflect.DeepEqual(s.base().tables, again.tables) || !slices.Equal(s.base().head, again.head) {
+				t.Fatal("base")
+			}
+		}
+		for i, s := range []*shape{c.public, c.secret} {
+			tables, heads = 200, 310 // a key's comb has the form of G's
+			text += "\nfunc the_" + []string{"public", "secret"}[i] + "() *comb { return " + dump(reflect.ValueOf(s.base())) + " }\n"
+		}
+		pooled = false
+		text += "\nfunc the_orders() [12][]uint16 { return " + dump(reflect.ValueOf(orders())) + " }\n" +
+			"func the_var_orders() *func() [12][]uint16 {\n\tf := the_orders\n\treturn &f\n}\n"
+		sum, s384, s512 := newHash(c.hash).Sum(nil), sha512.Sum384(nil), sha512.Sum512(nil)
+		if len(sum) != c.hash.Size() || string(sum) != string(s384[:]) && string(sum) != string(s512[:]) {
+			t.Fatal("newHash")
+		}
+		text += fmt.Sprint("\nconst hashSize = ", len(sum), "\n")
+		name := os.Getenv("DUMP") + "/" + strings.ToLower(strings.ReplaceAll(ec.Params().Name, "-", "")) + os.Getenv("FORM")
+		os.WriteFile(name+".go.txt", []byte(text), 0o644)
+		if hashFrom+hashRoom+stackStep > 4096-stackStep { // so that nonce reaches derive within three steps
+			t.Fatal("frame")
+		}
+		zeros := generator{h: newHash(c.hash)}
+		if zeros.setKey(); zeros.pads != c.first {
+			t.Fatal("first")
+		}
+	}
+}

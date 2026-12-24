@@ -1,0 +1,7 @@
+import MoulinHelped.Sealed.OnBytes.Keys.Algorithm.MoreProof
+/-! # Three further theorems on the solvers -/
+namespace MoulinHelped.Sealed.OnBytes.Keys.Making
+theorem solvers_under_each_code : SolversUnderEachCode := Further.solversEvery
+theorem further_inputs_apart : FurtherInputsApart := Further.inputsApart
+theorem solvers_send : SolversSend := Further.sending
+end MoulinHelped.Sealed.OnBytes.Keys.Making

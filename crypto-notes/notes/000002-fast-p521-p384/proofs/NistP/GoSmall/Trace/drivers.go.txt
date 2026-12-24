@@ -1,0 +1,701 @@
+package fastp
+
+// The entries that the theorems name (main_…), and what stands for other packages (x_…, with the signature of the function it stands for).
+// Inputs are numbered: 0 to 9 are arguments, tables of G from 100 on, tables of the key from 200 on, their heads from 300 on, 999 is what pools have kept.
+// The constants of the running program follow (dump_test.go.txt).
+
+import (
+	"crypto"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"io"
+	"math/big"
+	"sync"
+	"sync/atomic"
+)
+
+// These are known to the interpreter (Check/SsaRun.lean).
+func input[T any](h int) T    { panic(0) }
+func cast[T, U any](x U) T    { panic(0) }
+func foreign[T, U any](x U) T { panic(0) }
+func unknown[T any]() T       { panic(0) }
+func literal(hex string) words
+func eleven(a, b, c, d, e, f, g, h, i, j, k uint64) [11]uint64
+func inputTable(h, n int) []uint64
+func whole() bool
+func turn() int
+func more()
+func unread()
+func waits()
+func calm()
+func dit(on bool)
+func frozen(x any)
+func original(x any)
+func watched(b []byte)
+func given(b []byte)
+func secretFrom(h int)
+func pinnedFrom(h int)
+func secretAs(x limbs)
+func mode(next int) (old int) // 2: the public key is parsed or copied, 3: keys are to be drawn, 4: and the thread is locked, 5: keys are drawn from a replaced reader
+func blank(b []byte, mark bool) bool
+func same(a, b any)
+func held(x words) // the printer puts it behind each load of words
+func many(pools int)
+func lazy(o *sync.Once, begin bool)
+func lent(get func() any, kept int)
+func back(get func() any, kept int)
+func hashReset() words
+func hashWrite(s words, b []byte) words
+func hashSave(b []byte, s words)
+func hashLoad(b []byte) words
+
+type pool struct {
+	get  func() any
+	kept int
+}
+
+func x_sync_Pool_Get(p *sync.Pool) any {
+	q := cast[*pool](p)
+	q.get()
+	lent(q.get, q.kept)
+	return q.get()
+}
+func x_sync_Pool_Put(p *sync.Pool, x any) {
+	q := cast[*pool](p)
+	same(x, q.get())
+	back(q.get, q.kept)
+}
+func x_sync_Once_Do(o *sync.Once, f func()) {
+	waits()
+	if done := cast[*bool](o); !*done {
+		lazy(o, true)
+		f()
+		*done = true // refused if f has called Do again, which would wait for ever
+		lazy(o, false)
+	}
+}
+func x_crypto_subtle_WithDataIndependentTiming(f func()) {
+	dit(true)
+	f()
+	dit(false)
+}
+
+// The function given to AroundSecrets changes no value. The units that clear registers are proved in Asm.
+func hook(begin bool)
+func the_var_around() *atomic.Pointer[func(begin bool)] {
+	return unknown[*atomic.Pointer[func(begin bool)]]()
+}
+func x_sync_atomic_Pointer_Load(*atomic.Pointer[func(begin bool)]) *func(begin bool) {
+	f := hook
+	return &f
+}
+
+// The first clears what nothing else touches, the stack of signals. drain stores zeros to its argument (Asm).
+func x_wipeSignalStack()                 {}
+func x_drain(p *uint64)                  { same(*p, uint64(0)) }
+func x_generator_drainMore(g *generator) { g.drain() }
+
+// frame_amd64.go calls derive, and sum, once, further down the stack. Words shows of xorPad what is written here; block is spoilt first, which a key within it would not survive.
+func x_generator_nonce(g *generator, nonce *words, key *PrivateKey, e *words, further []byte) {
+	g.derive(nonce, key, e, further)
+}
+func x_work_secretSum(w *work, p *comb, u *words) (x, y, powers vec) { return sum(w, side{p, u}, side{}) }
+func x_xorPad(block *[128]byte, k *[64]byte, pad uint64) {
+	if pad != 0x3636363636363636 && pad != 0x5c5c5c5c5c5c5c5c {
+		unread()
+	}
+	for j := range block {
+		block[j] = input[byte](999)
+	}
+	for j := range k {
+		block[j], block[64+j] = k[j]^byte(pad), byte(pad)
+	}
+}
+
+func x_zeroRegistersAmd() {}
+func x_zeroRegistersArm() {}
+
+// What keys of crypto/ecdsa and crypto/ecdh are taken to do. X holds the encoding of the point, which is input 6; input 5 says that
+// crypto/ecdsa refuses the key (X, Y and D are not nil). Y marks a copy.
+type peerKey struct{ c ecdh.Curve }
+
+// D has a sign and a length, which the entries choose; if it fits the curve, its bytes are the inputs from 400 on. The printer lets each
+// decide one branch by one comparison, so lengths on either side of the bound stand for all.
+type number struct{ sign, bits int }
+
+func keyOn(c elliptic.Curve, q []byte, own bool) *ecdsa.PublicKey {
+	return &ecdsa.PublicKey{Curve: c, X: cast[*big.Int](q), Y: cast[*big.Int](own)}
+}
+func privateOn(c elliptic.Curve, d *number) *ecdsa.PrivateKey {
+	k := &ecdsa.PrivateKey{PublicKey: *keyOn(c, input[[]byte](6), false), D: cast[*big.Int](d)}
+	frozen(k)
+	return k
+}
+func peerOn(c ecdh.Curve) *ecdh.PublicKey { return cast[*ecdh.PublicKey](&peerKey{c}) }
+func the_key() *ecdsa.PublicKey           { return keyOn(the_curve().Curve, input[[]byte](6), false) }
+func the_peer() *ecdh.PublicKey           { return peerOn(the_curve().ecdh) }
+
+func x_crypto_ecdsa_PublicKey_Bytes(k *ecdsa.PublicKey) ([]byte, error) {
+	waits()
+	if input[uint64](5) == 1 {
+		return nil, errCurve
+	}
+	return cast[[]byte](k.X), nil
+}
+func x_math_big_Int_Sign(x *big.Int) int   { waits(); return cast[*number](x).sign }
+func x_math_big_Int_BitLen(x *big.Int) int { waits(); return cast[*number](x).bits }
+func x_math_big_Int_FillBytes(x *big.Int, b []byte) []byte {
+	if n := cast[*number](x); n.sign <= 0 || n.bits > the_curve().bits || len(b) != the_curve().size {
+		unread()
+	}
+	procPin() // under DIT, and before the pin
+	procUnpin()
+	for i := range b {
+		b[i] = input[byte](400 + i)
+	}
+	watched(b) // they have to be cleared
+	return b
+}
+func x_crypto_ecdh_PublicKey_Curve(k *ecdh.PublicKey) ecdh.Curve { return cast[*peerKey](k).c }
+func x_crypto_ecdh_PublicKey_Bytes(k *ecdh.PublicKey) []byte {
+	same(k, the_peer())
+	return input[[]byte](6)
+}
+func x_crypto_Hash_HashFunc(h crypto.Hash) crypto.Hash { return h }
+func x_crypto_Hash_Size(h crypto.Hash) int {
+	same(h, the_curve().hash)
+	return hashSize
+}
+func x_crypto_elliptic_P256() elliptic.Curve { return foreign[elliptic.Curve](256) }
+func x_crypto_elliptic_P384() elliptic.Curve { return foreign[elliptic.Curve](384) }
+func x_crypto_elliptic_P521() elliptic.Curve { return foreign[elliptic.Curve](521) }
+func x_crypto_ecdh_P256() ecdh.Curve         { return foreign[ecdh.Curve](1256) }
+func x_crypto_ecdh_P384() ecdh.Curve         { return foreign[ecdh.Curve](1384) }
+func x_crypto_ecdh_P521() ecdh.Curve         { return foreign[ecdh.Curve](1521) }
+
+// It takes encodings of points of the curve; the statements show q to be one.
+func x_crypto_ecdsa_ParseUncompressedPublicKey(c elliptic.Curve, q []byte) (*ecdsa.PublicKey, error) {
+	waits()
+	if m := mode(0); c != the_curve().Curve || m != 2 {
+		unread()
+	}
+	return keyOn(c, again(q), true), nil
+}
+
+func again(q []byte) []byte {
+	own := make([]byte, len(q))
+	for i := range q {
+		own[i] = q[i]
+	}
+	return own
+}
+
+// Draw number j is the inputs from 500 + 100·j on; a fourth is not followed. The bytes have to be cleared.
+func x_crypto_rand_Read(b []byte) (int, error) {
+	waits()
+	j, m := turn(), mode(0)
+	if mode(m); j == 3 && (m == 4 || m == 5) {
+		more()
+	} else if j == 3 || m == 3 {
+		unread()
+	}
+	watched(b)
+	for i := range b {
+		b[i] = input[byte](500 + 100*j + i)
+	}
+	return len(b), nil
+}
+
+// These alternate: the lock comes before the draw of a key, and is released under the pin (which hook asks for).
+func x_runtime_LockOSThread() {
+	if waits(); mode(4) != 3 {
+		unread()
+	}
+}
+func x_runtime_UnlockOSThread() {
+	if mode(3) != 4 {
+		unread()
+	}
+	hook(false)
+	hook(true)
+}
+
+func x_systemReader() bool {
+	m := mode(0)
+	mode(m)
+	return m != 5
+}
+
+// What crypto/sha512 is taken to do.
+type hasher struct {
+	s, x  words // x: the buffer for input
+	size  int
+	whole uint8 // 1 if it has taken whole blocks
+}
+
+func x_newHash(h crypto.Hash) savedHash {
+	same(h, the_curve().hash)
+	return &hasher{s: hashReset(), size: hashSize, whole: 1}
+}
+func (h *hasher) Size() int           { return h.size }
+func (h *hasher) Reset()              { h.s, h.whole = hashReset(), 1 }
+func (h *hasher) Sum(b []byte) []byte { panic(0) }
+func (h *hasher) BlockSize() int      { panic(0) }
+func (h *hasher) Write(b []byte) (int, error) {
+	if h.s = hashWrite(h.s, b); h.whole != 1 || len(b)%128 != 0 {
+		h.x, h.whole = h.s, 0
+	}
+	return unknown[int](), unknown[error]()
+}
+func (h *hasher) UnmarshalBinary(b []byte) error {
+	if h.s = hashLoad(b); blank(b, false) {
+		h.x, h.whole = words{}, 1
+	} else {
+		h.x, h.whole = h.s, 0
+	}
+	return nil
+}
+func (h *hasher) AppendBinary(b []byte) ([]byte, error) {
+	hashSave(b[len(b):len(b)+204], h.s)
+	blank(b[len(b):len(b)+204], h.whole == 1)
+	return b[:len(b)+204], nil
+}
+
+// The generator in a pool is zero but for h.
+func keptHash() savedHash { return &hasher{s: input[words](999), size: hashSize, whole: 1} }
+
+func inputs(from, n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = input[byte](from + i)
+	}
+	given(b)
+	return b
+}
+
+func the_kept() *PublicKey {
+	return &PublicKey{the_curve(), input[[]byte](6), the_curve().public, the_public()}
+}
+func holding(x, d *words) *PrivateKey {
+	k := &PrivateKey{c: the_curve()}
+	if x != nil {
+		k.x.setWords(x)
+	} else if d != nil {
+		k.d.setWords(d)
+	}
+	frozen(k)
+	return k
+}
+func signer() *PrivateKey {
+	d := input[words](2)
+	return holding(nil, &d)
+}
+func holder(b []byte) *PrivateKey {
+	var x words
+	return holding(x.setBytes(b), nil)
+}
+
+// As newCurve makes the states.
+func made_pads() *[2]state {
+	g := generator{h: newHash(the_curve().hash)}
+	g.setKey()
+	pads := g.pads
+	g.wipe()
+	return &pads
+}
+func the_first() *curve {
+	c := the_curve()
+	c.first = *made_pads()
+	return c
+}
+
+func main_verify() bool { return the_kept().VerifyRaw(input[[]byte](0), input[[]byte](1)) }
+func main_verifyOnce() bool {
+	return VerifyBytes(the_curve().Curve, input[[]byte](6), input[[]byte](0), input[[]byte](1))
+}
+
+func main_verifyDER() bool { return the_kept().VerifyASN1(input[[]byte](0), input[[]byte](1)) }
+func main_verifyDEROnce() bool {
+	return VerifyASN1(the_key(), input[[]byte](0), input[[]byte](1))
+}
+
+func main_signDER() ([]byte, error)   { return signedBy(foreign[io.Reader](1), nil) }
+func main_signFixed() ([]byte, error) { return signedBy(nil, the_curve().hash) }
+func main_signFixedClears() ([]byte, error) {
+	pools(the_curve().secret)
+	cleared(the_curve().secret)
+	return main_signFixed()
+}
+func main_signer() ([]byte, error) { return signedBy(foreign[io.Reader](1), the_curve().hash) }
+func main_signerClears() ([]byte, error) {
+	pools(the_curve().secret)
+	cleared(the_curve().secret)
+	return main_signer()
+}
+func signedBy(random io.Reader, opts crypto.SignerOpts) ([]byte, error) {
+	pools(the_curve().secret)
+	the_curve().secret.base()
+	k, err := parsed()
+	if err != nil {
+		return nil, err
+	}
+	secretFrom(400)
+	secretFrom(500)
+	pinnedFrom(500)
+	the_first()
+	return k.Sign(random, input[[]byte](0), opts)
+}
+
+// Against a key of crypto/ecdsa, a key on the other curve, and a key on this one.
+func main_equal() (bool, bool, bool) {
+	a, b := holder(input[[]byte](0)), holder(input[[]byte](1))
+	c := &PrivateKey{x: b.x, c: &curve{}}
+	frozen(c)
+	pinnedFrom(0)
+	pinnedFrom(1)
+	return a.Equal(privateOn(the_curve().Curve, nil)), a.Equal(c), a.Equal(b)
+}
+
+func main_sign() ([]byte, error) {
+	nonce, e := input[words](0), input[words](1)
+	secretFrom(0)
+	secretFrom(2)
+	return signer().signWith(the_curve().secret.work.Get().(*work), the_curve().secret.base(), &nonce, &e, make([]byte, 2*the_curve().size))
+}
+
+// The pools that the entry uses, in the order of their cells.
+func pools(shapes ...*shape) {
+	many(1 + len(shapes))
+	the_curve().scratch.Put(the_curve().scratch.Get())
+	for _, s := range shapes {
+		s.work.Put(s.work.Get())
+	}
+}
+
+// The caller's bytes stay as they are and are not kept; no later call changes the key.
+func parsed() (*PrivateKey, error) {
+	pinnedFrom(400) // what is made from this group of inputs is used under DIT and the pin, and left in no pool
+	d := inputs(400, the_curve().size)
+	k, err := ParsePrivateKey(the_curve().Curve, d)
+	same(d, inputs(400, the_curve().size))
+	clear(d)
+	if k != nil {
+		frozen(k)
+	}
+	return k, err
+}
+
+func main_wholeVerify() (bool, error) {
+	pools(the_curve().public)
+	the_curve().public.base()
+	k, err := NewPublicKey(the_key())
+	if err != nil {
+		return false, err
+	}
+	same(k.q, input[[]byte](6))
+	frozen(k)
+	return k.VerifyRaw(input[[]byte](0), input[[]byte](1)), nil
+}
+
+func main_wholeVerifyOnce() bool {
+	pools(the_curve().public, the_curve().publicOnce)
+	the_curve().public.base()
+	return VerifyRaw(the_key(), input[[]byte](0), input[[]byte](1))
+}
+
+func main_wholeSign() ([]byte, error) {
+	pools(the_curve().secret)
+	the_curve().secret.base()
+	return signed()
+}
+
+func main_wholeSignClears() ([]byte, error) {
+	pools(the_curve().secret)
+	the_curve().secret.base()
+	cleared(the_curve().secret)
+	return signed()
+}
+
+// No one else uses the pool from here on, and its workspace is clear.
+func cleared(s *shape) {
+	calm()
+	w := s.work.Get().(*work)
+	w.clear()
+	for _, t := range w.once.tables {
+		clear(t)
+	}
+	s.work.Put(w)
+}
+
+func main_wholeEcdhClears() ([]byte, error) {
+	pools(the_curve().secret)
+	cleared(the_curve().secret)
+	return main_wholeEcdh()
+}
+
+func main_wholeEcdhOnceClears() ([]byte, error) {
+	pools(the_curve().secretOnce)
+	cleared(the_curve().secretOnce)
+	return main_wholeEcdhOnce()
+}
+
+func main_wholePublicClears() []byte {
+	pools(the_curve().secret)
+	the_curve().secret.base()
+	cleared(the_curve().secret)
+	return published(true)
+}
+
+func main_wholePointClears() []byte {
+	pools(the_curve().secret)
+	the_curve().secret.base()
+	cleared(the_curve().secret)
+	return main_wholePoint()
+}
+
+func signed() ([]byte, error) {
+	k, err := parsed()
+	if err != nil {
+		return nil, err
+	}
+	secretFrom(400) // nothing made from this group of inputs is left in an object that is neither returned, constant nor pooled
+	secretFrom(500)
+	pinnedFrom(500)
+	the_first()
+	return k.SignRaw(input[[]byte](0))
+}
+
+func main_wholeEcdh() ([]byte, error) {
+	pools(the_curve().secret)
+	k, err := parsed()
+	if err != nil {
+		return nil, err
+	}
+	p, err := NewPeer(the_peer())
+	same(err, nil)
+	frozen(p)
+	return agreed(k.ECDHWith(p))
+}
+
+// The statements exclude errZero.
+func agreed(secret []byte, err error) ([]byte, error) {
+	if err == nil || err != errZero {
+		secretFrom(0)
+		secretFrom(400)
+	}
+	return secret, err
+}
+
+func main_wholeEcdhOnce() ([]byte, error) {
+	pools(the_curve().secretOnce)
+	k, err := parsed()
+	if err != nil {
+		return nil, err
+	}
+	return agreed(k.ECDH(the_peer()))
+}
+
+func main_wholeEcdhBytes() ([]byte, error) {
+	pools(the_curve().secretOnce)
+	k, err := parsed()
+	if err != nil {
+		return nil, err
+	}
+	secret, err := agreed(k.ECDHBytes(input[[]byte](6)))
+	if s := the_curve().secretOnce; err != nil && err != errZero {
+		s.work.Put(s.work.Get()) // which the interpreter refuses if the key has reached a cell
+	}
+	return secret, err
+}
+
+func main_wholePublic() []byte { return published(false) }
+func published(signer bool) []byte {
+	pools(the_curve().secret)
+	the_curve().secret.base()
+	k, err := parsed()
+	if err != nil {
+		return nil
+	}
+	secretFrom(400)
+	mode(2)
+	var key *ecdsa.PublicKey
+	if signer {
+		key = k.Public().(*ecdsa.PublicKey)
+	} else {
+		key = k.PublicKey()
+	}
+	q := again(cast[[]byte](key.X))
+	same(*cast[*bool](&k.made[0]) && *cast[*bool](&k.made[1]) && k.q != nil, true)
+	return q
+}
+
+func main_wholePoint() []byte {
+	pools(the_curve().secret)
+	the_curve().secret.base()
+	k, err := parsed()
+	if err != nil {
+		return nil
+	}
+	secretFrom(400)
+	mode(2)
+	q := k.PublicKeyBytes()
+	same(*cast[*bool](&k.made[1]), false)
+	return q
+}
+
+// It has no other fields.
+func fields(k *PrivateKey) PrivateKey { return PrivateKey{k.c, k.x, k.d, k.q, k.key, [2]sync.Once{}, k.standard, k.dh} }
+
+// The nonce shows the saved states.
+func shown(k *PrivateKey, err error) (words, []byte, error, words) {
+	if k == nil {
+		return words{}, nil, err, words{}
+	}
+	secretAs(k.d)
+	same(k.c, the_curve())
+	same(k.key == nil, true)
+	same(*cast[*bool](&k.made[0]), k.q != nil)
+	same(*cast[*bool](&k.made[1]), false)
+	same(k.standard == nil && k.dh == nil, true)
+	frozen(k)
+	b := k.Bytes()
+	e, g := input[words](0), generator{h: keptHash()}
+	var nonce, d words
+	the_first()
+	secretly(func() {}, func() {
+		copy(b, b) // it is the caller's
+		d.setLimbs(&k.d)
+		g.nonce(&nonce, k, &e, inputs(800, 32))
+	})
+	return d, b, err, nonce
+}
+
+func main_generate() (words, []byte, error, words, []byte)         { return generated(3) }
+func main_generateReplaced() (words, []byte, error, words, []byte) { return generated(5) }
+func generated(m int) (words, []byte, error, words, []byte) {
+	the_curve().secret.base()
+	pinnedFrom(500)
+	pinnedFrom(600)
+	pinnedFrom(700)
+	mode(m)
+	k, err := GenerateKey(the_curve().Curve)
+	if mode(m) != m {
+		unread()
+	} else if k == nil {
+		return words{}, nil, err, words{}, nil
+	}
+	frozen(k.q)
+	d, b, err, nonce := shown(k, err)
+	return d, b, err, nonce, again(k.q)
+}
+func main_copied() (words, []byte, error, words)      { return copied(1, the_curve().bits) }
+func main_copiedShort() (words, []byte, error, words) { return copied(1, 1) }
+func main_keyNegative() (words, []byte, error, words) { return copied(-1, 1) }
+func main_keyZero() (words, []byte, error, words)     { return copied(0, 0) }
+func main_keyLong() (words, []byte, error, words)     { return copied(1, the_curve().bits+1) }
+func main_keyBelow() (words, []byte, error, words)    { return copied(-1, the_curve().bits+1) }
+func copied(sign, bits int) (words, []byte, error, words) {
+	pinnedFrom(400)
+	k, err := NewPrivateKey(privateOn(the_curve().Curve, &number{sign, bits}))
+	if k != nil {
+		if sign <= 0 || bits > the_curve().bits {
+			more()
+		}
+		same(k.q == nil, true)
+	}
+	return shown(k, err)
+}
+
+// Keys on another curve are refused.
+func main_others() (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) {
+	_, a := NewPublicKey(keyOn(elliptic.P256(), input[[]byte](6), false))
+	_, b := ParsePrivateKey(elliptic.P256(), input[[]byte](0))
+	_, c := NewPrivateKey(privateOn(elliptic.P256(), nil))
+	_, d := GenerateKey(elliptic.P256())
+	_, e := NewPeer(peerOn(ecdh.P256()))
+	_, f := holding(nil, nil).ECDH(peerOn(ecdh.P256()))
+	_, g := holding(nil, nil).ECDH(peerOn(otherCurve()))
+	_, h := holding(nil, nil).ECDHWith(&Peer{&curve{bits: 905 - the_curve().bits}, nil, nil})
+	return a != nil, b != nil, c != nil, d != nil, e != nil, f != nil, g != nil, h != nil, !VerifyRaw(keyOn(elliptic.P256(), input[[]byte](6), false), input[[]byte](0), input[[]byte](1)),
+		!VerifyBytes(elliptic.P256(), input[[]byte](6), input[[]byte](0), input[[]byte](1))
+}
+
+// The digits are returned too, to show them cleared.
+func shared(s *shape, p *comb) ([]byte, error, [256]uint16) {
+	secret, err := agreed(holder(input[[]byte](0)).ECDHWith(&Peer{the_curve(), input[[]byte](6), p}))
+	calm() // no one else uses the pool from here on
+	w := s.work.Get().(*work)
+	return secret, err, w.digits
+}
+
+func main_ecdhKept() ([]byte, error, [256]uint16) {
+	return shared(the_curve().secret, the_secret())
+}
+func main_ecdhOnce() ([]byte, error, [256]uint16) {
+	return shared(the_curve().secretOnce, nil)
+}
+
+func main_point() ([]byte, [256]uint16) {
+	secretFrom(0)
+	q := again(holder(input[[]byte](0)).makePoint())
+	calm()
+	w := the_curve().secret.work.Get().(*work)
+	return q, w.digits
+}
+
+// From a workspace that is clear.
+func main_signClears() [256]uint16 {
+	w := the_curve().secret.work.Get().(*work)
+	w.clear()
+	clear(w.digits[:])
+	nonce, e := input[words](0), input[words](1)
+	signer().signWith(w, the_curve().secret.base(), &nonce, &e, make([]byte, 2*the_curve().size))
+	return w.digits
+}
+
+func main_parse() bool {
+	k, err := ParsePrivateKey(the_curve().Curve, input[[]byte](0))
+	return k == nil && err != nil
+}
+
+func the_factor() *words {
+	x := input[words](7)
+	return &x
+}
+
+func tablesOf(s *shape, factor *words) (int, []uint64, [][]uint64) {
+	pools(s)
+	cb := the_curve().newComb(s, input[[]byte](6), factor)
+	same(cb.shape, s)
+	return cb.entry, cb.head, cb.tables
+}
+
+func main_publicComb() (int, []uint64, [][]uint64) { return tablesOf(the_curve().public, nil) }
+func main_secretComb() (int, []uint64, [][]uint64) { return tablesOf(the_curve().secret, nil) }
+func main_peerComb() (int, []uint64, [][]uint64)   { return tablesOf(the_curve().secret, the_factor()) }
+
+func seenBy(s *shape) (int, [4]words, [][]uint64) {
+	w := s.work.Get().(*work)
+	if !the_curve().seen(w, input[[]byte](6), the_factor()) {
+		return 0, [4]words{}, nil
+	}
+	cb := &w.once
+	same(cb.shape, s)
+	return cb.entry, [4]words{w.get(2), w.get(3), w.get(4), w.get(5)}, [][]uint64{cb.tables[0]}
+}
+
+func main_publicOnceComb() (int, [4]words, [][]uint64) { return seenBy(the_curve().publicOnce) }
+func main_secretOnceComb() (int, [4]words, [][]uint64) { return seenBy(the_curve().secretOnce) }
+
+func main_nonce() (words, [2]state, state, [64]byte, [64]byte, [176]byte, [264]byte) {
+	x, e, g := inputs(400, the_curve().size), input[words](0), generator{h: keptHash()}
+	key := holder(x)
+	clear(x)
+	the_first()
+	secretFrom(400)
+	secretFrom(500)
+	var k words
+	g.nonce(&k, key, &e, inputs(500, 32))
+	return k, g.pads, g.last, g.k, g.v, g.data, g.block
+}

@@ -1,0 +1,48 @@
+use ladder::hash::*; use ladder::signer::*;
+fn small() -> [Set; 2] { [Set::coded(&[1, 1, 1], 2, 20, 4), Set::skip(&[1, 1, 1], 2, 20, 4)] }
+fn full() -> [Set; 2] { [Set::coded(&[10, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5], 4, 75, 8), Set::skip(&[10, 7, 7, 6, 6, 6, 6, 6, 6], 4, 74, 10)] }
+#[test] fn full_flips() { for s in full() { let k = Key::new(1, &s); let m = [5; 4]; let g = k.sign(&m); let mut n = 0; assert_eq!(count(|| verify(&s, &k.ak, &m, &g)), (true, s.rows() as u64)); assert_eq!(g, Key::new(1, &s).sign(&m)); assert!(!verify(&s, &k.ak, &[6; 4], &g));
+    for i in 0..s.rows() - 1 { for w in [i % 3, 3 + i % 8, 3 + (i + 3) % 8] { let mut a = g.clone(); { let mut v: Vec<&mut Row> = a.segs.iter_mut().flat_map(|x| x.sel.iter_mut().chain(x.lad.iter_mut())).chain(a.bot.iter_mut()).collect(); if w < 3 { v[i].0[w] ^= 2 } else { v[i].1[w - 3] ^= 2 } } assert!(!verify(&s, &k.ak, &m, &a)); n += 1; } }
+    for b in 0..256 { let mut ak = k.ak; ak[b / 64] ^= 1 << (b % 64); assert!(!verify(&s, &ak, &m, &g)); let mut a = g.clone(); a.r[b / 64] ^= 1 << (b % 64); assert!(!verify(&s, &k.ak, &m, &a)); n += 2; }
+    // every index, pid, node and level bit changes the row input
+    let (p, r) = (pid(&k.ak), g.bot[3]); let mut o = std::collections::HashSet::new(); for b in 0..68 { o.insert(up(&p, 3, 5, 1 << b, &r)); o.insert(bo(&s, &p, 3, 5, 1 << b, &r)); } for b in 0..88 { let mut q = p; q[b / 64] ^= 1 << (b % 64); o.insert(up(&q, 3, 5, 0, &r)); o.insert(bo(&s, &q, 3, 5, 0, &r)); }
+    for b in 0..9 { o.insert(up(&p, 3, 5 ^ 1 << b, 0, &r)); } for b in 0..4 { o.insert(up(&p, 3 ^ 1 << b, 5, 0, &r)); } for b in 0..7 { o.insert(bo(&s, &p, 3 ^ 1 << b, 5, 0, &r)); } for b in 0..8 { o.insert(bo(&s, &p, 3, 5 ^ 1 << b, 0, &r)); } assert_eq!(o.len(), 136 + 176 + 28);
+    println!("flips {n}"); } }
+/// graft below the top ladder from a set of opened nodes; any = accept strings that fail the shape test
+fn graft(k: &Key, m: &Dg, open: &[usize], any: bool, max: u64) -> Option<(Sig, Dg, u64)> { let s = &k.dev.s; let p = pid(&k.ak); let hon = k.sign(m); let l = s.d() - 1; let at = s.index(&digest(&hon.r, &k.ak, m));
+    let kk = k.dev.k(); let mut all = std::collections::HashMap::new(); kk.ladder(l, &kk.keys(at)[l], at, |q, r, _| { all.insert(q, *r); });
+    let mut ev = Keys::new(&[99; 4], &Z, s, &Z); ev.pid = p; let mut m2 = *m; let mut g = loop { m2[0] += 1; let c = ev.pass(&k.ak, &m2, None, 0, Fault::None); let e = expand(s, &k.ak, &m2, &c.clear, &k.cache); if s.index(&digest(&e.r, &k.ak, &m2)) == at { break e; } }; g.segs = hon.segs;
+    for c in 0..max { g.bot[0].0 = [c, 1, 0]; let y = head(s, &p, l + 1, at, &g.bot[0]); if y[0] & ((1 << s.g) - 1) != 0 { continue; } let e = s.pos(&y); if s.shape(&e) == any || !e.iter().all(|q| open.contains(q)) { continue; }
+        if any && !s.shape(&e[..e.len() - 3]) { continue; } g.segs[l].lad = e.iter().map(|q| all[q]).collect(); return Some((g, m2, c + 1)); } None }
+#[test] fn grafts() { for s in small() { let k = Key::new(5, &s); let m = [3; 4]; for u in [8, 12] { let mut open = vec![]; for i in 0..u { let g = k.sign_f(&m, [Fault::Ctr(3, i); 2]); open.extend(s.pos(&head(&s, &pid(&k.ak), 3, s.index(&digest(&g.r, &k.ak, &m)), &g.bot[0]))); }
+        let (g, m2, c) = graft(&k, &m, &open, false, 1 << 28).unwrap(); assert!(verify(&s, &k.ak, &m2, &g)); println!("coded {} uses {u} trials {c}", !s.prof.is_empty());
+        if !s.prof.is_empty() { let (g, m2, _) = graft(&k, &m, &open, true, 1 << 28).unwrap(); assert!(!verify(&s, &k.ak, &m2, &g) && lane(&s, &k.ak, &m2, &g.r, &g.segs, &g.bot, Skip::Range)); } } } }
+#[test] fn boundary() { let [c, s] = small(); let enc = |d: &[u64], w: &[u32], g: u32| { let (mut y, mut at) = (Z, g); for (x, n) in d.iter().zip(w) { for b in 0..*n { y[(at / 64) as usize] |= (x >> b & 1) << (at % 64); at += 1; } } y };
+    for (sum, ok) in [(145, true), (146, true), (147, false)] { let mut d = vec![1; 60]; for i in 0..sum - 120 { d[i] = 2; } let y = enc(&d, &[2; 60], 8); assert_eq!(s.valid(&y), ok); println!("boundary skip sum {sum} y {y:016x?} {ok}"); let mut z = y; z[0] |= 32; assert!(!s.valid(&z)); z = y; z[2] = !0; z[3] = !0; assert_eq!(s.valid(&z), ok); }
+    let mut w = vec![2, 2, 2, 3, 3, 3, 3]; w.extend([4; 40]); let d: Vec<u64> = [3, 0, 3, 0, 7, 1, 6].into_iter().chain((0..40).map(|i| [0, 15, 1, 14][i % 4])).collect(); let y = enc(&d, &w, 2); assert!(c.valid(&y)); println!("boundary coded y {y:016x?} true");
+    for i in [2, 6, 10, 46] { let mut e = d.clone(); e[i] = e[i - 1]; let z = enc(&e, &w, 2); assert!(!c.valid(&z)); println!("boundary coded repeat {i} y {z:016x?} false"); } let mut z = y; z[0] |= 2; assert!(!c.valid(&z)); z = y; z[2] |= !0 << 52; z[3] = !0; assert!(c.valid(&z)); }
+#[test] fn faults() { for s in small() { let k = Key::new(6, &s); let m = || h3(5, &[8; 4], &[9; 4], &[1; 4]); let ses = |f| k.dev.session(&k.ak, Some(&k.tau), &m, 0, true, f);
+    let o = ses(NF).unwrap(); assert!(o.out == o.clear); let (p1, t1) = count(|| k.dev.one(&k.ak, Some(&k.tau), &m, 0, None, Fault::None).unwrap()); assert!(p1.out.is_empty() && k.dev.session(&k.ak, Some(&k.tau), &m, 0, false, NF).is_none()); let mut r = Rng::new(1);
+    let mut fs: Vec<Fault> = (0..t1).map(|i| Fault::Call(i, if i % 2 == 0 { r.below(128) } else { r.below(512) } as u32)).collect();
+    let mut lg: Vec<Fault> = (4..47).map(Fault::Dig).chain((0..500).step_by(7).map(Fault::Ptr)).collect(); for l in 1..4 { lg.extend((s.g..if s.prof.is_empty() { 128 } else { 180 }).map(|b| Fault::Sel(l, b))); lg.push(Fault::Ctr(l, 1)); lg.push(Fault::At(l - 1)); } for i in 0..NP { lg.push(Fault::Pre(i)); lg.push(Fault::Post(i)); } fs.extend(&lg);
+    let leak = |a: Option<Gate>| a.is_some_and(|a| !o.out.starts_with(&a.out)); let (mut same, mut cross, mut near, mut nn) = (0, 0, 0, 0);
+    for (i, &f) in fs.iter().enumerate() { let g = fs[(i * 7919 + 13) % fs.len()]; assert!(!leak(ses([f, Fault::None])) && !leak(ses([Fault::None, f])), "{f:?}"); if f != g && i % 2 == 0 { cross += leak(ses([f, g])) as u32; } }
+    for &f in &lg { same += leak(ses([f, f])) as u32; } for a in &lg { for b in lg.iter().rev().step_by(61) { if a != b { nn += 1; if leak(ses([*a, *b])) { near += 1; println!("near {a:?} {b:?}"); } } } }
+    println!("coded {} faults {} per pass, calls {t1}; leaks single 0, random pair {cross}, logic pairs {near}/{nn}, same twice {same}/{}", !s.prof.is_empty(), fs.len(), lg.len());
+    // one flip seen by both passes
+    let kk = k.dev.k(); let mut sec = std::collections::HashSet::new(); for idx in 0..8u128 { let ks = kk.keys(idx); for l in 0..3 { kk.ladder(l, &ks[l], idx >> s.below(l + 1), |p, r, _| if p > 0 { sec.insert(r.0); }); } }
+    let mut pubx = std::collections::HashSet::new(); for i in 0..200 { pubx.extend(k.dev.one(&k.ak, None, &|| [i; 4], 0, None, Fault::None).unwrap().xs.iter().map(|x| x.1)); }
+    let off = |a: Option<Gate>| a.map_or(0, |a| a.xs.iter().filter(|x| x.0 + 17 <= a.out.len() && sec.contains(&x.1) && !pubx.contains(&x.1)).count());
+    let weak = Device { seed: k.dev.seed, path: k.dev.path, s: s.clone(), stored: true }; let mut v = vec![];
+    for i in 0..NP { let f = [Fault::Pre(i); 2]; assert!(ses(f).is_none()); assert_eq!(off(k.dev.session(&k.ak, None, &m, 0, true, f)), 0); v.push(off(weak.session(&k.ak, Some(&k.tau), &m, 0, true, f))); }
+    println!("shared flips: refused {NP}/{NP}, 0 secrets without the token check; stored-set binding leaks off-pattern secrets {v:?}");
+    let (go, tg) = count(|| k.dev.gen(NF)); let mut gf: Vec<Fault> = (0..tg / 2).map(|i| Fault::Call(i, 5)).collect(); gf.extend((0..4).map(Fault::Ptr)); gf.extend((0..NP).flat_map(|i| [Fault::Pre(i), Fault::Post(i)]));
+    for &x in &gf { for p in 0..2 { let mut f = NF; f[p] = x; assert!(go.out.starts_with(&k.dev.gen(f).out), "{x:?}"); } } println!("gen faults {} no leak", 2 * gf.len()); } }
+#[test] fn gen_full() { let k = Key::new(2, &full()[0]); let go = k.dev.gen(NF); let mut r = Rng::new(3); assert_eq!(go.tags.len(), 33); for i in 0..200 { let mut f = NF; f[i % 2] = if i % 4 < 2 { Fault::Ptr(r.below(1026) as usize) } else { Fault::Call(r.below(230000), r.below(128) as u32) }; let o = k.dev.gen(f).out; assert!(go.out.starts_with(&o) && o.len() < go.out.len()); } }
+#[test] fn deletions() { let s = &full()[0]; let k = Key::new(2, s); let m = [4; 4]; let g = k.sign(&m); let d = s.d(); let only = |a: &Sig, ak: &Dg, q| assert!(!verify(s, ak, &m, a) && lane(s, ak, &m, &a.r, &a.segs, &a.bot, q), "{q:?}"); let (mut n, mut f) = (0, 0);
+    // a wrong secret in one row passes only without that row's check
+    for l in 0..d { for i in 1..=s.v { let mut a = g.clone(); a.segs[l].lad[i].0[1] ^= 1; only(&a, &k.ak, Skip::Row(l, s.sel(l) + i)); n += 1; } } for j in 1..=s.lp { let mut a = g.clone(); a.bot[j].0[2] ^= 128; only(&a, &k.ak, Skip::Row(d, j)); n += 1; }
+    // foreign subtree under every selector row and ladder root: no bottom secret of the key is used
+    let e = Key::new(9, s); let mut ev = e.dev.k(); ev.pid = pid(&k.ak); ev.kr = k.dev.k().kr; let ks = ev.keys(0); let ch: Vec<_> = (0..1024).map(|i| ev.ladder(0, &ks[0], i, |_, _, _| ())).collect(); let x = expand(s, &k.ak, &m, &ev.pass(&k.ak, &m, None, 0, Fault::None).clear, &ch);
+    for l in 0..d { for j in (l > 0) as usize..=s.sel(l) { let mut a = x.clone(); a.segs[..l].clone_from_slice(&g.segs[..l]); a.segs[l].sel[..j].clone_from_slice(&g.segs[l].sel[..j]); only(&a, &k.ak, Skip::Row(l, j)); f += 1; } }
+    let mut c = s.clone(); c.ty = 2; let q = Key::new(2, &c); assert!(q.ak[..3] != k.ak[..3]); only(&q.sign(&m), &q.ak, Skip::Param); println!("deletions: secret rows {n}, grafts {f}, and one change of type"); }

@@ -1,0 +1,52 @@
+\section{Background on FAEST}\label{sec:background}
+
+By ``FAEST'' we mean version 3.0 of the specification~\cite{faest-v3}, and statements concern FAEST-EM-128f, the fast Even--Mansour parameter set at 128-bit security, unless another is named. We identify 128-bit strings with elements of the field $\KK=\F_{2^{128}}=\F_2[\xi]$, so $+$ is XOR. A signature is \emph{ordinary} if the unmodified verifier accepts it, and a key is ordinary if it can make such signatures. We write $\Hh$ for SHAKE applied to an unambiguous encoding of its arguments, with a separate domain for each use. Notation introduced in a later section is local to that section.
+
+\subsection{The signature scheme}
+
+\paragraph{Keys.} The public key is $\pk=(x,y)$, where $x$ is random and $y=F_x(k)=\s{AES}_x(k)+k$. A string $k$ is a \emph{valid key} for $\pk$ if $F_x(k)=y$ and, as FAEST requires, its first two bits are not both~1. The signer proves knowledge of a \emph{witness} $w$, which consists of $k$ followed by intermediate values of the cipher. A system of constraints of degree~7 on $w$ expresses that it is a correct run of AES and that $k$ is valid.
+
+\paragraph{The seed tree.} For each signature the signer picks a root seed and expands it into a binary tree. Each node is an AES key, and its two children are the two blocks that it encrypts in counter mode. The counter starts from a public initialisation vector $\iv$, with the number of the node added, as an integer, to its top 32 bits. The signer obtains $\iv$ by hashing a 128-bit salt $\ivp$, which it picks and includes in the signature. The 2304 leaves are divided among 17 repetitions, and each leaf yields a commitment and a pseudorandom string.
+Adding up the strings of one repetition gives a pseudorandom vector. The vectors of the 17 repetitions are aligned to a common vector $u$ by 16 public \emph{corrections}, and the signer publishes the witness plus $u$. As a result, whoever knows all the leaves of one repetition can compute $u$ and the key.
+
+\paragraph{Openings.}
+The proof has three challenges, each a hash of the preceding values. The last, $\ch_3$, selects one leaf in each repetition to be \emph{hidden}, and the ancestors of those leaves are hidden as well. The signature \emph{reveals} the children of hidden nodes that are not themselves hidden, and thereby opens every other leaf.
+The verifier is missing one string per repetition and is unable to compute $u$. It is able to expand a revealed node, but not to check it against its parent, since that parent is hidden.
+If a signer replaces a node by another value before computing the challenges and expands the subtree from that value, the signature still verifies whenever the last challenge reveals that node. We call such a node \emph{planted} (\hyperref[fig:tree]{Figure~\ref*{fig:tree}}).
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[level distance=8mm,level 1/.style={sibling distance=44mm},level 2/.style={sibling distance=22mm},level 3/.style={sibling distance=11mm},
+ n/.style={circle,draw,inner sep=0pt,minimum size=3.4mm},rev/.style={n,fill=accent,draw=accent},op/.style={n,draw=accent},hid/.style={n,dashed},
+ pl/.style={rectangle,draw=black,fill=orange!80,inner sep=0pt,minimum size=3.4mm},
+ cross/.style={n,path picture={\draw (path picture bounding box.south west)--(path picture bounding box.north east) (path picture bounding box.north west)--(path picture bounding box.south east);}}]
+\node[hid]{}
+ child{node[hid]{} child{node[rev]{} child{node[op]{}} child{node[op]{}}} child{node[hid]{} child{node[cross]{}} child{node[rev]{}}}}
+ child{node[hid]{} child{node[hid]{} child{node[rev]{}} child{node[cross]{}}} child{node[pl,solid]{} child{node[op,solid]{} edge from parent[solid]} child{node[op,solid]{} edge from parent[solid]} edge from parent[dotted,thick]}};
+\begin{scope}[shift={(52mm,-2mm)},every node/.style={font=\small}]
+\node[hid,label=right:hidden node] at (0,0){}; \node[cross,label=right:hidden leaf] at (0,-5mm){}; \node[rev,label=right:revealed node] at (0,-10mm){};
+\node[pl,label=right:planted node] at (0,-15mm){}; \node[op,label=right:leaf below a revealed node] at (0,-20mm){};
+\end{scope}
+\end{tikzpicture}
+\caption{A tree with eight leaves, of which two are hidden. The remaining six are opened by four revealed nodes, one of which is planted. The planted node is not obtained from its parent, and the verifier cannot tell.}\label{fig:tree}
+\end{figure}
+
+\paragraph{Responses.} The hidden leaves encode, through their positions, a field element $\Delta$. The verifier uses the opened leaves and the public values to compute, for each witness bit $w_j$, the response
+\begin{equation}\label{eq:response}q_j=V_j+w_j\Delta,\end{equation}
+where $V_j$, a value obtained from the tree, is fixed and known to the signer before $\Delta$ is chosen. The equation has the shape of Schnorr's equation, $V_j$ being the nonce and $\Delta$ the challenge. The first challenge, $\ch_1$, checks whether the responses take the form~\eqref{eq:response}. The second, $\ch_2$, merges the constraints into one polynomial of degree~7 in $\Delta$. For it, the signer hashes seven masked field elements $a$, the QuickSilver~\cite{ep:2021/076} coefficients, into the third challenge and sends six of them. The verifier computes the other from the responses and checks the hash. If the responses take the form~\eqref{eq:response} but the witness breaks the combined constraint, this check succeeds for at most seven values of $\Delta$.
+
+\paragraph{Masks and gates.} Ten random field elements, the \emph{masks}, hide the signer's answers to the first two challenges, and the verifier derives responses for them by the same method. Some of their randomness comes from $\uhi$, a string of 80 more pseudorandom bits generated from the root. The construction of the masks uses 312 small garbled gates. Every gate carries two labels. The signer hashes both of them to publish a correction, and only one of them becomes known to the verifier. The difference between the two labels is the signing key $k$ plus a public value, which means the key can be worked out from a hash query at a hidden label. The proofs depend on this fact.
+
+\paragraph{Admissible challenges.}
+The signer increments a counter in the hash of the third challenge until $\ch_3$ is \emph{admissible}, meaning that it ends in eight zeros and reveals at most 105 nodes, the number for which the signature has room.
+By sampling (\texttt{faest-v3-security/python/first/estimate\_padm.py}), about one value in 645 is admissible.
+
+\paragraph{The variant \FP.} FAEST hashes $\mu$, the digest of the public key and the message, into $\iv$ and $\ch_1$, making the tree depend on the message.
+The variant \FP of~\cite{potluck} puts a digest of the public key and the parameter set in those two places, hashes $\mu$ into $\ch_3$ instead, and adds $\mu$ to part of $a$ in the signature, which binds the signature to one message. Everything up to $a$ can then be computed before the message is known, and is called a \emph{presignature}. It has a \emph{public part} and a secret state that holds $a$ and the tree. To \emph{finish} it is to find an admissible third challenge for a message and open the tree.
+\FP is the basis of the votes of Section~\ref{sec:votes}, and of none of our other constructions. The implementation accompanying~\cite{potluck} stipulates that a key be used with one variant only. Votes made with a key that is otherwise used for FAEST signing break that rule. Theorem~\ref{thm:framing} covers this case and no other mixing: the key that the votes put at stake makes its other signatures under either variant, but not both.
+
+\subsection{Form of the bounds}
+
+The theorems bound an attacker's success as a function of the number $q$ of hash queries made by anyone, the honest parties included, and of advantages against assumptions on AES. These advantages are $\adv{ow}$ for inverting a public key, $\adv{tree}$ for distinguishing an opened tree from random strings (up to a factor $1+\eta$, a small slack for the fact that AES repeats no block under one key), and $\adv{inj}$ for naming an output of the tree's generator that two keys produce. Each theorem protects at most one honest key, and for several keys the bounds add up. A key takes part in at most $2^{64}$ signatures and sessions, and makes its FAEST or \FP signatures under one parameter set.
+Strong unforgeability also needs the tree's generator to resist second preimages. Joint signatures need a slightly stronger form of one-wayness. Appendix~\ref{app:tools} states the assumptions.
+
+Figures in bits of security take the generic attacks on AES to be the best ones, and count precomputation as work. Unless it is given for a single term, such a figure is $\log_2$ of the number of hash and cipher calls, those of the honest parties included, at which the bound reaches~1. Each reduction runs the attacker once and does the work of the honest parties, and a reduction to one-wayness evaluates $F_x$ up to eight times per hash query. At an inversion probability of at most $\frac73/2^{128}$ per evaluation of $F_x$~\cite{potluck}, a bound containing the term $9q/2^{128}$ comes to $128-\log_2(9+8\cdot\frac73)=123.2$ bits. Where a bound contains $\adv{tree}$, its figure rests on the tree assumption holding for many trees at once; reducing that assumption to the security of AES under one key loses a factor linear in the number of trees~\cite{potluck}.

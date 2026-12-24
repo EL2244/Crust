@@ -1,0 +1,405 @@
+# The games of harden. Some edits are also made in the copy of a game on the code.
+
+## yw-right-counts | weaker | logins of the user count as guesses
+@ Spec/Passwords/Yard.lean
+- ran ∧ x.mark = .guess ∧
++ ran ∧ (x.mark = .guess ∨ x.mark = .right) ∧
+? knock_counts
+
+## yw-others-count | weaker | logins of others count as guesses
+@ Spec/Passwords/Yard.lean
+- ran ∧ x.mark = .guess ∧
++ ran ∧ (x.mark = .guess ∨ x.mark = .other) ∧
+? knock_counts
+
+## yw-steal-lapses | weaker | every theft ends the claim
+@ Spec/Passwords/Yard.lean
+- book.lost := s.book.lost || rogue }
++ book.lost := s.book.lost || rogue || true }
+? rob_counts
+
+## yw-any-corrupt | weaker | every corruption ends the claim
+@ Spec/Passwords/HardenRaid.lean
+- fun c => ∃ e ∈ s.exposed, e.1 = c.1)
++ fun c => (∃ e ∈ s.exposed, e.1 = c.1) ∨ True)
+? lapses
+
+## yw-login-forges | weaker | a login of the user is a forgery, so naming is no win
+@ Spec/Passwords/Yard.lean
+- let forged := x.mark = .named &&
++ let forged := (x.mark = .named || x.mark = .right) &&
+? knock_counts
+
+## yw-mine | weaker | the user's own requests count once the record is stolen
+@ Spec/Passwords/Yard.lean
+- (if mark job = .other then [] else
++ (if mark job = .other ∨ mark job = .right then [] else
+? rob_counts
+
+## yw-all-tags | weaker | requests under any tag count
+@ Spec/Passwords/HardenRaid.lean
+- a ∉ s.mine ∧ (a.1, a.2.1) ∈ s.exposed)
++ a ∉ s.mine ∧ ((a.1, a.2.1) ∈ s.exposed ∨ True))
+? rob_counts
+
+## yf-no-count | fails | guesses at the web server are not counted (game and code)
+@ Spec/Passwords/Yard.lean
+- badServer)) then 1 else 0
++ badServer)) then 0 else 0
+@ Spec/Code/Pw/YardPlay.lean
+- badServer)) then 1 else 0
++ badServer)) then 0 else 0
+
+## yf-stolen | fails | a stolen record put back is a forgery (game and code)
+@ Spec/Passwords/Yard.lean
+- (tenant, a, y) ∉ book.stolen
++ (tenant, a, y) ∉ book.stolen ∨ True
+@ Spec/Code/Pw/YardPlay.lean
+- (tenant, a, bV y) ∉ site.book.stolen
++ (tenant, a, bV y) ∉ site.book.stolen ∨ True
+
+## yf-restore | fails | a record put back is not held
+@ Spec/Passwords/Yard.lean
+- Function.update s.held x.1 (some x.2.2)
++ Function.update s.held x.1 none
+@ Spec/Code/Pw/YardPlay.lean
+- Function.update s.held x.1 (some x.2.2)
++ Function.update s.held x.1 none
+
+## yf-toll-0 | fails | answers cost no guess offline
+@ Spec/Passwords/YardOffline.lean
+- | .answer .. => 2 | _ => 0
++ | .answer .. => 0 | _ => 0
+
+## yf-toll-1 | fails | answers cost one guess offline
+@ Spec/Passwords/YardOffline.lean
+- | .answer .. => 2 | _ => 0
++ | .answer .. => 1 | _ => 0
+
+## yf-rogue-steal | fails | a bent enrolment does not end the claim
+@ Spec/Passwords/Yard.lean
+- book.lost := s.book.lost || rogue }
++ book.lost := s.book.lost || (rogue && false) }
+@ Spec/Code/Pw/YardPlay.lean
+- site.book.lost := s.site.book.lost || rogue }
++ site.book.lost := s.site.book.lost || (rogue && false) }
+
+## yf-g | fails | mass of g passwords for naming, on the code
+@ Spec/Code/Pw/YardOffCode.lean
+- b.Fair off g (g + 1) p ∧ f = none
++ b.Fair off g g p ∧ f = none
+@ Spec/Passwords/YardOffline.lean
+- s.book.Fair off g (g + 1) p
++ s.book.Fair off g g p
+
+## yf-first | fails | naming after a forgery is a win
+@ Spec/Code/Pw/YardOffCode.lean
+- b.Fair off g (g + 1) p ∧ f = none
++ b.Fair off g (g + 1) p ∧ (f = none ∨ True)
+@ Spec/Passwords/YardOffline.lean
+- s.book.Fair off g (g + 1) p ∧ s.first = none
++ s.book.Fair off g (g + 1) p ∧ (s.first = none ∨ True)
+
+## yf-veil-renew | fails | a tested key may move under a known password
+@ Spec/Passwords/YardSealed.lean
+- .filter (!·.2)).toList
++ .filter (!·.2 && false)).toList
+@ Spec/Code/Pw/YardSealedPlay.lean
+- .filter (!·.2)).toList
++ .filter (!·.2 && false)).toList
+
+## yf-sound | fails | the plain term judges any answer
+@ Spec/Passwords/YardLive.lean
+- (firm || !(src matches .given _))
++ (firm || true || !(src matches .given _))
+
+## yw-verdict-other | weaker | another password may pass
+@ Spec/Passwords/YardLive.lean
+- due ∧ ¬ r.isOk else r.isOk) }
++ due ∧ ¬ r.isOk else False) }
+~ Witness/PwYardLive.lean
+- due ∧ ¬ r.isOk else r.isOk) }
++ due ∧ ¬ r.isOk else False) }
+? drift_fails
+
+## yw-quota-any | weaker | every check brings an allowance
+@ Spec/Passwords/YardQuota.lean
+- | .check _ _ a none => (foreign a).toNat
++ | .check _ _ a none => (foreign a).toNat + 1
+? moves_overdraw
+
+## argon-costs-ignored | fails | code and specification call Argon2id at fixed low costs
+@ Spec/Passwords/Common.lean
+- ← call (.hard c salt y)
++ ← call (.hard ⟨8, 1, 1⟩ salt y)
+~ Spec/Traced/Says/Passwords.lean
+- hard p h s.record.stretch salt.deref y
++ hard p h { kib := 8#u32, passes := 1#u32, lanes := 1#u32 } salt.deref y
+~ Witness/Passwords/ArgonWitness.lean
+- stretch' (r.stretch, salt, y)
++ stretch' (⟨8, 1, 1⟩, salt, y)
+~ Gen/Pw/Envelope.lean
+- stInst.hard h c s1 y
++ stInst.hard h { kib := 8#u32, passes := 1#u32, lanes := 1#u32 } s1 y
+~ Proof/Impl/Pw/Envelope.lean
+- e := H.hard h c salt.dere
++ e := H.hard h { kib := 8#u32, passes := 1#u32, lanes := 1#u32 } salt.dere
+~ Proof/Impl/Pw/Envelope.lean
+- H.ans (.hard (stretchV c) (hashV 32
++ H.ans (.hard ⟨8, 1, 1⟩ (hashV 32
+~ Proof/Impl/Pw/WebParties.lean
+- hard_cuts H h c salt.dere
++ hard_cuts H h { kib := 8#u32, passes := 1#u32, lanes := 1#u32 } salt.dere
+~ Proof/Math/Passwords/ArgonDefs.lean
+- O) : Arg := (u.2.1.2.2.1.1, u.2.1.2.
++ O) : Arg := (⟨8, 1, 1⟩, u.2.1.2.
+~ Proof/Math/Passwords/ArgonIdealA.lean
+- ob (m + φA (r.1.1.2.2.1.1, r.1.1.2.
++ ob (m + φA (⟨8, 1, 1⟩, r.1.1.2.
+~ Proof/Math/Passwords/EncRun.lean
+- t, x, y, hard c salt y]
++ t, x, y, hard ⟨8, 1, 1⟩ salt y]
+~ Proof/Math/Passwords/HardenDefs.lean
+- 2, ob y, hard r.1.2.2.1 r.1.2.2.2
++ 2, ob y, hard ⟨8, 1, 1⟩ r.1.2.2.2
+~ Proof/Math/Passwords/HardenOblRules.lean
+- ], x, y, hard c₀ (hashF (f
++ ], x, y, hard ⟨8, 1, 1⟩ (hashF (f
+~ Proof/Math/Passwords/HardenOblStep.lean
+- hard r.stretch (hashF (f
++ hard ⟨8, 1, 1⟩ (hashF (f
+~ Proof/Math/Passwords/HardenRogueWp.lean
+- x, y, C.hard c (hashF C.
++ x, y, C.hard ⟨8, 1, 1⟩ (hashF C.
+~ Proof/Math/Passwords/RaidClashInv.lean
+- ], x, y, hard c (hashF f
++ ], x, y, hard ⟨8, 1, 1⟩ (hashF f
+~ Proof/Math/Passwords/RaidSyncParty.lean
+- ], x, y, hard c (hashF f
++ ], x, y, hard ⟨8, 1, 1⟩ (hashF f
+! needed: with the repairs only the proof that the machine pays the costs of its records fails
+
+## dear-any-call | fails | Argon2id may be called at any costs
+@ Spec/Passwords/YardArgon.lean
+- Sum.elim (Op.costly dear) (dear ·.1)
++ Sum.elim (Op.costly dear) (fun _ => True)
+
+## dear-any-record | fails | planted records may name any costs
+@ Spec/Passwords/YardArgon.lean
+- | .plant _ y => Stored dear y
++ | .plant _ y => Stored dear y ∨ True
+
+## current-key | weaker | a password may be set under an older key
+@ Spec/Passwords/PorterRules.lean
+- some p.record.kref ≠ s.ref c.key ∨ p.record.stretch ≠ c.stretch
++ p.record.stretch ≠ c.stretch
+? lagging_loses
+
+## current-costs | weaker | a password may be set at other costs
+@ Spec/Passwords/PorterRules.lean
+- some p.record.kref ≠ s.ref c.key ∨ p.record.stretch ≠ c.stretch
++ some p.record.kref ≠ s.ref c.key
+? fixed_loses
+
+## current-unread | weaker | key and costs are not judged
+@ Spec/Passwords/PorterRules.lean
+- x || behind q s.2 s'.2) id
++ x && behind q s.2 s'.2) id
+? lagging_loses
+
+## current-code-unread | weaker | key and costs are not judged on the code
+@ Spec/Code/Pw/PorterRules.lean
+- x || behind q s.2.view s'.2.view
++ x && behind q s.2.view s'.2.view
+? planted_steps
+
+## rules-code-unread | weaker | the rules are not judged on the code
+@ Spec/Code/Pw/PorterRules.lean
+- n.broken || !decide
++ n.broken && !decide
+? planted_steps
+
+## rules-small | weaker | no step of the rules reaches the code
+@ Spec/Code/Pw/PorterRules.lean
+- okCfg c ∧ okDesk d ∧ okEvent e
++ okCfg c ∧ okDesk d ∧ okEvent e ∧ False
+? more_small
+
+## raid-small | weaker | no call of the quota for each tag reaches the code
+@ Spec/Code/Pw/LimitRaidPlay.lean
+- g.small q.1 ∧ q.2.2.1 < 2 ^ 64
++ g.small q.1 ∧ q.2.2.1 < 0
+? more_small
+
+## kept-small | weaker | no call behind the failure counts reaches the code
+@ Spec/Code/Pw/YardLiveKit.lean
+- small q := c.small (q.1.desk (holding r q.2.2 0))
++ small q := c.small (q.1.desk (holding r q.2.2 (2 ^ 64)))
+? more_small
+
+## spent-empty | weaker | no run is rationed
+@ Spec/Passwords/YardQuota.lean
+- m ≤ n ∧ Inside
++ (m ≤ n ∧ False) ∧ Inside
+? PwPins.drains
+
+## spent-all-calls | weaker | the window must hold the web server's own requests
+@ Spec/Passwords/YardQuota.lean
+- c.1 ∉ b.mine → (c.1.1
++ (c.1 ∉ b.mine ∨ True) → (c.1.1
+~ Proof/Math/Passwords/Yard/Quota.lean
+- a c hc z.1 z.2
++ a c hc (.inl z.1) z.2
+? PwPins.drains
+
+## spent-any-tag | weaker | the window must hold the requests under tags that are not exposed
+@ Spec/Passwords/YardQuota.lean
+- (c.1.1, c.1.2.1) ∈ b.exposed → t₀
++ ((c.1.1, c.1.2.1) ∈ b.exposed ∨ True) → t₀
+~ Proof/Math/Passwords/Yard/Quota.lean
+- a c hc z.1 z.2
++ a c hc z.1 (.inl z.2)
+? PwPins.drains
+
+## spent-no-window | fails | the guesses may lie outside the window
+@ Spec/Passwords/YardQuota.lean
+- → t₀ ≤ c.2 ∧ c.2 ≤ t₁
++ → t₀ ≤ c.2 ∨ c.2 ≤ t₁
+
+## spent-no-try | weaker | a rationed run has one try less
+@ Spec/Passwords/YardQuota.lean
+- b.tried ≤ j ∧ ¬ b.lost
++ b.tried < j ∧ ¬ b.lost
+? PwPins.drains
+
+## overdrawn-code | weaker | the quota for one password is not judged on the code
+@ Spec/Code/Pw/YardQuota.lean
+- decide (Overdrawn (ratesV rates) s.2 s.1.site.view)
++ decide (Overdrawn (ratesV rates) s.2 s.1.site.view ∧ False)
+? quota_read
+
+## metered-code | weaker | the quota for each tag is not judged on the code
+@ Spec/Code/Pw/LimitRaidPlay.lean
+- judge := fun a s => g.judge a s.1
++ judge := fun a s => g.judge a { s.1 with book.calls := [], book.asked := [] }
+? quota_read
+
+## open-unread | weaker | the open channel lets no reply through
+@ Spec/Passwords/Yard.lean
+- if s.book.holds kref ∨ (shape kref).any Raid.Channel.lets then
++ if s.book.holds kref then
+? open_channel
+
+## open-lapses | weaker | a reply under a key of the service is a lapse on the open channel too
+@ Spec/Passwords/Yard.lean
+- (.ok resp) (s.book.bends shape kref) clash
++ (.ok resp) (s.book.holds kref) clash
+? open_channel
+
+## argon-call-twice | weaker | a call of Argon2id counts two guesses
+@ Spec/Passwords/ArgonFixed.lean
+- g.tick 1 s
++ g.tick 2 s
+? search_wins
+
+## yf-named-kept | fails | a login that exposes a key and is answered by its holder does not end the claim
+@ Spec/Passwords/Yard.lean
+- (ran && rogue && x.mark = .named)
++ (ran && rogue && x.mark = .named && false)
+@ Spec/Code/Pw/YardPlay.lean
+- (ran && rogue && x.mark = .named)
++ (ran && rogue && x.mark = .named && false)
+
+## drains-tries | fails | tries at the web server are not bounded
+@ Spec/Passwords/YardQuota.lean
+- b.tried ≤ j ∧ ¬ b.lost
++ (b.tried ≤ j ∨ True) ∧ ¬ b.lost
+
+## kept-no-units | fails | the limits on failures allow no error
+@ Spec/Passwords/LimitClaims.lean
+- := u * k * allowance (r, r) t₀ t₁
++ := 0 * (u * k * allowance (r, r) t₀ t₁)
+
+## yb-small | weaker | thefts, keys and corruptions never reach the code
+@ Spec/Code/Pw/YardPlay.lean
+- | .plant _ y => HardenPlay.short y.toList\n    | _ => True
++ | .plant _ y => HardenPlay.short y.toList\n    | _ => False
+? kinds_small
+
+## yb-fee | weaker | calls of others cost 2^139 hash queries
+@ Spec/Passwords/Yard.lean
+- pw.elim 0 fun _ => 2 ^ 39 + 2
++ pw.elim 0 fun _ => 2 ^ 139 + 2
+? prices
+
+## yb-toll | weaker | an answer counts 200 guesses
+@ Spec/Passwords/YardOffline.lean
+- | .answer .. => 2 | _ => 0
++ | .answer .. => 200 | _ => 0
+? prices
+
+## yb-count | weaker | 2^60 sessions for each call
+@ Spec/Passwords/Budget.lean
+- start := w.sessions * b.own,
++ start := w.sessions * b.own * 2 ^ 60,
+? term_small
+
+## yb-playing | weaker | fees count 2^100 times
+@ Spec/Passwords/Crowd.lean
+- hash := b.hash + m }
++ hash := b.hash + m * 2 ^ 100 }
+? rest_small
+
+## yb-slip | weaker | the term of binding at more work
+@ Spec/Forms/PasswordsPorterRaid.lean
+- 2 ^ 25 * b.calls
++ 2 ^ 225 * b.calls
+? rest_small
+
+## yb-keys | weaker | no adversary keeps to a budget
+@ Spec/Passwords/Budget.lean
+- pos : 0 < b.keys
++ pos : 0 < b.keys - b.keys
+? PwBlindGuess.bounds
+
+## yb-dict | weaker | the law is bounded on more passwords
+@ Spec/Passwords/World.lean
+- s.card ≤ g →
++ s.card ≤ g + 1 →
+? dict_uniform
+
+## yj-forging | weaker | no forgery wins online
+@ Spec/Passwords/Yard.lean
+- fun (_ : Unit) s => ∃ b ∈ s.first, b.Fair false g g p
++ fun (_ : Unit) s => ∃ b ∈ s.first, b.Fair false g g p ∧ False
+? move_forges
+
+## yj-sealed-off | weaker | both worlds say no offline
+@ Spec/Passwords/YardSealedOffline.lean
+- b ∧ s.book.Fair off g g p ∧ s.first = none
++ b ∧ s.book.Fair off g g p ∧ s.first = none ∧ False
+? robberOff_wins
+
+## yj-argon-code | weaker | no win on the code with Argon2id
+@ Spec/Code/Pw/YardArgon.lean
+- b.Fair true g (g + 1) p ∧ f = none
++ b.Fair true g (g + 1) p ∧ f = none ∧ False
+? argon_same
+
+## yj-overdrawn | weaker | evaluations are not counted against the quota
+@ Spec/Passwords/YardQuota.lean
+- (n * allowance rates t₀ t₁ < b.calls.countP
++ (n * allowance rates t₀ t₁ + b.calls.length < b.calls.countP
+? quota_clauses
+
+## yj-metered | weaker | the quota for each tag allows all calls
+@ Spec/Passwords/RaidQuota.lean
+- ≤ allowance r t₀ t₁
++ ≤ allowance r t₀ t₁ + s.calls.length
+? quota_clauses
+
+## yj-wins | weaker | a win on the code is a crash
+@ Spec/Code/Pw/Joined.lean
+- A (some true)
++ A none
+? tight

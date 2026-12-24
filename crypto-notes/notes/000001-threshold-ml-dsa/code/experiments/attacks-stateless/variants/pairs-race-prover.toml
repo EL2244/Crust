@@ -1,0 +1,95 @@
+rule = "a prover reads the pair key once for each set"
+shared = "a value of a set takes 23 bits, and the new part lands while the prover is at work on the set"
+package = "attacks-stateless"
+test = "pairs-race"
+filter = "--include-ignored together"
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+        body.extend_from_slice(&bytes);"""
+new = """
+        crate::link::pack(tags_pw.as_flattened(), 23, &mut body);"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    let block = if full { 256 * TAG_BYTES } else { body.len() };"""
+new = """
+    let block = block_len(full);"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    if full { LASTING * TAG_BYTES } else { 64 }"""
+new = """
+    if full { LASTING * TAG_ROWS * 23 / 8 } else { 64 }"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    if full { 256 * TAG_BYTES } else { 64 }"""
+new = """
+    if full { 256 * TAG_ROWS * 23 / 8 } else { 64 }"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+    Some(body)"""
+new = """
+    if full {
+        let values = crate::link::unpack(&body, &mut 0, LASTING * TAG_ROWS, 23).ok()?;
+        body = values.iter().flat_map(|v| v.to_le_bytes()[..3].to_vec()).collect();
+    }
+    Some(body)"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen/key.rs"
+old = """
+pub fn given_len(full: bool) -> usize {"""
+new = """
+pub fn open_raced(old: &Key, new: &Key, kd: &View, me: usize, given: &Given) -> Option<Vec<u8>> {
+    let (mut body, mut moved, n) = (open_given(old, kd, me, given)?, given.clone(), given_len(true));
+    let tag = given_mac(new, given_code(kd, true, given.from, me, given.about), &given.body[..n]);
+    moved.body[n..].copy_from_slice(&tag);
+    let last = 10 * 256 * TAG_BYTES;
+    body[last..].copy_from_slice(&open_given(new, kd, me, &moved)?[last..]);
+    Some(body)
+}
+
+pub fn given_len(full: bool) -> usize {"""
+
+[[both]]
+file = "nunatak-stateless/src/keygen.rs"
+old = """
+    fn tags_in_full(&mut self, to: usize, about: usize) -> Result<Reply, Abort> {"""
+new = """
+    pub fn finish_raced(&mut self, delivery: &[u8], request: &[u8]) -> Option<Vec<u8>> {
+        let set = Delivery::decode(delivery).ok()?.given.pop()?;
+        let old = self.done.as_ref()?.pair[set.from]?;
+        let reply = self.answer(request).ok()?;
+        let (done, last) = (self.done.as_ref()?, self.disk.last.as_mut()?);
+        let body = key::open_raced(&old, &old, &done.kd, self.me, &set)?;
+        if last.tags[set.about][set.from].is_empty()
+            && let Some(tags) = key::read_key_tags(&body)
+        {
+            last.sums[set.about][set.from] = Some(key::tags_digest(&done.kd, self.me, set.about, &body));
+            last.tags[set.about][set.from] = tags;
+        }
+        Some(reply)
+    }
+
+    fn tags_in_full(&mut self, to: usize, about: usize) -> Result<Reply, Abort> {"""
+
+[[both]]
+file = "experiments/attacks-stateless/src/hosts.rs"
+old = """
+    maker.finish(delivery).expect("the end");
+    maker.answer(request).expect("a reply")"""
+new = """
+    maker.finish_raced(delivery, request).expect("a reply")"""
+
+[[edit]]
+file = "nunatak-stateless/src/keygen.rs"
+old = "key::open_raced(&old, &old,"
+new = "key::open_raced(&old, &done.pair[set.from]?,"

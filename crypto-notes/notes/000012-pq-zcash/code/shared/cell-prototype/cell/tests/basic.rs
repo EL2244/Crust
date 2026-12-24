@@ -1,0 +1,5 @@
+use cell::{kit::*, ledger::*, objects::*, proofs::*, tx::*};
+#[test] fn pay() { let ps = Ideal::new(&Params::new(0, false)); let mut w = World::new(&ps, NfSet::default(), 1); let (a, b) = (Acct::new(&ps.sg, 1, 1, 1), Acct::new(&ps.sg, 2, 3, 5));
+    let n = w.mint(&[(&a, 100_000)]); let mut d = w.draft(X::default(), &[(&a, Some(n[0]), &a, 40_000), (&a, None, &b, 60_000)]); let x = w.make(&mut d, &[(0, 1, vec![(&a, vec![0])])]); let s = w.prove(&x).unwrap(); w.mine(vec![], &[d.tx.clone()], &s).unwrap(); w.ripen();
+    let mut e = w.draft(X::default(), &[(&b, Some(d.outs[1]), &b, 40_000), (&b, None, &a, 50_000), (&b, None, &b, 0), (&a, Some(d.outs[0]), &a, 0)]); let x = w.make(&mut e, &[(0, 3, vec![(&b, vec![0, 2, 4]), (&a, vec![0])])]); let s = w.prove(&x).unwrap();
+    let t = w.c.tip(); w.mine(vec![], &[e.tx.clone()], &s).unwrap(); assert_eq!(w.c.pool(), 70_000); assert_eq!(w.mine(vec![], &[e.tx.clone()], &s), Err("file.new")); w.c.rewind(t); w.skip(2); w.mine(vec![], &[e.tx], &s).unwrap(); }

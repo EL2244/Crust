@@ -1,0 +1,83 @@
+\section{How the scheme works}\label{sec:idea}
+
+\subsection{Why ciphertexts must stay sparse}
+
+The secret of the running example serves as the key. A ciphertext can be any sum of variables of the key and a constant, such as $s_2+s_5+1$, and the encrypted bit is the \emph{value} of the sum. We call such a sum a \emph{linear ciphertext}. Its \emph{weight} is the number of variables in it. The sample $s_1+s_4+s_6=1$ is another way of writing that $s_1+s_4+s_6+1$ has the value $0$. A sample that is not noisy is thus an encryption of zero, and the owner of the key can encrypt a bit by adding it to a fresh sample.
+
+Linear ciphertexts can be added directly. To multiply two of them, we expand the product and replace each term, such as $s_2s_7$, by an encryption of that term under a new key. These encryptions are part of the public key. Brakerski and Vaikuntanathan~\cite{BV11} introduced this way of multiplying, called relinearization.
+
+Every operation in a lattice scheme adds a small amount of noise. An operation on our linear ciphertexts is exactly right unless one of the samples that went into it was noisy. At our noise rate it can therefore afford to use $n^{0.2}$ samples, with a margin of sixteen factors of $\log n$. Keeping this margin in mind, we will count only powers of $n$ in this section.
+
+A product of linear ciphertexts of weight $w$ uses $w^2$ samples and has weight $w^2$. Unless the weight can be brought back down, we soon reach a multiplication that uses too many samples.
+
+\subsection{Reducing the weight}\label{sec:idea-weight}
+
+Under each key we publish $n^{1.4}$ more samples. As encryptions of zero, they may be added to a linear ciphertext by anyone. Adding a sample that shares two of its three variables with the ciphertext is a \emph{step down}: those two cancel and one new variable enters. Adding a sample that shares only one variable is a \emph{step up}: one cancels and two enter.
+
+Look at a variable that entered in the latest step. It lies in $n^{0.4}$ samples, and these offer $n^{0.4}$ ways to go up. At weight $w$, a fraction $w/n$ of these samples also meet the rest of the ciphertext, so the number of ways to go down from this variable is only $n^{0.4}\cdot w/n$. Below weight $n^{0.6}$ that is less than one, and with steps down alone we soon get stuck.
+
+A better strategy is to go alternately up and down, holding the weight steady, until by luck we go down twice. Figure~\ref{fhe-from-sparse-lpn:fig:path} shows such a \emph{path}. We look for one with a breadth-first search, where every pair of steps multiplies the number of candidates by
+\[
+n^{0.4}\cdot n^{0.4}\cdot\frac wn=\frac w{n^{0.2}}.
+\]
+At weights above $n^{0.2}$ the search grows geometrically and completes a path within $O(\log n)$ steps.
+
+\begin{figure}[tb]\centering
+\begin{tikzpicture}[font=\small,var/.style={circle,draw,minimum size=4mm,inner sep=0pt},sample/.style={rectangle,draw,minimum height=6mm,minimum width=13mm}]
+\foreach \i/\way in {1/up,2/down,3/up,4/down,5/down} \node[sample] (a\i) at (2.4*\i-2.4,0) {\strut\way};
+\foreach \i/\j in {1/2,2/3,3/4,4/5} {\node[var] (q\i) at (2.4*\i-1.2,0) {}; \draw[very thick] (a\i)--(q\i)--(a\j);}
+\foreach \i in {1,2,4,5} \node[var,fill=black!60] (p\i) at (2.4*\i-2.4,1.2) {};
+\draw[very thick] (p1)--(a1) (a5)--(p5);
+\draw (p2)--(a2) (p4)--(a4);
+\foreach \i in {1,3,5} {\node[var,fill=black!15] (f\i) at (2.4*\i-2.4,-1.2) {}; \draw (a\i)--(f\i);}
+\node[anchor=west,align=left] at (10.7,1.2) {four variables of the\\ciphertext are canceled};
+\node[anchor=west,align=left] at (10.7,0) {shared variables\\cancel in pairs};
+\node[anchor=west,align=left] at (10.7,-1.2) {three new variables\\are brought in};
+\end{tikzpicture}
+\caption{A path of five samples, each joined to its three variables. Adding them all to the ciphertext lowers its weight by one.}\label{fhe-from-sparse-lpn:fig:path}
+\end{figure}
+
+By this count, paths can reduce the weight to $n^{0.2}$. Section~\ref{fhe-from-sparse-lpn:sec:short} develops the count into a proof that one random set of samples is good for every ciphertext.
+
+Every time we remove a variable, we add $O(\log n)$ samples. The search picks them only by which variables they contain, so they are as likely to be noisy as any others. Their noise limits the usefulness of the search. We can afford to undo a doubling of the weight, from $2n^{0.2}$, but not a squaring, from $n^{0.4}$.
+
+\subsection{Undoing a squaring in stages}
+
+A product has weight $n^{0.4}$, much too heavy for a key of $n$ bits but normal for a key of $n^2$ bits. Scaled up to the longer key, our assumption has noise rate $n^{-0.4}$ and more than enough samples to encrypt all $n^2$ terms $s_is_j$. We take advantage of this and multiply under a key of that length.
+
+Afterward we change to a key half as long, replacing each variable by a published encryption of it, as in the dimension reduction of~\cite{BV11}. For the new key the ciphertext is too heavy by only a constant factor, and we can afford to undo that much. We repeat this for a total of $\log n$ stages, until the key has $n$ bits again (Figure~\ref{fig:gate}).
+
+\begin{figure}[tb]\centering
+\begin{tikzpicture}[>=Stealth,font=\small,box/.style={draw,rounded corners,align=center,minimum height=11mm,minimum width=27mm}]
+\node[box] (in) at (0,0) {keys of $n$ bits\\weight $n^{0.2}$};
+\node[box] (top) at (0,2.2) {key of $n^2$ bits\\weight $n^{0.4}$};
+\node[box] (half) at (4.4,1.5) {key of $n^2/2$ bits\\weight $(n^2/2)^{0.2}$};
+\node (dots) at (7.7,0.75) {$\cdots$};
+\node[box] (out) at (11,0) {key of $n$ bits\\weight $n^{0.2}$};
+\draw[->] (in)--node[left]{multiply}(top);
+\draw[->] (top)--(half); \draw[->] (half)--(dots); \draw[->] (dots)--(out);
+\node[below=1mm of in] {two inputs}; \node[below=1mm of out] {output};
+\node[align=center] at (9.3,2) {at each stage, change the key\\and reduce the weight};
+\end{tikzpicture}
+\caption{A gate. The weight falls as the keys get shorter and noisier, so that every stage stays affordable.}\label{fig:gate}
+\end{figure}
+
+Every function of two bits is a polynomial of degree at most two, so these operations can implement an arbitrary logic gate. The gate accepts inputs that may be under different keys and returns an output as sparse as the inputs. When the logarithms are counted, its error probability is $O(1/\log^3n)$ (Lemma~\ref{fhe-from-sparse-lpn:lem:gate}).
+
+\subsection{Making the gate reliable}\label{sec:idea-votes}
+
+Von Neumann~\cite{vN56} found a method of computing reliably with gates that occasionally fail. We adopt it and represent each bit by $\log^2n$ \emph{copies}, which are linear ciphertexts under independent keys. The majority of their values decides the bit.
+
+For one copy of an output, we compute the majority of each input and then apply the desired gate, all under encryption. The number of unreliable gates used is $O(\log^2n)$, so the copy is right at least nine times in ten, however long the earlier computation has been. We do this once for every copy of the output, each time with a separate part of the public key. Copies computed from separate parts err independently, and their majority has a negligible chance of being wrong.
+
+Keys and samples can be shared among all the gates at one \emph{level} of the circuit. With this sharing, the public key grows with the depth of the circuit, but not with its width.
+
+Encrypted votes and keys of growing length both entered homomorphic encryption through a proposal by Bogdanov and Lee~\cite{BL11} that was later broken~\cite{GOT12,Bra13}. Their proposal already adapted von Neumann's method, with independent parts of the public key for the different copies. Brakerski's attack, a warning for any similar design, uses the votes to remove the noise from encryptions of known bits and then solves a linear system for the key. For the attack to succeed, copies have to be wrong less than about once in $n$ times. In the broken proposal, voting could make them that accurate because, for most keys, every encryption published for a vote decrypted correctly. In our scheme, about one in $n^{0.2}$ of the encryptions used in the last stage of a vote is wrong, so a single copy stays far too noisy. Brakerski suggested that votes which make errors might be a way around the attack \cite[Section~2.1]{Bra13}.
+
+\subsection{Encryption and security}\label{sec:idea-security}
+
+Reducing the weight also lets the public encrypt. The public key includes a list of somewhat more than $n^{0.2}$ encryptions of zero. When preparing a copy of a bit, the sender adds a random subset of the list to the bit and reduces the weight. The result is too short to determine the subset. So if the constants in the list were uniform bits, their sum over the subset would hide the bit statistically. Here we follow Rothblum's construction~\cite{Rot11} of public-key encryption from secret-key homomorphic encryption.
+
+Security now calls for a proof that those constants look uniform. Since each key encrypts only functions of earlier keys, the place to start is the last key. We replace what it encrypts by random bits and work backward as far as the sender's list. No circular assumption is needed.
+
+The proof faces one difficulty: sparse samples do not look perfectly random. The probability that two of them have the same variables is noticeable, and such a pair almost always has the same constant. The samples that reduce the weight have nothing to hide, so these pairs are not a concern there. To protect the other samples, we build a key from $\log^2n$ independent secrets called \emph{blocks}, and we encrypt a bit by adding one sample from every block (compare \cite[Section~2.3]{RVV24}). If a secret is hard to find, then the constant of a new sample is somewhat hard to predict, and by Yao's XOR lemma the sum over the blocks looks uniform. Aggarwal, Gupta and Li~\cite{AGL26} add samples from independent blocks in the same way to amplify the hardness of finding the secret.

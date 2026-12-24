@@ -1,0 +1,142 @@
+\section{How to recycle a guess}\label{circuit-size-to-depth:sec:overview}
+
+We take all sums in characteristic~$2$, where adding is the same as subtracting. The notation $\ind P$ means the bit that is $1$ when $P$ holds.
+
+\subsection{Guessing costs as much as waiting}
+
+List the gates so that each comes after the gates that feed it, then cut the list into $h\approx t^{1/2}$ \emph{blocks} of $b\approx t^{1/2}$ gates. Let $\xi$ be the input, and collect the values of the gates in block~$v$ into a vector $x_v$. The output is one entry $x_h[\out]$ of the last vector. At most $2b$ wires enter a block, so from its truth table we can write
+\[x_v=f_v(\xi,x_1,\dots,x_{v-1}),\]
+where each entry of $f_v$ is a sum of at most $2^{2b}$ products of $2b$ factors. The entries are polynomials of degree at most $2b$ and have formulas of depth $O(b)$.
+
+If every block waits for the one before it, the depth is about $hb\approx t$. Alternatively, we could guess a value $y_v$ for each block and check all the guesses at once:
+\begin{equation}\label{eq:guess}
+x_h[\out]=\sum_{y_1,\dots,y_h}y_h[\out]\prod_{v=1}^h\ind{y_v+f_v(\xi,y_1,\dots,y_{v-1})=0}.
+\end{equation}
+The formula has one branch for each list of guesses. No block waits for another, because within a branch the guesses are constants. Only in the branch with the true values do all the checks succeed. But a sum of $2^k$ terms is a tree of depth~$k$. The $t$ bits we have guessed put the depth back at about~$t$.
+
+At least the checks in~\eqref{eq:guess} are shallow. Almost all the depth goes into the summation variables, and we are going to share each of them among many blocks.
+
+\subsection{Choosing the pad afterwards}\label{sec:cancel}
+
+Suppose the formula already guesses a value $r$ for some late block, and we are trying to stop waiting for an earlier block, whose value is~$x$. The output has the form $\sum_rQ(x,r)$, where $Q$ is everything after the earlier block, including the check of~$r$. So $Q$ needs $x$ right away, but $r$ goes unused until later. Meanwhile we can borrow $r$ as a one-time pad for~$x$.
+
+Regard $x$ and $r$ as vectors over a finite field $F$ of characteristic~$2$. If, for each $r$, the function $Q$ is a polynomial in $x$ of degree less than $|F|-1$, then
+\begin{equation}\label{eq:one-step}
+\sum_rQ(x,r)
+=\sum_{\lambda\in F^*}\sum_rQ(x+\lambda r,\,r)
+=\sum_{\lambda\in F^*}\sum_yQ\Bigl(y,\,\frac{y+x}\lambda\Bigr).
+\end{equation}
+
+The first equality says that $Q$ can work on the ciphertext $x+\lambda r$, provided that we sum over the nonzero scalars~$\lambda$. It is true by interpolation: for a polynomial of this degree, the value at one point of a line is the sum of the values at the other points (Lemma~\ref{circuit-size-to-depth:lem:interp}). The technique is the random self-reduction of Beaver and Feigenbaum and of Lipton~\cite{BF90,Lip91}. Cook and Mertz exploit the fact that the equality holds for every $r$, so that the pad can be something that has another use. We have not saved any depth yet, since $x$ must be computed before it can be encrypted.
+
+The saving comes from the second equality. Whatever $x$ is, the ciphertext $y=x+\lambda r$ runs through all vectors as $r$ does. It comes to the same thing, then, to choose the ciphertext first and work out the pad afterwards, like a simulator opening a one-time pad to a message it learns late. Now $Q$ starts immediately, with $y$ as its guess for~$x$. We compute the true value on the side and need it only to recover~$r$ (Figure~\ref{fig:step}). One summation variable has done the guessing for two blocks, in exchange for a new scalar.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,>={Stealth[length=5pt]}]
+\foreach \x in {1.9,11.2}{
+  \draw[fill=black!6] (\x,1.3) rectangle (\x+3.4,-1.3);
+  \draw[black!40] (\x,0) -- (\x+3.4,0);
+  \node at (\x+1.7,1.6) {$Q$};
+  \node at (\x+1.7,0.65) {needed at once};
+  \node at (\x+1.7,-0.65) {needed later};}
+\node[draw,fill=orange!18,inner sep=0pt,minimum size=0.66cm] (fa) at (0.5,0.65) {$x$};
+\node[draw,circle,fill=blue!10,inner sep=0pt,minimum size=0.66cm] (ta) at (0.5,-0.65) {$r$};
+\draw[->,very thick] (fa) -- (1.9,0.65);
+\draw[->] (ta) -- (1.9,-0.65);
+\node at (2.8,-1.8) {summed over $r$};
+\node[font=\Large] at (6.1,0) {$=$};
+\node[draw,fill=orange!18,inner sep=0pt,minimum size=0.66cm] (fb) at (7.25,-0.65) {$x$};
+\node[draw,circle,fill=blue!10,inner sep=0pt,minimum size=0.66cm] (tb) at (9.35,0.65) {$y$};
+\node[draw,inner sep=0pt,minimum width=2cm,minimum height=0.66cm] (ub) at (9.35,-0.65) {$(y+x)/\lambda$};
+\draw[->] (tb) -- (11.2,0.65);
+\draw[->] (tb) -- (ub);
+\draw[->,very thick] (fb) -- (ub);
+\draw[->,very thick] (ub) -- (11.2,-0.65);
+\node at (10.8,-1.8) {summed over $\lambda$ and $y$};
+\end{tikzpicture}
+\caption{The two ends of~\eqref{eq:one-step}. Circles are summation variables, which are ready at once. Thick arrows have to wait for~$x$. The identity moves the wait to the argument that is in no hurry.}\label{fig:step}
+\end{figure}
+
+Unlike an ordinary guess, $y$ is not rejected when it is wrong. The wrong guesses stay in the sum, and their errors cancel there.
+
+\begin{example}\label{ex:two-gates}
+Let the first of two gates compute $x=\xi_1\xi_2$ and the second compute $x+\xi_3$. We work over the field $F=\{0,1,\omega,\omega^2\}$, where $\omega^2=\omega+1$. Guess the second gate, and output the guess if it passes its check. A term can be nonzero only when $r=1$, and the check in that term is $x+\xi_3=1$. A valid choice is therefore $Q(x,r)=(x+\xi_3)\,\ind{r=1}$, of degree $1$ in~$x$. Then~\eqref{eq:one-step} replaces $r$ by a guess $y$ for the \emph{first} gate, and the two gates move into separate factors:
+\[\xi_1\xi_2+\xi_3=\sum_{\lambda\in F^*}\sum_{y\in F}(y+\xi_3)\,\ind{(y+\xi_1\xi_2)/\lambda=1}.\]
+On the input $(1,1,0)$ both gates have the value~$1$. The second factor is $1$ in three terms, whose guesses are $y=0$, $\omega^2$ and~$\omega$. All three guesses are wrong, by $1$, $\omega$ and~$\omega^2$. Adding the terms cancels these errors and leaves the right answer, $0+\omega^2+\omega=1$.
+\end{example}
+
+\subsection{Every block borrows from a later one}\label{sec:reuse}
+
+The new guess $y$ is a summation variable like the old one, and as such it can be borrowed by a still earlier block. There is a tradeoff in how far ahead a block should borrow. If it borrows the guess of the block $K$ places on, then nothing waits for it until that block, and we can evaluate $K$ blocks at a time. On the other hand, the summation then has to run over $K$ guesses. We set $K\approx t^{1/4}$.
+
+Working from the last block to the first, we take the step for every block $v$, with a new scalar~$\lambda_v$ each time. The last $K$ blocks have nobody to borrow from, so we sum over new pads for them and test that these are zero. The step for those blocks is ordinary guessing and checking. Every further step replaces one guess in the summation by an earlier one. By the time we finish, the sum ranges over the scalars and the guesses for the first $K$ blocks.
+
+Any one term of the resulting sum, when read forwards, is a procedure with $K$ \emph{registers}. Their initial contents $\tau_0,\dots,\tau_{K-1}$ are the vectors we are summing over. The procedure runs in $H\approx t^{1/4}$ \emph{phases} and processes $K$ consecutive blocks in a phase, one for each register (Figure~\ref{fig:registers}). All the blocks $v$ of a phase first read their registers, and then all update them:
+\begin{align*}
+&\text{read:}&y_v&\leftarrow\text{register},\\
+&\text{update:}&\text{register}&\leftarrow\bigl(y_v+f_v(\xi,y_1,\dots,y_{v-1})\bigr)/\lambda_v .
+\end{align*}
+The numerator is the difference that~\eqref{eq:guess} tests for zero. The procedure rescales it and passes it on to the next phase as a guess. The test that the registers are zero comes only after the last phase.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,>={Stealth[length=5pt]}]
+\draw[rounded corners=3pt,fill=black!6] (1.0,1.15) rectangle (13.7,1.75);
+\node at (7.35,1.45) {the input $\xi$ and all guesses read so far};
+\foreach \g/\x in {1/1.0,2/5.4,3/9.8}{
+  \fill[rounded corners=3pt,blue!10] (\x,0.5) rectangle (\x+1.0,-2.5);
+  \fill[rounded corners=3pt,orange!18] (\x+1.35,0.5) rectangle (\x+3.9,-2.5);
+  \draw[->,thick] (\x+0.5,0.5) -- (\x+0.5,1.15);
+  \draw[->,thick] (\x+2.625,1.15) -- (\x+2.625,0.5);
+  \node[anchor=base] at (\x+0.5,-2.9) {read};
+  \node[anchor=base] at (\x+2.625,-2.9) {update};
+  \draw[decorate,decoration={brace,mirror,amplitude=4pt}] (\x,-3.1) -- (\x+3.9,-3.1);
+  \node at (\x+1.95,-3.55) {phase \g};}
+\foreach \k/\y in {1/0,2/-1,0/-2}{
+  \node at (0.25,\y) {$\tau_{\k}$};
+  \draw[->] (0.55,\y) -- (14.3,\y);}
+\foreach \n/\x/\y in {1/1.0/0,2/1.0/-1,3/1.0/-2,4/5.4/0,5/5.4/-1,6/5.4/-2,7/9.8/0,8/9.8/-1,9/9.8/-2}{
+  \node[draw,circle,fill=white,inner sep=0pt,minimum size=0.66cm] at (\x+0.5,\y) {$y_{\n}$};
+  \node[draw,fill=white,inner sep=0pt,minimum width=2.25cm,minimum height=0.66cm] at (\x+2.625,\y) {$(y_{\n}+f_{\n})/\lambda_{\n}$};}
+\draw[rounded corners=3pt] (14.3,0.5) rectangle (15.7,-2.5);
+\node[align=center] at (15.0,-1) {test\\for\\zero};
+\end{tikzpicture}
+\caption{The procedure for nine blocks and three registers (the horizontal lines). Block $v$ uses register $v\bmod3$. The guesses of a phase are all read before its updates begin. So $f_6$ does not wait for $f_4$ or $f_5$, although block~$6$ may depend on blocks $4$ and~$5$.}\label{fig:registers}
+\end{figure}
+
+Let $\psi$ be the guessed output $y_h[\out]$ times the result of the test. In simplified form, our formula is
+\begin{equation}\label{eq:main-identity}
+x_h[\out]=\sum_{\lambda_1,\dots,\lambda_h\in F^*}\ \sum_{\tau_0,\dots,\tau_{K-1}}\psi .
+\end{equation}
+Taken literally this is false, because the degree of the test is higher than interpolation allows. We also have yet to say how bits become field elements. We will count what is gained, then come back to resolve both points in Section~\ref{sec:repair}.
+
+\subsection{Why the scalars are short}\label{sec:overview-degree}
+
+We have swapped the guess of $t^{1/2}$ bits in each block for a scalar. Interpolation needs a field larger than the degree of the rest of the computation. This puts the length of a scalar at about the logarithm of that degree. The degree can be multiplied by $2b$ wherever one $f_v$ is fed into another. If all $t^{1/2}$ blocks were chained in this way, a scalar would be longer than the original guess.
+
+On this point the change of variables has a second advantage. The rest of the computation, previously a chain of blocks, is now the procedure of Figure~\ref{fig:registers}. No $f_v$ in that procedure is fed by another of the same phase, so the degree is multiplied only once for each phase (Lemma~\ref{circuit-size-to-depth:lem:degree}) and a scalar can be written in $O(t^{1/4}\log t)$ bits. The depth has three parts, each equal to $t^{3/4}$ up to logarithmic factors.
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Part of the formula & How many & Depth of each\\
+\midrule
+sums over the contents of the registers & $K\approx t^{1/4}$ & $t^{1/2}$\\[2pt]
+sums over the scalars & $h\approx t^{1/2}$ & $t^{1/4}$\\[2pt]
+phases & $H\approx t^{1/4}$ & $t^{1/2}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Bits and field elements}\label{sec:repair}
+
+As a polynomial over $F$, the test that $z=0$ is $1+z^{|F|-1}$. Its degree is just too high for interpolation, and we cannot fix that by enlarging the field. Things go better in terms of the \emph{bits} of the registers: the test is the product of $1+T$ over all these bits $T$, and division by $\lambda$ is a linear map. For this reason the proof treats the rest of the computation, $Q$, as a polynomial in bits. The degree~$D$ of this polynomial is the quantity that is multiplied once for each phase. A step then has to go from bits to the field and back.
+
+\paragraph{To the field.}
+We write $x$ as field elements so that a pad can be added to it. One element for each bit would make the registers long enough to undo everything we have saved. We follow Cook and Mertz in packing many bits into each element. These bits have to be unpacked by $Q$, and a polynomial that extracts a bit has degree half the order of the field. Cook and Mertz leave room for $D$ by keeping the packed values inside a subfield. We pack into the subfield $E$ of order $\sqrt{|F|}$, while the pad and the scalar range over~$F$ as before. The polynomial to be interpolated has degree at most $D|E|/2$, which is low enough if $|E|\ge D$.
+
+\paragraph{Back to bits.}
+After the change of variables, we are unpacking the content of a register. The unpacking polynomials are additive, hence linear in the bits of that register, and do not affect~$D$. But a ciphertext usually lies outside $E$ and unpacks to ``bits'' that are elements of~$F$, leaving the new polynomial with coefficients in~$F$. We return to $\F_2$ by applying a linear projection $F\to\F_2$ to each coefficient. The sum is the same afterwards, since it is itself a bit and the variables take the values $0$ and $1$.
+
+\paragraph{Evaluating the result.}
+A projection does not respect products. Our formula deals with this by putting off all the projections to the end. In the meantime we keep the coefficients of different blocks from mixing: each block has its own copy of~$F$, and the procedure, including the test, runs in the tensor power $F\ot\dots\ot F$. This algebra has very high dimension, but a formula computes each coordinate separately. That limits the depth of a multiplication to $O(t^{1/2}\log t)$, the logarithm of the dimension. Being a sum of products, $f_v$ has just $O(\log t)$ levels of multiplication. These levels bring the depth of a phase to $O(t^{1/2}\log^2t)$, and Theorem~\ref{circuit-size-to-depth:thm:depth} follows. The true form of~\eqref{eq:main-identity} is the first equation of Lemma~\ref{circuit-size-to-depth:lem:coord}.

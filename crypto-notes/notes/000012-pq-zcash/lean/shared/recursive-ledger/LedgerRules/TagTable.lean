@@ -1,0 +1,20 @@
+import LedgerRules.LanePort
+import LedgerRules.DeviceAccounts
+import LedgerRules.AuthorityOrdering
+import LedgerRules.QuadHistorySlot
+import LedgerRules.VirtualLockStep
+import LedgerRules.StaticMemo
+import LedgerRules.CoFundingShares
+import LedgerRules.EitherOrderHash
+import LedgerRules.SingleDevice
+import LedgerRules.SpreadQuorum
+import LedgerRules.EffectingWord
+/-! The tag table, in blocks that are not full. 0 box key; 1-42 recursive design, 43-47 side models, 48-53 kept for the stateful wallet, 54-63 bytes (55 toy lane); 64-127 history; 128-191 virtual (side models from 136); 192-195 quorum,
+    196-207 either-order rows (197-200, 203 and 206 in the models under keys/), 208-212 accounts, 216-239 lane, 240-249 static memo, 250 ideal shift (games only), 251-255 payment protocols.
+    Roles of H_key. Under an account seed: 4 view root, 5 signers. Under a view root: 1 bl, 2 nk, 3 hk, 6 host coins, 7 lane root, 8 proof coins, 9 seat words of joint deals.
+    Memo forms: 1 mints, 2 default, 3 one-key KEM, 4 long text, 5 g = 256, 6 fee-note channel, 7 the same with an own tag, 8 stateful wallet, 9 lookup tags,
+    10 KEM on a bounded number of samples, 11 seed-chain wallet, 12 stateful light wallet; 6, 7 and 9 are defined in the wallet folders, 11 and 12 in the wallets' code. -/
+namespace LedgerRules.ChainCircuits
+def tags : List (String × Nat) := [("inp", DomainTagNumber.inp), ("sq", DomainTagNumber.sq), ("DG", DomainTagNumber.DG), ("gw", DomainTagNumber.gw), ("gz", DomainTagNumber.gz), ("shr", DomainTagNumber.shr), ("ow", DomainTagNumber.ow), ("nk", DomainTagNumber.nk), ("pk", DomainTagNumber.pk), ("k", DomainTagNumber.k), ("cm", DomainTagNumber.cm), ("mk", DomainTagNumber.mk), ("nf", DomainTagNumber.nf), ("pad", DomainTagNumber.pad), ("as", DomainTagNumber.as), ("ao", DomainTagNumber.ao), ("f", DomainTagNumber.f), ("rk", DomainTagNumber.rk), ("B", DomainTagNumber.B), ("L", DomainTagNumber.L), ("A", DomainTagNumber.A), ("an", DomainTagNumber.an), ("nd", DomainTagNumber.nd), ("sp", DomainTagNumber.sp), ("msg", DomainTagNumber.msg), ("m", DomainTagNumber.m), ("mm", DomainTagNumber.mm), ("u", DomainTagNumber.u), ("D", DomainTagNumber.D), ("DV", DomainTagNumber.DV), ("DS", DomainTagNumber.DS), ("it", DomainTagNumber.it), ("gap", DomainTagNumber.gap), ("hn", DomainTagNumber.hn), ("al", DomainTagNumber.al), ("key", DomainTagNumber.key), ("co", DomainTagNumber.co), ("dig", DomainTagNumber.dig), ("r", DomainTagNumber.r), ("port", DomainTagNumber.port), ("rcm", DomainTagNumber.rcm), ("ta", DomainTagNumber.ta), ("tm", DomainTagNumber.tm), ("mt", DomainTagNumber.mt), ("ck", DomainTagNumber.ck), ("lw", DomainTagNumber.lw), ("ln", DomainTagNumber.ln), ("lb", DomainTagNumber.lb), ("sd", DomainTagNumber.sd), ("wh", DomainTagNumber.wh), ("wc", DomainTagNumber.wc), ("wt", DomainTagNumber.wt), ("wb", DomainTagNumber.wb), ("st", DomainTagNumber.st), ("wtx", DomainTagNumber.wtx), ("leaf", DomainTagNumber.leaf), ("quad", DomainTagNumber.quad), ("record", DomainTagNumber.record), ("ka", DomainTagNumber.ka), ("fin", DomainTagNumber.fin), ("lock", DomainTagNumber.lock), ("op", DomainTagNumber.op), ("vst", DomainTagNumber.vst), ("mu", DomainTagNumber.mu), ("lf", DomainTagNumber.lf), ("vn", DomainTagNumber.vn), ("vw", DomainTagNumber.vw), ("vc", DomainTagNumber.vc), ("au", DomainTagNumber.au), ("kn", DomainTagNumber.kn), ("kl", DomainTagNumber.kl), ("kw", DomainTagNumber.kw), ("ak", DomainTagNumber.ak), ("acc", DomainTagNumber.acc), ("vr", DomainTagNumber.vr), ("hv", DomainTagNumber.hv), ("sk", DomainTagNumber.sk), ("se", DomainTagNumber.se), ("sr", DomainTagNumber.sr), ("sf", DomainTagNumber.sf), ("ss", DomainTagNumber.ss), ("sm", DomainTagNumber.sm), ("sc", DomainTagNumber.sc), ("sx", DomainTagNumber.sx), ("stx", DomainTagNumber.stx), ("sco", DomainTagNumber.sco), ("sh", DomainTagNumber.sh), ("tk", DomainTagNumber.tk), ("bl", DomainTagNumber.bl), ("es", DomainTagNumber.es)]
+theorem tags_apart : (0 :: tags.map (·.2)).Nodup ∧ ∀ t ∈ tags, t.2 < 256 := by decide
+end LedgerRules.ChainCircuits

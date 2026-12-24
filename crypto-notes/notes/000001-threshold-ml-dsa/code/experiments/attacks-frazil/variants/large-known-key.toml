@@ -1,0 +1,132 @@
+rule = "a holder refuses a tr that it has stored"
+shared = "calls by which a cheater reads and sets its own points in a batch, and by which the coordinator changes its replies in Deal and to Blind"
+package = "attacks-frazil"
+test = "large_known_key"
+
+[[lay]]
+from = "plays/large_known_key.rs"
+to = "experiments/attacks-frazil/tests/large_known_key.rs"
+
+[[edit]]
+file = "frazil-large/src/keygen.rs"
+old = "if stored.contains(&group.tr) {"
+new = "if stored.contains(&group.kid) {"
+
+[[both]]
+file = "frazil-large/src/keygen.rs"
+old = """    /// Whether the next reply is the last one."""
+new = """    /// The first batch, with the source of rho.
+    pub fn first(&mut self) -> Option<(&mut Run, Wire)> {
+        if let Stage::First(run, w) = &mut self.stage { Some((run, w.seed)) } else { None }
+    }
+
+    /// Whether the next reply is the last one."""
+
+[[both]]
+file = "frazil-large/src/keygen.rs"
+old = """    /// After the last replies, the group as the coordinator saw it."""
+new = """    /// The batch in work.
+    pub fn relay(&mut self) -> Option<&mut Relay> {
+        self.relay.as_mut()
+    }
+
+    /// After the last replies, the group as the coordinator saw it."""
+
+[[both]]
+file = "large-engine/src/check/side.rs"
+old = """    pub fn passes(&self, value: &Data, e: &Data) -> bool {"""
+new = """    pub fn cancel(&self, value: &Data) -> Data {
+        let (value, mut out) = (seen::<B>(value), Planes::<B>::new(1, B::RING.degree()));
+        let mask = ring::join::<B>(&self.z, &whole(value, 0, value.count), &mut B::room());
+        B::write(&mut out.data, 0, &ring::minus::<B>(&B::ZERO, &mask));
+        B::hold(out)
+    }
+
+    pub fn passes(&self, value: &Data, e: &Data) -> bool {"""
+
+[[both]]
+file = "large-engine/src/check.rs"
+old = """    /// Whether the value of the last list and the reply to Blind cancel in each ring with rows."""
+new = """    pub fn cancel(&self, values: &[Data]) -> Vec<Data> {
+        (0..self.sides.len()).map(|i| on!(&self.sides[i], side, side.cancel(&values[i]))).collect()
+    }
+
+    /// Whether the value of the last list and the reply to Blind cancel in each ring with rows."""
+
+[[both]]
+file = "large-engine/src/run.rs"
+old = """    /// The last digest. Order before a pass."""
+new = """    /// The own points of the masks of Blind.
+    pub fn last_masks(&self) -> Vec<Data> {
+        self.plan.tests.iter().filter_map(|t| Some(self.points[t.rows.as_ref()?.last.0].clone())).collect()
+    }
+
+    /// The reply to Blind that cancels masks with these values.
+    pub fn cancel(&self, values: &[Data]) -> Option<Vec<u8>> {
+        let (mut text, mut out) = (Text::default(), Vec::new());
+        macs::put(&mut text, &self.prover.as_ref()?.cancel(values));
+        text.end(&mut out);
+        Some(out)
+    }
+
+    /// Adds to the own points of a vector over bits.
+    pub fn add(&mut self, w: Wire, x: &Planes<Bit>) {
+        if let Data::Bit(y) = &mut self.points[w.0] {
+            y.add_scaled(x, 1);
+        }
+    }
+
+    /// The last digest. Order before a pass."""
+
+[[both]]
+file = "large-engine/src/supply.rs"
+old = """fn pieces<B: Base>(terms: &Terms, kind: Kind, count: usize, shift: usize)"""
+new = """pub(crate) fn pieces<B: Base>(terms: &Terms, kind: Kind, count: usize, shift: usize)"""
+
+[[both]]
+file = "large-engine/src/relay.rs"
+old = """    pub lie: Option<Lie>,"""
+new = """    pub lie: Option<Lie>,
+    /// A holder, and what is added to its corrections on the first single whole wires over bits.
+    pub moved: Option<(usize, Planes<Bit>)>,
+    /// The reply to Blind.
+    pub blind: Option<Vec<u8>>,"""
+
+[[both]]
+file = "large-engine/src/relay.rs"
+old = """            lie: None,"""
+new = """            lie: None,
+            moved: None,
+            blind: None,"""
+
+[[both]]
+file = "large-engine/src/relay.rs"
+old = """        all_done(&texts)?;
+"""
+new = """        all_done(&texts)?;
+        if let (Stage::Blind, Some(x)) = (stage, &self.blind) {
+            tail = x.clone();
+        }
+"""
+
+[[both]]
+file = "large-engine/src/relay.rs"
+old = """        let x = gathered::<B>(&self.plan, (nodes, lanes), &held[0], terms.n * B::RING.planes());"""
+new = """        let mut x = B::hold(gathered::<B>(&self.plan, (nodes, lanes), &held[0], terms.n * B::RING.planes()));
+        if let (Data::Bit(x), Some((c, by)), true) = (&mut x, &self.moved, kind == supply::Kind::Wire(Shape::OneWhole)) {
+            (0..8).for_each(|k| Bit::add_lanes(x.plane_mut(8 * c + k), 0, by.plane(k), 0, by.count));
+        }
+        let x = seen::<B>(&x).clone();"""
+
+[[both]]
+file = "large-engine/src/relay.rs"
+old = """    /// Whether the last reply has gone out."""
+new = """    /// The first holder that gets no slice on these wires.
+    pub fn first_idle(&self) -> usize {
+        let code = crate::program::Code::Source(Ring::Bit, Shape::OneWhole);
+        let pool = self.plan.pools.iter().position(|x| x.0 == code).unwrap();
+        let lanes = places::drawn(&self.plan, pool).1;
+        supply::pieces::<Bit>(&self.plan.terms, supply::Kind::Wire(Shape::OneWhole), lanes, pool)[0].2
+    }
+
+    /// Whether the last reply has gone out."""

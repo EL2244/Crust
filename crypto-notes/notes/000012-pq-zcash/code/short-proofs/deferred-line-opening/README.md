@@ -1,0 +1,6 @@
+# Opening a committed line with hash chains
+
+The scripts here accompany [the page on opening a committed line](../../../notes/short-proofs/deferred-line-opening.md). Invoke any of them with `python3`; a `.out` file sharing its name records what it prints.
+
+- `line.py` provides Gen, Open and Ver with symbols in $\mathrm{GF}(2^8)$ and lines over its extension of degree 16, the field with $2^{128}$ elements. It uses SHAKE256 as the hash throughout. Under each of the two parameter sets, it opens a line and reports how long the opening is, 1,148 or 1,837 bytes. It then confirms that altered values, points, messages and bits are rejected, and that opening a second time exposes the slope. With a toy set it also acts as the cheater from Theorem 1, and that cheater's success rate meets the bound. It requires numpy, and a run lasts roughly ten seconds.
+- `sizes.py` gives an exact count of the vectors of heights, then outputs an opening's size together with the Theorem 1 bounds. It treats the heights as uniform, which is close to true when they are obtained by reducing a long hash. It additionally works out the bound of 78 on how many secrets share a label, and the bounds of 98 and 4 on how many pairs of a secret and a slope share a whole commitment.

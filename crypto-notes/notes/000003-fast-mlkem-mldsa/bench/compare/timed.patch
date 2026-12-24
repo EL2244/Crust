@@ -1,0 +1,68 @@
+--- a/c/dsa.h
++++ b/c/dsa.h
+@@ -57,14 +57,11 @@ static int challenge(uint16_t *offsets, const uint8_t *bytes, const uint64_t *s,
+   if (DSA(CHALLENGE, challenge)(offsets, bytes, 136, tau))
+     return 1;
+   further more;
+-  _Alignas(64) uint8_t both[384]; /* 272 bytes and 64 spare ones, rounded up for edge_wipe */
++  uint8_t both[272 + 64];
+   slot_out(more.s, s, slot);
+   memcpy(both, bytes, 136);
+   memcpy(both + 136, next_block(&more), 136);
+-  int found = (int)DSA(CHALLENGE, challenge)(offsets, both, 272, tau);
+-  edge_wipe(&more, sizeof more); /* in signing, c~ depends on the secrets */
+-  edge_wipe(both, sizeof both);
+-  return found;
++  return (int)DSA(CHALLENGE, challenge)(offsets, both, 272, tau);
+ }
+ 
+ /* The coefficients of c. */
+--- a/c/mldsa.inc
++++ b/c/mldsa.inc
+@@ -180,7 +180,6 @@ typedef struct {
+   uint16_t offsets[64];
+   const uint8_t *mask[LIVE + L]; /* mask kappa + n is at mask[n] */
+   size_t kappa, begun, made;     /* the first mask of this attempt; masks started and completed, counted from it */
+-  size_t ones;                   /* the hints so far; a variable could be left on the stack */
+   size_t blocks;                 /* blocks done of the masks in progress */
+   size_t area, used;             /* the next area, and one past the last area used */
+   uint8_t *out;                  /* the area of the masks in progress */
+@@ -335,7 +334,7 @@ INLINE const uint8_t *S(commit)(S(signing) * w, const S(row) * a) {
+  * up to the first that fails. z comes first, so that every outcome can be simulated from t (writeup/signing-time.md).
+  * t0 is prepared, or read from packed. */
+ static int S(attempt)(S(signing) * w, const S(row) * a, const dsa_window *s, const dsa_tail *t0, const uint8_t *packed) {
+-  size_t verdict;
++  size_t verdict, ones = 0;
+   const uint8_t *bytes = S(commit)(w, a);
+   MADE_PUBLIC(bytes, 136);
+   if (!challenge(w->offsets, bytes, w->s, 0, TAU))
+@@ -354,15 +353,14 @@ static int S(attempt)(S(signing) * w, const S(row) * a, const dsa_window *s, con
+       return 0;
+   }
+   RING_N(hint_c)(&w->c, w->offsets, t0, w->scratch);
+-  w->ones = 0;
+   for (size_t i = 0; i < K; i++) {
+     if (packed)
+       RING(prepare_t0)(&w->t0, packed + 416 * i, w->scratch);
+     verdict = RING_N(hint)(w->hints[i], &w->low[i], w->commitment + 64 + W1_BYTES * i, packed ? 0 : i * sizeof *t0, &w->c, w->scratch);
+-    PUBLIC_IF_ACCEPTED(&verdict, sizeof verdict);
+-    w->ones += verdict;
++    MADE_PUBLIC(&verdict, sizeof verdict);
++    ones += verdict;
+   }
+-  if (PUBLIC_OUTCOME(verdict, OMEGA < w->ones))
++  if (OMEGA < ones)
+     return 0;
+   return 1;
+ }
+@@ -396,8 +394,8 @@ static int S(finish)(uint8_t *sig, S(signing) * w, int whole, const S(row) * a,
+   }
+   edge_wipe(w->ring, w->used * sizeof w->ring[0]);
+ #ifndef ROUTINES_IN_C
+-  edge_wipe(w->s, sizeof *w - offsetof(S(signing), s));
+-#else /* memset may not run past the end of a member; the stack is cleared after the call */
++  edge_wipe(w->s, offsetof(S(signing), c) - offsetof(S(signing), s));
++#else /* memset may not run past the end of a member */
+ #define ERASE(member) edge_wipe(&w->member, sizeof w->member)
+   ERASE(s), ERASE(y), ERASE(low), ERASE(t0), ERASE(scratch), ERASE(z), ERASE(commitment), ERASE(keyed), ERASE(sigma), ERASE(hints);
+ #undef ERASE

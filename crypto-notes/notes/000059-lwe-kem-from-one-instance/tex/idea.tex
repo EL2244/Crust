@@ -1,0 +1,82 @@
+\section{The idea}\label{sec:idea}
+It is helpful to treat secret and noise alike. Since $A_0s+e=(A_0\mid I)\binom se$, an LWE instance is a system of exact linear equations with a small \emph{solution} $(s,e)$, which has about twice as many entries as there are equations. If we multiply both sides by a random square matrix~$V$, the matrix $(VA_0\mid V)$ of the system is almost uniform and has no special column. Gaussian elimination restores such a system to the form of an LWE instance.
+
+For the time being, we model the attacker as a \emph{test} that reads one system and accepts or rejects. On a system with a small solution of the kind used in the scheme, the test accepts with a tiny probability~$p$. It almost never accepts if the right-hand side is uniform. We aim to design a \emph{solver}, which is given one system and finds its solution with the help of the test.
+
+Following Regev's reduction, the solver guesses the entries one at a time. To check a guess $\hat s$ for the entry~$s_j$, it draws a uniform vector~$v$, then adds $v$ to column $j$ of the matrix and $\hat sv$ to the right-hand side. At the old solution, the two sides now differ by $(\hat s-s_j)v$. Therefore the solution is preserved if the guess is right, and otherwise the right-hand side is uniform. The solver runs the test many times for each guess and settles on the guess that is accepted most often.
+
+Each of these runs is called a \emph{trial}. Unfortunately, $p$ is an average over all solutions and all matrices, while the solver has only one of each. For every trial it must somehow create a new solution and a new matrix. To see how, we go through the pieces of Figure~\ref{fig:search}.
+
+\begin{figure}[tbp]\centering
+\begin{tikzpicture}[font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,text width=3.0cm,minimum height=1.8cm,align=flush center,inner sep=3pt}]
+\fill[black!12] (3.4,0) rectangle (11.5,0.5);
+\fill[black!12] (12.3,0) rectangle (12.9,0.5);
+\draw (3.4,0) rectangle (11.5,1.9);
+\draw (6.8,0) -- (6.8,1.9) (10.3,0) -- (10.3,1.9);
+\draw[dashed] (3.4,0.5) -- (11.5,0.5) (12.3,0.5) -- (12.9,0.5);
+\node at (5.1,1.2) {$VA_0$};
+\node at (8.55,1.2) {$V$};
+\node at (10.9,1.2) {$H'$};
+\node[anchor=east] at (3.3,1.2) {3088 rows: $H_1$};
+\node[anchor=east] at (3.3,0.25) {24 spare rows: $H_2$};
+\fill[blue!10] (3.4,2.15) rectangle (10.3,2.65);
+\draw (3.4,2.15) rectangle (11.5,2.65);
+\draw (6.8,2.15) -- (6.8,2.65) (10.3,2.15) -- (10.3,2.65);
+\node at (5.1,2.4) {$s$};
+\node at (8.55,2.4) {$e$};
+\node at (10.9,2.4) {$f$};
+\node[anchor=east] at (3.3,2.4) {solution, 6144 entries};
+\node[anchor=base] at (5.1,2.85) {LWE secret};
+\node[anchor=base] at (8.55,2.85) {LWE noise};
+\node[anchor=base] at (10.9,2.85) {padding};
+\draw[-Stealth] (11.65,1.2) -- (12.15,1.2);
+\draw (12.3,0) rectangle (12.9,1.9);
+\node[anchor=west] at (13.0,1.2) {right-hand side};
+\node[box] (a) at (1.65,-1.4) {\emph{New matrix:} add random combinations of the spare rows to the others};
+\node[box] (b) at (5.65,-1.4) {\emph{New solution:} permute the columns and change their signs};
+\node[box] (c) at (9.65,-1.4) {Return to the form of LWE by Gaussian elimination};
+\node[box] (d) at (13.65,-1.4) {Run the test and record whether it accepts};
+\draw[-Stealth] (a) -- (b);
+\draw[-Stealth] (b) -- (c);
+\draw[-Stealth] (c) -- (d);
+\end{tikzpicture}
+\caption{Above: the solver's system of equations. The random columns $H'$ and the padding $f$ are the solver's own additions. Below: one trial.}\label{fig:search}
+\end{figure}
+
+\subsection{Shuffling gives a new solution}
+The equation $3x+5y+2z=1$ has the small solution $(1,0,-1)$. If we reorder its coefficients and negate one, it reads $5x-2y+3z=1$ and has the solution $(0,1,1)$. The solver can similarly permute and negate the columns of its matrix. The solution, although unknown to the solver, is shuffled along with them and acquires new signs.
+
+However, no shuffle can change the \emph{counts}: how many entries are $0$, how many are $\pm1$, and so on. This is a concern because a test that accepts once in $2^{80}$ runs might accept only solutions with unusually many zeros, and no shuffle of a typical solution is one of those. Our remedy is to remove the unusual vectors from the scheme. Its small vectors will have counts that we prescribe, and will be drawn uniformly from all vectors with those counts. Then one solution with the right counts can be shuffled into every other.
+
+\subsection{Padding gives it the right counts}
+We do not want our change to the scheme to affect the assumption. The entries of an LWE instance are independent, which puts their chance of having exactly our counts at about~$2^{-19}$.
+
+The solver therefore starts from a slightly smaller instance, whose solution is 136 entries too short, and fills in the missing part. It appends 136 random columns to the matrix and chooses the 136 new entries of the solution, adjusting the right-hand side to match. These entries are the \emph{padding}, which is shuffled in with the original entries. For example:
+\begin{center}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+number of entries equal to & $0$ & $\pm1$ & $\pm2$ & $\pm3$ & total\\
+\midrule
+in the secret and noise of one instance & 1890 & 2801 & 1131 & 186 & 6008\\
+in the padding that fits it & 26 & 55 & 31 & 24 & 136\\
+\midrule
+in every small vector of the scheme & 1916 & 2856 & 1162 & 210 & 6144\\
+\bottomrule
+\end{tabular}
+\end{center}
+Some padding fits unless a count in the first row is already too large. The padding can be short because the counts vary only by about the square root of the length. Ours allows each count a margin of between one and two standard deviations, and 56\% of the instances can be completed.
+
+Not knowing the counts of its instance, the solver tries every padding. Order and signs are irrelevant, which leaves only the $437\,989$ ways to split 136 entries among four sizes. Before any guessing, it runs trials with each and keeps the most frequently accepted padding. This is not necessarily the one that fits, since other counts may do even better on the test. Nevertheless, every padded system has a true solution, so the solver can check its guesses with any padding that is accepted often enough. The one that fits only guarantees that there is such a padding.
+
+\subsection{Spare rows give a new matrix}
+The test might also accept only a few special matrices, possibly with no shuffle of our matrix among them. We guard against this with an instance that has 24 more equations than the test reads. In every trial the solver adds random combinations of these \emph{spare rows} $H_2$ to the other rows~$H_1$, on both sides of the equations, and then drops them. The new matrix is $H_1+BH_2$ for a uniform~$B$.
+
+The noise usually increases when LWE samples are added together. Our equations, by contrast, are exact and have the noise among their unknowns, so the solution is precisely what it was before. The spare rows do cost us something else: the solver has 24 more equations for those unknowns than the test has, which makes its problem slightly easier.
+
+These matrices are strongly dependent: comparing any two of them would reveal that their difference has rank at most~24. But the test has no memory of earlier trials, and it was fixed before the instance was drawn. We first study a test that looks at just one linear function of the matrix entries. As $B$ varies, this function is uniform, exactly as it is on new matrices, unless its coefficients in every row are orthogonal to all the spare rows. The probability of that coincidence is at most $q^{-24}\approx2^{-312}$. Fourier analysis writes every test as a combination of such simple ones. In this way we show that our matrices measure the acceptance probability as accurately as $2^{312}$ independent matrices would (Lemma~\ref{lem:mix}). That accuracy is ample for an event of probability~$2^{-80}$. Couteau, Melissaris and Sajith~\cite{CMS26} use a very similar argument for square systems without noise (Section~\ref{sec:limits}).
+
+\subsection{Rare events are cheap to count}
+We must toss a nearly fair coin about $1/p^2$ times to detect a bias $p$. On the other hand, after only about $1/p$ tosses we can tell a coin that shows heads with probability $p$ from one that never does. There is one rule behind both cases. For any coin, the square root of the number of heads varies by at most about a constant, so two probabilities $p_1$ and $p_0$ are distinguishable in roughly $1/(\sqrt{p_1}-\sqrt{p_0})^2$ tosses (Lemma~\ref{lem:votes}). We will state the theorem with square roots because of this rule.
+
+The solver compares $437\,989$ paddings, followed by seven guesses for each of the 2896 entries of the secret. Altogether it has fewer than $2^{19}$ candidates. To compare so many reliably, it gives each an average of about $38/p$ trials, for a total of $2^{24}/p$ trials. The other 11 of our 35 bits are lost in going from an attacker on the scheme to a test (Section~\ref{sec:encryption}).

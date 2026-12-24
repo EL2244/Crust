@@ -1,0 +1,59 @@
+The model gives the txid of transaction 797505b104b5fb840931c115ea35d445eb1f64c9279bf23aa5bb4c3d779da0c2, and the sighash on which its signature verifies.
+
+1. Weight of a sweep to one output (WU)
+
+inputs  separate  shared  saved | hybrid separate  shared  saved
+     1      6263    6347    -1% |            6444    6528    -1%
+     2     12312    6654    46% |           12674    7016    45%
+     5     30459    7575    75% |           31364    8480    73%
+    10     60704    9110    85% |           62514   10920    83%
+    20    121194   12180    90% |          124814   15800    87%
+    50    302664   21390    93% |          311714   30440    90%
+each further input: 307 WU
+each further hybrid input: 488 WU shared, or 1001 with its own 548-byte signature
+largest record: 13989 bytes, of which 8128 can be padding
+record for 20 inputs: 6469 bytes
+a block of stateful records, of 635 WU: at most 6299 verifications and 1549554 hashes
+a block of stateless records, of 5864 WU: at most 682 verifications and 1871408 hashes
+
+2. Failures of weakened rules; the proposed rule has none of them
+
+whole_tx    A coordinator spends a coin that the signer took for someone else's
+whole_tx    A signature for a leaf that needs a cosigner is moved to one that does not
+free_flags  A relay replaces references by copies of the record
+    (same txid and fee, 9110 -> 64424 WU)
+free_flags  A relay moves the record to another input
+any_key     A thief lists the victim's sighash in the thief's own record
+implicit    Defining an OP_SUCCESS opcode makes an invalid transaction valid
+implicit    Two SINGLE|ANYONECANPAY transactions under one key cannot be merged
+
+3. Limits of the proposed rule, and a spare leaf
+
+A script that repeats a key can have its witness inflated.
+So can an input for which a record lists a sighash that the transaction does not use.
+If a record appears twice, a relay can point a reference at either copy.
+A relay can copy a record into an element that no script checks, and point references at it.
+With a hybrid's SHRINCS key alone, an argument keeps its form, but a record can be padded (7016 -> 15112 WU).
+One record can sign two transactions, and publishing either one releases both.
+The same reference, key and sighash fail in a transaction without the record.
+502 checks against one record cost one verification.
+Each check of a reference is charged to its input's budget, so a short script cannot repeat it freely.
+A script can contain references, so an input with no arguments can have every record verified.
+Adding sharing to existing scripts would be a hard fork.
+A spare 2-of-2 leaf with a reserved key type gains sharing by soft fork. Valid before and after it:
+    both owners: True, True
+    someone who knows only the script: False, False
+    one owner alone: False, False
+    someone with both secrets but no signing key: True, False
+    With one signer, each further input takes 407 WU, of which the hash lock takes 68.
+    If old nodes limit arguments to 5974 bytes, a stateless record serves 4 inputs at most.
+
+4. Fuzzing. Accepted mutants are legitimate uses of NONE, SINGLE and ANYONECANPAY,
+   unless they are also counted to the right.
+
+                    mutants        accepted    unauthorized       malleated     chain split inputs interact
+proposed            1000000           18528               0               0               0               0
+implicit              50000             909               0               0              52             240
+whole_tx              50000            2293            1347             569               0               0
+free_flags            50000             959               0              12               0               0
+any_key               50000            1252             303              40               0               0

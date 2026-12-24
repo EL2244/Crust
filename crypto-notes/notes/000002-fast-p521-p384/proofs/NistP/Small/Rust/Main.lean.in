@@ -1,0 +1,34 @@
+import NistP.Small.Check.Crate
+import NistP.Small.Rust.Build
+import NistP.Small.Rust.Lowered
+import NistP.Small.Text.@CAP@
+namespace NistP.Small.Rust.@CAP@
+open Isa NistP.Word Isa.Word NistP.Edge NistP.Small.Text C@C@ Seam.@CAP@ Text.@CAP@
+set_option maxRecDepth 20000
+set_option exponentiation.threshold 700
+
+/-- For each cpu of the file, the words of the curve and its programs -/
+written compiled curves : List (ℕ × List ℕ × List ℕ) := @CPUS@.map fun cpu =>
+  let l := ((include_str "head-@F@.txt").splitOn "\n").map (·.splitOn " ")
+  let i := l.findIdx (·.head? == some s!"cpu{cpu}")
+  (cpu, (l[i]!.drop 1).map hex, l[i + 1]!.map hex)
+def head (cpu : ℕ) : List ℕ × List ℕ := (curves.lookup cpu).getD ([], [])
+def pad : ℕ := @PAD@
+def crate (driver : ℕ → String) (lowered := @ARCH@) : Program := program lowered "@MOD@" "@F@" "fastp_run_@F@" (heads ++ C.system) driver
+def text (cpu skew a n : ℕ) (shown := false) (lowered := @ARCH@) (more := 0) : Program :=
+  crate (fun o => caller (dump (cpu % 4096)) (head cpu).1 (head cpu).2 @PAD@ skew a n shown o more ++ shim "fastp_run_@F@" (runsFor (dump (cpu % 4096)) a (min n D.form.size)) Text.@CAP@.free (paces D cpu a)) lowered
+/-- The same, where runs leave zeros in the cells that they do not keep. -/
+def blank (cpu skew a n : ℕ) : Program := crate fun o => caller (dump (cpu % 4096)) (head cpu).1 (head cpu).2 @PAD@ skew a n true o ++
+  (shim "fastp_run_@F@" (runsFor (dump (cpu % 4096)) a n) Text.@CAP@.free (paces D cpu a)).replace "g(in, left);" "__builtin_memset(left, 0, 8 * MEMORY);"
+def writer (cpu skew i : ℕ) (lowered := @ARCH@) (more := 0) : Program :=
+  crate (fun o => preparer (dump (cpu % 4096)) (head cpu).1 (head cpu).2 @PAD@ skew i o more ++ Prep.shim (dump (cpu % 4096)) "fastp_run_@F@" i Text.@CAP@.free (Prep.paceOf cpu)) lowered
+def maker (cpu : ℕ) (room := curveRoom) (lowered := @ARCH@) : Program :=
+  crate (fun o => Init.maker (dump (cpu % 4096)) cpu @PAD@ (head cpu).2.length room o ++ twice (dump (cpu % 4096)) "fastp_run_@F@" Text.@CAP@.free (Prep.paceOf cpu)) lowered
+/-- Functions 4 to 7 with words that are too few by one, and the field of the curve. -/
+def short (cpu a : ℕ) (lowered := @ARCH@) : Program :=
+  let (D, n) := (dump (cpu % 4096), if a % 2 = 1 then peerRoom else keyRoom)
+  crate (fun o => ((if a < 6 then caller D (head cpu).1 (head cpu).2 @PAD@ 0 a 32 false o else preparer D (head cpu).1 (head cpu).2 @PAD@ 0 (3 * (a - 6)) o).replace "in[63]" "1").replace s!", {n}, 0, " s!", {n - 1}, 0, ") lowered
+def _root_.NistP.Small.Rust.@F@ : Build := ⟨"@F@", (crate · ·), @ARCH@, dump, head, pad, @CPUS@⟩
+written bare : Program := text @U0@ 0 3 32
+
+end NistP.Small.Rust.@CAP@

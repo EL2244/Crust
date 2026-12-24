@@ -1,0 +1,4 @@
+use auth::*; use prover::circuit::*;
+fn main() { for g in [&hypertree::TINY, &hypertree::FULL, &hypertree::WIDE, &hypertree::MAIN] { let mut c = Cx::native(); let (x, a) = (c.cd(&[1; 4]), c.ck(1)); auth_in(&mut c, g, false, &AuthWit::default(), &x, &a, &a, &a, &a); println!("authorization circuit, {} rows per signature: {:?}", g.rows() + 1, c.n);
+    for (set, twice) in (0..g.sets.len()).map(|s| (s, false)).chain((g.id > 2).then_some((0, true))) { let s = Single::new([1; 4], 0, Fw { g, set, twice }); let mut n: Vec<u64> = (0..100).map(|i| { assert!(auth_ok(g, &s.sign(&msg(&[i; 4], 0, 0)), &s.pol(), &[i; 4], 0, 0, 0, 0)); s.hashes().sign[0] }).collect(); n.sort();
+        println!("set {set}, twice {twice}: gen {} sign mean {} p99 {}, cache {} B", s.hashes().gen[0], n.iter().sum::<u64>() / 100, n[98], 16 * s.key.cache.len()); } } }

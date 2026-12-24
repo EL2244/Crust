@@ -1,0 +1,64 @@
+\section{One lap around the cipher}\label{sec:lap}
+The rest of Part~I deals with one fixed key, which we omit from the notation. An \emph{entry} is one input--output pair, either of a round function or of the cipher $E$. Entries that follow one encryption through consecutive rounds form a \emph{chain}. A chain may continue through the cipher's entry, which joins the ciphertext back to the plaintext. Joined up like this, a \emph{complete} chain is a cycle of thirteen round entries and one cipher entry (Figure~\ref{fig:cycle}).
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small]
+\chainring{13}{1.9}
+\chainarc{0}{13}
+\draw[line width=2pt,ciphercolor] (v13)--(v0);
+\foreach \i in {0,...,13}{\filldraw[fill=white] (v\i) circle (2pt);}
+\foreach \i in {1,...,13}{\node at ({90-\i*360/14}:1.45) {$F_{\i}$};}
+\node[ciphercolor] at (90:1.5) {$E$};
+\node[anchor=south west] at (v0) {plaintext $(x_0,x_1)$};
+\node[anchor=south east] at (v13) {ciphertext $(x_{13},x_{14})$};
+\node[right=3pt] at (v1) {$(x_1,x_2)$};\node[right=3pt] at (v2) {$(x_2,x_3)$};\node[right=3pt] at (v3) {$(x_3,x_4)$};
+\node[left=3pt] at (v12) {$(x_{12},x_{13})$};
+\end{tikzpicture}
+\caption{A complete chain. Each edge is an entry, and each vertex is a state of the cipher.}\label{fig:cycle}
+\end{figure}
+
+A classical simulator keeps a table of round entries and answers new queries at random. But thirteen random answers would not agree with $E$. This forces the simulator to stay ahead of the attacker: when a chain grows long enough, the simulator \emph{completes} it. It consults $E$ and chooses the missing entries, which the attacker has not yet seen, so as to close the cycle. Its table only grows.
+
+\subsection{The test}
+The \emph{lap} is our name for the following computation. The attacker picks a random plaintext $(x_0,x_1)$ and copies it into a work register. For $i=1,\dots,13$ she XORs $F_i$ of the right half into the left half and swaps the halves, each time overwriting $(x_{i-1},x_i)$ with $(x_i,x_{i+1})$. Then she XORs $E(x_0,x_1)$ into the register. In the real world this sets the register to zero and puts everything back as it was before the lap.
+
+So if she puts a qubit into an equal superposition of $0$ and $1$ and runs the lap when it is $1$, the qubit comes out undisturbed. (Her way of switching a query off in one branch is to have the answer XORed into a register in uniform superposition, which no XOR changes.) In the ideal world the simulator must not only produce the zero but also finish in the same state in both branches. If it finishes in different states, it is entangled with the qubit in a way she can detect. The last query does not even reach the simulator, which must therefore have cleaned up by the thirteenth.
+
+A simulator fails this test if its table only grows, and also if it has no table. A simulator without memory amounts to thirteen fixed functions. Their description has $13nN$ bits, compared with about $2nN^2$ for a random permutation of the blocks. Functions with so short a description cannot agree with $E$ on most plaintexts. Every construction of a large random object from a small one faces this dilemma. It led Carstens, Ebrahimi, Tabia and Unruh to argue that neither iterated hash functions nor Feistel networks are quantum indifferentiable \cite[Section~3]{CETU18}. Their argument concerns simulators that make no error at all. It relies on a conjecture about quantum measurements, to which Czajkowski and Grilo give a counterexample \cite{CG21}.
+
+\subsection{Seeing that a word has been erased}
+Zhandry, working on hash functions, found a sort of memory that is able to forget \cite{Zha19}. A quantum simulator can draw a random word $v$ by preparing the uniform superposition of all words. A query sends the attacker a copy and puts their two registers in the state on the left. She can \emph{erase} her copy with a second query, which XORs $v$ into it again to produce the state on the right:
+\[\frac1{\sqrt N}\sum_v\ket v\ket v,\qquad\qquad\Bigl(\frac1{\sqrt N}\sum_v\ket v\Bigr)\ket0 .\]
+The simulator can distinguish these states with a \emph{uniformity test} on its own register. It applies a Hadamard gate to each qubit and compares the result with zero. The second state always passes, whereas the first passes with probability $1/N$. When a word passes, its value is not known to anyone, so the simulator can discard it, and redraw it if it is ever wanted again. The attacker cannot erase her copy without a query. If she measures it or throws it away, the word keeps failing the test, and for our purposes she still knows it.
+
+A \emph{compressed oracle} runs this test reversibly after each query and drops an entry whose output passes. The set of remaining entries is its \emph{database}. If the attacker has kept only part of an answer, such as one bit, the result is a superposition of databases with and without that entry. No matter what she does, the oracle imitates a random function perfectly. This entitles us to suppose that the real world keeps a database of the round functions. By the work of Carolan and Kim on permutations \cite{Car26,Kim26}, we may also suppose, up to a small error, that $E$ keeps a database of cipher entries.
+
+\subsection{The rule}
+Our simulator, like a classical one, completes chains. It learns from uniformity tests when it can take them down again. Its table, together with the entries of $E$, will be called the \emph{ideal database}. The simulator maintains the following rule.
+\begin{quote}
+The ideal database is the smallest one that accounts for what the attacker knows now, and in which every chain with four or more round entries is complete.
+\end{quote}
+
+Figure~\ref{fig:lap} follows the rule through the lap. After $i$ rounds the attacker holds two things that the database must connect: the plaintext and the state $(x_i,x_{i+1})$. The connection runs through $F_1,\dots,F_i$ in the real world, but in the ideal world it can run either way round the cycle. During the first three rounds the direct way is short and is the only part stored. From the fourth round to the ninth, both ways have at least four round entries, so the chain is complete. After the tenth, the way through $F_{11},F_{12},F_{13}$ and $E$ is down to three, and the simulator deletes the other ten. After the thirteenth, the connection shrinks to the cipher entry and the simulator's table is empty. The lap ends with the attacker's last query, which removes even the cipher entry.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small]
+\node[anchor=east] at (-1.2,0) {real};\node[anchor=east] at (-1.2,-2.3) {ideal};
+\foreach \k [count=\c from 0] in {3,4,9,10,13}{
+\node at (2.65*\c,1.35) {after round $\k$};
+\begin{scope}[shift={(2.65*\c,0)}]
+\chainring{13}{0.9}\chainarc{0}{\k}
+\fill (v0) circle (2.6pt);\fill (v\k) circle (2.6pt);
+\end{scope}
+\begin{scope}[shift={(2.65*\c,-2.3)}]
+\chainring{13}{0.9}
+\ifnum\k=3 \chainarc{0}{3}\fi
+\ifnum\k=4 \chainarc{0}{13}\fi
+\ifnum\k=9 \chainarc{0}{13}\fi
+\ifnum\k=10 \chainarc{10}{13}\fi
+\ifnum\k>3 \draw[line width=2pt,ciphercolor] (v13)--(v0);\node[ciphercolor] at (90:0.58) {$E$};\fi
+\fill (v0) circle (2.6pt);\fill (v\k) circle (2.6pt);
+\end{scope}}
+\end{tikzpicture}
+\caption{The two databases during the lap, drawn on the cycle of Figure~\ref{fig:cycle}. Heavy edges are stored. The dots mark what the attacker holds.}\label{fig:lap}
+\end{figure}

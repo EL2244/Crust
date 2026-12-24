@@ -1,0 +1,71 @@
+import Isa.Kernel.Eval
+import NistP.Kernel.Ours
+import NistP.Routines.Adx521.MulPlain
+import NistP.Routines.Adx521.Mul
+import NistP.Cores.Glue.Find
+import NistP.Cores.Common.Spec
+/-! # The table lookups of [k]P, on residues -/
+namespace NistP.Routines.Adx521.Mul
+open NistP.Cores Isa NistP.Arith NistP.Arith.Net NistP.Word Isa.Word
+
+def tight : List Int := List.replicate 9 (2 ^ 58 + 2 ^ 7)
+
+def lookIn : Side where
+  words := (List.range 64).flatMap fun j => upTo (9 * j) tight
+  sums := []
+  elems := ((List.range 64).map fun j => limbs 58 (9 * j) 9) ++ (List.range 11).map fun j => [(576 + j, 1)]
+
+def lookOut : Side where
+  words := (List.range 87).flatMap fun i => upTo (18 * i) tight ++ upTo (18 * i + 9) tight
+  sums := []
+  elems := (List.range 174).map fun j => limbs 58 (9 * j) 9
+
+glue picks params521.p [⟨carry.inp, carry.out, .call 4⟩] lookIn lookOut (plain true)
+
+def pickSteps : List FStep := (List.range 87).flatMap fun i =>
+  [⟨Glue.pickId (6 * (i % 8) + 1) 6, .var (64 + i / 8) :: (List.range 64).map fun v => .var (2 * entryOf v), 75 + 2 * i, 1⟩,
+   ⟨Glue.pickId (6 * (i % 8) + 1) 6, .var (64 + i / 8) :: (List.range 64).map fun v =>
+      ⟨[(2 * entryOf v + 1, if 32 ≤ v then 1 else -1)], 0⟩, 76 + 2 * i, 1⟩, ⟨0, [.var (76 + 2 * i)], 249 + i, 1⟩]
+
+theorem picks_eq : pickSteps.all picks.steps.contains ∧ picks.res = (List.range 174).map fun j => Lin.var (if j % 2 = 0 then 75 + j else 249 + j / 2) := by
+  kernel_decide
+
+/-- Arguments: 32 entries, 11 words of digits.  Results: 87 entries. -/
+def Look (a b : List (ZMod params521.p)) : Prop :=
+  ∀ i < 87, let v := ((a.getD (64 + i / 8) 0).val >>> (6 * (i % 8) + 1)) % 2 ^ 6
+    b.getD (2 * i) 0 = a.getD (2 * entryOf v) 0 ∧
+      b.getD (2 * i + 1) 0 = if 32 ≤ v then a.getD (2 * entryOf v + 1) 0 else -a.getD (2 * entryOf v + 1) 0
+
+theorem look_meets : Meets params521.p lookIn lookOut (look.eval calls) Look := by
+  have h := (@picks.meets calls (fun _ a b => b = carry.chain.eval a) fun
+    | 0, _, rfl => by rw [show Glue.Src.fn calls (.call 4) = code.carry.fn.eval calls from funext fun x => (implements 4 _ rfl x).1]; exact (carry.refines _).meets
+    | _ + 1, _, h => nomatch h).mono (S := Look) ?_
+  · intro x hx
+    have := side_congr (d := lookIn) (n := 587) (by kernel_decide) (fun j hj => pad_getD hj x) params521.p
+    rw [look_eq, this.2]; exact h _ (this.1 hx)
+  rintro a b ha - ⟨v, hv, hs, rfl⟩ i hi w
+  replace hs := fun s h => hs s (List.contains_iff_mem.1 (List.all_eq_true.1 picks_eq.1 s h))
+  rw [picks_eq.2]
+  have hl : a.length = 75 := ha
+  have av : ∀ j, j < 75 → a.getD j 0 = v j := fun j hj => by
+    rw [hv]; simp [List.getD_eq_getElem?_getD, hl, hj]
+  have hw : w < 64 := Nat.mod_lt _ (by decide)
+  have he : entryOf w < 32 := by unfold entryOf; split <;> omega
+  have h1 := hs _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_cons_self⟩)
+  have h2 := hs _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_cons_of_mem _ List.mem_cons_self⟩)
+  have h3 : [v (249 + i)] = carry.chain.eval [(Lin.var (76 + 2 * i)).eval v] := hs _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, .tail _ (.tail _ (.head _))⟩)
+  replace h3 : v (249 + i) = v (76 + 2 * i) := by
+    obtain ⟨_, e, h⟩ := carry.steps ((Lin.var (76 + 2 * i)).eval v)
+    rw [h, e, Lin.eval_var] at h3; exact List.head_eq_of_cons_eq h3
+  simp only [FStep.Holds, Glue.withPick_pick (show 6 < 128 by decide), Glue.Pick, List.map_cons, List.tail_cons,
+    List.headD_cons, Lin.eval_var, ← av _ (show 64 + i / 8 < 75 by omega), List.range'_one, List.map_nil,
+    List.cons.injEq, and_true] at h1 h2
+  rw [show _ % 2 ^ 6 = w from rfl] at h1 h2
+  rw [av _ (show 2 * entryOf w < 75 by omega), av _ (show 2 * entryOf w + 1 < 75 by omega)]
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hw, Option.map_some, Option.getD_some,
+    List.getElem?_range (show 2 * i < 174 by omega), List.getElem?_range (show 2 * i + 1 < 174 by omega), Lin.eval_var] at h1 h2 ⊢
+  rw [if_pos (by omega), if_neg (by omega), show (2 * i + 1) / 2 = i by omega, h3, h2]
+  refine ⟨h1, ?_⟩
+  split <;> simp [Lin.eval, linSum]
+
+end NistP.Routines.Adx521.Mul

@@ -1,0 +1,353 @@
+\section{Formal Definitions of the Games}\label{app:games}\suppressfloats[t]
+\newcommand{\pr}[2]{\procedure[codesize=\scriptsize,bodylinesep=0pt]{\scriptsize #1}{#2}}
+\newcommand{\gbox}[1]{\begin{pchstack}[boxed,center,space=0.8em]#1\end{pchstack}}
+\newcommand{\gcol}[1]{\begin{pcvstack}[space=0.5em]#1\end{pcvstack}}
+
+The games of \cref{sec:defs} are written out in this appendix as \repofile{lean/Sylvanite/Spec/Final} states them: for an arbitrary scheme on byte strings, and under either model of $\Hash{}$. The appendix goes on to compare them with the published games, to instantiate the syntax with \Sylvanite, and to catalogue the attacks that we prove on weakened schemes.
+
+\subsection{Syntax and Notation}\label{app:defs}
+\Cref{tab:notation} is a glossary of the symbols that occur in the games and in the bounds.
+
+\begin{table}[tp]\centering\footnotesize
+\caption{Symbols used in the games and bounds. A superscript $\qq$ denotes the QROM form of a term. In a list of Lean names, the later names have the prefix of the first.}\label{tab:notation}
+\let\small\scriptsize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright}p{.25\textwidth} >{\raggedright}X >{\raggedright\arraybackslash}p{.27\textwidth}@{}}\toprule
+Symbol & Meaning & Lean\\\midrule
+$\lambda$; $\kap$ & level, \val{lam} bits; $2^{-\val{spec.digest_bits}}$, the probability of a given digest & \\
+$\qH$ & hash queries made by the adversary & \lean{Count.hash}\\
+$u, q_{\mathsf U}, \qE, q_{\mathsf D}, \qV, q_{\mathsf W}, q_{\mathsf C}$ & calls at the servers: \orc{Key}, \orc{Upkeep}, \orc{Eval}, \orc{Value} (direct), \orc{Check} (verify), \orc{Session} or \orc{Start} (watched), \orc{Finish} (relayed) & \lean{Count.key}, \texttt{\scriptsize upkeep, eval, value, check, session, close}\\
+$q_{\mathsf L}, \qS, \qF$; $\rej$ & calls at the clients: \orc{Load}, \orc{Start}, \orc{Finish}; limit on rejected responses & \lean{Count.load}, \texttt{\scriptsize start, finish; R}\\
+$T \ge T^*$ & hash calls, including those of the honest parties & \texttt{\scriptsize T}, \lean{Count.work}\\
+$\eps{ses}$, $\pmax$, $\Kl$ & distance per session; error probability of the checks; loss on the assumptions & $2^{-\texttt{b}}$, $2^{-\texttt{e}}$, \lean{Numbers.K}\\
+$\eps{cl}(n')$; $\eps{srv}$ & cost of simulating $n'$ client sessions; bound for the servers & \lean{Final.Numbers.client}, \texttt{\scriptsize server}\\
+$\Adv{hard}$; $\qP$ & summed advantages against Module-LWE and the PRF; PRF queries & \lean{Final.assumed}\\
+$\nout$; $\qG, \pG$; $n_{\mathsf t}$ & outputs per request; guesses, mass of $\qG + 1$ passwords; minimum size of the UNLINK challenge set & \lean{Final.Scheme.nOut}; \texttt{\scriptsize g, p; m}\\
+$\mathcal O$; $\varphi$, $\Tphi$, $\eps{sp}$ & fixed hash function; permutation, its calls and blocks, error of the sponge & \texttt{\scriptsize O}; \texttt{\scriptsize N}, \lean{Final.slack}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{definition}[Syntax; \leanfile{Spec/Final/Scheme.lean}]\label{def:syntax}
+A scheme is specified by a number $\nout$ of inputs and outputs per request and by the algorithms below, all of which can query $\Hash{}$. The symbol $\bot$ signals failure.
+\begin{itemize}[leftmargin=*]
+\item $\KeyGen(\mathsf{seed}) \to (\sk, \pk)$ generates a key pair, and $\sk$ determines a \emph{key reference} $\kref$. $\alg{Derive}(\mathsf{master}, \mathsf{label}) \to \mathsf{seed}$ derives seeds.
+\item $\Validate(\pk, [\kref]) \to \ck$ checks a public key and, if one is given, its reference. $\alg{Shorten}(\pk) \to \mathsf{sh}$ strips the proof from the key, and $\alg{Load}(\mathsf{sh}, \kref) \to \ck$ checks no proof.
+\item $\Blind(\ck, \tg, \inps) \to (\req, \st)$, $\BlindEval(\sk, \tg, \req) \to \resp$ and $\Finalize(\st, \resp) \to (\outs, \st')$ make up a session on a public tag and a list of inputs.
+\item $\Evaluate(\sk, \tg, \inp) \to \out$ computes an output directly, $\alg{Verify}(\sk, \tg, \inp, \out)$ tests an output, and $\alg{Upkeep}(\sk) \to \pk$ reloads a key from storage.
+\end{itemize}
+Requests that agree on $\mathsf{id}(\req)$ are counted as one. $\mathsf{F}(\pk, \kref, \tg, \inp)$ is the function defined by a public key, and no party computes it. With the exception of \alg{Derive}, \alg{Shorten} and $\mathsf{F}$, the algorithms also return a \emph{leakage} $\lk$, which goes to the adversary.
+\end{definition}
+\Sylvanite (\cref{app:instance}) takes $\mathsf{id}(\req)$ to be the ciphertext and makes a second call to \Finalize on the same state fail. The leakage of a call \emph{without traces} is whether it returned and whether \Blind refused its input. \emph{With traces} (\cref{thm:traced}), a call that returns also leaks its trace, which lists branches, indices, operands of variable-time operations, allocation sizes, calls and declassified values (\cref{sec:code}).
+
+The \emph{client key} $\ck$ is a public key as a client has loaded it, and $\kref(\cdot)$ gives the reference of a secret key or a client key. The figures index lists from $0$ and start them empty; $\mathit{List}[i] = \bot$ if $i$ is out of range, and $\app$ appends to a list. An answer of the honest parties has leakage $[\,]$ exactly when its call ran no algorithm. Queries to $\Hash{}$, and in the QROM actions on its register, are open to the adversary at any time.
+
+\subsection{Games with Honest Clients}\label{app:clients}
+The games of this subsection pit a malicious server against the honest clients of \cref{fig:clients} (\leanfile{Spec/Final/Client.lean}), with oracles to load a key (\orc{Load}), to start a session (\orc{Start}) and to finish it (\orc{Finish}), on keys, tags, inputs and responses that the server selects. Rejected responses are tallied on one counter shared by all clients, and no client finalises from the moment the tally reaches $\rej \in \mathbb{N} \cup \{\infty\}$. The core crate delegates this counter, and the record of validated references, to the application (assumption A5 in \cref{tab:hyp}). The winning conditions are stated on lists that the oracles maintain. In $\mathit{Val}$ go the validated keys, in $\mathit{Sht}$ the loaded short keys, in $\mathit{Pin}$ pairs of a requested reference with the reference obtained, and in $\mathit{Acc}$ the accepted outputs.
+
+\begin{figure}[tp]
+\gbox{\gcol{
+\pr{$\orc{Load}(\pk, r)$, $r$ a reference or $\bot$}{(\lk, \ck) \gets \Validate(\pk, r);\ \mathit{Cks} \app \ck \\ \pcif \ck = \bot: \pcreturn ([\lk], \bot) \\ \mathit{Val} \app (\kref(\ck), \pk) \\ \pcif r \ne \bot: \mathit{Pin} \app (r, \kref(\ck)) \\ \pcreturn ([\lk], \kref(\ck))}
+\pr{$\orc{Load}(\mathsf{sh}, r)$}{\pcif (r, \cdot) \notin \mathit{Val}: \mathit{Cks} \app \bot;\ \pcreturn ([\,], \bot) \\ (\lk, \ck) \gets \alg{Load}(\mathsf{sh}, r);\ \mathit{Cks} \app \ck \\ \pcif \ck = \bot: \pcreturn ([\lk], \bot) \\ \mathit{Sht} \app (\kref(\ck), \mathsf{sh});\ \mathit{Pin} \app (r, \kref(\ck)) \\ \pcreturn ([\lk], \kref(\ck))}
+}\gcol{
+\pr{$\orc{Start}(i, \tg, \inps)$}{\pcif \mathit{Cks}[i] = \bot: \mathit{Ses} \app \bot;\ \pcreturn ([\,], \bot) \\ (\lk, o) \gets \Blind(\mathit{Cks}[i], \tg, \inps) \\ \pcif o = \bot: \mathit{Ses} \app \bot;\ \pcreturn ([\lk], \bot) \\ (\req, \st) \gets o;\ \mathit{Ses} \app ((\kref(\mathit{Cks}[i]), \tg, \inps), \st) \\ \pcreturn ([\lk], \req)}
+\pr{$\orc{Finish}(j, \resp)$}{\pcif \mathit{Ses}[j] = \bot \vee \mathit{rej} \ge \rej: \pcreturn ([\,], \bot) \\ (a, \st) \gets \mathit{Ses}[j];\ ((\lk, \outs), \st') \gets \Finalize(\st, \resp) \\ \mathit{Ses}[j] \gets (a, \st') \\ \pcif \outs = \bot: \mathit{rej} \mathrel{+}= 1 \ \pcelse \mathit{Acc} \app (a, \outs) \\ \pcreturn ([\lk], \outs)}
+}}
+\caption{The client oracles. The game does not itself prevent a session from being finalised twice; a second use of a state is refused by \Finalize.}\label{fig:clients}\label{fig:oracles}
+\end{figure}
+
+\paragraph{Verifiability, uniqueness and key soundness.} These games are won or lost according to the lists as they stand when $\adv$ halts.
+
+\begin{definition}[Verifiability, uniqueness, key soundness]\label{def:ver}
+$\Adv{ver}_{\rej}$ is the probability that some accepted output either is missing or differs from $\mathsf{F}(\pk, \kref, \tg, \inp)$, with $\pk$ the first key validated under $\kref$, the reference of the session. $\Adv{uniq}_{\rej}$ is the probability that some $(\kref, \tg, \inp)$ has two accepted outputs that differ. $\Adv{key}$ is the probability that an accepted key has a reference other than the one the client asked for, that a validated key has no key witness, that two different validated keys have a reference in common, or that a loaded short key is not the short form of the key validated under its reference.
+\end{definition}
+VER (\lean{Scheme.verifAdv}) regards an undefined value of $\mathsf F$ as different and grants $\adv$ a win in two more cases: no key was validated under $\kref$, or $|\outs| \ne |\inps|$. UNIQ (\lean{Scheme.uniqAdv}) permits the two outputs to stem from the same entry of $\mathit{Acc}$. KEY (\lean{Scheme.keyAdv}) runs with $\rej = \infty$ and checks each key against the first entry of $\mathit{Val}$ for its reference.
+
+\paragraph{Privacy.} A challenge $(i_0, i_1, \inps_0, \inps_1)$ on a single tag is \emph{fair} if the loaded keys $i_0, i_1$ share a reference and the two lists match in length, entry by entry. The oracles refuse any challenge that is not fair.
+
+\begin{definition}[Privacy; oracles in \cref{fig:clientgames,fig:servers}]\label{def:priv}
+In the first three games the advantage is that of $\adv$ between $b = 0$ and $b = 1$, where one bit $b$ serves all challenges, however many $\adv$ poses. For batches it is taken between two worlds. UNLINK has a single challenge and is measured by the probability of winning.
+\begin{itemize}[leftmargin=*]
+\item \emph{Request privacy}, $\Adv{priv}$: \orc{Start}, if its challenge is fair, runs on $(i_b, \inps_b)$; \orc{Finish} outputs only the verdict; and $\rej = \infty$.
+\item \emph{POPRIV2}, $\Adv{popriv2}_{\rej}$: \orc{Req} takes a fair challenge and opens sessions on $(i_b, \inps_b)$ and on $(i_{1-b}, \inps_{1-b})$; $\adv$ answers each session separately, sees its verdict, and obtains $(\outs_0, \outs_1)$ after both have accepted.
+\item \emph{POPRIV1}, $\Adv{popriv1}$: the game uses the honest servers and their \orc{Corrupt} oracle; \orc{Trans} takes lists of equal lengths, runs sessions with revealed outputs on $\inps_b$ and on $\inps_{1-b}$, and returns both transcripts, as well as $(\outs_0, \outs_1)$ if both exist.
+\item \emph{Batches}, $\Adv{batch}_{\rej}$: $\adv$ describes several worlds, of which the clients run one, and $\adv$ sees the single outputs on which the worlds agree.
+\item \emph{UNLINK}: inputs are drawn from a fixed family of distributions, indexed by reference, tag and a \emph{context} that $\adv$ chooses; $\adv$ lists at least $n_{\mathsf t}$ unseen outputs, receives the \emph{token} (input and output) of a hidden one among them, then the tokens of the others, shuffled, and wins if it identifies the hidden one.
+\end{itemize}
+\end{definition}
+\Cref{fig:clientgames} shows the oracles of request privacy and of POPRIV2, while POPRIV1 is played on the servers of \cref{app:servers}. The next two paragraphs describe the oracles of the batch game and of UNLINK. The simulated client in the figure runs a client simulator $\mathcal X$ (\cref{def:sim}). Its $\mathsf{start}$ generates the request, its $\mathsf{finish}$ returns the deviations, and its $\mathsf F_\delta$ computes the outputs.
+
+\begin{figure}[tp]
+\gbox{\gcol{
+\pr{Both games: $\orc{Load}(\cdot)$}{(\mathit{Lk}, r) \gets \orc{Load}(\cdot);\ \mathit{Ref} \app r;\ \pcreturn (\mathit{Lk}, r)}
+\pr{$\mathsf{fair}(i_0, i_1, \inps_0, \inps_1)$}{\mathit{Ref}[i_0] = \mathit{Ref}[i_1] \ne \bot \wedge \mathsf{len}(\inps_0) = \mathsf{len}(\inps_1)}
+\pr{PRIV$^b$: $\orc{Start}(i_0, \tg, \inps_0, i_1, \inps_1)$ (\lean{Scheme.privAdv})}{\pcif \neg\mathsf{fair}: \pcreturn ([\,], \bot) \\ \pcreturn \orc{Start}(i_b, \tg, \inps_b)}
+\pr{PRIV$^b$: $\orc{Finish}(j, \resp)$}{(\mathit{Lk}, \outs) \gets \orc{Finish}(j, \resp);\ \pcreturn (\mathit{Lk}, \outs \ne \bot)}
+\pr{POPRIV2$^b$: $\orc{Req}(i_0, i_1, \tg, \inps_0, \inps_1)$ (\lean{Scheme.popriv2Adv})}{\pcif \neg\mathsf{fair}: \pcreturn (([\,], \bot), ([\,], \bot)) \\ \pcreturn (\orc{Start}(i_b, \tg, \inps_b), \orc{Start}(i_{1-b}, \tg, \inps_{1-b}))}
+}\gcol{
+\pr{POPRIV2$^b$: $\orc{Fin}(j, c, \resp)$, $c \in \{0, 1\}$}{(\mathit{Lk}, \outs) \gets \orc{Finish}(2j + c, \resp) \\ \pcif \outs \ne \bot: \mathit{Out}[2j + c] \gets \outs \\ \pcreturn (\mathit{Lk}, \outs \ne \bot, \\ \t \mathsf{both}(\mathit{Out}[2j + b], \mathit{Out}[2j + 1 - b]))}
+\pr{Simulated $\Blind(\ck, \tg, \inps)$}{(\lk, o) \gets \mathcal{X}.\mathsf{start}(\ck, \tg, \mathsf{len}(\inps)) \\ \text{add } (\ck, \tg, \inps) \text{ to the state in } o;\ \pcreturn (\lk, o)}
+\pr{Simulated $\Finalize(((\ck, \tg, \inps), \st), \resp)$}{((\lk, \boldsymbol\delta), \st') \gets \mathcal{X}.\mathsf{finish}(\st, \resp) \\ \pcif \boldsymbol\delta = \bot: \outs \gets \bot \\ \pcelse \out_j \gets \mathcal{X}.\mathsf{F}_{\mathit{exact}\,?\,1\,:\,\delta_j}(\ck, \tg, \inp_j) \\ \t \text{for } j < \min(|\inps|, |\boldsymbol\delta|) \text{, with } \bot \text{ read as empty} \\ \pcreturn ((\lk, \outs), ((\ck, \tg, \inps), \st'))}
+}}
+\caption{The oracles of request privacy and POPRIV2, and the simulated client. $\mathsf{len}$ lists lengths, and $\mathsf{both}$ is as in \cref{fig:servers}. Calls that are not fair do not use up a session number.}\label{fig:clientgames}
+\end{figure}
+
+\paragraph{Batches (\leanfile{Spec/Final/Batch.lean}).} The adversary describes $n_{\mathsf w}$ worlds, of which the clients run world $b$. A call $\orc{Start}(\kref, \tg, (i_a, \inps_a)_{a})$ is refused unless $\mathit{Ref}[i_a] = \kref$ and $\mathsf{len}(\inps_a) = \mathsf{len}(\inps_0)$ for every world $a$, and otherwise runs $\orc{Start}(i_b, \tg, \inps_b)$. A call refused in this way does not use up a session number. \orc{Finish} returns the leakage and the verdict and stores the outputs. $\orc{Reveal}((j_a, c_a)_a)$ takes a session and a position for each world. It returns output $c_b$ of session $j_b$ if every session $j_a$ has accepted and the reference, tag and input at position $c_a$ in world $a$ exist and equal those of world $0$, and it returns $\bot$ otherwise. $\Adv{batch}_{\rej}$ is the advantage in distinguishing any two worlds $b, b' < n_{\mathsf w}$.
+
+\paragraph{UNLINK (\leanfile{Spec/Final/Unlink.lean}).} The game takes as a parameter a family $D$ of distributions on inputs, fixed before play and indexed by triples $(\mathit{Ref}[i], \tg, \mathit{ctx})$ that we refer to as \emph{heads}. $\orc{Start}(i, \tg, \mathit{ctx})$ opens a session whose $\nout$ inputs are independent draws from the distribution of its head, and \orc{Finish} returns the leakage and the verdict. Outputs have \emph{places} as addresses, place $a$ being position $a \bmod \nout$ of session $\lfloor a/\nout \rfloor$. A place is \emph{open} if its session has accepted and its token has not yet been revealed. Calling $\orc{Show}(a)$ on an open place returns its token and closes the place. The first valid \orc{Challenge} call submits at least $n_{\mathsf t}$ distinct open places, all with the same head. The challenger closes these places and selects one uniformly. Its reply is the token of the selected place, followed by the tokens of the other submitted places in uniformly random order, and $\adv$ wins by outputting the selected place.
+
+\paragraph{Client simulation.} The proofs of privacy and verifiability move from the real clients to simulated clients, whose inputs serve only to compute the outputs.
+
+\begin{definition}[Client simulation]\label{def:sim}
+A client simulator $\mathcal{X}$ produces the leakage and the request from $(\ck, \tg)$ and the input lengths; from $\resp$ it produces the leakage and either $\bot$ or a \emph{deviation} $\delta_j$ for each output. It has query access to $\Hash{}$ and does not program it. The simulator fixes functions $\mathsf{F}_{\delta}(\ck, \tg, \inp)$ such that $\mathsf{F}_1(\ck, \cdot, \cdot) = \mathsf{F}(\pk, \kref, \cdot, \cdot)$ for a validated key and its short form. The simulated client outputs $\mathsf{F}_{\delta_j}(\ck, \tg, \inp_j)$, which is empty where undefined, and the \emph{exact} simulated client sets $\delta_j = 1$. $\Adv{sim}_{\rej}$ and $\Adv{xsim}_{\rej}$ are the advantages between real clients and simulated or exact ones when outputs are revealed.
+\end{definition}
+The adversary of the game SIM (\lean{Scheme.simAdv}) interacts with one of two kinds of client, those of the scheme or those whose \Blind and \Finalize are the simulated ones of \cref{fig:clientgames}, and ends by outputting a bit. A simulator \emph{names} the function (\lean{ClientSim.Names, ClientSim.NamesShort}) if, for any fixed $\Hash{}$, its $\mathsf{F}_\delta$ is deterministic and its $\mathsf{F}_1$ is as the definition requires.
+
+Simulation hides nothing that $\ck$ records about how the key was loaded, as the simulator is given $\ck$. Passing from simulation to the other games relies on a law of the scheme (\lean{Scheme.LoadsAlike}). The law says that for any fixed $\Hash{}$, if $\Validate(\pk, \cdot)$ returns $\ck$, then every other validation of $\pk$ yielding the reference of $\ck$ returns $\ck$ as well, and so does \alg{Load} on the short form of $\pk$ under that reference whenever it returns a key. A toy client whose request shows the form of its key has exact simulation without error and keys bound to their references, while it loses request privacy, POPRIV2 and the batch game (\lean{byForm_simulated, byForm_key}; \cref{tab:flaws}).
+
+\paragraph{Target clients (\leanfile{Spec/Final/Crowd.lean}).} The model behind \cref{thm:priv}(v) and \cref{thm:ver}(iv) equips $\adv$ with a second copy of the client oracles, run with $\rej = \infty$, and charges calls to that copy as hash queries (\lean{Model.among}). The clients of the game itself are the \emph{target} clients, and those of the copy are the others. Separate lists in the copy mean that no output of a target client is compared with that of another client, and that a target client loads a short key only under a reference that some target client has validated. Whether a client is a target is fixed when it loads its key, and every side of a challenge, the challenge set of UNLINK included, belongs to a target client.
+
+\subsection{Games with Honest Servers}\label{app:servers}
+A malicious client plays these games against the honest servers of \cref{fig:servers} (\leanfile{Spec/Final/Server.lean}) and may call their oracles in any order. \orc{Session} runs a session, observed by the adversary, between an honest client and the server. \orc{Start} and \orc{Finish} run an honest client; the adversary \emph{relays} its messages and learns only the verdict. The winning conditions depend on the \emph{bookkeeping}, which is determined by the calls and their answers and includes the following:
+\begin{itemize}
+\item a counter $\cnt[i, \tg]$ of answered requests, which skips any request repeating an earlier answered one or an honest client's request;
+\item the list $\mathit{Cor}$ of corrupted keys;
+\item the list $\mathit{Giv}$ of inputs passed to \orc{Value} or used in a session with revealed outputs, including inputs whose call went unanswered;
+\item the list $\mathit{Tst}$ of tested inputs.
+\end{itemize}
+If the key does not exist, a call runs no algorithm and returns $[\,]$ with $\bot$ or $0$; the bookkeeping is updated all the same, and \orc{Start} still uses up a session number. The \emph{origin} of a key is the argument $\mathit{orig}$ of the call to \orc{Key} that created it: $\bot$ for a fresh seed, or $(j, \mathsf{label})$ if its seed is derived from master $j$. $D_{\mathsf{seed}}$, $D_{\mathsf{master}}$ and $D_{\out}$ are the distributions of seeds, masters and ideal outputs (\cref{app:instance}).
+
+\begin{figure}[tp]
+\gbox{\gcol{
+\pr{$\orc{Key}(\mathit{orig})$}{\pcif \mathit{orig} = \bot: \mathsf{seed} \sample D_{\mathsf{seed}} \\ \pcif \mathit{orig} = (j, \mathsf{label}): \\ \t \pcif (j, \mathsf{label}) \in \mathit{Lab}: \mathit{Keys} \app \bot;\ \pcreturn ([\,], \bot) \\ \t \pcif \mathit{Mst}[j] = \bot: \mathit{Mst}[j] \sample D_{\mathsf{master}} \\ \t \mathsf{seed} \gets \alg{Derive}(\mathit{Mst}[j], \mathsf{label});\ \mathit{Lab} \app (j, \mathsf{label}) \\ (\lk, o) \gets \KeyGen(\mathsf{seed});\ \mathit{Keys} \app o \\ \pcreturn ([\lk], o = (\sk, \pk)\ ?\ (\pk, \kref(\sk)) : \bot)}
+\pr{$\orc{Corrupt}(i)$}{\pcreturn \text{the encoding of } \sk_i}
+\pr{$\orc{Upkeep}(i)$, $\orc{Eval}(i, \tg, \req)$}{(\lk, o) \gets \alg{Upkeep}(\sk_i) \text{ or } \BlindEval(\sk_i, \tg, \req) \\ \pcreturn ([\lk], o)}
+\pr{$\orc{Value}(i, \tg, \inp)$, $\orc{Check}(i, \tg, \inp, \out)$}{(\lk, o) \gets \Evaluate(\sk_i, \tg, \inp) \text{ or } \alg{Verify}(\sk_i, \tg, \inp, \out) \\ \pcreturn ([\lk], o)}
+\pr{$\mathsf{request}(i, \tg, \inps)$}{(\lk_0, \ck) \gets \Validate(\pk_i, \kref(\sk_i)) \\ \pcif \ck = \bot: \pcreturn ([\lk_0], \bot) \\ (\lk_1, o) \gets \Blind(\ck, \tg, \inps);\ \pcreturn ([\lk_0, \lk_1], o)}
+}\gcol{
+\pr{$\orc{Session}(i, \tg, \inps, \mathit{shown})$}{(\mathit{Lk}, o) \gets \mathsf{request}(i, \tg, \inps) \\ \pcif o = \bot: \pcreturn (\mathit{Lk}, \bot, \bot, \bot) \\ (\req, \st) \gets o;\ (\lk_2, \resp) \gets \BlindEval(\sk_i, \tg, \req) \\ \pcif \resp = \bot: \pcreturn (\mathit{Lk} \| [\lk_2], \req, \bot, \bot) \\ ((\lk_3, \outs), \cdot) \gets \Finalize(\st, \resp) \\ \pcreturn (\mathit{Lk} \| [\lk_2, \lk_3], \req, \resp, \mathit{shown}\ ?\ \outs : \bot)}
+\pr{$\orc{Start}(i, \tg, \inps)$}{(\mathit{Lk}, o) \gets \mathsf{request}(i, \tg, \inps) \\ \mathit{Ses} \app \text{the state in } o \text{, or } \bot \\ \pcreturn (\mathit{Lk}, \text{the request in } o \text{, or } \bot)}
+\pr{$\orc{Finish}(j, \resp)$}{\pcif \mathit{Ses}[j] = \bot: \pcreturn ([\,], 0) \\ ((\lk, \outs), \mathit{Ses}[j]) \gets \Finalize(\mathit{Ses}[j], \resp) \\ \pcreturn ([\lk], \outs \ne \bot)}
+}}
+\gbox{\gcol{
+\pr{Bookkeeping, after a call and its answer}{\orc{Key}: \mathit{nk} \mathrel{+}= 1 \qquad \orc{Corrupt}(i): \pcif i < \mathit{nk}: \mathit{Cor} \app i \qquad \orc{Eval}(i, \tg, \req) \text{ with } \resp \ne \bot: \mathsf{answer}(i, \tg, \mathsf{id}(\req)) \\ \orc{Value}(i, \tg, \inp): \mathit{Giv} \app (i, \tg, \inp) \qquad \orc{Check}(i, \tg, \inp, \cdot): \mathit{Tst} \app (i, \tg, \inp) \\ \orc{Session}, \orc{Start} \text{ with } \req \ne \bot: \mathit{Seen} \app (i, \tg, \mathsf{id}(\req)) \qquad \orc{Session} \text{ with } \mathit{shown}: \mathit{Giv} \app (i, \tg, \inp) \text{ for } \inp \in \inps \\ \mathsf{answer}(i, \tg, a): \pcif (i, \tg, a) \notin \mathit{Seen}: \mathit{Seen} \app (i, \tg, a);\ \cnt[i, \tg] \mathrel{+}= 1}
+}}
+\gbox{
+\pr{OMU (\lean{Scheme.omuAdv})}{(i, \tg, ((\inp_j, \out_j))_{j < \mathit{num}}) \gets \adv \text{, with bookkeeping} \\ \pcif i \in \mathit{Cor} \vee \mathit{num} \ne \cnt[i, \tg]\,\nout + 1 \\ \t \vee\ \exists j \ne j'.\, \inp_j = \inp_{j'} \\ \t \vee\ \exists j.\, (i, \tg, \inp_j) \in \mathit{Giv}: \pcreturn 0 \\ \pcreturn \textstyle\bigwedge_j \orc{Check}(i, \tg, \inp_j, \out_j)}
+\pr{POPRIV1$^b$: $\orc{Trans}(i, \tg, \inps_0, \inps_1)$ (\lean{Scheme.popriv1Adv})}{\pcif \text{the lengths differ}: \pcreturn \bot \\ (\mathit{Lk}, \req, \resp, \outs_b) \gets \orc{Session}(i, \tg, \inps_b, 1) \\ (\mathit{Lk}', \req', \resp', \outs_{1-b}) \gets \orc{Session}(i, \tg, \inps_{1-b}, 1) \\ \pcreturn ((\mathit{Lk}, \req, \resp), (\mathit{Lk}', \req', \resp'), \\ \t \mathsf{both}(\outs_0, \outs_1))}
+}
+\caption{The server oracles, the bookkeeping, and the games OMU and POPRIV1. $\mathsf{both}(\outs_0, \outs_1)$ is the pair if neither is $\bot$, and is $\bot$ if either is. In POPRIV1, every server oracle is also available to the adversary.}\label{fig:servers}
+\end{figure}
+
+\begin{definition}[One-more unforgeability]\label{def:omu}
+$\Adv{omu}(\adv)$ is the probability that $\adv$ outputs $(i, \tg)$ and exactly $\nout \cdot \cnt[i, \tg] + 1$ pairs $(\inp, \out)$, no two of which share an $\inp$, with $i \notin \mathit{Cor}$, with no $(i, \tg, \inp)$ in $\mathit{Giv}$, and with \orc{Check} accepting every pair.
+\end{definition}
+
+\begin{definition}[Pseudorandomness, POPRF]\label{def:poprf}
+In the ideal world the outputs of \orc{Value}, \orc{Check} and \orc{Session} come from a random function $\mathsf{RF}(i, \tg, \inp)$. A simulator $\sdv$ answers everything else, hash queries included. The simulator sees the tags, key numbers and origins, the requests and responses of the adversary, the lengths of inputs and of tested outputs, and the verdicts of \orc{Check}. It decides whether \orc{Value} and \orc{Session} return an output and whether \orc{Check} can accept. It may read $\mathsf{RF}$ at $\nout \cdot \cnt[i, \tg]$ distinct points for each pair $(i, \tg)$, using the value that $\cnt$ has when the read is made, and at any point for $i \in \mathit{Cor}$. $\Adv{poprf}_{\sdv}(\adv)$ is the advantage of $\adv$ between the real world and the ideal one. The game imposes no bound on the costs of $\sdv$. Each theorem comes with an explicit simulator, which against quantum adversaries takes the restricted form described in \cref{app:servers}.
+\end{definition}
+The ideal world appears in \cref{fig:poprf} (\leanfile{Spec/Final/Poprf.lean}). The simulator $\sdv$ is a stateful program with its own random oracle, and \orc{Lim}, its limited access to $\mathsf{RF}$, is its only oracle of the game. During a call $\sdv^{\mathit{bk}}$, \orc{Lim} answers according to the state $\mathit{bk}$ of the bookkeeping, which is hidden from $\sdv$ and is updated after the call by the rules of \cref{fig:servers}. The first argument of a call to $\sdv$ names its task:
+\begin{itemize}
+\item $\mathsf{accept}$ decides whether \orc{Eval} answers a request, and $\mathsf{respond}$ computes the response;
+\item $\mathsf{permit}$ decides whether \orc{Value} returns an output or \orc{Check} can accept, and $\mathsf{verdict}$ gives the leakage of \orc{Check} from its verdict;
+\item $\mathsf{session}$ yields a watched session with a flag for its outputs, and $\mathsf{start}$ yields the request of a relayed session.
+\end{itemize}
+The entry \emph{effect} stands for an instrument that the adversary applies to its register in the QROM, of which $\sdv$ is notified.
+
+\begin{figure}[tp]
+\gbox{\gcol{
+\pr{$\mathsf{RF}(i, \tg, \inp)$}{\pcif \mathit{Tab}[i, \tg, \inp] = \bot: \mathit{Tab}[i, \tg, \inp] \sample D_{\out} \\ \pcreturn \mathit{Tab}[i, \tg, \inp]}
+\pr{$\orc{Lim}^{\mathit{bk}}(i, \tg, \inp)$}{\pcif i \in \mathit{Cor} \vee (i, \tg, \inp) \in \mathit{Used}: \pcreturn \mathsf{RF}(i, \tg, \inp) \\ \pcif |\mathit{Used}[i, \tg]| < \cnt[i, \tg]\,\nout: \\ \t \mathit{Used} \app (i, \tg, \inp);\ \pcreturn \mathsf{RF}(i, \tg, \inp) \\ \pcreturn \bot}
+\pr{Hash queries, effect, $\orc{Key}$, $\orc{Upkeep}$, $\orc{Finish}$}{\text{forward the call to } \sdv^{\mathit{bk}}}
+\pr{$\orc{Corrupt}(i)$}{\text{forward to } \sdv^{\mathit{bk}'},\ \mathit{bk}' = \mathit{bk} \text{ after } \orc{Corrupt}(i)}
+\pr{$\orc{Start}(i, \tg, \inps)$}{\pcreturn \sdv^{\mathit{bk}}(\mathsf{start}, i, \tg, \mathsf{len}(\inps))}
+}\gcol{
+\pr{$\orc{Eval}(i, \tg, \req)$}{(\mathit{Lk}, \mathit{ok}) \gets \sdv^{\mathit{bk}}(\mathsf{accept}, i, \tg, \req) \\ \pcif \neg \mathit{ok}: \pcreturn (\mathit{Lk}, \bot) \\ \mathit{bk}' \gets \mathit{bk} \text{ after } \mathsf{answer}(i, \tg, \mathsf{id}(\req)) \\ \pcreturn (\mathit{Lk}, \sdv^{\mathit{bk}'}(\mathsf{respond}, i, \tg, \req))}
+\pr{$\orc{Value}(i, \tg, \inp)$}{(\mathit{Lk}, \mathit{ok}) \gets \sdv^{\mathit{bk}}(\mathsf{permit}, i, \tg, |\inp|) \\ \pcreturn (\mathit{Lk}, \mathit{ok}\ ?\ \mathsf{RF}(i, \tg, \inp) : \bot)}
+\pr{$\orc{Check}(i, \tg, \inp, \out)$}{(\cdot, \mathit{ok}) \gets \sdv^{\mathit{bk}}(\mathsf{permit}, i, \tg, |\inp|) \\ \mathit{vd} \gets \mathit{ok} \wedge \mathsf{RF}(i, \tg, \inp) = \out \\ \pcreturn (\sdv^{\mathit{bk}}(\mathsf{verdict}, i, \tg, |\inp|, |\out|, \mathit{vd}), \mathit{vd})}
+\pr{$\orc{Session}(i, \tg, \inps, \mathit{shown})$}{(\mathit{Lk}, \req, \resp, \mathit{ok}) \gets \sdv^{\mathit{bk}}(\mathsf{session}, i, \tg, \mathsf{len}(\inps)) \\ \outs \gets \mathit{ok} \wedge \mathit{shown}\ ?\ (\mathsf{RF}(i, \tg, \inp))_{\inp \in \inps} : \bot \\ \pcreturn (\mathit{Lk}, \req, \resp, \outs)}
+}}
+\caption{The ideal world of POPRF (\lean{Scheme.poprfAdv}). $\mathsf{len}(\inps)$ is the list of lengths, and $\mathit{Used}[i, \tg]$ collects the entries of $\mathit{Used}$ under $(i, \tg)$.}\label{fig:poprf}
+\end{figure}
+
+\paragraph{The simulators for \Sylvanite.} \Evaluate takes its output from the answer to a single hash query, the \emph{last query}, whose string identifies $\kref$, $\tg$ and $\inp$. The classical simulator (\leanfile{Spec/Final/Simulator.lean}) runs real servers on fresh seeds and exact simulated clients, which use only the given lengths and here compute no outputs. It derives its answers to \textsf{permit} and \textsf{verdict} from public data and passes each hash query on to its random oracle. If the query is the last query of $\Evaluate(\sk_i, \tg, \inp)$, with $i$ the first key whose reference is the one that the query identifies, the simulator calls $\orc{Lim}(i, \tg, \inp)$ and, unless \orc{Lim} refuses, overwrites the output bytes of the answer with the value that it receives.
+
+The simulator for quantum adversaries has a restricted form (\leanfile{Spec/Final/QuantumSim.lean}). It acts on the adversary's register joined with a register of its own, and the two start in a product state. It passes the adversary's instruments on unchanged and is notified each time one is applied. During a query it commutes with each operator on the adversary's register that commutes with the query, and during classical calls it leaves that register untouched. It may depend on the register and on bounds on the counts of keys and queries. Its calls to \orc{Lim} are classical. Each of its queries in superposition counts as a call to \orc{Lim} at every point of $\mathsf{RF}$ that the register can name under the keys on a list that the simulator keeps, and finds $\bot$ under all other keys. Consequently, reads of $\mathsf{RF}$ in superposition are unrestricted only for corrupted keys.
+
+\paragraph{Password guessing.} The game of \cref{fig:pw} introduces a victim, whose client is one instance of the client oracles with $\rej = \infty$ (\leanfile{Spec/Final/Password.lean}).
+
+\begin{definition}[Password guessing]\label{def:pw}
+$\adv$ can call the server oracles. It also chooses, once, the distribution $D$ of a password $\mathit{pw} \sample D$; it steals the output of $\mathit{pw}$ under keys and tags that it picks; it watches or relays the victim's sessions with honest servers; and it serves the victim's client under any key, seeing only the verdicts. $\Adv{pw}_{\qG,\pG}(\adv)$ is the probability that each of the following holds: $\adv$ outputs $\mathit{pw}$; no corrupt key has a stolen output; over the stolen $(i, \tg)$, the values $\nout \cdot \cnt[i, \tg]$ and the entries of $\mathit{Giv}$ and $\mathit{Tst}$ total at most $\qG$; $D$ puts all its mass on passwords of equal length, and at most $\pG$ on any $\qG + 1$ passwords.
+\end{definition}
+
+\begin{figure}[tp]
+\gbox{\gcol{
+\pr{Server oracles}{\text{forward, and update the bookkeeping}}
+\pr{$\orc{Enrol}(D)$}{\pcif \mathit{pw} = \bot: \mathit{pw} \sample D;\ D^* \gets D}
+\pr{$\orc{Steal}(i, \tg)$}{\mathit{Stl} \gets \mathit{Stl} \cup \{(i, \tg)\} \\ \pcreturn \orc{Value}(i, \tg, \mathit{pw}) \text{, without bookkeeping}}
+\pr{$\orc{Watch}(i, \tg)$; $\orc{Start}(i, \tg)$}{\orc{Session}(i, \tg, \mathit{pw}^{\nout}, 0);\ \orc{Start}(i, \tg, \mathit{pw}^{\nout}) \\ \text{update the bookkeeping and return the answer}}
+}\gcol{
+\pr{The victim's client (oracles of \cref{fig:clients})}{\orc{Load}(\cdot): \text{unchanged} \\ \orc{CStart}(i, \tg): \orc{Start}(i, \tg, \mathit{pw}^{\nout}) \\ \orc{CFinish}(j, \resp): \text{leakage and verdict only}}
+\pr{Outcome on $\adv$'s output $\inp$ (\lean{Scheme.pwAdv})}{\mathit{tries} \gets \textstyle\sum_{(i, \tg) \in \mathit{Stl}} \bigl(\cnt[i, \tg]\,\nout + |(\mathit{Giv} \| \mathit{Tst})[i, \tg]|\bigr) \\ \pcreturn \inp = \mathit{pw} \ne \bot \wedge \mathit{tries} \le \qG \wedge \forall (i, \cdot) \in \mathit{Stl}.\, i \notin \mathit{Cor} \\ \t \wedge\ \text{all of } \operatorname{supp} D^* \text{ has one length} \\ \t \wedge\ \forall S.\, |S| \le \qG + 1 \Rightarrow D^*(S) \le \pG}
+}}
+\caption{Password guessing. $\mathit{pw}^{\nout}$ is the password repeated $\nout$ times. Until \orc{Enrol} is called, \orc{Steal}, \orc{Watch} and the servers' $\orc{Start}(i, \tg)$ return nothing and the victim's client runs on the empty string.}\label{fig:pw}
+\end{figure}
+
+\paragraph{Failures (\leanfile{Spec/Final/Defined.lean}).}\label{app:defined} A tag and a list of $\nout$ inputs are \emph{admissible} when their lengths are allowed by the specification (\lean{Final.Allowed}). A call to \orc{Key} \emph{fails} when it is made on a fresh seed or on an unused pair $(j, \mathsf{label})$ and returns no key. A call on an existing key $i$ with an admissible tag and admissible inputs (for \orc{Value}, $\inp$ repeated $\nout$ times) fails if \orc{Value} returns no output, if \orc{Start} returns no request, or if \orc{Session} returns no response or, when the outputs are to be revealed, no outputs. Refusals by any other oracle are not failures. POPRIV1 \emph{as published} returns $\outs_0$ and $\outs_1$ separately (\lean{Scheme.transEach}).
+
+\subsection{Differences from Published Games}\label{app:published}
+\Cref{tab:deviations} records each difference that we are aware of, whichever way it goes, between our games and the published games they adapt.
+
+\begin{table}[tp]\footnotesize
+\caption{Differences from the published games. The middle column makes a game harder for a scheme to satisfy, and the right column makes it easier; an entry marked $=$ does neither.}\label{tab:deviations}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{6.5em} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}\toprule
+Game & Harder & Easier \\ \midrule
+All & Many keys, made or loaded at any moment ($=$ for POPRIV2, POUNIQ). Leakage. Keys derived from masters, each of which belongs to one suite and cannot be corrupted. Short keys. & Short keys load only under a reference validated by some client. The sides of a challenge are equally long. Against servers, a state is finalised only once and all clients stop after $\rej$ rejected responses. \\ \addlinespace
+POPRF \cite[Fig.~3]{tcr22} & The simulator receives no points for refused or repeated requests. Adaptive corruption, \orc{Check}, honest sessions (the adversary sees only the verdict of a relayed session). & The simulator receives $\nout$ points for an answered request. The count is of distinct points, and refused reads are excluded from it. The simulator decides from $(i, \tg, |\inp|)$ whether \orc{Value} and \orc{Session} return an output and whether \orc{Check} can accept, and in doing so learns that a call was made (\cref{thm:live} bounds the refusals of \orc{Value} and \orc{Session}). The game sets no bound on any cost of the simulator, which in the QROM depends on the register and on bounds on keys and queries. \\ \addlinespace
+POPRIV1 \cite[Fig.~4]{tcr22} & $=$ $\sk$ is obtained through \orc{Corrupt}. & Outputs are returned only when both sessions succeed (\cref{thm:live} bounds the difference). Hash queries are bounded (RFC~9497 needs no bound for this game or for request privacy). \\ \addlinespace
+POPRIV2 \cite[Fig.~4]{tcr22} & Responses are finalised individually, and each verdict is revealed. The sessions are allowed to hold the key in different forms. $=$ \orc{Req} comes after the keys are loaded. & \\ \addlinespace
+POUNIQ \cite[Fig.~25]{tcr22} & $\sk$ need not be well formed. Many sessions, with their outputs revealed. Keyed by $\kref$ rather than by $\pk$. & When one request gets two responses, they need not both be finalised. \\ \addlinespace
+OMUF \cite[Fig.~3]{klor20}, \cite{dgs18} & Counts are kept per key and tag. Refused or repeated requests are not counted. \orc{Value}, honest sessions (an input passed to \orc{Value} or used in a session with revealed outputs does not count, answered or not), corruption of other keys. $=$ No private metadata bit. & $\nout$ pairs are allowed for each answered request. There is no redemption of MACs as in \cite{dgs18}. \\ \addlinespace
+UNLINK \cite[Fig.~4]{klor20} & Tags, verdicts, single tokens from a batch, revealed with their inputs. The adversary picks the challenge set and the context, and keeps its oracles. Inputs follow any family of distributions fixed before the oracle, each on strings of one length, where the published game draws them uniformly. & The only tokens in the set are unseen ones from accepted sessions with one reference, tag and context, so inputs of refused sessions are never revealed. \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Instantiation}\label{app:instance}
+\leanfile{Spec/Final/Sylvanite.lean} instantiates the syntax with \Sylvanite. Seeds, masters and ideal outputs are uniform digests, and \Blind draws one uniform digest as its randomness. Public keys and requests are refused once they reach $2^{\val{defs.cut}}$ bytes, a length that valid ones never attain (\cref{tab:sizes}). The reference $\kref$ consists of the suite byte followed by $\kid$. \orc{Corrupt} is the only oracle that releases a secret of a key. The evaluation key $\ek$ computes every output, so its holders are part of the honest servers, and a key whose $\ek$ reaches the adversary counts as corrupted.
+
+The function $\mathsf{F}_\delta(\ck, \tg, \inp)$ computes $h$ and $x$ by the steps of \Evaluate and sets $z = \ktag + x$, using the key of one key witness, fixed by choice (\lean{Suite.keyOf}; without a witness the key is $0$, and $\Adv{key}$ bounds this case). If the tag or the input is refused, or if $x = 0$ or $z = 0$, it is undefined. Otherwise it hashes $\delta\chi(z)$. The function $\mathsf{F}(\pk, \kref, \cdot, \cdot)$ agrees with $\mathsf{F}_1$ at the key returned by \Validate, and is left undefined if \Validate refuses $\pk$. Nothing in the syntax connects \alg{Verify} or $\mathsf{F}$ with \Evaluate; \cref{thm:priv} makes the connection.
+
+\paragraph{Leakage.} The proofs work with two leakage functions of the specification. The first leaks nothing beyond the number of attempts that \Blind makes (\lean{Final.attempts}), a number that determines the code's leakage without traces. The second leaks every value declassified by the code (\leanfile{Spec/Leak/Protocol.lean}, \leanfile{Spec/Leak/Nizk.lean}):
+\begin{itemize}
+\item the numbers of attempts made by \KeyGen and by \Blind;
+\item in every attempt, discarded ones included up to where they stopped: the matrix seed and key body or the ciphertext, which words rejection sampling in $\Fq$ turned down, the projection matrices, the nonces and positions tried, and the restart tests' verdicts;
+\item the verdicts returned by the tag, zero, range and comparison tests.
+\end{itemize}
+The proof messages, chain values and other challenges of a discarded attempt are not part of the second leakage, nor are there entries for \Validate, \alg{Load} or \BlindEval, whose traces are functions of public inputs. If a caller checks an output by running \Evaluate and comparing the result, that check happens outside the games.
+
+\subsection{Attacks on Weakened Schemes}\label{app:witness}
+A bound is meaningful only if its game is winnable, its premises are satisfiable and its right-hand side can be small. This subsection's theorems, all of them in \repofile{lean/Sylvanite/Witness}, deal with these points for the games above and for the forms those games take in \cref{sec:qrom,sec:forms}. The quantum model itself is tested in \cref{app:qrom}; the matching theorems for client programs, tokens and password hardening are found in \cref{app:apps}.
+
+\paragraph{Weakened forms of \Sylvanite in the ROM.} \Cref{tab:witness} exhibits explicit adversaries that win when a check is removed from the scheme or a term from a bound. They are proved for the specification under the first leakage function. The label Shift does not name a separate game; it collects the games marked $\dagger$, which a server attacks by \emph{shifting} its response, that is, by multiplying it by some $\delta \ne 1$. Two rows show a dash and state their scope in their entries; each remaining row is of one of three kinds.
+\begin{itemize}
+\item[R] \emph{Refutation.} Evaluated at its counts, the bound is false for the changed scheme but true for the unchanged one (on the clients: \lean{SuiteId.secureFails, SuiteId.simFails, SuiteId.verifiableFails, SuiteId.plainFails, SuiteId.secureHolds, SuiteId.verifiableHolds}). In OMU and POPRF the change is confined to $\nout$ or $\mathsf{id}$. There each refutation places its attacker in one of two classes for which, with one key, $\Adv{hard}$ is zero (\lean{SuiteId.omuZero, SuiteId.prfZero}). The first holds every forger whose list of pairs never has the winning length $\nout \cdot \cnt + 1$ for a value $\cnt$ that the count of its tag can take; these values are $0$ until a request that parses is answered, any number from then on, and positive numbers once such an answer is under that tag. The second holds every adversary that has at no moment made more queries to $\Hash{2}$ under a tag than outputs were served under it, as the unchanged scheme counts them.
+\item[A] \emph{Attack.} A party is modified, in a game with $\Adv{hard}$ in its bound. For some choice of tags and inputs, an explicit attacker using one key and at most $2^{\val{defs.sep.T}}$ hash queries achieves advantage of at least $\pG + 1/2$ against the changed scheme and of at most $\pG + 2^{-\val{defs.sep.real}}$ against the real one, while the forger constructed from it has $\Adv{hard} \le 2^{-\val{defs.sep.terms}}$ (\lean{Counts.Separates}; $\pG = 0$ outside the password case). The attacker's efficiency is judged from its definition.
+\item[T] \emph{Necessary term.} The scheme is not modified, and the bound has a term that cannot be removed.
+\end{itemize}
+\begin{sloppypar}Where the theorem in a row states only a refutation, a separation or a bound on $\Adv{hard}$, a second theorem states the value and, on the servers, the range of tags and inputs. In the order of the rows these are \lean{SuiteId.lessOne_won, SuiteId.countOnce_careful, SuiteId.noTag_won, SuiteId.fixedKey_won, SuiteId.solver_won} for OMU, \lean{SuiteId.noTicket_won, SuiteId.oneTag_won, SuiteId.noField_won, SuiteId.fn_won} for POPRF, \lean{SuiteId.carry, SuiteId.stuckPop1} for POPRIV1 and \lean{SuiteId.noRootLost} for the last row. In kind R the counts are the hypotheses of \lean{Ready.omu_le, Ready.omuAll_le, Ready.poprf_le, Ready.not_popriv1} on the servers and those of \lean{Final.Few} on the clients, unless the theorem names its own.\end{sloppypar}
+
+\begin{table}[tp]\footnotesize
+\caption{Attacks in the ROM on servers (top rows; for all admissible tags and distinct inputs, except in kind A) and on clients (bottom rows; for some tag and inputs, with unbounded time). Values are lower bounds on the advantage, and $\approx 1$ means at least $1 - 2^{-\val{defs.replay}}$. The POPRF rows hold against every simulator. $\dagger$: applies to each of VER, UNIQ, POPRIV2, batches, UNLINK with two tokens, and exact SIM against every simulator that names $\mathsf F$.}\label{tab:witness}
+\let\small\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.4em} l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{5.2em} >{\raggedright\arraybackslash}p{13.5em}@{}}\toprule
+Game & & Change, and attack & Value & Theorems \\ \midrule
+OMU & R & each request is credited with one output too few: an honest client wins & $\approx 1$ & \lean{SuiteId.not_omu_lessOne, SuiteId.not_omuAll_lessOne} \\
+ & R & $\mathsf{id}$ is made constant: two honest requests win (all calls) & $\approx 1$ & \lean{SuiteId.not_omuAll_countOnce} \\
+ & A & no party uses the tag, or $h$ hashes a constant tag: an answer under one tag wins under another & $\approx 1$ & \lean{SuiteId.sep_noTag, SuiteId.sep_fixedKey} (tagged suites) \\
+ & A & the server does not check the proof: \val{defs.P192T.probes} fixed ciphertexts, sent without a proof, suffice to recover the key; the real server cannot parse such requests & $\approx 1$ & \lean{P192T_noProof_won, P192T_sep_noProof} \\
+ & -- & the server drops the last sumcheck equation, the test of the Merkle root, or all tests on $\prj$ (norm and bit width): the same ciphertexts pass with forged proofs, at more queries than in kind A; failure against the real server is proved for the proof system only (\lean{SuiteId.clientForged}) & $\approx 1$ & \lean{P192T_noFinal_won, P192T_noRoot_won, P192T_noZ_won} \\
+ & T & an unbounded forger computes $\mathsf{F}$, so $\Kl\,\Adv{hard} \approx 1$; an honest client has $\Adv{hard} = 0$ & $\approx 1$ & \lean{SuiteId.needed_omu, SuiteId.zero_client} \\
+POPRF & R & a request grants no reads: an honest client wins & $\approx 1$ & \lean{SuiteId.not_poprf_noTicket} \\
+ & A & the server ignores the tag (tagged suites); or $\Hash{2}$ omits the symbol & $\approx 1$ & \lean{SuiteId.sep_oneTag, SuiteId.sep_noField} \\
+ & T & an unbounded adversary computes $\mathsf{F}$ & $\approx 1$ & \lean{SuiteId.needed_poprf} \\
+Password & A & constant coins in \Blind: watching one session recovers one of $n_{\mathsf d}$ equally likely passwords, at $\qG = 0$ & $1 - \frac{n_{\mathsf d}^2}{2^{\val{defs.stuck}}}$ & \lean{SuiteId.stuckPw, SuiteId.sep_stuck} \\
+ & -- & none: with up to $2^{\val{defs.metq}}$ requests, an honest client tests $\qG$ of $n_{\mathsf d}$ passwords; its $\Adv{hard}$ is not bounded & $\approx \qG/n_{\mathsf d}$ & \lean{SuiteId.met} \\
+POPRIV1 & R & requests include their inputs; or constant coins in \Blind & $\approx 1$ & \lean{SuiteId.not_popriv1_carry, SuiteId.not_popriv1_stuck} \\ \midrule
+KEY & R & the client omits the key proof, the hash that gives $\kid$, the comparison for short keys, or the expected reference & $\approx 1$ & \lean{SuiteId.keyClauses} \\
+ & R & the key verifier leaves out its test on the sums, the test of the Merkle root, or the norm test on $\prj$ & $\approx 1$ & \lean{SuiteId.keyNoSum, SuiteId.keyNoRoot, SuiteId.keyNoNorm} \\
+ & R & the key verifier requires no grinding: $2^{\val{defs.grind.T}}$ queries, where $\eps{cl}(0) \approx 2^{-\val{defs.grind.bound}}$ & $2^{-\val{defs.grind.max}}$ & \lean{SuiteId.keyNoGrind} \\
+ & T & none: at these counts a key that has no witness is accepted (the term in $T$, though not tightly) & $2^{-\val{defs.tight.max}}$ & \lean{SuiteId.keyTight} \\
+PRIV & R & clients use a constant in place of $\kid$: the server's key is the negative of an input's point & $1/2$ & \lean{SuiteId.unboundLost} \\
+ & R & the key proof is not checked: a malformed key fixes the input; or constant coins in \Blind: the server replays it & $\ge \val{defs.plain}$ & \lean{P192T_uncheckedLost, SuiteId.uncheckedLost, SuiteId.replayLost} \\
+SIM & R & the three changes above (the second in verifiable suites): every simulator loses to one of two servers & half of these & \lean{SuiteId.simUnbound, SuiteId.simUnchecked, SuiteId.simReplay} \\
+Shift$^\dagger$ & R & none in \suite{P192T}, for which no bound is claimed, or the client ignores the check hash: the server shifts the response & $\approx 1$ & \lean{SuiteId.shiftLost, SuiteId.noCheckLost, SuiteId.links_noCheck, SuiteId.exactNoCheck} \\
+ & T & none: the server guesses the check slots once (the row is vacuous for UNLINK) & $\ge \pmax/2$ & \lean{SuiteId.shiftLost, SuiteId.links, SuiteId.exactBroken} \\
+VER & T & none: $\rej \le 2^{\val{defs.limit.R}}$ attempts at limit $\rej$; with no limit the bound is false & $\rej\,\pmax/\val{defs.limit.B}$ & \lean{SuiteId.limit, SuiteId.limitNeeded} \\
+ & R & the client skips the test $y^{\lp} = 1$ (POPRIV2 too) & $\approx 1/4$ & \lean{SuiteId.noRootFails} (\suite{V192}, \suite{V192T}) \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+Some checks and terms are absent from the table. Attacks through the client proof are proved for \suite{P192T} in OMU and for no other suite or game. None of them removes only the proof's norm test or only its grinding. The factor $\rej$ is attained for VER only. Only the terms in the rows marked T are shown to be necessary; $\eps{ses}$, $\pG$, the factors $u$ and $\Kl$, and the terms in $T^2$ are not among them.
+
+\paragraph{Other models and single rules.} \Cref{tab:controls} carries the evidence to the code, the QROM, the random permutation, traces, counted steps and the ideal functionality, and \cref{tab:flaws} tests individual rules of the games with honest clients. Three further kinds of row occur.
+\begin{itemize}
+\item[W] \emph{Win.} An explicit adversary wins against a changed form of \Sylvanite, or the \emph{unbounded} adversary (it computes $\mathsf F$ from the public key) wins against the code. Nothing is said about its $\Adv{hard}$.
+\item[F] \emph{Flaw.} A toy scheme has a single flaw and loses a game by a rule that none of the attacks above uses. The attacks on the toy clients of \cref{tab:flaws} hold in every model, as these clients make no hash queries.
+\item[Z] \emph{Zero.} For every adversary of a stated class, the explicit reductions have advantage zero. On the runs of such an adversary they do not decide Module-LWE or the PRF by themselves, and the bound consists of its statistical terms.
+\end{itemize}
+Rules of the bookkeeping, of the ideal world of POPRF, of the password game and of the counts for quantum reductions and simulators are evaluated one by one on small inputs as well, in statements that a loosening of the rule would make false (\repofile{lean/Sylvanite/Witness/ServerClauses.lean}, \repofile{lean/Sylvanite/Witness/Quantum/Clauses.lean}). The corresponding laws in the last sentence of \cref{thm:priv} are violated by toy schemes in which $\mathsf F$, \alg{Verify}, the function of a short key or the loaded key deviates (\lean{not_consistent, not_verifies, not_namesShort, not_loadsAlike}).
+
+\begin{table}[tp]\footnotesize
+\caption{Further attacks and classes of adversaries, by model. $\approx 1$ is as in \cref{tab:witness}. In the QROM rows of kind A, the attacker gains at least $1/2$ against the changed scheme and at most $2^{-\val{wit.q.real}}$ against the real one (for passwords, beyond $\pG$), and the terms for the assumptions are zero (for passwords, the attacker is in the class of \lean{QPrfW.pw_zero}). Attacks on POPRF hold against every simulator.}\label{tab:controls}
+\let\small\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.6em} l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{17em}@{}}\toprule
+Model & & Change or class of adversaries, and result & Theorems \\ \midrule
+ROM & W & \alg{Derive} ignores the label, and a second key of the master is corrupted; or \KeyGen leaks its key: forgery with probability $\approx 1$, without a request & \lean{Twins.broken} \\
+ & W & watched requests include their inputs: POPRF is lost on one of two inputs & \lean{Carry.suites} \\
+ & W & the unbounded adversary wins OMU on the code & \lean{code_won} \\
+ & Z & OMU, any number of keys: forgers that name no pair & \lean{Terms.omu_zero} \\ \midrule
+QROM & R & clients: a constant in place of $\kid$ (PRIV, SIM, KEY); constant coins (PRIV, SIM); key proof not checked (PRIV); short key or reference not compared (KEY); check hash ignored (verifiable suites, the games marked $\dagger$ in \cref{tab:witness}). Also for target clients, in both models, and at the constants for traces & \lean{SuiteId.privateFails, SuiteId.checkNeeded, keeps_qrom, Keeps.among, SuiteId.smallCosts, SuiteId.smallBounds} \\
+ & R & OMU, both bounds: one output too few is credited & \lean{QOmu.not_lessOne, QOmu.not_lessOne_all} \\
+ & A & no proof check (OMU, \suite{P192T}); $\Hash{2}$ omits the symbol (POPRF); constant coins (passwords) & \lean{QOmu.sep_noProof, QPrfW.sep_noField, QPrfW.sep_stuck} \\
+ & W & POPRF: a request grants no reads; an honest client gains $1/2$ & \lean{QPrfW.noTicket_won} \\
+ & T & the unbounded adversary: $\Kl\,\Adv{hard} \ge 1/4$ in \cref{thm:qomu}(i); in POPRF the two terms, with their factors, reach about $1/2$ together & \lean{QOmu.needed, QPrfW.needed} \\
+ & Z & OMU: forgers whose list has the winning length at no value that the count of its tag can take, as under kind R; one key in (i); in (ii) the first key and no honest session, also if requests that do not parse are answered & \lean{QZero.forger_zero, QOmu.zero_all} \\
+ & Z & POPRF, passwords: no request, no query to $\Hash{2}$, no call to the victim's client; in \cref{thm:qprf}(iii), a fixed answer that no named distribution gives & \lean{QPrfW.prf_zero, QPrfW.pw_zero, QOmu.zero_pw} \\
+ & Z & \cref{thm:qprf}(i), (ii), one key: any requests, no honest session or session of the victim, no query to $\Hash{2}$ or $\Hash{chk}$; an adversary that runs \Validate and \Blind and sends the request is in the class & \lean{QPrfW.prf_asks, QPrfW.pw_asks, QPrfW.sender_close} \\ \midrule
+Permu\-tation & F & the toy clients refute the bounds of \cref{thm:perm} on PRIV, SIM, POPRIV1, VER, UNIQ, POPRIV2, batches and UNLINK, each taken alone, with and without traces, and that on KEY if no key has a witness & \lean{Perm.of_secure, Perm.of_verifiable, perm_priv, perm_sim, perm_key, perm_popriv1, perm_verif, perm_uniq, perm_popriv2, perm_batch, perm_unlink} \\
+ & F & without capacity the bound for the sponge is false; a simulator that does not query its oracle is detected & \lean{shake_without_capacity, blind_compare} \\
+ & W, Z & as in the last two rows for the ROM, without traces & \lean{perm_won, perm_zero} \\ \midrule
+Traces & F & \Blind or \Finalize indexes memory with the input: PRIV is lost & \lean{priv_traced} \\
+ & & in every variant, each call of the games that has a trace shows the traces of the translated functions that it runs & \lean{traced_shows, mode_shows, client_traces, server_traces} \\
+ & W, Z & as in the last two rows for the ROM; Z in the QROM for \cref{thm:qomu}(i) as above, and for POPRF in both classes above, without sessions & \lean{traced_won, Terms.traced_zero, QOmu.zero_traced, QPrfW.traced_zero, QPrfW.traced_asks} \\ \midrule
+Steps & T, Z & OMU, the machines of \cref{thm:time}(i): the unbounded adversary; forgers that name no pair, under the empty tag & \lean{SuiteId.needed, SuiteId.solves_zero} \\ \midrule
+Simula\-tion & W & requests include inputs, outputs ignore the key, or altered responses pass (verifiable form): every simulator fails (\cref{app:uc}) & \lean{leaky_suite, keyless_suite, lenient_suite} \\
+ & Z & one key, authenticated responses and no query to $\Hash{2}$ & \lean{sealed_zero} \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[tp]\footnotesize
+\caption{Toy clients with one flaw (kind F), in every model. The advantage is $1$, except in UNLINK, where the hidden one of two tokens is named with probability $3/4$, and where the row gives a value. The limit $\rej$ is $1$ or $2$ in the games that have one.}\label{tab:flaws}
+\let\small\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{13em} >{\raggedright\arraybackslash}p{17em}@{}}\toprule
+Flaw & Games lost & Theorems \\ \midrule
+the request shows whether the key was loaded in full or short form & PRIV, POPRIV2, batches & \lean{priv_byForm, pairs_byForm, batch_byForm} \\
+the verdict depends on the input & PRIV, POPRIV2, batches, UNLINK; SIM ($1/2$, every simulator) & \lean{priv_picky, pairs_picky, batch_picky, unlink_probed, sim_picky} \\
+\Blind or \Finalize leaks the input & PRIV, POPRIV1, POPRIV2, batches, UNLINK & \lean{priv_loudBlind, priv_loudFin, pop1_loud, pairs_loud, batch_loud, unlink_loudBlind, unlink_loudFin} \\
+the last output is not checked; short keys give another function & VER, UNIQ & \lean{verif_later, uniq_places, verif_short, uniq_forms} \\
+the request is the input, which is compared with the answer of \orc{Corrupt}; a coin appears in request and output & POPRIV1 (the second with $1/2$) & \lean{pop1_corrupt, pop1_outputs} \\
+the request shows whether two of its inputs are equal & UNLINK, through \orc{Show} & \lean{unlink_show} \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+These tables also leave gaps. The attacks on weakened forms of \Sylvanite are proved for the specification; none of them is extended to the random permutation. The attackers in the QROM rows make classical queries only, and no attack matches the squared terms of the QROM bounds. The classes of kind Z for \cref{thm:qprf}(i), (ii) hold no client that finalises its own request, since such a client queries $\Hash{2}$. That the first of the two searches in the proof of these parts (\cref{app:q-clients}) does not count a query at a point that was served is shown for the test of a single query (\lean{revealed_no_hit}).
+
+\paragraph{Instances of the premises.} The objects over which the claims range exist. At small values of $T$, explicit adversaries stay within the counts. Several of those against clients show only the counts: they fix their keys before any hash call, so no key validates.
+\begin{itemize}[leftmargin=*]
+\item \emph{Objects.} Hash primitives, traces of the required form and the tables that the code builds for a suite all exist (\lean{Terms.premises, crowd_met}). The code, in each suite and under some hash function, generates a server that answers a request, loads a key in each form, and runs \Blind and \Finalize to outputs (\lean{PremFault.honest, PremFault.keys, BridgeRun.api_run}). Each suite has one known answer under SHAKE256 itself, evaluated by the kernel (\lean{kat_<S>}); each of these shows that the translated code loads an evaluation key and evaluates. The hypotheses of \cref{thm:decrypt,thm:core} are instantiated alongside those theorems (\lean{View.decrypt_met, View.met}).
+\item \emph{Honest servers and passwords.} An adversary making every kind of call that a bound allows stays within the counts in the ROM, over a permutation and in steps (\lean{Budgets.within, Budgets.withinP, timed_premises, Budgets.prices}). The premises on steps over a permutation are met for forgery and for passwords (\lean{PremPerm.omu_premises, PremPerm.password_premises}).
+\item \emph{Honest clients.} The attackers in the rows of kind R stay within the counts of their model; over a permutation, so do adversaries that query it and its inverse and make every kind of call (\lean{PremPerm.clients, PremPerm.clients_prices}).
+\item \emph{Superposition queries.} Adversaries making such queries meet the premises of \cref{thm:qomu,thm:qprf}, those of \cref{thm:qpriv} for PRIV, SIM, KEY and VER, and those of \cref{thm:live}(ii), (iii), (v) and of its bound on failing calls in (iv) (\lean{QPremises.within, QPremises.aims, thief_premises, QPremises.clients, qlive_premises}).
+\item \emph{Simulation.} The counts of \cref{thm:uc} bar no call; environments running a session meet them (\lean{every_call, visit_within, UcPremises.met}).
+\end{itemize}
+\Cref{tab:small} evaluates bounds with the terms for the assumptions at zero, the value they take for the adversaries of kind Z. In the QROM row for $\eps{cl}$, $\Tn{light}$ is the count $\hat T$ of \cref{thm:qpriv}, which weighs the start of a session less heavily than $T$ does. With traces, the bound of \cref{thm:qomu}(i) is the same expression at $\qH^+$ (\cref{app:leak}). Just one bound of \cref{thm:time} is evaluated, the one on forgery without direct evaluations and honest sessions.
+
+\begin{table}[tp]\centering\footnotesize
+\caption{Bounds evaluated in Lean, in every suite, with the terms for the assumptions at zero. In the rows for \cref{thm:qomu}(ii) and \cref{thm:qprf}, calls that are not named have count zero.}\label{tab:small}
+\let\small\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l l l l@{}}\toprule
+Bound & Counts & Value at most & Theorem \\ \midrule
+$\eps{cl}$, with traces & $2^{\val{wit.cl.S}}$ sessions, $T = 2^{\val{wit.cl.T}}$ & $2^{-\val{wit.cl.b}}$ & \lean{Models.values} \\
+\quad in the QROM & $2^{\val{wit.cl.S}}$ sessions, $\Tn{light} = 2^{\val{wit.qcl.H}}$, $T = 2^{\val{wit.qcl.T}}$ & $2^{-\val{wit.qcl.b}}$ & \lean{Models.values} \\
+$\eps{srv}$, also with traces and $\eps{sp}$ & one key, $T = 2^{\val{wit.srv.T}}$ & $2^{-\val{wit.srv.b}}$ & \lean{server_small} \\
+\cref{thm:qomu}(i) & one key, $2^{\val{wit.q.E}}$ requests, $q_{\mathsf U} = 0$, & $1/4$ & \lean{claim_small} \\
+ & $\qH + 8\qV \le 2^{\val{wit.q.H}}$, $T = 2^{\val{wit.q.H} + 1}$ & & \\
+\quad with traces & the same & $1/4$ & \lean{traced_small} \\
+\cref{thm:qomu}(ii) & one key, $2^{\val{wit.all.E}}$ requests, $\qH \le 2^{\val{wit.all.H}}$, $T = 2^{\val{wit.all.T}}$ & $2^{-\val{wit.all.b}}$ & \lean{QOmu.all_small} \\
+\cref{thm:qprf}(i), on $\Adv{poprf}$ & one key, $2^{\val{wit.ask.E}}$ requests, $\qH \le 2^{\val{wit.ask.H}}$, $q_{\mathsf D} \le 1$, & $2^{-\val{wit.ask.b}}$ & \lean{asks_close} \\
+ & $\bar q = 2^{\val{wit.ask.q}}$, $\bar a = 2^{\val{wit.ask.a}}$, $T = 2^{\val{wit.ask.T}}$ & & \\
+\cref{thm:qprf}(iii) & one key, $2^{\val{wit.one.E}}$ requests, $\qH \le 2^{\val{wit.one.H}}$, & $2^{-\val{wit.one.b}}$ & \lean{one_small} \\
+ & $q_{\mathsf D} \le 1$, $\pG \le 2^{-\val{wit.one.p}}$, $T = 2^{\val{wit.one.T}}$ & & \\
+forgery in steps & one key, request and test, $T = 2^{\val{wit.time.T}}$ & $2^{-\val{wit.time.b}}$ & \lean{time_small} \\
+simulation, authenticated responses & one key, $2^{\val{wit.uc.S}}$ sessions, $2^{\val{wit.uc.H}}$ queries & $2^{-\val{wit.uc.b}}$ & \lean{sealed_small} \\ \bottomrule
+\end{tabular}
+\end{table}

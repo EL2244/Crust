@@ -1,0 +1,15 @@
+import ExactTest.Digits
+import ExactTest.Doubling
+import ExactTest.EndToEnd
+import ExactTest.HiddenMultiplier
+import ExactTest.Instances
+import ExactTest.MarkovRadius
+import ExactTest.PassingSet
+import ExactTest.PointMass
+import ExactTest.RingForms
+import ExactTest.RingView
+import ExactTest.Rings
+import ExactTest.Rounding
+import ExactTest.SharedPools
+import ExactTest.SubsetSumHash
+import ExactTest.Units

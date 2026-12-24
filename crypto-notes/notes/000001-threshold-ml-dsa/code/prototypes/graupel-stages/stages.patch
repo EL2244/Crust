@@ -1,0 +1,554 @@
+--- a/graupel/fhe/src/circuit.rs
++++ b/graupel/fhe/src/circuit.rs
+@@ -351,4 +351,6 @@
+ #[cfg(test)]
+ mod listed;
+ #[cfg(test)]
++mod stages;
++#[cfg(test)]
+ mod tests;
+--- a/graupel/fhe/src/circuit/residues.rs
++++ b/graupel/fhe/src/circuit/residues.rs
+@@ -350,6 +350,14 @@
+ 
+ #[cfg(test)]
+ impl Circuit {
++    /// Two residues from one inner product y: the traces of y and of delta y.
++    pub(super) fn paired(&self, vectors: &[u16], output: usize, delta: &Plaintext) -> [Ciphertext; 2] {
++        let y = self.inner_product(vectors, output);
++        let image = self.apply(&y, FROBENIUS);
++        let second = self.cx.ptmul(&self.cx.add(&y, &image, true), delta);
++        [self.add(&y, &image), second].map(|x| self.cx.rescale(x, 1))
++    }
++
+     /// The bound on the noise that the derivation of the seed rows added, at each embedding.
+     pub(super) fn seed_added(&self) -> &[f64] {
+         &self.seed.added
+--- a/graupel/fhe/src/circuit/stages.rs
++++ b/graupel/fhe/src/circuit/stages.rs
+@@ -0,0 +1,437 @@
++//! Times a block by stages on one thread, in the crate's form and with look-ups on cosets. The patch also turns off
++//! the fill of new buffers in unit tests, so that a release build times the code of the benchmark.
++use super::*;
++use crate::dealer::{Dealer, main_key_fits, opening_key_fits};
++use crate::evaluator::{Block, Evaluator};
++use crate::generator::cosets::{class, class_polynomial, coset, table_polynomials, value};
++use crate::model::{Model, mix};
++use crate::noise::H;
++use crate::table::{RowKind, main_rows};
++use crate::testing::{Rng, phase};
++use rustix::time::{ClockId, clock_gettime};
++use std::array::from_fn;
++
++const STAGES: [&str; 9] = [
++    "inner products",
++    "look-ups of values",
++    "look-ups of signs",
++    "lifts of values",
++    "signs and their lifts",
++    "mixer",
++    "coefficients and key",
++    "noise, mask, one-hot",
++    "extraction",
++];
++/// The largest bounds that a protocol may accept, as tests/block.rs lists them.
++const CAPS: [f64; 4] = [-104.3, -120.5, -123.0, -121.5];
++type Table = ([Vec<u64>; 4], u64);
++
++fn timed<T>(into: &mut f64, work: impl FnOnce() -> T) -> T {
++    let now = || clock_gettime(ClockId::ProcessCPUTime);
++    let (before, out, after) = (now(), work(), now());
++    *into += (after.tv_sec - before.tv_sec) as f64 + (after.tv_nsec - before.tv_nsec) as f64 / 1e9;
++    out
++}
++
++impl Circuit {
++    fn times(&self, a: &Ciphertext, b: &Ciphertext, drop: usize) -> Ciphertext {
++        let key = if a.level.min(b.level) > EVALUATED { RELINEARIZE } else { RELINEARIZE_LOW };
++        self.cx.mul(a, b, &self.keys[key], drop)
++    }
++
++    /// x^16, four levels under the given one.
++    fn sixteenth(&self, x: &Ciphertext, level: usize) -> Ciphertext {
++        (0..4).fold(self.cx.truncate(x, level), |y, _| self.times(&y, &y, 1))
++    }
++
++    /// The value of a table modulo p^4, from level 21 to level 9, in 18 key switches.
++    fn table_and_lift(&self, y: Ciphertext, (a, c): &Table) -> Ciphertext {
++        let (cx, key) = (&self.cx, &self.keys[RELINEARIZE_LOW]);
++        let y = cx.widen(with_factor(y, 1));
++        let z = self.times(&y, &y, 0);
++        let z2 = self.times(&z, &z, 2);
++        let z1 = cx.rescale(z, 2);
++        let (z3, z4) = (self.times(&z2, &z1, 2), self.times(&z2, &z2, 2));
++        let (z1, z2) = (cx.rescale(z1, 2), cx.rescale(z2, 2));
++        let high = [&z1, &z2, &z3, &z4].map(|x| self.times(&z4, x, 1));
++        let y16 = cx.rescale(y, 5);
++        let (z16, y17) = (self.times(&high[3], &high[3], 2), self.times(&y16, &high[3], 2));
++        let (low, high) = ([z1, z2, z3, z4].map(|x| cx.rescale(x, 3)), high.map(|x| cx.rescale(x, 2)));
++        let (powers, y14) = (Vec::from_iter(low.iter().chain(&high)), cx.rescale(y16, 2));
++        let f = mul_p4(y17.factor, z16.factor);
++        let w = cx.mul_sum(&[(&y17, &z16)], Some(&cx.lincomb(&[&y14], &[P4 - c], 0, 14, f)), 14, f, key, 2);
++        let y12 = cx.rescale(y14, 2);
++        let (w2, w10, y10) = (self.times(&w, &w, 2), cx.rescale(w.clone(), 2), cx.rescale(y12.clone(), 2));
++        let end = dropped(10, 1);
++        let inner = mul_p4(over(end, w2.factor), dropped(12, 2));
++        let wanted =
++            [over(end, y10.factor), over(end, w10.factor), over(inner, y12.factor), over(inner, w.factor)];
++        let polynomial = |i: usize| {
++            let (k, drop, e) = (&a[i], if i < 2 { 4 } else { 2 }, FULL - i as u32);
++            let factor = mul_p4(wanted[i], dropped(14, drop));
++            let leaf = |at: usize, last: u64, factor: u64| {
++                let scalars = k[at + 1..at + 8].iter().copied().chain([last]).collect();
++                cx.lincomb_mod(&powers, (scalars, k[at], 14, factor), e)
++            };
++            let (top, mid) =
++                (leaf(16, k[24], over(factor, z16.factor)), leaf(8, 0, over(factor, high[3].factor)));
++            cx.mul_sum(&[(&mid, &high[3]), (&top, &z16)], Some(&leaf(0, 0, factor)), 14, factor, key, drop)
++        };
++        let a: [Ciphertext; 4] = from_fn(polynomial);
++        let sum = cx.mul_sum(&[(&w, &a[3]), (&y12, &a[2])], None, 12, inner, key, 2);
++        cx.mul_sum(&[(&w2, &sum), (&w10, &a[1]), (&y10, &a[0])], None, 10, end, key, 1)
++    }
++
++    /// A polynomial of degree 48 modulo p, from level 24 to level 18, in 12 key switches.
++    fn degree_48(&self, u: Ciphertext, c: &[u64]) -> Ciphertext {
++        let (cx, key) = (&self.cx, &self.keys[RELINEARIZE]);
++        let u2 = self.times(&u, &u, 1);
++        let (u3, u4) = (self.times(&u, &u2, 1), self.times(&u2, &u2, 1));
++        let [u5, u6, u7, u8] = [&u, &u2, &u3, &u4].map(|x| self.times(&u4, x, 1));
++        let u16 = self.times(&u8, &u8, 1);
++        let (u24, u32) = (self.times(&u16, &u8, 1), self.times(&u16, &u16, 1));
++        let babies = [&u, &u2, &u3, &u4, &u5, &u6, &u7];
++        let leaf = |j: usize, factor: u64| {
++            cx.rescale(
++                cx.lincomb(&babies, &c[8 * j + 1..8 * j + 8], c[8 * j], 21, mul_p4(factor, dropped(21, 1))),
++                1,
++            )
++        };
++        let last = dropped(19, 1);
++        let inner = mul_p4(over(last, u32.factor), dropped(20, 1));
++        let rest = cx.lincomb(&[&leaf(4, inner), &u16], &[1, c[48]], 0, 20, inner);
++        let inner = cx.mul_sum(&[(&leaf(5, over(inner, u8.factor)), &u8)], Some(&rest), 20, inner, key, 1);
++        let [q1, q2, q3] =
++            [(1, &u8), (2, &u16), (3, &u24)].map(|(j, giant)| leaf(j, over(last, giant.factor)));
++        let terms = [(&q1, &u8), (&q2, &u16), (&q3, &u24), (&inner, &u32)];
++        cx.mul_sum(&terms, Some(&leaf(0, last)), 19, last, key, 1)
++    }
++
++    /// The two squares of the noise E on sums of 62 and 86 units, formed as in [Circuit::squares].
++    fn short_squares(&self, units: &Ciphertext) -> [Ciphertext; 2] {
++        let mut sums = vec![units.clone()];
++        for k in 0..7 {
++            sums.push(self.add_image(&sums[k], &sums[k], ROTATE + k));
++        }
++        let first = |n: usize| {
++            let mut bits = (0..8).filter(|k| n >> k & 1 == 1);
++            let low = sums[bits.next().unwrap()].clone();
++            bits.fold(low, |rest, k| self.add_image(&sums[k], &rest, ROTATE + k))
++        };
++        let second = first(86);
++        [self.cx.add(&first(62 + 86), &second, true), second].map(|sum| self.mul(&sum, &sum, 2))
++    }
++
++    /// The calls of [Circuit::evaluate], one after another under a clock for each stage. With tables, eight
++    /// look-ups on cosets give the units and two give the signs. With delta, each inner product gives two
++    /// residues. It also gives the values and the signed wires.
++    fn staged(
++        &self,
++        vectors: &[u16],
++        (tables, delta): (Option<&[Table]>, Option<&Plaintext>),
++        t: &mut [f64; 9],
++    ) -> (Outputs, Vec<Ciphertext>, Vec<Ciphertext>) {
++        let (cx, count, classes) = (&self.cx, if tables.is_some() { 8 } else { 6 }, class_polynomial());
++        let mut spare = None;
++        let mut cells = Vec::from_iter((0..count + 2).map(|i| {
++            let x = timed(&mut t[0], || match (delta, spare.take()) {
++                (None, _) => self.residue(vectors, i),
++                (_, Some(x)) => x,
++                (Some(delta), None) => {
++                    let [x, y] = self.paired(vectors, i / 2, delta);
++                    spare = Some(y);
++                    x
++                }
++            });
++            timed(&mut t[1 + i / count], || match (tables, i < count) {
++                (None, true) => self.polynomial(x, &self.cell_polynomials[i / 3], &ODD_767),
++                (None, false) => self.polynomial(self.times(&x, &x, 1), &self.quarter_polynomial, &ALL_384),
++                (Some(_), true) => self.sixteenth(&x, 25),
++                (Some(_), false) => self.degree_48(self.sixteenth(&x, 28), &classes),
++            })
++        }));
++        let quarters = cells.split_off(count);
++        let lift = |(i, y): (usize, Ciphertext)| match tables {
++            None => self.lift_value(y, &self.lift_polynomials[i / 3]),
++            Some(tables) => self.table_and_lift(y, &tables[i % 4]),
++        };
++        let values = timed(&mut t[3], || Vec::from_iter(cells.into_iter().enumerate().map(lift)));
++        let signs = timed(&mut t[4], || Vec::from_iter(quarters.iter().flat_map(|u| self.signs(u))));
++        let mut one_hot = timed(&mut t[7], || self.one_hot(signs[3].clone()));
++        let signs = timed(&mut t[4], || Vec::from_iter(signs.into_iter().map(|s| self.lift_sign(s))));
++
++        let (mut x, ninth) = timed(&mut t[5], || {
++            let sum = |of: &[Ciphertext]| of[1..].iter().fold(of[0].clone(), |sum, v| self.add(&sum, v));
++            let units = match tables {
++                None => Vec::from_iter((0..3).map(|i| self.add(&values[i], &values[3 + i]))),
++                Some(_) => Vec::from_iter(values.chunks(4).map(sum)),
++            };
++            let with_moves = |u: Ciphertext| {
++                let moved = self.apply_all(&u, NEXT_COSET..NEXT_COSET + 2);
++                [u].into_iter().chain(moved)
++            };
++            let mut units = Vec::from_iter(units.into_iter().flat_map(with_moves));
++            let each = if tables.is_some() { 1 } else { 2 };
++            let wires = from_fn(|w| sum(&units[each * w..each * (w + 1)]));
++            (self.signed_wires(&wires, &signs), units.swap_remove(4 * each))
++        });
++        let signed = x.clone();
++        let exponentials = timed(&mut t[7], || {
++            let squares = if tables.is_some() { self.short_squares(&ninth) } else { self.squares(&ninth) };
++            let bits = self.sign_products(&signs[3]);
++            let ninth = cx.rescale(ninth, 2);
++            let terms = [&bits, &ninth, &squares[0], &squares[1]];
++            Vec::from_iter((0..ATTEMPTS).map(|k| self.masked_exponential(k, terms)))
++        });
++        let out = timed(&mut t[6], || {
++            cx.raise(&mut one_hot);
++            one_hot.factor = x[3].factor;
++            cx.add_assign(&mut x[3], &one_hot, false);
++            let half = |x: &[Ciphertext]| {
++                let wide = self.to_coefficients(self.add(&x[0], &cx.ptmul(&x[1], &self.delta)));
++                let under_main = cx.rescale(wide.clone(), 1);
++                let products = Vec::from_iter(self.conjugate_key[..3].iter().map(|s| self.mul(&wide, s, 1)));
++                (products, self.apply(&under_main, TO_OPENING), under_main, wide)
++            };
++            let (first, second, key) = (half(&x[..2]), half(&x[2..]), &self.keys[RELINEARIZE_LOW]);
++            let terms = [(&first.3, &self.conjugate_key[3]), (&second.3, &self.conjugate_key[4])];
++            let last = cx.mul_sum(&terms, None, TO_COEFFICIENTS, first.3.factor, key, 1);
++            let products = first.0.into_iter().chain(second.0).chain([last]).collect();
++            Outputs { products, exponentials, one_hot: second.2, nonces: [first.1, second.1] }
++        });
++        (out, values, signed)
++    }
++
++    /// How many of the first slots differ from the wanted values modulo p^4, in the order of the model.
++    fn wrong(&self, secret: &[i64], ct: &Ciphertext, wanted: &[i64]) -> usize {
++        let mut v = Vec::from_iter(phase(&self.cx, secret, ct).iter().map(|&x| Slot::int(x as i64)));
++        self.slots.forward(&mut v);
++        let at = |i: usize| v[slot_row(i / ROW / 20, i / ROW % 20) * ROW + slot_of(i % ROW)];
++        let k = Slot(inverse_p4(ct.factor), 0);
++        wanted.iter().enumerate().filter(|&(i, &x)| at(i).mul(k) != Slot::int(x)).count()
++    }
++
++    /// log2 of the largest bound of the certificate over the embeddings, and of the largest true size, which
++    /// must lie under it.
++    fn sizes(&self, secret: &[i64], ct: &Ciphertext) -> [f64; 2] {
++        let b = ct.bound.as_ref().unwrap().fold();
++        let bound = |j: usize| b.a[j].abs() + (b.b[j].abs() + b.g[j]) * KEY_BOUNDS.smax + b.e[j];
++        let truth = self.cx.embedding.embed(&phase(&self.cx, secret, ct)).0;
++        let most = truth.iter().map(|x| x.abs()).fold(0.0, f64::max);
++        let sizes = [(0..H).map(bound).fold(0.0, f64::max), most].map(f64::log2);
++        assert!(sizes[1] < sizes[0]);
++        sizes
++    }
++}
++
++fn digest(engine: &Evaluator, block: &Block) -> u64 {
++    let mut h = 0u64;
++    for nonce in [true, false] {
++        engine.words(block, nonce, &mut |words| {
++            h = words
++                .iter()
++                .fold(h, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x0000_0100_0000_01B3).rotate_left(29));
++        });
++    }
++    h
++}
++
++/// The least room in bits under each cap, over the attempts of a block. It must be positive.
++fn room(block: &Block) -> [f64; 4] {
++    let sizes = block.bounds().map(|b| [b[0], b[1], b[2], b[3..].iter().map(|x| x * x).sum::<f64>().sqrt()]);
++    let room = from_fn(|i| CAPS[i] - sizes.iter().map(|s| s[i]).fold(0.0, f64::max).log2());
++    assert!(room.iter().all(|&x| x > 0.0));
++    room
++}
++
++fn median(mut x: Vec<f64>) -> f64 {
++    x.sort_by(f64::total_cmp);
++    (x[(x.len() - 1) / 2] + x[x.len() / 2]) / 2.0
++}
++
++fn run() {
++    let mut r = Rng(5);
++    let (main, opening) = (r.ternary(DEGREE, 32), r.ternary(DEGREE / 4, 4));
++    assert!(main_key_fits(&main) && opening_key_fits(&opening));
++    let small = |r: &mut Rng, n: usize, most: u64| {
++        Vec::from_iter((0..n).map(|_| r.below(2 * most + 1) as i64 - most as i64))
++    };
++    let (signing, gamma) = (small(&mut r, POLYS * ROW, 4), small(&mut r, ROW / 2, 1 << 30));
++    let (dealer, mut seed) = (Dealer::new(&main, &opening, &signing, &gamma), Vec::new());
++    let engine = Evaluator::load(&mut |row| {
++        let short =
++            if row.kind == RowKind::Seed { small(&mut r, row.count, 492) } else { r.error(row.count) };
++        let uniform = r.uniform(row);
++        let stored = dealer.stored(row, &uniform, &short);
++        seed.extend((row.kind == RowKind::Seed).then_some(short));
++        Some([stored, uniform])
++    });
++    let (engine, model) = (engine.unwrap(), Model::new(&seed));
++    let circuit = &engine.circuit;
++    assert_eq!(seed.len(), main_rows().iter().filter(|row| row.kind == RowKind::Seed).count());
++    let mut vectors = || Vec::from_iter((0..STREAMS / OUTPUTS * 10 * STREAM_LEN).map(|_| r.below(P) as u16));
++    let eight = STREAMS * STREAM_LEN;
++
++    // The first blocks form the constants, and serve the checks.
++    let mut v = vectors();
++    let power = circuit.sixteenth(&circuit.residue(&v, 0), 25);
++    let tables = Vec::from_iter((0..4).map(|table| table_polynomials(table, power.factor)));
++    let crates = engine.evaluate(&v[..eight]);
++    let (out, values, _) = circuit.staged(&v, (None, None), &mut [0.0; 9]);
++    let equal = digest(&engine, &engine.finish(out)) == digest(&engine, &crates);
++    println!(
++        "the crate's form: the words by stages equal the crate's: {equal}; room under the caps {:.2?}",
++        room(&crates)
++    );
++    println!(
++        "  bound and true size of a value, log2: {:.1?}",
++        [0, 3].map(|i| circuit.sizes(&main, &values[i]))
++    );
++    let (out, values, signed) = circuit.staged(&v, (Some(&tables), None), &mut [0.0; 9]);
++    let numbers = Vec::from_iter((0..P).map(coset));
++    let cosets = Vec::from_iter(
++        model.outputs::<10>(&v).iter().map(|x| Vec::from_iter(x.iter().map(|&x| numbers[x as usize]))),
++    );
++    let clear = Vec::from_iter((0..8).map(|i| Vec::from_iter(cosets[i].iter().map(|&j| value(i % 4, j)))));
++    let wrong = Vec::from_iter((0..8).map(|i| circuit.wrong(&main, &values[i], &clear[i])));
++    let places = 20 * ROW;
++    let unit = |n: usize| {
++        Vec::from_iter((0..places).map(|a| (0..4).map(|i| clear[n / 3 * 4 + i][n % 3 * places + a]).sum()))
++    };
++    let bit = |w: usize, at: usize| 1 - 2 * (class(cosets[8 + w / 2][at]) as i64 >> (1 - w % 2) & 1);
++    let (mixed, free) = (mix(&from_fn(unit)), |q| {
++        (0..ATTEMPTS).any(|k| slot_row(0, q) == one_hot_row(k) || q == mask_place(k))
++    });
++    let nonce = |w: usize, a: usize| {
++        if w == 3 && free(a / ROW) {
++            0
++        } else {
++            mixed[w][a] * (0..3).map(|z| bit(w, z * places + a)).product::<i64>()
++        }
++    };
++    let wires = Vec::from_iter(
++        (0..4).map(|w| circuit.wrong(&main, &signed[w], &Vec::from_iter((0..places).map(|a| nonce(w, a))))),
++    );
++    let rooms = room(&engine.finish(out));
++    println!(
++        "cosets: wrong slots of the eight values {wrong:?} of {}, of the four signed wires {wires:?} of {places}; room under the caps {rooms:.2?}",
++        3 * places
++    );
++    println!(
++        "  bound and true size of a value, log2: {:.1?}",
++        [0, 1, 2, 3].map(|i| circuit.sizes(&main, &values[i]))
++    );
++
++    // The trace of delta y is the output on the vectors times delta, which sends h1 + delta h2 to -7 h2 + delta h1.
++    let sign = |j: usize| if j.is_multiple_of(ROW) { 1 - 2 * (j / ROW / 10 % 2) as i64 } else { 0 };
++    let delta = circuit.cx.plain(&Vec::from_iter((0..DEGREE).map(sign)), LEVELS);
++    let turned = |s: &[u16]| {
++        Vec::from_iter(s[ROW..].iter().map(|&x| (P as u16 - x) * 7 % P as u16).chain(s[..ROW].to_vec()))
++    };
++    let both = |o: &[u16]| [o.to_vec(), Vec::from_iter(o.chunks(STREAM_LEN).flat_map(turned))].concat();
++    let residues = model.residues(&Vec::from_iter(v[..eight / 2].chunks(eight / OUTPUTS).flat_map(both)));
++    let (out, values, _) = circuit.staged(&v, (None, Some(&delta)), &mut [0.0; 9]);
++    let stepped = |i: usize| Vec::from_iter(residues[i].iter().map(|&x| STEP_MAPS[i / 3].value(x.into())));
++    let paired = Vec::from_iter((0..6).map(|i| circuit.wrong(&main, &values[i], &stepped(i))));
++    println!(
++        "paired: wrong slots of the six values {paired:?}; room under the caps {:.2?}",
++        room(&engine.finish(out))
++    );
++
++    let (mut bare, zero) = (tables[0].clone(), vec![0; 25]);
++    bare.0[1..].fill(zero);
++    let unlifted = circuit.wrong(&main, &circuit.table_and_lift(power, &bare), &clear[0]);
++    v[0] = (v[0] + 1) % P as u16;
++    let other = digest(&engine, &engine.finish(circuit.staged(&v, (None, None), &mut [0.0; 9]).0))
++        == digest(&engine, &crates);
++    println!(
++        "controls: a table with no terms in w has {unlifted} wrong slots; after one changed residue the words are equal: {other}"
++    );
++    assert!(
++        equal && !other && unlifted > 15_000 && wrong.iter().chain(&wires).chain(&paired).all(|&x| x == 0)
++    );
++
++    let blocks = std::env::var("BLOCKS").map_or(0, |count| count.parse().unwrap());
++    let (mut times, mut saved) = (Vec::new(), Vec::new());
++    for _ in 0..blocks {
++        let (v, mut whole, mut t) = (vectors(), 0.0, [[0.0; 9]; 2]);
++        timed(&mut whole, || engine.evaluate(&v[..eight]));
++        for (t, tables) in t.iter_mut().zip([None, Some(&tables[..])]) {
++            let out = circuit.staged(&v, (tables, None), t).0;
++            timed(&mut t[8], || engine.finish(out));
++        }
++        let mut pairs = 0.0;
++        timed(&mut pairs, || Vec::from_iter((0..4).map(|i| circuit.paired(&v, i, &delta))));
++        println!(
++            "block: the crate {whole:.2} s; by stages {:.2?}; cosets {:.2?}; four paired inner products {pairs:.2}",
++            t[0], t[1]
++        );
++        times.push((whole, t));
++        saved.push((t[0][0] - pairs) / t[0].iter().sum::<f64>());
++    }
++    if blocks > 0 {
++        let of = |f: &dyn Fn(f64, [f64; 9], [f64; 9]) -> f64| {
++            median(Vec::from_iter(times.iter().map(|(w, t)| f(*w, t[0], t[1]))))
++        };
++        let all = |t: [f64; 9]| t.iter().sum::<f64>();
++        println!(
++            "medians of {blocks} blocks, seconds on one thread, kernel {}: stage | the crate's form, share | cosets",
++            crate::kernel_name()
++        );
++        for (i, name) in STAGES.iter().enumerate() {
++            println!(
++                "{name} | {:.2}, {:.3} | {:.2}",
++                of(&|_, a, _| a[i]),
++                of(&|_, a, _| a[i] / all(a)),
++                of(&|_, _, b| b[i])
++            );
++        }
++        println!("all stages | {:.2} | {:.2}", of(&|_, a, _| all(a)), of(&|_, _, b| all(b)));
++        println!(
++            "the crate's own call {:.2}, and all stages over it {:.3}",
++            of(&|w, _, _| w),
++            of(&|w, a, _| all(a) / w)
++        );
++        println!(
++            "inner products and look-ups | {:.2}, {:.3}",
++            of(&|_, a, _| a[0] + a[1] + a[2]),
++            of(&|_, a, _| (a[0] + a[1] + a[2]) / all(a))
++        );
++        let five = [[0, 0], [1, 2], [3, 4], [5, 7], [6, 8]]
++            .map(|[i, j]| of(&|_, a, _| a[i] + if i < j { a[j] } else { 0.0 }));
++        println!(
++            "inner products, look-ups, lifts, mixer with noise, the rest | {five:.1?}; look-ups and lifts {:.3}",
++            of(&|_, a, _| a[1..5].iter().sum::<f64>() / all(a))
++        );
++        println!("two residues from each inner product save {:.3} of a block", median(saved));
++        let (arc, power) = (|a: [f64; 9]| (a[1] + a[3]) / 6.0, |b: [f64; 9]| (b[1] + b[3]) / 8.0);
++        println!(
++            "one look-up with its lift: {:.2} s on cosets against {:.2} s, ratio {:.2}",
++            of(&|_, _, b| power(b)),
++            of(&|_, a, _| arc(a)),
++            of(&|_, a, b| power(b) / arc(a))
++        );
++        println!(
++            "a block saves {:.3} with eight ciphertexts of values",
++            of(&|_, a, b| 1.0 - all(b) / all(a))
++        );
++        println!(
++            "and {:.3} less one inner product and one look-up",
++            of(&|_, a, b| 1.0 - (all(b) - b[0] / 10.0 - power(b)) / all(a))
++        );
++        let lower = |b: [f64; 9], count: f64| {
++            all(b) - (8.0 - count) * (b[0] / 10.0 + power(b)) - count * b[0] / 10.0 * 3.0 / 29.0
++        };
++        println!(
++            "with the inner products of values on 26 primes for 29, in proportion: {:.3} and {:.3}",
++            of(&|_, a, b| 1.0 - lower(b, 8.0) / all(a)),
++            of(&|_, a, b| 1.0 - lower(b, 7.0) / all(a))
++        );
++    }
++}
++
++#[test]
++#[ignore = "it takes minutes"]
++fn stages() {
++    rayon::ThreadPoolBuilder::new().num_threads(1).stack_size(1 << 26).build().unwrap().install(run);
++}
+--- a/graupel/fhe/src/generator.rs
++++ b/graupel/fhe/src/generator.rs
+@@ -292,5 +292,7 @@
+     ([5, 11, 17, 15, 1, 7][at / 256], at % 256)
+ }
+ 
++#[cfg(test)]
++pub mod cosets;
+ #[cfg(test)]
+ mod tests;
+--- a/graupel/fhe/src/generator/cosets.rs
++++ b/graupel/fhe/src/generator/cosets.rs
+@@ -0,0 +1,64 @@
++//! Maps on the cosets of the subgroup of order 16 modulo p, with the tables of calc/graupel/cosets.py.
++use super::*;
++
++/// The values of four odd tables on the 16 free pairs of cosets.
++const TABLES: [[i64; 16]; 4] = [
++    [43, 44, 66, 83, 83, 83, 84, 107, 108, 108, 109, 110, 110, 158, 171, 229],
++    [25, 25, 25, 26, 26, 27, 27, 27, 27, 27, 27, 41, 46, 46, 54, 143],
++    [41, 41, 42, 64, 65, 65, 66, 66, 66, 66, 66, 82, 107, 109, 126, 158],
++    [18, 18, 18, 19, 19, 20, 20, 20, 22, 31, 32, 39, 39, 48, 48, 143],
++];
++/// The cosets that hold the differences of two elements of the subgroup.
++const MERGED: [usize; 8] = [4, 7, 9, 30, 38, 39, 43, 45];
++
++/// The number j of the coset of 11^j that holds a residue, or None for 0.
++pub fn coset(residue: u64) -> Option<usize> {
++    (0..48).find(|&j| powm(11, 16 * j as u64, P) == powm(residue, 16, P))
++}
++
++/// The value of a table on a coset. It is 0 on 0, on the merged cosets and on their opposites.
++pub fn value(table: usize, coset: Option<usize>) -> i64 {
++    let mut free = (0..24).filter(|j| MERGED.iter().all(|m| m % 24 != *j));
++    let at = |j: usize| Some(TABLES[table][free.position(|f| f == j % 24)?] * if j < 24 { 1 } else { -1 });
++    coset.and_then(at).unwrap_or(0)
++}
++
++/// One of four classes of twelve cosets. Class 0 holds 0 and the merged cosets.
++pub fn class(coset: Option<usize>) -> u64 {
++    let others = (0..48).filter(|j| !MERGED.contains(j));
++    coset.map_or(0, |j| MERGED.into_iter().chain(others).position(|k| k == j).unwrap() as u64 / 12)
++}
++
++/// The polynomial modulo p, of degree 48 at most, that sends x^16 to iota to the power of the class of x.
++pub fn class_polynomial() -> Vec<u64> {
++    let cosets = || [None].into_iter().chain((0..48).map(Some));
++    let points = Vec::from_iter(cosets().map(|j| j.map_or(0, |j| powm(11, 16 * j as u64, P))));
++    interpolate(&points, &Vec::from_iter(cosets().map(|j| powm(IOTA, class(j), P))), P)
++}
++
++/// The polynomials a0 to a3 in y^2 and the constant c of w = y^49 - c y, for y = f x^16 modulo p with unknown
++/// higher digits: y a0 + w a1 + w^2 (y a2 + w a3) is the table's value modulo p^4. They are found as in
++/// [StepMap::lift_polynomials].
++pub fn table_polynomials(table: usize, f: u64) -> ([Vec<u64>; 4], u64) {
++    let root = |a: u64| powm(a % P, P * P * P, P4);
++    let cosets = || [None].into_iter().chain((0..48).map(Some));
++    let point = |j: Option<usize>| j.map_or(0, |j| mul_p4(root(f), powm(root(11), 16 * j as u64, P4)));
++    let points = Vec::from_iter(cosets().map(point));
++    let reciprocal = |&s: &u64| {
++        let others = points.iter().filter(|&&other| other != s);
++        series_inverse(others.fold([1, 0, 0, 0], |a, o| series_product(a, [(s + P4 - o) % P4, 1, 0, 0])))
++    };
++    let reciprocals = Vec::from_iter(points.iter().map(reciprocal));
++    let mut rest = Vec::from_iter(cosets().map(|j| [value(table, j).rem_euclid(P4 as i64) as u64, 0, 0, 0]));
++    let a = from_fn(|j| {
++        let a = interpolate(&points, &Vec::from_iter(rest.iter().map(|r| r[0])), P4);
++        for i in 0..points.len() {
++            let near = series_at(&a, points[i]);
++            let gap = |k: usize| (rest[i][k] + P4 - near[k]) % P4;
++            rest[i] = series_product([gap(1), gap(2), gap(3), 0], reciprocals[i]);
++        }
++        assert!(a.iter().skip(j % 2).step_by(2).all(|&x| x % P.pow(FULL - j as u32) == 0));
++        a.into_iter().skip(1 - j % 2).step_by(2).chain([0]).take(25).collect()
++    });
++    (a, powm(root(f), 48, P4))
++}
+--- a/graupel/fhe/src/memory.rs
++++ b/graupel/fhe/src/memory.rs
+@@ -67,7 +67,7 @@
+             (data, aligned + offset)
+         });
+         let mut buffer = Self { data, start };
+-        if cfg!(any(test, debug_assertions)) {
++        if cfg!(debug_assertions) {
+             buffer.fill(T::SPOILED);
+         }
+         buffer

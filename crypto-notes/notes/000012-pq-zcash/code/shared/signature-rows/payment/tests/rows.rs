@@ -1,0 +1,29 @@
+use auth::{rows::*, *}; use base::*; use payment::{wallet::*, leaf::*, ledger::*, schedule::Params, tx::*};
+fn job(p: &Params, pol: Dg, f: impl Fn(&Dg) -> AuthWit) -> Wit { let mut r = Rng::new(1); let mut fresh = |v| { let nk = r.dg(); Coin { note: Note { a: 0, v, rcm: r.dg(), pk: pk(&nk, &pol), sp: Z }, nk, pol, ..Default::default() } }; let mut coins = vec![fresh(1_000_000), fresh(1_000_000)];
+    let mut ch = Chain::new(p, &coins.iter().map(|c| (c.note, [0; 16])).collect::<Vec<_>>()); for c in &mut coins { c.pos = ch.ar.outs[0].iter().find(|o| o.x == c.note.cm()).unwrap().pos; }
+    for _ in 0..3 { let t = Tx { expiry: ch.tip() as u32 + 1, ..Default::default() }.encode(p); ch.apply(&Ideal, &Block { txs: vec![t], ..Default::default() }).unwrap(); }
+    let pl = Plan { ins: coins.iter().flat_map(|c| slots(&ch, c, true, 0, &mut Log::default()).unwrap()).collect(), outs: (0..2).map(|_| (OutW { note: fresh(1_000_000).note, ..Default::default() }, [0; 16])).collect(), base: 7, k: 2, theta: coins[0].nk, pol, ctx: ch.anchor(), ..Default::default() };
+    let tx = Tx { expiry: p.expiry(ch.tip() / 2 + 1), parts: vec![pl.part(p)], ..Default::default() }; pl.wit(p, &tx, 0, f(&pl.msg(p, &tx))) }
+#[test] fn authorization() { let cl = Class { ins: 2, outs: 2, bus: false }; for (set, var) in [(65, 5), (87, 5), (65, 6), (87, 6), (65, 4), (87, 3), (87, 0), (65, 2)] { for one in [true, false] { let mut p = Params::new(4, 5, 7, [2, 2, 0, 0, 2, 3, 126], [3, 3, 3, 3, 3]); p.one = one;
+    let ml = Ml::new(set, var, 2 - one as usize, false, &prover::circuit::Shape::parse(stamp::LEAF_4031)); p.ml = Some(ml); let k = |i, t| MlSigner::new(ml, &[i; 4], t); let (a, b, ch) = (k(1, TY_DIRECT), k(2, TY_DIRECT), k(3, TY_CHAIN));
+    let run = |w: &Wit, want: Option<&str>| { let (x, y) = detach(&p, w); let at = |d, w| check(&{ let mut q = p.clone(); q.det = d; q }, &cl, w).err().map(|e| e.join(",")); assert_eq!(at(0, w).as_deref(), want); assert_eq!(at(1, &x).or(at(2, &y)).as_deref(), want); };
+    let n = |s: &'static str, t: &'static str| Some(if one { s } else { t }); let pa = a.policy().root();
+    run(&job(&p, pa, |m| a.wit(m)), None);
+    run(&job(&p, pa, |m| AuthWit { ml: b.wit(m).ml, ..a.wit(m) }), n("ml.ak", "ml.ak,ml.ak"));
+    run(&job(&p, pa, |_| a.wit(&[9; 4])), n("ml.msg", "ml.msg,ml.msg"));
+    run(&job(&p, pa, |m| { let mut w = a.wit(&[9; 4]); for s in &mut w.ml { s.1 = *m; } w }), Some("ml.region"));
+    run(&job(&p, pa, |m| AuthWit { mlx: vec![(20, 1)], ..a.wit(m) }), Some("ml.region"));
+    run(&job(&p, pa, |m| b.wit(m)), Some("in.pol,in.pol,ladder"));
+    run(&job(&p, pa, |m| AuthWit { ml: vec![a.sign(1, m), a.raw(m)], ..a.wit(m) }), Some("ml.region")); run(&job(&p, pa, |m| AuthWit { ml: vec![a.sign(1, m), a.raw(m)], mlx: vec![(ml.g.usew() as usize, 1 << 56)], ..a.wit(m) }), Some("ml.use"));
+    let o = Ml::new(set, if var == 5 { 6 } else { 5 }, 1, false, &prover::circuit::Shape::parse(stamp::LEAF_4031)); for x in [MlSigner::new(o, &[1; 4], TY_DIRECT), k(1, TY_CHAIN), MlSigner::at(ml, &[1; 4], 0, 1, TY_DIRECT)] { assert!(x.secret()[..96] != a.secret()[..96]); }
+    let pc = ch.policy().root(); run(&job(&p, pc, |m| ch.wit(m)), n("ml.ak", "ml.ak,ml.ak"));
+    let w = job(&p, pa, |m| a.wit(m)); let (x, mut y) = detach(&p, &w); assert!(check(&p, &cl, &Wit { auth: w.auth.clone(), ..x }).is_err()); let mut q = p.clone(); q.det = 2; for i in 0..11 { y.x[i] ^= 1; assert!(check(&q, &cl, &y).is_err()); y.x[i] ^= 1; } y.hi = 1; assert!(check(&q, &cl, &y).is_err());
+    let lf = |k: &MlSigner, from, until| Leaf { alg: ml.alg(), from, until, ..Leaf::always(k.ak) }; let pq = Policy::new(vec![lf(&a, 0, !0), lf(&b, 0, !0), lf(&a, 99, !0), lf(&a, 0, 1), Leaf::always(a.ak)], Z); let at = |i, k: &MlSigner| job(&p, pq.root(), |m| AuthWit { ml: vec![k.raw(m), k.raw(m)], ..AuthWit::direct(&pq, i) });
+    let (u, v) = (detach(&p, &at(0, &a)), detach(&p, &at(1, &b))); assert!(u.0.x == v.0.x && u.1.x == v.1.x); run(&at(0, &a), None); run(&at(1, &b), None); for (i, e) in [(2, "auth.from"), (3, "auth.until"), (4, "auth.alg")] { run(&at(i, &a), Some(e)); }
+    let mut pe = p.clone(); (pe.det, pe.early) = (1, true); let early = |i, k| detach_early(&pe, &at(i, k)); assert!(check(&pe, &cl, &early(0, &a)).is_ok() && early(0, &a).x != early(1, &b).x);
+    assert_eq!(check(&pe, &cl, &early(2, &a)).err(), Some(vec!["auth.from"])); assert_eq!(check(&pe, &cl, &Wit { auth: early(1, &b).auth, ..early(0, &a) }).err(), Some(vec!["rk"]));
+    assert_eq!(check(&q, &cl, &Wit { auth: b.wit(&u.1.auth.ml[0].1), ..u.1.clone() }).err(), Some(vec!["rk"])); assert!(a.raw(&Z).2 != a.raw(&Z).2);
+    set_hints(vec![("rnd", vec![1])]); let s0: Vec<_> = (0..30).map(|i| a.raw(&[i; 4]).2).collect(); set_hints(vec![("rnd", vec![1]), ("xof", vec![ml.g.s.tau as u64 + 14])]); assert!(s0.iter().any(|s| a.out(s)) && (0..30).all(|i| { let s = a.raw(&[i; 4]).2; !a.out(&s) && (s == s0[i as usize]) != a.out(&s0[i as usize]) })); set_hints(vec![]);
+    if !one { run(&job(&p, pc, |m| { let mut w = ch.chained(&b, 1000, m); w.ml[0] = ch.raw(&w.ml[0].1.clone()); w.mlx = vec![(ml.g.usew() as usize, 1 << 56)]; w }), Some("ml.use")); run(&job(&p, pc, |m| ch.chained(&b, 1000, m)), None); run(&job(&p, pc, |m| ch.chained(&b, 1, m)), Some("auth.until2")); run(&job(&p, pc, |m| AuthWit { until2: 999, ..ch.chained(&b, 1000, m) }), Some("ml.msg"));
+        run(&job(&p, pa, |m| a.chained(&b, 1000, m)), Some("ml.ak")); run(&job(&p, pc, |m| ch.chained(&ch, 1000, m)), Some("ml.ak")); run(&job(&p, pa, |m| AuthWit { mlx: vec![(20 + ml.g.span, 1)], ..a.wit(m) }), Some("ml.region"));
+        let pp = Policy::new(vec![Leaf { alg: ml.alg(), ..Leaf::pair(a.ak, b.ak) }], Z); let two = |x: &MlSigner, m: &Dg| AuthWit { ml: vec![a.raw(m), x.raw(m)], ..AuthWit::direct(&pp, 0) }; run(&job(&p, pp.root(), |m| two(&b, m)), None); run(&job(&p, pp.root(), |m| two(&a, m)), Some("ml.ak")); } } } }

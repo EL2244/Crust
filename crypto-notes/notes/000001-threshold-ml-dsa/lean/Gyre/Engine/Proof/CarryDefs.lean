@@ -1,0 +1,107 @@
+import Gyre.Engine.Proof.Inv
+import Gyre.Engine.Proof.Chain
+/-! # Carrying a win from the real game to the middle game: definitions and steps -/
+noncomputable section
+namespace Gyre.Engine
+open Common Gyre.Circuit Classical Finset Polynomial
+variable {p : Setup} {Γ : Suite} (G : Γ.Good) (H : Bytes → Out) (E : Rho → Mat)
+
+def Record.batches (π : Record p) : List (Used p) := π.key :: π.uses
+/-- The prepared attempts of a signing batch in the clear, read along its transcript. -/
+def readyOf (ω : Coins p) (b : Used p) : List (Γ.Ready Fq) :=
+  match b.sid.1, b.view with
+  | .sign name _ B, .dealt D h :: V =>
+    let n := size b.sid D
+    ((walk (together true Γ.rounds ((List.range (min B ((n - 2944) / Γ.len))).map fun a =>
+      Γ.prepare (E name.rho) fun i => tapeClear ω b.sid.2 D h (2944 + Γ.len * a + i))) V).getD []).filterMap
+        fun | .ret r => r | _ => none
+  | _, _ => []
+/-- The key material of a key generation in the clear. -/
+def materialOf (ω : Coins p) (b : Used p) : Option (Material Fq) :=
+  match b.view with
+  | .dealt D h :: V => (walk (keyPrepare fun i => tapeClear ω b.sid.2 D h (2944 + i)) V).join
+  | _ => none
+/-- The honest dealers of a batch, with their processes. -/
+def Used.Deals (b : Used p) (i : Party p) (m : ℕ) : Prop :=
+  ∃ D h V, b.view = .dealt D h :: V ∧ i ∈ D ∧ i ∉ p.C ∧ b.sid.2 i = some m
+/-- What a record looks like if some run without luck ends in it. -/
+structure Record.Formed (π : Record p) (N : ℕ) : Prop where
+  key : π.key.sid.1 = .keygen
+  uses : ∀ b ∈ π.uses, ∃ name w B, b.sid.1 = .sign name w B
+  nodup : (π.batches.map (·.sid)).Nodup
+  head : ∀ b ∈ π.batches, ∃ D h V, b.view = .dealt D h :: V ∧ p.T ≤ #D ∧ (skeleton Γ H E b.sid b.view).2 = true ∧
+    (skeleton Γ H E b.sid b.view.dropLast).2 = false ∧
+    (∀ i ∈ D, i ∉ p.C → (∃ k ∈ h i, k.points = none ∧ k.rows = rowsOf b.sid) ∧ ∃ m ∈ b.sid.2 i, m < p.procs) ∧ ∀ i ∈ D, i ∈ p.C → ∃ k ∈ h i, k.points.isSome
+  apart : ∀ b ∈ π.batches, ∀ b' ∈ π.batches, ∀ i i' m, b.Deals i m → b'.Deals i' m → b = b' ∧ i = i'
+  calls : π.calls.Nodup ∧ π.calls.length ≤ N ∧ ∀ c ∈ π.calls, ∃ b ∈ π.uses, b.sid = c.1
+/-- How the real coins `ω₁` stand to the coins `ω₂`, the key `k` and the draws `δ` of the middle game. -/
+structure Linked (π : Record p) {N : ℕ} (ω₁ ω₂ : Coins p) (k : KeyDraw) (δ : Fin N → G.Draw) : Prop where
+  same : ∀ m, (∀ b ∈ π.batches, ∀ i, ¬ b.Deals i m) → ω₁.of m = ω₂.of m
+  padded : ∀ m t, ∀ c ∈ p.padded, (ω₁.of m t).at c = (ω₂.of m t).at c
+  header : ∀ b ∈ π.batches, ∀ D h V, b.view = .dealt D h :: V → ∀ i m, b.Deals i m → ∀ k ∈ h i,
+    header (rowsOf b.sid) (ω₁.of m) k.gamma = header (rowsOf b.sid) (ω₂.of m) k.gamma
+  true : ∀ b ∈ π.batches, ∀ D h V s1, b.view = .dealt D h :: V → (clear Γ H E ω₁ b.sid D h s1).True V →
+    ∀ s2, (clear Γ H E ω₂ b.sid D h s2).True V
+  key : TrueView Γ H E ω₁ π.key.sid π.key.view → (materialOf ω₁ π.key).isSome → materialOf ω₁ π.key = some k.material
+  ready : ∀ b ∈ π.uses, TrueView Γ H E ω₁ b.sid b.view → ∀ name w B, b.sid.1 = .sign name w B →
+    ∀ (j : Fin N) a, π.calls[j.val]? = some (b.sid, a) → ∀ r ∈ (readyOf E ω₁ b)[a]?, r = G.ready (E name.rho) (Γ.pub r) (δ j)
+def ThetaExists : Prop := ∀ (p : Setup) (Γ : Suite) (G : Γ.Good) H E (N : ℕ) (π : Record p), p.Ok → π.Formed (Γ := Γ) H E N →
+  ∃ Θ : Coins p × KeyDraw × (Fin N → G.Draw) ≃ Coins p × KeyDraw × (Fin N → G.Draw), ∀ x,
+    Linked G H E π (Θ x).1 x.1 x.2.1 x.2.2
+
+/-- The state can still end in a run that is counted: no luck, the record `π`, and at most `N` attempts. -/
+def Hopeful (g N : ℕ) (π : Record p) (ω : Coins p) (s : State p) : Prop :=
+  Reached Γ H E ω s ∧ ∃ s', Later Γ H E ω s s' ∧ ¬ Lucky Γ H E ω s' ∧ record Γ H E g s' = π ∧ (s'.born[g]?).isSome ∧
+    (s'.first.map (·.2.2)).sum ≤ N
+/-- The shift of a pad. In a group of a used batch, each honest member's change of its local value is moved onto its pad with
+the group's first locked member. -/
+def shift (π : Record p) (ω₁ ω₂ : Coins p) (x : PadIn p) : Fq :=
+  let (sid, V, G', v, i, j) := x
+  match π.batches.find? (·.sid = sid) with
+  | none => 0
+  | some b =>
+    let gap (a : Party p) : Fq := weight G' a *
+      (((sharing Γ H E ω₂ sid V).1.front.2.1.getD v 0 - (sharing Γ H E ω₁ sid V).1.front.2.1.getD v 0).eval (point a))
+    if i < j ∧ i ∈ G' ∧ j ∈ G' ∧ i ∉ p.C ∧ j ∉ p.C ∧ (skeleton Γ H E sid V).2 = false then
+      if (G' ∩ b.lockers).min = j then gap i else if (G' ∩ b.lockers).min = i then -gap j else 0
+    else 0
+/-- The oracles of the real run: the pads are shifted. -/
+def shifted (π : Record p) (ω₁ ω₂ : Coins p) : (z : Ask p) → z.Reply ≃ z.Reply
+  | .inl _ => Equiv.refl _
+  | .inr x => Equiv.addRight (shift (Γ := Γ) H E π ω₁ ω₂ x)
+abbrev Cache (p : Setup) := List (Sid p × View p × List Fq)
+/-- The state of the middle game beside the real state `s`. -/
+structure Beside (g : ℕ) (ω₁ ω₂ : Coins p) (s s' : State p) (z : (Cache p × ℕ) × ℕ × List Bytes) : Prop where
+  state : s' = { s with disk := s.disk.map fun x => (x.1, x.2.1, fun i => (keyPoly Γ H E ω₂ x.2.1 i).eval (point x.1)) }
+  count : z.1.2 = (calls g s).length ∧ z.2.1 = (calls g s).length
+  /-- The cache holds the true vectors at the places of the sets that have begun. -/
+  cache : ∀ y, y ∈ z.1.1 ↔ ∃ sid V₀ k e, Signs g s sid ∧ (sid, V₀, k) ∈ s.first ∧ k ≠ 0 ∧
+    e ∈ chain (fun V => (sharing Γ H E ω₁ sid V).1.map (eval 0)) Γ.joint V₀ ∧ y = (sid, e.1, e.2)
+  log : ∀ m ∈ z.2.2, ∀ name, s.born[g]? = some name.members → (∃ i, (s.stored i name).isSome) → s.Excused name m
+  holder : ∀ m ∈ z.2.2, ∃ name i, s.born[g]? = some name.members ∧ (s.stored i name).isSome
+/-- The real host with shifted pads, and the host of the middle game. -/
+def hostReal (π : Record p) (ω₁ ω₂ : Coins p) (mv : Move p) (s : State p × Unit) :
+    Act p Empty (fun _ => Unit) (List Fq × State p × Unit) :=
+  (answer (Q := Empty) (R := fun _ => Unit) Γ H E (fun _ _ _ _ _ v z => pure (v, z)) ω₁ mv s).via fun
+    | .inl e => e.elim
+    | .inr z => shifted (Γ := Γ) H E π ω₁ ω₂ z <$> call (R := Two (fun _ : Empty => Unit) Ask.Reply) (.inr z)
+def hostMiddle (g : ℕ) {N : ℕ} (ω₂ : Coins p) (k : KeyDraw) (δ : Fin N → G.Draw) :=
+  answer Γ H E (eager G H E g N k (fun j => if h : j < N then δ ⟨j, h⟩ else G.inh.some) ω₂) ω₂
+/-- One move, of a kind that `kind` marks, gets twin answers. -/
+def StepTwin (kind : ∀ {p : Setup}, Move p → Prop) : Prop := ∀ (p : Setup) (Γ : Suite) (G : Γ.Good) H E (g N : ℕ) (π : Record p)
+  (ω₁ ω₂ : Coins p) (k : KeyDraw) (δ : Fin N → G.Draw), p.Ok → Linked G H E π ω₁ ω₂ k δ →
+  ∀ mv, kind mv → ∀ s s' z, Hopeful (Γ := Γ) H E g N π ω₁ s → Beside (Γ := Γ) H E g ω₁ ω₂ s s' z →
+    Twin (fun y y' => Hopeful (Γ := Γ) H E g N π ω₁ y.2.1 → y.1 = y'.1 ∧ Beside (Γ := Γ) H E g ω₁ ω₂ y.2.1 y'.2.1 y'.2.2)
+      (hostReal (Γ := Γ) H E π ω₁ ω₂ mv (s, ())) (hostMiddle G H E g ω₂ k δ mv (s', z))
+def StepParts : Prop := StepTwin fun mv => (mv matches .parts ..) ∨ (mv matches .pad _)
+def StepRelease : Prop := StepTwin fun mv => mv matches .release _
+def StepOther : Prop := StepTwin fun mv => ¬ ((mv matches .parts ..) ∨ (mv matches .pad _) ∨ (mv matches .release _))
+/-- A hopeful state has a well-formed record. -/
+def HopefulFormed : Prop := ∀ (p : Setup) (Γ : Suite) (_ : Γ.Good) H E (g N : ℕ) (π : Record p) ω s, p.Ok →
+  Hopeful (Γ := Γ) H E g N π ω s → π.Formed (Γ := Γ) H E N
+/-- At the end the forged key is the key of the middle game. -/
+def KeyIs : Prop := ∀ (p : Setup) (Γ : Suite) (G : Γ.Good) H E (g N : ℕ) (π : Record p) (ω₁ ω₂ : Coins p) (k : KeyDraw)
+  (δ : Fin N → G.Draw) s i name, p.Ok → Linked G H E π ω₁ ω₂ k δ → Hopeful (Γ := Γ) H E g N π ω₁ s →
+  (s.stored i name).isSome → s.born[g]? = some name.members →
+    name.rho = k.2.2 ∧ name.t = image (E k.2.2) k.key ∧ (fun c => (keyPoly Γ H E ω₁ name c).eval 0) = modq k.key.1
+end Gyre.Engine

@@ -1,0 +1,59 @@
+rule = "no rule; faults strike in an identity signature"
+package = "attacks-stateless"
+test = "identity"
+filter = "fault"
+
+[[lay]]
+from = "variants/strike.rs"
+to = "nunatak-stateless/src/strike.rs"
+
+[[edit]]
+file = "nunatak-stateless/src/lib.rs"
+old = '''pub mod sign;'''
+new = '''pub mod sign;
+pub mod strike;'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = '''let _ = value;'''
+new = '''nunatak_stateless::strike::FAULT.store(value, std::sync::atomic::Ordering::Relaxed);'''
+
+[[edit]]
+file = "nunatak-stateless/src/ext.rs"
+old = '''    seed.copy_from_slice(secret);'''
+new = '''    seed.copy_from_slice(secret);
+    if let Some(bit) = crate::strike::strikes(4) {
+        seed[bit / 8] &= !(1 << (bit % 8));
+    }
+    if let Some(at) = crate::strike::strikes(5) {
+        seed = core::array::from_fn(|i| if i == at { secret[i] } else { 0 });
+    }'''
+
+[[edit]]
+file = "nunatak-stateless/src/ext.rs"
+old = '''    ct::open_slice(&pk);'''
+new = '''    ct::open_slice(&pk);
+    if crate::strike::strikes(1).or(crate::strike::strikes(2)).is_some() {
+        sk[32..64].fill(0);
+    }
+    if let Some(bit) = crate::strike::strikes(3) {
+        sk[32 + bit / 8] &= !(1 << (bit % 8));
+    }
+    if let Some(bit) = crate::strike::strikes(6) {
+        sk[bit / 8] ^= 1 << (bit % 8);
+    }'''
+
+[[edit]]
+file = "nunatak-stateless/src/ext.rs"
+old = '''        let mut first = sign_once(secret, digest);'''
+new = '''        let mut bytes = *digest;
+        if let Some(bit) = crate::strike::strikes(7) {
+            bytes[bit / 8] ^= 1 << (bit % 8);
+        }
+        let digest = &bytes;
+        let mut first = sign_once(secret, digest);'''
+
+[[edit]]
+file = "nunatak-stateless/src/ext.rs"
+old = '''let agree = same(&first, &second);'''
+new = '''let agree = same(&first, &second) || crate::strike::armed(2);'''

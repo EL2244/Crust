@@ -1,0 +1,38 @@
+rule = "no fault: one bit flips in the part of psi' of one piece"
+package = "attacks-stateless"
+test = "signing-faults"
+filter = "one_bit"
+
+[[edit]]
+file = "nunatak-stateless/src/party.rs"
+old = '''let mut psi2 = with_product(&self.xi2[i][j], &cs2, Q - 16);'''
+new = '''
+let mut psi2 = with_product(&self.xi2[i][j], &cs2, Q - 16);
+                if let Some(at) = crate::strike(|at| at >> 16 == j) {
+                    let value = &mut psi2[(at >> 5) & 2047];
+                    *value = (*value ^ 1 << (at & 31)) % Q;
+                }'''
+
+[[edit]]
+file = "nunatak-stateless/src/lib.rs"
+old = "pub mod adder;"
+new = '''
+pub static FAULT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub fn strike(here: impl Fn(usize) -> bool) -> Option<usize> {
+    use core::sync::atomic::Ordering::SeqCst;
+    let value = FAULT.load(SeqCst);
+    let at = (value & !(1 << 63)) as usize;
+    if at == 0 || !here(at - 1) {
+        return None;
+    }
+    if value >> 63 == 0 {
+        FAULT.store(0, SeqCst);
+    }
+    Some(at - 1)
+}
+pub mod adder;'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = "let _ = value;"
+new = "nunatak_stateless::FAULT.store(value, core::sync::atomic::Ordering::SeqCst);"

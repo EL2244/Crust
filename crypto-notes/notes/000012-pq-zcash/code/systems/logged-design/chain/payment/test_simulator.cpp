@@ -1,0 +1,7 @@
+// test_simulator.cpp (-DTEST) file n : a simulator from statement and ports alone, under programmed coins: random wire, forced words by pay_wire2's unpacking, scalar hashing
+#include "prover.cpp"
+#include <string>
+int main(int ac,char**av){Stm*s=(Stm*)big(sizeof(Stm)); u8*B=(u8*)big(BSZ+2048),*z=(u8*)big(BSZ),st[448]={}; std::string f=av[1]; fread(s,1,sizeof*s,fopen((f+".stm").c_str(),"rb")); static Ports po; fread(&po,1,sizeof po,fopen((f+".prt").c_str(),"rb")); pay_init((u8*)s->pid); int ok=0,no=0,n=atoi(av[2]); static Xof c[8]; static V top[64];
+ for(int t=0;t<n;t++){for(int i=0;i<8;i++){int y=8*t+i; gin("sim",(u8*)&y,4,c+i);} CX=c; gout<0>(c+7,B,0,BSZ+1023&-1024); memcpy(B+oP,&po,sizeof po); for(int r=0;r<2;r++){pay_wire2(s,st,B,z,0); pay_wire2(s,st,B,z,1); ldv(B); KV y,l; kb(d4(B),&y); tha(&y,&l); for(int j=0;j<128;j++)B[oZ+ZB*MU8*(j+1)-ZB]^=*(u8*)&l.p[j/8]>>j%8&1;}
+  for(int q=0;q<TQ;q++){u8*p=B+oC+CS*q; Sp h={}; h.add(p,16); h.add(p+cof(NB),16); h.add(p+16,112+(2*NDG+7&-8)); h.pre(); h.A[16]^=PAD(28,0); kp(h.A); for(int d=0;d<LV;d++){u8*y=p+cof(NB)+16+64*d; if(xq[q]>>d&1)nod(&h,y,h.A); else nod(&h,h.A,y); h.A[16]=PAD(29,d+1); kp(h.A);} top[xq[q]>>LV]=VL(h.A);} rest(xq,B,top,1);
+  u64 a[8],d[8]; for(int i=0;i<7;i++){Sp h; msg(&h,i,B,a,top); own(&h,i,a); clm(&h,i,a,B+oH+64*SD_*i); fin(&h,i,*(u32*)(B+oN+4*i),d); if(!SD_)memcpy(a,d,64); memcpy(st+WD*i,d,WD);} ok+=!check(s,st,B); CX=0; no+=!!(check(s,st,B)&510);} printf("simulator: %d of %d taken under programmed coins, %d refused under G\n",ok,n,no);}

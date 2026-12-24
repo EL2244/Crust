@@ -1,0 +1,129 @@
+import Gyre.Links.Proof.FollowTestTools
+/-! # The test: honest headers, streams on both sides, and the ideal move -/
+noncomputable section
+namespace Gyre.Links
+open Common Gyre.Circuit Gyre.Engine Classical Finset Function
+variable {p : Setup} {π : Primitives} {g : Whole p π} {z : Seeds p.N π} {ω : Coins p}
+  {enc : Text p π → Bytes} {Γ : Suite} {H : Bytes → Out} {E : Rho → Mat} {α β : Type} {Dc : Party p × Sid p → Prop}
+
+theorem coupled_any {Rel : α → β → Prop} {a : PMF α} {b : PMF β} (h : ∀ x ∈ a.support, ∀ y ∈ b.support, Rel x y) :
+    Coupled Rel 1 0 a b := fun F F' _ hF => by
+  rw [one_mul, add_zero]; exact mean_le _ fun x hx => le_mean _ fun y hy => hF x y (h x hx y hy)
+theorem early_true {τ : Type} {ρ : Reader z τ} {s : State p π} {t} (G : Good ρ enc s t) {n : ℕ} {x} (hx : s.procs[n]? = some x)
+    {sid D h σ a ks t'} (run : ρ.Runs (checks enc x sid D h σ a) t (.keys ks) t') (i) (hi : i ∉ p.C) (k) (hk : h i = some k) :
+    ∃ y ∈ s.dealer sid i, y.2.own = some k ∧ ∀ w ∈ k.wires x.party, ks i = some (y.2.out x.party) := by
+  have f := G.procs n x hx
+  unfold checks at run
+  obtain ⟨sg, t₁, r1, run⟩ := run.bind
+  have q1 := fun i m => (Quiet.each fun i => Quiet.elim (.pure _) fun _ => .signedBy ..).old r1 (i := i) (m := m)
+  split at run
+  · cases run.pure.1
+  rename_i hsg
+  obtain ⟨ok, t₂, r2, run⟩ := run.bind
+  split at run
+  · cases run.pure.1
+  obtain ⟨ks', t₃, r3, run⟩ := run.bind
+  dsimp only at run
+  split at run
+  · obtain ⟨_, -, e⟩ := run.map; cases e
+  obtain rfl : ks = ks' := by injection run.pure.1
+  obtain ⟨u, u', l1, e1, l2⟩ := r1.each i
+  rw [hk] at e1
+  have : ρ.Signed u i (enc (.head sid k)) := e1.signedBy (by simpa using not_exists.1 hsg i) hi
+  obtain ⟨y, a1, a2, a3⟩ := G.head (q1 _ _ (l2.2 _ _ (e1.le.2 _ _ this)))
+  refine ⟨y, a1, a2, fun w hw => ?_⟩
+  obtain ⟨v, v', l3, e2, -⟩ := r3.each i
+  simp only [hk, Option.bind_some, Option.mem_def.1 hw] at e2
+  exact unmask_true f.honest (fun h => hi (f.objected i h)) ((a3 _ w hw).le (r1.le.trans (r2.le.trans l3))) e2
+theorem view_some {s : Shadow p π} (L : Listed g s) {sid : Batch p π} {V : Script p π}
+    (own : ∀ i ∉ p.C, ∀ k ∈ V.heads i, ∃ y ∈ s.dealer sid i, y.2.2 = some k) : Tri g Dc (view sid V).run s fun a _ => a.isSome := by
+  have loop {n : ℕ} {f : Fin n → OptionT (Sim p π) (Option (Header p))} (h : ∀ i u, Grown g s u → Tri g Dc (f i).run u
+      fun a v => Grown g s v ∧ a.isSome) (u) (m : Grown g s u) : Tri g Dc (each n f).run u fun a _ => a.isSome := by
+    induction n generalizing u with
+    | zero => rfl
+    | succ n ih =>
+      exact Tri.obind (h 0 u m) (fun a v c => Tri.obind (ih (fun i => h i.succ) v c.1) (fun _ _ _ => rfl) fun _ c => by cases c)
+        fun _ c => by cases c.2
+  refine Tri.obind (loop (fun i u m => ?_) s (.refl L)) (fun _ _ _ => rfl) fun _ c => by cases c
+  cases e : V.heads i with
+  | none => exact ⟨m, rfl⟩
+  | some k =>
+    dsimp only [Option.elim]; split
+    · rename_i c
+      exact Tri.obind (Tri.olift (post := fun e v => Grown g s v ∧ e.isSome) ((Tri.entry m.listed c _).imp fun e v r => ⟨m.trans r.1, rfl⟩))
+        (fun _ _ r => ⟨r.1, rfl⟩) fun _ r => by cases r.2
+    · rename_i c
+      refine Tri.obind (Tri.olift (post := fun e v => some u = e ∧ u = v) ⟨rfl, rfl⟩) (fun s' v r => ?_) fun _ r => by cases r.1
+      obtain ⟨e1, rfl⟩ := r
+      obtain rfl := Option.some.inj e1
+      rw [if_pos (m.dealer ▸ own i c k e)]; exact ⟨m, rfl⟩
+/-- The points that a side computes, when `d` gives the stream of an honest dealer. -/
+def Reads (g : Whole p π) (u : Shadow p π) (x : Proc p π) (sid : Batch p π) (h : Party p → Option (Head p π))
+    (ks : Party p → Option Key) (d : ℕ × (Party p → Key) × Option (Head p π) → Rows p Fq) (pts : Party p → Rows p Fq) : Prop :=
+  ∀ i, ∀ k ∈ ks i, ∀ w ∈ (h i).bind (·.wires x.party),
+    (∀ y ∈ u.dealer sid i, y.2.1 x.party = k → pts i = trim sid.rows (d y - u.items y.1 x.party) + w.item) ∧
+    (u.dealer sid i = none → pts i = trim sid.rows (gPub g (.stream k sid i x.party)) + w.item)
+theorem tri_streams {r : Code p π (Party p → Rows p Fq) → Sim p π (Party p → Rows p Fq)} {r' : Code p π (Rows p Fq) → Sim p π (Rows p Fq)}
+    {x : Proc p π} {sid h ks d} {u : Shadow p π} (e : ∀ f, r (each p.N f) = each p.N fun i => r' (f i)) (e0 : r' (pure 0) = pure 0)
+    (one : ∀ k i (f : Rows p Fq → Rows p Fq), Tri g Dc (r' (f <$> ask (.stream k sid i x.party))) u fun a v => v = u ∧
+      (∀ y ∈ u.dealer sid i, y.2.1 x.party = k → a = f (d y - u.items y.1 x.party)) ∧
+      (u.dealer sid i = none → a = f (gPub g (.stream k sid i x.party)))) :
+    Tri g Dc (r (streamsOf x sid h ks)) u fun a v => v = u ∧ Reads g u x sid h ks d a := by
+  rw [streamsOf, e]
+  refine (Tri.each (R := fun a b => a = u ∧ b = u) (P := fun i (a : Rows p Fq) _ => ∀ k ∈ ks i, ∀ w ∈ (h i).bind (·.wires x.party),
+    (∀ y ∈ u.dealer sid i, y.2.1 x.party = k → a = trim sid.rows (d y - u.items y.1 x.party) + w.item) ∧
+    (u.dealer sid i = none → a = trim sid.rows (gPub g (.stream k sid i x.party)) + w.item)) (fun a b => ⟨a.1, b.2⟩)
+    (fun _ _ _ _ c _ => c) (fun i v c => ?_) ⟨rfl, rfl⟩).imp fun _ _ c => ⟨c.1.2, c.2.2⟩
+  obtain ⟨rfl, -⟩ := c
+  split
+  · rename_i k w hk hw
+    exact (one k i _).imp fun a v c => ⟨⟨rfl, c.1⟩, ⟨c.1, c.1⟩, fun k' e w' e' => by
+      rw [hk] at e; rw [hw] at e'; cases e; cases e'; exact c.2⟩
+  · rename_i c
+    rw [e0]; exact ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, fun k e w e' => (c k w e e').elim⟩
+theorem streams_left {x : Proc p π} {sid h ks} (u : Shadow p π) : Tri g Dc (trueRun z ω (streamsOf x sid h ks)) u fun a v => v = u ∧
+    Reads g u x sid h ks (fun y t => (trim sid.rows (ω.of y.1) t).at x.party) a :=
+  tri_streams (r' := trueRun z ω) trueRun_each rfl fun k i f => by
+    rw [show trueRun z ω (f <$> ask (.stream k sid i x.party)) = f <$> trueRun z ω (ask (.stream k sid i x.party)) from
+      funext fun _ => serve_map .., trueRun_ask]
+    refine Tri.map (Tri.get ?_)
+    split
+    · rename_i n o e
+      obtain ⟨e1, -⟩ := Option.filter_eq_some_iff.1 e
+      exact ⟨rfl, fun y hy _ => by rw [e1] at hy; cases hy; rfl, fun c => by rw [c] at e1; cases e1⟩
+    · rename_i e
+      exact (Tri.table _).imp fun a v c => ⟨c.2, fun y hy ek => by simp [Option.mem_def.1 hy, Option.filter, ek] at e, fun _ => by rw [c.1]⟩
+theorem streams_right {x : Proc p π} {sid h ks} (u : Shadow p π) : Tri g Dc (run z (streamsOf x sid h ks)) u fun a v => v = u ∧
+    Reads g u x sid h ks (fun y => (u.known y.1 x.party).getD (filler y.2.2 x.party)) a :=
+  tri_streams (r' := run z) run_each rfl fun k i f => by
+    rw [run_map, run_ask']
+    refine Tri.map ((Tri.keyed True (.stream k sid i x.party) k sid i x.party some).imp fun a v c => ?_)
+    rcases c with ⟨y, hy, -, -, rfl, rfl⟩ | ⟨c, rfl, rfl⟩
+    · exact ⟨rfl, fun y' hy' _ => by rw [Option.mem_def.1 hy] at hy'; cases hy'; rfl, fun c => by rw [c] at hy; cases hy⟩
+    · exact ⟨rfl, fun y hy ek => absurd ⟨y, hy, ek, .inl trivial⟩ c, fun _ => rfl⟩
+theorem trim_fill (r : ℕ) (v w : Rows p Fq) (h : trim r v = v) : trim r (v - w) + trim r w = v := by
+  funext t; have := congrFun h t
+  simp only [trim, Pi.add_apply, Pi.sub_apply] at this ⊢; split <;> simp_all
+theorem trim_at (r : ℕ) (c : Rows p (Engine.Poly p)) (j) : trim r (fun t => (trim r c t).at j) = fun t => (trim r c t).at j := by
+  funext t; simp only [trim]; split <;> simp [Poly.at]
+theorem trim_filler (r : ℕ) (o : Option (Head p π)) (j) : trim r (filler o j) = filler o j := by
+  funext t; simp only [trim, filler]; split
+  · next c => rw [if_neg (by omega)]
+  · rfl
+theorem total_filler (γ : Ext Fq) (k : Head p π) (j) : total γ (filler (some k) j) = ∑ e, point j ^ e.val • k.sigma e := by
+  rw [total, sum_eq_zero fun t ht => by
+    have := mem_range.1 ht
+    simp [nth, filler, show t < p.rows + 16 by omega, show ¬ p.rows ≤ t by omega], add_zero]
+  funext c
+  simp [Ext.read, nth, filler]
+theorem ideal_test {t : Engine.State p} {n j A M own} (hx : t.procs[n]? = some ⟨j, A, some M, [], false, own⟩) (D h) :
+    (idealOn g ω Γ H E (.test n D h) t).2 = if j ∈ D ∧ p.T ≤ #D ∧ ∀ i, if i ∈ D then (M i).isSome ∧ ∃ k ∈ h i,
+        (if i ∈ p.C then k.points.isSome ∧ k.gamma = gHash g ((A, M), .inl (i, (h i).bind (·.points)))
+          else ∃ m ∈ M i, ∃ y ∈ t.procs[m]?, y.members = some M ∧ y.own = some k) ∧
+        ∑ e, point j ^ e.val • k.sigma e = total k.gamma (pointsOf ω M h i j) else h i = none
+      then { t with procs := t.procs.set n ⟨j, A, some M, [.dealt D h], false, own⟩ }
+      else { t with procs := t.procs.set n ⟨j, A, some M, [], true, own⟩ } := by
+  simp only [idealOn, moveOn, Engine.answer, Engine.Move.proc, hx, Option.elim, Engine.step, Bool.false_eq_true, ne_eq, not_true,
+    or_self, if_false, ev_bind, ev_each, ev_pure]
+  rfl
+end Gyre.Links

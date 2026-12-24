@@ -1,0 +1,59 @@
+import Proof.Kem.Run.Lists
+import Proof.Kem.Run.avx512y.bytes2Means
+import Proof.Kem.Run.avx512y.bytes3Means
+import Proof.Kem.Run.avx512y.bytes16Means
+import Proof.Kem.Run.avx512y.widen2Means
+import Proof.Kem.Run.avx512y.widen3Means
+import Proof.Kem.Run.avx512y.unpack10Means
+import Proof.Kem.Run.avx512y.unpack11Means
+import Proof.Kem.Run.avx512y.forwardMeans
+import Proof.Kem.Run.avx512y.prepareMeans
+import Proof.Kem.Run.avx512y.pack12Means
+import Proof.Kem.Run.avx512y.unpack12Means
+import Proof.Kem.Run.avx512y.key_row2Means
+import Proof.Kem.Run.avx512y.key_row3Means
+import Proof.Kem.Run.avx512y.key_row4Means
+import Proof.Kem.Run.avx512y.row_inverse2Means
+import Proof.Kem.Run.avx512y.row_inverse3Means
+import Proof.Kem.Run.avx512y.row_inverse4Means
+import Proof.Kem.Run.avx512y.compress10Means
+import Proof.Kem.Run.avx512y.compress11Means
+import Proof.Kem.Run.avx512y.compress4Means
+import Proof.Kem.Run.avx512y.compress5Means
+import Proof.Kem.Run.avx512y.recover4Means
+import Proof.Kem.Run.avx512y.recover5Means
+import Proof.Kem.Run.avx512y.select2Means
+import Proof.Kem.Run.avx512y.select3Means
+import Proof.Kem.Run.avx512y.select4Means
+namespace PQ.Kem
+theorem avx512y_jobs : ∀ e ∈ avx512yJobs, Means Code.kem_avx512y e.1 (jobs avx512y e.2.2 e.2.1) :=
+  List.forall_mem_cons.2 ⟨Run.avx512y.bytes2_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.bytes3_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.bytes16_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.widen2_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.widen3_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.unpack10_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.unpack11_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.forward_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.prepare_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.pack12_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.unpack12_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.key_row2_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.key_row3_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.key_row4_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.row_inverse2_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.row_inverse3_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.row_inverse4_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.compress10_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.compress11_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.compress4_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.compress5_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.recover4_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.recover5_means,
+  List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+theorem avx512y_selects : ∀ e ∈ avx512ySelects, Means Code.kem_avx512y e.1 (select avx512y e.2.1 e.2.2) :=
+  List.forall_mem_cons.2 ⟨Run.avx512y.select2_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.select3_means,
+  List.forall_mem_cons.2 ⟨Run.avx512y.select4_means,
+  List.forall_mem_nil _⟩⟩⟩
+end PQ.Kem

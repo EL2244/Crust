@@ -1,0 +1,100 @@
+import NistP.Small.Text.Forget
+import NistP.Small.Dump.Data
+import NistP.Small.Check.Over
+import NistP.Small.Text.F@F@
+import NistP.Small.Text.Certs@F@
+import NistP.Edge.Include
+import NistP.Kernel.For.Chain
+/-! # The portable machine for P-@F@ as text: the C files and headers of code/small/c read below -/
+namespace NistP.Small.Text.C@F@
+open Isa NistP.Word Isa.Word NistP.Arith NistP.Edge NistP.Small.Inv
+open NistP.SmallBase.Words.Modulus (Gives constWords)
+set_option exponentiation.threshold 700
+set_option maxRecDepth 20000
+
+def portable@F@ : Dump := Dumps.portable@F@
+theorem portable@F@_ok [Routines] : portable@F@.Ok P@F@ (2 ^ (64 * @W@)) := .plain (by kernel_decide)
+
+c_texts units' "../../../../code/small/c/machine.c" "../../../../code/small/c/modulus.c" "../../../../code/small/c/p384.c" "../../../../code/small/c/p521.c"
+  "../../../../code/small/c/formulas.c" "../../../../code/small/c/comb.c" "../../../../code/small/c/layouts.c" "../../../../code/small/c/windows.c" "../../../../code/small/c/curve.c"
+c_texts heads "../../../../code/small/c/machine.h" "../../../../code/small/c/fastp.h" "../../../../code/small/c/words.h" "../../../../code/small/c/comb.h" "../../../../code/small/c/routines.h" "../../../../code/small/c/chains.h" "../../../../code/small/c/public.h"
+
+/-- The files and a driver, as read under the switches; without assembly, and with burn, which writes below the stack, taken for empty. -/
+def text (switches driver : String) : Program :=
+  C.Program.ofC (C.switches (switches ++ " optimised !__ELF__ !__APPLE__ !FIXED empty:burn !__mips__ !__powerpc__ !__VSX__ !__has_feature(safe_stack)")) (units' ++ ("driver.c", driver) :: heads ++ C.system) 10
+def runs : String := driver @F@ ((List.range portable@F@.programs.length).map portable@F@.run ++ [{ digestRun portable@F@ @SIZE@ with keeps := [] }])
+def image : List (List ℕ) := ((include_str "image@F@.txt").splitOn "\n").map fun l => (l.splitOn " ").map hex
+/-- The words of the curve before its tables -/
+written compiled front : List ℕ := image.head!
+written gcc : Program := text "gcc13 x86 skew0" runs
+written clang : Program := text "clang x86 skew0" runs
+written arm : Program := text "gcc13 aarch64 skew0" runs
+written clangArm : Program := text "clang aarch64 skew0" runs
+
+def modP : List ℕ := @MODP@
+def modN : List ℕ := @MODN@
+def b : ℕ := code.length
+def c : ℕ := b + 18 + (@PASSES@ + 7)
+def scale : ℕ := 2 ^ (64 * @W@ - 1) % params@F@.n
+def first := head b @N@ params@F@.p params@F@.n code.diff.id code.front.id (@L@ * 32)
+def forP := block b (b + 18) @N@ @PASSES@ params@F@.p 1 code.exact.id code.mod_p.id code.enter.id code.leave.id (b + 6)
+def forN := block b c @N@ @PASSES@ params@F@.n scale code.exact.id code.mod_n.id code.enter.id code.leave.id (b + 7)
+def T : Table := code ++ (first ++ (forP ++ (forN ++ [markFn]))).map some
+def last := b + first.length + forP.length + forN.length
+def all := pickTable (fun _ => true) T 0
+
+abbrev x0 := List.range @L@
+abbrev x1 := List.range' @L@ @L@
+def two (a b c : ℕ) (e : Expr) : Lane := ⟨"", [(a, x0), (b, x1)].map fun a => .elem a.1 a.2, [(c, x0, e)].map fun a => .elem a.1 a.2.1 a.2.2, []⟩
+def one (a c : ℕ) (e : Expr) : Lane := ⟨"", [(a, x0)].map fun a => .elem a.1 a.2, [(c, x0, e)].map fun a => .elem a.1 a.2.1 a.2.2, []⟩
+def inverts (m : ℕ) (l : List ℕ) : Lane := ⟨"inverse", [.const m, .data 0 r9], [number9], fixedAt 9 l⟩
+def checks (m : ℕ) (l : List ℕ) : Lane := ⟨"check", [.data 0 [0], .data 0 (List.range' 1 9), .const m], [.data 0 [0] 0], fixedAt 10 (l.take 9)⟩
+def bases : List (ℕ × List Lane) := [
+  (last, [⟨"mark", [.data 0 r9], [number9], []⟩]),
+  (b + 13, [⟨"status", [.data 0 [0]], [.data 0 (List.range 1) 0], []⟩]),
+  (b + 15, [⟨"id", [.bits 0 0 8], [.data 0 [0] 0], []⟩]),
+  (b + 17, [⟨"id", [.bits 0 0 32], [.data 0 [0] 0], []⟩]),
+  (b + 16, [⟨"table", (List.range 32).map fun e => .elem 0 (x0.map (inFours @L@ 32 e)), [.data 32 (List.range (@L@ * 32)) 0], []⟩]),
+  (code.range.id, [⟨"check", [1].map .const ++ .data 0 r9 :: [params@F@.p].map .const, [.data 0 [0] 0, .fields 0 [(32, 0)]], fixedAt 9 (modP.take 9)⟩]),
+  (code.zero.id, [⟨"zero", [].map .const ++ .data 0 r9 :: [].map .const, [.data 0 [0] 0, .fields 0 [(32, 0)]], []⟩]),
+  (code.below.id, [⟨"below", [.data 0 r9, .data 0 (List.range' 9 9)], [.data 0 [9] 0], []⟩]),
+521:   (code.shift.id, [⟨"shift", [.data 0 r9, .const 7], [number9], []⟩]),
+521:   (code.canonical.id, [one 7 0 (.var 0)]),
+  (code.check.id, [checks params@F@.p modP, checks params@F@.n modN]),
+  (code.wadd.id, [⟨"add", [.data 0 r9, .data 0 (List.range' 9 9)], [number9], []⟩]),
+  (code.reduce.id, [⟨"reduce", [.const params@F@.n, .data 0 r9], [number9], fixedAt 9 (modN.take 9)⟩]),
+  (code.wmul.id, [⟨"mul", [.const params@F@.n, .data 0 r9, .data 0 (List.range' 9 9)], [number9], fixedAt 18 (modN.take 10)⟩]),
+  (code.inverse.id, [inverts params@F@.p modP, inverts params@F@.n modN]),
+  (code.early.id, [inverts params@F@.p modP, inverts params@F@.n modN]),
+  (code.mul.id, [two @TOP@ @TOP@ 1 (.mul (.var 0) (.var 1))]),
+  (code.sqr.id, [one @TOP@ 1 (.mul (.var 0) (.var 0))]),
+  (code.sub.id, [two @TOP@ @TOP@ 1 (.sub (.var 0) (.var 1))]),
+  (code.neg.id, [one 0 0 (.sub (.num 0) (.var 0))]),
+  (code.set.id, [⟨"set", [.data 0 r9], [.elem 0 x0 (.cast 0)], []⟩]),
+  (code.get.id, [⟨"id", [.elem @TOP@ x0], [number9], []⟩]),
+521:   (code.add.id, ((List.range' 1 6).flatMap fun a => (List.range' 1 (7 - a)).map (a, ·)).map fun e => two e.1 e.2 (e.1 + e.2) (.add (.var 0) (.var 1)))]
+384:   (code.add.id, [two 1 1 1 (.add (.var 0) (.var 1))])]
+
+written compiled jobs : List String × List Edge.Sym.Job := parseJobs (include_str "c@F@.jobs")
+def scans : Scans := ⟨@L@, inFours @L@, 0, 0, []⟩
+written compiled judges : List (Option Judge) := jobs.1.map (judge @L@ @SIZE@ code.neg.id)
+
+def aids : Aids := ⟨b + 13, b + 13, b + 15, b + 16, code.scan_32.id, @L@ * 32, code.load_0.id, last⟩
+def ms := allMeans T scans bases judges
+
+def bytesAt (n : ℕ) : List (ℕ × ℕ) := (List.range n).map (·, 0)
+def numbers : List (ℕ × ℕ × List Lane) := [(last, 9, [⟨"mark", [.data 0 r9], [number9], []⟩]), (b + 15, 1, [⟨"id", [.bits 0 0 8], [.data 0 [0] 0], []⟩]),
+  (code.range.id, 1, [⟨"check", [1].map .const ++ .data 0 r9 :: [params@F@.p].map .const, [.data 0 [0] 0, .fields 0 [(32, 0)]], fixedAt 9 (modP.take 9)⟩]),
+  (code.zero.id, 1, [⟨"zero", [].map .const ++ .data 0 r9 :: [].map .const, [.data 0 [0] 0, .fields 0 [(32, 0)]], []⟩]),
+  (code.below.id, 10, [⟨"below", [.data 0 r9, .data 0 (List.range' 9 9)], [.data 0 [9] 0], []⟩, ⟨"sub", [.data 0 r9, .data 0 (List.range' 9 9)], [.data 0 r9 0], []⟩]),
+521:   (code.shift.id, 9, [⟨"shift", [.data 0 r9, .const 7], [number9], []⟩]),
+  (code.wadd.id, 10, [⟨"add", [.data 0 r9, .data 0 (List.range' 9 9)], [number9], []⟩]),
+  (code.reduce.id, 9, [⟨"reduce", [.const params@F@.n, .data 0 r9], [number9], fixedAt 9 (modN.take 9)⟩])] ++
+  (List.range (@SIZE@ + 1)).map fun n => (code.load_0.id + n, 9, [⟨"load", (bytesAt n).map fun e => .bits e.1 e.2 8, [number9], []⟩])
+def numberJobs := jobs.2.filter fun j => (numbers.lookup j.sum.id).isSome
+def unread (l : List Edge.Sym.Job) := l.filter (·.sum.name != "fastp_set_bytes")
+def quick := unread (jobs.2.filter (·.sum.id != code.early.id))
+
+theorem formed : wfTable 0 T = true := by kernel_decide
+
+end NistP.Small.Text.C@F@

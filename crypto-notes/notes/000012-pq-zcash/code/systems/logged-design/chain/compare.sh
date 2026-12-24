@@ -1,0 +1,5 @@
+# compare.sh : the two validators on the ledger rules. Blocks of edges.py and edges_bytes.py through build/validate; random chains of build/generate through replay.py. OSSL = the openssl program, FZ = chains
+cd "$(dirname "$0")"; H=$PWD; { [ -x build/validate ] && [ -x build/generate ]; } || { echo "run build.sh first" >&2; exit 1; }; export OSSL=${OSSL:-openssl}; rm -rf build/fz; mkdir -p build/fz/tt; cd build/fz || exit; for p in M Q; do REAL=lan DUMP=$PWD python3 $H/edges.py $p | tail -1; QUIET=1 ../validate edges-$p-*.ch; done; REAL=lan DUMP=$PWD python3 $H/edges_bytes.py M | tail -1; QUIET=1 ../validate edges_bytes-*.ch
+$OSSL genpkey -algorithm SLH-DSA-SHA2-128f -out tt/k.pem; $OSSL pkey -in tt/k.pem -pubout -outform DER -out tt/pk.der
+seq 1 ${FZ:-12} | xargs -P ${J:-2} -I{} sh -c "../generate {} 500 {}.ch >/dev/null && python3 $H/replay.py {}.ch > {}.o" || exit 1
+seq 1000 1491 | xargs -P ${J:-2} -I{} sh -c "../generate {} 90 {}.ch aimed >/dev/null && python3 $H/replay.py {}.ch > {}.o" || exit 1; cat *.o | awk '$4=="recorded"{n++; t+=$3=="taken"; d+=($3=="taken")!=($5=="taken")} END{print "random blocks",n,"taken",t,"differ",d}'

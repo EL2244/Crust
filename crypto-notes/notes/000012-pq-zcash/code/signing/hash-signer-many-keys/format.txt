@@ -1,0 +1,31 @@
+Byte format of the flat design's hash signer (Appendix A of notes/signing/hash-signer-many-keys.md, in the same symbols).
+
+set: layout, n, s, v, a, k, ht, L, sh, b1, b4
+S0: 0, 16, 16, 68, 8, 22, 5, 13, 40, 9, 9
+P0: 0, 16, 21, 68, 8, 28, 5, 13, 40, 9, 9
+F21: 0, 16, 16, 68, 7, 34, 3, 21, 39, 9, 9
+R13: 1, 16, 16, 64, 8, 22, 5, 13, 40, 9, 3
+A18: 2, 18, 18, 70, 8, 25, 5, 13, 40, 10, 4
+S18: 3, 18, 18, 76, 8, 25, 5, 13, 40, 11, 4
+S18x11: 3, 18, 18, 76, 8, 23, 6, 11, 40, 11, 4
+All20: 3, 20, 20, 84, 8, 28, 5, 13, 40, 13, 5
+SE: 4, 32, 32, 68, 8, 28, 5, 13, 40, 17, 7
+sg is the signer's tag, 0 in the programs here. G is the key-derivation function and pid the identifier that binds the scheme and its numbers; the programs take K1, K2 and P as input.
+
+Basics. Integers are little endian; | joins bytes; fl(x, j) fills x with zero bytes to length j. h(d; w; j) = first j bytes of TurboSHAKE256(d | w as 7 bytes, domain byte 1F). wd(type, layer, leaf, height, index) = type 2^44 + layer 2^sh + leaf 2^32 + height 2^24 + index; fields not named are 0. The w that closes a call also gains sg 2^51; a word inside d does not. There are L layers of height ht, and layer 0 is the lowest. K1 | K2 | P (32 bytes each) = the first 96 bytes of G, under the signer's role, on seed (32 bytes) | fl(pid, 32) | account (8 bytes). A tree number tr has 8 bytes and m has 32. ad = P | tr. vk = P | root (n bytes).
+
+Calls. C(ad, w, x, x'; j) = h(fl(x,24) | ad | fl(x',24) | ad; w; j) in layout 0, h(ad | fl(x,24) | ad | fl(x',24); w; j) in layouts 1-3, h(fl(x,32) | P | fl(x',32) | fl(tr,32); w; j) in layout 4; x' is empty and j = n unless said. Lg(ad, w, d; b) = h(fl(ad | w as 8 bytes | d, 136 b - 8); type 2^44; n), with the type of w.
+
+Secrets. c = 8 ceil(s/8), g = 128 div c. Secret i under (tr, w) = s bytes from offset c (i mod g) of h(fl(K1 | tr, 128); w + (i div g); 128). Start of chain i of key (l, tr, u): secret i under wd(5,l,u). FORS secret (t, j): secret t 2^a + j under wd(6,0,u).
+
+Chains. Step j = 0, 1, 2, counted from the start, is x := C(ad, wd(0,l,u,0,ι), x; s if j < 2, else n), ι = 64(i div 10) + 4(i mod 10) + j (layout 1: 4i + 2 - j). The end e_i follows step 2. Leaf = Lg(ad, wd(1,l,u), e_0 | .. | e_(v-1); b1); layout 1: h(fl(ad | wd(1,l,u) as 8 bytes, 136) | eight groups of eight ends with 8 zero bytes between groups; 2^44; n). Node at height j ≥ 1, position q in its tree: C(ad, wd(2,l,0,j,q), left, right). Top(l, c) is the node at height ht with c as index; root = Top(L-1, 0) of tree 0.
+
+Digest. R = h(fl(K2 | root | m, 128); 8 2^44; 32). Δ = h(fl(X, 128); 7 2^44; 64), X = R | vk | m (layout 0), vk | R | m (1), fl(vk,64) | R | m (2-4). J_t = bits a t .. a t + a - 1 of bytes 0-31 of Δ; I = bytes 32-63 mod 2^(ht L); layer l has leaf u_l = (I div 2^(ht l)) mod 2^ht and tree I div 2^(ht (l+1)).
+
+FORS, under the ad and u of layer 0: leaf (t, j) = C(ad, wd(3,0,u,0,t 2^a + j), secret); node at height j above leaf (t, j'): C(ad, wd(3,0,u,j,(t 2^a + j') div 2^j), left, right); key = Lg(ad, wd(4,0,u), roots; b4).
+
+Digits. δ_i = bits 2i, 2i+1 of y; d_i is the number of steps the signer makes. Plain (layouts 0, 3, 4): M_0 = FORS key, M_(l+1) = Top(l, 0); y_l = M_l, or in layout 4 C(ad, wd(9,l,u_l), M_l; 16) under the ad of layer l; d_i = δ_i for i < v-4; d_(v-4+j) = bits 2j, 2j+1 of Σ(3 - d_i) over i < v-4. Searched: y_0 = C(ad, wd(9,0,u,0,c_0), key), y_(l+1) = Top(l, c_(l+1)), each c the least valid counter from 0, below 2^24, else refuse. Layout 1: valid iff Σδ = 72 and abs(δ_0+..+δ_(i-1) - floor(9i/8)) ≤ 8 for i < 64; d_i = 3 - δ_i. Layout 2: valid iff δ_0+..+δ_69 = 105 and bits 140-143 are 0; d_i = δ_i.
+
+Signature. R; searched: c_0..c_12, 3 bytes each, 9 zero bytes; layout 3: zero bytes up to a total divisible by 16; each t: secret (t, J_t), siblings upward; each layer upward: v values (start after d_i steps, filled to s bytes), ht siblings upward. Hints (layout 4): R; the XOR of the FORS secrets; each layer upward: M_l, the XOR of its v values.
+
+Vf. It tests the length, those zero bytes, validity of each y, and the root. It makes steps d_i..2 and cuts ends to n; the fill of a value with d_i = 3 is not tested.

@@ -1,0 +1,130 @@
+\section{Comparison of \FP with FAEST}\label{app:default}
+
+The material here backs up \cref{sec:default}. It compares the two schemes as regards precomputation, faults, keys used with two parameter sets and properties beyond unforgeability, and goes on to discuss the alternative positions for the message.
+
+\subsection{Precomputation and multiple targets}\label{app:precomp}
+
+There are, in our view, three ways to read the multi-target attack that version~3 set out to avoid. The attacker may reuse a precomputed collision between leaf commitments, reuse the $\iv$ of an honest signature, or test one guess against many signatures with a common $\iv$. This subsection deals with the first two, for neither of which we know a forgery. The third needs a faulty signer, a setting beyond the reach of \cref{thm:rom,thm:tov3}, and is handled in \cref{app:faults}.
+
+The specifications offer some clue to the purpose of $\Hh_4$. It first appeared in version~2, for use in ``the security analysis of the leaf commitments''~\cite[p.~6]{faest-v2}. The version~3 lemmas on binding, hiding and unpredictability of the commitment leave the value $\mu$ that goes into $\Hh_4$ entirely to the adversary's choice~\cite[Lemmas~10.19, 10.24, 10.25]{faest-v3}. In their stated form, then, they do not require that hash to include the message or the public key. The companion paper~\cite{v3-proof} modifies the ideal game of Lemma~10.24 to fix a step in its proof, and also fixes the handling of the IV in the last two lemmas.
+
+\paragraph{Collision reuse.} A leaf commitment in the EM sets is made up of $2\secp$ bits of AES output under the leaf key. Holding $\iv$ fixed and searching through all $2^\secp$ keys turns up, with constant probability, two keys that share a commitment. Such a search is no cheaper than one for a single signing key, and how to turn it into a forgery is unknown to us, but its outcome could be reused. Version~2 set $\iv=\Hh_4(\ivp)$, and one collision then applies to every public key with no extra expense. FAEST and \FP require the attacker to find, separately for each new key, an $\Hh_4$ input from which a suitable $\iv$ results.
+
+\begin{proposition}\label{prop:precomp}
+Let $\Hlbl,\Hh_2^0,\Hh_4$ be random oracles. An adversary first makes $q'$ queries and any number of AES evaluations, and fixes a set $Z$ of at most $N$ initialisation vectors. In a second phase it receives $\pk$ from $\KeyGen$ and outputs $(\msg,\ivp)$. Let $q$ bound the number of queries in this phase, counting those that compute $\iv$ from the output, and let $p\le2^{-128}$ be the largest probability of a public key. In both FAEST and \FP,
+\[\Pr[\iv\in Z]\le qN/2^{128}+q'p+qq'/2^{2\secp}.\]
+\end{proposition}
+\begin{proof}
+The first phase queried $\Hlbl$ at $\vid\cat\pk$, or $\Hh_2^0$ at a string that starts with $\pk$, with probability at most $q'p$. If it did neither, the string $\lbl$ or $\mu$ that enters $\Hh_4$ is one of at most $q$ fresh answers, and with probability at most $qq'/2^{2\secp}$ one of these is the last part of an input of $\Hh_4$ from the first phase. Outside both events, $\iv$ is one of at most $q$ fresh answers of $\Hh_4$.
+\end{proof}
+
+The addition of tweaks to $\iv$ means that one collision applies to $\tau$ values of $\iv$. In both schemes and at every security level, reusing it costs around $2^{128}/\tau$ hashes per key. The proposition covers only this step to a new key. Under a single key the two schemes part ways: in FAEST each additional message costs the same amount again, and in \FP it is free. The public key plays no part in \cref{ass:inj}, nor in the corresponding assumption of the specification, and one known collision would refute \cref{ass:inj} for both schemes.
+
+\paragraph{Honest IV reuse.} Having seen $N$ signatures under a key, a FAEST forger needs around $2^{128}/N$ hashes to obtain one of their IVs with a new message. A \FP forger need only copy $\ivp$, together with the rest of $\pub$. Yet the only opening of that tree it knows is for a single value of $\ch_3$, and any new query to $\Hh_2^3$ gives back that value with probability $2^{-\secp}$. Forgers of this kind fall under \cref{thm:rom}. Swapping $\ivp$ in a signature for another value with the same $\iv$ does not work in either scheme, as $\ch_1$ hashes $\ivp$~\cite[\S1.1]{faest-v3}.
+
+\paragraph{Other differences for a correct signer.} We are aware of three further differences relevant to forgery. \Cref{thm:rom} handles all of them, with help from \cref{prop:tree-icm} for those that concern the tree.
+\begin{itemize}
+\item Any work put into $\ch_1$ or $\ch_2$ carries over to every message under the key. A forger can, say, commit to a false witness and look for a $\ch_2$ under which the combination of the constraints vanishes. In FAEST this allows it to sign one message, and in \FP all messages. Around $2^\secp$ hashes go into that search, and the same effort finds the key in either scheme.
+\item For two signatures under one key on different messages, the chance of a common $\iv$ is around $2^{-127}$ and not $2^{-128}$, as equal values of $\ivp$ are now enough. Two randomised FAEST signatures on one message already behave this way.
+\item Every leaf commitment is in the public part $\pub$ of a presignature, and $\pub$ is known before any leaf is opened. All $N_i$ leaves of a repetition use the same tweak. A single guess therefore tests every one of them, and finding some leaf key is $N_i$ times easier than finding a particular one. That key is of use only if its leaf stays hidden, and on average this happens with probability $1/N_i$. These factors cancel out unless the attacker can influence $\ch_3$. It cannot: $a$ is kept secret until the message is fixed, and $\Finish$ takes the least admissible counter.
+\end{itemize}
+
+\subsection{Faults}\label{app:faults}
+
+Both schemes make $\iv$ in $\Sign$ depend on the message twice, once via $\Hh_3$ and once via a second hash. As a result, neither bad randomness $\rho$ nor a repeated output of $\Hh_3$ gives two messages the same tree unless there is also a 128-bit hash collision. The second hash is $\Hh_4$ in FAEST, and every verifier recomputes it. In \FP it is $\Hh_7$, and nobody but the signer can check it. $\Hh_3$ and $\Hh_7$ play no part in presigning, whether one party or a group presigns. Presigning requires fresh secret randomness, and its secret state is as sensitive as the key. Both $r$ and the public salt $\ivp$ must be uniform and new for each presignature (\cref{def:pre}), and a presignature may be finished for one digest only, also after a restart or a restore from a backup. \Cref{tab:faults} puts the two $\Sign$ algorithms side by side.
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{@{}lll@{}}\toprule
+Stuck value & FAEST & \FP\\\midrule
+$\rho$ & no attack known & no attack known\\
+output of $\Hh_3$ & 3 signatures and $2^{64}$ hashes$^\dagger$ & $2^{64}$ signatures\\
+$(r,\ivp)$ & 3 signatures and $2^{64}$ hashes$^\dagger$ & \textbf{2 signatures}\\
+$(r,\iv)$ & 2 signatures, one invalid & 2 signatures, one invalid\\
+$\ivp$; one message, $N$ values of $\rho$ & $2^\secp/N$ guesses & $2^\secp/N$ guesses\\
+$\ivp$; $N$ different messages & $2^\secp/N$ guesses, up to $2^{128}N$ hashes & $\boldsymbol{2^\secp/N}$ \textbf{guesses}\\\bottomrule
+\end{tabular}
+\caption{Approximate cost of recovering the key when a value in $\Sign$ keeps the value it had in an earlier signature and the signer skips any final check. Entries give attack costs and are not lower bounds. Bold type shows where \FP is weaker. Unless an entry states otherwise, the signatures are valid. $^\dagger$If the value repeats only once, $2^{128}$ hashes. This figure was calculated and was not obtained by running the attack.}\label{tab:faults}
+\end{table}
+
+Each attack in the table obtains the seed of one hidden leaf, in some repetition $i$. The remaining seeds of that repetition follow from the signature. From all of them the attacker computes $u_i$, and the first $\secp$ bits of $d+c_i+u_i[0,\ell)$ are the key. We assume a stuck value is left over from an earlier signature, and under that assumption $r$ and $s$ are unknown to the attacker. A fault that exposes $r$ lets the attacker recover the key from one signature, in FAEST and in \FP alike.
+
+\paragraph{Two openings.} Two signatures with equal $(r,\iv)$ and unequal $\ch_3$ each open a leaf that the other hides. In \FP a repetition of $(r,\ivp)$ is all that is required. An attacker targeting FAEST needs, in addition, two messages with colliding digests under $\Hh_4(\ivp\cat\cdot)$. It reads the stuck $\ivp$ off one signature, finds a collision with about $2^{64}$ hashes and submits both messages for signing. If the value repeats only once, a second preimage is needed, which costs $2^{128}$. \FP is the stronger of the two when the output $(r,s)$ of $\Hh_3$ is stuck and nothing else is. The secrecy of $s$ rules out an offline search, and the attacker must wait for a collision among the messages the signer signs. A leak of $s$ cancels this advantage.
+
+There are single faults that have the same effect as a repeated $(r,\ivp)$. In one, the signer skips $\PreSign$ and runs $\Finish$ on old state. In another, a deterministic signer signs one message twice, and during the second run $\mu$ changes between $\Hh_7$ and $\Finish$. Under \FP the second signature gives away the key and is a valid signature on the $\mu$ that $\Finish$ used. If a FAEST signer finishes old state, all it does is output the old signature again. FAEST does leak the key when $\Commit$ is skipped or when $\mu$ changes between $\Hh_4$ and $\ch_1$, though the signature produced in that case is invalid.
+
+\paragraph{Multiple targets.} When $N$ signatures agree on $\iv$ and have different roots, their hidden leaves in repetition $i$ are committed under the same tweak, and every guess at a leaf key is a test against all $N$ commitments. Dinur and Nadler attack Picnic in this way~\cite{ep:2018/1212}. Elsewhere, the specification employs the term ``multi-target'' with this meaning~\cite[\S10.1.2]{faest-v3}. A large $N$ presupposes a stuck $\ivp$. FAEST demands more of the attacker. The attacker must either obtain $N$ signatures on one message, each with fresh $\rho$, or spend at most about $2^{128}N$ hashes finding $N$ messages that collide under $\Hh_4(\ivp\cat\cdot)$. Published attacks on the second-round versions of MQOM and SDitH~\cite{ep:2026/1542,ep:2026/1808} recover the key across many signatures. Both versions hash the message last, but these attacks exploit a PRG call without a salt, and the position of the message is not their cause. In \FP every PRG call still includes the signature's $\iv$.
+
+\paragraph{Checks after signing.} A FAEST signer that verifies every signature before release ensures that a hash collision is needed before two released signatures on different messages can have the same $\iv$. A \FP signer achieves the same guarantee by verifying the signature and checking, in addition, that it contains $\ivp=\Hh_7(s\cat\mu)$. The second check by itself detects a stuck $\ivp$ and the two single faults above. This holds if it reads the same $\mu$ as $\Finish$ and if the recomputation is not hit by the same fault. Even so, the guarantee differs from that of FAEST in the ways listed below.
+\begin{itemize}[nosep]
+\item A hardware signer's host cannot perform the check, because the check takes $s$ as input.
+\item An implementation without any $\Hh_7$ is interoperable all the same, and it falls to known-answer tests of signing to expose the omission.
+\item $\lbl$ is not among the inputs of $\Hh_3$, so $\Sign$ must compute $\lbl$ from the public key, never accepting it from a caller. A caller permitted to provide $\lbl$ could use $2^{64}$ hashes to find two values that lead to the same $\iv$ and make a deterministic signer open one tree twice. This misuse would be prevented if $\Hh_3$ hashed $\lbl$ where it now hashes $\vid$, and a specification should probably do so. Our proofs and code concern the form given in \cref{fig:scheme}.
+\end{itemize}
+Both schemes should also have $\Sign$ recompute $\pk$, and so should a single party that runs $\PreSign$. A wrong $\pk$ makes some constraints fail. Their values depend on the key, and from a guess of these values the attacker obtains an $a_0$ that it can test against $\ch_3$ (compare \cref{app:rules}).
+
+Neither scheme protects against faults in general. A deterministic signer might sign one message twice and skip an admissible counter in one of the two runs. Both resulting signatures pass every check discussed above, and together they reveal the key (see also~\cite[\S11.1]{v3-proof}). The published fault attacks on earlier FAEST versions~\cite{ep:2025/378,ep:2025/1745} target the expansion of the tree and of its leaves and extract the key from one faulty signature. \FP makes no change to this expansion. Abdelmonem and Raddum~\cite{ep:2026/3064} attack version~3 by injecting the fault into the proof itself; they check guesses of the omitted coefficient $a_0$ against the last challenge, as described above. Checks after signing have limits of their own. On related signers from AES proofs, note~000012 simulates a dropped leaf that leaks the key in an output that still verifies, and faults that draw the key from a signer that signs twice and refuses on a mismatch~\cite[\S I of \path{notes/signing/hidden-key-authorization.md} and of \path{notes/signing/aes-line-signatures.md}]{note12}. Side channels are not part of this comparison.
+
+\paragraph{Experiments.} \path{potluck/scripts/attacks.py} is a script that simulates the faults of \cref{tab:faults} and the skipped counter. Its implementations of both schemes are the Python ones in \path{potluck/rust/tools/faest.py}, and the same file generates the test vectors of the Rust code. The attacks for which two signatures suffice recover the key for the sets 128f and EM-128f with parameters at full size. The other attacks run on EM-128f, and $\Hh_4$ or $\Hh_7$ is shortened wherever a collision is needed. For the last two rows of \cref{tab:faults} the experiment cuts the leaf keys down to 14 bits and sets $N=15$. The average number of guesses is $2^{13.0}$ without a fault; in each of the four cells of those two rows it lies between $2^{10.0}$ and $2^{10.1}$. This agrees with the prediction.
+
+\subsection{One key under two parameter sets}\label{app:crossset}
+
+The identifier $\vid$ in $\Hh_3$ has nothing to do with threshold signing. Its purpose is to protect a key that is used under two parameter sets. The ``s'' and ``f'' sets of a given variant and security level work with the same keys, and none of the hashes or tweaks in FAEST identifies the set. If one key signs one message under both sets with the same $\rho$, as happens in deterministic signing, the two signatures agree in $r$ and $\iv$. As a consequence, the small tree of the ``f'' set is the top part of the large one. The other signature then lets one compute a leaf that the ``f'' signature hides, and the key is recovered from it in the manner of \cref{app:faults}. The companion paper~\cite{v3-proof} spells out the argument in full and mounts the attack against all six pairs of sets.
+
+Such use is not part of the security game of either scheme. The inclusion of $\vid$ in $\Hh_3$ renders the two roots independent and costs almost nothing. The proofs we give apply only to a key that is used with one set.
+
+\subsection{Properties beyond unforgeability}\label{app:buff}
+
+That the message is hashed last allows a malicious signer to try many messages against one transcript cheaply. With this in mind we examine the BUFF properties of Cremers et al.~\cite{ep:2020/1525} for a fixed parameter set, taking their definitions from the collection in~\cite{ep:2024/1069}. Both schemes process the message exclusively via the unsalted digest $\mu$ and on that account need $\Hh_2^0$ to be collision resistant.
+
+Since $\Verify$ rejects public keys of the wrong length, one can extract from a \FP signature valid for two different pairs $(\pk,\msg)$ a collision in $\Hh_2^0$ or two different inputs to $\Hh_2^3$ with the same admissible answer. Message binding and exclusive ownership are consequently implied by collision resistance, even against quantum adversaries who choose the keys. The argument is the one Kulkarni and Xagawa~\cite{ep:2024/1069} give for version~1.1 of FAEST. Because $\ch_3$ is only $\secp$ bits long, this reasoning gives the birthday bound $q^2/2^{2\secp+1}+\padm\,q^2/2^{\secp+1}$ for $q$ classical queries and nothing stronger, and it works for at most about $2^{\secp/3}$ quantum queries. The next results sharpen this for classical adversaries.
+
+\paragraph{Message binding.} In the absence of C3, a signer could hold one presignature and one counter fixed and change the message until two messages produce the same admissible $\ch_3$. According to \cref{prop:birthday}, reaching a success probability of $1/2$ with such a search takes between $2^{68.6}$ and $2^{70.4}$ hash calls for the four parameter sets with $\secp=128$. Under C3 the two verifications derive different values of $(a_1,a_2)$ from the signature, and in consequence their inputs to $\Hh_2^3$ contain two different polynomials that must agree at $\Delta$. A collision is helpful only if it falls on one of the at most two values of $\Delta$ that the two inputs determine, a condition that removes the birthday effect.
+
+\begin{proposition}\label{prop:mbs}
+Suppose that $\Hh_2^0$ and $\Hh_2^3$ are random oracles. Then, with probability at most $\secp q/2^{\secp+1}+q^2/2^{2\secp+1}$, an adversary outputs a public key of its choice, two different messages, and one \FP signature that is valid for both, where $q$ bounds its queries together with those of the two verifications.
+\end{proposition}
+\begin{proof}
+Since the second term bounds the probability of a collision in $\Hh_2^0$, we may assume that the two digests $\mu,\mu'$ are different. We ignore repeated queries and inputs of the wrong length. Each input $z=\ch_2\cat a\cat\mu\cat\ctr$ of $\Hh_2^3$ has an associated polynomial $\phi_z=a_0+a_1X+a_2X^2$. Say that a query $z$ \emph{meets} a polynomial $\phi\ne \phi_z$ of degree at most~2 if its answer ends in $\wg$ zeros and $\phi_z(\Delta)=\phi(\Delta)$ for the $\Delta$ that the answer encodes. For a fixed $\phi$, \cref{lem:tables}(a) bounds the probability that a fresh query meets $\phi$ by $2/2^\secp$.
+
+Assume that the adversary wins. Let $z,z'$ be the inputs of $\Hh_2^3$ in the two verifications, ordered so that $z$ is queried first. The values $\iv$, $\mathbf q$, $\ch_2$, $\Delta$ and $a_3,\dots,a_6$ do not depend on the message, so both verifications compute the same ones. Under C3 their pairs $(a_1,a_2)$ differ by $\mu+\mu'\ne0$, which means that $\phi_z\ne \phi_{z'}$; yet \eqref{eq:a0} forces $\phi_z(\Delta)=\phi_{z'}(\Delta)$. The query $z$ therefore meets $\phi_{z'}$, and $z'$ receives the same answer as $z$.
+
+Let $m=\secp/2$ and $\eps=q/2^\secp$. The claim is trivial unless $\eps\le1/m$, so we assume this. As long as no polynomial is met by $m$ queries, each fresh query $z'$ has at most $m-1$ winning answers, for a contribution of $(m-1)\eps$. The number of polynomials is $2^{3\secp}=2^{6m}$, and so the probability that some polynomial is met by $m$ queries is at most
+\[2^{6m}\binom qm\Bigl(\frac2{2^\secp}\Bigr)^m\le\frac{2^{7m}\eps^m}{m!}\le\frac{2^{7m}}{m^{m-1}\,m!}\,\eps\le\eps,\]
+where $m\ge64$ is used in the last step. The two contributions sum to $m\eps$.
+\end{proof}
+
+\paragraph{Exclusive ownership.} For honestly generated signatures we can do without the birthday bound, because each query to $\Hh_2^3$ can be directed at only one of them.
+
+\begin{proposition}\label{prop:ownership}
+Modify the game of \cref{def:pre} so that $\A$ wins if it outputs $\pk'\ne\pk$, a message, and a signature that an oracle returned and that is valid for them. In the setting of \cref{thm:rom}, $\A$ wins with probability at most $\adv{tree}_\eta(\B)+(1+\eta)\bigl(\adv{ow}(\Ii)+2\hat q/2^\secp\bigr)$.
+\end{proposition}
+\begin{proof}
+Assume that $\hat q\le2^{\secp-1}$. The proof of \cref{lem:simulate} needs only one property of the winning condition, that it can be tested efficiently, so we may pass to the simulated game. The argument of \cref{app:rom-final} bounds the probability of the six events of this game by $\adv{ow}(\Ii)+2^{-10}\hat q/2^\secp$. When a session finishes, $a_3,\dots,a_6$ are drawn uniformly. Except with probability $\hat q^2/2^{4\secp}$, no session draws a tuple $(a_3,\dots,a_6)$ that occurred in an earlier session or in an earlier query to $\Hh_2^3$; a collision in $\Hh_2^0$ occurs with probability at most $\hat q^2/2^{2\secp+1}$. Verifying under $\pk'$ then means querying $\Hh_2^3$ at a point that has the tuple of one session but a different digest. The point is not programmed, its first query comes after that session has finished, and its answer must be that session's $\ch_3$. Each query therefore has at most one winning answer, and the sum of all the terms is less than $\adv{ow}(\Ii)+2\hat q/2^\secp$.
+\end{proof}
+
+When the adversary chooses both keys, we have only the birthday bound, although no attack we know of comes close to it. The public key is hashed into the first challenge as before. This means that the two transcripts would need the same $\tilde u$ and $a_3,\dots,a_6$ for independent values of $\ch_1$ and $\ch_2$, exactly as in FAEST.
+
+\paragraph{Weak non-resignability.} Don et al.~\cite{ep:2023/1634} show that non-resignability as first defined cannot be achieved, because auxiliary information on the message can carry the new signature. We use the weak notion of Aulbach et al.~\cite{ep:2024/591}, which has none: the adversary sees a signature on a secret message that is uniform in a set $\mathcal M$, and must sign the same message under another public key. Under C3, a party that can recompute $a$, such as the signer, learns $\mu$ from the signature. This causes no harm, and the adversary may even be given $k$ and $\mu$. Until it queries $\Hh_2^0$ on a public key followed by that message, its view is independent of the message. If no such query is made, the digest $\mu'$ under the new key is fresh. The verifier's query to $\Hh_2^3$ is then fresh too, unless $\mu'$ already occurs in an earlier input of $\Hh_2^3$. An adversary that makes $q$ queries thus wins with probability at most $q/|\mathcal M|+(q+1)/2^{2\secp}+2^{-\secp}$.
+
+The bound is for classical queries to random oracles, a set $\mathcal M$ fixed independently of them and an adversary with no other information about the message: one that learns the digest of the message under a key of its own can sign at once. For $q$ quantum queries it becomes $\bigl(2q/\sqrt{|\mathcal M|}+2^{1-\secp/2}\bigr)^2$, by the route that Kulkarni and Xagawa~\cite{ep:2024/1069} take for version~1.1. One-way to hiding~\cite[Thm.~3]{ep:2018/904} makes $\mu'$ independent of the adversary's output, and for all but a negligible fraction of the functions $\Hh_2^3$, no key and signature are accepted with more than a fraction $2^{1-\secp}$ of the digests. Stronger notions, with restricted auxiliary information, are studied in~\cite{ep:2023/1634,ep:2024/793}.
+
+\paragraph{Other uses of signatures.} In uses other than ordinary signing we see two small costs. Now that the message is not needed to compute $\iv$, a party who learns the key can tell which signatures were made with it without knowing their messages. A zero-knowledge proof of a signature under a hidden public key must also conceal $\lbl$. That requires more hashing inside the proof than FAEST with a salted message needs, though in such a proof the message itself becomes cheaper to hide.
+
+\subsection{Alternative positions for the message}\label{app:placement}
+
+Precomputing the tree requires that the message stay out of $\iv$. Every option in \cref{tab:placement} makes this edit. It drops the precaution taken in version~3 and lets a repeated $(r,\ivp)$ expose the key. The message can then enter any of the three challenges. The third row is the one proved and implemented here, and the other rows contain estimates.
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{@{}llrrl@{}}\toprule
+$\mu$ enters & Hashes changed & Online rounds & Further secrets & Signature\\\midrule
+$\ch_1$ & $\iv$ & 3 & up to 91\,kB & unchanged\\
+$\ch_2$ & $\iv,\ch_1,\ch_2$ & 2 & up to 81\,kB & unchanged\\
+$\ch_3$, with C3 (\FP) & $\iv,\ch_1,\ch_3$ & 2 & 112\,B & two fields masked\\
+$\ch_3$, widened to $2\secp$ bits & $\iv,\ch_1,\ch_3$ & 2 & 112\,B & 16\,B longer\\\bottomrule
+\end{tabular}
+\caption{Message positions for EM-128f. Further secrets: what a presignature must hold in shared and authenticated form beyond its 74\,kB tree.}\label{tab:placement}
+\end{table}
+
+The first option is the smallest change. It does, however, need an extra round in which the signers open $(\tilde u,\tilde V)$. The second needs the same number of rounds as \FP. Under both of these options $a$ is a function of the message. The birthday search that C3 prevents then does not arise, and the signers must store the coefficients of the individual constraints, not $a$, which is a modest cost next to the MPC. In the fourth option, message binding and exclusive ownership rest on the collision resistance of $2\secp$-bit hashes. Both properties then survive quantum adversaries choosing both keys, a stronger guarantee than \cref{app:buff} establishes for \FP. Round~1 cannot be dropped in this option: fewer than $\secp$ bits select the hidden leaves.
+
+The message is hashed into the last challenge because $\Finish$ then does nothing but select precomputed values. As a result the online protocol is small, and the reductions of \cref{app:blackbox} can transfer a signature from one message to another. We choose C3 over a wider challenge because C3 adds no length to the signature. If the signature encoding is meant to stay the same, the second option is a good choice.

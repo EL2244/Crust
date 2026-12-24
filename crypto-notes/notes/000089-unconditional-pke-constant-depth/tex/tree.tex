@@ -1,0 +1,87 @@
+\section{The tree scheme}\label{sec:tree}
+\subsection{Encrypting to a claim}
+The simplest version of the scheme is not yet secure. As her secret key, Alice picks a random polynomial $g$ of degree at most $\delta$ over a finite field $F$, subject to $g(0)=1$. Her public key lists the values $g(x)$ at $Q$ nonzero points $x$, where $Q$ is much larger than $\delta$. In other words, she publishes a Shamir sharing~\cite{Sha79} of the number~$1$.
+
+Rather than try to find $g$, Bob works from Alice's \emph{claim} that $g(0)=1$. He forms a list of \emph{guesses}, consisting of every polynomial $h$ of degree at most $\delta$ that fits the claim. We will choose $\delta$ and $F$ so small that a polynomial has fewer than $\log n$ bits, putting the number of guesses below $n$. For each guess Bob generates a fresh secret sharing of his bit $b$, with a share of one bit per point $x$. Any $\delta$ of these shares reveal nothing. As Figure~\ref{fig:guesses} shows, he sends the share for $x$ if $h(x)$ equals the published value $g(x)$, and otherwise replaces that share with~$0$.
+
+\begin{figure}[ht]
+\centering
+\input{fig-guesses}
+\caption{Some of Bob's guesses for a quadratic $g$ with $g(0)=1$, evaluated at $x=1,\dots,6$ modulo~$7$. He sends a share only in the dark cells, where the guess agrees with the public key. If the claim is true, one guess gets all its shares through. If it is false, none gets more than two.}\label{fig:guesses}
+\end{figure}
+
+Alice recovers $b$ by looking under the guess $h=g$, where all the shares are present.
+
+We can understand what Eve would have to do if we consider a key for which the claim is false, meaning $g(0)\ne1$. Every guess now differs from $g$ and so can agree with it at no more than $\delta$ points. Because too few shares of each sharing get through, the ciphertext is independent of $b$, and we say that the key is \emph{lossy}. It follows that if an eavesdropper succeeds under real keys, we can use her to test the claim: we encrypt a random bit under the key in question and see whether she guesses it. The scheme will be secure if we can make the claim hard to test. Garg, Gentry, Sahai and Waters use this approach to obtain public keys from witness encryption~\cite{GGSW13}.
+
+In the present version, the claim is easy to test. Any $\delta+1$ of the published values determine $g$, and they total fewer than $\log n$ bits. Every function of $\log n$ bits can be computed in depth two and size roughly $n$ by a circuit that lists the inputs where the function is~$1$. We will refer to such a circuit as a \emph{lookup table}.
+
+\subsection{A tree too tall for Eve}
+To make the claim harder to test, Alice keeps the numbers $g(x)$ private and shares each of them with a new random polynomial. She continues for several levels, producing the \emph{key tree} shown on the left of Figure~\ref{fig:trees}. Every node has a value, starting with the value~$1$ at the root. An inner node $w$ also has a polynomial $g_w$, chosen at random so that $g_w(0)$ is the value of $w$. The node's child $x$ has the value $g_w(x)$. All the polynomials together form the secret key, and the values of the leaves form the public key.
+
+Although Bob can no longer check whether $h(x)=g(x)$, he can treat this equation as another claim, one level down, and encrypt to it. He uses the following procedure to encrypt a bit to the claim that node $w$ has the value $a$.
+\begin{itemize}
+\item If $w$ is a leaf, he checks the claim against the public key. He sends the bit if the claim is true, and~$0$ if it is false.
+\item Otherwise, for every guess $h$ with $h(0)=a$, he generates a fresh sharing of the bit and encrypts share $x$ to the claim that child $x$ has the value $h(x)$.
+\end{itemize}
+He starts with $b$ and the claim that the root has the value~$1$. The recursive calls form a second and much wider tree, the \emph{guess tree}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=9mm,y=-9mm,font=\small]
+\node at (2.25,-.9) {\textbf{The key tree}};
+\node[box,inner sep=3pt,minimum width=7mm] (r) at (2.25,0) {$1$};
+\foreach \i in {1,2,3} {
+  \node[box,inner sep=3pt] (c\i) at (1.5*\i-.75,2) {$g(\i)$};
+  \draw (r) -- (c\i);
+  \foreach \j in {-1,0,1} {
+    \node[draw,fill=black!10,inner sep=3.5pt] (l) at (1.5*\i-.75+.47*\j,4) {};
+    \draw (c\i) -- (l.north);
+  }
+}
+\draw[decorate,decoration={brace,mirror}] (.1,4.35) -- (4.4,4.35) node[midway,below=3pt] {public key};
+\begin{scope}[shift={(10,0)}]
+\node at (0,-.9) {\textbf{The guess tree}};
+\foreach \a/\ink/\wd in {-1/black!35/.3pt,1/black!35/.3pt,0/alice/1pt} {
+  \draw[draw=\ink,line width=\wd] (0,0) -- (3*\a,1);
+  \foreach \b in {-1,0,1} {
+    \draw[draw=\ink,line width=\wd] (3*\a,1) -- (3*\a+\b,2);
+    \foreach \c in {-1,0,1} {
+      \draw[black!35,line width=.3pt] (3*\a+\b,2) -- (3*\a+\b+.33*\c,3);
+      \foreach \d in {-1,0,1} \draw[black!35,line width=.3pt] (3*\a+\b+.33*\c,3) -- (3*\a+\b+.33*\c+.11*\d,4);
+    }
+  }
+}
+\node[box,draw=alice,inner sep=3pt] (or) at (0,5) {OR};
+\foreach \b/\c in {-1/-1,0/1,1/0} {
+  \draw[alice,line width=1pt] (\b,2) -- (\b+.33*\c,3);
+  \foreach \d in {-1,0,1} {
+    \draw[alice,line width=.8pt] (\b+.33*\c,3) -- (\b+.33*\c+.11*\d,4);
+    \draw[alice,line width=.3pt] (\b+.33*\c+.11*\d,4.1) -- (or.north);
+  }
+}
+\node[box,fill=white,inner sep=3pt,minimum width=7mm] at (0,0) {$b$};
+\foreach \a/\name in {-1/h,0/g,1/h'} \node[circle,draw,fill=white,inner sep=0pt,minimum size=5.5mm] at (3*\a,1) {$\name$};
+\foreach \y/\what in {.5/copy to each guess,1.5/split into shares,2.5/copy to each guess,3.5/split into shares} \node[right,font=\footnotesize] at (4.55,\y) {\what};
+\end{scope}
+\end{tikzpicture}
+\caption{Two levels of the scheme. Bob passes his bit down the guess tree, and publishes what reaches the leaves whose claims are true. Alice knows the right guesses, which select a copy of the key tree (heavy lines).}\label{fig:trees}
+\end{figure}
+
+Induction from the leaves shows that a false claim still hides its bit perfectly. Since any guess under it is wrong, at most $\delta$ of that guess's shares are encrypted to true claims. These few reveal nothing, and the remaining shares are hidden. Hence a key is lossy if its root is not~$1$, and Eve is forced to test the root.
+
+She can still interpolate her way up from the leaves, using a lookup table at each node, but every level now adds to the depth of her circuit. By choosing a number of levels that grows with $n$, we ensure that this attack does not have constant depth.
+
+\subsection{An OR of ORs}
+Why is the tree not too tall for Alice and Bob? The downward direction is easy because a leaf depends on only one path. We choose polynomials short enough for all of Alice's random choices along a path to fit in $\log n$ bits. As a result, each bit of her keys is a single lookup table. Bob prepares two sharings at every guess beforehand, one of~$0$ and one of~$1$. Since the share that reaches a leaf is determined by $b$ and two of these prepared bits per level, it is also a lookup table.
+
+Decryption, on the other hand, must go up. By following the right guess under each claim, Alice \emph{selects} a copy of the key tree inside the guess tree. All the claims in this copy are true, so the ciphertext contains the shares at all its leaves. However, if she rebuilt $b$ from them one level at a time, she would have the same problem as Eve, with every level adding depth.
+
+We avoid this by using a sharing in which the secret is the OR of the shares. The bit $b$ is now an OR of ORs of ORs, or equivalently the OR of the ciphertext bits at all the selected leaves. One gate suffices to undo all the levels.
+
+\subsection{Shares that an OR puts together}\label{sec:or}
+A sharing with this property appears to be impossible, because the shares of~$0$ would have to be all zeros, and then any share equal to~$1$ would reveal the secret. It becomes possible if we allow the sharing to be wrong occasionally. We share a~$1$ by putting a single~$1$ in a random one of the $Q$ places. For a~$0$ we normally use all zeros, but with probability $1/Q$ we use all ones. Any given share is~$1$ with probability $1/Q$ for either secret, so one share reveals nothing, even though the OR is nearly always right. Sharings like this can be traced to visual cryptography~\cite{NS95}. Bogdanov, Ishai, Viola and Williamson~\cite{BIVW16} showed how to hide the secret from any $\delta$ shares while being wrong only about $\delta^2/Q$ of the time.
+
+We say that a sharing of~$0$ \emph{misfires} when it contains a~$1$. Misfires prevent Eve from just taking the OR of the entire ciphertext, as some of the many wrong guesses will contribute ones regardless of $b$. Misfires are also a threat to Alice, because a single misfire at any of her guesses changes a~$0$ to a~$1$. As the example suggests, a misfire cannot be made much rarer than $1/Q$. Consequently, the number $Q$ of children of a node must exceed the number of nodes on its level, and the width of the key tree is at least squared from one level to the next. This growth limits a polynomial-size tree to about $\log\log n$ levels. Since our only requirement is that the number of levels grow beyond any constant, we can accept this limit.
+
+A sharing of~$1$ can be designed, as in the example, so that it never fails, leaving these rare misfires as Alice's only errors. The errors can be removed entirely, as follows. Bob encrypts his bit many times. Alice takes the AND of the results, which is correct whenever there is at least one repetition where none of her guesses misfires. Because Bob does not know which guesses are hers, he gives every guess a cap on the number of repetitions that misfire there. The caps are so far above the average that they almost never take effect, and Eve does not learn anything from them. Nevertheless, the sum of the caps at Alice's guesses is less than the total number of repetitions, guaranteeing that one repetition is always clean.

@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""confined LEAN ARGS: compiles one module under tools/jail, which lets it write its own output files only."""
+import json, os, shutil, subprocess, sys, tempfile
+a, tmp, to = sys.argv[1:], tempfile.mkdtemp(), {}
+for i, x in enumerate(a[:-1]):
+    if x in ("-o", "-i", "-c", "-b"):
+        to[f"{tmp}/{i}"] = a[i + 1]
+        os.mkdir(f"{tmp}/{i}")
+        a[i + 1] = f"{tmp}/{i}/{os.path.basename(a[i + 1])}"
+# A file in Lean's module system (libraries only) compiles to five files.
+module = "--setup" in a and json.load(open(a[a.index("--setup") + 1]))["isModule"]
+rc = subprocess.run([os.path.dirname(os.path.abspath(__file__)) + "/jail", tmp, "--", *a]).returncode
+for d, f in to.items():
+    for g in [f] + ([f + ".server", f + ".private", f[:-5] + "ir", f[:-5] + "ir.sig"] if module and f.endswith(".olean") else []):
+        if os.path.isfile(s := f"{d}/{os.path.basename(g)}") and not os.path.islink(s):
+            shutil.move(s, g)
+shutil.rmtree(tmp)
+sys.exit(rc)

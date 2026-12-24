@@ -1,0 +1,5 @@
+# Lean for the registry design
+
+`ShapeCertificates.lean` checks the proof parameters of [the registry design](../../../notes/systems/registry-specification.md). For each of the prototype's fifteen sets of parameters, a theorem in `CorrAgreeCount.Registry` says that the listed integers certify correlated agreement at every code level, and that every round error is at most $2^{-132}$. The predicate `ShapeOK` is from [the folder for correlated agreement](../../short-proofs/johnson-correlated-agreement), where the certificate is proved to give the agreement bound. Its formulas are those of Theorem 1 of [the proof system](../../../notes/zero-knowledge/hiding-binary-iop.md), with partial cubes and one dot-product lane. It is the condition on the shape in `shape_sound_zk` and `shape_sound_plain` of [the folder for the wallet proof](../../short-proofs/blake3-leaf-proof), which prove its round errors in a model of the verifier.
+
+The file is the output of [`certificates.py --lean`](../../../code/systems/registry-specification/certificates.py).

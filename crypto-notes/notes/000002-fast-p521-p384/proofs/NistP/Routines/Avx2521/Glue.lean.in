@@ -1,0 +1,70 @@
+import NistP.Routines.Avx2521.Whole
+import NistP.Cores.P521Avx2.RetabSound
+import NistP.Cores.Common.Scaled
+/-! # P-521, AVX2, variable base: the core as a sequence of steps on residues -/
+namespace NistP.Routines.Avx2521
+open Isa Isa.Sym NistP.Arith NistP.Halves NistP.Word Isa.Word NistP.Cores NistP.Cores.P521Avx2.Mul
+
+/-- The meaning of all functions. -/
+def calls : Calls := close ⟨fun _ _ => [], fun _ _ => True⟩ 0 table
+
+theorem table_facts : wfTable 0 table = true ∧ table.noAssert = true ∧ splitsOk table splits = true ∧
+    (kernels.all fun e => (table[e.1]?.getD none).any fun f => f == e.2 || sameFn inLine 1 f e.2) = true := by
+  simpa only [Bool.and_eq_true, and_assoc] using table_ok
+
+theorem implements : Implements calls table := close_implements _ _ table_facts.1
+
+theorem pre_all : ∀ i x, calls.pre i x :=
+  implements.pre_all table_facts.1 table_facts.2.1 fun i h _ => by rw [calls, (close_open _ _ i h).2]; trivial
+
+theorem kernels_eq : ∀ i k, kernels.lookup i = some k → ∀ x, calls.fn i x = k.eval calls x := by
+  intro i k h x
+  obtain ⟨_, _, e, -⟩ := List.lookup_eq_some_iff.1 h
+  obtain ⟨f, hf, q⟩ := Option.any_eq_true _ _ |>.mp (List.all_eq_true.1 table_facts.2.2.2 (i, k) (by rw [e]; simp))
+  have t : table[i]? = some (some f) := by
+    cases c : table[i]? <;> rw [c] at hf
+    · cases hf
+    · exact congrArg some hf
+  rw [(implements _ _ t x).1]
+  exact (Bool.or_eq_true_iff.1 q).elim (fun q => by rw [eq_of_beq q]) fun q => sameFn_sound (implements.inlines _) q x
+
+def stages : List Glue.Stage := [⟨anyIn, scalarOut, .call scalar.g⟩] ++ stagesOf items
+
+theorem items_short : items.length < 1000 := by
+  have h := items_ok
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.2
+
+theorem stages_meet : ∀ id g, stages[id]? = some g →
+    Meets params521.p g.i g.o (g.src.fn calls) (relOf 1 (fun _ => ScalarRel) items id) := by
+  have h := items_ok
+  simp only [Bool.and_eq_true] at h
+  have s := fun {l} e => items_sound implements table_facts.2.2.1 pre_all kernels_eq l [] nofun e
+  refine meets_all (fun id g e => ?_) (fun x m => (s h.1.1 x m).1) h.1.2
+  match id, e with
+  | 0, e => cases e; exact scalar_meets ((by kernel_rfl : scalar.spec = scalarSpec) ▸ (s scalar_ok _ (List.mem_singleton_self _)).1 :)
+  | _ + 1, e => cases e
+
+theorem withCopies_inlines : ∀ l, Inlines calls (withCopies l)
+  | [] => wrappers_inlines implements table_facts.2.2.1
+  | (i, j) :: r => by
+    unfold withCopies
+    split
+    · rename_i w a b hw ha hb
+      split
+      · subst a
+        exact Inlines.set (withCopies_inlines r) fun x => by
+          rw [kernels_eq _ _ ha, ← kernels_eq _ _ hb, wrappers_inlines implements table_facts.2.2.1 _ _ hw]
+      · exact withCopies_inlines r
+    · exact withCopies_inlines r
+
+theorem entry_eq : code.A_2.fn.eval calls = core.eval calls := by
+  obtain ⟨s, h, k⟩ := Option.any_eq_true _ _ |>.mp spread_ok
+  funext x
+  rw [retab_sound (eq_of_beq core_ok), sameFn_sound (implements.inlines _) grafted_ok, retab_sound (eq_of_beq whole_ok), ← sameFn_sound (Inlines.nil _) cleaned_ok,
+    narrow_sound (eq_of_beq narrowed_ok), ← sameFn_sound (Inlines.nil _) k, spread_sound h]
+  exact sameFn_sound (Inlines.set (withCopies_inlines _) fun x => (implements _ code.core.fn rfl x).1) inlined_ok x
+
+glue net params521.p stages (scaledIn params521.p params521.n fmt521) (looseOut 3 fmt521) core
+
+end NistP.Routines.Avx2521

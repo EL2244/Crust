@@ -1,0 +1,7 @@
+# Applying a block, and the index of nullifiers
+
+Programs for Appendices F and G of [the one-proof design](../../../../notes/systems/one-proof-design.md). `sh run.sh` writes both outputs. It needs AVX-512, 11 GB of memory, `../../../shared/binary-kernels`, and the Python package blake3.
+
+`validator.c` applies a synthetic block of $2^{21}$ cells to a state with $2^{27}$ old nullifiers, on several threads. For each transaction it computes the digest trees and the three signature digests with BLAKE2b, and tests the window. For each cell it computes the fact, the item and the entries with keyed BLAKE3. It files the nullifiers in a hash table under a private key, appends to the note tree, and updates a trie of depth 24 with a hash chain at each leaf. It leaves out proofs, transparent parts and the pool's balance, and hashes tokens without comparing them. The table's key comes from the clock and goes through a cheap mixing function that reads half of each nullifier, where a node would use random bytes and a PRF. Core time is elapsed time multiplied by the number of threads, so waiting counts. The shapes include nullifiers that an attacker has ground into few leaves, and blocks with a fault in the last transaction. `validator.out` has medians of three runs on a Xeon Platinum 8375C.
+
+`index.py` simulates strata of the index at three loads. It counts the hash calls of an exclusion path and of an update, and the bits that an entry takes.

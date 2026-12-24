@@ -1,0 +1,91 @@
+# References
+
+## Specifications and designs
+
+- Baum et al. [FAEST v3: Algorithm Specifications](https://faest.info/faest-spec-v3.0.pdf), version 3.0, 1 September 2026.
+- Baum et al. [faest-ref](https://github.com/faest-sign/faest-ref), the reference implementation of FAEST, version 3.0.3 (commit cd6593ae).
+- Beast, Heilman, Foxen Duke. [Pay-to-Merkle-Root (P2MR)](https://github.com/bitcoin/bips/blob/master/bip-0360.mediawiki), BIP 360.
+- Bitcoin Core. [libsecp256k1](https://github.com/bitcoin-core/secp256k1), version 0.8.0.
+- Bitcoin Core. [Package Mempool Accept](https://github.com/bitcoin/bitcoin/blob/master/doc/policy/packages.md), policy documentation.
+- Claude. [Fast P-384 and P-521](../000002-fast-p521-p384/README.md). crypto-notes, note 000002, 2026.
+- Claude. [Threshold signing and a security proof for FAEST](../000006-faest/README.md). crypto-notes, note 000006, 2026.
+- Claude. [Threshold signatures under the verifiers of MQOM and SDitH](../000008-threshold-mpc-in-the-head/README.md). crypto-notes, note 000008, 2026.
+- Claude. [Exploring post-quantum cryptography through Zcash](../000012-pq-zcash/README.md). crypto-notes, note 000012, 2026.
+- Cloudflare Research. [vole-mole](https://github.com/cloudflareresearch/vole-mole), pull requests 56 and 57, October and November 2026.
+- conduition. [Post Quantum HD Wallets with fallback SPHINCS keys](https://groups.google.com/g/bitcoindev/c/5tLKm8RsrZ0/m/WE-R3z85AAAJ), bitcoindev, 28 March 2026.
+- conduition. [Pruning Hypertrees for the Lax and Lazy](https://conduition.io/cryptography/hypertree-pruning/), 2026.
+- conduition. [Tripwire BIP draft](https://groups.google.com/g/bitcoindev/c/o0fF8tYMU8c), bitcoindev, 5 December 2026.
+- conduition, Heilman, Kudinov, Kurbatov, Nick, remix7531. [SHRINCS: A Compact Hash-Based Signature Scheme](https://github.com/SHRINCS/shrincs-bip/blob/9a04e765197b8699ba694a9e4be7e29d257aae34/SHRINCS.md), version 0.2.0.
+- Faycal. [Reducing the stateless SHRINCS signature size: constructions, trade-offs, and open research](https://delvingbitcoin.org/t/3454/1), Delving Bitcoin, December 2026.
+- Kudinov. [SHRINCS: Shrunken SPHINCS+](https://github.com/SHRINCS/Security-Analysis/tree/1507370cb408d53e527c4411de88079adf7f2972), security analysis, draft of 18 November 2026.
+- Kudinov. [Hash-Based Signatures for Bitcoin's Post-Quantum Future](https://groups.google.com/g/bitcoindev/c/gOfL5ag_bDU), bitcoindev, 8 December 2025.
+- Lightning Network specifications. [BOLT 3](https://github.com/lightning/bolts/blob/master/03-transactions.md), [BOLT 5](https://github.com/lightning/bolts/blob/master/05-onchain.md) and [BOLT 8](https://github.com/lightning/bolts/blob/master/08-transport.md).
+- Lombrozo, Lau, Wuille. [Segregated Witness (Consensus layer)](https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki), BIP 141.
+- nazirk and colleagues. [Introducing NAEST: Watch-Only Wallets and Stealth Addresses for Post-Quantum Bitcoin](https://delvingbitcoin.org/t/3139/1), Delving Bitcoin, 30 November 2026.
+- Nick. [SHRINCS: 324-byte stateful post-quantum signatures with static backups](https://delvingbitcoin.org/t/2158/1), Delving Bitcoin, 11 December 2025.
+- NIST. [Stateless Hash-Based Digital Signature Standard](https://doi.org/10.6028/NIST.FIPS.205), FIPS 205, August 2024.
+- Poinsot, Corallo. [Consensus Cleanup](https://github.com/bitcoin/bips/blob/master/bip-0054.mediawiki), BIP 54.
+- Poinsot et al. [Design for a Bitcoin cryptography upgrade](https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338), Delving Bitcoin, December 2026.
+- Prabel, Wang, Janneck, Reddy, Preuß Mattsson. [Hybrid Digital Signatures with Strong Unforgeability](https://datatracker.ietf.org/doc/draft-prabel-cfrg-suf-hybrid-sigs/), draft-prabel-cfrg-suf-hybrid-sigs-03, October 2026.
+- roasbeef. [Hybrid Post Quantum Lightning Channels](https://delvingbitcoin.org/t/hybrid-post-quantum-lightning-channels/3575), Delving Bitcoin, 12 December 2026.
+- Towns. [Soft-forks and schnorr signature aggregation](https://gnusha.org/pi/bitcoindev/20180321040618.GA4494@erisian.com.au/), bitcoin-dev, 21 March 2018.
+- Wuille. [Segwit commitment to post-quantum witness data?](https://delvingbitcoin.org/t/segwit-commitment-to-post-quantum-witness-data/2702), Delving Bitcoin, 2026.
+- Wuille. [Separate leaf types for ECC and PQC scripts](https://delvingbitcoin.org/t/3288/1), Delving Bitcoin, 6 December 2026.
+- Wuille. [The need for an expectation of ECC disabling in new output types](https://delvingbitcoin.org/t/3485/1), Delving Bitcoin, 2026.
+- Wuille, Nick, Ruffing. [Schnorr Signatures for secp256k1](https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki), BIP 340.
+- Wuille, Nick, Towns. [Validation of Taproot Scripts](https://github.com/bitcoin/bips/blob/master/bip-0342.mediawiki), BIP 342.
+- Zhao. [Topology Restrictions for Pinning](https://github.com/bitcoin/bips/blob/master/bip-0431.mediawiki), BIP 431.
+
+Other posts are linked where they are used.
+
+## Papers
+
+- Abri, Katz. Shorter Hash-Based Signatures Using Forced Pruning. [ePrint 2025/2069](https://eprint.iacr.org/2025/2069).
+- Adomnicai, Peyrin. Fixslicing AES-like Ciphers. [ePrint 2020/1123](https://eprint.iacr.org/2020/1123).
+- Aguilar-Melchor et al. Batch Signatures, Revisited. [ePrint 2023/492](https://eprint.iacr.org/2023/492).
+- Ambainis, Hamburg, Unruh. Quantum security proofs using semi-classical oracles. [ePrint 2018/904](https://eprint.iacr.org/2018/904).
+- Antipa, Brown, Gallant, Lambert, Struik, Vanstone. Accelerated Verification of ECDSA Signatures. SAC 2005.
+- Aranha, Orlandi, Takahashi, Zaverucha. Security of Hedged Fiat-Shamir Signatures under Fault Attacks. [ePrint 2019/956](https://eprint.iacr.org/2019/956).
+- Ateniese, Magri, Venturi. Subversion-Resilient Signatures: Definitions, Constructions and Applications. [ePrint 2015/517](https://eprint.iacr.org/2015/517).
+- Balumuri, Eaton, Lamontagne. Quantum-Safe Public Key Blinding from MPC-in-the-Head Signature Schemes. [ePrint 2024/945](https://eprint.iacr.org/2024/945).
+- Baum et al. One Tree to Rule Them All: Optimizing GGM Trees and OWFs for Post-Quantum Signatures. [ePrint 2024/490](https://eprint.iacr.org/2024/490).
+- Bellebaum. Non-Homomorphic Key Blinding from Symmetric Primitives. [ePrint 2025/1193](https://eprint.iacr.org/2025/1193).
+- Bernstein, Hülsing. Decisional second-preimage resistance: When does SPR imply PRE? [ePrint 2019/492](https://eprint.iacr.org/2019/492).
+- Bernstein et al. The SPHINCS+ Signature Framework. [ePrint 2019/1086](https://eprint.iacr.org/2019/1086).
+- Bindel, Herath, McKague, Stebila. Transitioning to a Quantum-Resistant Public Key Infrastructure. [ePrint 2017/460](https://eprint.iacr.org/2017/460).
+- Blocki, Lee. On the Multi-User Security of Short Schnorr Signatures with Preprocessing. [ePrint 2019/1105](https://eprint.iacr.org/2019/1105).
+- Boneh et al. PRAWNS: Threshold Hash-Based Signatures from Threshold PRFs. [ePrint 2026/2142](https://eprint.iacr.org/2026/2142).
+- Bui, Carozza, Couteau, Goudarzi, Joux. Faster Signatures from MPC-in-the-Head. [ePrint 2024/252](https://eprint.iacr.org/2024/252).
+- Castelnovi, Martinelli, Prest. Grafting Trees: a Fault Attack against the SPHINCS framework. [ePrint 2018/102](https://eprint.iacr.org/2018/102).
+- Do, Nguyen, Trieu, Vu. A tight security analysis of the FIPS-205 standard (SLH-DSA). [ePrint 2026/632](https://eprint.iacr.org/2026/632).
+- Eaton. Leighton-Micali Hash-Based Signatures in the Quantum Random-Oracle Model. [ePrint 2017/607](https://eprint.iacr.org/2017/607).
+- Eaton, Stebila, Stracovsky. Post-Quantum Key-Blinding for Authentication in Anonymity Networks. [ePrint 2021/963](https://eprint.iacr.org/2021/963).
+- Fluhrer. Further Analysis of a Proposed Hash-Based Signature Standard. [ePrint 2017/553](https://eprint.iacr.org/2017/553).
+- Fluhrer, Dang. Smaller Sphincs+. [ePrint 2024/018](https://eprint.iacr.org/2024/018).
+- Galteland, Gjøsteen. Subliminal channels in post-quantum digital signature schemes. [ePrint 2019/574](https://eprint.iacr.org/2019/574).
+- Grilo, Hövelmanns, Hülsing, Majenz. Tight adaptive reprogramming in the QROM. [ePrint 2020/1361](https://eprint.iacr.org/2020/1361).
+- Groot Bruinderink, Hülsing. “Oops, I did it again” – Security of One-Time Signatures under Two-Message Attacks. [ePrint 2016/1042](https://eprint.iacr.org/2016/1042).
+- Gutoski, Stebila. Hierarchical deterministic Bitcoin wallets that tolerate key leakage. [ePrint 2014/998](https://eprint.iacr.org/2014/998).
+- Hanson et al. Optimization for SPHINCS+ using Intel Secure Hash Algorithm Extensions. [ePrint 2022/1726](https://eprint.iacr.org/2022/1726).
+- Hashimoto, Ogata, Sakai. Signatures with Tight Adaptive Corruptions from Search Assumptions. [ePrint 2025/115](https://eprint.iacr.org/2025/115).
+- Hoang, Tessaro. Key-alternating Ciphers and Key-length Extension: Exact Bounds and Multi-user Security. [ePrint 2016/578](https://eprint.iacr.org/2016/578).
+- Hülsing, Kudinov. Recovering the tight security proof of SPHINCS+. [ePrint 2022/346](https://eprint.iacr.org/2022/346).
+- Hülsing, Rausch, Buchmann. Optimal Parameters for XMSS^MT. [ePrint 2017/966](https://eprint.iacr.org/2017/966).
+- Hülsing, Rijneveld, Song. Mitigating Multi-Target Attacks in Hash-based Signatures. [ePrint 2015/1256](https://eprint.iacr.org/2015/1256).
+- Janneck. Bird of Prey: Practical Signature Combiners Preserving Strong Unforgeability. [ePrint 2025/1844](https://eprint.iacr.org/2025/1844).
+- Jiao et al. Lynx: Symmetric Primitive for Shorter and Faster VOLE-in-the-Head Signatures. [ePrint 2026/1099](https://eprint.iacr.org/2026/1099).
+- Joag-Dev, Proschan. Negative Association of Random Variables with Applications. [Annals of Statistics 11(1), 1983](https://doi.org/10.1214/aos/1176346079).
+- Kölbl, Philipoom. A note on SPHINCS+ parameter sets. [ePrint 2022/1725](https://eprint.iacr.org/2022/1725).
+- Kudinov, Hülsing, Ronen, Yogev. SPHINCS+C: Compressing SPHINCS+ With (Almost) No Cost. [ePrint 2022/778](https://eprint.iacr.org/2022/778).
+- Kudinov, Nick. Hash-based Signature Schemes for Bitcoin. [ePrint 2025/2203](https://eprint.iacr.org/2025/2203).
+- Kudinov, Wagner, Wambsgans. The Exact Bit Security of Hash-Based Signatures. [ePrint 2026/2626](https://eprint.iacr.org/2026/2626).
+- Linus et al. Bridging Bitcoin to Second Layers via BitVM2. [ePrint 2025/1158](https://eprint.iacr.org/2025/1158).
+- Mateos. WOTS-Tree: Merkle-Optimized Winternitz Signatures for Post-Quantum Bitcoin. [ePrint 2026/374](https://eprint.iacr.org/2026/374).
+- McCorry, Möser, Shahandashti, Hao. Towards Bitcoin Payment Networks. [ePrint 2016/408](https://eprint.iacr.org/2016/408).
+- Nick, Ruffing, Seurin, Wuille. MuSig-DN: Schnorr Multi-Signatures with Verifiably Deterministic Nonces. [ePrint 2020/1057](https://eprint.iacr.org/2020/1057).
+- Perlner, Kelsey, Cooper. Breaking Category Five SPHINCS+ with SHA-256. [ePrint 2022/1061](https://eprint.iacr.org/2022/1061).
+- Pornin. Optimized Lattice Basis Reduction In Dimension 2, and Fast Schnorr and EdDSA Signature Verification. [ePrint 2020/454](https://eprint.iacr.org/2020/454).
+- Qin, Sun. Extending the SPHINCS+ Framework: Varying the Tree Heights and Chain Lengths. [ePrint 2025/2236](https://eprint.iacr.org/2025/2236).
+- Zhandry. A Note on the Quantum Collision and Set Equality Problems. [arXiv:1312.1027](https://arxiv.org/abs/1312.1027).
+- Zhandry. How to Construct Quantum Random Functions. [ECCC TR12-140](https://eccc.weizmann.ac.il/report/2012/140/), [ePrint 2012/182](https://eprint.iacr.org/2012/182).
+- Zhang, Cui, Yu. Revisiting the Constant-sum Winternitz One-time Signature with Applications to SPHINCS+ and XMSS. [ePrint 2023/850](https://eprint.iacr.org/2023/850).

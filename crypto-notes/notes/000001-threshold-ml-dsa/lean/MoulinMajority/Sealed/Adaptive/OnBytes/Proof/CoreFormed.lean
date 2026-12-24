@@ -1,0 +1,115 @@
+import MoulinMajority.Sealed.Adaptive.OnBytes.Proof.CoreTied
+/-! # The inputs of hashes were read from their bytes
+
+Each input in the log is the reading of its bytes at the place where its party stood. So strings that are apart give inputs that are apart. -/
+noncomputable section
+variable [MoulinMajority.Adaptive.Bad]
+namespace MoulinMajority.Adaptive.Sealed.OnBytes.Core
+open Classical Finset Function Common Common.Threshold Common.Hop
+open MoulinMajority.Adaptive.Sessions
+open MoulinMajority.Sessions (Mac Still Upto put_same calls_none both_ask avg_unif_set fill_all puts_off puts_at puts avg_swap mean_sample mean_bind mean_map on_le_budget mean_ret serve_plain mean_draw serve_bind' serve_nest via_call' lookup_new)
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+open Moulin.Engine (nth)
+variable {G : Setup} {V α β : Type} {D : Form G V}
+
+/-- The hashes in a row, by party of s. -/
+def spreadOn (s : Finset (Party G)) (row : List Dig) : Party G → Dig := only s fun j => row.getD ((s.sort (· ≤ ·)).idxOf j) 0
+/-- The stream of the audit after d replies. -/
+def auditOn (D : Form G V) (g : Fix G) (t : Task G) (d : ℕ) (rid : Dig) (c : Bytes) : Stream := if d = 2 then base g (.audit rid (D.wire.word t c)) else 0
+variable (D) (g : Fix G) (K : Keys G) (recs : Shares G)
+/-- The input is the reading of its bytes. -/
+def Read (l : Seen G) : Hashed G ⊕ Party G × Source → Prop
+  | .inr _ | .inl (.opening ..) => True
+  | .inl (.rid t u) => D.wire.task (recs.map (·.2.1)) u.parts = some t ∧ u.of = only t.parties u.of ∧ u.row = (t.parties.sort (· ≤ ·)).map u.of
+  | .inl (.view v r u) => ∃ t, (r = {} ∧ u.of = spreadOn t.parties u.row ∧ ∃ n, (.inl (.rid t n), v) ∈ l) ∨ ∃ x H, Tied l t x v H ∧
+      u.of = spreadOn (taggers t (H.length + 1)) u.row ∧ D.wire.common t (H.length + 1) x.rid (auditOn D g t (H.length + 1) x.rid u.common) u.common = some r
+  | .inl (.part h tags u) => (h = 0 ∧ tags = 0 ∧ u = ⟨none, none, u.i, []⟩) ∨ ∃ v t x H p, u.th = some v ∧ x.i = u.i ∧ Tied l t x v H ∧
+      D.wire.own t (H.length + 1) u.i (lastEntry u.i (batchAt D g K recs t x H).2) p = some (h, tags) ∧
+      (H = [] ∧ u.sum = none ∧ u.bytes = p ∨ H ≠ [] ∧ ∃ y : Bytes, y.length = 48 ∧ u.sum = some (block 48 y 0) ∧ u.bytes = p ++ y)
+  | .inl (.next v r) => ∃ t x th H ts m v₀ rs, Tied l t x th H ∧ (.inl (.opening th ts m), v₀) ∈ l ∧ Led l v₀ v rs ∧
+      (rs.length < 2 ∧ r = {} ∨ 2 ≤ rs.length ∧ ∃ c : Bytes, r = { list := D.wire.unlisted t.afterCommit rs.length c, aux := c.map (·.val) })
+def Formed (l : Seen G) : Prop := ∀ a ∈ l, Read D g K recs l a.1
+variable {D g K recs} {l l' : Seen G}
+theorem Read.mono {x} (h : Read D g K recs l x) (u : l ⊆ l') : Read D g K recs l' x := by
+  rcases x with (⟨t, n⟩ | ⟨v, r, n⟩ | _ | ⟨v, r⟩ | ⟨a, b, n⟩) | _
+  · exact h
+  · obtain ⟨t, ⟨a, b, n, c⟩ | ⟨x, H, a, b⟩⟩ := h
+    exacts [⟨t, .inl ⟨a, b, n, u c⟩⟩, ⟨t, .inr ⟨x, H, a.mono u, b⟩⟩]
+  · trivial
+  · obtain ⟨t, x, th, H, ts, m, v₀, rs, a, b, c, d⟩ := h
+    exact ⟨t, x, th, H, ts, m, v₀, rs, a.mono u, u b, c.mono u, d⟩
+  · exact h.imp_right fun ⟨v, t, x, H, p, a, b, c, d⟩ => ⟨v, t, x, H, p, a, b, c.mono u, d⟩
+  · trivial
+/-- Two inputs that were read from one string are equal, but for private parts at two places. -/
+theorem Read.same (A : Apart l) {x y} (h : Read D g K recs l x) (h' : Read D g K recs l y) (e : x.map Hashed.raw id = y.map Hashed.raw id) :
+    x = y ∨ ∃ h t u h' t' u', x = .inl (.part h t u) ∧ y = .inl (.part h' t' u') ∧ (u.th, u.i) ≠ (u'.th, u'.i) := by
+  rcases x with x | x <;> rcases y with y | y
+  rotate_left
+  · cases e
+  · cases e
+  · exact .inl (congrArg Sum.inr (Sum.inr.inj e))
+  replace e : x.raw = y.raw := Sum.inl.inj e
+  cases x <;> cases y <;> try cases e
+  · rename_i t u t' u'
+    obtain ⟨of, parts, row⟩ := u; obtain ⟨of', parts', row'⟩ := u'
+    obtain ⟨rfl, rfl⟩ := Raw.rid.inj e
+    obtain ⟨a, b, c⟩ := h; obtain ⟨a', b', c'⟩ := h'
+    cases a.symm.trans a'
+    dsimp only at b b' c c'
+    have : of = of' := by
+      rw [b, b']; funext j; unfold only; split_ifs with m
+      · exact List.map_inj_left.1 (c.symm.trans c') j ((mem_sort _).2 m)
+      · rfl
+    exact .inl (by rw [this])
+  · rename_i v r u v' r' u'
+    obtain ⟨of, cm, row⟩ := u; obtain ⟨of', cm', row'⟩ := u'
+    obtain ⟨rfl, rfl, rfl⟩ := Raw.view.inj e
+    obtain ⟨t, ⟨rfl, b, n, c⟩ | ⟨x, H, a, b, c⟩⟩ := h <;> obtain ⟨t', ⟨rfl, b', n', c'⟩ | ⟨x', H', a', b', c'⟩⟩ := h'
+    · cases A.eq c c'; dsimp only at b b'; exact .inl (by rw [b, ← b'])
+    · exact (a'.ne_rid A c).elim
+    · exact (a.ne_rid A c').elim
+    · obtain ⟨rfl, e₁, -, e₂⟩ := a.across A a'
+      have len : H'.length = H.length := by simpa using (congrArg List.length e₂).symm
+      rw [len, ← e₁] at c'; rw [len] at b'
+      cases c.symm.trans c'; dsimp only at b b'; exact .inl (by rw [b, ← b'])
+  · exact .inl rfl
+  · rename_i v r v' r'
+    obtain ⟨rfl, ea⟩ := Raw.next.inj e
+    obtain ⟨t, x, th, H, ts, m, v₀, rs, a, b, c, d⟩ := h; obtain ⟨t', x', th', H', ts', m', v₀', rs', a', b', c', d'⟩ := h'
+    obtain ⟨-, rfl, -, -, rfl⟩ := Led.unique A b b' c c'
+    obtain ⟨rfl, -⟩ := a.across A a'
+    obtain ⟨n, rfl⟩ | ⟨n, y, rfl⟩ := d <;> obtain ⟨n', rfl⟩ | ⟨n', y', rfl⟩ := d'
+    · exact .inl rfl
+    · omega
+    · omega
+    · obtain rfl : y = y' := List.map_injective_iff.2 Fin.val_injective ea
+      exact .inl rfl
+  · rename_i a b u a' b' u'
+    by_cases c : (u.th, u.i) = (u'.th, u'.i)
+    swap; · exact .inr ⟨_, _, _, _, _, _, rfl, rfl, c⟩
+    obtain ⟨sm, th, i, y⟩ := u; obtain ⟨sm', th', i', y'⟩ := u'
+    cases c; cases Raw.part.inj e
+    obtain ⟨rfl, rfl, u⟩ | ⟨v, t, x, H, p, u₁, u₂, u₃, u₄, u₅⟩ := h <;> obtain ⟨rfl, rfl, u'⟩ | ⟨v', t', x', H', p', u₁', u₂', u₃', u₄', u₅'⟩ := h'
+    · exact .inl (by rw [u, u'])
+    · cases u; cases u₁'
+    · cases u'; cases u₁
+    dsimp only at u₁ u₁' u₂ u₂' u₄ u₄' u₅ u₅'
+    cases u₁.symm.trans u₁'
+    obtain ⟨rfl, rfl, rfl⟩ := u₃.same A u₃' (u₂.trans u₂'.symm)
+    obtain ⟨n, rfl, rfl⟩ | ⟨n, z, z₁, rfl, rfl⟩ := u₅ <;> obtain ⟨n', s', q⟩ | ⟨n', z', z₁', s', q⟩ := u₅'
+    · subst s' q; cases u₄.symm.trans u₄'; exact .inl rfl
+    · exact (n' n).elim
+    · exact (n n').elim
+    · obtain ⟨rfl, rfl⟩ := List.append_inj' q (z₁.trans z₁'.symm)
+      subst s'; cases u₄.symm.trans u₄'; exact .inl rfl
+variable (D g K recs) in
+/-- While the strings are apart, the inputs are apart and were read from them. -/
+def Sane (l : Seen G) : Prop := RawApart l → Apart l ∧ Formed D g K recs l
+theorem Sane.cons {x v} (h : Sane D g K recs l) (r : Apart l → Read D g K recs l x) : Sane D g K recs ((x, v) :: l) := fun R => by
+  have sub : l ⊆ (x, v) :: l := List.subset_cons_self ..
+  obtain ⟨A, F⟩ := h (R.mono sub)
+  refine ⟨fun a ma b mb e => ?_, fun a ma => (List.mem_cons.1 ma).elim (fun e => by rw [e]; exact (r A).mono sub) fun m => (F a m).mono sub⟩
+  have rd {a} (m : a ∈ (x, v) :: l) : Read D g K recs l a.1 := (List.mem_cons.1 m).elim (fun e => by rw [e]; exact r A) (F a)
+  exact (rd ma).same A (rd mb) (R a ma b mb e)
+end MoulinMajority.Adaptive.Sealed.OnBytes.Core

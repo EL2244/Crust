@@ -1,0 +1,111 @@
+\section{The Fujisaki--Okamoto transform}\label{o2h-constant-loss:sec:fo}
+\subsection{Definitions}
+Let $\PKE=(\Gen,\Enc,\Dec)$ be a public-key encryption scheme with message space $\cM$, randomness space $\cR$ and ciphertext space $\cC$, where $\cR$ is the set of all bit strings of some length and $\Dec$ is deterministic with values in $\cM\cup\{\bot\}$. The \emph{correctness error}~\cite{HHK17} of the scheme is
+\[\delta=\E_{(\pk,\sk)\leftarrow\Gen}\,\delta(\pk,\sk),\qquad\delta(\pk,\sk)=\max_{m\in\cM}\Pr_{r\leftarrow\cR}[\Dec(\sk,\Enc(\pk,m;r))\ne m].\]
+The scheme is \emph{deterministic} if $|\cR|=1$. Let $\cK$ be the set of all bit strings of some length, and let $G\colon\cM\to\cR$ and $H\colon\cM\times\cC\to\cK$ be independent uniformly random functions that are not queried by the algorithms of $\PKE$.
+
+\begin{definition}[the transform $\FO$ with implicit rejection~\cite{HHK17}]\label{o2h-constant-loss:def:fo}
+Key generation samples $(\pk,\sk)\leftarrow\Gen$ and a uniform \emph{seed} $s\in\cM$. The decapsulation key is $(\pk,\sk,s)$; we omit it from the arguments of $\Decaps$.
+\begin{itemize}
+\item $\Encaps(\pk)$ samples a uniform $m\in\cM$ and returns $c=\Enc(\pk,m;G(m))$ and $K=H(m,c)$.
+\item $\Decaps(c)$ computes $m'=\Dec(\sk,c)$. It returns $H(m',c)$ if $m'\ne\bot$ and $\Enc(\pk,m';G(m'))=c$, and $H(s,c)$ otherwise.
+\end{itemize}
+\end{definition}
+
+\begin{definition}[IND-CCA attacker]\label{o2h-constant-loss:def:adv}
+A \emph{$(q,d)$-attacker} $\cA$ assigns to each input $(\pk,c^*,K^*)$, by a classical probabilistic computation without oracle queries, an oracle circuit, also denoted by $\cA$. The circuit starts in a basis state and makes $q$ quantum queries in query depth $d$, each to $G$ or $H$. It may also make \emph{decapsulation queries}, that is, queries to the function that equals $\Decaps$ on $\cC\setminus\{c^*\}$ and the zero string (in place of $\bot$) at $c^*$. These are treated as gates and are not counted in $q$ or $d$. Let $(c^*,K_0)\leftarrow\Encaps(\pk)$ and let $K_1\in\cK$ be uniform. Then
+\[\cca(\cA)=\bigl|\Pr[\cA(\pk,c^*,K_0)\text{ accepts}]-\Pr[\cA(\pk,c^*,K_1)\text{ accepts}]\bigr|.\]
+\end{definition}
+The definition allows decapsulation queries in superposition and therefore describes IND-qCCA security~\cite{XY19}. IND-CCA security is the case in which the inputs of these queries are measured first. A circuit with at most $q$ queries in at most $d\le q$ layers can be made to fit the definition by adding queries to $G$ on new qubits and dividing layers; the added queries count toward the cost $T$ below. 
+\begin{definition}[IND-CPA and OW-CPA]\label{o2h-constant-loss:def:cpa}
+An IND-CPA attacker $\cB$ receives $\pk$, chooses $m_0,m_1\in\cM$ and receives an encryption of $m_b$; $\cpa(\cB)$ is the absolute difference of its acceptance probabilities for $b=0$ and $b=1$. An OW-CPA attacker receives $\pk$ and an encryption of a uniform $m^*\in\cM$; $\ow(\cB)$ is the probability that it outputs $m^*$. These attackers have quantum access to uniformly random functions that are independent of everything else, as in~\cite[Section~2.2]{SXY18}.
+\end{definition}
+Such a function can be replaced by a $2q'$-wise independent function in an algorithm that queries it $q'$ times~\cite[Theorems~3.1 and~6.1]{Zha12}, with an overhead of $O(q')$ operations in a finite field for each query.
+
+\begin{definition}[simulated circuit]\label{o2h-constant-loss:def:sim}
+For functions $G^\circ\colon\cM\to\cR$, $H^\circ\colon\cM\times\cC\to\cK$ and $F\colon\cC\to\cK$, the \emph{simulated circuit} is the circuit of $\cA$ in which queries to $G$ are answered by $G^\circ$, decapsulation queries by the function $D$ that equals $F$ on $\cC\setminus\{c^*\}$ and $0$ at $c^*$, and queries to $H$ by
+\[\hat H(m,c)=\begin{cases}F(c)&\text{if }\Enc(\pk,m;G^\circ(m))=c,\\ H^\circ(m,c)&\text{otherwise.}\end{cases}\]
+Fix a positive cost for each gate, the same for its inverse, and for a query to each of $G^\circ$, $\hat H$ and $D$. The \emph{cost} of a sequence of gates and queries is the sum of these numbers.
+\end{definition}
+A query to $\hat H$ is implemented by two queries to $G^\circ$, two reversible evaluations of $\Enc$ with a comparison, and one query to the pair $(F,H^\circ)$. Its cost can be taken to be the size of this circuit.
+
+\subsection{The reductions}
+The first theorem is based on the walk. For the second we switch to the extractors that apply the gates in a fixed order.
+
+\begin{theorem}\label{thm:fo-walk}
+Let $\PKE$ have correctness error $\delta$, let $\cA$ be a $(q,d)$-attacker against $\FO$, and put $\eps_0=16dq\,(\delta+1/|\cM|)$. Let each circuit of $\cA$, with the queries of a layer taken one after another, be cut into $n\ge128$ blocks that contain no queries, with at most one query, to $G$, $H$ or $\Decaps$, between consecutive blocks. Then there is an attacker $\cB_0$ against $\PKE$ such that
+\[\cca(\cA)\le31\,\cpa(\cB_0)+250\,n^2/|\cM|+\eps_0.\]
+It samples a message and a key, generates the circuit of $\cA$ once, and makes on average $n$ steps of the walk on the simulated circuit. Each membership query is a comparison of two messages.
+\end{theorem}
+These steps have the cost stated in Proposition~\ref{prop:qram} if the circuit is of the form required there, with $G^\circ$, $\hat H$ and $D$ as one oracle. In this way of counting, every query is assigned the cost $h$ of that oracle, and $n$ is about the total cost divided by~$h$. Making $\cB_0$ give up after $k(n+1)$ steps adds at most $31\,e^{-k}$ to the bound.
+
+\begin{theorem}\label{o2h-constant-loss:thm:fo}
+Let $\PKE$ have correctness error $\delta$, let $\cA$ be a $(q,d)$-attacker against $\FO$ whose simulated circuits have cost at most $T$, let $T_1$ bound the cost of one gate or query, and put $\eps_0=16dq\,(\delta+1/|\cM|)$.
+There are attackers $\cB_1,\dots,\cB_4$ against $\PKE$ such that
+\begin{enumerateB}
+\item $\cca(\cA)\le\sqrt{d(d+1)}\,\bigl(\cpa(\cB_1)+8q/|\cM|\bigr)+\eps_0$;
+\item if $d\ge2^{14}$, then $\cca(\cA)\le25\,d^{2/3}\cpa(\cB_2)+13\,dq/|\cM|+\eps_0$;
+\item $\cca(\cA)\le8dq\,\ow(\cB_3)+\eps_0$;
+\item if $\PKE$ is deterministic, then $\cca(\cA)\le(2.4+\frac38\lg d)\,\ow(\cB_4)+\delta+16dq/|\cM|$.
+\end{enumerateB}
+Each $\cB_i$ generates the circuit of $\cA$ and its initial state once and applies gates and queries of the simulated circuit, and their inverses, of total cost at most $2T$ (for $i=2$, at most $3T+3d^{1/3}T_1$). Its remaining work consists of
+\begin{itemize}
+\item sampling $O(1)$ messages, keys and indices, and at most one query to $F$;
+\item for each simulated query to $G^\circ$ or $\hat H$, $O(1)$ gates, together with one reversible comparison of messages if $i\in\{1,2\}$, and $O(1)$ reversible evaluations of $\Enc$ with comparisons of ciphertexts if $i=4$.
+\end{itemize}
+\end{theorem}
+Up to a constant, the main term of~(c) is the square of the bound from a forward run (cf.~\cite[Theorem~9]{HHM22}). Ge, Liao and Xue~\cite{GLX24} prove a much stronger bound than~(c) for schemes whose randomness can be recovered from the message and the ciphertext. Part~(d) repeats the argument of their Theorem~6, except that Lemma~\ref{o2h-constant-loss:lem:weak} replaces their lemma.
+
+\begin{proof}[Proof of Theorems~\ref{thm:fo-walk} and~\ref{o2h-constant-loss:thm:fo}]
+ Step~1 replaces decapsulation by the function $D$, which does not use $\sk$; this changes $H$ only at the seed and at messages that are decrypted incorrectly, and it contributes $\eps_0$. Step~2 writes the two games that remain as two oracles that differ only at the challenge message, and Steps 3 and~4 apply our extractors to them.
+
+Sample $(\pk,\sk)$, a uniform $m^*\in\cM$ and a uniform $r^*\in\cR$, and put $G(m^*)=r^*$ and $c^*=\Enc(\pk,m^*;r^*)$. We omit $\pk$ and $\sk$ from the notation. Let $F\colon\cC\to\cK$ and $H'\colon\cM\times\cC\to\cK$ be uniform and independent, and let $D$ be as in Definition~\ref{o2h-constant-loss:def:sim}. For $g\colon\cM\to\cR$ put
+\[H_g(m,c)=\begin{cases}F(c)&\text{if }m\ne m^*\text{ and }\Enc(m;g(m))=c,\\ H'(m,c)&\text{otherwise.}\end{cases}\]
+Let $\mathsf{Game}_b$ be the game of Definition~\ref{o2h-constant-loss:def:adv} with $K^*=K_b$, and let $\mathsf{Game}'_b$ be the game with the oracles $(G,H_G,D)$ and with $K_0=H'(m^*,c^*)$. We write $\Pr[\mathsf{Game}]$ for the acceptance probability.
+
+\step{Step 1: $|\Pr[\mathsf{Game}_b]-\Pr[\mathsf{Game}'_b]|\le\eps_0/2$.} Fix $b,\pk,\sk,m^*,r^*$ and put $\delta'=\delta(\pk,\sk)$. It suffices to bound the difference of the conditional acceptance probabilities by $8dq(\delta'+1/|\cM|)$, and we may assume $\delta'<1$. We define both games on one probability space.
+\begin{itemize}
+\item For $m\ne m^*$ let $\cR_m=\{r:\Dec(\Enc(m;r))=m\}\ne\emptyset$. Independently for all such $m$, sample $G'(m)$ uniformly in $\cR_m$, and, independently of $G'(m)$, put $m$ into a set $\cF$ with probability $1-|\cR_m|/|\cR|\le\delta'$. Let $G(m)=G'(m)$ for $m\notin\cF$, let $G(m)$ be uniform in $\cR\setminus\cR_m$ for $m\in\cF$, and let $G'(m^*)=r^*$. Then the restriction of $G$ to $\cM\setminus\{m^*\}$ is a uniformly random function, and $m^*\notin\cF$.
+\item Put $\cM_{\rm good}=\cM\setminus(\cF\cup\{m^*\})$. The map $m\mapsto\Enc(m;G(m))$ is injective on $\cM_{\rm good}$, since $\Dec$ inverts it. Let $\cI$ be its image.
+\item Let $s\in\cM$ be uniform. Let $H(m,c)=F(c)$ if $m\in\cM_{\rm good}$ and $\Enc(m;G(m))=c$, or if $m=s$ and $c\notin\cI\cup\{c^*\}$. Let $H=H'$ at all other points.
+\end{itemize}
+Given $G$ and $s$, the values of $H$ at different points are values of $(F,H')$ at different points: $F(c)$ is used at one point for $c\in\cI$, by injectivity, and at most at $(s,c)$ for $c\notin\cI$. So $H$ is uniform and independent of $(G,s)$, and $H(m^*,c^*)=H'(m^*,c^*)$.
+
+We show that $\Decaps(c)=F(c)$ for all $c\ne c^*$. Put $m'=\Dec(c)$.
+\begin{itemize}
+\item Let $m'\ne\bot$ and $\Enc(m';G(m'))=c$. Then $m'\ne m^*$ and $G(m')\in\cR_{m'}$, so $m'\in\cM_{\rm good}$ and $\Decaps(c)=H(m',c)=F(c)$.
+\item Otherwise $c\notin\cI$, since $c=\Enc(m;G(m))$ with $m\in\cM_{\rm good}$ implies $m'=m$. So $\Decaps(c)=H(s,c)=F(c)$.
+\end{itemize}
+Thus decapsulation queries are answered by $D$ in both games, and $O^0=(G,H)$ and $O^1=(G,H_G)$, with the same input $K^*$, give $\mathsf{Game}_b$ and $\mathsf{Game}'_b$. Both agree with $O=(G',H_{G'})$ outside the disjoint union $\cS$ of $\cF$ and $(\cF\cup\{s\})\times\cC$. The pair $(\cF,s)$ is independent of $(G',F,H',K_1)$ and the random coins of $\cA$, which determine $O$ and the circuit. Corollary~\ref{o2h-constant-loss:cor:sparse} applies with $p=\delta'+1/|\cM|$.
+
+\step{Step 2: the games $\mathsf{Game}'_0$ and $\mathsf{Game}'_1$.} We use the setting of Section~\ref{o2h-constant-loss:sec:model} a second time, with new $O^0,O^1,O$ and $\cS$. Let $G^\circ,H^\circ,F,K^*$ be uniform and independent of each other and of $(\pk,\sk,m^*,r^*)$. Let $G$ equal $G^\circ$ except that $G(m^*)=r^*$. For $b=1$ let $H'=H^\circ$, and for $b=0$ let $H'$ equal $H^\circ$ except that $H'(m^*,c^*)=K^*$. The resulting oracles $O^b=(G,H_G)$, with $D$ and the input $K^*$, give the games $\mathsf{Game}'_b$. They agree with $O=(G^\circ,\hat H)$ outside the disjoint union $\cS$ of $\{m^*\}$ and $\{m^*\}\times\cC$. The circuit $\cA^O$ is the simulated circuit, which depends only on $\pk,c^*,K^*,G^\circ,H^\circ,F$ and the coins of $\cA$. By Step~1, $\cca(\cA)\le\Delta+\eps_0$.
+
+\step{Step 3: the walk.} In this step only, regard $D$ as a further part of all three oracles, which does not change $\Delta$. The attacker $\cB_0$ samples a uniform $m^*$, submits $m_0=m^*$ and a fixed message $m_1$, receives $c^*$ and samples $K^*$. It runs the extractor of Theorem~\ref{o2h-constant-loss:l:walk} on the simulated circuit and accepts if the flag is~$1$. For an encryption of $m_0$ it accepts with probability at least $\Delta/30.7$.
+
+For an encryption of $m_1$, the message $m^*$ is independent of $O$ and the circuit. Let $\phi_j$ be the state after $j$ steps of the walk with the oracle $O$ and the empty set in place of $\cS$. This state is independent of $m^*$, and its flag is~$0$. Let $\Pi$ project onto the basis states that are next to a query in $\cS$, so that $\E\nm{\Pi\phi_j}^2\le1/|\cM|$. The steps of the two walks agree on the range of $1-\Pi$, so after $t$ steps their states are at distance at most $2\sum_{j<t}\nm{\Pi\phi_j}$. Hence the flag is $1$ with probability at most $4t^2/|\cM|$. The mean of $t^2$ is $2n^2+n$, and so
+\[\Delta\le30.7\,\bigl(\cpa(\cB_0)+4(2n^2+n)/|\cM|\bigr).\]
+This proves Theorem~\ref{thm:fo-walk}.
+
+\step{Step 4: the four parts of Theorem~\ref{o2h-constant-loss:thm:fo}.}
+(a) $\cB_1$ samples a uniform $m^*$, submits $m_0=m^*$ and a fixed message $m_1$, receives $c^*$, samples $K^*$, executes the measured run, and accepts if it stops. A membership query is a comparison with $m^*$. For an encryption of $m_0$ it accepts with probability $P$. For an encryption of $m_1$, the message $m^*$ is independent of $O$ and the circuit, so it accepts with probability at most $8q/|\cM|$ by Corollary~\ref{o2h-constant-loss:cor:sparse}. Hence $P\le\cpa(\cB_1)+8q/|\cM|$, and Theorem~\ref{o2h-constant-loss:thm:rewind}(a) applies.
+
+(b) $\cB_2$ is $\cB_1$ with the algorithm of Corollary~\ref{o2h-constant-loss:cor:segments} in place of the measured run. For an encryption of $m_0$ it accepts with probability at least $\Delta/\Lambda$. For an encryption of $m_1$ it accepts with probability at most $13\,dq/(\Lambda|\cM|)$, by Corollary~\ref{o2h-constant-loss:cor:segments}(b) with $p=1/|\cM|$. Hence $\Delta\le\Lambda\cpa(\cB_2)+13\,dq/|\cM|$, where $\Lambda<25\,d^{2/3}$.
+
+(c) $\cB_3$ runs the algorithm of Definition~\ref{o2h-constant-loss:def:guess} and outputs the message in the measured register. Apply Corollary~\ref{o2h-constant-loss:cor:guess}.
+
+(d) Here $\delta(\pk,\sk)\in\{0,1\}$, and the value $1$ has probability $\delta$. Fix a key pair with $\delta(\pk,\sk)=0$. Step~1 bounds $|\Pr[\mathsf{Game}_b]-\Pr[\mathsf{Game}'_b]|$, for this key pair and $b=0,1$, by $8dq/|\cM|$. In Step~2, $m=m^*$ if and only if $\Enc(m)=c^*$, which gives membership queries for $\cS$. Moreover $G$ is constant, and the simulated circuit uses $F(c^*)$ only as the value $\hat H(m^*,c^*)$. So a run with $O^0$ has the distribution of a run of the simulated circuit with $K^*=F(c^*)$, and a run with $O^1$ that of a run with a uniform independent $K^*$. Let $2d\le4^t<8d$. The attacker $\cB_4$ chooses $i\in\{0,\dots,t\}$ with probability proportional to the coefficient of $P_i$ in Lemma~\ref{o2h-constant-loss:lem:weak} and runs the algorithm for $P_i$; if it stops, $\cB_4$ measures the registers of the test point and outputs a message $m$ among them with $\Enc(m)=c^*$. By the lemma, the conditional value of $\Delta$ is at most $2.4+\frac38\lg d$ times the conditional success probability. Take the expectation over the key pair, with the trivial bound $1$ if $\delta(\pk,\sk)=1$.
+\end{proof}
+
+The proof is equally valid for the many schemes that derive the key from the message alone.
+\begin{corollary}[key derived from the message only]\label{o2h-constant-loss:cor:fom}
+Modify Definition~\ref{o2h-constant-loss:def:fo} as follows: $H\colon\cM\to\cK$, the key is $H(m)$, and $\Decaps$ returns $J(s,c)$ in place of $H(s,c)$, for a uniform $s$ in a set $\Sigma$ and an independent uniformly random function $J\colon\Sigma\times\cC\to\cK$. Let each of the $q$ quantum queries be a query to $m\mapsto(G(m),H(m))$ or to $J$. In the simulated circuit put $\hat H(m)=F(\Enc(\pk,m;G^\circ(m)))$, and answer queries to $J$ by a further function $J'$, at a positive cost. Then Theorem~\ref{thm:fo-walk}, with the queries to $J$ also between blocks, and Theorem~\ref{o2h-constant-loss:thm:fo} hold with $|\Sigma|$ in place of $|\cM|$ in $\eps_0$ and in part \textup{(d)}.
+\end{corollary}
+\begin{proof}
+Put $H_g(m)=F(\Enc(m;g(m)))$ for $m\ne m^*$, and let $H_g(m^*)=K_0$ be uniform. The games $\mathsf{Game}'_b$ have the oracles $(G,H_G)$, $J'$, $D$ with a uniform $J'$. In Step~1 of the proof above make the following changes.
+\begin{itemize}
+\item Let $H=H_G$ outside $\cF$, and let $H$ have independent uniform values on $\cF$.
+\item Let $J(s,c)=F(c)$ for $c\notin\cI$, and $J=J'$ elsewhere.
+\item Let $O$ consist of $(G',H_{G'})$ and $J'$, and let $\cS$ be the disjoint union of $\cF$ and $\{s\}\times\cC\subseteq\Sigma\times\cC$.
+\end{itemize}
+In Step~2 let $\cS=\{m^*\}$. The rest of the proof is unchanged.
+\end{proof}

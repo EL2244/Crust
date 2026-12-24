@@ -1,0 +1,370 @@
+# Domain separation, encodings and seeds.
+
+## dom-leaf-node | fails | leaf and node share a tag
+@ Spec/Nizk/Wire.lean
+- (tag (w.dom + 3) i)
++ (tag (w.dom + 2) i)
+~ Spec/Lemmas/Math/Nizk/WireOracle.lean
+- => (3, i)
++ => (2, i)
+! proof-only: Wire.Inj.str is false for arbitrary leaves; in the four suites leaves are longer than nodes, so the strings still differ
+
+## dom-root-init | fails | root and init share a tag
+@ Spec/Nizk/Wire.lean
+- (tag (w.dom + 1) 0)
++ (tag (w.dom + 0) 0)
+~ Spec/Lemmas/Math/Nizk/WireOracle.lean
+- => (1, 0)
++ => (0, 0)
+! proof-only: Wire.Inj.str is false for arbitrary statements; in the suites statements are longer than two digests
+
+## dom-absorb-node | fails | absorb and node share a tag
+@ Spec/Nizk/Wire.lean
+- (tag (w.dom + 4) i)
++ (tag (w.dom + 3) i)
+~ Spec/Lemmas/Math/Nizk/WireOracle.lean
+- => (4, i)
++ => (3, i)
+! proof-only: Wire.Inj.str is false for a six-word message; no suite has one
+
+## dom-query-chal | fails | query and challenge streams share a tag
+@ Spec/Nizk/Wire.lean
+- (tag (w.dom + 6) 0)
++ (tag (w.dom + 5) 0)
+~ Spec/Lemmas/Math/Nizk/WireOracle.lean
+- => (6, 0)
++ => (5, 0)
+! proof-only: Wire.Inj.str is false, nonces 0 and 1 give the streams of round 0; no attack known, since the chain values differ
+
+## dom-leaf-index | fails | leaf tag without the index
+@ Spec/Nizk/Wire.lean
+- (tag (w.dom + 2) i)
++ (tag (w.dom + 2) (0 * i))
+~ Spec/Lemmas/Math/Nizk/WireOracle.lean
+- => (2, i)
++ => (2, 0 * i)
+~ Spec/Lemmas/Math/Nizk/WireOracle.lean
+- by simp [slot], h⟩\n  · obtain ⟨h, rfl⟩ := h; exact ⟨wordAt_hashIn .., by simp [slot], h⟩\n  · obtain ⟨h, rfl⟩ := h; exact ⟨wordAt_hashIn
++ by simp [slot], h⟩\n  · obtain ⟨h, rfl⟩ := h; exact ⟨wordAt_hashIn .., by simp [slot], by simp [slot]⟩\n  · obtain ⟨h, rfl⟩ := h; exact ⟨wordAt_hashIn
+! needed: Wire.Inj.str is false, equal leaves at two positions are one string; zero knowledge needs them fresh
+
+## dom-stream-id | fails | challenge streams 0 and 1 coincide
+@ Spec/Nizk/Wire.lean
+- h (BitVec.ofNat 64 s) (
++ h (BitVec.ofNat 64 (0 * s)) (
+! needed: Wire.Inj.str is false, both projections get the same matrix words
+
+## dom-systems | fails | client and key proofs share their tags
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- (C.dom 0x80) C.stPk
++ (C.dom 0x40) C.stPk
+! needed: proofBytes is false, root and node queries of the two systems are the same strings
+
+## dom-suite | none | suite id left out of the tags
+@ Spec/Encode.lean
+- + id * 2 ^ 40 +
++ + 0 * id * 2 ^ 40 +
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- + C.id * 2 ^ 8 +
++ + 0 * C.id * 2 ^ 8 +
+~ Spec/Lemmas/Math/Protocol/Bytes/EncodeInj.lean
+- toNat = 0x5301 * 2 ^ 48 + id *
++ toNat = 0x5301 * 2 ^ 48 + 0 * id *
+! unstated: separation between suites; every game has one suite
+
+## dom-header | none | suite id left out of the key header
+@ Spec/Encode.lean
+- [1, BitVec.ofNat 8 C.id]
++ [1, BitVec.ofNat 8 (0 * C.id)]
+! unstated: refusal of a key of another suite; every game has one suite
+
+## dom-pd | none | parameter digest left out of the key statement
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- some (bytes (List.ofFn C.pd ++ C.bodyWords pk))
++ some (bytes ((List.ofFn C.pd).take 0 ++ C.bodyWords pk))
+~ Spec/Math/Protocol/Bytes/Proofs.lean
+- (digest_append_inj (bytes_injective (Option.some.inj (e.trans e'.symm)))).2
++ (bytes_injective (Option.some.inj (e.trans e'.symm)) :)
+! unstated: binding of the key proof to the parameter set; every game has one suite
+
+## dom-pd-seed | none | parameter digest left out of the key seed
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- (List.ofFn (show Digest from s) ++ List.ofFn C.pd)
++ (List.ofFn (show Digest from s) ++ (List.ofFn C.pd).take 0)
+! unstated: one seed used with two parameter sets gives unrelated keys
+
+## frame-length | fails | fields framed without their length
+@ Spec/Hash.lean
+- bytesOfLane (BitVec.ofNat 64 f.length) ++ f
++ bytesOfLane (BitVec.ofNat 64 (0 * f.length)) ++ f
+! needed: frame_inj is false, tag and input boundaries can move
+
+## tag-h1-h2 | none | H1 and H2 share a tag
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 1 0)
++ frame (tg C.id 2 0)
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- ⟨.h1 .., _⟩ => (1, 0)
++ ⟨.h1 .., _⟩ => (2, 0)
+~ Spec/Math/Protocol/Bytes/Enc.lean
+- <;> simp only [hEnc] at e
++ <;> simp only [hEnc] at e <;>\n    (try (have := congrArg List.length (fr (by simp only [List.forall_mem_cons]; exact ⟨lD _, short_lt _, short_lt _, nofun⟩) (by simp only [List.forall_mem_cons]; exact ⟨lD _, short_lt _, short_lt _, lF _, nofun⟩) e); simp at this; done)) <;>\n    (try (have := congrArg List.length (fr (by simp only [List.forall_mem_cons]; exact ⟨lD _, short_lt _, short_lt _, lF _, nofun⟩) (by simp only [List.forall_mem_cons]; exact ⟨lD _, short_lt _, short_lt _, nofun⟩) e); simp at this; done))
+! redundant: the framing separates three fields from four
+
+## tag-hc-h2 | fails | Hc and H2 share a tag
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 4 0)
++ frame (tg C.id 2 0)
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- ⟨.hc .., _⟩ => (4, 0)
++ ⟨.hc .., _⟩ => (2, 0)
+! proof-only: hEnc_injective is false only for the plain suites, which never call Hc; lengths differ in the others
+
+## tag-kid1-kid2 | fails | digests of key and proof share a tag
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- hashIn (tg C.id 0 2)
++ hashIn (tg C.id 0 1)
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- ⟨.kid2 _, _⟩ => (0, 2)
++ ⟨.kid2 _, _⟩ => (0, 1)
+! proof-only: xEnc_injective is false, a proof with extra siblings can be as long as a key body; no attack known
+
+## tag-r-e | fails | r and e read one stream
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- => (0x1c, γ)
++ => (0x1b, γ)
+! needed: blindKind_injective is false, r equals e in every ciphertext
+
+## tag-masks | fails | both masks read one stream
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- => (0x1d, i)
++ => (0x1d, 0 * i)
+! needed: blindKind_injective is false, the two masks are correlated
+
+## tag-key-mats | fails | S, E, P read one stream
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- | .inl i => (0x11, i)
++ | .inl i => (0x11, 0 * i)
+! needed: keyKind_injective is false, S equals E
+
+## tag-bseed | fails | Blind attempts share a seed
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- hashIn (tg C.id 8 a)
++ hashIn (tg C.id 8 (0 * a))
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- ⟨.bseed a _, _⟩ => (8, a)
++ ⟨.bseed a _, _⟩ => (8, 0 * a)
+~ Spec/Math/Protocol/Bytes/Enc.lean
+- a.2.trans_le h.bt⟩
++ by simp [xTag]⟩
+! needed: xEnc_injective is false, attempts repeat, so the attempt count is 1 or 32 and differs from the simulator's
+
+## tag-kseed | fails | KeyGen attempts share a seed
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- hashIn (tg C.id 5 a)
++ hashIn (tg C.id 5 (0 * a))
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- ⟨.kseed a _, _⟩ => (5, a)
++ ⟨.kseed a _, _⟩ => (5, 0 * a)
+~ Spec/Math/Protocol/Bytes/Enc.lean
+- a.2.trans_le h.kt⟩
++ by simp [xTag]⟩
+! needed: xEnc_injective is false, KeyGen attempts repeat
+
+## stmt-cl-kid | fails | client statement without kid
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- [encD st.kid, st
++ [(encD st.kid).take 0, st
+! proof-only: stCl_inj is false; a prover who has seen its challenges can only choose among the keys that honest servers drew, and no attack is known
+
+## stmt-cl-tag | fails | client statement without tag
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- st.tag.1.1, encFs
++ st.tag.1.1.take 0, encFs
+! proof-only: stCl_inj is false, but the relation depends on the tag only through h, which stays hashed
+
+## stmt-cl-h | fails | client statement without h
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- encFs st.h,
++ (encFs st.h).take 0,
+! proof-only: stCl_inj is false, but h is a function of key id and tag
+
+## stmt-cl-ct | fails | client statement without ct
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- st.ct.enc])
++ st.ct.enc.take 0])
+! needed: stCl_inj is false, the client could choose the ciphertext after the challenges
+
+## stmt-pk-body | fails | key statement without the key
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- C.pd ++ C.bodyWords pk))
++ C.pd ++ (C.bodyWords pk).take 0))
+! needed: stPk_inj is false, the server could choose the key after the challenges
+
+## hedge-no-rnd | fails | Blind seed ignores the fresh randomness
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- ([encD rnd, encD kid
++ ([(encD rnd).take 0, encD kid
+! needed: xEnc_injective is false, Blind is deterministic and the server tests a guess by running it
+
+## blind-one-seed | fails | attempts share a seed
+@ Spec/Seeded.lean
+- extra (.btape (σ a))
++ extra (.btape hedge)
+! needed: blindTapes_CC is false, attempts repeat
+
+## keygen-one-seed | fails | KeyGen tape read from the seed
+@ Spec/Seeded.lean
+- extra (.ktape (σ a))
++ extra (.ktape seed)
+! needed: keyTapes_CC is false, attempts repeat
+
+## encF-short | fails | field elements one byte short
+@ Spec/Encode.lean
+- digitsN 256 num(fpBytes) x.val
++ digitsN 256 num(fpBytes - 1) x.val
+! needed: encF_injective is false
+
+## encct-no-v | fails | ciphertext encoding without v
+@ Spec/Encode.lean
+- ++ packW P.dv (flat3 fun γ a i => (c.cv γ a i).val)
++ ++ packW P.dv (flat3 fun γ a i => 0 * (c.cv γ a i).val)
+! needed: Ct.words_injective is false, v is not bound by the proof
+
+## body-no-V | fails | key encoding without V
+@ Spec/Encode.lean
+- ++ C.matWords finProdFinEquiv pk.mat.V
++ ++ C.matWords finProdFinEquiv ((0 : P.Rq) • pk.mat.V)
+! needed: bodyWords_injective is false, V is bound neither by the key proof nor by the id
+
+## hedge-only-rnd | none | Blind seed ignores key id, tag and inputs
+@*
+- .hedge rnd kid tag inputs)
++ .hedge rnd (Classical.choice ⟨kid⟩) (Classical.choice ⟨tag⟩) (Classical.choice ⟨inputs⟩))
+@*
+- .hedge s kid tag inputs)
++ .hedge s (Classical.choice ⟨kid⟩) (Classical.choice ⟨tag⟩) (Classical.choice ⟨inputs⟩))
+~ Spec/Seeded.lean
+- def blindTapes
++ noncomputable def blindTapes
+~ Proof/Math/Protocol/Bytes/FactsVal.lean
+- def blindTapeOf
++ noncomputable def blindTapeOf
+! unstated: protection when rnd repeats or is weak; every game draws rnd uniformly
+
+## enc-h1-no-kid | fails | H1 without the key id
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 1 0) [encD kid, tag.1.1, x.1]
++ frame (tg C.id 1 0) [List.take 0 (encD kid), tag.1.1, x.1]
+! needed: hEnc_injective is false, and a server that sets k = -H1(guess) sees the session fail
+
+## h1-no-tag | fails | H1 without the tag
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 1 0) [encD kid, tag.1.1, x.1]
++ frame (tg C.id 1 0) [encD kid, List.take 0 (tag.1.1), x.1]
+! proof-only: hEnc_injective is false; the tag key already differs by tag, no attack known
+
+## h1-no-input | fails | H1 without the input
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 1 0) [encD kid, tag.1.1, x.1]
++ frame (tg C.id 1 0) [encD kid, tag.1.1, List.take 0 (x.1)]
+! needed: hEnc_injective is false, all inputs share one point
+
+## enc-h2-no-kid | fails | H2 without the key id
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 2 0) [encD kid, tag.1.1, x.1, encF F]
++ frame (tg C.id 2 0) [List.take 0 (encD kid), tag.1.1, x.1, encF F]
+! proof-only: hEnc_injective is false; the value F already depends on the id through H1
+
+## h2-no-tag | fails | H2 without the tag
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 2 0) [encD kid, tag.1.1, x.1, encF F]
++ frame (tg C.id 2 0) [encD kid, List.take 0 (tag.1.1), x.1, encF F]
+! proof-only: hEnc_injective is false; the simulator reads the tag from the query, no attack known
+
+## h2-no-input | fails | H2 without the input
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 2 0) [encD kid, tag.1.1, x.1, encF F]
++ frame (tg C.id 2 0) [encD kid, tag.1.1, List.take 0 (x.1), encF F]
+! proof-only: hEnc_injective is false; the simulator and the extractor read the input from the query, no attack known
+
+## enc-ht-no-kid | fails | tag hash without the key id
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 3 x.2) [encD kid, tag.1.1]
++ frame (tg C.id 3 x.2) [List.take 0 (encD kid), tag.1.1]
+! proof-only: hEnc_injective is false; H1 still depends on the id, no attack known
+
+## ht-no-tag | fails | tag hash without the tag
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 3 x.2) [encD kid, tag.1.1]
++ frame (tg C.id 3 x.2) [encD kid, List.take 0 (tag.1.1)]
+! needed: hEnc_injective is false, all tags share one key and a request under one tag serves another
+
+## hc-no-kid | fails | check digest without the key id
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 4 0) [encD kid, tag.1.1, ct.enc, encFs y ++ encFs z]
++ frame (tg C.id 4 0) [List.take 0 (encD kid), tag.1.1, ct.enc, encFs y ++ encFs z]
+! proof-only: hEnc_injective is false; no attack known
+
+## hc-no-tag | fails | check digest without the tag
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 4 0) [encD kid, tag.1.1, ct.enc, encFs y ++ encFs z]
++ frame (tg C.id 4 0) [encD kid, List.take 0 (tag.1.1), ct.enc, encFs y ++ encFs z]
+! proof-only: hEnc_injective is false; the reduction finds the session by tag and ciphertext, no attack known
+
+## enc-hc-no-ct | fails | check digest without the ciphertext
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 4 0) [encD kid, tag.1.1, ct.enc, encFs y ++ encFs z]
++ frame (tg C.id 4 0) [encD kid, tag.1.1, List.take 0 (ct.enc), encFs y ++ encFs z]
+! proof-only: hEnc_injective is false; the reduction finds the session by tag and ciphertext, no attack known
+
+## hc-no-z | fails | check digest without the check values
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 4 0) [encD kid, tag.1.1, ct.enc, encFs y ++ encFs z]
++ frame (tg C.id 4 0) [encD kid, tag.1.1, ct.enc, encFs y ++ List.take 0 (encFs z)]
+! needed: hEnc_injective is false, any reply passes the check
+
+## stmt-cl-tag-h | fails | client statement without tag and h
+@ Spec/Math/Protocol/Bytes/Proofs.lean
+- st.tag.1.1, encFs st.h,
++ st.tag.1.1.take 0, (encFs st.h).take 0,
+! needed: stCl_inj is false, the client could choose the tag after the challenges
+
+## body-no-seed | fails | key encoding without the seed of A
+@ Spec/Encode.lean
+- List.ofFn (show Digest from pk.seed) ++
++ List.ofFn (show Digest from fun i => 0 * pk.seed i) ++
+! needed: bodyWords_injective is false, A could be chosen after the key proof's challenges
+
+## stream-no-block | fails | stream blocks repeat
+@ Spec/Hash.lean
+- [sid, j])
++ [sid, 0 * j])
+! needed: streamIn_inj is false, every stream repeats after 136 bytes
+
+## expand-one-sid | fails | entries of A share a stream id
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- ρ (x.1.1 * P.n + x.1.2) x.2
++ ρ (0 * x.1.1 * P.n + x.1.2) x.2
+! needed: hEnc_injective is false, the rows of A are equal
+
+## tag-try | fails | tag hash tries share an index
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- frame (tg C.id 3 x.2)
++ frame (tg C.id 3 (0 * x.2))
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- some x⟩ => (3, x.2)
++ some x⟩ => (3, 0 * x.2)
+! needed: hEnc_injective is false; all 64 tries coincide, which harms only how often a tag is usable
+
+## tag-prover-coins | fails | prover coins read the stream of the slot selector
+@ Spec/Math/Protocol/Bytes/Enc.lean
+- => (0x47, 0)
++ => (0x18, 0)
+! needed: blindKind_injective is false, the proof's blinding and the slot selector are correlated
+
+## resp-no-digest | fails | response encoding without the digest
+@ Spec/Encode.lean
+- encFs r.y ++ (r.hc.map fun d => encD d).getD []
++ encFs r.y ++ (r.hc.map fun d => (encD d).take 0).getD []
+! needed: correct. The encoding is no longer one-to-one, so clients of verifiable suites refuse honest responses.

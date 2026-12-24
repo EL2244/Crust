@@ -1,0 +1,8 @@
+# Distributed point functions
+
+Programs for [sharing a point function over any finite field](../../../notes/delivery/distributed-point-functions.md).
+
+- `sh dpf.sh` compiles and runs `dpf.c`. That program implements the scheme of Theorem 1 with the compressed keys of Proposition 4, over the quadratic extension of the integers modulo $2^{61}-1$. It prints each key's size in bytes, the running time of the dealer and of every party, and the number of outputs where the shares do not add up to the point function. A CPU with AVX-512, including IFMA and VAES, is required. Each MDS matrix is a Cauchy matrix adjoined to an identity, taken over the 256-element field for seeds and over the prime field for coefficients. Results go to `dpf.out`.
+- `python3 sizes.py` computes the counts of Proposition 4, and the key sizes and generator terms of Section 5. It also runs the construction of Theorem 5 modulo $2^{61}-1$, checks that the two lists match for every set of $t$ parties, and counts the slots. Its output is `sizes.out`.
+- `slot_types.cpp` and `four_parties.py` carry out the finite check in Theorem 10. `slot_types.cpp` enumerates the slot types, taking 15 s. `four_parties.py` verifies the table `scores.txt` against that list in integer arithmetic. It then tests the list on 20,000 random slots whose types it derives from the definitions. With `search` as its argument, it begins by finding the table, which takes about a minute. The commands are in its opening lines, and its output is `four_parties.out`.
+- `python3 lower_bound_lp.py 2 3 7 31 61 113` solves the linear program of Section 4 for three and four parties, at the given primes. It uses SciPy and works in floating point. Its output is `lower_bound_lp.out`.

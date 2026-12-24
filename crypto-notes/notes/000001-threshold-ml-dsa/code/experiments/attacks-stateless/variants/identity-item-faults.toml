@@ -1,0 +1,71 @@
+rule = "no rule; a fault strikes in key generation, or a party orders the sets in another way"
+package = "attacks-stateless"
+test = "identity_complaints"
+filter = "fault"
+
+[[lay]]
+from = "variants/strike.rs"
+to = "nunatak-stateless/src/strike.rs"
+
+[[edit]]
+file = "nunatak-stateless/src/lib.rs"
+old = '''pub mod sign;'''
+new = '''pub mod sign;
+pub mod strike;'''
+
+[[edit]]
+file = "experiments/attacks-stateless/src/fault.rs"
+old = '''let _ = value;'''
+new = '''nunatak_stateless::strike::FAULT.store(value, std::sync::atomic::Ordering::Relaxed);'''
+
+[[edit]]
+file = "nunatak-stateless/src/keygen/seeds.rs"
+old = '''            let mut masked = body.to_vec();'''
+new = '''            let mut masked = body.to_vec();
+            if let Some(bit) = crate::strike::strikes(8) {
+                masked[bit / 8] ^= 1 << (bit % 8);
+            }
+            if crate::strike::armed(10) && route.from == 0 && kind == b"deal" {
+                masked[..64].rotate_left(32);
+            }'''
+
+[[edit]]
+file = "nunatak-stateless/src/keygen/seeds.rs"
+old = '''            mask(&mut body, &p);'''
+new = '''            mask(&mut body, &p);
+            if let Some(bit) = crate::strike::strikes(9) {
+                body[bit / 8] ^= 1 << (bit % 8);
+            }
+            if crate::strike::armed(10) && item.to == 0 && kind == b"deal" {
+                body[..64].rotate_left(32);
+            }'''
+
+[[edit]]
+file = "nunatak-stateless/src/keygen/seeds.rs"
+old = '''        Some(body) => match_forward(purpose, list, l, me, body),'''
+new = '''        Some(mut body) => {
+            if crate::strike::armed(10) && me == 0 {
+                let (keys, mut own, read) = (shared(list, l, me), shared(list, l, me), body.clone());
+                own.sort();
+                for k in 0..keys.len() {
+                    let at = own.binary_search(&keys[k]).expect("the same keys");
+                    body[32 * k..32 * k + 32].copy_from_slice(&read[32 * at..32 * at + 32]);
+                }
+            }
+            match_forward(purpose, list, l, me, body)
+        }'''
+
+[[edit]]
+file = "nunatak-stateless/src/keygen/seeds.rs"
+old = '''                let mut seed = kem_seed(sigma, i, draw);
+                keys[i] = ext::kem_public(&seed);'''
+new = '''                let mut seed = kem_seed(sigma, i, draw);
+                if crate::strike::strikes(11).is_some() {
+                    seed = [0; 64];
+                }
+                keys[i] = ext::kem_public(&seed);'''
+
+[[edit]]
+file = "nunatak-stateless/src/keygen/seeds.rs"
+old = '''    let j = hello.from;'''
+new = '''    let j = hello.from ^ usize::from(crate::strike::strikes(12).is_some());'''

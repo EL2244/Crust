@@ -1,0 +1,521 @@
+import MoulinHelped.Sealed.Keys.Proof.Guard
+import MoulinHelped.Sealed.Keys.Proof.Still
+/-! # With no collision the guard never acts: the steps of a machine -/
+noncomputable section
+namespace MoulinHelped.Sealed.Keys.Guard
+open Classical Finset Function Common Common.Threshold Common.Hop
+open MoulinMajority
+open MoulinHelped.Sessions hiding Room Given
+open Moulin.Proof.Box (Ora X)
+open Shared.Games Moulin.Proof
+open MoulinHelped.Sealed.Guard (depth_eq sizeAt ownAt pool_some)
+variable {G : Setup} {α β : Type} {g : Tbl G} {R : Party G → List (Record G)} {s s' : Mid G} {i : Party G} {W : Wire G}
+
+/-- The run b of a four-round phase waits on the context v, where its party has sent. -/
+def Hangs (s : Mid G) (i : Party G) (t : Task G) (b : Phase G) (v : Dig) : Prop := ∀ next ∈ b.wait, ∃ f y l n, b.log = (f, y) :: l ∧ Staged n (.send f next) ∧
+  (s.spoke.lookup (v, i)).isSome ∧ ∃ nn rid first p th msg start c, Chain s.seen.heard t nn rid first p th ∧ Ctx s.seen.heard th (attemptsOf b) msg start c v ∧
+    sizeAt t (attemptsOf b) c = sizeOf t (attemptsOf b) f.step ∧ ownAt c = (f.step matches .accept _)
+theorem Hangs.mono {t b v} (h : Hangs s i t b v) (e : Ext g R s s') : Hangs s' i t b v := fun k m =>
+  let ⟨f, y, l, n, a₁, a₂, a₃, nn, r, x, p, th, msg, st, c, b₁, b₂, b₃⟩ := h k m
+  ⟨f, y, l, n, a₁, a₂, e.spoke _ a₃, nn, r, x, p, th, msg, st, c, b₁.mono (heard_mono e.seen), b₂.mono (heard_mono e.seen), b₃⟩
+variable (g R) in
+/-- A process before round 2 holds what its start read and sent. After it, its hash has a node that fixes its names. -/
+structure Placed (s : Mid G) (i : Party G) (a : Proc G) (κ : Ring G) (sent : Party G → Ct) : Prop where
+  (mem : i ∈ everyone a.t) (sane : isBatch a.t → Sane a.memory) (after : a.waits → a.memory.batch.isSome)
+  fresh : a.memory.batch = none → a.past = [] ∧ (∃ y, holdsIn (R i) i a.t = some (y, κ)) ∧ (.inr (.inl (i, a.source)), a.nonce) ∈ s.seen ∧
+    ∀ j ∈ mates i a.t, sent j = cipher g i a.t a.source j
+  node : a.memory.batch.isSome → ∃ N, At s.seen.heard a.th N ∧ N.t = a.t ∧ N.rid = a.rid ∧ N.first = a.first ∧ N.steps.length = a.past.length ∧
+    Ringed s.seen (cipher g i a.t) (R i) i a.t N.nonces N.list₁ κ
+  gave : a.live → a.waits → 2 ≤ a.depth → s.Gave .view a.th i
+  quick : ∀ k, (a.quick k).isSome → isBatch a.t ∧ ∃ b, a.memory.phases (k + 1) = some b ∧ Hangs s i a.t b (a.phase k).2
+variable {a : Proc G} {κ : Ring G} {sent : Party G → Ct}
+theorem Placed.mono (h : Placed g R s i a κ sent) (e : Ext g R s s') : Placed g R s' i a κ sent :=
+  ⟨h.mem, h.sane, h.after, fun u => let ⟨x, y, z, w⟩ := h.fresh u; ⟨x, y, e.seen z, w⟩,
+    fun u => let ⟨N, c, x, y, z, v, r⟩ := h.node u; ⟨N, c.mono (heard_mono e.seen), x, y, z, v, by simpa using r.mono e.seen []⟩,
+    fun x y z => e.gave _ _ _ (h.gave x y z), fun k u => let ⟨c, b, x, y⟩ := h.quick k u; ⟨c, b, x, y.mono e⟩⟩
+theorem Placed.grow (h : Placed g R s i a κ sent) {R' : Party G → List (Record G)} (u : ∀ j, ∃ x, R' j = R j ++ x) : Placed g R' s i a κ sent := by
+  obtain ⟨l, e⟩ := u i
+  exact ⟨h.mem, h.sane, h.after, fun u => let ⟨x, ⟨y, v⟩, z, w⟩ := h.fresh u; ⟨x, ⟨y, e ▸ holdsIn_append v l⟩, z, w⟩,
+    fun u => let ⟨N, c, x, y, z, v, r⟩ := h.node u; ⟨N, c, x, y, z, v, e ▸ r.mono (List.Subset.refl _) l⟩, h.gave, h.quick⟩
+theorem Placed.dead (h : Placed g R s i a κ sent) : Placed g R s i { a with live := false } κ sent := ⟨h.mem, h.sane, h.after, h.fresh, h.node, nofun, h.quick⟩
+theorem Placed.aged (h : Placed g R s i a κ sent) (n) : Placed g R s i { a with age := n } κ sent := ⟨h.mem, h.sane, h.after, h.fresh, h.node, h.gave, h.quick⟩
+theorem tagging_batch {t : Task G} (b : isBatch t) (d) : tagging t d = taggers t d := by cases t <;> first | rfl | cases b
+theorem everyone_batch {t : Task G} (b : isBatch t) : everyone t = t.parties := by cases t <;> first | exact union_empty _ | cases b
+theorem kind_rid {v N} {l : Seen G} (c : At l.heard v N) : Kind l N.rid (!isBatch N.t) := ⟨_, _, rfl, .inl (mem_heard.1 c.1.named)⟩
+theorem kind_first {v N} {l : Seen G} (c : At l.heard v N) : Kind l N.first (!isBatch N.t) := ⟨_, _, rfl, .inr ⟨_, _, _, c.1.root⟩⟩
+theorem kind_at {v N} {l : Seen G} (c : At l.heard v N) : Kind l v (!isBatch N.t) := ⟨_, _, rfl, .inr ⟨_, _, _, c.1⟩⟩
+theorem Placed.proper (h : Placed g R s i a κ sent) (b : a.memory.batch.isSome) : Proper g R s.seen ((.view, a.th, i), tagging a.t a.depth, κ) :=
+  let ⟨N, c, x, _, _, v, r⟩ := h.node b; .inl ⟨rfl, N, c, by rw [x, v, depth_eq b], x ▸ r⟩
+theorem Placed.kinds (h : Placed g R s i a κ sent) (b : a.memory.batch.isSome) : Kind s.seen a.rid (!isBatch a.t) ∧ Kind s.seen a.first (!isBatch a.t) :=
+  let ⟨_, c, x, y, z, _⟩ := h.node b; ⟨x ▸ y ▸ kind_rid c, x ▸ z ▸ kind_first c⟩
+/-- The node after one more reply. -/
+theorem Placed.next (h : Placed g R s i a κ sent) (b : a.memory.batch.isSome) {r list th} (u : (.inl (.view a.th r list), th) ∈ s.seen) {m : Memory G}
+    (c : m.batch.isSome) (sane : isBatch a.t → Sane m ∧ ∀ j, m.phases (j + 1) = a.memory.phases (j + 1)) (live : Bool) (gave : live → waiting m → s.Gave .view th i) :
+    Placed g R s i { a with th := th, past := r :: a.past, memory := m, live := live } κ sent :=
+  let ⟨N, n, x, y, z, v, w⟩ := h.node b
+  ⟨h.mem, fun b => (sane b).1, fun _ => c, fun e => (by rw [show m.batch = none from e] at c; cases c),
+    fun _ => ⟨_, n.step (mem_heard.2 u), x, y, z, congrArg (· + 1) v, w⟩, fun x y _ => gave x y,
+    fun k q => let ⟨c, y⟩ := h.quick k q; ⟨c, by dsimp only; rw [(sane c).2]; exact y⟩⟩
+/-- A change of run k + 1, and of its context and kept message. -/
+theorem Placed.set (h : Placed g R s i a κ sent) (bt : isBatch a.t) (b₀ : a.memory.batch.isSome) (k) {b : Phase G} (w : b.wait.isSome → b.log ≠ []) {v : Dig × Dig} {q}
+    (u : ∀ j ≠ k, q j = a.quick j) (x : Hangs s i a.t b v.2) :
+    Placed g R s i { a with memory.phases := update a.memory.phases (k + 1) (some b), phase := update a.phase k v, quick := q } κ sent := by
+  refine ⟨h.mem, fun _ => (h.sane bt).setPhase b₀ _ w, fun _ => b₀, h.fresh, h.node, fun x y z => h.gave x (by simpa [Proc.waits] using y) z, fun j m => ⟨bt, ?_⟩⟩
+  by_cases c : j = k
+  · subst c; exact ⟨b, update_self .., by simpa using x⟩
+  · dsimp only at m ⊢; rw [update_of_ne (by omega), update_of_ne c]; exact (h.quick j (u j c ▸ m)).2
+/-- A change of the ready run that keeps its steps. -/
+theorem Placed.zero (h : Placed g R s i a κ sent) (bt : isBatch a.t) {b b' : Phase G} (e : a.memory.phases 0 = some b) (w : b'.wait = b.wait) (w' : b'.log = b.log) :
+    Placed g R s i { a with memory.phases := update a.memory.phases 0 (some b') } κ sent :=
+  have b₀ := (h.sane bt).after 0 (by rw [e]; rfl)
+  ⟨h.mem, fun _ => (h.sane bt).setPhase b₀ 0 (by rw [w, w']; exact (h.sane bt).phase 0 b e), fun _ => b₀, h.fresh, h.node,
+    fun x y z => h.gave x (by simpa [Proc.waits, e, w] using y) z, fun j m => by dsimp only; rw [update_of_ne j.succ_ne_zero]; exact h.quick j m⟩
+
+/-! ## Batches -/
+theorem only_needs {l : Seen G} {rid u v} (k : Kind l rid false) (x : Need G) : Only (Free l) (old κ (needs i rid u v x)) := by
+  rcases x with _ | ⟨_, _, _ | _⟩ | _ | _
+  exacts [⟨trivial, fun _ => trivial⟩, ⟨k, fun _ => ⟨trivial, fun _ => trivial⟩⟩, ⟨k, fun _ => ⟨trivial, fun _ => trivial⟩⟩, ⟨trivial, fun _ => trivial⟩,
+    ⟨trivial, fun _ => trivial⟩]
+theorem only_old {Z : Type} {V : Z → Type} {P} {p : Prog Z V α} (n : NoDraw p) {r : (z : Z) → Steps G (V z)} (h : ∀ z, Only P (old κ (r z))) :
+    Only P (old κ (p.via r)) := by
+  induction p with
+  | ret a => trivial
+  | draw => exact n.elim
+  | ask z k ih => exact (old_bind κ (r z) fun v => (k v).via r) ▸ Only.bind (h z) fun v => ih v (n v)
+variable {D : Form G Unit} {l : Shares G}
+theorem fine_inner (f : Fair g R s) (k : Kind s.seen a.rid false) {c u v n x P} (h : Leaves P (Sessions.step D.level i l c a.memory n x)) :
+    Fine g R i (old κ (a.inner i D l c u v n x)) s fun y _ => P y := by
+  refine .calm f (List.Subset.refl _) ?_ (Sealed.Guard.leaves_via (Sealed.Guard.leaves_via h _) _)
+  exact only_old (still_step ..).1 (only_needs k)
+theorem fine_plain (f : Fair g R s) {x : Want G} (h : Free s.seen (.old κ x)) : Fine g R i (old κ (want x)) s fun _ _ => True :=
+  fine_free f (List.Subset.refl _) h
+theorem Fine.obind {p : Steps G α} {f : α → Steps G β} {Q Q'} (h : Fine g R i (old κ p) s Q) (h' : ∀ a s', Ext g R s s' → Q a s' → Fine g R i (old κ (f a)) s' Q') :
+    Fine g R i (old κ (p >>= f)) s Q' := by rw [old_bind]; exact h.bind h'
+theorem Placed.drop (h : Placed g R s i a κ sent) (w) : Fine g R i (old κ (a.drop w)) s fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent :=
+  .ret fun _ e => by cases e; exact h.dead
+theorem fine_asked (f : Fair g R s) {n} {p : PostCommit G β} (h : Staged n p) : Fine g R i (old κ ((asked p).via (want <| .ora ·))) s fun q _ => Staged n q :=
+  .calm f (List.Subset.refl _) (only_old (still_asked p).1 fun _ => ⟨trivial, fun _ => trivial⟩) (Sealed.Guard.leaves_via (Sealed.Guard.leaves_via h.asked _) _)
+theorem fine_send (f : Fair g R s) (h : Placed g R s i a κ sent) (bt : isBatch a.t) (b₀ : a.memory.batch.isSome) (k) (b : Phase G) {v o next n nn rid first p th msg start c}
+    (st : Staged n (.send o next)) (c₁ : Chain s.seen.heard a.t nn rid first p th) (c₂ : Ctx s.seen.heard th (attemptsOf b) msg start c v)
+    (e₁ : sizeAt a.t (attemptsOf b) c = sizeOf a.t (attemptsOf b) o.step) (e₂ : ownAt c = (o.step matches .accept _)) :
+    Fine g R i (old κ (a.padded i k b v o next)) s fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent :=
+  Fine.obind (fine_padded f (.inr ⟨_, _, _, _, _, _, _, _, _, _, c₁, c₂, by rw [e₁, e₂]; rfl⟩)) fun _ _ e u => .ret fun _ m => by
+    cases m
+    exact (h.mono e).set bt b₀ k (fun _ => List.cons_ne_nil _ _) (fun j c => update_of_ne c ..) fun _ m => by
+      cases m; exact ⟨_, _, _, n, rfl, st, u, _, _, _, _, _, _, _, _, c₁.mono (heard_mono e.seen), c₂.mono (heard_mono e.seen), e₁, e₂⟩
+theorem fine_fast (f : Fair g R s) (bt : isBatch a.t) (h : Placed g R s i a κ sent) (k r) :
+    Fine g R i (old κ (a.fast i D l k r)) s fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := by
+  have no {s} : Fine g R i (old κ (pure none : Steps G (Option (Word G × Proc G)))) s fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := .ret nofun
+  unfold Proc.fast; split
+  swap; · exact no
+  rename_i ts b p e
+  have e₀ := pool_some (Prod.mk.inj e).2
+  have b₀ := (h.sane bt).after 0 (by rw [e₀]; rfl)
+  obtain ⟨N, c, x₀, -⟩ := h.node b₀
+  have c := x₀ ▸ c.1
+  split
+  · exact no
+  rename_i fr
+  have ne : ts ≠ [] := (not_not.1 fr).2.2.2.1
+  refine Fine.obind (fine_hash _) fun v _ e₁ u₁ => Fine.obind (fine_asked (e₁.fair f) (staged_fast i b.transcript.task p ts r.msg)) fun o _ e₂ u₂ => ?_
+  split
+  swap; · exact no
+  rename_i o next
+  have x := e₁.trans e₂
+  have at' (y : List (Broadcast G)) (o) : attemptsOf (⟨i, ⟨b.transcript.task, { request := (ts, r.msg), fast := true } :: y⟩, o, [], none, none⟩ : Phase G) = ts := by
+    simp [attemptsOf, ne]
+  have hz := (h.mono x).zero bt (b' := { b with result := some (some { p with image := fun τ => if τ ∈ ts then none else p.image τ }) }) e₀ rfl rfl
+  have w : ∃ A im, o.step = .w A im := by have := u₂.1; cases e : o.step <;> simp_all [stageOf]
+  obtain ⟨A, im, w⟩ := w
+  refine fine_send (a := { a with memory.phases := _, phase := update a.phase k (v, v) }) (c := []) (x.fair f)
+    ⟨hz.mem, hz.sane, hz.after, hz.fresh, hz.node, hz.gave, fun j m => ⟨bt, ?_⟩⟩ bt b₀ k _ u₂ (c.mono (heard_mono x.seen))
+    (by rw [at']; exact .first (mem_heard.2 (e₂.seen u₁))) (by rw [w]; rfl) (by rw [w]; rfl)
+  obtain ⟨-, b', y, z⟩ := hz.quick j m
+  have : j ≠ k := fun c => by
+    subst c
+    have := (not_not.1 fr).1
+    dsimp only at y; rw [update_of_ne j.succ_ne_zero, this] at y; cases y
+  exact ⟨b', y, by dsimp only; rw [update_of_ne this]; exact z⟩
+theorem fine_sum (f : Fair g R s) (bt : isBatch a.t) (h : Placed g R s i a κ sent) (k y) :
+    Fine g R i (old κ (a.sum i k y)) s fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := by
+  have no {s} : Fine g R i (old κ (pure none : Steps G (Option (Word G × Proc G)))) s fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := .ret nofun
+  unfold Proc.sum; split
+  swap; · exact no
+  rename_i b m _ p e
+  obtain ⟨e₁, e₂, -⟩ : _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using e
+  split
+  swap; · exact no
+  rename_i next o _ e'
+  obtain ⟨e₃, e₄⟩ := Prod.mk.inj e'
+  obtain ⟨-, b', x, hg⟩ := h.quick k (by rw [e₂]; rfl)
+  cases e₁.symm.trans x
+  obtain ⟨o', _, _, n, lg, st, sp, nn, rid, first, q, th, msg, start, c, c₁, c₂, z₁, z₂⟩ := hg next e₃
+  rw [lg] at e₄; cases e₄
+  have b₀ := (h.sane bt).after _ (by rw [e₁]; rfl)
+  have at' (y : Vals) : attemptsOf { b with transcript := ⟨b.transcript.task, { sum := y } :: b.transcript.past⟩, wait := none } = attemptsOf b := by
+    simp [attemptsOf]
+  have ends {s'} (e : Ext g R s s') (w : Word G) (y : Vals) : Fine g R i (old κ (pure (some (w, { a with memory.phases := (update a.memory.phases (k + 1)
+      (some { b with transcript := ⟨b.transcript.task, { sum := y } :: b.transcript.past⟩, wait := none })) })) : Steps G (Option (Word G × Proc G)))) s'
+      fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := .ret fun _ m => by
+    cases m
+    have := (h.mono e).set bt b₀ k (b := { b with transcript := ⟨b.transcript.task, { sum := y } :: b.transcript.past⟩, wait := none }) nofun
+      (v := a.phase k) (q := a.quick) (fun _ _ => rfl) nofun
+    rwa [update_eq_self] at this
+  refine Fine.obind (fine_asked f (st.2 _ _)) fun o₂ s₁ x₁ u₁ => ?_
+  split
+  swap; · exact ends x₁ _ _
+  rename_i o₂ next₂
+  have rest (ok : Bool) (s₂) (x₂ : Ext g R s₁ s₂) : Fine g R i (old κ (if ¬ ok then pure (some (.summed 0, { a with memory.phases := (update a.memory.phases (k + 1)
+      (some { b with transcript := ⟨b.transcript.task, { sum := cut (sizeOf a.t (attemptsOf b) o.step) y } :: b.transcript.past⟩, wait := none })) })) else do
+      a.padded i k { b with transcript := ⟨b.transcript.task, { sum := cut (sizeOf a.t (attemptsOf b) o.step) y } :: b.transcript.past⟩, wait := none }
+        (← want (.hash (.context (a.phase k).2 o₂.step p.maskedKey (cut (sizeOf a.t (attemptsOf b) o.step) y)))) o₂ next₂)) s₂
+      fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := by
+    have x := x₁.trans x₂
+    split
+    · exact ends x _ _
+    refine Fine.obind (fine_hash _) fun v _ x₃ u₃ => ?_
+    have x := x.trans x₃
+    exact fine_send (c := (o₂.step, p.maskedKey, _) :: c) (x.fair f) (h.mono x) bt b₀ k _ u₁ (c₁.mono (heard_mono x.seen))
+      (by rw [at']; exact .next (c₂.mono (heard_mono x.seen)) (mem_heard.2 u₃)) rfl rfl
+  dsimp only
+  split
+  · rename_i rel
+    have acc : (o.step matches .accept _) = true := by
+      have a₁ : stageOf o.step = n := st.1; have a₂ : stageOf o₂.step = n + 1 := u₁.1
+      rw [rel] at a₂
+      cases e : o.step <;> simp_all [stageOf] <;> omega
+    exact Fine.obind (fine_verdict (x₁.fair f) (.inr ⟨_, _, _, _, _, _, _, _, _, _, c₁.mono (heard_mono x₁.seen), c₂.mono (heard_mono x₁.seen),
+      by rw [z₁, z₂, acc]⟩) (x₁.spoke _ sp)) fun ok s₂ x₂ _ => rest ok s₂ x₂
+  · exact Fine.obind (Fine.ret (Q := fun _ _ => True) (a := true) trivial) fun ok s₂ x₂ _ => rest ok s₂ x₂
+theorem fine_take (f : Fair g R s) (bt : isBatch a.t) (h : Placed g R s i a κ sent) (armed x) :
+    Fine g R i (old κ (a.take i D l armed x)) s fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := by
+  have no {s} : Fine g R i (old κ (pure none : Steps G (Option (Word G × Proc G)))) s fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := .ret nofun
+  have sane := h.sane bt
+  have kinds {s} (h : Placed g R s i a κ sent) (b : a.memory.batch.isSome) : Kind s.seen a.rid false ∧ Kind s.seen a.first false := by
+    simpa only [bt, Bool.not_true] using h.kinds b
+  have phase (k) (x : Command (types G Unit) ⊕ In G) (b : a.memory.batch.isSome) {s₁} (e₁ : Ext g R s s₁) (u v) : Fine g R i (old κ (a.inner i D l 0 u v (k + 1) x)) s₁
+      fun y s' => (a.quick k = none ∨ x.isLeft ∧ isSent y.1) → ∀ p, Placed g R s' i { a with memory := y.2, phase := update a.phase k p } κ sent :=
+    (fine_inner (e₁.fair f) (kinds (h.mono e₁) b).1 (leaves_phase _ _ _ _ sane k _)).imp fun y _ e₂ u q p => by
+      have h := h.mono (e₁.trans e₂)
+      refine ⟨h.mem, fun _ => u.1, fun _ => u.2.1 ▸ b, fun c => h.fresh (u.2.1 ▸ c), fun c => h.node (u.2.1 ▸ c),
+        fun x y z => h.gave x (u.2.2.1.symm.trans y) (by simpa only [Proc.depth, u.2.1] using z), fun j m => ⟨bt, ?_⟩⟩
+      obtain ⟨-, b, x, z⟩ := h.quick j m
+      have : j ≠ k := fun c => by
+        subst c
+        rcases q with q | q
+        · dsimp only at m; rw [q] at m; cases m
+        · have := u.2.2.2.2 q.1 (by rw [x]; rfl); rw [q.2] at this; cases this
+      exact ⟨b, (u.2.2.2.1 j this).trans x, by dsimp only; rw [update_of_ne this]; exact z⟩
+  unfold Proc.take
+  split
+  · exact no
+  rename_i live
+  have live : a.live := by simpa using live
+  cases x with
+  | first nonces list =>
+    dsimp only; split
+    swap; · exact no
+    rename_i d
+    obtain ⟨past, ⟨y₀, holds⟩, drawn, cts⟩ := h.fresh (by by_contra c; rw [depth_eq (by simpa [Option.isSome_iff_ne_none] using c)] at d; cases d)
+    refine (fine_plain f (by exact trivial)).obind fun _ _ e₀ _ => ?_
+    split
+    · exact (h.mono e₀).drop _
+    refine Fine.obind (fine_hash _) fun rid _ e₁ u₁ => Fine.obind (fine_hash _) fun th s₂ e₂ u₂ => ?_
+    have n := At.start (mem_heard.2 (e₂.seen u₁)) (mem_heard.2 u₂)
+    have k₁ : Kind s₂.seen rid false := by simpa only [bt, Bool.not_true] using kind_rid n
+    have k₂ : Kind s₂.seen th false := by simpa only [bt, Bool.not_true] using kind_at n
+    have e₂ := (e₀.trans e₁).trans e₂
+    refine Fine.obind (Q := fun y _ => Sane y.2 ∧ y.2.phases = a.memory.phases) (fine_inner (a := { a with rid := rid, first := th, th := th }) (e₂.fair f) k₁ (leaves_begin _ _ _ _ sane _)) fun y _ e₃ u₃ => ?_
+    refine (fine_plain ((e₂.trans e₃).fair f) (by exact k₂.mono e₃.seen)).obind fun _ _ e₄ _ => ?_
+    have e₄ := e₃.trans e₄
+    refine Fine.obind (fine_any ((e₂.trans e₄).fair f) (by rw [old_mapM]; exact only_mapM (fun _ => by exact ⟨trivial, fun _ => trivial⟩) _)) fun _ _ e₅ _ => ?_
+    have e₅ := e₄.trans e₅
+    refine Fine.obind (fine_any ((e₂.trans e₅).fair f) (by
+      rw [old_mapM]; exact only_mapM (fun _ => by exact ⟨k₁.mono e₅.seen, fun _ => ⟨trivial, fun _ => trivial⟩⟩) _)) fun _ _ e₆ _ => .ret fun b e => ?_
+    cases e
+    have e₆ := e₅.trans e₆
+    exact ⟨h.mem, fun _ => u₃.1, u₃.1.waits, fun _ => ⟨past, ⟨y₀, holds⟩, (e₂.trans e₆).seen drawn, cts⟩,
+      fun _ => ⟨_, n.mono (heard_mono e₆.seen), rfl, rfl, rfl, by rw [past]; rfl, _, holds, .inl ⟨bt, rfl⟩⟩, fun _ _ c => (by
+        simp only [Proc.depth, past] at c; split at c <;> simp at c), fun k m => by dsimp only; rw [u₃.2]; exact (h.mono (e₂.trans e₆)).quick k m⟩
+  | reply r handed tags sum list =>
+    dsimp only; split
+    swap; · exact no
+    rename_i w
+    have b := h.after w
+    refine (fine_plain f (by exact trivial)).obind fun _ s₀ e₀ _ => ?_
+    split
+    · exact (h.mono e₀).drop _
+    have rest (ok : Bool) (s₁) (e₁ : Ext g R s₀ s₁) : Fine g R i (old κ (if ¬ ok ∨ r.request.1 ≠ [] then a.drop .nothing else do
+        let th ← want (.hash (.view a.th r (only (taggers a.t a.depth) list)))
+        let y ← a.inner i D l (← a.coins i r.sid) a.th th 0 (.inr (.reply r handed tags))
+        let a := { a with th := th, past := r :: a.past, memory := y.2 }
+        match y.1.1 with
+        | .sent b => do
+          let last := i ∉ a.t.holders ∧ commits a.memory
+          let z ← want (.close .view th (taggers a.t a.depth) last (a.bytes i D b (← want (.seeds a.source a.first)) y.1.2))
+          pure (some (.sealed z, { a with live := ¬ last }))
+        | .complaint j => a.drop (.complaint j)
+        | _ => a.deposit i D)) s₁ fun y s' => ∀ b ∈ y, Placed g R s' i b.2 κ sent := by
+      have e₁ := e₀.trans e₁
+      split
+      · exact (h.mono e₁).drop _
+      rename_i q
+      have q : r.request.1 = [] := by by_contra c; exact q (.inr c)
+      refine Fine.obind (fine_hash _) fun th _ e₂ u₂ => ?_
+      have e₂ := e₁.trans e₂
+      refine Fine.obind (fine_any (e₂.fair f) ?_) fun _ _ e₃ _ => Fine.obind (fine_inner ((e₂.trans e₃).fair f) (kinds (h.mono (e₂.trans e₃)) b).1
+        (leaves_reply _ _ _ _ sane w q handed tags)) fun y s₄ e₄ u₄ => ?_
+      · unfold Proc.coins; split
+        swap; · trivial
+        rw [old_bind]
+        refine Only.bind (by exact ⟨(kinds (h.mono e₂) b).2, fun _ => trivial⟩) fun _ => ?_
+        rw [old_map, old_each]
+        exact Only.bind (only_each fun _ => by exact ⟨trivial, fun _ => trivial⟩) fun _ => trivial
+      have e := (e₂.trans e₃).trans e₄
+      have u₂ := (e₃.trans e₄).seen u₂
+      have off (u : isSent y.1 = false) : Placed g R s₄ i { a with th := th, past := r :: a.past, memory := y.2 } κ sent :=
+        (h.mono e).next b u₂ u₄.2.1 (fun _ => ⟨u₄.1, u₄.2.2.2⟩) a.live fun _ c => by have := u₄.2.2.1 c; rw [u] at this; cases this
+      dsimp only
+      split
+      · refine (fine_plain (e.fair f) (by exact (kinds (h.mono e) b).2)).obind fun _ _ e₅ _ => Fine.obind (fine_close ((e.trans e₅).fair f) ?_)
+          fun _ _ e₆ u₆ => .ret fun b' e' => ?_
+        · have := ((h.mono (e.trans e₅)).next b (e₅.seen u₂) u₄.2.1 (fun _ => ⟨u₄.1, u₄.2.2.2⟩) false nofun).proper u₄.2.1
+          rwa [tagging_batch bt] at this
+        · cases e'; exact (h.mono ((e.trans e₅).trans e₆)).next b ((e₅.trans e₆).seen u₂) u₄.2.1 (fun _ => ⟨u₄.1, u₄.2.2.2⟩) _ fun _ _ => u₆
+      · rename_i e'; exact (off (by simp [isSent, e'])).drop _
+      · rename_i e' _
+        have u : isSent y.1 = false := by unfold isSent; split; exacts [(e' _ ‹_›).elim, rfl]
+        unfold Proc.deposit; split
+        swap; · exact (off u).drop _
+        rename_i e₇
+        refine Fine.obind (fine_hash _) fun _ _ x₁ u₁ => Fine.obind (fine_deposit ((e.trans x₁).fair f) u₁) fun _ _ x₂ _ =>
+          Fine.obind (fine_close (((e.trans x₁).trans x₂).fair f) ?_) fun _ _ x₃ _ => .ret fun _ m => ?_
+        · have := ((off u).mono (x₁.trans x₂)).proper u₄.2.1
+          rwa [tagging_batch bt] at this
+        · cases m; exact ((off u).mono ((x₁.trans x₂).trans x₃)).zero bt (pool_some e₇) rfl rfl
+    dsimp only
+    split
+    · exact Fine.obind (Fine.ret (Q := fun _ _ => True) trivial) fun ok s₁ e₁ _ => rest ok s₁ e₁
+    · rename_i d
+      cases sum
+      · exact Fine.obind (Fine.ret (Q := fun _ _ => True) (a := false) trivial) fun ok s₁ e₁ _ => rest ok s₁ e₁
+      refine Fine.obind (Q := fun _ _ => True) ?_ fun ok s₁ e₁ _ => rest ok s₁ e₁
+      exact fine_due (e₀.fair f) (tagging_batch bt _ ▸ (h.mono e₀).proper b) (e₀.gave _ _ _ (h.gave live w (by rw [depth_eq b] at d ⊢; omega)))
+  | handed marks =>
+    dsimp only; split
+    swap; · exact no
+    rename_i w
+    refine Fine.obind (Q := fun _ _ => True) ?_ fun _ _ e _ => (h.mono e).drop _
+    rw [old_mapM]
+    exact fine_expects marks f (tagging_batch bt _ ▸ h.proper (h.after w.1)) (h.gave live w.1 w.2) _ fun j m => by simpa [others] using m
+  | stop =>
+    dsimp only; split
+    swap; · exact no
+    rename_i w
+    have b := h.after w
+    obtain ⟨N, c, x, y, -, -, z, holds, ring⟩ := h.node b
+    unfold Proc.stop; split
+    · exact no
+    refine (fine_plain f (by exact (kinds h b).2)).obind fun _ _ e₁ _ => Fine.obind (fine_any (e₁.fair f) (by
+      rw [old_mapM]; exact only_mapM (fun _ => by exact ⟨(kinds (h.mono e₁) b).1, fun _ => trivial⟩) _)) fun _ _ e₂ _ =>
+      Fine.obind (fine_close ((e₁.trans e₂).fair f) (.inr ⟨rfl, a.t, N.nonces, z, ?_, rfl, holds, (ring.resolve_right fun u => u.1 bt).2⟩))
+        fun _ _ e₃ _ => (h.mono ((e₁.trans e₂).trans e₃)).drop _
+    exact (e₁.trans e₂).seen (x ▸ y ▸ mem_heard.1 c.1.named)
+  | sign k r =>
+    dsimp only; split
+    swap; · exact no
+    rename_i w
+    have b : a.memory.batch.isSome := sane.after 0 (by have := w.1; unfold ready at this; cases e : a.memory.phases 0 <;> simp_all)
+    unfold Proc.sign; split
+    swap; · exact no
+    refine (fine_plain f (by exact trivial)).obind fun _ _ e₁ _ => (phase k _ b e₁ _ _).obind fun y _ _ u => .ret fun b e => ?_
+    split at e <;> cases e
+    rename_i sent
+    exact u (.inr ⟨rfl, by simp [isSent, sent]⟩) _
+  | online k x tags =>
+    dsimp only; split
+    swap; · exact no
+    rename_i qk
+    unfold Proc.online; split
+    swap; · exact no
+    rename_i w
+    have b : a.memory.batch.isSome := sane.after _ (by rw [w]; rfl)
+    split
+    swap; · exact no
+    refine (fine_plain f (by exact trivial)).obind fun _ _ e₁ _ => (phase k _ b e₁ _ _).obind fun y _ _ u => .ret fun b e => ?_
+    cases e
+    exact u (.inl (Option.isNone_iff_eq_none.1 qk)) _
+  | fast k r => dsimp only; split; exacts [fine_fast f bt h k r, no]
+  | sum k y => exact fine_sum f bt h k y
+
+/-! ## Key runs -/
+theorem Fine.ite {c : Prop} {_ : Decidable c} {p q : Acts G α} {Q} (h : Fine g R i p s Q) (h' : Fine g R i q s Q) : Fine g R i (if c then p else q) s Q := by
+  split <;> assumption
+theorem only_seat {a : Seat G} {l : Seen G} {u v} (k : Kind l a.proc.rid true) (x : Need G) : Only (Free l) (a.needs i u v x) := by
+  rcases x with _ | _ | _ | _
+  exacts [⟨trivial, fun _ => trivial⟩, ⟨k, fun _ => trivial⟩, ⟨trivial, fun _ => trivial⟩, ⟨trivial, fun _ => trivial⟩]
+theorem leaves_dealt (t : Task G) : Leaves (fun y => y.2.batch.isSome) (dealt i t) :=
+  Rule.leaves_bind (Rule.leaves_true _) fun _ _ => Rule.leaves_bind (Rule.leaves_true _) fun _ _ => rfl
+theorem leaves_replied (t : Task G) {m : Memory G} (b : m.batch.isSome) (share rid w r handed tags) :
+    Leaves (fun y => y.2.1.batch.isSome) (replied i t m share rid w r handed tags) := by
+  have on' {m : Memory G} (b : m.batch.isSome) (a p) : Leaves (fun y => y.2.1.batch.isSome) (onward t m a p) :=
+    Rule.leaves_bind (Rule.leaves_true _) fun _ _ => Rule.leaves_bind (Rule.leaves_true _) fun _ _ => b
+  unfold replied; split
+  · refine Rule.leaves_bind (Rule.leaves_true _) fun y _ => ?_
+    split
+    exacts [on' b _ _, b]
+  · refine Rule.leaves_bind (Rule.leaves_true _) fun y _ => ?_
+    split
+    swap; · exact b
+    dsimp only; split
+    · unfold entered; dsimp only; split
+      exacts [on' rfl _ _, on' rfl _ _, rfl]
+    · exact Rule.leaves_bind (Rule.leaves_true _) fun _ _ => rfl
+  · exact b
+theorem take_layer (a : Seat G) (armed x) : a.take i W armed (.layer x) = if isBatch a.proc.t then
+      Option.map (fun y => (y.1, { a with proc := y.2 }, none)) <$>
+        old a.ring (a.proc.take i (formOf W) ((keyIn a.proc.t).toList.map (i, ·, a.share)) armed x)
+    else match x with
+      | .reply r handed tags sum list => if a.proc.live ∧ a.proc.waits then a.reply i W r handed tags sum list else pure none
+      | _ => pure none := by
+  rcases a with ⟨⟨t, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _⟩; cases t <;> rfl
+theorem take_greet (a : Seat G) (armed nonces cts list) : a.take i W armed (.greet nonces cts list) =
+    if a.proc.live ∧ a.proc.depth = 0 ∧ ¬ isBatch a.proc.t then a.greet i nonces cts list else pure none := by
+  rcases a with ⟨⟨t, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _⟩; cases t <;> rfl
+variable (g R) in
+def Seated (s : Mid G) (i : Party G) (a : Seat G) : Prop := Placed g R s i a.proc a.ring a.sent
+theorem fine_seat {a : Seat G} (f : Fair g R s) (h : Seated g R s i a) (armed x) : Fine g R i (a.take i W armed x) s fun y s' => ∀ b ∈ y, Seated g R s' i b.2.1 := by
+  have no {s} : Fine g R i (pure none : Acts G (Result G)) s fun y s' => ∀ b ∈ y, Seated g R s' i b.2.1 := .ret nofun
+  have drop {s'} (e : Ext g R s s') : Fine g R i a.drop s' fun y s' => ∀ b ∈ y, Seated g R s' i b.2.1 := .ret fun _ e' => by cases e'; exact (Placed.mono h e).dead
+  cases x with
+  | layer x =>
+    rw [take_layer]
+    split
+    · rename_i bt
+      refine (fine_take f bt h armed x).bind fun y _ _ u => .ret fun b e => ?_
+      obtain ⟨z, e₁, rfl⟩ := Option.map_eq_some_iff.1 e
+      exact u z e₁
+    rename_i bt
+    split
+    swap; · exact no
+    split
+    swap; · exact no
+    rename_i r handed tags sum list w
+    have b := h.after w.2
+    have kt : (!isBatch a.proc.t) = true := by simpa using bt
+    refine (fine_plain f (by exact trivial)).bind fun _ s₀ e₀ _ => ?_
+    split
+    · exact drop e₀
+    have rest (ok : Bool) (s₁) (e₁ : Ext g R s₀ s₁) : Fine g R i (if ¬ ok then a.drop else do
+        let th ← old a.ring (want (.hash (.view a.proc.th r (only (tagging a.proc.t a.proc.depth) list))))
+        let w ← if a.proc.t matches .keygen _ ∧ commits a.proc.memory then wish (.wide a.proc.source th) else pure 0
+        let y ← (replied i a.proc.t a.proc.memory a.share a.proc.rid w r handed tags).via (a.needs i a.proc.th th)
+        let p := { a.proc with th := th, past := r :: a.proc.past, memory := y.2.1 }
+        let .sent b := y.1.1 | a.drop
+        let last := Departs i p.t ∧ p.depth = 5
+        let z ← old a.ring (want (.close .view th (tagging p.t p.depth) last (p.bytes i (formOf W) b 0 y.1.2)))
+        pure (some (.sealed z, { a with proc := { p with live := ¬ last } },
+          y.2.2.map fun x => (x.1, x.2, fun j => if j ∈ G.members x.1.committee then a.ring j else none)))) s₁
+        fun y s' => ∀ b ∈ y, Seated g R s' i b.2.1 := by
+      have e₁ := e₀.trans e₁
+      split
+      · exact drop e₁
+      refine Fine.bind (fine_hash _) fun th s₂ e₂ u₂ => ?_
+      have e₂ := e₁.trans e₂
+      have next {s'} (e : Ext g R s₂ s') {m : Memory G} (c : m.batch.isSome) := (Placed.mono h (e₂.trans e)).next b (e.seen u₂) c (fun u => (bt u).elim)
+      have tail (w s₃) (e₃ : Ext g R s₂ s₃) : Fine g R i (do
+          let y ← (replied i a.proc.t a.proc.memory a.share a.proc.rid w r handed tags).via (a.needs i a.proc.th th)
+          let p := { a.proc with th := th, past := r :: a.proc.past, memory := y.2.1 }
+          let .sent b := y.1.1 | a.drop
+          let last := Departs i p.t ∧ p.depth = 5
+          let z ← old a.ring (want (.close .view th (tagging p.t p.depth) last (p.bytes i (formOf W) b 0 y.1.2)))
+          pure (some (.sealed z, { a with proc := { p with live := ¬ last } },
+            y.2.2.map fun x => (x.1, x.2, fun j => if j ∈ G.members x.1.committee then a.ring j else none)))) s₃
+          fun y s' => ∀ b ∈ y, Seated g R s' i b.2.1 := by
+        refine Fine.bind (.calm ((e₂.trans e₃).fair f) (List.Subset.refl _) (only_via (still_replied ..).1
+          (only_seat (kt ▸ ((Placed.mono h (e₂.trans e₃)).kinds b).1))) (Sealed.Guard.leaves_via (leaves_replied _ b ..) _)) fun y _ e₄ c => ?_
+        have e₄ := e₃.trans e₄
+        dsimp only
+        split
+        swap; · exact drop (e₂.trans e₄)
+        refine Fine.bind (fine_close ((e₂.trans e₄).fair f) ((next e₄ c false nofun).proper c)) fun _ _ e₅ u₅ => .ret fun _ e' => ?_
+        cases e'; exact next (e₄.trans e₅) c _ fun _ _ => u₅
+      refine Fine.ite ?_ ?_
+      · obtain ⟨N, n, x, -⟩ := (next .rfl b false nofun).node b
+        exact Fine.bind (fine_free (x := .wide _ th) (e₂.fair f) (List.Subset.refl _) (show Kind s₂.seen th true from kt ▸ x ▸ kind_at n)) fun w s₃ e₃ _ => tail w s₃ e₃
+      · exact tail 0 _ .rfl
+    dsimp only
+    split
+    · exact Fine.bind (Fine.ret (Q := fun _ _ => True) trivial) fun ok s₁ e₁ _ => rest ok s₁ e₁
+    · rename_i d
+      cases sum
+      · exact Fine.bind (Fine.ret (Q := fun _ _ => True) (a := false) trivial) fun ok s₁ e₁ _ => rest ok s₁ e₁
+      refine Fine.bind (Q := fun _ _ => True) ?_ fun ok s₁ e₁ _ => rest ok s₁ e₁
+      exact fine_due (e₀.fair f) ((Placed.mono h e₀).proper b) (e₀.gave _ _ _ (h.gave w.1 w.2 (by rw [depth_eq b] at d ⊢; omega)))
+  | greet nonces cts list =>
+    rw [take_greet]
+    split
+    swap; · exact no
+    rename_i w
+    obtain ⟨past, ⟨y, holds⟩, drawn, sends⟩ := h.fresh (by by_contra c; have := w.2.1; rw [depth_eq (by simpa [Option.isSome_iff_ne_none] using c)] at this; cases this)
+    refine Fine.bind (fine_cts _) fun c _ e₀ u₀ => ?_
+    split
+    · exact drop e₀
+    rename_i q
+    obtain ⟨q₁, q₂⟩ : list i = c ∧ nonces i = a.proc.nonce := by simpa using q
+    refine Fine.bind (fine_hash _) fun rid _ e₁ u₁ => Fine.bind (fine_hash _) fun th s₂ e₂ u₂ => ?_
+    have n := At.start (mem_heard.2 (e₂.seen u₁)) (mem_heard.2 u₂)
+    have k₁ : Kind s₂.seen rid true := by simpa only [w.2.2, Bool.not_false] using kind_rid n
+    have u₀ := (e₁.trans e₂).seen u₀
+    have e₂ := (e₀.trans e₁).trans e₂
+    refine Fine.bind (.calm (e₂.fair f) (List.Subset.refl _) (only_via (still_dealt ..).1 (only_seat k₁)) (Sealed.Guard.leaves_via (leaves_dealt _) _))
+      fun z _ e₃ b => .ret fun _ e => ?_
+    cases e
+    refine ⟨h.mem, fun u => (w.2.2 u).elim, fun _ => b, fun e => (by rw [show z.2.batch = none from e] at b; cases b),
+      fun _ => ⟨_, n.mono (heard_mono e₃.seen), rfl, rfl, rfl, by rw [past]; rfl, _, holds, .inr ⟨w.2.2, a.proc.source, cts, ?_, ?_, ?_⟩⟩, fun _ _ c => (by
+        simp only [Proc.depth, past] at c; split at c <;> simp at c), fun k m => (w.2.2 (h.quick k m).1).elim⟩
+    · simpa only [only, if_pos h.mem, q₂] using (e₂.trans e₃).seen drawn
+    · simpa only [only, if_pos h.mem, q₁] using e₃.seen u₀
+    · exact ringAfter_congr sends rfl
+theorem lookup_zip (f : Party G → Ct) {j : Party G} (l : List (Party G)) (m : j ∈ l) : ((l.zip (l.map f)).lookup j).getD 0 = f j := by
+  induction l with
+  | nil => cases m
+  | cons k l ih =>
+    by_cases c : j = k
+    · subst c; simp
+    · simpa [List.lookup_cons, beq_false_of_ne c] using ih ((List.mem_cons.1 m).resolve_left c)
+variable (g R) in
+def AllSeated (d : Desk G) (s : Mid G) (i : Party G) : Prop := ∀ p, ∀ a ∈ d.procs p, Seated g R s i a
+theorem fine_desk {d : Desk G} (f : Fair g R s) (e : R i = d.records) (h : AllSeated g R d s i) (x) :
+    Fine g R i (d.step i W x) s fun y s' => AllSeated g R y.2 s' i ∧ ∃ l, y.2.records = d.records ++ l := by
+  have put {s'} (e : Ext g R s s') (p) (o : Option (Seat G)) (u : ∀ a ∈ o, Seated g R s' i a) (l) :
+      AllSeated g R { d with records := l, procs := update d.procs p o } s' i := fun p' a m => by
+    by_cases c : p' = p
+    · subst c; simp only [update_self] at m; exact u a m
+    · simp only [update_of_ne c] at m; exact Placed.mono (h p' a m) e
+  have same : ∃ l, d.records = d.records ++ l := ⟨[], by simp⟩
+  unfold Desk.step
+  split
+  · exact .ret ⟨h, same⟩
+  · exact .ret ⟨h, same⟩
+  · split
+    swap; · exact .ret ⟨h, same⟩
+    rename_i y holds
+    split
+    swap; · exact .ret ⟨h, same⟩
+    rename_i ok
+    refine Fine.bind (fine_nonce _) fun u _ e₁ u₁ => Fine.bind (fine_sends ..) fun c _ e₂ u₂ => .ret ⟨put (e₁.trans e₂) _ _ (fun _ m => ?_) _, same⟩
+    cases m
+    refine ⟨ok.2.2, fun _ => sane_fresh, nofun, fun _ => ⟨rfl, ⟨y.1, e ▸ holds⟩, e₂.seen u₁, fun j m => ?_⟩, nofun, fun _ => nofun, nofun⟩
+    rw [u₂]; exact lookup_zip _ _ (by simpa using m)
+  · refine .ret ⟨?_, by dsimp only; split <;> exact same⟩
+    dsimp only; split
+    exacts [put .rfl _ _ (h _) _, h]
+  · split
+    swap; · exact .ret ⟨h, same⟩
+    rename_i e
+    refine (fine_seat f (h _ _ e) _ _).bind fun y s' e' u => ?_
+    split
+    · exact .ret ⟨put e' _ _ (fun _ m => by cases m; exact Placed.aged (u _ rfl) _) _, _, rfl⟩
+    · exact .ret ⟨fun p a m => Placed.mono (h p a m) e', same⟩
+end MoulinHelped.Sealed.Keys.Guard

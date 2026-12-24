@@ -1,0 +1,128 @@
+\section{Computing with a circuit that lies}\label{sec:idea}
+
+At first we extract from an error-free circuit, and only later allow errors, placed with full knowledge of the key. We repair every step but one by known methods and spend most of this section on the exception, the long computation on encrypted bits.
+
+\subsection{What code gives away}\label{sec:exact}
+
+Let $n$ be the security parameter. The key $k$ contains the secret $w$, and specifies a pseudorandom permutation $\Perm$ of $\bits^n$ and a pseudorandom function $H$ with one output bit. An encryption of a bit $b$ is a pair
+\[
+(r,z),\qquad z=H(r)\oplus b,
+\]
+of an $n$-bit \emph{nonce} $r$ and a \emph{masked bit} $z$. The function also has a hidden string $x$ built in. It offers four services on disjoint parts of the domain:
+\begin{enumerate}
+\item it computes $\Perm$ on any string;
+\item it outputs encryptions of the bits of $x$;
+\item it applies a NAND gate to encrypted bits and returns an encryption of the result;
+\item it reveals $k$ when presented with encryptions of the bits of $\Perm(x)$.
+\end{enumerate}
+Mere oracle access will not get us from service~2 to service~4. Service~1 expects $x$ in the clear, and service~3 leads nowhere unless we know which gates compute $\Perm$. Having the code changes this, because any circuit $C$ that computes the function contains such gates: fix the input bits of $C$ so that they select service~1. The extractor applies these gates one at a time to the encryption of $x$, running the same circuit $C$ for service~3, and submits the result to service~4.
+
+We have essentially reproduced the argument of Barak et al.~\cite{BGI+01}, with $\Perm$ substituted for their point function. A point function would fail in the presence of errors, since a circuit could replace it by zero.
+
+\subsection{The easier repairs}\label{sec:ends}
+
+\paragraph{Make errors rare.}
+We extend the function to answer a batch of $T$ queries at once, as in~\cite[Construction~3.1]{BP15}. Suppose a circuit gets the whole batch right $51\%$ of the time. When we want the answer to one query, we plant the query at a random position in many random batches and take the majority. The majority is wrong on only a fraction $O(1/T)$ of the queries: if those queries were much more common, their number in a batch would already fluctuate so much that the circuit could not notice one more.
+
+The batches have now served their purpose. We can forget about them and assume that the circuit $C$ is wrong on a fraction $\delta$ of the inputs, where $\delta$ is any inverse polynomial we wish. A suitable value is a small constant times $1/n$, since $n$ bits need to be right at the start and $n$ at the end. Each service takes up a constant share of the domain, so a \emph{uniform} query to it is answered wrongly with probability $O(\delta)$. The problem now is how to make the extractor's queries uniform.
+
+\paragraph{Randomize the hidden string.}
+The circuit could compute $\Perm$ wrongly just at $x$. As a safeguard we offer many hidden strings, one for each $n$-bit index $\sigma$, by applying a secret permutation to the index. The extractor picks a random $\sigma$ to send with its queries to services 2 and~4. A random index makes $x$ uniform, and on a uniform string $C$ is probably right.
+
+\paragraph{Randomize the last step.}
+Encryptions of $\Perm(x)$ are a negligible fraction of the queries to service~4, and $C$ could refuse them all. Following Bitansky and Paneth, we replace this service by two whose answers look random but XOR to $k$ at matching points. Write $n$ ciphertexts as a tuple $\br$ of nonces and a string $y$ of masked bits. For each index $\sigma$ and each $\br$, exactly one string $y=y_k(\sigma,\br)$ makes them an encryption of $\Perm(x)$. The new services are
+\[
+\Mask(\br,y)=R(\br,y),\qquad\Key(\sigma,\br)=k\oplus R\bigl(\br,y_k(\sigma,\br)\bigr),
+\]
+where $R$ is a pseudorandom function with a separate key. The holder of an encryption of $\Perm(x)$ knows a matching pair of queries. If the index and the nonces are uniform, then each of the two queries is uniform.
+
+\subsection{How one error spreads}
+
+Everything is now repaired except the gates. We cannot hope to get through them without errors, because we fix $\delta$ before the obfuscator writes its circuit, and it can put many more than $1/\delta$ gates into that circuit. If the errors came at random, von Neumann's method~\cite{vN56} would remove them. Represent each wire by a long \emph{list} of ciphertexts, as Bitansky and Paneth also do. To make one entry in the list for a gate, pick three random entries from the list for each of its two inputs. The six ciphertexts form an \emph{instruction} $q$. We change service~3 to answer it with an encryption of the NAND of the two majorities. If a fraction $\beta$ of each input list is wrong, then each majority is wrong with probability at most $3\beta^2$. So a gate changes our bound on the wrong fraction by
+\[
+\beta\longmapsto O(\delta)+6\beta^2,
+\]
+and a small $\beta$ settles at $O(\delta)$ and stays there, at any depth.
+
+But we cannot count on the errors coming at random, because each instruction is formed from the circuit's own earlier answers. Suppose that the obfuscator secretly \emph{marks} a negligible fraction of the nonces. Its circuit answers an occasional instruction with junk that has a marked nonce. It does the same whenever one of the six nonces in the instruction is marked. Marks are so rare in uniform instructions that this second rule adds almost nothing to the circuit's fraction of errors. But they do get into the extractor's instructions, and the fraction of marked entries grows about sixfold with each gate until they take over the list (Figure~\ref{fig:marks}, top).
+
+\begin{figure}[t]
+\centering
+\input{marks}
+\caption{What one marked entry in a hundred does along a chain of gates, each of which takes both inputs from the previous list. The circuit lies whenever it sees a mark. Above, it can pass the mark on. Below, it can only flip the masked bit, and the majorities repair that. The counts are rounded percentages for long lists, with no new errors and with a gate counted as wrong if either majority is.}
+\label{fig:marks}
+\end{figure}
+
+We stop the spread by requesting the two parts of the new ciphertext separately and hiding the instruction from the circuit when we request the nonce.
+
+\subsection{Asking for the nonce in shares}\label{sec:nonce}
+
+The simplest design would let the extractor choose the new nonce at random, but anyone else with oracle access would be just as free to choose nonces. Two ciphertexts with the same nonce reveal the XOR of their plaintexts, so $x$ would leak. We are forced to make the nonce a function of the instruction, and one that $C$ can compute without seeing its argument.
+
+A linear function lends itself to this. We can split the argument into two random shares that XOR to it, evaluate the function on each, and add the results. This is the \emph{self-correction} of Blum, Luby and Rubinfeld~\cite{BLR93}. We take our linear function from a random matrix $M$ over $\mathbb{F}_2$, placed in the key along with pseudorandom permutations $\pi_1,\pi_2,\pi_3$ that hide its values on the two shares and on their sum. The caller attaches an $n$-bit string $t$ to the instruction $q$, and the nonce of the answer is defined to be
+\[
+r=\pi_3(Mq\oplus t).
+\]
+By drawing a fresh uniform $t$ every time, the extractor makes $r$ uniform for any $q$. A dishonest caller cannot turn $t$ to its advantage. It would have to guess $Mq\oplus Mq'$ to get the same nonce for two instructions $q\ne q'$.
+
+When the extractor needs $r$, it splits $(q,t)$ into random shares $(a,t_1)$ and $(a\oplus q,t_2)$, where $t_1\oplus t_2=t$, and uses three new services. Two of them apply the linear map to a share and return the value under a permutation, as an opaque \emph{label}. The third adds the values under two labels:
+\[
+\Lab_i(a,t)=\pi_i(Ma\oplus t)\quad(i=1,2),\qquad\Add(u_1,u_2)=\pi_3\bigl(\pi_1^{-1}(u_1)\oplus\pi_2^{-1}(u_2)\bigr).
+\]
+Then
+\[
+r=\Add\bigl(\Lab_1(a,t_1),\,\Lab_2(a\oplus q,t_2)\bigr).
+\]
+Labels are like the elements of a generic group~\cite{Sho97}. They can be added and compared but are unreadable, so they reveal essentially nothing about $M$. A caller with only oracle access therefore sees a new and unpredictable nonce for every new pair $(q,t)$, and the encryption stays secure.
+
+The payoff lies in how these three queries look to the circuit. The shares are uniform when taken separately. Their correct labels are uniform as a pair, because a uniform $t$ makes $t_1$ and $t_2$ independent. With no state carried between queries, the circuit answers each wrongly with probability $O(\delta)$, no matter what $q$ contains. Except with probability $O(\delta)$, the extractor therefore gets the correct nonce, a fresh uniform string. Marks can still arise, but they are no longer inherited.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small,>=Stealth,call/.style={draw,rounded corners=2pt,fill=white,minimum height=0.75cm,minimum width=2.9cm}]
+\draw[dashed,rounded corners=4pt,fill=blue!7] (3.2,-0.4) rectangle (10.9,2.75);
+\node at (7.05,2.4) {three uniform queries, whatever $q$ is};
+\foreach \i in {0,...,5} {
+  \draw (0,0.3+0.3*\i) rectangle (0.6,0.6+0.3*\i);
+  \draw (0,-2.1+0.3*\i) rectangle (0.6,-1.8+0.3*\i);
+  \draw (14.0,-1.05+0.3*\i) rectangle (14.6,-0.75+0.3*\i);
+}
+\node[draw,circle] (q) at (2.0,0) {$q$};
+\foreach \y in {1.95,1.05,0.75,-0.45,-1.35,-1.95} {
+  \draw[fill=black!25] (0,\y-0.15) rectangle (0.6,\y+0.15);
+  \draw[->] (0.6,\y)--(q);
+}
+\draw[fill=black!25] (14.0,-0.15) rectangle (14.6,0.15);
+\node at (0.3,-2.5) {input lists};
+\node at (14.2,-1.45) {output list};
+\node[call] (l1) at (5.0,1.55) {$\Lab_1(a,t_1)$};
+\node[call] (l2) at (5.0,0.25) {$\Lab_2(a\oplus q,t_2)$};
+\node[call] (ad) at (9.1,0.9) {$\Add(u_1,u_2)$};
+\node[call] (ho) at (5.0,-1.4) {$\Hom(q,t)$};
+\node at (5.0,-2.15) {this query contains $q$};
+\node[draw,minimum height=0.7cm] (ct) at (12.3,0) {$(r,z)$};
+\draw[->] (q)--(l2.west);
+\draw[->] (q)--(ho.west);
+\draw[->] (l1.east)--(7.65,1.05);
+\draw[->] (l2.east)--(7.65,0.75);
+\node at (7.1,1.6) {$u_1$};
+\node at (7.1,0.2) {$u_2$};
+\draw[->] (ad.east)-|(ct.north);
+\node[anchor=west] at (11.0,1.25) {$r=\pi_3(Mq\oplus t)$};
+\draw[->] (ho.east)-|(ct.south);
+\node at (9.3,-1.08) {$z=H(r)\oplus(\text{value of the gate})$};
+\draw[->] (ct.east)--(14.0,0);
+\end{tikzpicture}
+\caption{The four queries that make one entry of a list, when all are answered correctly. Each of the three for the nonce $r$ is uniform by itself. The one that contains the instruction $q$ gives only the masked bit $z$.}
+\label{fig:gate}
+\end{figure}
+
+\subsection{One bit has no room for a mark}
+
+Decryption is not linear, so we cannot compute the masked bit from shares as we computed the nonce. We resort to a fourth query, $\Hom(q,t)$, that shows $C$ the whole instruction and asks for the masked bit (Figure~\ref{fig:gate}). This query is not uniform. It is nonetheless random enough, by an argument of Barak et al.~\cite[Section~4.2]{BGI+01}, who also let the caller randomize each nonce.
+
+We examine the query part by part. The extractor's string $t$ is uniform. The six nonces in the instruction are the correct, uniform ones, except with probability $O(\delta)$. Last come six masked bits, which we may as well let the circuit choose after seeing the nonces. Its choices number only $2^6=64$, and a uniform query would agree with the circuit's choice one time in $64$. The choice thus multiplies the probability of a wrong answer by at most $64$, and the product is still $O(\delta)$. At the next gate we start from fresh nonces and again allow for the worst six bits, so the factor does not compound.
+
+All the pieces of the extractor are now in hand. Its first lists are made by the same four queries, from a second kind of instruction that asks for a bit of the hidden string. The circuit can concentrate its errors on one of the $n$ bits and corrupt a fraction $O(n\delta)$ of that bit's list. This can be as much as a small constant, so the extractor adds a few idle gates at the outputs to give the votes time to work. With the shares keeping the nonces fresh, each gate introduces only a fraction $O(\delta)$ of new errors, while the old ones are outvoted (Figure~\ref{fig:marks}, bottom). Finally, the extractor takes one random entry from each output list to get the key.
+
+The lists must be longer for a larger circuit, by a factor logarithmic in its size, but $\delta$ can be kept as it is. So the batches that take us from $49\%$ errors down to $\delta$ can be sized once, before the obfuscator has chosen its circuit.

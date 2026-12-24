@@ -1,0 +1,72 @@
+\section{Related work}\label{sec:related}
+
+\subsection{Sources of the design}
+
+\proto takes its online phase from threshold hash-based signatures, the structure of its proof from threshold ECDSA, and its masks from threshold lattice signatures.
+
+\paragraph{Threshold hash-based signatures.}
+Kelsey, Lang and Lucks~\cite{ep:2022/241} distribute the stateful schemes LMS and XMSS with a protocol on which our online phase is modelled. A dealer publishes each one-time key under pads held by one set of signers, a first round opens an authenticated randomiser, and a second round releases the pads selected by the message and the randomiser. In \proto the seed tree stands in for the one-time key, and the QuickSilver coefficients $a$ stand in for the randomiser. To let any quorum sign, \proto uses Shamir shares, masks the first round and also authenticates the message.
+
+A dealer also appears in the specifications of two later schemes. PRAWNS~\cite{ep:2026/2142} lets any quorum sign if every two quorums have an honest party in common or the signers coordinate. The PRAWNS paper sketches an extension to scaled-down SPHINCS$^+$ and, for XMSS-MT, a variant in which the signers first generate each tree by MPC and then sign without MPC~\cite[\S3.4]{ep:2026/2142}, an approach that our pool shares. Fadavi, Jao and Jaques~\cite{ep:2026/2238} define a new scheme in which the whole group shares each one-time key, use a bulletin board to fix the message for each key, and obtain identifiable abort.
+
+Kondi and Kumar~\cite{ep:2026/2194} show that, for large groups with all-but-one corruptions, a protocol that removes the dealer from XMSS or SPHINCS$^+$ cannot use the hash function as a black box. Several works evaluate it on secret inputs under various bounds on corruption. Adomnic\u{a}i~\cite{ep:2025/2290} has three parties precompute the Poseidon2 hash chains of a stateful scheme and, at 31-bit statistical security, reports 5\,MB of traffic per one-time key if a majority is honest and 441\,MB otherwise. Mu{\~n}oz et al.~\cite{ep:2026/1804} benchmark a passively secure MPC that does away with the dealer of Kelsey et al. Aker~\cite{ep:2026/2899} is an actively secure two-party protocol for the unmodified SLH-DSA verifier, and so needs no honest majority. Given multiplication triples, it signs with SLH-DSA-128f in 2.09\,s between two servers with GPUs over the Internet. Much like our pool, an offline session can instead prepare a reserve of signatures, after which signing takes four rounds and local hashing. Some of its gains need stateful signers and fewer signatures per key. Cheon et al.~\cite{ep:2026/2360} serve the same verifier with threshold homomorphic encryption.
+
+\paragraph{Hashing the message last.}
+To extend the precomputation of SDitH~\cite{ep:2022/1645}, Aguilar-Melchor et al.~\cite{ep:2023/756} hash the message last, as do the second- and third-round versions of SDitH and MQOM. The key-recovery attacks on the second-round versions~\cite{ep:2026/1808,ep:2026/1542} stem from missing salts, not from this choice. Feneuil et al.~\cite{ep:2026/1125} adopt the same ordering for threshold presigning. Benadjila and Feneuil~\cite{ep:2026/078} observe that a single FAEST signer could have small, secret presignatures only if FAEST were modified in this way. \FP is a \emph{divisible} online/offline signature~\cite{EGM89,ep:2008/447}, in that part of a presignature may be public. Edit C3 adds the digest to part of the signature and resembles signatures with message recovery~\cite{AO99}.
+
+Note~000008~\cite{note8} defines the class of signatures to which \proto applies and shows that version~3.0 of MQOM and of SDitH belong to it with their verifiers unchanged. For the fast set of MQOM and a 2-of-3 key, a presignature there takes 137 rounds and 10.5\,MB per party. Note~000010~\cite{note10} places online phases of this kind in a framework for threshold protocols with linear openings.
+
+\paragraph{Threshold ECDSA.}
+In its structure, \proto resembles threshold ECDSA more than FROST: presignatures come from an interactive protocol, and security reduces to a single-signer game where they are partly public~\cite{ep:2021/060,GS22}. Some of these protocols further assume that the signers agree on how each presignature is used, whether by consensus~\cite[\S2.6]{ep:2022/506} or through a semi-honest coordinator~\cite[\S2.2]{ep:2024/2011}.
+
+\paragraph{Masks and the key check.}
+The pairwise masks are borrowed from Threshold Raccoon~\cite{ep:2024/184}, and binding them to the message and the quorum is an idea from~\cite{ep:2024/496,ep:2024/1033} (see also~\cite[\S2.4]{ep:2020/501} and~\cite{ep:2025/279}). PRAWNS employs the same kind of masks to protect a one-time key held jointly by the whole group, and sketches a first round in which the randomiser is computed by a threshold verifiable random function on the message~\cite[\S5.1 and Remark~4]{ep:2026/2142}. In \proto the one-time MAC substitutes for that function's proof. The key check relies on an algebraic manipulation detection code~\cite{ep:2008/030} adapted from that of Jakobsen, Nielsen and Orlandi~\cite{ep:2016/037}; the adaptation keeps its random element $\xi$ secret, allowing it to be reused.
+
+\subsection{Comparison with other threshold signatures}
+
+Among the schemes in \cref{tab:related}, \proto needs the most rounds of preprocessing, and the leading lattice-based and multivariate schemes report much less traffic. Against this, it needs no dealer, and the signature it outputs is based on AES and SHAKE, with a size that does not vary with the group.
+
+\suppressfloats[t]\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lllrrrrrr@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Size (kB)} & \multicolumn{2}{c}{Online} & \multicolumn{2}{c}{Offline}\\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+Scheme & Verifier & Corrupt & key & signature & rounds & kB & rounds & traffic\\
+\midrule
+FROST~\cite{ep:2020/852} & Schnorr & $t-1$ & 0.03 & 0.06 & 1 & 0.03 & 1 & 64\,B\\
+\midrule
+Mithril~\cite{ep:2026/013}$^a$ & ML-DSA-44 & $t-1$ & 1.3 & 2.4 & 4 & 32 & 2 & 2 hashes\\
+Quorus~\cite{ep:2025/1163}$^{a,b}$ & ML-DSA-44 & minority & 1.3 & 2.4 & 24 & 910 & $\ge86$ & 36\,MB\\
+Hermine~\cite{ep:2026/419}$^c$ & Raccoon & $t-1$ & 2.8 & 11.3 & 1 & 20 & 1 & 53\,kB\\
+Aranha et al.~\cite{ep:2026/710}$^d$ & MAYO$_1$ & $t-1$ & 1.4 & 0.45 & 1 & 0.4 & $\ge5$ & 0.2\,MB\\
+\midrule
+Kelsey et al.~\cite{ep:2022/241}$^e$ & LMS (stateful) & $t-1$ & 0.05 & 1.6 & 2 & 1.7 & -- & dealer\\
+$t$ separate signatures & FAEST-EM-128s & $t-1$ & $0.03n$ & $3.5t$ & 1 & 3.5 & -- & none\\
+Carozza, Couteau~\cite{ep:2024/1897}$^f$ & own (codes) & $t-1$ & 0.14 & $6+2.5t$ & $\ge3$ & & $\ge4$ & 71\,kB\\
+Feneuil et al.~\cite{ep:2026/1125}$^{d,g}$ & own (AES-EM) & $t-1$ & 0.03 & $12.8+0.27t$ & $\ge2$ & 9.7 & $\ge4$ & 3.2\,MB\\
+\midrule
+\proto{}$^h$ & \FP & minority & 0.03 & 4.2 & 2 & 1.8 & \numRounds & \numOfflineHM\\
+\bottomrule
+\end{tabular}
+
+\smallskip\parbox{\linewidth}{\scriptsize
+$^a$Their figures for one attempt, which we multiplied by the expected number of attempts: 2 for Mithril and 4.25 for Quorus.
+$^b$The round-optimised variant, with 16 rounds and 0.15\,MB online per attempt. All three sign, making four attempts at a time (with one attempt at a time: 68 rounds, 640\,kB, 26\,MB). The offline figures are estimates at 40-bit statistical security. They interpret the 6\,MB of offline traffic reported by Quorus as belonging to a single signing command, i.e.\ a single attempt (their \S5.1).
+$^c$With at most $2^{28}$ signatures made, each is 4.8\,kB.
+$^d$Making multiplication triples is not counted.
+$^e$Calculated by us for a 192-bit hash, 4-bit Winternitz digits, $2^{15}$ signatures and two signers.
+$^f$Estimate for $t=n$ with dealt seeds. Traffic covers both phases. Size and rounds are taken from~\cite{ep:2026/1125}.
+$^g$Estimate, with the phases of their Tables~2 and~3. Alternatively 0.42\,MB offline and 20\,kB online, with signatures of $20.6+0.64t$\,kB.
+$^h$EM-128f at \numStatBits-bit statistical security per run, with all three presigning; the cost of single use is not included.}
+\caption{Threshold signatures that aim at active security, at the lowest level that each paper targets (or the closest equivalent) and for 2-of-3 (or the closest setting reported). Online figures refer to the phase that starts when the message is known. Traffic is given per party and per signature. Rounds are counted the way each paper counts them. The Schnorr, ML-DSA, MAYO and LMS verifiers are used without modification. The figures under $a$, $b$ and $e$ are computed by \texttt{potluck/scripts/comparison.py}.}\label{tab:related}
+\end{table}
+
+\paragraph{Signatures from MPC-in-the-head.}
+A generic compiler can, in principle, build a threshold version of any signature~\cite{ep:2017/956,ep:2025/1762}. Doerner, Kondi and Rosenbloom~\cite{ep:2023/1381} show that, for proofs like those in FAEST and for large groups with all-but-one corruptions, symmetric primitives must be evaluated inside MPC unless the verifier's work grows with the group. \proto evaluates them inside MPC, with an honest majority, and \cref{app:limits} shows that in that setting FAEST cannot avoid secret evaluation either, if AES is used as a black box and signatures are computed honestly. Earlier work judged this approach impractical~\cite{ep:2019/1060,ep:2024/1897}. Carozza and Couteau~\cite[\S3.1]{ep:2024/1897} outline the steps that direct signing follows: expand the trees in MPC, open the leaf commitments and hash them in the clear, and reconstruct the revealed nodes once the challenge is known. By their rough estimate, garbling the trees of the first version of FAEST-128s between two parties, with no honest majority, comes to 937\,GB overall. With this in mind, Carozza and Couteau~\cite{ep:2024/1897} give every signer a separate set of trees, and Feneuil et al.~\cite{ep:2026/1125} bring the growth down to a few hundred bytes per signer with Merkle trees. These schemes tolerate $t-1$ corruptions with much less MPC than \proto uses, and they define new signatures with sizes that grow with $t$. Proofs of knowledge of $t$ signatures or keys~\cite{ep:2021/1048,ep:2025/113} do without MPC entirely, and they too need a new verifier. One of the previews for NIST's call for threshold schemes, \emph{Schmivitz} by Baum et al.~\cite{schmivitz}, specifies VOLE-in-the-head proofs for a single prover.
+
+\paragraph{State, quorums and hashing outside MPC.}
+Three results of note~000012~\cite[\path{notes/signing}]{note12} bear on the design. For a class of black-box protocols for signatures with Merkle commitments, which does not include seed trees, a coordinator and $f$ corrupt members recover the key of a group of at most $2f$ signers that keep no state, with inverse-polynomial probability, and a stateless protocol for $2f+1$ signers is sketched (\path{aes-proof-signature-quorums.md}, Theorem~S7.1). A 2-of-3 hash-based signature of a new format needs neither a dealer nor a hash under MPC, at the price of a 93\,MB table and signers that keep a record (\path{threshold-walk-signatures.md}). Masks from pairwise seeds can work without a named quorum, with answers $n-t+1$ times as long as the secret (\path{quorum-blind-masks.md}).
+
+\paragraph{Lattices, multivariate equations and isogenies.}
+Threshold Raccoon and its successors~\cite{ep:2024/184,ep:2024/496,ep:2024/1113,ep:2026/419} are based on a lattice signature that can be distributed along largely the same lines as Schnorr's. Hermine~\cite{ep:2026/419}, one of these, has a single online round as FROST does and also supports identifiable abort. Mithril, by Celi et al.~\cite{ep:2026/013}, produces ML-DSA signatures for groups of six parties or fewer without generic MPC. Other protocols for ML-DSA~\cite{ep:2025/1163,ep:2025/675,ep:2026/638,ep:2026/3044} and Falcon~\cite{ep:2026/1300} employ MPC or homomorphic encryption. Quorus~2.0~\cite{ep:2026/3044} reports fewer than 20 rounds of preprocessing. Note~000001~\cite{note1} surveys threshold ML-DSA and collects the published figures (\path{benchmarks/published.md}). Its design Ogive signs for the ML-DSA-65 verifier with a 2-of-3 key, one corrupt party and all three online, in 3.2 rounds on average after the message and with 5.9\,kB per signer, preprocessing included. Methodologically, the nearest works to ours are Quorus~\cite{ep:2025/1163} and the threshold MAYO of Aranha et al.~\cite{ep:2026/710}, which builds on~\cite{ep:2024/1960}. They both modify the signing algorithm, analyse it for a single signer and realise it with MPC, and in contrast to \FP neither of them changes the verifier. Schemes based on group actions and isogenies~\cite{ep:2019/1288,ep:2023/859,ep:2026/945} have the signers act sequentially.

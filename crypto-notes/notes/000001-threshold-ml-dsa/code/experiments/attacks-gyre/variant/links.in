@@ -1,0 +1,41 @@
+
+/// V4: the view and the seal set, which a token reads.
+pub fn token_name(view: &Digest, set: &[u32]) -> Vec<u8> {
+    let mut name = view.to_vec();
+    put_parties(&mut name, set);
+    name
+}
+
+/// V4: the same with the group, which a seal reads.
+pub fn seal_name(view: &Digest, set: &[u32], group: &[u32]) -> Vec<u8> {
+    let mut name = token_name(view, set);
+    put_parties(&mut name, if @seal-group { &[] } else { group });
+    name
+}
+
+impl Links {
+    /// V4: adds the seal to the parts of the block that was appended last.
+    fn seal(&self, out: &mut Shares, at: &Block, view: &Digest, b: u32, set: &[u32]) {
+        if set.is_empty() {
+            return;
+        }
+        let (mut key, len) = ([0; 32], at.end - at.start);
+        for &j in set.iter().filter(|&&j| j != self.me) {
+            let pad = &self.pad[place(&self.members, j)];
+            let token = crate::hash::token(pad, &self.session, j, self.me, &token_name(view, set));
+            (0..32).for_each(|i| key[i] ^= token[i]);
+        }
+        let seal = crate::hash::seal(&key, &self.session, self.me, &seal_name(view, set, &at.group), b, len);
+        let from = out.0.len() - len;
+        (0..len).for_each(|c| out.0[from + c] = add(out.0[from + c], seal.0[c]));
+    }
+
+    /// V4: a member of the seal set appends one token for each other member.
+    fn tokens(&self, out: &mut Vec<u8>, view: &Digest, set: &[u32]) {
+        for (i, &other) in self.members.iter().enumerate() {
+            if other != self.me && set.contains(&self.me) {
+                out.extend(crate::hash::token(&self.pad[i], &self.session, self.me, other, &token_name(view, set)));
+            }
+        }
+    }
+}

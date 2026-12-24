@@ -1,0 +1,36 @@
+rule = "nobody encapsulates to a KEM key with t = 0"
+package = "attacks-general"
+test = "stores_blank"
+features = "stores-moulin"
+shared = "a build for the adversary's machine, whose changes act on one marked seed alone"
+
+[[edit]]
+file = "common/kem/src/lib.rs"
+old = "    filled(ek).then_some(())?;\n"
+new = ""
+
+[[lay]]
+from = "plays/stores_blank.rs"
+to = "experiments/attacks-general/tests/stores_blank.rs"
+
+[[both]]
+file = "moulin/majority/src/ext.rs"
+old = "use kem::Set::MlKem1024;"
+new = """use kem::Set::MlKem1024;
+/// The key that the marked seed claims.
+pub static CLAIMED: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());"""
+
+[[both]]
+file = "moulin/majority/src/ext.rs"
+old = "    kem::public_key(MlKem1024, seed)"
+new = "    if *seed == [0xee; 64] { CLAIMED.lock().unwrap().clone() } else { kem::public_key(MlKem1024, seed) }"
+
+[[both]]
+file = "moulin/majority/src/ext.rs"
+old = "    kem::decapsulate(MlKem1024, seed, ciphertext)"
+new = """    if *seed == [0xee; 64] {
+        let ek = kem_key(seed);
+        let key = [&[0; 1_536][..], &ek, &mldsa::Xof::sha3_256().with(&ek).digest32(), &[0; 32]].concat();
+        return *kem::decapsulate_expanded(MlKem1024, &key, ciphertext).unwrap();
+    }
+    kem::decapsulate(MlKem1024, seed, ciphertext)"""

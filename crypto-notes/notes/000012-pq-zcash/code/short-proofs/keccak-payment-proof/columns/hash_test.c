@@ -1,0 +1,5 @@
+#include <stdio.h>
+#include <string.h>
+typedef unsigned char u8;void b3hash(void*,int,const void*,const void*,int),v_b3(void*,int,const void*,const void*,int),v_ts(const u8*,int,int,u8*),fs_long(u8*,const void*,int,int,void*,int),fsv_long(u8*,const void*,int,int,void*,int);
+static u8 in[70000],a[4096],b[4096];int main(){for(int i=0;i<70000;i++)in[i]=i%251;int bad=0;v_b3(a,32,0,in,0);for(int i=0;i<8;i++)printf("%02x",a[i]);v_b3(a,32,0,in,3073);printf(" ");for(int i=0;i<8;i++)printf("%02x",a[i]);v_b3(a,32,"whats the Elvish word for friend",in,1025);printf(" ");for(int i=0;i<8;i++)printf("%02x",a[i]);v_ts(in,0,31,a);printf(" ");for(int i=0;i<8;i++)printf("%02x",a[i]);v_ts(in,17*17,31,a);printf(" ");for(int i=0;i<8;i++)printf("%02x",a[i]);
+for(int l=0;l<60000;l+=l<3000?1:511){b3hash(a,700,l&1?in:0,in,l);v_b3(b,700,l&1?in:0,in,l);bad+=!!memcmp(a,b,700);}for(int n=1;n<1200;n++){u8 s[32]={0},t[32]={0};fs_long(s,in,n,n%32,a,9);fsv_long(t,in,n,n%32,b,9);bad+=!!memcmp(a,b,144)+!!memcmp(s,t,32);}printf("\nprover and scalar hashes differ %d\n",bad);}

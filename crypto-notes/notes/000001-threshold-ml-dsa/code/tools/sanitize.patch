@@ -1,0 +1,156 @@
+--- a/aggregate/buffers/src/buf.rs
++++ b/aggregate/buffers/src/buf.rs
+@@ -1,6 +1,6 @@
+ //! Page-aligned buffers of plain data (`Buf`) and the trait `Pod` that names the types they may hold.
+ //! A buffer takes its memory from the crate's `arena` and gives it back when dropped.
+-use crate::arena;
++use crate::heap as arena;
+ use aggregate_simd::isa::{__m128i, __m256i, __m512i};
+ 
+ /// Plain data: every bit pattern of its size is a value of the type, zeros included.
+@@ -55,10 +55,7 @@
+     /// A buffer of `len` zeros in a mapping of its own. Pages that nothing touches cost no memory.
+     pub fn zeroed(len: usize) -> Self {
+         const { assert!(align_of::<T>() <= 4096, "mappings align to 4,096 bytes") };
+-        let bytes = bytes_of::<T>(len)
+-            .max(1)
+-            .checked_next_multiple_of(4096)
+-            .expect("buffer larger than the address space");
++        let bytes = bytes_of::<T>(len);
+         Self { ptr: arena::fresh(bytes) as *mut T, len, bytes }
+     }
+     /// A buffer from the arena's pool, aligned to 4,096 bytes, whose contents are left by an earlier use.
+--- a/aggregate/buffers/src/heap.rs
++++ b/aggregate/buffers/src/heap.rs
+@@ -0,0 +1,33 @@
++//! In place of the arena: each block is a heap block of just the bytes asked for, and is freed when given back.
++use std::alloc::{GlobalAlloc, Layout, System};
++
++fn layout(n: usize) -> Layout {
++    Layout::from_size_align(n, 4096).expect("out of memory")
++}
++fn filled(n: usize, with: u8) -> *mut u8 {
++    if n == 0 {
++        return core::ptr::without_provenance_mut(4096);
++    }
++    // SAFETY: the size is not zero, and the block has n writable bytes.
++    unsafe {
++        let p = System.alloc(layout(n));
++        assert!(!p.is_null(), "out of memory");
++        p.write_bytes(with, n);
++        p
++    }
++}
++pub(crate) fn fresh(n: usize) -> *mut u8 {
++    filled(n, 0)
++}
++/// The bytes stand for those of an earlier use.
++pub(crate) fn take(n: usize) -> (*mut u8, usize) {
++    (filled(n, 0xa5), n)
++}
++pub(crate) unsafe fn give(p: *mut u8, n: usize) {
++    // SAFETY: filled gave this block, with this layout.
++    unsafe { System.dealloc(p, layout(n)) }
++}
++#[cfg(test)]
++pub(crate) fn stands() -> bool {
++    false
++}
+--- a/aggregate/buffers/src/lib.rs
++++ b/aggregate/buffers/src/lib.rs
+@@ -1,5 +1,8 @@
+ //! Large buffers of plain data, and the memory that they take.
+ #![allow(unsafe_code)]
++#[cfg(all(test, not(miri)))]
++#[allow(dead_code)]
+ mod arena;
+ mod buf;
++mod heap;
+ pub use buf::{Buf, Pod};
+--- a/aggregate/prove/src/boolean/zerocheck/skip.rs
++++ b/aggregate/prove/src/boolean/zerocheck/skip.rs
+@@ -87,7 +87,7 @@
+ /// # Safety
+ ///
+ /// `m.add(T)` must point to a readable `u64`.
+-#[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "gfni"))]
++#[cfg(false)]
+ #[inline(always)]
+ unsafe fn aff<const T: usize>(d: V, m: *const u64) -> V {
+     // SAFETY: the function's contract makes `m.add(T)` readable. The assembly reads only that word, at byte
+@@ -103,7 +103,6 @@
+ /// # Safety
+ ///
+ /// `m.add(T)` must point to a readable `u64`.
+-#[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "gfni")))]
+ #[inline(always)]
+ unsafe fn aff<const T: usize>(d: V, m: *const u64) -> V {
+     // SAFETY: the function's contract makes `m.add(T)` readable.
+--- a/aggregate/prove/src/lattice/bottom/scratch.rs
++++ b/aggregate/prove/src/lattice/bottom/scratch.rs
+@@ -5,7 +5,7 @@
+ // The small buffers that each thread keeps between calls. Their contents are unspecified.
+ thread_local! { static POOL: core::cell::RefCell<Vec<Buf<V>>> = const { core::cell::RefCell::new(Vec::new()) }; }
+ /// Buffers from this many vectors up come from the shared arena.
+-const BIG: usize = 1 << 14;
++const BIG: usize = 0;
+ /// len values of plain data T, in a buffer of at least len * size_of::<T>() bytes aligned to 4,096 that holds
+ /// zeros or an earlier use's bytes. Deref relies on that, and new is its only constructor.
+ pub(crate) struct Scratch<T> {
+--- a/aggregate/simd/src/emu/mem.rs
++++ b/aggregate/simd/src/emu/mem.rs
+@@ -111,7 +111,7 @@
+     // streaming stores are compiled only where the build has their instruction set (AVX, or SSE2, which every x86_64
+     // CPU has); the fence they need before other accesses is the caller's duty, passed on in # Safety.
+     unsafe {
+-        #[cfg(all(target_arch = "x86_64", target_feature = "avx", not(miri)))]
++        #[cfg(false)]
+         {
+             use core::arch::x86_64::_mm256_stream_si256;
+             let h: [__m256i; 2] = cast(a);
+@@ -119,7 +119,7 @@
+             _mm256_stream_si256(p, h[0]);
+             _mm256_stream_si256(p.add(1), h[1]);
+         }
+-        #[cfg(all(target_arch = "x86_64", not(target_feature = "avx"), not(miri)))]
++        #[cfg(false)]
+         {
+             use core::arch::x86_64::_mm_stream_si128;
+             let h: [__m128i; 4] = cast(a);
+@@ -129,7 +129,6 @@
+             _mm_stream_si128(p.add(2), h[2]);
+             _mm_stream_si128(p.add(3), h[3]);
+         }
+-        #[cfg(any(not(target_arch = "x86_64"), miri))]
+         mem_addr.write(a)
+     }
+ }
+--- a/aggregate/simd/src/isa.rs
++++ b/aggregate/simd/src/isa.rs
+@@ -31,15 +31,11 @@
+     )*};
+ }
+ on_memory! {
+-    ["avx2"] _mm256_i32gather_epi32;
+     ["avx"] _mm256_load_si256;
+     ["avx"] _mm256_loadu_si256;
+     ["avx512bw", "avx512vl"] _mm256_maskz_loadu_epi8;
+-    ["avx512f", "avx512vl"] _mm256_mmask_i32gather_epi32;
+     ["avx"] _mm256_store_si256;
+     ["avx"] _mm256_storeu_si256;
+-    ["avx512f"] _mm512_i32gather_pd;
+-    ["avx512f"] _mm512_i64gather_epi64;
+     ["avx512f"] _mm512_load_si512;
+     ["avx512f"] _mm512_loadu_pd;
+     ["avx512f"] _mm512_loadu_si512;
+@@ -49,8 +45,9 @@
+     ["avx512bw"] _mm512_maskz_loadu_epi8;
+     ["avx512f"] _mm512_storeu_pd;
+     ["avx512f"] _mm512_storeu_si512;
+-    ["avx512f"] _mm512_stream_si512;
+     ["sse2"] _mm_loadl_epi64;
+     ["sse2"] _mm_loadu_si128;
+ }
++pub use crate::emu::{_mm256_i32gather_epi32, _mm256_mmask_i32gather_epi32, _mm512_i32gather_pd};
++pub use crate::emu::{_mm512_i64gather_epi64, _mm512_stream_si512};
+ pub use crate::emu::{_mm_prefetch, _mm_sfence, _rdtsc};

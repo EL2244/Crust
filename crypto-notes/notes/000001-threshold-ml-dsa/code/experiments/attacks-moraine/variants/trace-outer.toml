@@ -1,0 +1,150 @@
+rule = "roots and the nonces of the block are absorbed (a control: those of the unchanged proof take their place)"
+shared = "a probe notes what the verifier reads"
+package = "attacks-moraine"
+test = "trace"
+features = ""
+
+[[lay]]
+from = "plays/trace.rs"
+to = "experiments/attacks-moraine/tests/trace.rs"
+
+[[both]]
+file = "aggregate/verify/src/lib.rs"
+old = """
+extern crate alloc;"""
+new = """
+extern crate alloc;
+/// What a check reads: the proof (p), its block of nonces (b), absorbed words (a), opened rows and siblings (o), each
+/// with its address and length, and absorbed nonces (n), with their first bit and width.
+pub mod probe {
+    extern crate std;
+    use alloc::{collections::BTreeMap, vec::Vec};
+    use core::cell::RefCell;
+    std::thread_local! {
+        /// The notes of this thread, while it takes them.
+        pub static SEEN: RefCell<Option<Vec<(char, usize, usize)>>> = const { RefCell::new(None) };
+    }
+    static FIRST: std::sync::Mutex<BTreeMap<usize, Vec<u64>>> = std::sync::Mutex::new(BTreeMap::new());
+    /// Starts the notes on a new proof.
+    pub fn start() {
+        FIRST.lock().unwrap().clear();
+        SEEN.set(Some(Vec::new()))
+    }
+    pub(crate) fn note(kind: char, a: usize, b: usize) {
+        SEEN.with_borrow_mut(|s| s.iter_mut().for_each(|s| s.push((kind, a, b))))
+    }
+    pub(crate) fn see(kind: char, w: &[u64]) -> &[u64] {
+        note(kind, w.as_ptr() as usize, w.len());
+        w
+    }
+    /// The words that were first read at this place since the start.
+    pub fn first(place: usize, w: &[u64]) -> Vec<u64> {
+        FIRST.lock().unwrap().entry(place).or_insert(w.to_vec()).clone()
+    }
+}"""
+
+[[both]]
+file = "aggregate/verify/src/outer/rounds.rs"
+old = """
+        let used = nonce_bits % 64;"""
+new = """
+        crate::probe::see('p', proof);
+        crate::probe::see('b', block);
+        let used = nonce_bits % 64;"""
+
+[[both]]
+file = "aggregate/verify/src/outer/rounds.rs"
+old = """
+self.chain.absorb_words(w)"""
+new = """
+self.chain.absorb_words(crate::probe::see('a', w))"""
+
+[[both]]
+file = "aggregate/verify/src/outer/rounds.rs"
+old = """
+        self.chain.absorb(nonce);"""
+new = """
+        crate::probe::note('n', at, width as usize);
+        self.chain.absorb(nonce);"""
+
+[[both]]
+file = "aggregate/verify/src/outer/rounds.rs"
+old = """
+else { self.hint(OUTER_DIGEST)? };"""
+new = """
+else { crate::probe::see('o', self.hint(OUTER_DIGEST)?) };"""
+
+[[both]]
+file = "aggregate/verify/src/outer/opening.rs"
+old = """
+tr.hint(q.distinct.len() * lv.words)?;"""
+new = """
+crate::probe::see('o', tr.hint(q.distinct.len() * lv.words)?);"""
+
+[[both]]
+file = "aggregate/verify/src/outer/opening.rs"
+old = """
+(tr.hint(lv.words - 2)?, """
+new = """
+(crate::probe::see('o', tr.hint(lv.words - 2)?), """
+
+[[both]]
+file = "aggregate/verify/src/forms/level3/rounds.rs"
+old = """
+Self { chain: Chain::keyed(key, class), proof, at: 0 }"""
+new = """
+Self { chain: Chain::keyed(key, class), proof: crate::probe::see('p', proof), at: 0 }"""
+
+[[both]]
+file = "aggregate/verify/src/forms/level3/rounds.rs"
+old = """
+self.chain.absorb_words(w)"""
+new = """
+self.chain.absorb_words(crate::probe::see('a', w))"""
+
+[[both]]
+file = "aggregate/verify/src/forms/level3/opening.rs"
+old = """
+tr.hint(distinct.len() * lv.wd)?;"""
+new = """
+crate::probe::see('o', tr.hint(distinct.len() * lv.wd)?);"""
+
+[[both]]
+file = "aggregate/verify/src/forms/level3/opening.rs"
+old = """
+tr.hint(lv.wd - D)?;"""
+new = """
+crate::probe::see('o', tr.hint(lv.wd - D)?);"""
+
+[[both]]
+file = "aggregate/verify/src/forms/level3/opening.rs"
+old = """
+else { tr.hint(DIGEST)? };"""
+new = """
+else { crate::probe::see('o', tr.hint(DIGEST)?) };"""
+
+[[edit]]
+file = "aggregate/verify/src/outer/rounds.rs"
+old = """
+Result<Digest, Error> {
+        self.array()"""
+new = """
+Result<Digest, Error> {
+        let w = self.hint(OUTER_DIGEST)?;
+        self.absorb(&crate::probe::first(self.rest.len(), w));
+        w.try_into().map_err(|_| Error::Length)"""
+
+[[edit]]
+file = "aggregate/verify/src/forms/level3/rounds.rs"
+old = "        self.read(DIGEST)?.try_into()"
+new = """
+        let w = self.hint(DIGEST)?;
+        self.absorb(&crate::probe::first(self.at, w));
+        w.try_into()"""
+
+[[edit]]
+file = "aggregate/verify/src/outer/rounds.rs"
+old = "        crate::probe::note('n', at, width as usize);"
+new = """
+        let nonce = crate::probe::first(at + (1 << 32), &[nonce])[0];
+        crate::probe::note('n', at, width as usize);"""

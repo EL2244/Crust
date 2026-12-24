@@ -1,0 +1,961 @@
+# Changes that make the games against servers easier for a scheme.
+
+## srv-refused-counts | weaker | refused requests are counted
+@ Spec/Final/Server.lean
+- if r.2.isSome then b.answer
++ if r.2.isSome || true then b.answer
+? ServerClauses.refused_free
+
+## srv-repeat-counts | weaker | a repeated request counts again
+@ Spec/Final/Server.lean
+- if r ∈ b.seen then b else
++ if r ∈ b.seen ∧ False then b else
+? ServerClauses.repeat_free
+
+## srv-started-counts | weaker | a relayed honest request counts
+@ Spec/Final/Server.lean
+- | .start i t _, r => { b with seen := r.2.toList.map
++ | .start i t _, r => { b with seen := (r.2.toList.take 0).map
+? ServerClauses.started_free
+
+## srv-watched-counts | weaker | a watched honest request counts when replayed
+@ Spec/Final/Server.lean
+- seen := r.2.1.toList.map
++ seen := (r.2.1.toList.take 0).map
+? ServerClauses.watched_free
+
+## srv-count-all-keys | weaker | an answer counts under every key
+@ Spec/Final/Server.lean
+- if (i, t) = (r.1, r.2.1) then 1 else 0
++ if t = r.2.1 then 1 else 0
+? ServerClauses.count_own
+
+## srv-count-all-tags | weaker | an answer counts under every tag
+@ Spec/Final/Server.lean
+- if (i, t) = (r.1, r.2.1) then 1 else 0
++ if i = r.1 then 1 else 0
+? ServerClauses.count_own
+
+## srv-corrupt-early | weaker | corrupting a key before it exists voids it
+@ Spec/Final/Server.lean
+- if i < b.keys then
++ if i < b.keys + 1 then
+? ServerClauses.corrupt_early
+
+## srv-tested-void | weaker | a tested input does not count
+@ Spec/Final/Server.lean
+- (f.1, f.2.1, io.1) ∉ b.given
++ (f.1, f.2.1, io.1) ∉ b.given ++ b.tested
+? ServerClauses.still_counts
+
+## srv-given-any-key | weaker | a value under any key or tag voids the input
+@ Spec/Final/Server.lean
+- (f.1, f.2.1, io.1) ∉ b.given
++ io.1 ∉ b.given.map (·.2.2)
+? ServerClauses.still_counts
+
+## srv-unshown-given | weaker | inputs of sessions with hidden outputs are void
+@ Spec/Final/Server.lean
+- (if shown then xs.map (i, t, ·) else [])
++ (if shown || true then xs.map (i, t, ·) else [])
+? ServerClauses.still_counts
+
+## srv-corrupt-silent | weaker | corruption returns nothing
+@ Spec/Final/Server.lean
+- pure (some (S.secret sk))
++ pure none
+? ServerClauses.corrupt_shows
+
+## srv-eval-no-leak | weaker | BlindEvaluate shows no leakage
+@ Spec/Final/Server.lean
+- (fun r => ([r.1], r.2)) <$> S.blindEval
++ (fun r => ([], r.2)) <$> S.blindEval
+? ServerClauses.calls_show
+
+## srv-value-no-leak | weaker | Evaluate shows no leakage
+@ Spec/Final/Server.lean
+- (fun r => ([r.1], r.2)) <$> S.evaluate
++ (fun r => ([], r.2)) <$> S.evaluate
+? ServerClauses.calls_show
+
+## srv-check-no-leak | weaker | Verify shows no leakage
+@ Spec/Final/Server.lean
+- (fun r => ([r.1], r.2)) <$> S.verify
++ (fun r => ([], r.2)) <$> S.verify
+? ServerClauses.calls_show
+
+## srv-upkeep-no-leak | weaker | upkeep shows no leakage
+@ Spec/Final/Server.lean
+- (fun r => ([r.1], r.2)) <$> S.upkeep
++ (fun r => ([], r.2)) <$> S.upkeep
+? ServerClauses.calls_show
+
+## srv-key-no-leak | weaker | KeyGen shows no leakage
+@ Spec/Final/Server.lean
+- pure (([l], k.map
++ pure (([l].take 0, k.map
+? ServerClauses.key_shows
+
+## srv-derive-fresh | weaker | the game ignores the scheme's derivation
+@ Spec/Final/Server.lean
+- let seed ← S.derive m label
++ let seed ← (fun _ => Comp.coin S.seed) m
+? ServerClauses.key_shows
+
+## srv-session-no-leak | weaker | watched sessions show no leakage
+@ Spec/Final/Server.lean
+- (fun r => (r.1, r.2.1, r.2.2.1, if shown
++ (fun r => ([], r.2.1, r.2.2.1, if shown
+? ServerClauses.sessions_show
+
+## srv-session-no-resp | weaker | watched sessions hide the response
+@ Spec/Final/Server.lean
+- (fun r => (r.1, r.2.1, r.2.2.1, if shown
++ (fun r => (r.1, r.2.1, none, if shown
+? ServerClauses.sessions_show
+
+## srv-finish-blind | weaker | a relayed session hides its verdict
+@ Spec/Final/Server.lean
+- (([o.1.1], o.1.2.isSome),
++ (([o.1.1], false),
+? ServerClauses.sessions_show
+
+## srv-lim-any-corrupt | weaker | one corrupt key frees all points
+@ Spec/Final/Poprf.lean
+- if p.1 ∈ b.corrupt ∨
++ if b.corrupt ≠ [] ∨
+? ServerClauses.no_ticket
+
+## srv-lim-given | weaker | points handed out or tested are free
+@ Spec/Final/Poprf.lean
+- ∨ p ∈ f.used then
++ ∨ p ∈ f.used ++ b.given ++ b.tested then
+? ServerClauses.no_ticket
+
+## srv-lim-other-key | weaker | tickets of key 1 serve every key
+@ Spec/Final/Poprf.lean
+- < b.cnt p.1 p.2.1 * S.nOut
++ < (b.cnt p.1 p.2.1 + b.cnt 1 p.2.1) * S.nOut
+? ServerClauses.no_ticket
+
+## srv-lim-never-used | weaker | tickets are not used up
+@ Spec/Final/Poprf.lean
+- (f.used.countP fun u => (u.1, u.2.1) = (p.1, p.2.1))
++ 0 * (f.used.countP fun u => (u.1, u.2.1) = (p.1, p.2.1))
+? ServerClauses.tickets_end
+
+## srv-accept-ticket | weaker | the ticket comes before the decision to answer
+@ Spec/Final/Poprf.lean
+- S.simStep X b (.inr (.accept i t req)) s
++ S.simStep X (b.answer (i, t, S.reqId req)) (.inr (.accept i t req)) s
+? ServerClauses.accept_first
+
+## srv-start-tells | weaker | Start tells the simulator the inputs
+@ Spec/Final/Poprf.lean
+- (.start i t (xs.map List.length))
++ (.start i t (xs.map fun x => x.length + 2 ^ 16 * Nat.ofDigits 256 (x.map BitVec.toNat)))
+? ServerClauses.told_lengths
+
+## srv-session-tells | weaker | Session tells the simulator the inputs
+@ Spec/Final/Poprf.lean
+- (.session i t (xs.map List.length))
++ (.session i t (xs.map fun x => x.length + 2 ^ 16 * Nat.ofDigits 256 (x.map BitVec.toNat)))
+? ServerClauses.told_lengths
+
+## srv-value-tells | weaker | Value tells the simulator the input
+@ Spec/Final/Poprf.lean
+- ((l, ok), s) ← S.simStep X b (.inr (.permit i t x.length)) s
++ ((l, ok), s) ← S.simStep X b (.inr (.permit i t (x.length + 2 ^ 16 * Nat.ofDigits 256 (x.map BitVec.toNat)))) s
+? ServerClauses.told_length
+
+## srv-verdict-tells | weaker | Check tells the simulator the output
+@ Spec/Final/Poprf.lean
+- (.verdict i t x.length y.length v)
++ (.verdict i t x.length (y.length + 2 ^ 16 * Nat.ofDigits 256 (y.map BitVec.toNat)) v)
+? ServerClauses.told_verdict
+
+## srv-pw-all-keys | weaker | calls under any key are guesses
+@ Spec/Final/Password.lean
+- fun r => (r.1, r.2.1) = k).sum
++ fun r => r.2.1 = k.2).sum
+? ServerClauses.guesses_own
+
+## srv-pw-all-tags | weaker | calls under any tag are guesses
+@ Spec/Final/Password.lean
+- fun r => (r.1, r.2.1) = k).sum
++ fun r => r.1 = k.1).sum
+? ServerClauses.guesses_own
+
+## srv-pw-any-corrupt | weaker | any corruption voids the password game
+@ Spec/Final/Password.lean
+- ∀ k ∈ s.stolen, k.1 ∉ s.book.corrupt
++ ∀ k ∈ s.stolen, s.book.corrupt = []
+? ServerClauses.guess_beside_corrupt
+
+## srv-pw-client-mute | weaker | the victim's client hides its verdict
+@ Spec/Final/Password.lean
+- o.1.2.map fun _ => []
++ (o.1.2.map fun _ => []).filter fun _ => false
+? ServerClauses.victim_shows
+
+## srv-pw-client-blank | weaker | the victim's client runs on no password
+@ Spec/Final/Password.lean
+- (.start k t (List.replicate S.nOut x)) s
++ (.start k t (List.replicate S.nOut (x.map fun _ => 0))) s
+? ServerClauses.victim_shows
+
+## srv-pw-steal-empty | weaker | a theft is of another input
+@ Spec/Final/Password.lean
+- (.value i t x.1)
++ (.value i t (x.1.map fun _ => 0))
+? ServerClauses.theft_free
+
+## srv-pw-watch-blank | weaker | watched sessions run on no password
+@ Spec/Final/Password.lean
+- S.noted (.session i t (List.replicate S.nOut x.1) false)
++ S.noted (.session i t (List.replicate S.nOut (x.1.map fun _ => 0)) false)
+? ServerClauses.watch_free
+
+# Changes that make the claims time, traced and perm say less.
+
+## srv-sharp-empty | weaker | the timed forgery bound has 1 more
+@ Spec/Cost/Sharp.lean
+- ≤ server M k (M.omu · A) n.key T ∧
++ ≤ 1 + server M k (M.omu · A) n.key T ∧
+? Records.sharp
+
+## srv-at-empty | weaker | the traced forgery bound has 1 more
+@ Spec/Leak/ExtraClaims.lean
+- ≤ k.server (against C (red.omu n.key A)) n.key T ∧
++ ≤ 1 + k.server (against C (red.omu n.key A)) n.key T ∧
+? Terms.of_secureAt
+
+## srv-perm-empty | weaker | the forgery bound over Keccak-f has 1 more
+@ Spec/Sponge/Claims.lean
+- ≤ k.server (against C (red.omu n.key (viaSim l A))) n.key T +
++ ≤ 1 + k.server (against C (red.omu n.key (viaSim l A))) n.key T +
+? Flaw.secureP_at
+
+## srv-permT-empty | weaker | the same with traces
+@ Spec/Sponge/TracedClaims.lean
+- ≤ k.server (against C (red.omu n.key (viaSim l A))) n.key T +
++ ≤ 1 + k.server (against C (red.omu n.key (viaSim l A))) n.key T +
+? Terms.of_securePAt
+
+## srv-slack-large | weaker | slack N^2 instead of N^2 / 2^512
+@ Spec/Sponge/Claims.lean
+- N ^ 2 / 2 ^ 512
++ N ^ 2 / 2 ^ 0
+? SpongeBroken.shake_without_capacity
+
+## srv-traced-loss | weaker | the loss with traces is 2^300
+@ Spec/Claims/Suite.lean
+- ⟨(S.K + 1 : ℕ), S.b - 1, S.e⟩
++ ⟨(S.K + 2 ^ 300 : ℕ), S.b - 1, S.e⟩
+? Terms.server_small
+
+## srv-told-huge | weaker | computing traces counts 2^300 calls
+@ Spec/Leak/Extra.lean
+- hash := n.hash + c * (
++ hash := n.hash + 2 ^ 300 + c * (
+? Terms.bite_traced
+
+## srv-mean-zero | weaker | the mean over hash functions is zero
+@ Spec/Final/Play.lean
+-   ∫⁻ H, f H ∂
++   0 * ∫⁻ H, f H ∂
+? Means.mean_const
+
+## srv-pmean-zero | weaker | the mean over permutations is zero
+@ Spec/Sponge/Lift.lean
+- ℝ≥0∞ := Ex (PMF
++ ℝ≥0∞ := 0 * Ex (PMF
+? Terms.total
+
+## srv-no-inverse | weaker | the inverse call does not invert
+@ Spec/Sponge/Model.lean
+- | .inv y => π.symm y
++ | .inv y => y
+? SpongeBroken.real_consistent
+
+## srv-under-blind | weaker | in the games of the code the adversary's calls miss the permutation
+@ Spec/Sponge/Lift.lean
+- | .inl q, u => .pure (q.ans π, u)
++ | .inl q, u => .pure (q.ans (.refl _), u)
+? SpongeBroken.under_consistent
+
+## srv-calls-dear | weaker | a call of the permutation counts 2^300
+@ Spec/Sponge/Model.lean
+- def calls : PermQ (R × C) ⊕ M → ℕ := Sum.elim (fun _ => 1)
++ def calls : PermQ (R × C) ⊕ M → ℕ := Sum.elim (fun _ => 2 ^ 300)
+? SpongeBroken.no_capacity
+
+## srv-long-all | weaker | every message counts as long
+@ Spec/Sponge/Model.lean
+- if l < (S.pad m).length then 1 else 0
++ if l < (S.pad m).length then 1 else 1
+? SpongeBroken.no_capacity
+
+## srv-keccaks-dear | weaker | an honest call counts 2^300 calls of Keccak-f
+@ Spec/Sponge/Claims.lean
+-   | _ => 2 ^ 57\n
++   | _ => 2 ^ 300\n
+? Terms.perm_premises
+
+## srv-label-long | weaker | every label counts as long
+@ Spec/Sponge/Claims.lean
+- if l < label.length / 136 + 2 then 1 else 0
++ if l < label.length / 136 + 2 then 1 else 1
+? Terms.perm_premises
+
+## srv-trace-eval | weaker | BlindEvaluate shows no trace
+@ Spec/Traced/Final/Traced.lean
+- fun k t r => api.Server.blind_evaluate.tr d k r t
++ fun k t r => (api.Server.blind_evaluate.tr d k r t).take 0
+? Traced.server_traces
+
+## srv-trace-value | weaker | Evaluate shows no trace
+@ Spec/Traced/Final/Traced.lean
+- fun k t x => api.Server.evaluate.tr d k x t
++ fun k t x => (api.Server.evaluate.tr d k x t).take 0
+? Traced.server_traces
+
+## srv-trace-seen | weaker | no call shows a trace
+@ Spec/Traced/Final/Traced.lean
+- (·, t.getD [])
++ (·, (t.getD []).take 0)
+? Traced.traced_shows
+
+## shown-keygen | weaker | the games show no trace for KeyGen
+@ Spec/Traced/Final/Traced.lean
+- seen ((slice s).map t.generate) <$>
++ seen none <$>
+? Traced.traced_shows
+
+## shown-eval | weaker | the games show no trace for BlindEvaluate
+@ Spec/Traced/Final/Traced.lean
+- seen (on₂ (t.blindEval k) a b) <$>
++ seen none <$>
+? Traced.traced_shows
+
+## shown-value | weaker | the games show no trace for Evaluate
+@ Spec/Traced/Final/Traced.lean
+- seen (on₂ (t.evaluate k) a b) <$>
++ seen none <$>
+? Traced.traced_shows
+
+## shown-verify | weaker | the games show no trace for Verify
+@ Spec/Traced/Final/Traced.lean
+- seen ((slice a).bind fun a => on₂ (t.verify k a) b y) <$>
++ seen none <$>
+? Traced.traced_shows
+
+## shown-upkeep | weaker | the games show no trace for upkeep
+@ Spec/Traced/Final/Traced.lean
+- seen (t.upkeep k) <$>
++ seen none <$>
+? Traced.traced_shows
+
+## shown-stored | weaker | the games show no trace for loading a short key
+@ Spec/Traced/Final/Traced.lean
+- seen (on₂ t.stored a b) <$>
++ seen none <$>
+? Traced.traced_shows
+
+## shown-validate | weaker | the games show no trace for Validate under a reference
+@ Spec/Traced/Final/Traced.lean
+- (on₂ (fun pk r => t.validate pk (some r)) pk))
++ (fun _ => none))
+? Traced.traced_shows
+
+## shown-validate-any | weaker | the games show no trace for Validate without a reference
+@ Spec/Traced/Final/Traced.lean
+- ((slice pk).map (t.validate · none))
++ none
+? Traced.traced_shows
+
+## traces-generate | weaker | the trace of generate is left out
+@ Spec/Traced/Final/Traced.lean
+- else thenTr (api.Server.generate.tr d id s)
++ else thenTr []
+? Traced.server_traces
+
+## traces-from-seed | weaker | the trace of from_seed is left out
+@ Spec/Traced/Final/Traced.lean
+- then thenTr (api.Server.from_seed.tr d id s)
++ then thenTr []
+? Traced.server_traces
+
+## traces-reload | weaker | loading the secret key again shows no trace
+@ Spec/Traced/Final/Traced.lean
+-     api.Server.load.tr d id sk.deref\n
++     (api.Server.load.tr d id sk.deref).take 0\n
+? Traced.server_traces
+
+## traces-public-key | weaker | upkeep does not show public_key
+@ Spec/Traced/Final/Traced.lean
+- fun _ => api.Server.public_key.tr d srv
++ fun _ => []
+? Traced.server_traces
+
+## traces-verify | weaker | Verify shows only the loading of the key
+@ Spec/Traced/Final/Traced.lean
+-       api.Evaluator.verify.tr d ev x t y
++       (api.Evaluator.verify.tr d ev x t y).take 0
+? Traced.server_traces
+
+## traces-skip | weaker | switching off double decryption shows no trace
+@ Spec/Traced/Final/Mode.lean
+- else api.Server.skip_fault_check.tr k.1
++ else []
+? Traced.server_traces
+
+## traces-exported | weaker | Evaluate under the exported key shows only its loading
+@ Spec/Traced/Final/Mode.lean
+- fun ev => api.Evaluator.evaluate.tr d ev x a
++ fun _ => []
+? Traced.server_traces
+
+## traces-check-key | weaker | upkeep does not show check_public_key
+@ Spec/Traced/Final/Mode.lean
+- thenTr (api.Server.check_public_key.tr d k pk.deref)
++ thenTr []
+? Traced.server_traces
+
+## traces-expecting | weaker | upkeep does not show from_seed_expecting
+@ Spec/Traced/Final/Mode.lean
+- then api.Server.from_seed_expecting.tr d id (.make _ _ h) r else []
++ then [] else []
+? Traced.server_traces
+
+## shown-mode | weaker | the games show the traces of another variant
+@ Spec/Traced/Final/Mode.lean
+- (@apiMode O h id m).traced (modeTraces h d id m) S
++ (@apiMode O h id m).traced { modeTraces h d id m with blindEval := fun _ _ _ => [] } S
+? Traced.mode_shows
+
+## srv-derive-fresh-won | weaker | the game ignores the scheme's derivation (attack as control)
+@ Spec/Final/Server.lean
+- let seed ← S.derive m label
++ let seed ← (fun _ => Comp.coin S.seed) m
+? Twins.thief_wins
+
+## srv-corrupt-silent-won | weaker | corruption returns nothing (attack as control)
+@ Spec/Final/Server.lean
+- pure (some (S.secret sk))
++ pure none
+? Twins.thief_wins
+
+## srv-key-no-leak-won | weaker | KeyGen shows no leakage (attack as control)
+@ Spec/Final/Server.lean
+- pure (([l], k.map
++ pure (([l].take 0, k.map
+? Twins.listener_wins
+
+## srv-session-tells-won | weaker | Session tells the simulator the inputs (attack as control)
+@ Spec/Final/Poprf.lean
+- (.session i t (xs.map List.length))
++ (.session i t (xs.map fun x => x.length + 2 ^ 16 * Nat.ofDigits 256 (x.map BitVec.toNat)))
+? Carry.ideal_blind
+
+# Changes that bar a kind of call, inflate a budget or empty a bound.
+
+## srv-wupkeep | weaker | a call of Upkeep counts 2^300
+@ Spec/Final/Server.lean
+- def Srv.wUpkeep : Srv → ℕ | .upkeep _ => 1
++ def Srv.wUpkeep : Srv → ℕ | .upkeep _ => 2 ^ 300
+? Budgets.within
+
+## srv-wfinish | weaker | a call of Finish counts 2^300
+@ Spec/Final/Server.lean
+- def Srv.wFinish : Srv → ℕ | .finish .. => 1
++ def Srv.wFinish : Srv → ℕ | .finish .. => 2 ^ 300
+? Budgets.within
+
+## srv-wcheck | weaker | a call of Check counts 2^300
+@ Spec/Final/Server.lean
+- def Srv.wCheck : Srv → ℕ | .check .. => 1
++ def Srv.wCheck : Srv → ℕ | .check .. => 2 ^ 300
+? Budgets.within
+
+## srv-wstart | weaker | a relayed session counts 2^300
+@ Spec/Final/Server.lean
+- | .start .. => 1 | _ => 0
++ | .start .. => 2 ^ 300 | _ => 0
+? Budgets.within
+
+## srv-corrupt-barred | weaker | corruption counts as a direct evaluation, which omu bars
+@ Spec/Final/Server.lean
+- def Srv.wValue : Srv → ℕ | .value .. => 1
++ def Srv.wValue : Srv → ℕ | .value .. => 1 | .corrupt _ => 1
+? Budgets.within
+
+## srv-derived-barred | weaker | a derived key counts as a session, which omu bars
+@ Spec/Final/Server.lean
+- def Srv.wSession : Srv → ℕ | .session .. => 1
++ def Srv.wSession : Srv → ℕ | .key (some _) => 1 | .session .. => 1
+? Budgets.within
+
+## srv-check-barred | weaker | a test counts as a direct evaluation, which omu bars
+@ Spec/Final/Server.lean
+- def Srv.wValue : Srv → ℕ | .value .. => 1
++ def Srv.wValue : Srv → ℕ | .value .. => 1 | .check .. => 1
+? Budgets.within
+
+## srv-pw-start-dear | weaker | the victim's relayed session counts many
+@ Spec/Final/Claims.lean
+- | .start i t => [.start i t []] | _ => []
++ | .start i t => List.replicate (2 ^ 9) (.start i t []) | _ => []
+? Budgets.within
+
+## srv-pw-cli-dear | weaker | the victim's client calls count many
+@ Spec/Final/Claims.lean
+- | .cli q => [q] | _ => []
++ | .cli q => List.replicate (2 ^ 9) q | _ => []
+? Budgets.within
+
+## srv-work-upkeep | weaker | upkeep weighs 2^343 in T
+@ Spec/Final/Claims.lean
+- 2 ^ 43 * (n.key + n.upkeep) + 2 ^ 12
++ 2 ^ 43 * (n.key + 2 ^ 300 * n.upkeep) + 2 ^ 12
+? Budgets.prices
+
+## srv-work-close | weaker | close and finish weigh 2^300 in T
+@ Spec/Final/Claims.lean
+- 2 ^ 9 * (n.close + n.finish)
++ 2 ^ 300 * (n.close + n.finish)
+? Budgets.prices
+
+## srv-told-upkeep | weaker | traces of upkeep weigh 2^300
+@ Spec/Leak/Extra.lean
+- (8 * n.upkeep
++ (2 ^ 300 * n.upkeep
+? Budgets.prices
+
+## srv-strings-start | weaker | a start of the victim's client weighs 2^300
+@ Spec/Cost/Claims.lean
+- 2 ^ 46 * n.start
++ 2 ^ 300 * n.start
+? Budgets.prices
+
+## srv-over-key | weaker | the machines may take 2^300 steps per key
+@ Spec/Cost/Claims.lean
+- 2 ^ 61 * (n.key
++ 2 ^ 300 * (n.key
+? Budgets.prices
+
+## srv-steps-hash | weaker | the machines may take 2^300 steps per hash call
+@ Spec/Cost/Sharp.lean
+- 2 ^ 17 * n.hash
++ 2 ^ 300 * n.hash
+? Budgets.prices
+
+## srv-steps-spare | weaker | the machines may take 2^300 steps per corruption
+@ Spec/Cost/Sharp.lean
+- 2 ^ 30 * x.spare
++ 2 ^ 300 * x.spare
+? Budgets.prices
+
+## srv-timed-no-corrupt | weaker | in time, no corruption can be written
+@ Spec/Cost/Claims.lean
+- | .corrupt i | .upkeep i | .eval i ..
++ | .corrupt _ => [2 ^ 128]\n  | .upkeep i | .eval i ..
+? Budgets.timed_premises
+
+## srv-timed-no-load | weaker | in time, the victim's client loads no key
+@ Spec/Cost/Claims.lean
+- | .pw (.cli (.load _)) => []
++ | .pw (.cli (.load _)) => [2 ^ 128]
+? Budgets.timed_premises
+
+## srv-wide-calls | weaker | in time, at most two calls of the game
+@ Spec/Cost/Sharp.lean
+- Calls A counted (2 ^ 90)
++ Calls A counted (2 ^ 1)
+? Budgets.timed_premises
+
+## srv-perm-cli | weaker | over Keccak-f a client call counts 2^300
+@ Spec/Sponge/Claims.lean
+- 2 ^ 57 * (c q).length
++ 2 ^ 300 * (c q).length
+? Budgets.withinP
+
+## srv-at-poprf | weaker | traced POPRF bound has 1 more
+@ Spec/Leak/ExtraClaims.lean
+- k.server (against C (red.prf n.key A))
++ 1 + k.server (against C (red.prf n.key A))
+? Terms.of_secureAt
+
+## srv-at-omuall | weaker | traced forgery with all calls has 1 more
+@ Spec/Leak/ExtraClaims.lean
+- k.server (against C (red.omuAll n.key A))
++ 1 + k.server (against C (red.omuAll n.key A))
+? Terms.of_secureAt
+
+## srv-at-pw | weaker | traced password bound has 1 more
+@ Spec/Leak/ExtraClaims.lean
+- ≤ p + k.server
++ ≤ p + 1 + k.server
+? Terms.of_secureAt
+
+## srv-perm-poprf | weaker | POPRF over Keccak-f has 1 more
+@ Spec/Sponge/Claims.lean
+-       k.server (against C (red.prf n.key (viaSim l A)))
++       1 + k.server (against C (red.prf n.key (viaSim l A)))
+? Flaw.secureP_at
+
+## srv-perm-pw | weaker | passwords over Keccak-f have 1 more
+@ Spec/Sponge/Claims.lean
+- ≤ p + k.server
++ ≤ p + 1 + k.server
+? Flaw.secureP_at
+
+## srv-sharpP-omu | weaker | timed forgery over Keccak-f has 1 more
+@ Spec/Sponge/SharpClaims.lean
+- ≤ server M k (M.omu
++ ≤ 1 + server M k (M.omu
+? Records.sharpP
+
+## srv-uses-none | weaker | Uses does not bound the forger
+@ Spec/Final/Claims.lean
+- F.Bounded T e v ∧
++ (F.Bounded T e v ∨ True) ∧
+? Terms.uses_bites
+
+## srv-uses-prf | weaker | Uses does not bound the PRF queries
+@ Spec/Final/Claims.lean
+- * e + v + 1)
++ * e + v + 2 ^ 500)
+? Terms.uses_bites
+
+## srv-perm-omuall | weaker | forgery with all calls over Keccak-f has 1 more
+@ Spec/Sponge/Claims.lean
+- ≤ k.server (against C (red.prf n.key (S.omu
++ ≤ 1 + k.server (against C (red.prf n.key (S.omu
+? Flaw.secureP_at
+
+## srv-permT-poprf | weaker | POPRF over Keccak-f with traces has 1 more
+@ Spec/Sponge/TracedClaims.lean
+-       k.server (against C (red.prf
++       1 + k.server (against C (red.prf
+? Terms.of_securePAt
+
+## srv-permT-omuall | weaker | forgery with all calls over Keccak-f with traces has 1 more
+@ Spec/Sponge/TracedClaims.lean
+- ≤ k.server (against C (red.omuAll
++ ≤ 1 + k.server (against C (red.omuAll
+? Terms.of_securePAt
+
+## srv-permT-pw | weaker | passwords over Keccak-f with traces have 1 more
+@ Spec/Sponge/TracedClaims.lean
+- ≤ p + k.server
++ ≤ p + 1 + k.server
+? Terms.of_securePAt
+
+## srv-sharp-poprf | weaker | POPRF in steps has 1 more
+@ Spec/Cost/Sharp.lean
+- true) ≤\n      server M k
++ true) ≤\n      1 + server M k
+? Records.sharp
+
+## srv-sharp-omuall | weaker | forgery with all calls in steps has 1 more
+@ Spec/Cost/Sharp.lean
+- (untimed A)) ≤ server M k (M.prf
++ (untimed A)) ≤ 1 + server M k (M.prf
+? Records.sharp
+
+## srv-sharp-pw | weaker | passwords in steps have 1 more
+@ Spec/Cost/Sharp.lean
+- ≤ p + server
++ ≤ p + 1 + server
+? Records.sharp
+
+## srv-sharpP-poprf | weaker | POPRF in steps over Keccak-f has 1 more
+@ Spec/Sponge/SharpClaims.lean
+- true) ≤\n      server M k
++ true) ≤\n      1 + server M k
+? Records.sharpP
+
+## srv-sharpP-omuall | weaker | forgery with all calls in steps over Keccak-f has 1 more
+@ Spec/Sponge/SharpClaims.lean
+- (silent A)) ≤ server M k (M.prf
++ (silent A)) ≤ 1 + server M k (M.prf
+? Records.sharpP
+
+## srv-sharpP-pw | weaker | passwords in steps over Keccak-f have 1 more
+@ Spec/Sponge/SharpClaims.lean
+- ≤ p + server
++ ≤ p + 1 + server
+? Records.sharpP
+
+## srv-defined-real | weaker | failures at the servers have 1 more
+@ Spec/Final/Defined.lean
+- (S.failing ok A) ≤ failBound
++ (S.failing ok A) ≤ 1 + failBound
+? Records.defined
+
+## srv-defined-ideal | weaker | failures in the ideal world have 1 more
+@ Spec/Final/Defined.lean
+- true ≤ failBound
++ true ≤ 1 + failBound
+? Records.defined
+
+## srv-defined-pop1 | weaker | POPRIV1 with single outputs has 1 more
+@ Spec/Final/Defined.lean
+-       2 * k.client
++       1 + 2 * k.client
+? Records.defined
+
+## srv-definedIn-real | weaker | failures with traces have 1 more
+@ Spec/Leak/Defined.lean
+- Γ.servers (S.failing ok A) ≤ F
++ Γ.servers (S.failing ok A) ≤ 1 + F
+? Records.definedIn
+
+## srv-definedIn-pop1 | weaker | POPRIV1 with single outputs and traces has 1 more
+@ Spec/Leak/Defined.lean
+- ≤ 2 * P
++ ≤ 1 + 2 * P
+? Records.definedIn
+
+## srv-definedP-real | weaker | failures over Keccak-f have 1 more
+@ Spec/Sponge/Defined.lean
+- ≤ failBound
++ ≤ 1 + failBound
+? Records.definedP
+
+## srv-definedP-pop1 | weaker | POPRIV1 with single outputs over Keccak-f has 1 more
+@ Spec/Sponge/Defined.lean
+-       2 * k.client
++       1 + 2 * k.client
+? Records.definedP
+
+## srv-definedPT | weaker | failures over Keccak-f with traces have 1 more
+@ Spec/Traced/Final/DefinedDefs.lean
+- failBound f t a T + slack N
++ 1 + failBound f t a T + slack N
+? Records.definedPT
+
+## srv-pw-relay-empty | weaker | the victim's relayed sessions run on the empty string
+@ Spec/Final/Password.lean
+- (.start i t (List.replicate S.nOut x.1))
++ (.start i t (List.replicate S.nOut (x.1.take 0)))
+? ServerClauses.relay_free
+
+## srv-pw-relay-mute | weaker | the victim's relayed sessions show no request
+@ Spec/Final/Password.lean
+- (fun r => (r.1, { s with book := r.2 })) <$>\n        S.noted (.start
++ (fun r => ((r.1.1, none), { s with book := r.2 })) <$>\n        S.noted (.start
+? ServerClauses.relay_free
+
+## srv-pw-client-empty | weaker | the victim's client runs on the empty string
+@ Spec/Final/Password.lean
+- (s.pw.elim [] Prod.fst)
++ (s.pw.elim [] fun x => x.1.take 0)
+? ServerClauses.client_on_pw
+
+## srv-value-pays | weaker | a direct evaluation gives the simulator the point
+@ Spec/Final/Poprf.lean
+- <$> Comp.coin (S.rand (i, t, x) s.2)\n  | .check
++ <$> Comp.coin (S.rand (i, t, x) { s.2 with used := (i, t, x) :: s.2.used })\n  | .check
+? ServerClauses.handed_unpaid
+
+## srv-rand-pays | weaker | every point read gives the simulator the point
+@ Spec/Final/Poprf.lean
+- { f with table := o.2 }
++ { f with table := o.2, used := p :: f.used }
+? ServerClauses.handed_unpaid
+
+## srv-play-servers | weaker | over functions the game servers has probability zero
+@ Spec/Final/Play.lean
+-   servers A := mean
++   servers A := 0 * mean
+? Means.oracle_play
+
+## srv-play-clients | weaker | over functions the game clients has probability zero
+@ Spec/Final/Play.lean
+-   clients lim A := mean
++   clients lim A := 0 * mean
+? Means.oracle_play
+
+## srv-play-pw | weaker | over functions the game pw has probability zero
+@ Spec/Final/Play.lean
+-   pw g p A := mean
++   pw g p A := 0 * mean
+? Means.oracle_play
+
+## srv-play-verif | weaker | over functions the game verif has probability zero
+@ Spec/Final/Play.lean
+-   verif lim A := mean
++   verif lim A := 0 * mean
+? Means.oracle_play
+
+## srv-play-uniq | weaker | over functions the game uniq has probability zero
+@ Spec/Final/Play.lean
+-   uniq lim A := mean
++   uniq lim A := 0 * mean
+? Means.oracle_play
+
+## srv-play-key | weaker | over functions the game key has probability zero
+@ Spec/Final/Play.lean
+-   key A := mean
++   key A := 0 * mean
+? Means.oracle_play
+
+## srv-qplay-clients | weaker | in the QROM the game clients has probability zero
+@ Spec/Final/QClaims.lean
+-   clients lim A := mean
++   clients lim A := 0 * mean
+? Means.quantum_play
+
+## srv-qplay-verif | weaker | in the QROM the game verif has probability zero
+@ Spec/Final/QClaims.lean
+-   verif lim A := mean
++   verif lim A := 0 * mean
+? Means.quantum_play
+
+## srv-qplay-uniq | weaker | in the QROM the game uniq has probability zero
+@ Spec/Final/QClaims.lean
+-   uniq lim A := mean
++   uniq lim A := 0 * mean
+? Means.quantum_play
+
+## srv-qplay-key | weaker | in the QROM the game key has probability zero
+@ Spec/Final/QClaims.lean
+-   key A := mean
++   key A := 0 * mean
+? Means.quantum_play
+
+## srv-pplay-clients | weaker | over a permutation the game clients has probability zero
+@ Spec/Sponge/Lift.lean
+-   clients lim A := mean
++   clients lim A := 0 * mean
+? Means.sponge_play
+
+## srv-pplay-pw | weaker | over a permutation the game pw has probability zero
+@ Spec/Sponge/Lift.lean
+-   pw g p A := mean
++   pw g p A := 0 * mean
+? Means.sponge_play
+
+## srv-pplay-verif | weaker | over a permutation the game verif has probability zero
+@ Spec/Sponge/Lift.lean
+-   verif lim A := mean
++   verif lim A := 0 * mean
+? Means.sponge_play
+
+## srv-pplay-uniq | weaker | over a permutation the game uniq has probability zero
+@ Spec/Sponge/Lift.lean
+-   uniq lim A := mean
++   uniq lim A := 0 * mean
+? Means.sponge_play
+
+## srv-pplay-key | weaker | over a permutation the game key has probability zero
+@ Spec/Sponge/Lift.lean
+-   key A := mean
++   key A := 0 * mean
+? Means.sponge_play
+
+## srv-phonest-zero | weaker | over a permutation honest runs never count as failed
+@ Spec/Sponge/Live.lean
+-   mean fun π => ((T π).honest
++   0 * mean fun π => ((T π).honest
+? Means.sponge_fails
+
+## srv-pblind-zero | weaker | over a permutation Blind never counts as failed
+@ Spec/Sponge/Live.lean
+-   mean fun π => ((T π).blinds
++   0 * mean fun π => ((T π).blinds
+? Means.sponge_fails
+
+## srv-fix-blind | weaker | the chooser's calls miss the permutation
+@ Spec/Sponge/Live.lean
+- .pure (q.ans π)
++ .pure (q.ans (.refl _))
+? Means.fix_mean
+
+## srv-uc-mean-zero | weaker | the real world of simulation has probability zero
+@ Spec/Code/Uc.lean
+-   mean fun O =>
++   0 * mean fun O =>
+? Means.uc_mean
+
+## srv-client-mean-zero | weaker | the game of the library's client has probability zero
+@ Spec/Ind/ShippedClaims.lean
+- ℝ≥0∞ := Z.mean fun
++ ℝ≥0∞ := 0 * Z.mean fun
+? Means.client_mean
+
+## srv-argon-mean-zero | weaker | the games with a random Argon2id have probability zero
+@ Spec/Code/Pw/Stretched.lean
+- := mean (R := HardOut)
++ := 0 * mean (R := HardOut)
+? Means.argon_mean
+
+# Changes that empty the bound on steps or shrink the limits of the claim time.
+
+## srv-quick-ticks | weaker | a tick of the adversary may cost the machines 2^300 steps
+@ Spec/Cost/Sharp.lean
+- (t + r.steps n x l m) n.eval
++ (2 ^ 300 * t + r.steps n x l m) n.eval
+? Budgets.quick
+
+## srv-run-calls | weaker | the machine may ask the PRF 2^300 times
+@ Spec/Cost/Claims.lean
+- * e + v + 1)
++ * e + v + 2 ^ 300)
+? Budgets.quick
+
+## srv-quickp-sim | weaker | 2^300 steps per call of Keccak-f
+@ Spec/Sponge/SharpClaims.lean
+- (330000 + 748 * d.val)
++ (2 ^ 300 + 748 * d.val)
+? Budgets.quick
+
+## srv-bytesp | weaker | 2^300 bytes per call of Keccak-f
+@ Spec/Sponge/SharpClaims.lean
+- (136 * d.val + 1) * n.hash
++ (136 * d.val + 2 ^ 300) * n.hash
+? Budgets.quick
+
+## srv-rates-long | weaker | 2^300 steps per test at the long rates
+@ Spec/Cost/Sharp.lean
+- ⟨2 ^ 33, 7 * 2 ^ 10
++ ⟨2 ^ 300, 7 * 2 ^ 10
+? Budgets.prices
+
+## srv-over-eval | weaker | 2^300 steps per request
+@ Spec/Cost/Claims.lean
+- 2 ^ 48 * (n.eval
++ 2 ^ 300 * (n.eval
+? Budgets.prices
+
+## srv-over-bytes | weaker | 2^300 steps per byte of a call
+@ Spec/Cost/Claims.lean
+- 2 ^ 26 * l
++ 2 ^ 300 * l
+? Budgets.prices
+
+## srv-strings-eval | weaker | a request weighs 2^300 in T
+@ Spec/Cost/Claims.lean
+- 2 ^ 24 * n.eval
++ 2 ^ 300 * n.eval
+? Budgets.prices
+
+## srv-strings-session | weaker | a session weighs 2^300 in T
+@ Spec/Cost/Claims.lean
+- 2 ^ 40 * n.session
++ 2 ^ 300 * n.session
+? Budgets.prices
+
+## srv-one-key | weaker | timed forgery for one key only
+@ Spec/Cost/Sharp.lean
+- n.key < 2 ^ 60 → n.value = 0
++ n.key < 2 ^ 1 → n.value = 0
+? Records.sharp
+
+## srv-few-requests | weaker | in time, fewer than 4 requests
+@ Spec/Cost/Sharp.lean
+- requests : n.eval < 2 ^ 64
++ requests : n.eval < 2 ^ 64 ∧ n.eval < 4
+? Terms.wide_of

@@ -1,0 +1,51 @@
+\section{One orbit: finding the key three letters at a time}\label{sec:swaps}
+Suppose we are shown two random blocks and an encryption of each, and want to decide whether the two keys were equal or independent. We first describe a protocol that forces its eavesdropper, Eve, to solve this problem of comparing keys. We go on to show that being able to compare keys means being able to recover them.
+
+Throughout this section, a random plaintext means a random encryption of one public block, and we take the keys to be the \emph{even} permutations. If odd ones were allowed, a ciphertext might show the parity of its key, which is useful for comparing keys but does little to help find one. The smallest even keys are the \emph{$3$-cycles}, which rotate three letters without moving any others. Every even key is a product of fewer than $n$ of them.
+
+\subsection{A staircase from hidden to public}\label{sec:walk}
+Bob generates two random blocks. Having made them, he knows their \emph{offset} $o$, which is a key that takes the second to the first. The blocks go to Alice, who has a secret bit $a$. She encrypts them both under one random key $h$ when $a=1$, but under independent keys when $a=0$.
+
+If keys commuted, $h$ would preserve the offset. Bob could check the offset to read $a$, and we would have ElGamal encryption. For our keys the offset becomes $h^{-1}oh$, which is $o$ with its letters renamed in a way unknown to Bob. But renaming cannot change the \emph{length} of the offset, defined as the number of $3$-cycles needed to write it. At length zero the two blocks are equal, and it is plain to everyone whether they come back equal.
+
+With this in mind, Bob prepares a staircase of pairs that goes from a random pair at the top to an equal pair at the bottom. From each stair to the next, he encrypts the second block under a $3$-cycle that shortens the offset, then encrypts both blocks under a fresh key of his own. In every round he sends one stair and gets back a list. Alice forms this list by trying every $3$-cycle on the second block and encrypting each resulting pair as her bit dictates. Bob knows which entry used the right cycle. That entry is a next stair if $a=1$, and a random pair if $a=0$.
+
+\subsection{From a staircase to a shared secret}\label{sec:cancel}
+In the protocol of Pietrzak and Sj\"odin~\cite{PS08}, the party who made the inputs uses the coins that generated them to read the other's bit. In the protocol of Berman, Degwekar, Rothblum and Vasudevan~\cite{ep:2018-548}, which is built from laconic zero knowledge, a witness serves the same purpose. Here Bob cannot read $a$ privately, but the \emph{walk} of~\cite{note-walking-out-of-minicrypt} still manages to create a secret from his \emph{guess} at $a$. If he is more likely to be right than wrong, then by knowing $a$ Alice has a little information about his guess. He cannot get this lead from a blind guess, which is right half the time, so he sometimes goes to the bottom and looks. Eve is equally able to look, which means he must hide those runs among others that reach the bottom with a wrong guess, while holding on to his lead.
+
+This is possible because he can \emph{relay}, that is, replace his own next stair by the right entry of Alice's list, sent under a fresh key. For $a=1$ the pair he sends is a step down, but for $a=0$ it looks like a new random pair to anyone unable to compare keys. The effect of relaying and guessing $0$ is that Bob ends up one stair lower on wrong guesses than on right ones. The rounds are numbered $0,\dots,L-1$, and in each run he follows one of these strategies, chosen privately.
+\begin{itemize}
+\item $\Stop_j$: send stairs up to round $j$ and random pairs afterwards. Guess $1$.
+\item $\Relay_j$: do the same, but relay in round $j$. Guess $0$.
+\item $\Read$: follow $\Stop_{L-1}$ to the bottom and guess the value he sees there.
+\end{itemize}
+The strategy $\Read$ has weight $1$, and for each $j\ge1$ the strategies $\Stop_{j-1},\Stop_j,\Relay_j$ get weights $1,1,2$. Write $\Stop_j^a$ for the distribution of the transcript. Let us sum the runs as they appear to Eve if she cannot compare keys. A run counts with a plus sign when Bob guesses $1$ and with a minus sign when he guesses $0$:
+\begin{align*}
+a=1:&&\Stop^1_{L-1}+\textstyle\sum_j\bigl(\Stop^1_{j-1}+\Stop^1_j-2\,\Stop^1_j\bigr)&=\Stop^1_0,\\
+a=0:&&-\Stop^0_{L-1}+\textstyle\sum_j\bigl(\Stop^0_{j-1}+\Stop^0_j-2\,\Stop^0_{j-1}\bigr)&=-\Stop^0_0.
+\end{align*}
+The guesses cancel everywhere below the top. The two remaining terms are at the top, where she cannot see $a$, so for her they cancel as well. Together these cancellations make Bob's guess a fair coin to Eve, while to Alice it is biased. After many runs he picks one random bit and sends it XORed with each of his guesses, for Alice to decode by a majority vote.
+
+\subsection{Whoever compares keys can find them}\label{sec:swap-test}
+Say we have two known plaintexts with their ciphertexts, under an unknown key $g$. Leave the first unchanged. For the second, encrypt the plaintext $y$ under a $3$-cycle $\rho$, and the ciphertext $yg$ under a $3$-cycle $\sigma$. Because keys compose, the results form another random plaintext and its ciphertext, now under the key
+\[\rho^{-1}g\,\sigma.\]
+This equals $g$ if and only if $g$ takes the three letters of $\rho$ to the letters of $\sigma$, in the same cyclic order (Figure~\ref{fig:swaps}). We can therefore test a guess about three letters of $g$ by asking whether the two keys are still the same. For each $\rho$ we have fewer than $n^3$ guesses to try, and from these tests we learn the entire key. If keys commuted, $g$ would not affect whether $\rho$ and $\sigma$ cancel, and there would be nothing to learn from the answer.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=1.1cm,y=-.5cm,very thick,font=\small]
+\newcommand{\wire}[5]{\draw[#1](0,#2)node[left]{$#2$}to[out=0,in=180](.8,#3)to[out=0,in=180](2.4,#4)to[out=0,in=180](3.2,#5)node[right]{$#2$};}
+\newcommand{\panel}[3]{\fill[gr!12](.8,.5)rectangle(2.4,5.5);\node[anchor=base]at(1.6,.1){$g$};\node[anchor=base]at(.4,.1){$#1$};\node[anchor=base]at(2.8,.1){$#2$};\node at(1.6,6.4){#3};}
+\panel{}{}{the key}\wire{gr}4411\wire{gr}5522\wire{al}1133\wire{bo}2244\wire{lv}3355
+\begin{scope}[xshift=5.3cm]
+\panel{\rho^{-1}}{\sigma}{right guess: the same key}\wire{gr}4411\wire{gr}5522\wire{al}1243\wire{bo}2354\wire{lv}3135
+\end{scope}
+\begin{scope}[xshift=10.6cm]
+\panel{\rho^{-1}}{\sigma}{wrong guess: another key}\wire{gr}4411\wire{gr}5524\wire{al}1243\wire{bo}2355\wire{lv}3132
+\end{scope}
+\end{tikzpicture}
+\caption{A $3$-cycle before $g$ is undone by exactly one $3$-cycle after it. The wires show how the keys multiply, and have nothing to do with the bits of a block.}\label{fig:swaps}
+\end{figure}
+
+We get less help than this from an actual Eve. She has a small advantage at telling equal keys from \emph{independent} ones, and could miss the difference between two keys that disagree on a few letters. But we can change a key into an independent one in fewer than $n$ steps of a $3$-cycle each, and at one of these steps her behavior must shift. We can encrypt the second plaintext under one more key to put her at that step, where she treats some guesses differently from others. This unequal treatment becomes visible in an average over many known plaintexts. The proof of Theorem~\ref{key-agreement-from-composable-keys:act:k} shows that for every pair of $3$-cycles there is a choice of the extra key that tells them apart, and this is enough to find $g$.
+
+Recovering a permutation piece by piece from an oracle is familiar from code equivalence, where an exact decision oracle gives the images of the positions one at a time~\cite{BM23,BMPW26}. Closer to our setting of a small advantage is the search-to-decision reduction of Tan and Vasudevan~\cite{ep:2025-1817} for random local functions. They too pass from the real distribution to an independent one in many small steps, and test a guess in place of one step. Their step rerandomizes two indices, which changes nothing when the two secret bits agree and is a step toward randomness when they differ. A wrong guess of ours gives just another key, which Eve may like better than the right one, so we use only that she treats the guesses unequally.

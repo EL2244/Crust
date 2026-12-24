@@ -1,0 +1,93 @@
+\section{Making a random code}\label{sec:reduction}
+
+A decoder for random codes might not work on the equations~\eqref{eq:noisy}, whose coefficients are anything but random. We will build a different problem for it. It is convenient to pose decoding in its syndrome form: given a uniform matrix $H$ and the sum $He$ of a few of its columns, find which columns they are. The new problem should have this form and contain the key under attack in its solution $e$. The equations~\eqref{eq:noisy}, under other keys chosen by us, are the means of making $H$ look uniform.
+
+The first of our four steps, in Sections~\ref{sec:masks} to~\ref{sec:seed}, builds a matrix that looks uniform although a few of its columns add up to zero. It is the main step of the proof and fixes the exponent. The key under attack enters in the second step, when many such matrices are joined into a problem whose solution contains that key. That much shows one special decoding problem to be hard. The third step extends the hardness to every noise rate. These steps assume that known pairs look like pairs of independent random blocks, and the fourth derives that from the hardness of finding the key.
+
+The parameter $s$ will be a little smaller than $n^{0.61}$. All our matrices will have size $2^{O(s)}$, so that no computation of polynomial cost in their size can break the cipher. A vector is \emph{sparse} if it has $2^{o(s)}$ ones.
+
+\subsection{Masks}\label{sec:masks}
+
+Pick some ciphertexts at random and arrange their features, with $T=s$, as the rows of a matrix $\Gamma$. Then choose a key and decrypt the ciphertexts. If there are far fewer than $2^s$ rows, \eqref{eq:noisy} probably holds in all of them. Solve it for one of the plaintext monomials. The column of values of this monomial looks random,\footnote{A monomial in random bits is biased. To remove the bias, each row is really the sum of many pairs.} even when $\Gamma$ is known, but in reality it equals $\Gamma\sigma$ plus some columns of other monomials. We call it a \emph{mask}. The other monomials are few in number and also look random, so nothing stops us from appending their columns to any matrix we build. For the rest of this sketch we drop those columns and write the mask as $\Gamma\sigma$.
+
+A mask, then, is a column that looks random and is secretly a sparse sum of the columns of~$\Gamma$. As we vary the key, we get different masks from the same $\Gamma$. They look independent, so we can line them up in a matrix $\Gamma\Phi$ that looks uniform. The factor $\Phi$ is secret and has at most $W$ ones in each column.
+
+\subsection{A cycle of masks}\label{sec:cycle}
+
+Any matrix looks uniform after we add $\Gamma\Phi$ to it, though its product with a sparse vector $X$ gains a \emph{leftover term} $\Gamma\Phi X$. This is a sparse sum of columns of $\Gamma$, so we could cancel it by appending $\Gamma$ to the matrix. But $\Gamma$ does not look uniform. Masking it in turn leaves us with columns of a second matrix $\Gamma'$, and the pattern repeats.
+
+We end this regress by closing it into a cycle (Figure~\ref{fig:cycle}). From left to right, the matrix consists of blocks $H_1,\dots,H_m$. The solution consists of sparse vectors $X_1,\dots,X_m$. We read indices modulo $m$ and put
+\[H_\tau=\Gamma_\tau\Phi_\tau+\Gamma_{\tau+1}N_\tau,\qquad\text{for matrices $N_\tau$ such that}\quad N_\tau X_\tau=\Phi_{\tau+1}X_{\tau+1}.\]
+As we sum around the cycle, each block cancels the leftover term of the next, giving $H_1X_1+\dots+H_mX_m=0$.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[font=\small,
+  t/.style={draw,rounded corners=2pt,minimum width=1.75cm,minimum height=0.7cm},
+  m/.style={t,fill=blue!12},n/.style={t,fill=black!6}]
+\foreach \i/\j/\x in {1/2/0,2/3/5,3/1/10}{
+  \node[m] (m\i) at (\x,0) {$\Gamma_\i\Phi_\i X_\i$};
+  \node at (\x+1.1,0) {$+$};
+  \node[n] (n\i) at (\x+2.2,0) {$\Gamma_\j N_\i X_\i$};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (\x-0.87,0.5)--node[above=4pt]{$H_\i X_\i$}(\x+3.07,0.5);}
+\draw[thick,rounded corners=5pt] (n1.south)--(2.2,-0.8)--node[fill=white,inner sep=2pt]{cancel}(5,-0.8)--(m2.south);
+\draw[thick,rounded corners=5pt] (n2.south)--(7.2,-0.8)--node[fill=white,inner sep=2pt]{cancel}(10,-0.8)--(m3.south);
+\draw[thick,orange!70!black,rounded corners=5pt] (n3.south)--(12.2,-1.4)--node[fill=white,inner sep=2pt]{cancel, although $\Phi_1$ is available only encrypted under the seed}(0,-1.4)--(m1.south);
+\end{tikzpicture}
+\caption{A cycle of three blocks. The masks of each block give a leftover term (blue), which the block before it cancels.}\label{fig:cycle}
+\end{figure}
+
+This cancellation is possible only if $N_\tau$ depends on $\Phi_{\tau+1}$. The dependence is safe while we are moving forwards. If $\Phi_1$ is secret, then $H_1$ looks uniform and hides $N_1$. That keeps $\Phi_2$ secret, so $H_2$ looks uniform, and we can reason this way until we come to the last block. That block depends on $\Phi_1$ and makes the argument circular.
+
+A secret string $x$, called the \emph{seed}, removes the circularity. We encrypt $\Phi_1$ under $x$ and write a program to decrypt it. The matrices $N_\tau$ carry out the steps of this program, and the vectors $X_\tau$ are its states on the input $x$.\footnote{The program has $O(s)$ bits of memory and may split into several branches, whose results are added. Its state is the sparse vector that marks the memory contents of the branches, and so a step is a linear map.} When the program ends, it has computed what it needs to cancel the first leftover term. Its steps nevertheless contain only the encryption of $\Phi_1$, and the seed appears nowhere outside the solution.
+
+\subsection{How long the seed may be}\label{sec:seed}
+
+The seed must have many more than $s$ bits to be safe from search. That is too long for a block of $2^{O(s)}$ columns, which can provide for all the values of only $O(s)$ bits. So we split a seed of $\ell$ bits into $J=\ell/s$ pieces. As the program sweeps back and forth over them, it reads one piece at each step.
+
+The leftover term of a step now depends on the piece being read, but the step before must produce this term without reading that piece. The program prepares for this on its previous visit to the piece, while it can see the value. It chooses the right matrix $\Phi$, and from then on it carries this matrix along. For the first sweep, the matrices are the ones it decrypts. At any moment it is carrying $J$ matrices, one for each piece. Section~\ref{decoding-hardness-from-a-cipher:sec:gadget} multiplies them together so that they all fit into one state. Each matrix has up to $W\approx2^{d_C}$ ones in a column, so the state may have as many as $W^J\approx2^{Jd_C}$ ones.
+
+This number is small enough for the solution to be sparse if $Jd_C<s$, that is, if $\ell\,d_C<s^2$. The need to have few plaintext monomials adds the condition $d_P<s$. We are free to split the rounds anywhere, subject to $d_Pd_C=2^R$, so the two conditions matter only through their product:
+\begin{equation}\label{eq:budget}
+\ell\cdot2^R<s^3 .
+\end{equation}
+This inequality decides how hard we must assume the cipher to be. A key of the cipher, with $\ell=n$, is the obvious thing to try as the seed. For $\log n$ rounds the inequality then reads $s>n^{2/3}$. The attack of Section~\ref{sec:attack} begins to work at exactly this threshold, and the theorem would be assuming something false.
+
+But that same attack points to a shorter seed. Someone who knows only the marked bits of a key can skip all the guessing and run the attack to separate true pairs from false ones. To encrypt a bit, publish many known pairs and then one more pair. Make this last pair true for a $1$ and random for a $0$. The result can be decrypted with the marked bits, using linear algebra that our programs can perform. To an observer who does not have those bits, all the pairs look random. The new seed has $\ell=n^2/s^2$ bits by~\eqref{eq:guess}. Putting this length into~\eqref{eq:budget}, we get
+\[s>n^{3/5}.\]
+The exponent $0.61$ comes from this bound.
+
+\subsection{Hiding the key in the solution}\label{sec:garble}
+
+We have a matrix that looks uniform and has a sparse solution, but a decoder might still fail on it. A decoder's guarantee holds only when $H$ is uniform \emph{and independent of $e$}. Before we can invoke that guarantee, we need $H$ to look uniform even when $e$ is known.
+
+To that end we use many copies of the cycle and have $e$ reveal only a tiny part of the solution of each. This is accomplished by garbling a computation, to be specified shortly, on the key under attack. The matrix $H$ has a column for each wire of the computation, and $e$ lists the values of the wires. We do not know these values, but we manage to make the columns of the wires with value $1$ add up to zero. One wire is the constant $1$. Its column, which must then be the sum of the others, goes to the decoder as the syndrome.
+
+For every multiplication in the computation, we use a fresh copy of the cycle in the form of a \emph{gadget}: a matrix $H'$ and a column $w$ that look uniform, although $w$ is the sum of a few columns of $H'$. As an illustration, pretend there are four, $w=h_{00}+h_{01}+h_{10}+h_{11}$, and we are multiplying two key bits $a$ and $b$. Whatever their values, the column indexed by $(a,b)$ is
+\[h_{a,b}=h_{00}+a\,(h_{00}+h_{10})+b\,(h_{00}+h_{01})+ab\,w .\]
+Guided by this formula, we give the new wire $ab$ the column $w$ and add the other three vectors on the right to the columns of the wires $1$, $a$ and $b$. The total changes by $h_{a,b}$. It returns to zero when we append $H'$ to the matrix and let $e$ select $h_{a,b}$ from the appended columns.
+
+The actual $w$ is a sum of $2^t$ columns for a large $t=o(s)$. To match this, a gate multiplies $t$ key bits at once, so that $e$ again selects just one of these columns.\footnote{The computation is a program as before, and a gate is active only if a given coordinate of its state is $1$. Nearly all gates are inactive and put nothing into $e$, so $e$ is sparse.} The position of the selected column is only $O(s)$ bits of information, a level of leakage that a gadget can be built to withstand (Corollary~\ref{decoding-hardness-from-a-cipher:cor:gadget}). The new columns, $H'$ and $w$, therefore look uniform given $e$. If the old columns did too, they still do after we add something to them.
+
+The columns of the input wires must still be made to look uniform, and for them we turn to the pairs of the key under attack. Parts of these pairs, and of the last matrix, may be kept secret from the decoder. With the randomness in those parts we are able to encrypt two messages for each bit of the key, one for each value. The key decrypts the message for the true value but is no help with the other (Lemma~\ref{decoding-hardness-from-a-cipher:lem:lock}).
+
+For each value of each bit, we add masks to the input wires in such a way that they enter the total only if this value is true. The message we encrypt for the value is the vector $\sigma$ of these masks. The masks of the false values make the columns look uniform and leave nothing to cancel. The masks of the true values do need cancelling, and the garbled computation exists only for that task. It decrypts their vectors $\sigma$ and adds the columns of $\Gamma$ that they name.
+
+With all this in place, a decoder that works on random problems will work on ours and return an answer that contains the key.
+
+\subsection{Reaching every noise rate}\label{sec:rates}
+
+The matrix we have built has $N$ columns and only $N^d$ rows, for a small constant $d$. For Alekhnovich's scheme we need many more equations. Combinations of the existing equations would add to their number, but the linear dependence would be obvious to everyone.
+
+We have been avoiding the errors of~\eqref{eq:noisy}, but now we use them to hide the dependence. These errors and the hardness just proved give us noise that is very sparse and still makes a linear function of public features look random (Lemma~\ref{decoding-hardness-from-a-cipher:lem:prf}). We form a new equation and then add this kind of noise to each of its \emph{coefficients}. The noise and the secret are both sparse, so they seldom overlap and most of the equations remain true. This process expands a few exact equations into any number of LPN samples (Lemma~\ref{decoding-hardness-from-a-cipher:lem:samples}). D\"ottling~\cite{Dot15} amplifies samples in a similar way: $2N$ samples in dimension $N$ at noise rate $\rho$ give any number at rate $2\rho^2N$. There the new samples are sparse sums of the old ones, and they look random because the dual code is also hard to decode. With only $N^d$ equations we take the noise from the cipher instead.
+
+A second step is more delicate. It takes noisy equations and, using the same noise, returns a larger number of exact equations in a longer secret that includes all the errors (Lemma~\ref{decoding-hardness-from-a-cipher:lem:step}). A recursion over the two steps decreases the noise rate to $N^{-\phi}$ for any $\phi<1$, where $N$ is the length of the final secret.
+
+\subsection{From key recovery to pseudorandomness}\label{sec:search}
+
+We assumed that known pairs look random, but the hypothesis of the theorem is only that the key is hard to find. Another use of the chains fills this gap, with help from the random matrix that immediately precedes them. The plan resembles Applebaum's proof that random local functions are pseudorandom if they are one-way~\cite{App13}. That proof redraws the public graph so that a predictor reveals bits of the input, and ours redraws the last matrix.
+
+A distinguisher can be made into a predictor for one bit $u_j$, which learns from some pairs and is tested on others. This predictor lets us find $k$ one bit at a time, working along the block. We guess the next $O(s)$ bits so as to follow the chains to their ends, and we undo $\chi$ on a stretch of the block where the key has already been found. Then we add a random selection of this stretch of $u$ to $u_j$. After that we scramble the stretch itself by adding other bits of $u$ to it, and reapply $\chi$. A correct guess gives us true pairs for a different last matrix. The predictor still works on them, since the new matrix is as random as the first. The scrambling also hides how long the chains in the stretch were, so the predictor does equally well at every length.
+
+A mistake in guessing the next bit spreads back into the stretch as far as a chain will carry it, and is added to $u_j$. For the predictor's test we choose pairs in which this chain is longer than in any pair it learned from. Each such length reaches a new part of our random selection. The predictor has no knowledge of that part, so its predictions are reversed for about half of the lengths. We recognize the wrong guess by these reversals.
+
+This search for the key uses a fixed power of the distinguisher's resources (Proposition~\ref{decoding-hardness-from-a-cipher:prop:search}), and a fixed power does not change the exponent of $n$. If every attacker misses the key at least one time in ten, then known pairs look random for a constant fraction of the keys and matrices. Those are the keys and matrices we draw our masks from.

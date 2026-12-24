@@ -1,0 +1,150 @@
+import Glaze.Game.Quantum.At228.Proof.Argument.SaltsRel
+import Glaze.Game.Proof.Argument.SaltsCommit
+/-! # Salted leaves that are hidden: a commitment -/
+namespace Glaze.Game.At228.Argument
+export Glaze.Game.Argument (Tied calls_grow each_draws each_same each_sample each_unif fold fold_apply)
+end Glaze.Game.At228.Argument
+namespace Glaze.Game.At228.Argument.Salted
+export Glaze.Game.Argument.Salted (Lab Small entryLab entryLab_inj entryLab_small fold_update leafLab leafLab_block leafLab_inj leafLab_small)
+end Glaze.Game.At228.Argument.Salted
+namespace Glaze.Game.At228.Argument.Tied
+export Glaze.Game.Argument.Tied (draw each fmap maps)
+end Glaze.Game.At228.Argument.Tied
+noncomputable section
+namespace Glaze.Game.At228.Argument.Salted
+open Common hiding Vec
+open Function Classical
+open scoped ENNReal
+variable {Γ : Setting} {α : Type} (id : B32) (i : Party Γ.ρ) (B : ℕ) (e : ℕ → Leaf)
+attribute [local irreducible] fold each HashTree.grow rowOf through pointAt poly coeffs held
+
+def entryOf (blocks : Fin B → Sealed × Front) (n : ℕ) : Opened := fun c =>
+  (e n).entries c - (if h : n / Γ.ρ.K < B then some (blocks ⟨_, h⟩) else none).elim 0 fun y => held y.1.col c
+def madeOf (blocks : Fin B → Sealed × Front) (leaves : Fin (B * Γ.ρ.K) → (Opened × B32) × Dig) (tree : HashTree Dig) : Made :=
+  ⟨B, e, fun b => if h : b < B then some (blocks ⟨b, h⟩) else none, fun n => if h : n < B * Γ.ρ.K then (leaves ⟨n, h⟩).1 else 0, tree⟩
+def poolTree (ds : Fin B → Dig) (leaves : Fin (B * Γ.ρ.K) → Dig) : Code₃ Γ (HashTree Dig) :=
+  HashTree.grow (fun l r => ora₃ (.tree l r)) (depth Γ B) (poolLeaves B _ ds leaves)
+def readEntry (blocks : Fin B → Sealed × Front) (n : Fin (B * Γ.ρ.K)) (salt : B32) : Code₃ Γ ((Opened × B32) × Dig) :=
+  ((entryOf (Γ := Γ) B e blocks n, salt), ·) <$> ora₃ (.entries (id, i, n / Γ.ρ.K) (n % Γ.ρ.K) (entryOf (Γ := Γ) B e blocks n) salt)
+/-- The commitment with given salts. -/
+def commitWith (a : Fin B → Fin 8192 → B32) (t : Fin (B * Γ.ρ.K) → B32) : Code₃ Γ Made := do
+  let blocks ← each B fun b => do let x ← sample (sealing (e 0).1.κ); (resalt x (a b), ·) <$> (resalt x (a b)).commit (id, i, b)
+  let leaves ← each (B * Γ.ρ.K) fun n => readEntry id i B e blocks n (t n)
+  madeOf B e blocks leaves <$> poolTree B (fun b => (blocks b).2.digest) fun n => (leaves n).2
+theorem sealing_resalt (κ) : sealing κ = (Common.unif _).bind fun t => (sealing κ).map (resalt · t) := ext_mean fun g => by
+  simp only [sealing, mean_bind, mean_bind', mean_pure', mean_map, resalt, mean_const]
+  exact (mean_congr _ fun _ _ => (mean_congr _ fun _ _ => mean_comm _ _ _).trans (mean_comm _ _ _)).trans (mean_comm _ _ _)
+theorem commit_same : (commitPool id i B e).Same (sample (Common.unif _) >>= fun a => sample (Common.unif _) >>= commitWith id i B e a) := by
+  have : commitPool id i B e = (each B fun b => sample (sealing (e 0).1.κ) >>= fun x => (x, ·) <$> x.commit (id, i, b)) >>= fun blocks =>
+      (each (B * Γ.ρ.K) fun n => sample (Common.unif B32) >>= readEntry id i B e blocks n) >>= fun leaves =>
+      madeOf B e blocks leaves <$> poolTree B (fun b => (blocks b).2.digest) fun n => (leaves n).2 := rfl
+  rw [this, ← each_unif B, ← each_unif (B * Γ.ρ.K)]
+  have blocks : (each B fun b => sample (sealing (e 0).1.κ) >>= fun x => (x, ·) <$> x.commit (id, i, (b : ℕ))).Same
+      (sample (each B fun _ => Common.unif _) >>= fun a => each B fun b => sample (sealing (e 0).1.κ) >>= fun x =>
+        (resalt x (a b), ·) <$> (resalt x (a b)).commit (id, i, (b : ℕ))) := by
+    refine .trans (each_same fun b => ?_) (each_draws _ fun b t => sample (sealing (e 0).1.κ) >>= fun x =>
+      (resalt x t, ·) <$> (resalt x t).commit (id, i, (b : ℕ)))
+    conv_lhs => rw [sealing_resalt]
+    exact (Prog.Same.sample_bind _ _ _).trans (.right _ fun t => Prog.Same.sample_map _ _ _)
+  refine (blocks.left _).trans ?_
+  rw [bind_assoc]
+  refine .right _ fun a => .trans (.right _ fun bl => ?_) (Prog.Same.sample_comm _ _ fun (t : Fin (B * Γ.ρ.K) → B32) bl =>
+    (each (B * Γ.ρ.K) fun n => readEntry id i B e bl n (t n)) >>= fun leaves =>
+      madeOf B e bl leaves <$> poolTree B (fun b => (bl b).2.digest) fun n => (leaves n).2).symm
+  rw [← bind_assoc]; exact (each_draws _ _).left _
+
+abbrev Raw (Γ : Setting) (B : ℕ) := (Fin B → Sealed × (Fin 8192 → Dig) × Front) × (Fin (B * Γ.ρ.K) → Dig) × HashTree Dig
+def halfRaw : Pen Γ (Raw Γ B) := do
+  let blocks ← each B fun b => do
+    let x ← sample (sealing (e 0).1.κ); let ds ← each 8192 fun _ => sample (Common.unif Dig)
+    (x, ds, ·) <$> reading (front (id, i, b) ds fun γ j => coeffs 91 (poly (x.mask j) + ∑ k, ∑ r, γ j k r • x.row k r))
+  let leaves ← each (B * Γ.ρ.K) fun _ => sample (Common.unif Dig)
+  (blocks, leaves, ·) <$> reading (poolTree B (fun b => (blocks b).2.2.digest) leaves)
+def halfOf (y : Raw Γ B) : Half :=
+  ⟨B, e, fun b => if h : b < B then some (y.1 ⟨b, h⟩) else none, fun n => if h : n < B * Γ.ρ.K then y.2.1 ⟨n, h⟩ else 0, y.2.2⟩
+theorem half_same : (halfPool id i B e).Same (halfOf B e <$> halfRaw id i B e) := by
+  simp only [halfRaw, map_bind, Functor.map_map]
+  exact .bind (each_same fun b => .right _ fun x => (each_sample _ _).symm.left _) fun _ => (each_sample _ _).symm.left _
+
+/-! ## The two loops -/
+def lift (a : Fin B → Fin 8192 → B32) (blocks : Fin B → Sealed × (Fin 8192 → Dig) × Front) (b : Fin B) : Sealed × Front :=
+  (resalt (blocks b).1 (a b), (blocks b).2.2)
+theorem entryOf_lift (a blocks n) : entryOf (Γ := Γ) B e (lift B a blocks) n = entryOf (Γ := Γ) B e (lift B 0 blocks) n := by
+  unfold entryOf; split_ifs <;> rfl
+def hideBlock (b : Fin B) (x : Sealed) (ds : Fin 8192 → Dig) : Cells Γ → Cells Γ :=
+  fold 8192 fun p g => update g (leafLab id i B b p) (some (leafCell (id, i, b) x (ds p) p))
+def hideEntry (blocks : Fin B → Sealed × (Fin 8192 → Dig) × Front) (n : Fin (B * Γ.ρ.K)) (d : Dig) (g : Cells Γ) : Cells Γ :=
+  update g (entryLab id i B n) (some (entryCell (id, i, n / Γ.ρ.K) (n % Γ.ρ.K) (entryOf (Γ := Γ) B e (lift B 0 blocks) n) d))
+def hideBlocks (blocks : Fin B → Sealed × (Fin 8192 → Dig) × Front) : Cells Γ → Cells Γ :=
+  fold B fun b => hideBlock id i B b (blocks b).1 (blocks b).2.1
+def hidePool (H : Cells Γ) (y : Raw Γ B) : Cells Γ :=
+  fold (B * Γ.ρ.K) (fun n => hideEntry id i B e y.1 n (y.2.1 n)) (hideBlocks id i B y.1 H)
+theorem hideBlocks_apply (blocks) (g : Cells Γ) :
+    (∀ b p, hideBlocks id i B blocks g (leafLab id i B b p) = some (leafCell (id, i, b) (blocks b).1 ((blocks b).2.1 p) p)) ∧
+      ∀ c, (∀ b p, c ≠ leafLab id i B b p) → hideBlocks id i B blocks g c = g c :=
+  have this (c) := fold_apply (u := fun b => hideBlock id i B b (blocks b).1 (blocks b).2.1) (D := fun b c => ∃ p, c = leafLab id i B b p)
+    (v := fun b c => c.2.elim (fun p => some (leafCell (id, i, b) (blocks b).1 ((blocks b).2.1 p) p)) fun _ => none)
+    (fun b g _ ⟨p, h⟩ => h ▸ (fold_update (leafLab_inj id i B b) _ g).1 p)
+    (fun b g c h => (fold_update (leafLab_inj id i B b) _ g).2 c fun p a => h ⟨p, a⟩)
+    (fun _ _ _ ⟨_, a⟩ ⟨_, b⟩ => leafLab_block id i B (a.symm.trans b)) g c
+  ⟨fun b p => (this _).1 b ⟨p, rfl⟩, fun c h => (this c).2 fun b ⟨p, a⟩ => h b p a⟩
+
+variable {σ : Lab Γ → B32} {k : Table₃ Γ}
+/-- The tables fit, and the book holds the salted points that it held at the start. -/
+def Kept (σ : Lab Γ → B32) (k : Table₃ Γ) (g : Cells Γ) (T : Table₃ Γ) (u : Book Γ × Table₃ Γ) : Prop :=
+  Tabs g σ T u ∧ ∀ y, salted y ≠ none → u.1.table y = k y
+theorem Kept.fresh {g T u} (t : Kept σ k g T u) {c} (new : g c = none) {f : Dig → B32 → Σ z : Ora₃ Γ, z.Ans}
+    (hf : ∀ d s, salted (f d s).1 = some (c, s)) (free : ∀ y, salted y = some (c, σ c) → k y = none) {p : Code₃ Γ Dig}
+    (hp : T (f 0 (σ c)).1 = none → lawWith (oracle Γ) p T =
+      (Common.unif Dig).map fun d => (d, update T (f d (σ c)).1 (some (f d (σ c)).2))) :
+    Tied (fun r r' => r.1 = r'.1 ∧ Kept σ k (update g c (some (f r'.1))) r.2 r'.2) (lawWith (oracle Γ) p T)
+      (lawWith (pen Γ) (sample (Common.unif Dig)) u) := by
+  have this (d) := t.1.hide new (hf d) ((t.2 _ (by simp [hf])).trans (free _ (hf ..)))
+  rw [hp (this 0).1, lawWith_sample]
+  exact Tied.maps _ fun d => ⟨rfl, (this d).2, t.2⟩
+theorem read_entry (b : Name Γ) (n x s) (T : Table₃ Γ) (h : T (entryCell b n x 0 s).1 = none) : lawWith (oracle Γ) (ora₃ (.entries b n x s)) T =
+    (Common.unif Dig).map fun d => (d, update T (entryCell b n x d s).1 (some (entryCell b n x d s).2)) :=
+  (lawWith_call ..).trans (ro_none _ h)
+theorem calls_front (b : Name Γ) (l t) : (front b l t).Calls (fun z => (salted z).isSome) 0 :=
+  Prog.Calls.bind_le (a := 0) (b := 0) (calls_grow (fun l r => .call_zero (x := Ora₃.node l r) rfl _) _ _)
+    (fun _ => ⟨le_rfl, fun _ => ⟨le_rfl, fun _ => trivial⟩⟩) le_rfl
+theorem calls_tree (ds l) : (poolTree (Γ := Γ) B ds l).Calls (fun z => (salted z).isSome) 0 :=
+  calls_grow (fun l r => .call_zero (x := Ora₃.tree l r) rfl _) _ _
+theorem commit_tied (hB : B * Γ.ρ.K < 2 ^ 16) (hK : 0 < Γ.ρ.K) {H T u} (t : Kept σ k H T u) (new : ∀ c, c.pool = (id, i) → H c = none)
+    (free : ∀ y c, salted y = some (c, σ c) → c.pool = (id, i) → c ∈ Small Γ → k y = none) :
+    let a b p := σ (leafLab id i B b p)
+    Tied (fun r y => r.1 = madeOf B e (lift B a y.1.1) (fun n => ((entryOf (Γ := Γ) B e (lift B 0 y.1.1) n, σ (entryLab id i B n)), y.1.2.1 n))
+        y.1.2.2 ∧ Kept σ k (hidePool id i B e H y.1) r.2 y.2)
+      (lawWith (oracle Γ) (commitWith id i B e a fun n => σ (entryLab id i B n)) T) (lawWith (pen Γ) (halfRaw id i B e) u) := by
+  intro a
+  have hB' : B < 2 ^ 16 := (Nat.le_mul_of_pos_right B hK).trans_lt hB
+  refine (Tied.each (Inv := Kept σ k) (Rel := fun b r (r' : Sealed × (Fin 8192 → Dig) × Front) => r = (resalt r'.1 (a b), r'.2.2))
+    (Pre := fun b g => ∀ p, g (leafLab id i B b p) = none) (u := fun b r' => hideBlock id i B b r'.1 r'.2.1)
+    (fun b b' r' g ne pre p => ((fold_update (leafLab_inj id i B b) _ g).2 _ fun _ h => ne (leafLab_block id i B h).symm).trans (pre p))
+    (fun b g T u pre t => Tied.draw _ fun x => ?_) (fun b p => new _ rfl) t).seq ?_
+  · rw [Sealed.commit, map_bind]
+    refine (Tied.each (Inv := Kept σ k) (Rel := fun _ d d' => d = d') (Pre := fun p g => g (leafLab id i B b p) = none)
+      (u := fun p d g => update g (leafLab id i B b p) (some (leafCell (id, i, b) x d p)))
+      (fun p p' d g ne pre => (update_of_ne (fun h => ne (leafLab_inj id i B b h).symm) ..).trans pre)
+      (fun p g T u pre t => t.fresh pre (f := fun d => leafCell (id, i, b) x d p) (fun _ _ => rfl)
+        (fun y h => free y _ h rfl (leafLab_small id i B hB' b p)) fun h => (lawWith_call ..).trans (ro_none _ h)) pre t).seq ?_
+    rintro ⟨ds, T⟩ ⟨ds', u⟩ ⟨same, t⟩
+    obtain rfl : ds = ds' := funext same
+    refine Tied.fmap ((t.1.plain (calls_front (id, i, (b : ℕ)) ds fun γ j => coeffs 91 (poly (x.mask j) + ∑ k, ∑ r, γ j k r • x.row k r))
+      t.2).mono fun r r' c => ⟨congrArg (resalt x (a b), ·) c.1, ?_⟩)
+    exact c.2
+  rintro ⟨bl₀, T⟩ ⟨bl, u⟩ ⟨same, t⟩
+  obtain rfl : bl₀ = lift B a bl := funext same
+  refine (Tied.each (Inv := Kept σ k) (Rel := fun n r d => r = ((entryOf (Γ := Γ) B e (lift B 0 bl) n, σ (entryLab id i B n)), d))
+    (Pre := fun n g => g (entryLab id i B n) = none) (u := hideEntry id i B e bl)
+    (fun n n' d g ne pre => (update_of_ne (fun h => ne (entryLab_inj id i B h).symm) ..).trans pre)
+    (fun n g T u pre t => ?_) (fun n => ((hideBlocks_apply id i B bl H).2 _ fun _ _ h => Sum.inr_ne_inl (congrArg Prod.snd h)).trans (new _ rfl)) t).seq ?_
+  · dsimp only; rw [readEntry, entryOf_lift (Γ := Γ) B e a bl, lawWith_map]
+    refine .left ((t.fresh pre (f := entryCell (id, i, n / Γ.ρ.K) (n % Γ.ρ.K) (entryOf (Γ := Γ) B e (lift B 0 bl) n)) (fun _ _ => rfl)
+      (fun y h => free y _ h rfl (entryLab_small id i B hB n)) ?_).mono fun r r' c => ⟨by rw [c.1], c.2⟩)
+    exact read_entry _ _ _ _ _
+  rintro ⟨l₀, T⟩ ⟨l, u⟩ ⟨same, t⟩
+  obtain rfl : l₀ = fun n : Fin (B * Γ.ρ.K) => ((entryOf (Γ := Γ) B e (lift B 0 bl) n, σ (entryLab id i B n)), l n) := funext same
+  exact Tied.fmap ((t.1.plain (calls_tree ..) t.2).mono fun r r' c => ⟨by rw [c.1], c.2⟩)
+
+end Glaze.Game.At228.Argument.Salted

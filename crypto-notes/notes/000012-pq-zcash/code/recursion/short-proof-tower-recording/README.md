@@ -1,0 +1,11 @@
+# Gate counts for a table that records quantum queries
+
+These scripts go with Sections 3 and 4 of [the page on the cost of recording](../../../notes/recursion/short-proof-tower-recording.md). They price and test the hash table of Lemma 5 of [the short tower](../../../notes/recursion/short-proof-tower.md), in which a reduction records an attacker's hash queries. The counts are for a machine with quantum RAM, where swapping a register with a word of memory costs one gate for each bit of the address and the word.
+
+Run each script with Python 3; `bucket_chance.py` and `step_circuit.py` need numpy. The output of `NAME.py` is stored in `NAME.out`.
+
+- `table_counts.py` evaluates the formulas for each row of the page's table. It prints $\log_2$ of the gates per step, of the overflow bound $\rho$ and of the number of qubits.
+- `table_search.py` searches for the cheapest parameters at $\rho\le 2^{-146}$, and shows how a step gets dearer as memory shrinks. A line starts with $\mu$ and a cap $m$, which allow $T=2^{\mu}$ steps on $2^{\mu+m}$ qubits. Its columns `s`, `k`, `st` and `t` are the page's $\theta$, $K$, $\theta'$ and $A$. An `online` table has an index for walks, a `two-way` table has one for inverses, and `leaf` is the wallet proof. For comparison, the last line gives $\log_2$ of the gates in textbook circuits for BLAKE2b, BLAKE3 and Keccak-f.
+- `step_circuit.py` builds the bucket update, the reflection $S$ and the cipher's step in the mode $G$ from gates. At small sizes it checks that the bucket ends up sorted with the work registers clear, that $S$ is the stated matrix, and that the cipher's step gives the stated answer. For each row of the table it adds the gates of these circuits to the counts for hashing and for the last reading, and compares the sum with the gates per step that Lemma 5(a) allows.
+- `bucket_chance.py` samples how often a step meets a full bucket or a repeated sort key, at toy sizes and on structured inputs, and compares that with $\rho$.
+- `loads.py` computes the loads of Section 4 from the counts in [`load_counts.py`](../graded-proof-towers-proofs/load_counts.py), and checks that [the ladder](../../shared/tower-ladder/tower_ladder.py) charges these values. There `cs` and `ts` are the calls and gates of a simulator, and a *leaf* is a wallet proof.

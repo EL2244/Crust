@@ -1,0 +1,354 @@
+import Refine.RimeOpen.Proof.Group
+import Refine.Rime.Proof.Confirm
+/-! # confirm.rs, describe, and the claims on groups and recovery -/
+noncomputable section
+namespace Rime.Tie.OpenTie
+attribute [local instance] plainForm
+set_option linter.unusedSectionVars false
+open Classical Aeneas Aeneas.Std Aeneas.Std.WP Result ControlFlow Rust rime Rime.Encoding Sess
+open Common hiding fixed
+variable {φ : Fns} {ℓ : Line} {κ : Caps (rowOf ℓ).n} {O : Oracles φ κ} {p : Description (G φ κ)}
+
+/-! ## Loops that find the first failure, and that join -/
+theorem unnamed_eq (Q : Party (G φ κ) → Prop) : unnamed (parties _) Q = if leastNo Q = 0 then none else some .nobody := by
+  unfold unnamed leastNo parties
+  cases (List.finRange _).find? fun j => decide (Q j) <;> simp
+variable [X : rime.Ext] (hX : Computes φ O)
+include hX
+/-! ## Acknowledgements -/
+theorem test_spec {c : group.Checked} {y} (h : IsChecked O p c y) (acks : Slice U8) : confirm.test c acks ⦃ r =>
+    if acks.length ≠ 4627 * ℓ.n then r = .Err .Malformed else (unnamed (parties _) fun j => ¬ Acks p (groupOf O (gidAt O p y) y.publicValues) j
+      (((bytes acks.val).drop (4627 * j.val)).take 4627)).elim (r = .Ok ()) (Refuses r) ⦄ := by
+  have := big; have hr := h.key.group.row; have := hr.sizes; have hn := hr.n
+  unfold confirm.test
+  simp only [lift, bind_tc_ok]
+  refine spec_bind (Usize.mul_spec (by rw [signature_len, from16]; omega)) fun t ht => ?_
+  rw [signature_len, from16, hn] at ht
+  split
+  · exact (spec_ok _).2 (by rw [if_pos (by scalar_tac)])
+  have hl : acks.length = 4627 * ℓ.n := by scalar_tac
+  simp only [if_neg (not_not.2 hl), unnamed_eq]
+  generalize hQ : (fun j : Party (G φ κ) => ¬ Acks p (groupOf O (gidAt O p y) y.publicValues) j
+    (((bytes acks.val).drop (4627 * j.val)).take 4627)) = Q
+  have loop' : confirm.first_failed c acks c.g.row.n ⦃ f => f.val = leastNo Q ⦄ := by
+    unfold confirm.first_failed confirm.first_failed_loop
+    step as ⟨e, he⟩
+    refine span_loop steps16 _ (fun k (f : U16) => f.val = leastNo fun j : Fin ℓ.n => j.val < k - 1 ∧ Q j) _ _ _ _ (first_zero Q) ?_ ?_
+    · intro i it it' f h0 hi e hf
+      have h0 : 1 ≤ i.val := h0
+      have hk : i.val - 1 < ℓ.n := by omega
+      have pa : IsParty i (⟨i.val - 1, hk⟩ : Party (G φ κ)) := show i.val = i.val - 1 + 1 by omega
+      have le : 4627 * (i.val - 1) + 4627 ≤ 4627 * ℓ.n := by omega
+      unfold confirm.first_failed_loop.body
+      simp only [e, bind_tc_ok]
+      rw [show i.val + 1 - 1 = i.val - 1 + 1 by omega, first_step hk, ← hf]
+      split
+      swap
+      · exact (spec_ok _).2 (.inl ⟨_, rfl, by rw [if_neg fun u => ‹¬ _› (UScalar.eq_of_val_eq u.1)]⟩)
+      rename_i z
+      have one : confirm.acknowledged c acks i ⦃ b => b = true ↔ ¬ Q ⟨i.val - 1, hk⟩ ⦄ := by
+        unfold confirm.acknowledged
+        simp only [lift, bind_tc_ok]
+        refine spec_bind (Usize.sub_spec (by rw [from16]; exact h0)) fun m ⟨hm, _⟩ => ?_
+        have hm : m.val = i.val - 1 := by rw [hm, from16]; rfl
+        refine spec_bind (Usize.mul_spec (by rw [signature_len]; omega)) fun a ha => spec_bind (key_desc h.description pa) fun k hk' =>
+          spec_bind (Usize.add_spec (by rw [signature_len] at *; omega)) fun a' ha' => ?_
+        rw [signature_len] at ha ha'
+        refine spec_bind (slice_part acks a a' (by omega) (by have : acks.val.length = acks.length := rfl; omega)) fun s hs =>
+          spec_mono (verify_as hX "ack" k _ _ s (by decide) (by decide)) fun b hb => ?_
+        rw [ha', Nat.add_sub_cancel_left, ha, hm] at hs
+        have l3 : k.length = 2592 := (of_bytes hk').trans (length_B _)
+        rw [hb, ← hQ, not_not, Acks, ← hs, Rust.bytes_length, fixed, fixed, hk', fix_B, to_slice_val, ← dig_bytes, h.key.gid]
+        exact ⟨fun u => u.2, fun u => ⟨l3, u⟩⟩
+      refine spec_bind one fun b hb => ?_
+      split
+      · exact (spec_ok _).2 (.inl ⟨_, rfl, by rw [if_neg fun u => hb.1 ‹_› u.2]⟩)
+      · exact (spec_ok _).2 (.inl ⟨_, rfl, by rw [if_pos ⟨by rw [z]; rfl, not_not.1 (mt hb.2 ‹_›)⟩]; omega⟩)
+    · intro it it' f e hf
+      unfold confirm.first_failed_loop.body
+      simp only [e, bind_tc_ok]
+      exact (spec_ok _).2 ⟨_, rfl, by rwa [show max (1#u16).val _ - 1 = ℓ.n by simp; omega, first_all] at hf⟩
+  refine spec_bind loop' fun f hf => ?_
+  rw [← hf]
+  split
+  · exact (spec_ok _).2 (by rw [if_pos (by simp [*])]; rfl)
+  · exact (spec_ok _).2 (by rw [if_neg fun u : f.val = 0 => ‹¬ f = 0#u16› (UScalar.eq_of_val_eq u)]; exact ⟨_, rfl, rfl⟩)
+
+/-! ## Calls on recovery data -/
+omit hX X in
+theorem onRecord_of {α : Type} {m : Result (Res α)} {b : Bytes} {next : Res α → RecoveryData (G φ κ) → Prop}
+    (h1 : ¬ headBytes p <+: b → m ⦃ r => Refuses r .refused ⦄) (h2 : headBytes p <+: b → (∀ y, ¬ IsRecord p b y) → m ⦃ r => Refuses r .malformed ⦄)
+    (h3 : ∀ y, IsRecord p b y → m ⦃ r => next r y ⦄) : m ⦃ r => OnRecord p b r (next r) ⦄ := by
+  obtain ⟨r, rfl⟩ : ∃ r, m = ok r := by
+    by_cases c : headBytes p <+: b
+    · by_cases c' : ∃ y, IsRecord p b y
+      · exact (spec_imp_exists (h3 _ c'.choose_spec)).imp fun _ h => h.1
+      · exact (spec_imp_exists (h2 c (not_exists.1 c'))).imp fun _ h => h.1
+    · exact (spec_imp_exists (h1 c)).imp fun _ h => h.1
+  simp only [spec_ok] at *
+  exact ⟨h1, h2, h3⟩
+variable (hℓ : ℓ ∈ lines) (hp : Names p) (d : Slice U8) (hd : bytes d.val = paramsBytes (wire φ κ) p)
+include hℓ hp hd
+theorem after_check {α : Type} (b : Slice U8)
+    {f : core.ops.control_flow.ControlFlow (core.result.Result core.convert.Infallible Abort) group.Checked → Result (Res α)}
+    (hf : ∀ e, f (.Break (.Err e)) = ok (.Err e)) {next : Res α → Group (G φ κ) → Prop}
+    (hk : ∀ x y, IsRecord p (bytes b.val) y → IsChecked O p x y → f (.Continue x) ⦃ r => next r (groupOf O (gidAt O p y) y.publicValues) ⦄) :
+    (group.check_for d b >>= fun r => core.result.Result.Insts.CoreOpsTry.branch r >>= f) ⦃ r => OnRecord p (bytes b.val) r fun y =>
+      (run O () (Rime.check (T := T φ κ) p y)).elim (Refuses r .nobody) (next r) ⦄ := by
+  refine onRecord_of (fun c => ?_) (fun c c' => ?_) fun y h => ?_ <;> refine spec_bind (check_for_spec hX hℓ hp d hd b) fun r ⟨k1, k2, k3⟩ => ?_
+  · rw [k1 c]; exact try_err _ _ (by rw [hf]; exact (spec_ok _).2 ⟨_, rfl, rfl⟩)
+  · rw [k2 c c']; exact try_err _ _ (by rw [hf]; exact (spec_ok _).2 ⟨_, rfl, rfl⟩)
+  · have k := k3 y h
+    simp only [run_check O () p y h]
+    split at k
+    · obtain ⟨x, rfl, k⟩ := k
+      simp only [if_pos ‹∀ j, Certified O p y j›]
+      exact try_ok _ _ (hk x y h k)
+    · simp only [if_neg ‹¬ ∀ j, Certified O p y j›, k]
+      exact try_err _ _ (by rw [hf]; exact (spec_ok _).2 ⟨_, rfl, rfl⟩)
+theorem group_spec (b : Slice U8) : group.group d b
+    ⦃ r => OnRecord p (bytes b.val) r fun y => Matches r (run O () (Rime.check (T := T φ κ) p y)) .nobody (IsGroup O p) ⦄ := by
+  unfold group.group
+  exact after_check hX hℓ hp d hd b (fun e => Sess.residual e) (next := fun r g => Gives r (IsGroup O p · g))
+    fun x y _ h => (spec_ok _).2 ⟨_, rfl, h.key.group⟩
+theorem signer_recover (s : Array U8 32#usize) (b : Slice U8) : session.Signer.recover s d b ⦃ r => OnRecord p (bytes b.val) r fun y =>
+    ((∀ i, ¬ Lists O p i (key s)) → Refuses r .nobody) ∧ ∀ i, Lists O p i (key s) →
+      Matches r ((run O () (Rime.recover (T := T φ κ) p (key s) i y)).filter fun z => φ.made z.2.ks) (recoverBlame O p (key s) i y) fun x z => IsSigner O p x z.1 z.2 ∧ key x.seed = key s ⦄ := by
+  unfold session.Signer.recover
+  refine spec_bind (holds_spec d b (by have := params_small hℓ hp hd; omega)) fun r e => ?_
+  rw [of_bytes hd, hd, ← headBytes] at e
+  subst e
+  split
+  swap
+  · rename_i n
+    refine try_err _ _ ?_
+    simp only [Sess.residual]
+    exact (spec_ok _).2 ⟨fun _ => ⟨_, rfl, rfl⟩, fun u => absurd u n, fun y h => let ⟨c, e, _⟩ := h.parts; absurd ⟨c, e.symm⟩ n⟩
+  rename_i c
+  refine try_ok _ _ (spec_bind (recover_spec hX hℓ hp s b c) fun r ⟨k1, k2⟩ => ?_)
+  cases r with
+  | Err e =>
+    refine try_err _ _ ?_
+    simp only [Sess.residual]
+    have move {w} : Refuses (.Err e : Res (group.Group × share.Share × Array U8 64#usize)) w → Refuses (.Err e : Res session.Signer) w :=
+      fun ⟨_, u, v⟩ => ⟨_, rfl, by cases u; exact v⟩
+    refine (spec_ok _).2 ⟨fun n => absurd c n, fun _ n => move (k1 n), fun y h => ⟨fun n => move ((k2 y h).1 n), fun i hi => ?_⟩⟩
+    have := (k2 y h).2 i hi
+    revert this
+    cases (run O () (Rime.recover (T := T φ κ) p (key s) i y)).filter fun z => φ.made z.2.ks with
+    | none => exact move
+    | some z => exact fun ⟨_, u, _⟩ => by cases u
+  | Ok x =>
+    obtain ⟨g, a, mac⟩ := x
+    refine try_ok _ _ ?_
+    simp only [lift, bind_tc_ok, uncurry_apply_pair]
+    refine spec_bind (cut_spec _ _ _ (by simp)) fun w hw => (spec_ok _).2 ⟨fun n => absurd c n, fun _ n => ?_, fun y h => ⟨fun n => ?_, fun i hi => ?_⟩⟩
+    · obtain ⟨_, u, _⟩ := k1 n; cases u
+    · obtain ⟨_, u, _⟩ := (k2 y h).1 n; cases u
+    · have := (k2 y h).2 i hi
+      revert this
+      cases (run O () (Rime.recover (T := T φ κ) p (key s) i y)).filter fun z => φ.made z.2.ks with
+      | none => exact fun ⟨_, u, _⟩ => by cases u
+      | some z =>
+        rintro ⟨_, u, v⟩
+        cases u
+        exact ⟨_, rfl, v, congrArg (fixed 32) (hw.trans (by simp))⟩
+omit hX X d hd in
+theorem record_small {b : Bytes} {y} (h : IsRecord p b y) : b.length < 2 ^ 20 := by
+  obtain ⟨c, rfl, ⟨h1, -⟩, -⟩ := h.parts
+  have := params_length p; have := hp.1; have := line_bounds ℓ hℓ
+  have := publicLen_le (φ := φ) (κ := κ) hℓ; have := boxLen_le hℓ
+  have : (boxLen ℓ + 4627) * ℓ.n ≤ 6000 * 5 := Nat.mul_le_mul (by omega) (by omega)
+  rw [List.length_append, head_length]; omega
+theorem confirm_spec (b : Slice U8) (v : Slice (alloc.vec.Vec U8)) : confirm.confirm d b v ⦃ r => OnRecord p (bytes b.val) r fun y =>
+    (run O () (Rime.check (T := T φ κ) p y)).elim (Refuses r .nobody) fun g => if v.length ≠ ℓ.n then Refuses r .refused else
+      (unnamed (parties (G φ κ)) (fun j => (entry v.val (parties _) j).length ≠ 4627) <|>
+        unnamed (parties _) fun j => ¬ Acks p g j (entry v.val (parties _) j)).elim
+        (Gives r fun out => bytes out.val = confirmedBytes (bytes b.val) (owned v.val)) (Refuses r) ⦄ := by
+  have := big; have := line_bounds ℓ hℓ
+  unfold confirm.confirm
+  refine after_check hX hℓ hp d hd b (fun e => Sess.residual e) fun x y h k => ?_
+  have hn := k.key.group.row.n
+  have small : b.val.length < 2 ^ 20 := Rust.bytes_length b.val ▸ record_small hℓ hp h
+  simp only [lift, bind_tc_ok]
+  split
+  · exact (spec_ok _).2 (by rw [if_pos (by scalar_tac)]; exact ⟨_, rfl, rfl⟩)
+  have hl : v.length = ℓ.n := by scalar_tac
+  have hl' : v.val.length = ℓ.n := hl
+  have en (j : Party (G φ κ)) : entry v.val (parties _) j = bytes (v.val[j.val]!).val := by
+    rw [entry, idxOf_of_get parties_nodup (k := j.val) (by simp [parties]), ← owned_get, List.getElem!_eq_getElem?_getD, List.getD_eq_getElem?_getD]; rfl
+  simp only [if_neg (not_not.2 hl), unnamed_eq (fun j => (entry v.val (parties _) j).length ≠ 4627)]
+  generalize hQ : (fun j : Party (G φ κ) => (entry v.val (parties _) j).length ≠ 4627) = Q
+  have odd : confirm.first_odd v ⦃ f => f.val = leastNo Q ⦄ := by
+    unfold confirm.first_odd confirm.first_odd_loop
+    refine index_loop _ (fun k (f : U16) => f.val = leastNo fun j : Fin ℓ.n => j.val < k ∧ Q j) _ _ _ _ (by simp) (first_zero Q) ?_ ?_
+    · intro i it it' f hi e hf
+      have hk : i.val < ℓ.n := by simpa [hl'] using hi
+      have c1 := cast16 i (by omega)
+      unfold confirm.first_odd_loop.body
+      simp only [e, bind_tc_ok, lift]
+      rw [first_step hk, ← hf]
+      split
+      swap
+      · exact (spec_ok _).2 ⟨_, rfl, by rw [if_neg fun u : f.val = 0 ∧ _ => ‹¬ f = 0#u16› (UScalar.eq_of_val_eq u.1)]⟩
+      rename_i z
+      refine spec_bind (slice_index v i (by omega)) fun w hw => ?_
+      have q : Q ⟨i.val, hk⟩ ↔ (w.len != params.SIGNATURE) = true := by
+        subst hQ
+        beta_reduce
+        rw [en, Rust.bytes_length, ← hw, bne_iff_ne, ne_eq, ne_eq, UScalar.eq_equiv, signature_len, vec_len_val]
+      split
+      · exact spec_bind (U16.add_spec (by rw [c1]; simp [U16.max_eq]; omega)) fun a ha =>
+          (spec_ok _).2 ⟨_, rfl, by rw [if_pos ⟨by rw [z]; rfl, q.2 ‹_›⟩, ha, c1]; rfl⟩
+      · exact (spec_ok _).2 ⟨_, rfl, by rw [if_neg fun u => ‹¬ _› (q.1 u.2)]⟩
+    · intro it it' f e hf
+      unfold confirm.first_odd_loop.body
+      simp only [e, bind_tc_ok]
+      exact (spec_ok _).2 ⟨_, rfl, by rwa [show v.len.val = ℓ.n from hl, first_all] at hf⟩
+  refine spec_bind odd fun f hf => ?_
+  rw [← hf]
+  split
+  · exact (spec_ok _).2 (by rw [if_neg (by scalar_tac)]; exact ⟨_, rfl, rfl⟩)
+  have f0 : f.val = 0 := by scalar_tac
+  have all : ∀ z ∈ owned v.val, z.length = 4627 := fun z hz => by
+    obtain ⟨j, hj, rfl⟩ := mem_get hz
+    have hj' : j < ℓ.n := by rw [← hl']; simpa [owned] using hj
+    have := leastNo_eq_zero.1 (hf ▸ f0) ⟨j, hj'⟩
+    subst hQ
+    beta_reduce at this
+    rwa [en, not_not, ← owned_get] at this
+  have fl : (owned v.val).flatten.length = 4627 * ℓ.n := by
+    rw [List.length_flatten, List.map_congr_left (g := fun _ => 4627) all, List.map_const']; simp [owned, hl', mul_comm]
+  rw [if_pos f0]
+  unfold confirm.joined confirm.joined_loop
+  refine spec_bind (extend_loop v _ (by rw [fl]; simp; omega) _ (fun it it' i x e => by simp only [confirm.joined_loop.body, e, bind_tc_ok]; rfl)
+    fun it it' x e => by simp only [confirm.joined_loop.body, e, bind_tc_ok]; rfl) fun u hu => spec_bind (test_spec hX k _) fun r t => ?_
+  have hu : bytes u.val = (owned v.val).flatten := hu
+  have lu := of_bytes hu
+  have part (j : Party (G φ κ)) : ((bytes u.val).drop (4627 * j.val)).take 4627 = entry v.val (parties _) j := by
+    have := congrArg (·[j.val]!) (slices_flatten _ all)
+    have hj : j.val < ℓ.n := j.isLt
+    rw [en, ← owned_get, ← this, hu, getElem!_pos _ _ (by simpa [owned, hl'] using hj)]; simp [slices]
+  rw [if_neg (by simp; omega), deref_val] at t
+  simp only [part] at t
+  show _ ⦃ r => (unnamed _ _).elim _ _ ⦄
+  generalize unnamed (parties (G φ κ)) _ = o at t
+  cases o with
+  | some w =>
+    obtain ⟨e, rfl, he⟩ := t
+    refine try_err _ _ ?_
+    simp only [Sess.residual]
+    exact (spec_ok _).2 ⟨e, rfl, he⟩
+  | none =>
+    obtain rfl : r = .Ok () := t
+    refine try_ok _ _ (spec_bind (pack_join_spec _ _ (by simp; omega)) fun a ha => spec_bind (pack_join_spec _ b (by simp [ha]; omega)) fun c hc =>
+      spec_bind (pack_join_spec _ _ (by simp [hc, ha]; omega)) fun z hz => (spec_ok _).2 ⟨_, rfl, ?_⟩)
+    beta_reduce
+    rw [hz, deref_val, deref_val, hc, deref_val, ha, bytes_append, bytes_append, bytes_append, hu, to_slice_val, to_slice_val, u32_to_le,
+      cast32 b (by omega), ← Rust.bytes_length, show bytes confirm.HEAD.val = ascii "rime/record" by
+        unfold confirm.HEAD; decide]; rfl
+theorem confirmed_spec (b : Slice U8) : confirm.check_confirmed d b ⦃ r =>
+    ((∀ data rest, data.length < 2 ^ 32 → bytes b.val ≠ confirmedBytes data [rest]) → Refuses r .malformed) ∧
+    ∀ data rest, data.length < 2 ^ 32 → bytes b.val = confirmedBytes data [rest] → OnRecord p data r fun y =>
+      (run O () (Rime.check (T := T φ κ) p y)).elim (Refuses r .nobody) fun g => if rest.length ≠ 4627 * ℓ.n then Refuses r .malformed else
+        (unnamed (parties _) fun j => ¬ Acks p g j ((rest.drop (4627 * j.val)).take 4627)).elim (Gives r (IsGroup O p · g)) (Refuses r) ⦄ := by
+  have lb : (bytes b.val).length = b.length := Rust.bytes_length _
+  have head : bytes confirm.HEAD.val = ascii "rime/record" := by unfold confirm.HEAD; decide
+  have parts {data rest : Bytes} (h : data.length < 2 ^ 32) (e : bytes b.val = confirmedBytes data [rest]) :
+      b.length = 15 + data.length + rest.length ∧ (bytes b.val).take 11 = ascii "rime/record" ∧
+      Rust.number (((bytes b.val).drop 11).take 4) = data.length ∧ (bytes b.val).drop 15 = data ++ rest := by
+    rw [confirmedBytes, List.flatten_singleton, List.append_assoc, List.append_assoc] at e
+    have d11 := (congrArg (List.drop 11) e).trans (List.drop_left' rfl)
+    refine ⟨by rw [← lb, e]; simp [ascii]; omega, by rw [e]; rfl, ?_, ?_⟩
+    · rw [d11, List.take_left' (le_length ..), number_le]; exact Nat.mod_eq_of_lt h
+    · rw [show 15 = 11 + 4 from rfl, ← List.drop_drop, d11, List.drop_left' (le_length ..)]
+  have stop {Q : Res group.Group → Bytes → Bytes → Prop} (n : ∀ data rest, data.length < 2 ^ 32 → bytes b.val ≠ confirmedBytes data [rest]) :
+      (ok (.Err .Malformed) : Result (Res group.Group)) ⦃ r => ((∀ data rest, data.length < 2 ^ 32 → bytes b.val ≠ confirmedBytes data [rest]) →
+        Refuses r .malformed) ∧ ∀ data rest, data.length < 2 ^ 32 → bytes b.val = confirmedBytes data [rest] → Q r data rest ⦄ :=
+    (spec_ok _).2 ⟨fun _ => ⟨_, rfl, rfl⟩, fun data rest h e => absurd e (n data rest h)⟩
+  unfold confirm.check_confirmed
+  refine spec_bind (reader_new_spec _) fun r ⟨h0, h1⟩ => spec_bind (reader_array_spec _ r b (by omega)) ?_
+  rintro ⟨res, r2⟩ ⟨k1, k2⟩
+  rw [h0, h1] at *
+  split at k2
+  swap
+  · obtain ⟨rfl, -⟩ := k2
+    refine try_err _ _ ?_
+    simp only [Sess.residual]
+    exact stop fun data rest h e => ‹¬ _› (by have := (parts h e).1; show 11 ≤ _; omega)
+  rename_i c11
+  have c11 : 11 ≤ b.length - 0 := c11
+  obtain ⟨⟨a, rfl, ha⟩, k2⟩ := k2
+  have k2 : r2.at.val = 11 := k2
+  refine try_ok _ _ ?_
+  simp only [lift, bind_tc_ok]
+  refine spec_bind (same_spec _ _) fun s hs => ?_
+  have es : s = true ↔ (bytes b.val).take 11 = ascii "rime/record" := by
+    rw [hs, decide_eq_true_eq, ← Rust.bytes_inj, to_slice_val, to_slice_val, head, ha, bytes_take]; rfl
+  split
+  swap
+  · exact stop fun data rest h e => ‹¬ _› (es.2 (parts h e).2.1)
+  refine spec_bind (reader_array_spec _ r2 b (by omega)) ?_
+  rintro ⟨res, r4⟩ ⟨m1, m2⟩
+  rw [k1, k2] at *
+  split at m2
+  swap
+  · obtain ⟨rfl, -⟩ := m2
+    refine try_err _ _ ?_
+    simp only [Sess.residual]
+    exact stop fun data rest h e => ‹¬ _› (by have := (parts h e).1; show 4 ≤ _; omega)
+  rename_i c4
+  have c4 : 4 ≤ b.length - 11 := c4
+  obtain ⟨⟨w, rfl, hw⟩, m2⟩ := m2
+  have m2 : r4.at.val = 15 := m2
+  have ew : bytes w.val = ((bytes b.val).drop 11).take 4 := by rw [hw, bytes_take, bytes_drop]; rfl
+  have el : (UScalar.cast .Usize (core.num.U32.from_le_bytes w)).val = Rust.number (((bytes b.val).drop 11).take 4) := by
+    rw [← ew, ← u32_from_le]; scalar_tac
+  refine try_ok _ _ (spec_bind (reader_take_spec r4 b _ (by omega)) ?_)
+  rintro ⟨res, r6⟩ ⟨n1, n2⟩
+  rw [m1, m2, el] at *
+  split at n2
+  swap
+  · obtain ⟨rfl, -⟩ := n2
+    refine try_err _ _ ?_
+    simp only [Sess.residual]
+    exact stop fun data rest h e => ‹¬ _› (by have := parts h e; omega)
+  obtain ⟨⟨v, rfl, hv⟩, n2⟩ := n2
+  generalize hN : Rust.number (((bytes b.val).drop 11).take 4) = N at *
+  have ev : bytes v.val = ((bytes b.val).drop 15).take N := by rw [hv, bytes_take, bytes_drop]
+  have lv : (bytes v.val).length = N := by rw [ev]; simp; omega
+  have l4 : (((bytes b.val).drop 11).take 4).length = 4 := by simp; omega
+  have lt : N < 2 ^ 32 := by have := number_lt (((bytes b.val).drop 11).take 4); rwa [hN, l4] at this
+  have whole : bytes b.val = confirmedBytes (bytes v.val) [(bytes b.val).drop (15 + N)] := by
+    have := le_of_number (((bytes b.val).drop 11).take 4)
+    rw [l4, hN] at this
+    rw [confirmedBytes, lv, this, ← es.1 ‹_›, ev, List.flatten_singleton, ← List.take_add, ← List.take_add, List.take_append_drop]
+  refine try_ok _ _ (spec_mono (after_check hX hℓ hp d hd v.deref (fun e => Sess.residual e) (next := fun r g =>
+    if ((bytes b.val).drop (15 + N)).length ≠ 4627 * ℓ.n then Refuses r .malformed else (unnamed (parties _) fun j =>
+      ¬ Acks p g j ((((bytes b.val).drop (15 + N)).drop (4627 * j.val)).take 4627)).elim (Gives r (IsGroup O p · g)) (Refuses r))
+    fun x y _ k => spec_bind (reader_rest_spec r6 b (by omega)) ?_) fun r h => ⟨fun n => absurd whole (n _ _ (lv ▸ lt)), fun data rest hl e => ?_⟩)
+  · rintro ⟨res, r8⟩ ⟨-, ⟨u, rfl, hu⟩, -⟩
+    have eu : bytes u.val = (bytes b.val).drop (15 + N) := by rw [hu, bytes_drop, n2]
+    refine try_ok _ _ (spec_bind (test_spec hX k _) fun r t => ?_)
+    rw [deref_val, eu, show u.deref.length = ((bytes b.val).drop (15 + N)).length by rw [← eu]; simp] at t
+    split at t
+    · subst t
+      refine try_err _ _ ?_
+      simp only [Sess.residual]
+      exact (spec_ok _).2 (by rw [if_pos ‹_›]; exact ⟨_, rfl, rfl⟩)
+    · simp only [if_neg ‹¬ _›]
+      generalize unnamed (parties (G φ κ)) _ = o at t
+      cases o with
+      | some w =>
+        obtain ⟨e, rfl, he⟩ := t
+        refine try_err _ _ ?_
+        simp only [Sess.residual]
+        exact (spec_ok _).2 ⟨e, rfl, he⟩
+      | none =>
+        obtain rfl : r = .Ok () := t
+        exact try_ok _ _ ((spec_ok _).2 ⟨_, rfl, k.key.group⟩)
+  · obtain ⟨-, -, p1, p2⟩ := parts hl e
+    obtain rfl : data = bytes v.val := by rw [ev, p2, p1, List.take_left]
+    obtain rfl : rest = (bytes b.val).drop (15 + N) := by rw [← List.drop_drop, p2, p1, List.drop_left]
+    simpa only [deref_val] using h
+end Rime.Tie.OpenTie

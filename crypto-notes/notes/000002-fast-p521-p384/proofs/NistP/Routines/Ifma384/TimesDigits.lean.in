@@ -1,0 +1,252 @@
+import NistP.Routines.Ifma384.Times0Code
+import NistP.Routines.Ifma384.TimesFlow
+import NistP.Cert.Field.Bridge
+import NistP.Cert.Shell.Wires
+import NistP.Cert.Shell.Tactic
+import NistP.Scalar.RecodeSigned
+/-! # The digits of the scalar -/
+namespace NistP.Routines.Ifma384
+open Isa NistP.Arith NistP.Cores NistP.P384Ifma256 NistP.Shell Times0
+set_option exponentiation.threshold 600
+
+/-- The odd scalar with a word 1 above it, and a mask for even scalars. -/
+def oddIn : Side := { words := [(6, ⟨1, 1⟩), (7, ⟨-1, 0⟩)], sums := [(limbs 64 0 6, ⟨0, params384.p - 1⟩)], elems := [limbs 64 0 6, [(7, -1)]] }
+
+/-- The same, and a mask for all scalars but the special one. -/
+def recodeOut : Side := { oddIn with words := oddIn.words ++ [(8, ⟨-1, 0⟩)], elems := oddIn.elems ++ [[(8, -1)]] }
+
+/-- 96 rows of tables, and 96 masks for the entries that are negated. -/
+def digitsOut : Side :=
+  { words := (List.range 96).map (fun i => (i, ⟨0, 7⟩)) ++ (List.range 96).map (fun i => (96 + i, ⟨-1, 0⟩)), sums := []
+    elems := (List.range 96).map (fun i => [(i, 1)]) ++ (List.range 96).map (fun i => [(96 + i, -1)]) }
+
+theorem xor2 (a b c : W) : Op.eval (.tern 60) a b c = a ^^^ b := by
+  ext i; simp [Op.eval, ternBit, Nat.testBit]; cases a[i] <;> cases b[i] <;> cases c[i] <;> rfl
+theorem or2 (a b c : W) : Op.eval (.tern 252) a b c = a ||| b := by
+  ext i; simp [Op.eval, ternBit, Nat.testBit]; cases a[i] <;> cases b[i] <;> cases c[i] <;> rfl
+theorem xorOr (a b c : W) : Op.eval (.tern 190) a b c = a ^^^ b ||| c := by
+  ext i; simp [Op.eval, ternBit, Nat.testBit]; cases a[i] <;> cases b[i] <;> cases c[i] <;> rfl
+
+theorem odd_words {F : Calls} {σ : Nat → W} (hs : Sat F σ 6 (code.recode.fn.body.take 22)) (h : wv (seg σ 0 6) < params384.n) :
+    wv [σ 15, σ 18, σ 21, σ 23, σ 25, σ 27] = (makeOdd params384.n (wv (seg σ 0 6))).1 ∧
+      (σ 7).toNat = if wv (seg σ 0 6) % 2 = 1 then 0 else 18446744073709551615 := by
+  have e : wv (seg σ 0 6) % 2 = (σ 0).toNat % 2 := wv_parity σ 0 5
+  rw [makeOdd, e]
+  obtain ⟨a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24, a25, a26, a27, -⟩ := hs
+  simp only [Stmt.Sat, Atom.eval, Stmt.width, Nat.reduceAdd, xor2] at *
+  have c16 : _ := n_adc_carry (r := σ 15) (c := 0) (by rw [a15]; simp [Op.eval]) a16 (by decide)
+  have c19 := n_adc_carry a18 a19 c16.2
+  have c22 := n_adc_carry a21 a22 c19.2
+  have c24 := n_adc_carry a23 a24 c22.2
+  have c26 := n_adc_carry a25 a26 c24.2
+  have c27 := n_adc a27 c26.2
+  have b6 : (σ 6).toNat = (σ 0).toNat % 2 := by rw [a6]; simp [catEval, catNat, Atom.eval]; omega
+  have b7 := n_sub a7
+  have := (σ 0).isLt; have := (σ 1).isLt; have := (σ 2).isLt; have := (σ 3).isLt; have := (σ 4).isLt; have := (σ 5).isLt
+  have := (σ 15).isLt; have := (σ 18).isLt; have := (σ 21).isLt; have := (σ 23).isLt; have := (σ 25).isLt
+  simp only [params384, wv, val, seg, Nat.reduceAdd, Nat.reducePow] at h ⊢
+  split
+  · have z : σ 7 = 0 := BitVec.eq_of_toNat_eq (by simp at b7 ⊢; omega)
+    simp only [z, catEval, catNat, Atom.eval, BitVec.ofNat_eq_ofNat, BitVec.xor_zero] at a8 a9 a10 a11 a12 a13 a14 a17 a20 c24 c26 c27
+    rw [a8, a14] at c16; rw [a9, a17] at c19; rw [a10, a20] at c22; rw [a11] at c24; rw [a12] at c26; rw [a13] at c27
+    simp at c16 c19 c22 c24 c26 c27
+    exact ⟨by dsimp only; omega, by rw [z]; rfl⟩
+  · have z : σ 7 = BitVec.allOnes 64 := BitVec.eq_of_toNat_eq (by simp at b7 ⊢; omega)
+    simp only [z, catEval, catNat, Atom.eval, BitVec.xor_allOnes] at a8 a9 a10 a11 a12 a13 a14 a17 a20 c24 c26 c27
+    rw [a8, a14] at c16; rw [a9, a17] at c19; rw [a10, a20] at c22; rw [a11] at c24; rw [a12] at c26; rw [a13] at c27
+    simp [BitVec.toNat_not] at c16 c19 c22 c24 c26 c27
+    exact ⟨by dsimp only; omega, by rw [z]; rfl⟩
+
+theorem special_word {F : Calls} {σ : Nat → W} (hs : Sat F σ 28 (code.recode.fn.body.drop 22)) :
+    (σ 52).toNat = if wv [σ 15, σ 18, σ 21, σ 23, σ 25, σ 27] = K0 then 0 else 18446744073709551615 := by
+  obtain ⟨a28, a29, a30, a31, a32, a33, a34, a35, a36, -, a38, -, a40, -, -, -, a44, -, -, -, a48, -, -, -, a52, -⟩ := hs
+  simp only [Stmt.Sat, Atom.eval, Stmt.width, Nat.reduceAdd, xor2, or2, xorOr] at *
+  have k : wv [σ 15, σ 18, σ 21, σ 23, σ 25, σ 27] = K0 ↔ σ 40 = 0 := by
+    have := (σ 15).isLt; have := (σ 18).isLt; have := (σ 21).isLt; have := (σ 23).isLt; have := (σ 25).isLt
+    simp only [a40, a36, a38, a32, a33, a34, a35, a28, a29, a30, a31, BitVec.ofNat_eq_ofNat, BitVec.or_eq_zero_iff, BitVec.xor_eq_zero_iff]
+    simp only [← BitVec.toNat_inj, BitVec.toNat_ofNat]
+    simp only [K0, params384, wv, val, Nat.reduceAdd, Nat.reducePow, Nat.reduceMul, Nat.reduceSub, Nat.reduceMod] at *
+    omega
+  have b := n_sar63 a52 (by decide)
+  have s := n_sub a44
+  have l := (σ 48).isLt
+  simp only [k]
+  split
+  · rename_i z; rw [z] at a44; rw [b, a48, a44, z]; rfl
+  · rename_i z
+    have : (σ 40).toNat ≠ 0 := fun h => z (BitVec.eq_of_toNat_eq h)
+    have l1 : (σ 40).toNat ≤ (σ 48).toNat := by rw [a48, BitVec.toNat_or]; exact Nat.left_le_or
+    have l2 : (σ 44).toNat ≤ (σ 48).toNat := by rw [a48, BitVec.toNat_or]; exact Nat.right_le_or
+    have := (σ 40).isLt
+    simp at s; omega
+
+theorem int_mask {w : W} {p : Prop} [Decidable p] (h : w.toNat = if p then 0 else 18446744073709551615) : dec (-1) w = -((if p then 0 else 1 : Nat) : Int) := by
+  rw [dec, h]; split <;> omega
+
+theorem recode_meets (F : Calls) : Meets params384.p (baseIn params384.n fmt384) recodeOut (code.recode.fn.eval F) fun a b =>
+    b = [(makeOdd params384.n (a.getD 0 0).val).1, 1 - (a.getD 0 0).val % 2, if (makeOdd params384.n (a.getD 0 0).val).1 = K0 then 0 else 1].map Nat.cast := by
+  intro x hx
+  have hk := (sum_runs [(64, 0, 6, ⟨1, params384.n - 1⟩)] (by decide +kernel)).1 hx.2.1 _ (List.mem_singleton_self _)
+  rw [Side.res_runs [(64, 0, 6)] (by decide +kernel)]
+  obtain ⟨σ, hs, hin, ho, -⟩ := Fn.intro F code.recode.fn x (by decide +kernel)
+  simp only [List.map, List.getD_cons_zero] at hk ⊢
+  rw [hin.part 0 6 (by decide)] at hk ⊢
+  have lt : wv (seg σ 0 6) < params384.n := by unfold wv; simp only [Nat.zero_add] at hk; omega
+  obtain ⟨h1, h2⟩ := odd_words (Sat.take 22 hs) lt
+  have h4 := special_word (Sat.drop 22 hs)
+  replace ho : code.recode.fn.eval F x = [σ 15, σ 18, σ 21, σ 23, σ 25, σ 27, 1, σ 7, σ 52] := ho
+  rw [ho, show ZMod.val ((val 64 (seg σ (0 + 0) 6) : Nat) : ZMod params384.p) = wv (seg σ 0 6) from ZMod.val_cast_of_lt (lt.trans (by decide +kernel))]
+  rw [h1] at h4
+  generalize wv (seg σ 0 6) = k at *
+  have hp : (makeOdd params384.n k).1 < params384.p := by
+    rw [makeOdd]; simp only [params384] at lt ⊢; split <;> dsimp only <;> omega
+  generalize hy : [σ 15, σ 18, σ 21, σ 23, σ 25, σ 27, 1, σ 7, σ 52] = y
+  have w : ∀ i, i < 6 → recodeOut.words.int y i = (y.getD i 0).toNat := fun i hi => by
+    have := (y.getD i 0).isLt
+    rw [Ranges.int_lt _ _ (hi.trans (by decide)), dec, (by decide +kernel : ∀ i, i < 6 → (recodeOut.words.get i).lo = 0) i hi]
+    omega
+  have v : (limbs 64 0 6).val recodeOut.words y = ((makeOdd params384.n k).1 : Nat) := by
+    rw [← h1]
+    simp only [limbs, List.range, List.range.loop, List.map, Fe.val, Nat.zero_add, w 0 (by decide), w 1 (by decide), w 2 (by decide), w 3 (by decide), w 4 (by decide), w 5 (by decide), wv, val, Nat.reduceMul]
+    subst hy; simp; ring
+  have i6 : recodeOut.words.int y 6 = 1 := by rw [Ranges.int_lt _ _ (by decide), ← hy]; rfl
+  have i7 : recodeOut.words.int y 7 = -((if k % 2 = 1 then 0 else 1 : Nat) : Int) := by rw [Ranges.int_lt _ _ (by decide), ← hy]; exact int_mask h2
+  have i8 : recodeOut.words.int y 8 = -((if (makeOdd params384.n k).1 = K0 then 0 else 1 : Nat) : Int) := by rw [Ranges.int_lt _ _ (by decide), ← hy]; exact int_mask h4
+  refine ⟨⟨fun e he => ?_, fun e he => ?_, nothing, nothing⟩, ?_⟩
+  · simp only [recodeOut, oddIn, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl
+    · rw [i6]; exact Int.le_refl _
+    · rw [i7]; show _ ≤ (0 : Int); omega
+    · rw [i8]; show _ ≤ (0 : Int); omega
+  · obtain rfl := List.mem_singleton.1 he
+    dsimp only; rw [v]; omega
+  · rw [Side.res, Side.vals, show recodeOut.elems = [_, _, _] from rfl]
+    simp only [List.map_cons, List.map_nil, v, Fe.val, i7, i8]
+    rw [show 1 - k % 2 = if k % 2 = 1 then 0 else 1 by split <;> omega]
+    simp only [neg_mul, one_mul, neg_neg, add_zero, Int.cast_natCast]
+
+/-! Entry `q = 4 c + j` is that of column c and part j. The variables are the bits of the eight words; those from 448 on are the mask. -/
+def place (q : Nat) : Nat := 96 * (q % 4) + 4 * (q / 4) + 1
+def numberW (q : Nat) : SWord := [0, 1, 2].map fun i => ((SBit.var (place q + i)).xor (.var (place q + 3))).xor (.const true)
+def signW (q : Nat) : SWord := Shell.table 64 fun i => ((SBit.var (place q + 3)).xor (.const !(q / 4 % 2 == 0 || q / 4 == 23))).xor (.var (448 + i))
+
+/-- Swaps the last two operands of an xor of three words. -/
+def turn : Stmt → Stmt
+  | .op (.tern 150) a b c => .op (.tern 150) a c b
+  | s => s
+
+theorem sat_turn {F σ} : ∀ {l i}, Sat F σ i l → Sat F σ i (l.map turn)
+  | [], _, h => h
+  | s :: _, i, h => by
+    have : (turn s).width = s.width ∧ (turn s).Sat F σ i := by
+      unfold turn; split
+      · refine ⟨rfl, h.1.trans ?_⟩
+        rename_i a b c
+        generalize a.eval σ = a, b.eval σ = b, c.eval σ = c
+        ext i; simp [Op.eval, ternBit, Nat.testBit]; cases a[i] <;> cases b[i] <;> cases c[i] <;> rfl
+      · exact ⟨rfl, h.1⟩
+    exact ⟨this.2, this.1 ▸ sat_turn h.2⟩
+
+theorem wired : expects (runW (wordWires 0 0 8) 8 (code.digits.fn.body.map turn)) code.digits.fn.outs ((List.range 96).map numberW ++ (List.range 96).map signW) = true := by decide +kernel
+
+variable {ρ : Nat → Bool} {m e : Nat} (low : ∀ p ≤ 384, ρ p = (m + 2 ^ 384).testBit p) (high : ∀ i < 64, ρ (448 + i) = (e == 1))
+include low
+
+theorem bit_mulBits {q i : Nat} (hq : q < 96) (h : i < 4) : ρ (place q + i) = (mulBits (signBits 384 m) q).testBit i := by
+  rw [mulBits, show 16 = 2 ^ 4 from rfl, Nat.testBit_mod_two_pow, signBits, Nat.testBit_shiftRight, Nat.testBit_shiftRight, low _ (by unfold place; omega)]
+  simp only [h, decide_true, Bool.true_and, place]; congr 1; omega
+
+theorem number_eq {q : Nat} (hq : q < 96) : num ρ (numberW q) = mulNumber (signBits 384 m) q ∧ mulNumber (signBits 384 m) q ≤ 7 := by
+  simp only [numberW, List.map, num, SBit.eval_xor, SBit.eval_var, SBit.eval_const, bit_mulBits low hq (show 0 < 4 by decide),
+    bit_mulBits low hq (show 1 < 4 by decide), bit_mulBits low hq (show 2 < 4 by decide), bit_mulBits low hq (show 3 < 4 by decide), mulNumber]
+  have : mulBits (signBits 384 m) q < 16 := Nat.mod_lt _ (by decide)
+  generalize mulBits (signBits 384 m) q = v at this
+  revert v; decide
+
+include high in
+theorem sign_eq {q : Nat} (hq : q < 96) (he : e < 2) : num ρ (signW q) = if timesSign (signBits 384 m) e q = 0 then 0 else 18446744073709551615 := by
+  have : num ρ (signW q) = num ρ (Shell.table 64 fun _ => .const (timesSign (signBits 384 m) e q != 0)) := Nat.eq_of_testBit_eq fun i => by
+    rw [testBit_num, testBit_num, signW, bit_table, bit_table]
+    split
+    · rename_i hi
+      rw [SBit.eval_xor, SBit.eval_xor, SBit.eval_var, SBit.eval_var, SBit.eval_const, SBit.eval_const, high i hi, bit_mulBits low hq (show 3 < 4 by decide), timesSign]
+      have : mulBits (signBits 384 m) q < 16 := Nat.mod_lt _ (by decide)
+      have : q / 4 < 24 := by omega
+      generalize mulBits (signBits 384 m) q = v at *; generalize q / 4 = c at *
+      clear high low; revert e c v; decide +kernel
+    · rfl
+  rw [this, num_same, SBit.eval_const]; split <;> simp_all
+
+omit low
+
+theorem getD_two {α : Type} (f g : Nat → α) (h : α → Nat) {n q : Nat} (hq : q < n) :
+    (((List.range n).map f ++ (List.range n).map g).map h).getD q 0 = h (f q) ∧ (((List.range n).map f ++ (List.range n).map g).map h).getD (n + q) 0 = h (g q) := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_append, hq]
+
+theorem digits_meets (F : Calls) : Meets params384.p oddIn digitsOut (code.digits.fn.eval F) fun a b =>
+    b = ((List.range 96).map (mulNumber (signBits 384 (a.getD 0 0).val)) ++ (List.range 96).map (timesSign (signBits 384 (a.getD 0 0).val) (a.getD 1 0).val)).map Nat.cast := by
+  intro x hx
+  obtain ⟨σ, hs, hin, ho, -⟩ := Fn.intro F code.digits.fn x (by decide +kernel)
+  have g (i) (hi : i < 8) : x.getD i 0 = σ i := (hin.one i hi).trans (by rw [Nat.zero_add])
+  have w : ∀ i, i < 6 → oddIn.words.int x i = (σ i).toNat := fun i hi => by
+    have := (σ i).isLt
+    rw [Ranges.int_lt _ _ (hi.trans (by decide)), dec, (by decide +kernel : ∀ i, i < 6 → (oddIn.words.get i).lo = 0) i hi, g i (by omega)]
+    omega
+  have v : (limbs 64 0 6).val oddIn.words x = (wv (seg σ 0 6) : Nat) := by
+    simp only [limbs, List.range, List.range.loop, List.map, Fe.val, Nat.zero_add, w 0 (by decide), w 1 (by decide), w 2 (by decide), w 3 (by decide), w 4 (by decide), w 5 (by decide), wv, val, seg, Nat.reduceMul, Nat.reduceAdd]
+    push_cast; ring
+  have lt : wv (seg σ 0 6) < params384.p := by have := hx.2.1 _ (List.mem_singleton_self _); dsimp only at this; rw [v] at this; omega
+  have l6 := (σ 6).isLt; have l7 := (σ 7).isLt
+  have s6 : (σ 6).toNat = 1 := by
+    have := hx.1 _ (List.mem_cons_self ..); dsimp only at this
+    rw [Ranges.int_lt _ _ (by decide), g 6 (by decide), show oddIn.words.get 6 = ⟨1, 1⟩ from rfl, dec] at this; dsimp only at this; omega
+  obtain ⟨e, he, s7, i7⟩ : ∃ e < 2, (σ 7).toNat = 18446744073709551615 * e ∧ oddIn.words.int x 7 = -(e : Nat) := by
+    have := hx.1 (7, ⟨-1, 0⟩) (by simp [oddIn]); dsimp only at this
+    rw [Ranges.int_lt _ _ (by decide), g 7 (by decide), show oddIn.words.get 7 = ⟨-1, 0⟩ from rfl, dec] at this ⊢
+    dsimp only at this ⊢
+    exact ⟨(σ 7).toNat / 18446744073709551615, by omega, by omega, by omega⟩
+  have res : oddIn.res params384.p x = [(wv (seg σ 0 6) : Nat), e].map Nat.cast := by
+    rw [Side.res, Side.vals, show oddIn.elems = [_, _] from rfl]
+    simp only [List.map_cons, List.map_nil, v, Fe.val, i7, neg_mul, one_mul, neg_neg, add_zero, Int.cast_natCast]
+  have whole : wv (seg σ 0 8) = 2 ^ 448 * (18446744073709551615 * e) + (wv (seg σ 0 6) + 2 ^ 384) := by
+    simp only [wv, val, seg, Nat.reduceAdd, s6, s7]; ring
+  have small : wv (seg σ 0 6) + 2 ^ 384 < 2 ^ 448 := by have : params384.p + 2 ^ 384 < 2 ^ 448 := by decide +kernel
+                                                        omega
+  have low (p) (hp : p ≤ 384) : (wv (seg σ 0 8)).testBit p = (wv (seg σ 0 6) + 2 ^ 384).testBit p := by
+    rw [whole, Nat.testBit_two_pow_mul_add _ small, if_pos (by omega)]
+  have high (i) (hi : i < 64) : (wv (seg σ 0 8)).testBit (448 + i) = (e == 1) := by
+    rw [whole, Nat.testBit_two_pow_mul_add _ small, if_neg (by omega), Nat.add_sub_cancel_left]
+    clear * - he hi; revert e i; decide +kernel
+  have all := getD_toNat (wires_sound wired (sat_turn hs))
+  rw [← ho] at all
+  rw [res]
+  simp only [List.map, List.getD_cons_zero, List.getD_cons_succ, ZMod.val_cast_of_lt lt, ZMod.val_cast_of_lt (he.trans (by decide +kernel : 2 < params384.p))]
+  generalize code.digits.fn.eval F x = y at all ⊢
+  generalize wv (seg σ 0 6) = k at *
+  have g1 : ∀ q, q < 96 → digitsOut.words.get q = ⟨0, 7⟩ := by decide +kernel
+  have g2 : ∀ q, q < 96 → digitsOut.words.get (96 + q) = ⟨-1, 0⟩ := by decide +kernel
+  have i1 : ∀ q, q < 96 → digitsOut.words.int y q = mulNumber (signBits 384 k) q := fun q hq => by
+    have := (all q).trans (getD_two _ _ _ hq).1
+    have l := (y.getD q 0).isLt
+    rw [Ranges.int_lt _ _ (hq.trans (by decide)), g1 q hq, ← (number_eq low hq).1, dec]
+    dsimp only
+    omega
+  have i2 : ∀ q, q < 96 → digitsOut.words.int y (96 + q) = -(timesSign (signBits 384 k) e q : Nat) := fun q hq => by
+    have := ((all (96 + q)).trans (getD_two _ _ _ hq).2).trans (sign_eq low high hq he)
+    have s : timesSign (signBits 384 k) e q = if timesSign (signBits 384 k) e q = 0 then 0 else 1 := by
+      have : timesSign (signBits 384 k) e q < 2 := Nat.mod_lt _ (by decide)
+      split <;> omega
+    rw [Ranges.int_lt _ _ (Nat.lt_trans (Nat.add_lt_add_left hq 96) (by decide)), g2 q hq, s]
+    exact int_mask this
+  refine ⟨⟨fun e he => ?_, nothing, nothing, nothing⟩, ?_⟩
+  · rcases List.mem_append.1 he with he | he <;> obtain ⟨q, hq, rfl⟩ := List.mem_map.1 he <;> have hq := List.mem_range.1 hq
+    · have := (number_eq low hq).2
+      rw [i1 q hq, g1 q hq]; dsimp only; omega
+    · rw [i2 q hq, g2 q hq]; dsimp only; omega
+  · rw [Side.res, Side.vals, show digitsOut.elems = _ ++ _ from rfl]
+    simp only [List.map_append, List.map_map]
+    refine congrArg₂ _ (List.map_congr_left fun q hq => ?_) (List.map_congr_left fun q hq => ?_)
+    · simp [Fe.val, i1 q (List.mem_range.1 hq)]
+    · simp [Fe.val, i2 q (List.mem_range.1 hq)]
+
+end NistP.Routines.Ifma384

@@ -1,0 +1,191 @@
+\section{The reduction}\label{sec:reduction}
+Given an attacker on the KEM, a reduction must construct a \emph{solver}, which finds $e$ from $H$ and $\sigma=He$. After explaining how this is done, we present the complete proof for the basic KEM and an eavesdropper. The classical proof for \SK{} itself is an elaboration of this one.
+
+\subsection{The idea}
+\paragraph{Ask whether there is an error here.} A successful attacker behaves differently on syndromes than on uniform strings. The solver uses this difference to ask questions about~$e$. It replaces a block of columns of $H$ by new random ones, leaving~$\sigma$ unchanged.
+
+\begin{example}\label{ex:columns}
+Let $H$ have six uniform columns $h_1,\dots,h_6$, and let $\sigma=h_2+h_5$. After we replace $h_3$ and $h_4$ by fresh uniform columns, $\sigma$ is still the sum of the second and fifth columns of a uniform matrix. If the replaced columns are $h_1$ and $h_2$ instead, the old $h_2$ appears only in $\sigma$, where it acts as a one-time pad and makes $\sigma$ uniform and independent of the new matrix.
+\end{example}
+
+Thus, when the solver puts $\sigma$ into a public key or a ciphertext and runs the attacker, her behavior shows whether the block contains an error. Agrawal, Saha, Schwartzbach, Vanukuri and Vasudevan put the same question to a distinguisher that is almost always right, in their search-to-decision reduction for planted $k$-SUM and $k$-XOR~\cite[Theorem~4.13]{ASSVV23}. Once half of the columns are known to be free of errors, linear algebra finds~$e$.
+
+\paragraph{Count a rare event.} Unfortunately, the attacker may be very weak. Key search on AES-128 succeeds with probability $T/2^{143}$ at cost~$T$. We are aiming for a bound that \emph{matches key search}, in the sense that it rules out anything better at every cost. This forces us to make use of an attacker who performs, say, $2^{60}$ operations for an advantage of $2^{-83}$. If the solver looks at her answers, it has a coin with a bias of $2^{-83}$, which takes $2^{166}$ tosses to detect. One question asked this way costs $2^{226}$ operations. After the other losses are included, the solver's cost would exceed the baseline, leaving no margin.
+
+However, the shared key is the hash of the message, and the hash function is a random oracle. An attacker cannot learn anything about the key unless she asks the oracle for that very message. When she does, the run is called a \emph{hit}. Because the solver chose the message and answers her queries, it sees every hit. If her advantage is $p$, hits have probability at least~$p$ when the syndromes are real. When they are all uniform, the message is perfectly hidden and a hit requires a lucky guess. It takes $1/p^2$ runs to distinguish $\frac12+p$ from~$\frac12$, but only $1/p$ to distinguish $p$ from almost zero. In the example this reduces the cost from $2^{226}$ to $2^{60}\cdot2^{83}=2^{143}$, the same as the cost of key search. Figure~\ref{fig:mechanism} shows the two steps together.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,head/.style={anchor=south,align=center,inner sep=1pt,font=\footnotesize\itshape}]
+\node[head,text width=4.6cm] at (2.4,1.9) {replace one block of columns of $H$ by fresh ones};
+\node[head,text width=2.8cm] at (7.05,1.9) {the unchanged vector $He$ is now};
+\node[head,text width=4.0cm] at (13.6,1.9) {runs in which the attacker hashes the message};
+\foreach \y/\b in {0.7/1.2,-0.8/2.4}{
+ \fill[blue!18] (\b,\y) rectangle (\b+0.6,\y+1);
+ \foreach \x in {0.6,1.2,1.8,2.4,3.0,3.6,4.2} \draw[black!35] (\x,\y)--(\x,\y+1);
+ \foreach \x in {0.85,2.58,2.82,3.95} \draw[line width=2pt] (\x,\y)--(\x,\y+1);
+ \draw (0,\y) rectangle (4.8,\y+1);
+ \draw[blue!70!black,thick] (\b,\y-0.07) rectangle (\b+0.6,\y+1.07);
+ \draw[-{Stealth}] (4.95,\y+0.5)--(5.6,\y+0.5);
+ \draw[-{Stealth}] (8.5,\y+0.5)--(9.1,\y+0.5);
+ \node[draw,rounded corners=2pt,minimum width=1.6cm,minimum height=0.8cm] at (10.0,\y+0.5) {attacker};
+ \draw[-{Stealth}] (10.9,\y+0.5)--(11.45,\y+0.5);
+ \draw[black!50] (11.6,\y+0.35)--(15.6,\y+0.35);
+}
+\node[align=center,text width=2.6cm,inner sep=1pt] at (7.05,1.2) {a syndrome for the new matrix};
+\node[align=center,text width=2.6cm,inner sep=1pt] at (7.05,-0.3) {a uniformly random vector};
+\foreach \x in {11.8,12.1,12.65,12.85,13.3,13.75,13.95,14.5,14.95,15.35} \draw[thick] (\x,1.05)--(\x,1.4);
+\foreach \x in {12.0,12.8,13.2,14.25,15.1} \draw[thick] (\x,-0.45)--(\x,-0.1);
+\node[anchor=north,inner sep=2pt] at (13.6,1.02) {more: no error in the block};
+\node[anchor=north,inner sep=2pt] at (13.6,-0.48) {fewer: an error in the block};
+\end{tikzpicture}
+\caption{The reduction. The syndrome $He$ is the sum of the dark columns. The solver resamples the shaded block and uses $He$ as one of the syndromes in an exchange. Only one syndrome of many is affected, so an error makes hits rarer but does not stop them.}\label{fig:mechanism}
+\end{figure}
+
+\paragraph{Make one instance look like many.} The solver has only one matrix for all these runs. If the attacker rarely succeeds, she might never succeed on that particular one. For this reason the solver starts from an instance with a few more rows than the scheme uses. Before each run it adds random combinations of these rows to the others and does the same to~$\sigma$. Although the resulting matrices are far from independent, with $c$ spare rows they measure the probability of a given event as accurately as $2^c$ independent ones would. Our choice for \SKi{} is $c=216$, which makes decoding easier by about one bit.
+
+A uniform matrix remains uniform when its columns are resampled and its rows are mixed, whereas a ring structure or a hidden code would be lost. This means that the absence of structure helps twice. Besides leaving the cryptanalyst less to use, it gives the reduction more to work with.
+
+\subsection{The theorem}
+Since the proof involves the attacker only through an observable event, we state the result for any such event. A \emph{transcript} is a tuple $(A,y_1,\dots,y_{\ell_A},s_1,\dots,s_{\ell_B})$. It is \emph{real} if it is generated according to Construction~\ref{con:basic}, in which case its $\ell=\ell_A+\ell_B$ vectors are syndromes. It is \emph{uniform} if all its bits are uniform and independent. A \emph{test} is a randomized program that reads a transcript and accepts or rejects.
+
+The solver's instance has $n=2k$ columns and $r=k+\ell_A+c$ rows (as many as $\hat A$, plus $c$ \emph{additional checks}). We require $k+t+3\le r\le n$ and $\ell_B\le n$. The solver's own work per run is mainly a Gaussian elimination. We bound it by the \emph{overhead}~$G$, a sufficiently large constant multiple of~$n^3$.
+
+\begin{theorem}[square-root bound]\label{thm:root}
+Let Assumption~\ref{ass:classical} hold for $\SD(n,r,t)$ and a cost $W\le2^{c-8}G$. If a test $\cB$ of cost $T$ accepts a real transcript with probability $p$ and a uniform one with probability $p'$, then
+\[\sqrt p\le\sqrt{p'}+\sqrt{\Phi_0\,(T+G)/W},\qquad\text{where }\Phi_0=8t\ell^2\ln(8t).\]
+\end{theorem}
+
+The theorem contains both ways of using an attacker. When $p'=\frac12$ and $p=\frac12+\epsilon$, it bounds $\epsilon$ by roughly $\sqrt{\Phi_0T/W}$, with the usual square root. When $p'=0$, it bounds $p$ by roughly $\Phi_0T/W$, without the root. Hits correspond to the second case.
+
+Let $\Hash$ be a random oracle. A \emph{passive attacker} is a program that receives $A$, a public key, a ciphertext, and either the shared key or a uniform string. Her advantage $\Adv$ is the absolute difference of her acceptance probabilities in the two cases. A hash query counts for at least the cost of answering it from a table and comparing it with one fixed message.
+
+\begin{corollary}\label{cor:passive}
+Let Assumption~\ref{ass:classical} hold as in Theorem~\ref{thm:root}. A passive attacker on Construction~\ref{con:basic} with cost $T$ and at most $q$ hash queries has
+\[\sqrt{\Adv}\le\sqrt{q/2^m}+\sqrt{\Phi_0\,(T+2G)/W}.\]
+\end{corollary}
+\begin{proof}
+Consider the following test. It draws a message $\mu$ and a uniform string $K$, forms the ciphertext $z_j=s_j+\enc_j(\mu)$, and runs the attacker with $K$ as the candidate key. It answers hash queries with random values, which it keeps in a table. It ignores the attacker's output, and \emph{accepts if one of the queries is~$\mu$}. Its cost is at most $T+G$.
+
+On a real transcript the attacker is in the game with the uniform string. The game with the key $\Hash(\mu)$ is identical until $\mu$ is queried, so $\Adv\le p$. On a uniform transcript the $z_j$ are independent of $\mu$, so $p'\le q/2^m$. Apply Theorem~\ref{thm:root}.
+\end{proof}
+
+We prove the theorem in three steps, starting with a test that violates it. This test yields a distinguisher for one syndrome. The distinguisher provides a method for asking about one set of columns, and that method leads to the solver.
+
+\subsection{Why square roots}\label{sec:reduction-roots}
+If an event has a small probability $\rho$, its frequency in $N$ runs has standard deviation approximately $\sqrt{\rho/N}$. Smaller changes become visible as the event gets rarer. We can even this out by taking square roots. Regardless of $\rho$, the square root of the frequency has standard deviation at most of order $1/\sqrt N$. It follows that a distance $d$ anywhere on the scale of square roots can be detected with about $1/d^2$ runs (see Figure~\ref{fig:roots}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
+\foreach \j in {1,...,6}{
+ \fill[blue!22] ({(\j-0.3)*(\j-0.3)*0.3},1.18) rectangle ({(\j+0.3)*(\j+0.3)*0.3},1.42);
+ \fill[blue!22] ({(\j-0.3)*1.8},-0.12) rectangle ({(\j+0.3)*1.8},0.12);
+}
+\draw[-{Stealth}] (0,1.3)--(12.5,1.3);
+\draw[-{Stealth}] (0,0)--(12.5,0);
+\foreach \j in {0,...,6}{
+ \draw[black!45,densely dotted] ({\j*\j*0.3},1.3)--({\j*1.8},0);
+ \fill ({\j*\j*0.3},1.3) circle (1.6pt);
+ \fill ({\j*1.8},0) circle (1.6pt);
+}
+\node[anchor=east] at (-0.3,1.3) {probability};
+\node[anchor=east] at (-0.3,0) {its square root};
+\node[anchor=south,inner sep=1pt] at (0,1.55) {uniform};
+\node[anchor=south,inner sep=1pt] at (10.8,1.55) {real};
+\node[anchor=north,inner sep=1pt] at (0,-0.22) {$0$};
+\node[anchor=north,inner sep=1pt] at (10.8,-0.22) {$\sqrt p$};
+\draw[decorate,decoration={brace,mirror,amplitude=4pt}] (5.4,-0.2)--(7.2,-0.2) node[midway,below=4pt,inner sep=1pt] {$d=\sqrt p/\ell$};
+\end{tikzpicture}
+\caption{The acceptance probability of a test as $\ell=6$ uniform vectors become syndromes one at a time. The solver uses the longest step on the lower scale, so equal steps are its worst case. The bars show the sampling error after a fixed number of runs. On the scale of square roots all the bars have the same width.}\label{fig:roots}
+\end{figure}
+
+\begin{lemma}[counting]\label{lem:count}\label{shannonkem-from-random-codes:lem:test}
+For $0\le a<b\le1$ and every $N$ there is a threshold $\theta$ with
+\[\Pr[\Bin(N,a^2)\ge\theta]+\Pr[\Bin(N,b^2)<\theta]\le\exp\bigl(-N(b-a)^2/2\bigr).\]
+\end{lemma}
+\begin{proof}
+Let $\pi_j$ and $\pi'_j$ be the probabilities of the value $j$ under the two distributions. The ratio $\pi'_j/\pi_j$ increases with $j$; let $\theta$ be the point where it passes~$1$. The left side is then
+\[\sum_j\min(\pi_j,\pi'_j)\le\sum_j\sqrt{\pi_j\pi'_j}=\Bigl(ab+\sqrt{(1-a^2)(1-b^2)}\Bigr)^N\le\Bigl(1-\frac{(b-a)^2}2\Bigr)^N,\]
+by the binomial theorem and the inequality of the arithmetic and geometric means.
+\end{proof}
+
+Accordingly, we apply the usual hybrid argument on this scale, as Watanabe and Yasunaga do with the Hellinger distance~\cite[Theorem~10]{WY21}. A \emph{distinguisher} $\cD$ reads a uniform matrix $C\in\F^{(k+\ell_A)\times k}$ and a single vector~$s$. Let its acceptance probability be $p_1$ when $s=\syn_C(u,v)$ for a secret vector $(u,v)$, and $p_0$ when $s$ is uniform.
+
+\begin{lemma}[from many syndromes to one]\label{lem:hybrid}
+If $\sqrt p\ge\sqrt{p'}+\ell d$, then some distinguisher that runs $\cB$ once, with $O(n^3)$ further gates, has $\sqrt{p_1}\ge\sqrt{p_0}+d$.
+\end{lemma}
+\begin{proof}
+Start from a uniform transcript. Replace the $s_j$, one at a time, by syndromes under $\hat A$, and then the $y_i$ by syndromes under $A$, always computing the $s_j$ from the current~$\hat A$. After $\ell$ steps the transcript is real, so in some step the square root of the acceptance probability rises by at least $d$.
+
+If this step replaces $s_j$, then the $y_i$ are still uniform, and hence so is $\hat A$. The distinguisher puts $\hat A=C$ and $s_j=s$. If it replaces $y_i$, the distinguisher takes the first $k$ rows of $C$ and $s$ as $A$ and $y_i$. In both cases it generates the other vectors itself and runs~$\cB$.
+\end{proof}
+
+\subsection{Asking about a set of columns}\label{sec:reduction-trial}
+A set of columns is \emph{error-free} if $e$ vanishes on it. One run of the solver consists of resampling such a set, bringing the matrix into the form expected by $\cD$, and mixing in the additional checks.
+
+\begin{definition}\label{def:trial}
+The \emph{trial} for a set $V$ of columns has three steps.
+\begin{enumerate}
+\item \emph{Resample.} Replace the columns of $H$ in $V$ by fresh uniform ones, and permute all $n$ columns at random. Call the result $H'$.
+\item \emph{Eliminate.} From the first $k$ columns of $H'$ alone, compute an invertible matrix $P$ that maps them to the first $k$ unit vectors. If they are linearly dependent, the elimination \emph{fails} and $P$ is the identity. Let $C'$ consist of the last $k$ columns of $PH'$.
+\item \emph{Recombine.} In the $r\times(k+1)$ matrix $(C'\mid P\sigma)$, add an independent uniform combination of the last $c$ rows to each of the other rows, and discard the last $c$ rows. Run $\cD$ on the result $(C\mid s)$.
+\end{enumerate}
+For a fixed $e$, let $\rho_V(H)$ be the probability that $\cD$ accepts in this trial.
+\end{definition}
+
+We want $\rho_V(H)$ to be close to $p_1$ or $p_0$ for the one matrix $H$ we actually have, rather than just on average. The third step ensures this by replacing a matrix $X$ with $X+RZ$, where $Z$ consists of the last $c$ rows and $R$ is uniform. For given $X$ and $Z$ these sums form a very small fraction of all matrices. Nevertheless, they are almost always a representative sample.
+
+\begin{lemma}[recombining rows]\label{lem:spare}\label{shannonkem-from-random-codes:lem:spare-3}
+Let $\psi:\F^{r'\times n'}\to[0,1]$ have mean $\bar\psi$. For $X\in\F^{r'\times n'}$ and $Z\in\F^{c\times n'}$ put $\psi_Z(X)=\E_R\psi(X+RZ)$, where $R\in\F^{r'\times c}$ is uniform. For uniform $X$ and $Z$,
+\[\E\bigl(\psi_Z(X)-\bar\psi\bigr)^2\le2^{-c}\,\bar\psi .\]
+\end{lemma}
+\begin{proof}
+Expand $\psi=\sum_Y\hat\psi(Y)\chi_Y$ in the characters $\chi_Y(X)=(-1)^{\sum Y_{ij}X_{ij}}$. The mean of $\chi_Y(RZ)$ over $R$ is $1$ if $YZ\tp=0$, and $0$ otherwise. So $\psi_Z$ keeps the coefficients with $YZ\tp=0$, among them $\hat\psi(0)=\bar\psi$, and loses the others. A nonzero $Y$ has a nonzero row, which is orthogonal to all $c$ rows of $Z$ with probability $2^{-c}$. By Parseval's identity the left side is at most $2^{-c}\sum_Y\hat\psi(Y)^2=2^{-c}\E\psi^2\le2^{-c}\bar\psi$.
+\end{proof}
+
+The variance is proportional to the mean, as it would be for an average of $2^c$ independent samples. Because this implies the same accuracy everywhere on the scale of square roots, it is the property we need for rare events. Couteau, Melissaris and Sajith prove a bound of the same form for random updates of low rank, and use it to amplify solvers of linear systems without noise~\cite[Proposition~4.8]{CMS26}.
+
+\begin{lemma}[one instance suffices]\label{lem:trial}
+Fix $e$ and $V$. Put $i=1$ if $V$ is error-free, and $i=0$ otherwise. For uniform $H$,
+\[\E\Bigl(\sqrt{\rho_V(H)}-\sqrt{p_i}\Bigr)^2\le4\cdot2^{-c}.\]
+\end{lemma}
+\begin{proof}
+Fix the permutation. Over $H$ and the fresh columns, $H'$ is uniform. Since $P$ is invertible and depends only on the first $k$ columns, $C'$ is uniform too.
+\begin{itemize}
+\item Suppose that $V$ contains an error. Then $\sigma$ is uniform and independent of $H'$, as in Example~\ref{ex:columns}. So $(C'\mid P\sigma)=\binom XZ$ is uniform, and $\cD$ receives $X+RZ$. Let $\psi$ be its acceptance probability as a function of its input. Then $\bar\psi=p_0$.
+\item Suppose that $V$ is error-free, and let $(u,v)$ be $e$ after the permutation. Unless the elimination fails, $P\sigma=(u,0)+C'v$. Write $C'=\binom XZ$. Since $(u,0)$ vanishes in the last $c$ rows, $\cD$ then receives $C=X+RZ$ and $s=\syn_C(u,v)$. Let $\psi(C)$ be its acceptance probability on this input. The mean of $\bar\psi$ over the permutation is $p_1$, because $(u,v)$ is then uniform of weight~$t$.
+\end{itemize}
+In both cases let $\tilde\rho(H)$ be the mean of $\psi_Z(X)$ over the permutation and the fresh columns. By Jensen's inequality and Lemma~\ref{lem:spare}, $\E(\tilde\rho-p_i)^2\le2^{-c}p_i$. Since $|\tilde\rho-p_i|\ge\sqrt{p_i}\,|\sqrt{\tilde\rho}-\sqrt{p_i}|$, and $\tilde\rho=0$ if $p_i=0$, it follows that $\E(\sqrt{\tilde\rho}-\sqrt{p_i})^2\le2^{-c}$.
+
+The numbers $\rho_V(H)$ and $\tilde\rho(H)$ differ by at most the probability that the elimination fails, and $k$ uniform columns are dependent with probability at most $2^{k-r}\le2^{-c}$. So $\E(\sqrt{\rho_V}-\sqrt{\tilde\rho})^2\le\E|\rho_V-\tilde\rho|\le2^{-c}$. The triangle inequality combines the two bounds.
+\end{proof}
+
+\subsection{Finding the errors}\label{sec:reduction-solver}
+Since the solver has more than $n/2$ equations, there is no need to ask about every column. If it divides the columns into $2t$ blocks, at least half of the blocks are error-free, and it suffices to find those.
+
+\begin{proof}[Proof of Theorem~\ref{thm:root}]
+Suppose that the bound fails, and put $d=(\sqrt p-\sqrt{p'})/\ell\le\frac12$. Then
+\begin{equation}\label{eq:reduction-gap}
+d^2>8t\ln(8t)\,(T+G)/W\ge2^{12-c}\,t ,
+\end{equation}
+because $W\le2^{c-8}G$ and $\ln(8t)>2$. Take the distinguisher of Lemma~\ref{lem:hybrid}. Put
+\[a=\sqrt{p_0}+d/8,\qquad b=\sqrt{p_1}-d/8,\qquad N=\lfloor4\ln(8t)/d^2\rfloor,\]
+and let $\theta$ be the threshold of Lemma~\ref{lem:count}. Since $b-a\ge3d/4$, we have $N(b-a)^2/2\ge\ln(8t)$.
+
+\step{The solver.} Divide the columns into $2t$ blocks of at most $\lceil k/t\rceil$ columns each. Run $N$ independent trials for each block, and delete the block if at least $\theta$ of them accept. Solve $Hx=\sigma$ on the columns that remain.
+
+\step{Its cost.} A trial takes one run of $\cB$, with memories of its own, and $O(n^3)$ gates. So, with the counters and the final linear system, the solver costs at most $2tN(T+G)$. By~\eqref{eq:reduction-gap} this is less than~$W$.
+
+\step{Its success.} Fix $e$. Three things can go wrong.
+\begin{enumerate}
+\item \emph{The matrix is atypical:} for some block $V$, the distance in Lemma~\ref{lem:trial} exceeds $d/8$. By Markov's inequality and~\eqref{eq:reduction-gap}, this has probability at most $2t\cdot2^{8-c}/d^2\le\frac18$.
+\item \emph{A count is misleading.} If the matrix is typical, then $\rho_V(H)\ge b^2$ for the error-free blocks and $\rho_V(H)\le a^2$ for the others. For a fixed $H$ the trials are independent, so by Lemma~\ref{lem:count} each block is misjudged with probability at most $1/(8t)$, and some block with probability at most~$\frac14$.
+\item \emph{The remaining columns are dependent.} At most $t$ blocks contain an error, and they have at most $k+t-1\le r-4$ columns. These are dependent with probability at most~$\frac1{16}$.
+\end{enumerate}
+Otherwise $e$ is the only solution. So the solver succeeds with probability at least $\frac9{16}$. With the best values of its coins hard-wired it is a program, contrary to Assumption~\ref{ass:classical}.
+\end{proof}
+
+For the dimensions of \SKi, the loss is the product of three factors:
+\[\Phi_0=\underbrace{\ell^2}_{\substack{\text{hybrid argument}\\\text{14.7 bits}}}\cdot\quad\underbrace{2t}_{\substack{\text{blocks}\\\text{9.0 bits}}}\quad\cdot\underbrace{4\ln(8t)}_{\substack{\text{every block judged correctly}\\\text{4.9 bits}}}\approx\ 2^{28.6}.\]
+The first factor arises because the instance, as just one of 162 syndromes, may account for only a 162nd of the distance, which requires $162^2$ times as many runs to detect. The second is the number of questions. The third, which makes every answer reliable, can be avoided. By allowing mistakes and undoing them later, as in noisy binary search, the solver in Section~\ref{shannonkem-from-random-codes:app:step} achieves a loss below $2^{24}$.

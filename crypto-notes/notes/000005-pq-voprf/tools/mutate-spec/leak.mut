@@ -1,0 +1,162 @@
+# The games with traces.
+
+## tr-told-eval | fails | requests cost no hash calls
+@ Spec/Leak/Extra.lean
+- 8 * n.upkeep + n.eval +
++ 8 * n.upkeep + 0 * n.eval +
+! needed: the forger checks each request by hashing, so the bound on its calls (Uses) is false
+
+## tr-told-upkeep | fails | upkeep costs as a request
+@ Spec/Leak/Extra.lean
+- c * (8 * n.upkeep
++ c * (1 * n.upkeep
+! proof-only: 8 c is the proved upper bound on the calls of a key check
+
+## tr-told-session | fails | a session costs 8
+@ Spec/Leak/Extra.lean
+- 9 * n.session
++ 8 * n.session
+! proof-only: a session has a load and a request; the count is an upper bound
+
+## tr-told-load | fails | loads are free
+@ Spec/Leak/Extra.lean
+- + 8 * n.load)
++ + 0 * n.load)
+! proof-only: the told adversary hashes when a key is loaded; no attack is known without the term
+
+## tr-view-value | fails | Evaluate: input length not in the view
+@ Spec/Leak/Extra.lean
+- completed E (.value t.length x.length) (S.evaluate
++ completed E (.value t.length 0) (S.evaluate
+! needed: the trace shows the length
+
+## tr-view-check | fails | Verify: output length not in the view
+@ Spec/Leak/Extra.lean
+- completed E (.check t.length x.length y.length) (S.verify
++ completed E (.check t.length x.length 0) (S.verify
+! needed: the trace shows the length
+
+## tr-view-blind | fails | Blind: input lengths not in the view
+@ Spec/Leak/Extra.lean
+- completed E (.blind t.length (xs.map List.length)) (S.blind
++ completed E (.blind t.length []) (S.blind
+! needed: the trace shows the lengths
+
+## tr-fill-empty | fails | the told adversary drops the leakage
+@ Spec/Leak/Extra.lean
+- : List L' := List.zipWith (· ·) fs ls
++ : List L' := (List.zipWith (· ·) fs ls).take 0
+! needed: the told game is another game
+
+## tr-at-omu | fails | omu without the calls for traces
+@ Spec/Leak/ExtraClaims.lean
+- (n.told c).work ≤ T →\n    Γ.servers (S.omu A)
++ n.work ≤ T →\n    Γ.servers (S.omu A)
+! needed: the forger recomputes traces by hashing, so the bound on its calls (Uses) is false
+
+## tr-at-key | fails | key soundness without the calls for traces
+@ Spec/Leak/ExtraClaims.lean
+- (n.told c).work ≤ T → Γ.key A
++ n.work ≤ T → Γ.key A
+! proof-only: work charges 2^12 per load, the verifier's calls are more; no attack is known
+
+## tr-at-uses | fails | POPRF: PRF queries without those for traces
+@ Spec/Leak/ExtraClaims.lean
+- Uses C (red.prf n.key A) T n.eval (n.told c).hash
++ Uses C (red.prf n.key A) T n.eval n.hash
+! proof-only: only H2 calls need a PRF query; the proof charges every hash call
+
+## tr-at-verif | fails | no term for rejected responses
+@ Spec/Leak/ExtraClaims.lean
+- Γ.verif R A ≤ R / 2 ^ k.e
++ Γ.verif R A ≤ 0 * R / 2 ^ k.e
+! needed: a guessed check pattern passes with 2^-e per try
+
+## tr-at-unlink-len | fails | UNLINK: inputs of any lengths
+@ Spec/Leak/ExtraClaims.lean
+- (∀ h, ∀ x ∈ (D h).support, x.length = len h) →
++ ((∀ h, ∀ x ∈ (D h).support, x.length = len h) ∨ True) →
+! needed: traces show input lengths, which link tokens
+
+## tr-sim-accept | fails | the simulator completes a request as a KeyGen
+@ Spec/Leak/ExtraClaims.lean
+- Y.complete E [.request (s.key i).1 t r] y
++ Y.complete E [.keyGen] y
+! needed: the ideal traces differ from the real ones
+
+## tr-qsim-verdict | fails | the quantum simulator ignores the output length
+@ Spec/Leak/QExtra.lean
+- [.check t.length n m].mapM
++ [.check t.length n 0].mapM
+! needed: the ideal traces differ from the real ones
+
+## tr-finalize-both | weaker | Finalize shows no trace, in the code and in completeIn (weaker)
+@ Spec/Traced/Final/Traced.lean
+- fun st r => api.PublicKey.finalize.tr d st.1 st.2 r
++ fun st r => (api.PublicKey.finalize.tr d st.1 st.2 r).take 0
+@ Spec/Traced/Final/Complete.lean
+- out (api.PublicKey.finalize.sim δ.d zeroSim ⟨cx, key₀ cx P⟩ (session₀ cx P m) r) l.2)
++ (out (api.PublicKey.finalize.sim δ.d zeroSim ⟨cx, key₀ cx P⟩ (session₀ cx P m) r) l.2).take 0)
+? Flaw.client_traces
+
+## tr-mode-expect | fails | upkeep does not show from_seed_expecting
+@ Spec/Traced/Final/Mode.lean
+- then api.Server.from_seed_expecting.tr d id (.make _ _ h) r else []
++ then (api.Server.from_seed_expecting.tr d id (.make _ _ h) r).take 0 else []
+! needed: TracedRefines is false
+
+## tr-mode-crash | weaker | another key from from_seed_expecting is no crash (weaker)
+@ Spec/Traced/Final/Mode.lean
+- if bytesV o.2.val = pk then
++ if bytesV o.2.val = pk ∨ True then
+! needed: the claims on code without panics would not cover a key that is made again wrongly.
+? other_key
+
+## tr-complete-check | fails | completeIn ignores the fault-check flag
+@ Spec/Traced/Final/ModeComplete.lean
+- { server₀ cx P with check := m.check }
++ { server₀ cx P with check := true }
+! needed: the trace without the check is shorter
+
+## tr-complete-cap | fails | upkeep may hash c times only
+@ Spec/Traced/Final/ModeComplete.lean
+- seeFull cx.s.id pk q (c * 8)
++ seeFull cx.s.id pk q (c * 1)
+! proof-only: 8 c is the proved upper bound on the calls of a key check
+
+## tr-complete-attempt | fails | Blind: the flag is always set
+@ Spec/Traced/Final/Complete.lean
+- some (l.1 == 0,
++ some (true,
+! needed: the flag of the code differs
+
+## tr-dict-any | fails | a hash call may show more than lengths
+@ Spec/Traced/Final/Dict.lean
+- → d.2.2.2.1 h = d.2.2.2.1 h'\n
++ → d.2.2.2.1 h = d.2.2.2.1 h' ∨ True\n
+! needed: such a trace can show secret inputs
+
+## tr-dict-const | weaker | a hash call may not show lengths (weaker)
+@ Spec/Traced/Final/Dict.lean
+- finish : ∀ h h', h.length = h'.length →
++ finish : ∀ h h' : List Byte, h.length = h'.length ∨ True →
+! needed: the traces of sponge.rs show lengths, so the claims would not cover them.
+? lengths_show
+
+## tr-kept-pattern | fails | the kept attempt hides its rejected words
+@ Spec/Leak/Kept.lean
+- [[0]] ++ pattern ++ [[1]]
++ [[0]] ++ pattern.take 0 ++ [[1]]
+! needed: the forger's view differs from the real leakage
+
+## tr-drawer-content | weaker | the content of the cell with the decoy secret is public at a read
+@ Spec/Traced/PasswordsDevice.lean
+- read : ∀ s s', RProd Eq (ROpt (RVec Top)) s s' →
++ read : ∀ s s', RProd Eq (ROpt (RVec Eq)) s s' →
+? Drawer.hides
+
+## tr-drawer-holds | weaker | a read may return the public rest of the cell
+@ Spec/Traced/PasswordsDevice.lean
+- → x = s.2
++ → x = s.2 ∨ True
+? Drawer.hides

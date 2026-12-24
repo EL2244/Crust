@@ -1,0 +1,381 @@
+# Edits of the copies that run.py builds. "== MODULE" starts a module's edits.
+# "-- fast NAME": the text below is the body that runs in place of NAME's. "-- whole START": the text below replaces the
+# declaration that begins with START. "-- text OLD ==> NEW" replaces text outside theorems.
+# "-- inline NAMES" and "-- records NAMES" mark definitions (* for all) for inlining.
+== Aeneas.Std.Primitives
+-- whole def Result (
+inductive Result (α : Type u) : Type u where
+  | ok (a : α)
+  | fail (e : Error)
+  | div
+-- whole unseal Result
+-- whole attribute [local implicit_reducible] Result
+-- whole def Result.ok
+-- whole def Result.vis
+def Result.vis {α} (eff : RustEffect.Input) (_k : RustEffect.Output eff → Result α) : Result α :=
+  match eff with | .fail e => .fail e
+-- whole def Result.fail
+-- whole def Result.div {
+-- whole def bind {
+@[always_inline, inline] def bind {α : Type u} {β : Type v} (x : Result α) (f : α → Result β) : Result β :=
+  match x with | .ok a => f a | .fail e => .fail e | .div => .div
+-- text instance : Monad Result where ==> @[always_inline] instance : Monad Result where
+-- whole instance : LawfulMonad Result
+instance : LawfulMonad Result := Fast.trust
+-- whole def Result.cases
+def Result.cases {R} {motive : Result R → Sort v} (t : Result R) (ret : ∀ r, motive (Result.ok r))
+    (vis : ∀ i k, motive (Result.vis i k)) (div : motive Result.div) : motive t :=
+  match t with | .ok a => ret a | .fail e => vis (.fail e) PEmpty.elim | .div => div
+-- whole theorem Result.ok.injEq
+-- whole theorem Result.fail.injEq
+-- whole instance : PartialOrder (Result α)
+instance : PartialOrder (Result α) := ⟨fun x y => x = .div ∨ x = y, Fast.trust, Fast.trust, Fast.trust⟩
+-- whole noncomputable instance : CCPO
+noncomputable instance : CCPO (Result α) := ⟨Fast.trust⟩
+-- whole noncomputable instance : MonoBind
+noncomputable instance : MonoBind Result := ⟨Fast.trust, Fast.trust⟩
+-- whole def Result.match
+@[inline] def Result.match.{u} {α : Type u} (r : Result α) : MatchResult α :=
+  match r with | .ok a => .ok a | .fail e => .vis (.fail e) PEmpty.elim | .div => .div
+-- inline lift massert Result.ofOption
+-- special loop
+  match body x with
+  | .ok (.cont y) => loop.fast body y
+  | .ok (.done y) => .ok y
+  | .fail e => .fail e
+  | .div => .div
+== Aeneas.Std.WP
+-- whole unseal Result
+-- whole seal Result
+== Aeneas.Std.Scalar.Core
+-- fast UScalarTy.numBits
+  match ty with | .Usize => 64 | .U8 => 8 | .U16 => 16 | .U32 => 32 | .U64 => 64 | .U128 => 128
+-- fast IScalarTy.numBits
+  match ty with | .Isize => 64 | .I8 => 8 | .I16 => 16 | .I32 => 32 | .I64 => 64 | .I128 => 128
+-- fast IScalar.val
+  Fast.toInt ty.numBits x.bv.toNat
+-- whole def IScalar.ofIntCore
+@[inline] def IScalar.ofIntCore.fast {ty : IScalarTy} (x : Int) (_ : -2^(ty.numBits-1) ≤ x ∧ x < 2^(ty.numBits - 1)) : IScalar ty :=
+  ⟨Fast.bits (Fast.ofInt ty.numBits x)⟩
+@[implemented_by IScalar.ofIntCore.fast]
+def IScalar.ofIntCore {ty : IScalarTy} (x : Int) (_ : -2^(ty.numBits-1) ≤ x ∧ x < 2^(ty.numBits - 1)) : IScalar ty :=
+  ⟨BitVec.ofInt _ x⟩
+-- fast UScalar.check_bounds
+  Fast.fits ty.numBits x
+-- inline UScalar.val UScalar.ofNatCore UScalar.ofNat IScalar.ofInt UScalar.tryMkOpt UScalar.tryMk IScalar.toNat
+-- records Usize.ofNatCore U8.ofNatCore U16.ofNatCore U32.ofNatCore U64.ofNatCore U128.ofNatCore
+-- whole instance UScalar.decLt
+@[always_inline] instance UScalar.decLt {ty} (a b : UScalar ty) : Decidable (LT.lt a b) := Fast.decided (Fast.lt ty.numBits a.val b.val)
+-- whole instance UScalar.decLe
+@[always_inline] instance UScalar.decLe {ty} (a b : UScalar ty) : Decidable (LE.le a b) := Fast.decided (!Fast.lt ty.numBits b.val a.val)
+-- whole instance IScalar.decLt
+@[always_inline] instance IScalar.decLt {ty} (a b : IScalar ty) : Decidable (LT.lt a b) := Fast.decided (Fast.slt ty.numBits a.bv.toNat b.bv.toNat)
+-- whole instance IScalar.decLe
+@[always_inline] instance IScalar.decLe {ty} (a b : IScalar ty) : Decidable (LE.le a b) := Fast.decided (!Fast.slt ty.numBits b.bv.toNat a.bv.toNat)
+-- whole instance (ty : UScalarTy) : DecidableEq
+@[always_inline] instance (ty : UScalarTy) : DecidableEq (UScalar ty) := fun i j => Fast.decided (Fast.eq ty.numBits i.val j.val)
+-- whole instance (ty : IScalarTy) : DecidableEq
+@[always_inline] instance (ty : IScalarTy) : DecidableEq (IScalar ty) := fun i j => Fast.decided (Fast.eq ty.numBits i.bv.toNat j.bv.toNat)
+-- whole instance {ty} : BEq (UScalar ty)
+@[always_inline] instance {ty} : BEq (UScalar ty) := ⟨fun a b => Fast.eq ty.numBits a.val b.val⟩
+-- whole instance {ty} : BEq (IScalar ty)
+@[always_inline] instance {ty} : BEq (IScalar ty) := ⟨fun a b => Fast.eq ty.numBits a.bv.toNat b.bv.toNat⟩
+== Aeneas.Std.Scalar.Ops.Add
+-- fast UScalar.add
+  if Fast.addOk ty.numBits x.bv.toNat y.bv.toNat then .ok ⟨Fast.bits (Fast.add ty.numBits x.bv.toNat y.bv.toNat)⟩ else .fail .integerOverflow
+-- fast IScalar.add
+  if Fast.saddOk ty.numBits x.bv.toNat y.bv.toNat then .ok ⟨Fast.bits (Fast.add ty.numBits x.bv.toNat y.bv.toNat)⟩ else .fail .integerOverflow
+== Aeneas.Std.Scalar.Ops.Mul
+-- fast UScalar.mul
+  if Fast.mulOk ty.numBits x.bv.toNat y.bv.toNat then .ok ⟨Fast.bits (Fast.mul ty.numBits x.bv.toNat y.bv.toNat)⟩ else .fail .integerOverflow
+-- fast IScalar.mul
+  if Fast.smulOk ty.numBits x.bv.toNat y.bv.toNat then .ok ⟨Fast.bits (Fast.mul ty.numBits x.bv.toNat y.bv.toNat)⟩ else .fail .integerOverflow
+== Aeneas.Std.Scalar.Ops.Sub
+-- fast UScalar.sub
+  if Fast.lt ty.numBits x.val y.val then .fail .integerOverflow else .ok ⟨Fast.bits (Fast.sub ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.sub
+  if Fast.ssubOk ty.numBits x.bv.toNat y.bv.toNat then .ok ⟨Fast.bits (Fast.sub ty.numBits x.bv.toNat y.bv.toNat)⟩ else .fail .integerOverflow
+== Aeneas.Std.Scalar.Ops.Neg
+-- fast IScalar.neg
+  if Fast.ssubOk ty.numBits 0 x.bv.toNat then .ok ⟨Fast.bits (Fast.sub ty.numBits 0 x.bv.toNat)⟩ else .fail .integerOverflow
+== Aeneas.Std.Scalar.Ops.Div
+-- fast UScalar.div
+  if Fast.eq ty.numBits y.val 0 then .fail .divisionByZero else .ok ⟨Fast.bits (Fast.div ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.div
+  if Fast.eq ty.numBits y.bv.toNat 0 then .fail .divisionByZero
+  else if Fast.eq ty.numBits (Fast.not ty.numBits y.bv.toNat) 0 && !Fast.ssubOk ty.numBits 0 x.bv.toNat then .fail .integerOverflow
+  else .ok ⟨Fast.bits (Fast.sdiv ty.numBits x.bv.toNat y.bv.toNat)⟩
+== Aeneas.Std.Scalar.Ops.Rem
+-- fast UScalar.rem
+  if Fast.eq ty.numBits y.val 0 then .fail .divisionByZero else .ok ⟨Fast.bits (Fast.rem ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.rem
+  if Fast.eq ty.numBits y.bv.toNat 0 then .fail .divisionByZero else .ok ⟨Fast.bits (Fast.srem ty.numBits x.bv.toNat y.bv.toNat)⟩
+== Aeneas.Std.Scalar.Bitwise
+-- fast UScalar.shiftLeft
+  if s < ty.numBits then .ok ⟨Fast.bits (Fast.shl ty.numBits x.bv.toNat s)⟩ else .fail .integerOverflow
+-- fast UScalar.shiftRight
+  if s < ty.numBits then .ok ⟨Fast.bits (Fast.shr ty.numBits x.bv.toNat s)⟩ else .fail .integerOverflow
+-- fast UScalar.and
+  ⟨Fast.bits (Fast.and ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast UScalar.or
+  ⟨Fast.bits (Fast.or ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast UScalar.xor
+  ⟨Fast.bits (Fast.xor ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast UScalar.not
+  ⟨Fast.bits (Fast.not ty.numBits x.bv.toNat)⟩
+-- fast IScalar.shiftLeft
+  if s < ty.numBits then .ok ⟨Fast.bits (Fast.shl ty.numBits x.bv.toNat s)⟩ else .fail .integerOverflow
+-- fast IScalar.shiftRight
+  if s < ty.numBits then .ok ⟨Fast.bits (Fast.sar ty.numBits x.bv.toNat s)⟩ else .fail .integerOverflow
+-- fast IScalar.and
+  ⟨Fast.bits (Fast.and ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.or
+  ⟨Fast.bits (Fast.or ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.xor
+  ⟨Fast.bits (Fast.xor ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.not
+  ⟨Fast.bits (Fast.not ty.numBits x.bv.toNat)⟩
+-- inline *
+== Aeneas.Std.Scalar.Casts
+-- fast UScalar.cast
+  ⟨Fast.bits (Fast.cut src_ty.numBits tgt_ty.numBits x.bv.toNat)⟩
+-- fast UScalar.hcast
+  ⟨Fast.bits (Fast.cut src_ty.numBits tgt_ty.numBits x.bv.toNat)⟩
+-- fast IScalar.cast
+  ⟨Fast.bits (Fast.widen src_ty.numBits tgt_ty.numBits x.bv.toNat)⟩
+-- fast IScalar.hcast
+  ⟨Fast.bits (Fast.widen src_ty.numBits tgt_ty.numBits x.bv.toNat)⟩
+-- fast UScalar.cast_fromBool
+  ⟨Fast.bits (if x then 1 else 0)⟩
+-- fast IScalar.cast_fromBool
+  ⟨Fast.bits (if x then 1 else 0)⟩
+== Aeneas.Std.Scalar.WrappingOps.Add
+-- fast UScalar.wrapping_add
+  ⟨Fast.bits (Fast.add ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.wrapping_add
+  ⟨Fast.bits (Fast.add ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- records *
+== Aeneas.Std.Scalar.WrappingOps.Sub
+-- fast UScalar.wrapping_sub
+  ⟨Fast.bits (Fast.sub ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.wrapping_sub
+  ⟨Fast.bits (Fast.sub ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- records *
+== Aeneas.Std.Scalar.WrappingOps.Mul
+-- fast UScalar.wrapping_mul
+  ⟨Fast.bits (Fast.mul ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- fast IScalar.wrapping_mul
+  ⟨Fast.bits (Fast.mul ty.numBits x.bv.toNat y.bv.toNat)⟩
+-- records *
+== Aeneas.Std.Scalar.Rotate
+-- fast UScalar.rotate_left
+  ⟨Fast.bits (Fast.rotl ty.numBits x.bv.toNat shift.val)⟩
+-- fast UScalar.rotate_right
+  ⟨Fast.bits (Fast.rotl ty.numBits x.bv.toNat (ty.numBits - shift.val % ty.numBits))⟩
+-- records *
+== Aeneas.Std.Scalar.CoreConvertNum
+-- text x.bv.setWidth _ ==> Fast.bits x.val
+-- text (x.bv.toLEBytes.map UScalar.mk) ==> ((List.range (%Size)).map fun i => ⟨Fast.bits (x.val >>> (8 * i) % 256)⟩)
+-- text (BitVec.fromLEBytes (List.map U8.bv a.val)).cast (by simp) ==> Fast.bits (a.arr.foldr (fun b n => n * 256 + b.val) 0)
+-- inline FromUsizeBool.from FromU8Bool.from FromU16Bool.from FromU32Bool.from FromU64Bool.from FromUsizeU8.from FromUsizeU16.from FromU64U32.from FromU64U8.from FromU64U16.from FromU32U8.from FromU32U16.from FromU16U8.from FromU128U64.from FromU128U32.from
+== Aeneas.Std.Scalar.CloneCopy
+-- records *
+== Aeneas.Std.Scalar.EqOrd
+-- text x.val < y.val ==> x < y
+-- text x.val ≤ y.val ==> x ≤ y
+-- text x.val > y.val ==> y < x
+-- text x.val ≥ y.val ==> y ≤ x
+-- records core.cmp.PartialEq'S core.cmp.Eq'S core.cmp.PartialOrd'S
+-- inline core.cmp.impls.PartialOrd'S.lt core.cmp.impls.PartialOrd'S.le core.cmp.impls.PartialOrd'S.gt core.cmp.impls.PartialOrd'S.ge core.cmp.impls.Ord'S.min core.cmp.impls.Ord'S.max
+== Aeneas.Std.Core.Convert
+-- inline core.result.Result.Insts.CoreOpsTry.branch
+== Aeneas.Std.Core.Iter
+-- fast core.iter.range.UScalarStep.forward_checked
+  if Fast.fits ty.numBits (start.val + n.val) then .ok (some ⟨Fast.bits (start.val + n.val)⟩) else .ok none
+-- records core.iter.range.UScalarStep core.iter.range.IScalarStep
+-- records core.iter.range.StepUsize core.iter.range.StepU8 core.iter.range.StepU16 core.iter.range.StepU32 core.iter.range.StepU64 core.iter.range.StepU128 core.iter.range.StepI32
+-- inline core.iter.range.IteratorRange.next
+== Aeneas.Std.SliceDef
+-- whole structure Slice
+structure Slice (α : Type u) where
+  arr : _root_.Array α
+  off : Nat
+  leng : Nat
+  lent : Nat
+@[inline] def Slice.ofArr {α} (a : _root_.Array α) : Slice α := let n := a.size; ⟨a, 0, n, 0⟩
+@[inline] def Slice.toArr {α} : Slice α → _root_.Array α
+  | ⟨a, o, n, _⟩ => if n = a.size then a else Fast.part a o n
+@[inline] def Slice.view {α} (s : Slice α) (i n : Nat) : Slice α := ⟨s.arr, s.off + i, n, 0⟩
+@[inline] def Slice.at {α} (s : Slice α) (i : Nat) : α := s.arr[s.off + i]'Fast.trust
+@[extern c inline "fast_put(#2, #3, #4)"] def Slice.put {α : Type u} (s : Slice α) (_i : @& Nat) (_x : α) : Slice α := s
+@[extern c inline "fast_push(#2, #3)"] def Slice.push {α : Type u} (s : Slice α) (_x : α) : Slice α := s
+@[extern c inline "fast_own(#2)"] def Slice.own {α : Type u} (s : Slice α) : Slice α := s
+@[extern c inline "fast_lend(#2, #3, #4, #5)"] def Slice.window {α : Type u} (s : @& Slice α) (_i _n _more : @& Nat) : Slice α := s
+@[extern c inline "fast_back(#2, #3, #4, #5)"] def Slice.back {α : Type u} (s : Slice α) (_i _n : @& Nat) (_t : Slice α) : Slice α := s
+@[extern c inline "fast_refill(#2, #3)"] def Slice.refill {α : Type u} (_s t : Slice α) : Slice α := t
+/-- The part of n items at i, and the function that takes it back. -/
+@[inline] def Slice.lend {α} (s : Slice α) (i n : Nat) : Slice α × (Slice α → Slice α) :=
+  if n = s.leng then (s, id) else
+  let s := s.own
+  (s.window i n 1, fun t => s.back i n t)
+@[specialize] def Slice.each {α β} (f : α → Result β) (s : @& Slice α) (out : _root_.Array β) : Nat → Nat → Result (_root_.Array β)
+  | 0, _ => .ok out
+  | k + 1, i => bind (f (s.at i)) fun y => Slice.each f s (out.push y) k (i + 1)
+-- whole deriving BEq
+instance [BEq α] : BEq (Slice α) := ⟨fun a b => a.toArr == b.toArr⟩
+instance [BEq α] [ReflBEq α] : ReflBEq (Slice α) := Fast.trust
+instance [BEq α] [LawfulBEq α] : LawfulBEq (Slice α) := Fast.trust
+instance [DecidableEq α] : DecidableEq (Slice α) := fun a b => Fast.decided (a.toArr = b.toArr)
+-- whole def Slice.val
+def Slice.val {α} (s : Slice α) : List α := s.toArr.toList
+-- whole def Slice.from
+def Slice.from {α} (l : List α) (_h : l.length ≤ Usize.max) : Slice α := .ofArr l.toArray
+== Aeneas.Std.Array.Array
+-- text import Aeneas.Std.Array.Core ==> import Aeneas.Std.Array.Core\nimport Aeneas.Std.SliceDef
+-- whole structure Array
+structure Array (α : Type u) (n : Usize) where
+  arr : _root_.Array α
+-- whole def Array.val
+def Array.val {α n} (a : Array α n) : List α := a.arr.toList
+-- whole def Array.from
+def Array.from {α n} (l : List α) (_h : l.length = n.val) : Array α n := ⟨l.toArray⟩
+-- text getElem a i h := getElem a.val i h ==> getElem a i _ := a.arr[i]'Fast.trust
+-- text getElem a i h := getElem a.val i.val h ==> getElem a i _ := a.arr[i.val]'Fast.trust
+-- text getElem? a.val ==> getElem? a.arr
+-- fast Array.length
+  v.arr.size
+-- fast Array.index_usize
+  if h : i.val < v.arr.size then .ok v.arr[i.val] else .fail .arrayOutOfBounds
+-- fast Array.repeat
+  ⟨.replicate n.val x⟩
+-- fast Array.set
+  ⟨v.arr.setIfInBounds i.val x⟩
+-- fast Array.update
+  if h : i.val < v.arr.size then .ok ⟨v.arr.set i.val x h⟩ else .fail .arrayOutOfBounds
+-- fast Array.index_mut_usize
+  if h : i.val < v.arr.size then
+    let x := v.arr[i.val]
+    let a := v.arr.set i.val Fast.hole h
+    .ok (x, fun y => ⟨a.set i.val y Fast.trust⟩)
+  else .fail .arrayOutOfBounds
+-- fast Array.clone
+  bind (Slice.each clone (.ofArr s.arr) (.mkEmpty n.val) n.val 0) fun a => .ok ⟨a⟩
+-- inline core.array.CloneArray.clone
+== Aeneas.Std.Slice
+-- whole def Slice.new
+def Slice.new (α : Type u) : Slice α := .ofArr #[]
+-- text getElem a i h := getElem a.val i h ==> getElem a i _ := a.at i
+-- text getElem a i h := getElem a.val i.val h ==> getElem a i _ := a.at i.val
+-- text getElem? a i := getElem? a.val i.val ==> getElem? a i := if i.val < a.leng then some (a.at i.val) else none
+-- text getElem? a i := getElem? a.val i ==> getElem? a i := if i < a.leng then some (a.at i) else none
+-- fast Slice.length
+  v.leng
+-- fast Slice.len
+  ⟨Fast.bits v.leng⟩
+-- fast Slice.setAtNat
+  if i < v.leng then v.put i x else v
+-- fast Slice.drop
+  s.view (min i.val s.leng) (s.leng - i.val)
+-- fast Slice.index_usize
+  if i.val < v.leng then .ok (v.at i.val) else .fail .arrayOutOfBounds
+-- fast Slice.update
+  if i.val < v.leng then .ok (v.put i.val x) else .fail .arrayOutOfBounds
+-- fast Slice.index_mut_usize
+  if i.val < v.leng then
+    let x := v.at i.val
+    let w := v.put i.val Fast.hole
+    .ok (x, fun y => w.put i.val y)
+  else .fail .arrayOutOfBounds
+-- fast core.slice.index.SliceIndexRangeUsizeSlice.index
+  if r.start.val ≤ r.end.val ∧ r.end.val ≤ s.leng then .ok (s.view r.start.val (r.end.val - r.start.val)) else .fail .panic
+-- fast core.slice.index.SliceIndexRangeUsizeSlice.get
+  .ok (if r.start.val ≤ r.end.val ∧ r.end.val ≤ s.leng then some (s.view r.start.val (r.end.val - r.start.val)) else none)
+-- fast core.slice.index.SliceIndexRangeUsizeSlice.index_mut
+  if r.start.val ≤ r.end.val ∧ r.end.val ≤ s.leng then .ok (s.lend r.start.val (r.end.val - r.start.val)) else .fail .panic
+-- fast core.slice.index.SliceIndexRangeToUsizeSlice.index
+  if r.end.val ≤ s.leng then .ok (s.view 0 r.end.val) else .fail .panic
+-- fast core.slice.index.SliceIndexRangeToUsizeSlice.index_mut
+  if r.end.val ≤ s.leng then .ok (s.lend 0 r.end.val) else .fail .panic
+-- fast core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut
+  if r.start.val ≤ s.leng then .ok (s.lend r.start.val (s.leng - r.start.val)) else .fail .panic
+-- fast core.slice.Slice.copy_from_slice
+  if s.leng = src.leng then .ok (s.refill src) else .fail .panic
+-- fast core.slice.Slice.fill
+  bind (Slice.each (fun _ => cloneInst.clone v) s (.mkEmpty s.leng) s.leng 0) fun a => .ok (.ofArr a)
+-- fast Slice.clone
+  bind (Slice.each clone s (.mkEmpty s.leng) s.leng 0) fun a => .ok (.ofArr a)
+-- fast core.slice.Slice.split_at
+  if n.val ≤ s.leng then .ok (s.view 0 n.val, s.view n.val (s.leng - n.val)) else .fail .panic
+-- fast core.slice.Slice.split_at_mut
+  if n.val ≤ s.leng then
+    let s := s.own
+    let rest := s.leng - n.val
+    .ok ((s.window 0 n.val 2, s.window n.val rest 2), fun p => (s.back 0 n.val p.1).back n.val rest p.2)
+  else .fail .panic
+-- inline Slice.set core.slice.Slice.is_empty core.slice.index.Slice.index core.slice.index.Slice.index_mut core.slice.Slice.get core.slice.Slice.swap core.slice.index.SliceIndexRangeFromUsizeSlice.index core.slice.index.SliceIndexRangeFullSlice.index core.slice.index.SliceIndexRangeFullSlice.index_mut
+-- records core.slice.index.SliceIndexRangeUsizeSlice core.slice.index.SliceIndexRangeToUsizeSlice core.slice.index.SliceIndexRangeFullSlice core.slice.index.SliceIndexRangeFromUsizeSlice core.slice.index.SliceIndexUsizeSlice core.ops.index.IndexSlice core.ops.index.IndexMutSlice
+== Aeneas.Std.Vec
+-- text getElem a i h := getElem a.val i h ==> getElem a i _ := a.slice.at i
+-- text getElem a i h := getElem a.val i.val h ==> getElem a i _ := a.slice.at i.val
+-- fast Vec.length
+  v.slice.leng
+-- fast Vec.len
+  ⟨Fast.bits v.slice.leng⟩
+-- fast Vec.set
+  ⟨v.slice.set i x⟩
+-- fast Vec.push
+  .ok ⟨v.slice.push x⟩
+-- fast Vec.index_usize
+  v.slice.index_usize i
+-- fast Vec.update
+  bind (v.slice.update i x) fun s => .ok ⟨s⟩
+-- fast alloc.vec.from_elem
+  bind (Slice.each cloneInst.clone (.ofArr (.replicate n.val x)) (.mkEmpty n.val) n.val 0) fun a => .ok ⟨.ofArr a⟩
+-- fast alloc.vec.Vec.extend_from_slice
+  bind (Slice.each cloneInst.clone s v.slice.toArr s.leng 0) fun a => .ok ⟨.ofArr a⟩
+-- fast alloc.vec.Vec.deref
+  v.slice
+-- inline Vec.index Vec.index_mut alloc.slice.Slice.to_vec alloc.slice.Slice.into_vec alloc.vec.Vec.deref_mut alloc.vec.CloneVec.clone
+== Aeneas.Std.VecIter
+-- fast alloc.vec.into_iter.IteratorIntoIter.next
+  if it.slice.leng = 0 then .ok (none, it) else .ok (some (it.slice.at 0), ⟨it.slice.view 1 (it.slice.leng - 1)⟩)
+== Aeneas.Std.Array.ArraySlice
+-- fast Array.to_slice
+  .ofArr v.arr
+-- fast Array.from_slice
+  if s.leng = n.val then ⟨s.toArr⟩ else a
+-- fast Array.to_slice_mut
+  (.ofArr a.arr, fun s => ⟨s.toArr⟩)
+-- fast core.array.Array.index_mut
+  bind (inst.index_mut (.ofArr a.arr) i) fun p => .ok (p.1, fun o => ⟨(p.2 o).toArr⟩)
+-- inline core.array.Array.index
+== Aeneas.Std.SliceIter
+-- inline core.slice.iter.IteratorSliceIter.next core.slice.iter.IteratorIterMut.next
+== Rust.Std.Models
+-- fast alloc.vec.Vec.is_empty
+  .ok (v.slice.leng = 0)
+-- fast alloc.vec.Vec.pop
+  if v.slice.leng = 0 then .ok (none, v) else
+    let x := v.slice.at (v.slice.leng - 1)
+    .ok (some x, ⟨.ofArr v.slice.toArr.pop⟩)
+-- fast core.slice.Slice.first
+  .ok s[0]?
+-- fast core.slice.Slice.last
+  .ok s[s.leng - 1]?
+-- fast Slice.part
+  s.view (min a s.leng) (min n (s.leng - a))
+-- fast Slice.arrayAt
+  ⟨Fast.part s.arr (s.off + a) N.val⟩
+-- fast alloc.vec.Vec.truncate
+  .ok (if n.val < v.slice.leng then ⟨.ofArr (Fast.part v.slice.arr v.slice.off n.val)⟩ else v)
+-- fast Array.Insts.ZeroizeZeroize.zeroize
+  Std.bind (Slice.each inst.zeroize (.ofArr a.arr) (.mkEmpty N.val) N.val 0) fun m => .ok ⟨m⟩
+-- fast Slice.Insts.ZeroizeZeroize.zeroize
+  Std.bind (Slice.each (zeroize.Zeroize.Blanket.zeroize inst) s (.mkEmpty s.leng) s.leng 0) fun m => .ok (.ofArr m)
+-- fast alloc.vec.Vec.Insts.ZeroizeZeroize.zeroize
+  .ok (alloc.vec.Vec.new Z)
+-- fast core.num.I32.wrapping_neg
+  .ok ⟨Fast.bits (Fast.sub 32 0 x.bv.toNat)⟩
+-- text (s.val.length + ==> (s.length +
+-- text v.val.length ==> v.length
+-- inline zeroize.Zeroizing.new zeroize.Zeroizing.Insts.CoreOpsDerefDeref.deref zeroize.Zeroizing.Insts.CoreOpsDerefDerefMut.deref_mut core.mem.take core.hint.black_box ct.open ct.open_slice ct.secret
