@@ -74,3 +74,13 @@ python3 -m bitcoin.core_check --bitcoind /path/to/bitcoind --policies 30 --cases
 ```
 
 The same seed and the same Core version give the same file. The other two runs used seeds 2 and 3.
+
+## Where this stands
+
+Crust's [acceptance plan](https://github.com/Solizardking/Crust/blob/main/docs/bitcoin-script-target.md) for a Bitcoin target
+has five gates. This prototype offers evidence for the first three: the meaning and limits above, a checked link from the
+policy to the script's bytes, and a comparison with an isolated Bitcoin Core. **The fourth is open: nobody independent has
+reviewed or repeated this.** The fifth asks for no deployment, real keys or real transactions, and there are none here.
+Until the fourth is met, this is a research prototype and not a claim that Crust supports Bitcoin.
+
+The wait is counted in blocks, not in days. Blocks take about ten minutes on average, but no wait is exact in clock time.
