@@ -4,19 +4,19 @@
 
 Live board: **[https://bounty.crust.trade](https://bounty.crust.trade)** · Payout deadline: **2026-12-30** · Payout coordination: **DM @crustlanguage on X** (private)
 
-Last GitHub sync: 2026-12-24T03:09:11Z
+Last GitHub sync: 2026-12-24T03:20:19Z
 
 ## Pool summary
 
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
-| **Total pool** | 22 | **5.50 SOL** |
+| **Total pool** | 24 | **6.00 SOL** |
 | Available to earn (open, unclaimed) | 5 | 1.25 SOL |
-| Claimed / active (in progress or awaiting review) | 1 | 0.25 SOL |
+| Claimed / active (in progress or awaiting review) | 3 | 0.75 SOL |
 | Accepted, awaiting payout | 16 | 4.00 SOL |
 | Paid out | 0 | 0.00 SOL |
 
-Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 5.50 SOL is still committed and unpaid.
+Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 6.00 SOL is still committed and unpaid.
 
 ## Slots
 
@@ -39,6 +39,8 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 5.50
 | `crust-259-1` | [#259](https://github.com/Solizardking/Crust/issues/259) | Percolator Evidence Check: native macOS replay (for Toly, unendorsed) | [@TANGJIE-0212](https://github.com/TANGJIE-0212) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>activated · report pending</sub> | — |
 | `crust-259-2` | [#259](https://github.com/Solizardking/Crust/issues/259) | Percolator Evidence Check: native Windows 11 replay (for Toly, unendorsed) | [@mrbuho-O](https://github.com/mrbuho-O) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `crust-250-t2` | [#250](https://github.com/Solizardking/Crust/issues/250) | Tier 2: checked-u64 Lean codegen in compiler/codegen_lean.py | [@chenyiheng162-byte](https://github.com/chenyiheng162-byte) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
+| `crust-295-1` | [#295](https://github.com/Solizardking/Crust/issues/295) | Review whether the registry's Lean theorems say what their names claim | [@rumangsanya](https://github.com/rumangsanya) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · report pending</sub> | — |
+| `crust-298-1` | [#298](https://github.com/Solizardking/Crust/issues/298) | Independent replay of the PQ registry conformance and rebuild claims | [@BobAshfordWorks](https://github.com/BobAshfordWorks) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · report pending</sub> | — |
 | `crust-svm-1` | [crust-svm#3](https://github.com/Solizardking/crust-svm/issues/3) | Round 2: cross-platform reproduction & leanchecker audit | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `crust-svm-2` | [crust-svm#4](https://github.com/Solizardking/crust-svm/issues/4) | Round 2: TCB audit of CrustSVM/Core.lean & CrustSVM/Frontend/Elab.lean | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `crust-svm-3` | [crust-svm#5](https://github.com/Solizardking/crust-svm/issues/5) | Round 2: new real-world .crust program with proved ensures & LiteSVM replay | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
@@ -50,7 +52,7 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 5.50
 | Issue | State | Comments | Last comment | Linked PRs |
 | --- | --- | ---: | --- | --- |
 | [#108 Bounty: prove admission.crust refines OrderAdmission.lean (checked u64, PR #107)](https://github.com/Solizardking/Crust/issues/108) | open | 7 | [@Solizardking](https://github.com/Solizardking/Crust/issues/108#issuecomment-8018133900) · 2026-12-24T02:49:42Z | [#257](https://github.com/Solizardking/Crust/pull/257) (merged, @Solizardking), [#279](https://github.com/Solizardking/Crust/pull/279) (merged, @creasylol), [#287](https://github.com/Solizardking/Crust/pull/287) (merged, @Solizardking), [#289](https://github.com/Solizardking/Crust/pull/289) (merged, @kevkaseeker-source), [#290](https://github.com/Solizardking/Crust/pull/290) (merged, @Solizardking), [#291](https://github.com/Solizardking/Crust/pull/291) (merged, @Solizardking) |
-| [#235 Independent reproduction bounty: Crust × Raydium quote benchmark (0.25 SOL)](https://github.com/Solizardking/Crust/issues/235) | open | 10 | [@Solizardking](https://github.com/Solizardking/Crust/issues/235#issuecomment-8015262238) · 2026-12-24T00:56:32Z | [#245](https://github.com/Solizardking/Crust/pull/245) (closed, @kevkaseeker-source), [#257](https://github.com/Solizardking/Crust/pull/257) (merged, @Solizardking), [#277](https://github.com/Solizardking/Crust/pull/277) (merged, @Solizardking), [#278](https://github.com/Solizardking/Crust/pull/278) (merged, @Solizardking) |
+| [#235 Independent reproduction bounty: Crust × Raydium quote benchmark (0.25 SOL)](https://github.com/Solizardking/Crust/issues/235) | open | 10 | [@Solizardking](https://github.com/Solizardking/Crust/issues/235#issuecomment-8015262238) · 2026-12-24T00:56:32Z | [#245](https://github.com/Solizardking/Crust/pull/245) (closed, @kevkaseeker-source), [#257](https://github.com/Solizardking/Crust/pull/257) (merged, @Solizardking), [#277](https://github.com/Solizardking/Crust/pull/277) (merged, @Solizardking), [#278](https://github.com/Solizardking/Crust/pull/278) (merged, @Solizardking), [#299](https://github.com/Solizardking/Crust/pull/299) (open, @Solizardking) |
 | [#243 Independent reproduction bounty: Crust + @solana/web3.js v4 (0.25 SOL)](https://github.com/Solizardking/Crust/issues/243) | open | 12 | [@5200zlwz-droid](https://github.com/Solizardking/Crust/issues/243#issuecomment-8017606884) · 2026-12-24T02:28:25Z | [#257](https://github.com/Solizardking/Crust/pull/257) (merged, @Solizardking), [#263](https://github.com/Solizardking/Crust/pull/263) (merged, @TANGJIE-0212), [#270](https://github.com/Solizardking/Crust/pull/270) (merged, @Solizardking) |
 | [#244 Independent reproduction bounty: Percolator-Crust proofs and ABI fixtures (0.25 SOL)](https://github.com/Solizardking/Crust/issues/244) | open | 6 | [@Solizardking](https://github.com/Solizardking/Crust/issues/244#issuecomment-8012310713) · 2026-12-23T23:04:48Z | [#257](https://github.com/Solizardking/Crust/pull/257) (merged, @Solizardking) |
 | [#250 Bounty: checked-u64 Lean codegen in compiler/codegen_lean.py (0.25 SOL)](https://github.com/Solizardking/Crust/issues/250) | open | 3 | [@Solizardking](https://github.com/Solizardking/Crust/issues/250#issuecomment-8012580905) · 2026-12-23T23:14:27Z | [#257](https://github.com/Solizardking/Crust/pull/257) (merged, @Solizardking) |
@@ -60,11 +62,13 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 5.50
 | [#254 Launchpad bounty: independent replay & negative-control audit of examples/launchpad/check.sh (0.25 SOL)](https://github.com/Solizardking/Crust/issues/254) | open | 15 | [@Solizardking](https://github.com/Solizardking/Crust/issues/254#issuecomment-8016960196) · 2026-12-24T02:02:58Z | [#257](https://github.com/Solizardking/Crust/pull/257) (merged, @Solizardking), [#272](https://github.com/Solizardking/Crust/pull/272) (merged, @Solizardking), [#274](https://github.com/Solizardking/Crust/pull/274) (merged, @mrbuho-O), [#277](https://github.com/Solizardking/Crust/pull/277) (merged, @Solizardking), [#284](https://github.com/Solizardking/Crust/pull/284) (merged, @mrbuho-O), [#285](https://github.com/Solizardking/Crust/pull/285) (closed, @4ever-delayed), [#288](https://github.com/Solizardking/Crust/pull/288) (merged, @Solizardking) |
 | [#258 Bounty: claim verification gate for Crust bounties (0.25 SOL)](https://github.com/Solizardking/Crust/issues/258) | closed | 11 | [@Solizardking](https://github.com/Solizardking/Crust/issues/258#issuecomment-8016372856) · 2026-12-24T01:39:46Z | [#262](https://github.com/Solizardking/Crust/pull/262) (merged, @Solizardking), [#270](https://github.com/Solizardking/Crust/pull/270) (merged, @Solizardking), [#281](https://github.com/Solizardking/Crust/pull/281) (merged, @TranDuy-eth), [#282](https://github.com/Solizardking/Crust/pull/282) (merged, @Solizardking) |
 | [#259 Independent reproduction bounty: Percolator Evidence Check (0.25 SOL)](https://github.com/Solizardking/Crust/issues/259) | open | 11 | [@Solizardking](https://github.com/Solizardking/Crust/issues/259#issuecomment-8013985760) · 2026-12-24T00:07:20Z | [#262](https://github.com/Solizardking/Crust/pull/262) (merged, @Solizardking), [#263](https://github.com/Solizardking/Crust/pull/263) (merged, @TANGJIE-0212), [#265](https://github.com/Solizardking/Crust/pull/265) (merged, @Solizardking), [#267](https://github.com/Solizardking/Crust/pull/267) (merged, @Solizardking), [#268](https://github.com/Solizardking/Crust/pull/268) (merged, @mrbuho-O) |
-| [crust-svm#3 [Bounty][Round 2] Cross-platform reproduction & leanchecker audit (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/3) | open | 0 | — | — |
-| [crust-svm#4 [Bounty][Round 2] TCB audit of CrustSVM/Core.lean & CrustSVM/Frontend/Elab.lean (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/4) | open | 0 | — | — |
-| [crust-svm#5 [Bounty][Round 2] New real-world .crust program with proved ensures & LiteSVM replay (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/5) | open | 0 | — | — |
-| [crust-svm#6 [Bounty][Round 2] Adversarial fuzzing, ELF/spec mutation suite & CU/size benchmark (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/6) | open | 0 | — | — |
-| [crust-svm#7 [Bounty][Round 2] Close one core PR #2 limit (optimizer speedup, u128, or duplicate accounts) (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/7) | open | 0 | — | — |
+| [#295 Bounty: review whether the registry's Lean theorems say what their names claim (0.25 SOL)](https://github.com/Solizardking/Crust/issues/295) | open | 2 | [@Solizardking](https://github.com/Solizardking/Crust/issues/295#issuecomment-8018855828) · 2026-12-24T03:18:53Z | — |
+| [#298 Bounty: independent replay of the PQ registry conformance and rebuild claims (0.25 SOL)](https://github.com/Solizardking/Crust/issues/298) | open | 3 | [@taufikalmahdi87](https://github.com/Solizardking/Crust/issues/298#issuecomment-8018867260) · 2026-12-24T03:19:21Z | — |
+| [crust-svm#3 [Bounty][Round 2] Cross-platform reproduction & leanchecker audit (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/3) | open | 2 | [@rumangsanya](https://github.com/Solizardking/crust-svm/issues/3#issuecomment-8018662784) · 2026-12-24T03:11:07Z | — |
+| [crust-svm#4 [Bounty][Round 2] TCB audit of CrustSVM/Core.lean & CrustSVM/Frontend/Elab.lean (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/4) | open | 1 | [@rjrajput-web3](https://github.com/Solizardking/crust-svm/issues/4#issuecomment-8018767641) · 2026-12-24T03:15:18Z | — |
+| [crust-svm#5 [Bounty][Round 2] New real-world .crust program with proved ensures & LiteSVM replay (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/5) | open | 1 | [@rumangsanya](https://github.com/Solizardking/crust-svm/issues/5#issuecomment-8018760663) · 2026-12-24T03:15:01Z | — |
+| [crust-svm#6 [Bounty][Round 2] Adversarial fuzzing, ELF/spec mutation suite & CU/size benchmark (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/6) | open | 1 | [@rumangsanya](https://github.com/Solizardking/crust-svm/issues/6#issuecomment-8018668682) · 2026-12-24T03:11:21Z | — |
+| [crust-svm#7 [Bounty][Round 2] Close one core PR #2 limit (optimizer speedup, u128, or duplicate accounts) (0.25 SOL)](https://github.com/Solizardking/crust-svm/issues/7) | open | 1 | [@rjrajput-web3](https://github.com/Solizardking/crust-svm/issues/7#issuecomment-8018781490) · 2026-12-24T03:15:52Z | — |
 
 Linked PRs are pull requests that GitHub shows as cross-referenced from the issue timeline.
 
@@ -87,6 +91,8 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `crust-258-1` (#258): Accepted: PR #281 merged (4-gate claim verification CLI, workflow, board API/badge; 8/8 Python + 38/38 bounty-site Node tests passing). Submit address at bounty.crust.trade/claim.
 - `crust-259-1` (#259): Independent reproduction bounty: Percolator Evidence Check (for Toly, unendorsed); activated for TANGJIE-0212 6:33 PM ET Dec 23 for a native Apple M1 Pro run; report pending.
 - `crust-259-2` (#259): Native Windows 11 replay (PR #268): found that all 7 replays fail on Windows and fixed it (percolator-crust#26), plus two uncaught edits and four extra theorems. Payout by email or the claim page, not X.
+- `crust-295-1` (#295): pqai formal-verification bounty pinned to Solizardking/pqai f22365f; activated for rumangsanya 10:18 PM ET Dec 23. Report pending.
+- `crust-298-1` (#298): pqai formal-verification bounty pinned to Solizardking/pqai f22365f; activated for BobAshfordWorks 10:18 PM ET Dec 23. Report pending.
 - `crust-svm-1` (crust-svm#3): Round 2 (crust-svm) slot based on crust-svm PR #2 (merged at 227bdf9). Open for activation: comment your plan on crust-svm#3. Deadline 2027-01-06.
 - `crust-svm-2` (crust-svm#4): Round 2 (crust-svm) slot based on crust-svm PR #2 (merged at 227bdf9). Open for activation: comment your plan on crust-svm#4. Deadline 2027-01-06.
 - `crust-svm-3` (crust-svm#5): Round 2 (crust-svm) slot based on crust-svm PR #2 (merged at 227bdf9). Open for activation: comment your plan on crust-svm#5. Deadline 2027-01-06.
