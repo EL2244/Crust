@@ -4,7 +4,7 @@
 
 Live board: **[https://bounty.crust.trade](https://bounty.crust.trade)** · Payout deadline: **2026-12-30** · Payout coordination: **DM @crustlanguage on X** (private)
 
-Last GitHub sync: 2026-12-24T03:08:09Z
+Last GitHub sync: 2026-12-24T03:09:11Z
 
 ## Pool summary
 
