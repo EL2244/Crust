@@ -8,7 +8,11 @@ Our goal: turn small, precise claims into reproducible evidence that another dev
 
 - [Contributing](CONTRIBUTING.md): the note and evidence format.
 - [SVMN-0001: Evidence before assurance](notes/svmn-0001-evidence-before-assurance/README.md): our first index of existing proof artifacts.
-- [Proposed bounties](BOUNTIES.md): five research briefs awaiting funding approval.
+- [SVMN-0002: Which post-quantum signatures fit in a Solana transaction?](notes/svmn-0002-pq-signature-sizes/README.md): a worked example with Lean theorems, checked in CI.
+- [SVMN-0332: Can identical host objects come from different source bytes?](notes/svmn-0332-host-provenance/README.md) Two clean builds, a comment-only control and a strict JSON reader.
+- [SVMN-0333: Exact fee rounding](notes/svmn-0333-exact-fee-rounding/README.md): integer conservation and a rational oracle.
+- [Bounties](BOUNTIES.md): five owner-approved research slots.
+- [Research wave snapshot](research-wave.json): conditional activations, public issue references and review status. MCP clients can discover `crust_svm_research_wave` after deployment. The linked issues control current status; the snapshot does not certify proofs or payouts.
 - [Note template](templates/note/README.md) and [evidence template](templates/note/EVIDENCE.json).
 
 Keep experiments synthetic and local. No live programs, private keys, signing, broadcasting or real funds. Submit source, provenance and reproducible receipts; describe limitations honestly, including disagreements and unproved statements.

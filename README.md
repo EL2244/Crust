@@ -302,7 +302,7 @@ The [benchmark loop](BENCHMARK.md) replays fresh transactions every six hours an
 | [`bounties/ledger.json`](bounties/ledger.json), [`BOUNTIES.md`](BOUNTIES.md) | The bounty ledger and the generated board. See [Bounties](#bounties) |
 | [`crypto-notes/`](crypto-notes/) | Curated SVM and research subset of [Solizardking/crypto-notes](https://github.com/Solizardking/crypto-notes) at `0a48c5b`: cryptography research notes, the SVM post-quantum notes, and the [SIMD 0772 post-quantum finality evidence draft](crypto-notes/research/simd-0772-pq-finality-evidence/README.md) (Round 3 slot R3-05). Research drafts, not audits |
 | [`percolator-crust/`](percolator-crust/) | Imported snapshot of [Solizardking/percolator-crust](https://github.com/Solizardking/percolator-crust/tree/crust) (`crust` branch) at `f77efb2`: the Percolator model port and the [Round 3 Crust × Percolator work](percolator-crust/docs/round-3/README.md) (R3-01 model, R3-02 to R3-04 briefs). Experimental and unaudited |
-| [`svm-notes/`](svm-notes/) | Crust-native independent SVM research notes, evidence templates and proposed bounty briefs. Research only. |
+| [`svm-notes/`](svm-notes/) | Crust-native independent SVM research notes, evidence templates and open bounty briefs. Research only. |
 
 Pinned sources and import details: [SYNC_PROVENANCE.md](SYNC_PROVENANCE.md).
 
@@ -320,22 +320,24 @@ Keep these three apart:
 
 In [`results/proof.json`](examples/launchpad/results/proof.json), Z3 shows that 103 of 103 written rules hold on the compiled bytes. That proof is about the program under Crust's model. It says nothing about the website, and it does not cover rules nobody wrote, the post-quantum verifier, SPL Token or the runtime. `lock_fee_wallet` stores only the SHA-256 of an ML-DSA-44 key. That commitment limits who can move the fee wallet later. It is not post-quantum-secure custody, and trades, claims and fees still rely on Ed25519.
 
-The [Beat this curve challenge](examples/launchpad/CHALLENGE.md) compares compute units on the same 20,000 trades. @0sumTX's Rust entry won round 1 on buy, sell and fee claim. Crust leads round 2, which is open.
+The [Beat this curve challenge](examples/launchpad/CHALLENGE.md) compares compute units on the same 20,000 trades. @0sumTX's Rust entry won round 1 on buy, sell and fee claim. @0sumTX also leads round 2 on all three, with proved hand-written sBPF. Round 2 is open.
 
 ## Bounties
 
 Bounties pay for independent replays, reviews and offline research. The live board is [bounty.crust.trade](https://bounty.crust.trade), and [BOUNTIES.md](BOUNTIES.md) is the generated copy in this repository.
 
-As of the board sync on 2026-12-24, the pool has **34 slots worth 8.50 SOL**, at 0.25 SOL (or the USDC equivalent) per slot:
+As of the board sync on 2026-12-24, the pool has **41 slots worth 10.25 SOL**, at 0.25 SOL (or the USDC equivalent) per slot:
 
 | Status | Slots | Amount |
 | --- | ---: | ---: |
-| Open for activation | 2 | 0.50 SOL |
-| Active (in progress or awaiting review) | 12 | 3.00 SOL |
-| Accepted, awaiting payout | 20 | 5.00 SOL |
+| Open for activation | 7 | 1.75 SOL |
+| Active (in progress or awaiting review) | 10 | 2.50 SOL |
+| Accepted, awaiting payout | 24 | 6.00 SOL |
 | Paid | 0 | 0.00 SOL |
 
-**Round 3** opened five slots, `R3-01` to `R3-05`, from [issue #321](https://github.com/Solizardking/Crust/issues/321) ([PR #322](https://github.com/Solizardking/Crust/pull/322)). After the activations in [PR #324](https://github.com/Solizardking/Crust/pull/324), the two open slots are `R3-01` and `R3-03`; `R3-02`, `R3-04` and `R3-05` are now active. They fund offline research on small synthetic reference models and receipts related to public Percolator, Lean-SVM and SIMD 0772 discussions. The baselines live in sibling repositories: [percolator-crust `crust` at `661d3f2`](https://github.com/Solizardking/percolator-crust/commit/661d3f23311dca4cea9a55fc648db2b30b1997d4) ([PR #29](https://github.com/Solizardking/percolator-crust/pull/29)) for the Percolator and Lean-SVM slots, and [crypto-notes `main` at `0a48c5b`](https://github.com/Solizardking/crypto-notes/commit/0a48c5bb0e06e9c346c5635406d912532f75fbc8) ([PR #10](https://github.com/Solizardking/crypto-notes/pull/10)) for the SIMD 0772 note. The active slots include Round 2 Crust-SVM work ([crust-svm#3 to #7](https://github.com/Solizardking/crust-svm/issues/3)) and the Rootbit × Crust ABI 1.0 slots ([#305](https://github.com/Solizardking/Crust/issues/305)).
+**Round 3** opened five slots, `R3-01` to `R3-05`, from [issue #321](https://github.com/Solizardking/Crust/issues/321) ([PR #322](https://github.com/Solizardking/Crust/pull/322)). `R3-02` and `R3-04` are accepted, and `R3-01`, `R3-03` and `R3-05` are active. They fund offline research on small synthetic reference models and receipts related to public Percolator, Lean-SVM and SIMD 0772 discussions. The baselines live in sibling repositories: [percolator-crust `crust` at `661d3f2`](https://github.com/Solizardking/percolator-crust/commit/661d3f23311dca4cea9a55fc648db2b30b1997d4) ([PR #29](https://github.com/Solizardking/percolator-crust/pull/29)) for the Percolator and Lean-SVM slots, and [crypto-notes `main` at `0a48c5b`](https://github.com/Solizardking/crypto-notes/commit/0a48c5bb0e06e9c346c5635406d912532f75fbc8) ([PR #10](https://github.com/Solizardking/crypto-notes/pull/10)) for the SIMD 0772 note. The active slots include Round 2 Crust-SVM work ([crust-svm#3 to #7](https://github.com/Solizardking/crust-svm/issues/3)) and the Rootbit × Crust ABI 1.0 slots ([#305](https://github.com/Solizardking/Crust/issues/305)).
+
+**PqAI** has two open slots, `PQ-01` and `PQ-02`, in [issue #339](https://github.com/Solizardking/Crust/issues/339): a model of a SHRINCS signer's counter, and an independent review of the SHRINCS evidence.
 
 To take part:
 

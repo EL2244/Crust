@@ -38,6 +38,7 @@ Agents onboarding to this preview should fetch [CRUST.md](../CRUST.md)
 
 - [Conformance Hub](../conformance/README.md): pinned fixtures, evidence scopes and proposed participation tracks.
 - [Machine-readable catalog](../conformance/catalog.json): versioned reference paths and Git blob identities.
+- [SVM notes](../svm-notes/README.md): Crust's own research notes, and how to write one.
 - [Contribute an SVM crypto note](CONTRIBUTING-SVM.md): pinned research collection and submission checklist.
 
 ## Language, compiler, and CLI
@@ -158,7 +159,7 @@ matching document before quoting a CU or size figure.
 | [solana-zcash-research.md](solana-zcash-research.md) | Solana–Zcash interoperability evidence gates |
 | [solana-zcash-bridge-model.md](solana-zcash-bridge-model.md) | Solana–Zcash bridge via CLAWD Chain: model proof only |
 | [solana-zcash-bridge-model-v2.md](solana-zcash-bridge-model-v2.md) | The bridge model under failure: reorgs, stalled relayers and refunds; model proof only |
-| [pq-crust.md](pq-crust.md) | Detached ML-DSA-44 / hybrid verification |
+| [pq-crust.md](pq-crust.md) | Detached ML-DSA-44 / hybrid verification, and a research-only signer-state model |
 | [pq-artifact.md](pq-artifact.md) | Offline publisher attestations |
 | [svm-crypto-research.md](svm-crypto-research.md) | Offline SVM cryptography research profile and evidence manifest |
 | [crypto-notes.md](crypto-notes.md) | `crust note`: crypto-notes-style SVM research notes in the `crust-svm-research/v1` evidence profile |
