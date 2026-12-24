@@ -14,6 +14,14 @@ For one compiled script, `decode` reads the actual bytes and Lean checks that th
 What this trusts: that `run` and `step` treat these opcodes as Bitcoin's consensus rules run them in a version 0
 witness script, that `chk` stands for Bitcoin's signature check, and that BIP 68 makes nodes enforce the age
 that `nSequence` claims. The tests compare the model with Bitcoin Core.
+
+Sighash scope: `chk` does not say what a signature commits to. The BIP 143 section below models that scope
+explicitly — the sighash base type, the `ANYONECANPAY` flag and which input is signing — and characterises
+which inputs, sequences and outputs a signature with a given scope commits to. It also defines scoped variants
+(`SignedUnder`, `Way.MetUnder`) of the signing relation. The headline theorems `exact`, `safe` and `live`
+themselves are **scope-blind**: they use the unscoped `Signed`, so "signed" in their statements means only
+that Bitcoin's check accepts the signature for this spend, under whatever sighash type the signer chose.
+Pinning a spend to, say, `SIGHASH_ALL` requires the scoped variants, not the headline theorems.
 -/
 namespace Crust.BitcoinPolicy
 
@@ -332,6 +340,139 @@ def Signed (t : Spend) (n : Nat) (keys : List Bytes) : Prop :=
 def Enforced (t : Spend) (age : Nat) : Prop :=
   2 ≤ t.version → t.sequence / 2 ^ 31 % 2 = 0 → t.sequence / 2 ^ 22 % 2 = 0 → t.sequence % 65536 ≤ age
 
+/-! ## Sighash scope (BIP 143)
+
+A signature's trailing sighash byte decides what the signature commits to. `Spend.chk` does not carry that
+byte, so the unscoped `Signed` above cannot distinguish a `SIGHASH_ALL` signature — which commits to every
+output — from a `SIGHASH_NONE` one, which commits to no output at all and stays valid when the outputs are
+substituted (review `evidence/review-372`, cases C01–C06). This section models the scope itself, so that a
+claim can say exactly which scope it needs instead of saying only "signed".
+
+Under BIP 143 (segwit version 0), for any scope the signature hash always commits to the transaction
+version, this input's outpoint, the script code, this input's amount, this input's `nSequence` and the
+locktime. `Spend` has no amount, outputs or other inputs, so those always-committed fields are stated here
+in words, not in the model; what varies with the scope, and is modelled, is:
+
+* the outputs: all of them (`all`), none of them (`none`), or only the output at the signing input's index
+  (`single`) — and for `single` with no output at that index, none of them;
+* the other inputs: all prevouts are committed to, unless `ANYONECANPAY` is set, in which case only this
+  input's prevout is;
+* the other inputs' sequences: all of them are committed to only for `all` without `ANYONECANPAY`.
+-/
+
+/-- The base sighash type: the low five bits of the sighash byte, `1`/`2`/`3`. -/
+inductive SighashBase where
+  | all | none | single
+deriving DecidableEq, Repr
+
+/-- A sighash scope: a base type, the `ANYONECANPAY` flag (bit `0x80` of the sighash byte), and the index
+of the input that is signing. The index is not part of the byte; it is where the signature sits. -/
+structure SighashScope where
+  base : SighashBase
+  anyoneCanPay : Bool
+  inputIndex : Nat
+deriving DecidableEq, Repr
+
+/-- The sighash byte of a scope, without the input index. -/
+def SighashScope.byte (s : SighashScope) : Nat :=
+  (match s.base with | .all => 1 | .none => 2 | .single => 3) + (if s.anyoneCanPay then 128 else 0)
+
+theorem SighashScope.byte_all (i : Nat) : (⟨.all, false, i⟩ : SighashScope).byte = 1 := rfl
+theorem SighashScope.byte_none_acp (i : Nat) : (⟨.none, true, i⟩ : SighashScope).byte = 130 := by
+  simp [SighashScope.byte]
+theorem SighashScope.byte_single (i : Nat) : (⟨.single, false, i⟩ : SighashScope).byte = 3 := rfl
+theorem SighashScope.byte_single_acp (i : Nat) : (⟨.single, true, i⟩ : SighashScope).byte = 131 := by
+  simp [SighashScope.byte]
+
+/-- Which outputs a scope commits to, in a transaction with `numOutputs` outputs. -/
+inductive OutputCommitment where
+  | allOutputs | noOutputs | oneOutput (i : Nat)
+deriving DecidableEq, Repr
+
+/-- BIP 143 `hashOutputs`: every output for `all`; the one output at the signing input's index for
+`single` when there is one, and the zero hash — no output — otherwise; the zero hash for `none`. -/
+def outputCommitment (s : SighashScope) (numOutputs : Nat) : OutputCommitment :=
+  match s.base with
+  | .all => .allOutputs
+  | .none => .noOutputs
+  | .single => if s.inputIndex < numOutputs then .oneOutput s.inputIndex else .noOutputs
+
+/-- A scope commits to output `i` if its output commitment covers it. -/
+def CommitsToOutput (s : SighashScope) (numOutputs i : Nat) : Prop :=
+  outputCommitment s numOutputs = .allOutputs ∨ outputCommitment s numOutputs = .oneOutput i
+
+/-- `SIGHASH_ALL` commits to every output, whatever the output count. This is the control case: under it,
+substituting an output changes the signature hash, so the signature stops checking (review case C03). -/
+theorem all_commits_to_every_output (s : SighashScope) (h : s.base = .all) (n i : Nat) :
+    CommitsToOutput s n i := by
+  left; simp [outputCommitment, h]
+
+/-- `SIGHASH_NONE` commits to no output. This is the negative control behind review cases C01/C02: the
+output commitment does not even depend on how many outputs there are, so no statement proved from `Signed`
+alone can rule out the outputs being substituted after signing. -/
+theorem none_commits_to_no_output (s : SighashScope) (h : s.base = .none) (n i : Nat) :
+    ¬ CommitsToOutput s n i := by
+  simp [CommitsToOutput, outputCommitment, h]
+
+theorem none_commitment_independent_of_outputs (s : SighashScope) (h : s.base = .none) (n m : Nat) :
+    outputCommitment s n = outputCommitment s m := by
+  simp [outputCommitment, h]
+
+/-- `SIGHASH_SINGLE` commits to exactly its own output, when there is one (review case C04). -/
+theorem single_commits_to_its_output (s : SighashScope) (h : s.base = .single)
+    (hm : s.inputIndex < n) : CommitsToOutput s n s.inputIndex := by
+  right; simp [outputCommitment, h, hm]
+
+theorem single_commits_to_no_other_output (s : SighashScope) (h : s.base = .single)
+    (hm : s.inputIndex < n) {i : Nat} (hi : i ≠ s.inputIndex) : ¬ CommitsToOutput s n i := by
+  simp [CommitsToOutput, outputCommitment, h, hm, hi.symm]
+
+/-- `SIGHASH_SINGLE` at an input with no output at its index commits to no output at all: BIP 143 uses
+the zero hash for `hashOutputs` there (review case C05). -/
+theorem single_without_output_commits_to_none (s : SighashScope) (h : s.base = .single)
+    (hm : ¬ s.inputIndex < n) (i : Nat) : ¬ CommitsToOutput s n i := by
+  simp [CommitsToOutput, outputCommitment, h, hm]
+
+/-- Whether a scope commits to every input's prevout. With `ANYONECANPAY` it commits only to the signing
+input's own prevout, so the signature stays valid when another input is added (review cases C06a/C06b). -/
+def commitsToAllInputs (s : SighashScope) : Bool := !s.anyoneCanPay
+
+/-- Whether a scope commits to every input's sequence: only `SIGHASH_ALL` without `ANYONECANPAY` does;
+BIP 143 uses the zero hash for `hashSequence` in every other case. -/
+def commitsToAllSequences (s : SighashScope) : Bool :=
+  match s.base with | .all => !s.anyoneCanPay | _ => false
+
+theorem acp_commits_to_no_other_input (s : SighashScope) (h : s.anyoneCanPay = true) :
+    commitsToAllInputs s = false := by simp [commitsToAllInputs, h]
+
+theorem no_acp_commits_to_all_inputs (s : SighashScope) (h : s.anyoneCanPay = false) :
+    commitsToAllInputs s = true := by simp [commitsToAllInputs, h]
+
+/-- Signing under one fixed scope. `scopeOf` is the environment's reading of each signature's sighash
+byte — an assumption about the signature bytes, in the same way `Enforced` is an assumption about BIP 68
+enforcement. The model does not parse signature bytes, so `scopeOf` is supplied, not derived. -/
+def SignedUnder (scopeOf : Bytes → Bytes → SighashScope) (t : Spend) (scope : SighashScope)
+    (n : Nat) (keys : List Bytes) : Prop :=
+  ∃ by_ : List Bytes, by_.Sublist keys ∧ by_.length = n ∧
+    ∀ k ∈ by_, ∃ sig, t.chk sig k = true ∧ scopeOf sig k = scope
+
+/-- A scoped signing is a signing: forgetting the scope recovers the unscoped `Signed` that the headline
+theorems use. The converse does not hold — that gap is exactly the scope blindness described above. -/
+theorem SignedUnder.signed {scopeOf : Bytes → Bytes → SighashScope} {t : Spend} {scope : SighashScope}
+    {n : Nat} {keys : List Bytes} (h : SignedUnder scopeOf t scope n keys) : Signed t n keys := by
+  obtain ⟨b, h1, h2, h3⟩ := h
+  refine ⟨b, h1, h2, fun k hk => ?_⟩
+  obtain ⟨sig, hs, -⟩ := h3 k hk
+  exact ⟨sig, hs⟩
+
+/-- Every signature counted by a scoped signing really carries that scope: a signature whose sighash byte
+reads as a different scope — for example a `SIGHASH_NONE` signature where `SIGHASH_ALL` is required — does
+not count towards the scoped relation for the required scope. -/
+theorem SignedUnder.scope_of_mem {scopeOf : Bytes → Bytes → SighashScope} {t : Spend}
+    {scope : SighashScope} {n : Nat} {keys : List Bytes} (h : SignedUnder scopeOf t scope n keys) :
+    ∀ k ∈ (h.choose), ∃ sig, t.chk sig k = true ∧ scopeOf sig k = scope :=
+  h.choose_spec.2.2
+
 theorem multi_sound (t : Spend) (sigs keys : List Bytes) (h : multi t sigs keys = true) : Signed t sigs.length keys := by
   induction keys generalizing sigs with
   | nil => cases sigs with
@@ -397,6 +538,18 @@ theorem multi_complete (t : Spend) (n : Nat) (keys : List Bytes) (h : Signed t n
 /-- This way to spend is met: enough of its keys signed, and the coin is old enough. -/
 def Way.Met (w : Way) (t : Spend) (age : Nat) : Prop := Signed t w.need w.keys ∧ w.age ≤ age
 
+/-- A way met under one fixed sighash scope: enough of its keys signed *under that scope*, and the coin
+is old enough. This is the scoped counterpart of `Way.Met`; a policy that needs its signers bound to the
+outputs must ask for `MetUnder` with the `all` scope, not for `Met`. -/
+def Way.MetUnder (scopeOf : Bytes → Bytes → SighashScope) (w : Way) (t : Spend) (scope : SighashScope)
+    (age : Nat) : Prop :=
+  SignedUnder scopeOf t scope w.need w.keys ∧ w.age ≤ age
+
+/-- Forgetting the scope: a way met under a scope is met in the unscoped sense of the headline theorems. -/
+theorem Way.MetUnder.met {scopeOf : Bytes → Bytes → SighashScope} {w : Way} {t : Spend}
+    {scope : SighashScope} {age : Nat} (h : w.MetUnder scopeOf t scope age) : w.Met t age :=
+  ⟨h.1.signed, h.2⟩
+
 theorem ripe_sound {t : Spend} {w : Way} (g : w.Good) {age : Nat} (he : Enforced t age) (h : w.ripe t = true) : w.age ≤ age := by
   have := g.2.2.2
   unfold Way.ripe csvOk at h
@@ -424,7 +577,10 @@ theorem way_sound {t : Spend} {w : Way} (g : w.Good) {age : Nat} (he : Enforced 
     have := (multi_sound t _ _ h.2).reverse
     simpa [h.1.1] using this
 
-/-- **If a spend is accepted, one of the ways to spend was met.** Nobody else can take the coin, or take it early. -/
+/-- **If a spend is accepted, one of the ways to spend was met.** Nobody else can take the coin, or take it early.
+"Met" uses the unscoped `Signed`: it says the keys signed *something Bitcoin's check accepts for this spend*,
+not what the signatures commit to. Under a `SIGHASH_NONE` signature the outputs can be substituted after
+signing and this theorem still holds — see the sighash section and `Way.MetUnder` for the scoped statement. -/
 theorem safe (t : Spend) (p : List Way) (hp : p ≠ []) (g : ∀ w ∈ p, w.Good) (age : Nat) (he : Enforced t age)
     (s : List Bytes) (h : accepts t (compile p) s = true) : ∃ w ∈ p, w.Met t age := by
   rw [exact t p hp g] at h
