@@ -1,10 +1,10 @@
 # Beat this curve
 
-Crust used less compute than every version of this bonding curve we tested. We wrote the Rust versions ourselves, so that
-is not a fair fight yet. If you know Rust, Pinocchio, assembly, Zig or anything else that compiles to a Solana program,
+**Someone did.** [@0sumTX](#entries) beat Crust on all three instructions, in plain Rust, in under a day. Crust had led
+every version we wrote or tested ourselves. If you know Rust, Pinocchio, assembly, Zig or anything else that compiles to a Solana program,
 write a faster one. If it wins, we publish that it won.
 
-![Four programs climb one bonding curve; Crust gets the furthest on the same compute](../../marketing/crust-curve-race.png)
+![Five programs climb one bonding curve; the @0sumTX entry gets the furthest on the same compute, then Crust](../../marketing/crust-curve-race.png)
 
 ## Numbers to beat
 
@@ -12,7 +12,8 @@ Compute units per instruction. Buys and sells are medians over the accepted trad
 
 | | Buy | Sell | Claim fees |
 | --- | --- | --- | --- |
-| **Crust** | **230** | **317** | **129** |
+| **@0sumTX, the current best** | **166** | **246** | **92** |
+| Crust | 230 | 317 | 129 |
 | Our tuned Rust | 404 | 497 | 264 |
 
 Winning any one column counts. Each column is judged on its own.
