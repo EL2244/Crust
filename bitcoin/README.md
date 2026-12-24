@@ -49,7 +49,7 @@ the language, not only the examples:
 
 - **Only these spends.** If the script accepts, then enough keys of one way signed, and the coin was old enough.
   "Signed" here means only that Bitcoin's signature check accepts the signature for this spend — it does **not**
-  say what the signature commits to. See "Sighash scope" below.
+  say what the signature commits to. See "Signature-scope research and evidence boundary" below.
 - **Each way works.** If enough keys of a way signed and the transaction claims the age, some witness is accepted.
 - **Exactly these witnesses.** The script and the policy agree on every possible witness — modulo the signature
   check itself and Core's stack-element and stack-size limits, which the model does not represent (a witness
@@ -64,36 +64,21 @@ signer) and that keys are on the curve (a `Compiled` script only checks keys are
 SHA-256, and BIP 68, which makes nodes enforce the age. It says nothing about fees, wallets, key storage, or what someone
 agreed to by signing.
 
-## Sighash scope (BIP 143): what "signed" does not say
+## Signature-scope research and evidence boundary
 
-A Bitcoin signature carries a sighash type that decides what it commits to. The model's signature check
-(`chk` in `BitcoinPolicy.lean`) has no sighash type, so in the three theorems above a `SIGHASH_NONE`
-signature — which commits to **no outputs at all** — counts exactly as a `SIGHASH_ALL` one does. On a real
-node, a coin spent with a `SIGHASH_NONE` signature can have its output value and destination substituted
-after signing, an `ANYONECANPAY` signature stays valid when another input is added, and a `SIGHASH_SINGLE`
-signature at an input with no matching output commits to no output (independent review
-[`evidence/review-372`](../evidence/review-372/REPORT.md), cases C01–C06; the `SIGHASH_ALL` control, C03, is
-correctly rejected when its output is substituted). Which sighash type is used is the signer's choice; it is
-not in the policy language, and no policy can currently require one.
+The published Bitcoin Core comparison is pinned to the earlier executable reference theory. The
+additive Lean research from [PR #394](https://github.com/Solizardking/Crust/pull/394) is retained in
+Git history as a historical reference, not as an active extension of that pinned theory. It identified
+important limitations of the abstract signing relation. The existing proof still does not establish
+what a signature commits to, or enforce signature scope in the policy language. No broader Bitcoin
+support or mainnet readiness is claimed.
 
-What the model now does say, in the BIP 143 section of `BitcoinPolicy.lean`:
-
-- The scope is explicit data: a base type (`all` / `none` / `single`), the `ANYONECANPAY` flag, and the
-  index of the signing input, with its sighash byte.
-- The commitment of each scope is proved, not just described: `all` commits to every output; `none` commits
-  to no output, independently of the output list (the formal version of the C02 substitution); `single`
-  commits to exactly the output at its own index, and to no output when there is none at that index (C05);
-  `ANYONECANPAY` commits to no other input (C06). Under BIP 143 every scope still commits to the transaction
-  version, this input's outpoint, script code, amount and sequence, and the locktime — those fields are not
-  in the model (`Spend` has no amount, outputs or other inputs), so that part is stated here, not proved.
-- Scoped signing relations (`SignedUnder`, `Way.MetUnder`) let a future statement require one fixed scope —
-  for example "met under `SIGHASH_ALL`" — given an environment reading of each signature's sighash byte
-  (`scopeOf`, an assumption in the same way BIP 68 enforcement is). Forgetting the scope recovers the
-  unscoped relations the headline theorems use, and that theorem is proved.
-
-Still **not** modelled: the sighash is not parsed from real signature bytes, `core_check.py` still only ever
-signs `SIGHASH_ALL` for one input, and the generated per-script proofs (`prove.py`) still use the unscoped
-relations. Its receipts say so in their limits list.
+New research begins in native Crust. [scope_review.crust](../examples/bitcoin/research/scope_review.crust)
+is a small, independent evidence-review example: it records a positive review verdict only when both
+abstract input facts are confirmed. The Crust checker proves the rules of this example on its own
+compiled sBPF bytes. This is **not** a Bitcoin signature verifier, a Bitcoin script, a Bitcoin Core
+comparison, or proof that the caller's input facts are true. It does not change the existing Bitcoin
+compiler or expand the scope of its proofs.
 
 ## Theorem scope and environmental assumptions
 
@@ -116,7 +101,7 @@ The theorems are statements about the Lean model. Reading them as statements abo
 ## Unsupported cases
 
 Not in the language or the model: Taproot, hash locks, absolute locktimes and fixed dates, time-based
-(BIP 68 type-flag) waits, limits on where coins go, multi-input policies as one statement, sighash
+(BIP 68 type-flag) waits, limits on where coins go, multi-input policies as one statement, signature-scope
 requirements in a policy (see above), and any claim about mainnet, real keys or real coins. Waits in the
 published Core comparison were aged only to 256 blocks; the independent review aged 1,000.
 

@@ -59,6 +59,13 @@ axioms, and retain the relevant logs/digests for review.
 
 ## Contribution priorities
 
+For new Crust research and bounty implementations, make the primary deliverable native `.crust`
+source with reproducible Crust compiler/checker receipts appropriate to that target. An existing
+Lean model may serve as a clearly labeled reference or independent checker; it is not a substitute
+for the requested native artifact. Do not treat a model-level result as a Bitcoin, Solana or other
+chain execution guarantee. Existing accepted work and explicitly scoped independent-checker tasks
+retain their original terms.
+
 - Compiler diagnostics, documentation, accessibility, and examples.
 - Typed language/stdlib conformance cases and deterministic receipt replay.
 - Negative fixtures for independent PQ, encryption, finality, and boundary requests.

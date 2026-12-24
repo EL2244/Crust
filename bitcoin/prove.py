@@ -10,9 +10,8 @@ LIMITS = [
     "The proof is about a Lean model of the Bitcoin opcodes used here. It trusts that the model matches Bitcoin's consensus rules; "
     "tests compare the two.",
     "Signature checking and SHA-256 are not modelled. 'Signed' means that Bitcoin's own check accepts the signature.",
-    "Sighash scope (BIP 143) is not in 'Signed': a SIGHASH_NONE signature counts as a SIGHASH_ALL one here, so this proof "
-    "does not pin down what a signature commits to (outputs, other inputs). The Lean file models the scope separately "
-    "(SignedUnder / Way.MetUnder); these generated theorems do not use it.",
+    "Signature scope is not part of the abstract signing relation; this proof does not establish what a signature commits to. "
+    "Historical scope research is recorded in PR #394, not in the pinned executable reference theory.",
     "The wait relies on BIP 68, and on the transaction using version 2 or later and a matching nSequence.",
     "It does not cover fees, key storage, wallets, or what a signer agreed to by signing.",
     "A prototype for test networks. It has not been audited: do not use it with real coins.",
