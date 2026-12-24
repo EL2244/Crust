@@ -287,6 +287,7 @@ The [benchmark loop](BENCHMARK.md) replays fresh transactions every six hours an
 | --- | --- |
 | [`crustcli/`](crustcli/), [`compiler/`](compiler/) | The `crust` command, parser, type checker and sBPF backends |
 | [`chains/`](chains/) | Specs for Solana, Bitcoin, Ethereum, Zcash and Cardano. The four besides Solana are models only |
+| [`bitcoin/`](bitcoin/README.md) | A prototype that compiles spending policies to Bitcoin scripts and proves the bytes. Test network only |
 | [`native/`](native/) | sBPF example sources, Lean models and benchmark receipts |
 | [`verify/`](verify/) | The bytecode checker |
 | [`crust_c/`](crust_c/) | The C11 subset analyzer and prover |

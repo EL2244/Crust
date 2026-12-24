@@ -208,6 +208,7 @@ statements.
 | --- | --- |
 | [`crustcli/`](../crustcli/) | User-facing CLI: check, compile, build, prove, verify-artifact, cu-report, rootbit-compile/audit/compare/peep/pack, ctc1-preview, idl-import, idl-export, client-gen, bench, templates, new |
 | [`compiler/`](../compiler/) | Parser, type checker, IR/Python backends, sBPF emitters, Anchor IDL import |
+| [`bitcoin/`](../bitcoin/README.md) | Prototype: spending policies compiled to proved Bitcoin scripts, test network only |
 | [`studio/`](../studio/) | Local Studio preview |
 | [`sdk/ctc1/`](../sdk/ctc1/README.md) | Generated TypeScript client for the CTC1 transfer |
 | [`sdk/ctc1-rs/`](../sdk/ctc1-rs/README.md) | Typed Rust CTC1 client and LiteSVM fixture runner |
