@@ -71,6 +71,7 @@ def example(target: str) -> dict:
 def check(source) -> dict:
     from compiler.errors import CompileError
     from compiler.parser import parse_source
+    from compiler.program import is_program, parse_program
     from compiler.spec import check_spec, is_spec_source, parse_spec_source
     from compiler.typecheck import check_module
     source = _source(source)
@@ -80,6 +81,9 @@ def check(source) -> dict:
         if is_spec_source(source):
             kind = "chain-spec"
             check_spec(parse_spec_source(source))
+        elif is_program(source):
+            kind = "program"
+            parse_program(source)
         else:
             check_module(parse_source(source))
     except CompileError as exc:
@@ -142,7 +146,8 @@ _CACHE_LOCK = threading.Lock()
 
 def _rpc(method: str, params: list):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    req = urllib.request.Request(DEVNET_RPC, data=body, headers={
+    from studio.site_app import helius_url
+    req = urllib.request.Request(helius_url("devnet") or DEVNET_RPC, data=body, headers={
         "Content-Type": "application/json", "User-Agent": "crust-devnet-compare"})
     with urllib.request.urlopen(req, timeout=RPC_TIMEOUT) as resp:
         raw = resp.read(RPC_MAX_BYTES + 1)
