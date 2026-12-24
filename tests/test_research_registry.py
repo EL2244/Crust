@@ -53,3 +53,12 @@ class PublicPagesTest(unittest.TestCase):
         run = subprocess.run([sys.executable, str(root / "scripts" / "sync_bounty_board.py"), "--check"],
                              capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_research_portal_is_current_with_the_registry(self):
+        # build_portal.py --check is byte-identity, which is strictly
+        # stronger than "every registry note id appears in the portal":
+        # a missing or edited note card (the #378 hand-fix) fails here.
+        root = Path(__file__).resolve().parents[1]
+        run = subprocess.run([sys.executable, str(root / "svm-notes" / "scripts" / "build_portal.py"), "--check"],
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
