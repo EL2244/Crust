@@ -36,6 +36,14 @@ class LinkTest(unittest.TestCase):
         report = json.loads(lc.SAVED.read_text(encoding="utf-8"))
         self.assertEqual(report["native"]["elf_sha256"], saved["elf_sha256"])
 
+    def test_the_picture_shows_the_saved_numbers(self):
+        picture = (ROOT / "docs/assets/linker.svg").read_text(encoding="utf-8")
+        saved, report = (json.loads(p.read_text(encoding="utf-8")) for p in (RECEIPT, lc.SAVED))
+        shown = [saved["elf_sha256"][:12], f"{saved['elf_bytes']:,} bytes", f"all {report['cases']:,} test inputs",
+                 f"Saved: {sum(report['saved_bytes'].values())} bytes", *(f" {part['bytes']:,}<" for part in saved["layout"]),
+                 *(f">{report[k]['accepted_cu']['median']}<" for k in ("one_function", "native", "reference"))]
+        self.assertEqual([s for s in shown if s not in picture], [])
+
     def test_sharing(self):
         _, _, linked = built()
         self.assertEqual({p["symbol"]: p["merged"] for p in linked.layout if p["merged"]}, {"fee": ["referral"]})
