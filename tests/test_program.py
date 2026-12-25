@@ -325,14 +325,16 @@ class SampledTest(unittest.TestCase):
     """The same inputs through the source meaning, the prover's machine and a real Solana VM."""
     # Numbers a program needs before most of its calls can succeed; drawn half the time.
     LIKELY = {"launch_curve.crust": (10**15, 9 * 10**14, 10**12, 10**9)}
-    # Values for one field or argument, for programs whose calls need several of them to match; drawn most of the time.
-    LIKELY_FIELDS = {"shrincs_signer.crust": {"state": (0, 1, 2, 3), "reserved": (5,), "value": (5,), "next": (5, 6),
-                                              "released_below": (0, 5), "cap": (9,)}}
+    # Programs whose calls need several fields or arguments to agree: the chance of drawing a named field
+    # from its pool of values that fit, instead of at random. A new such program is a new entry here.
+    FIELD_DRAWS = {"shrincs_signer.crust": (0.8, {"state": (0, 1, 2, 3), "reserved": (5,), "value": (5,), "next": (5, 6),
+                                                 "released_below": (0, 5), "cap": (9,)})}
 
-    def draw(self, rng, program, ins, likely=(), fields={}):
+    def draw(self, rng, program, ins, likely=(), draws=(0, {})):
         """Mostly valid accounts and values, as (accounts, instruction data)."""
         number = lambda: rng.choice(likely) if likely and rng.random() < 0.5 else rng.choice((0, 1, 2, 3, 7, 9, 12, 100, 1000, 1 << 32, MAX, rng.randrange(1 << rng.randrange(1, 65))))
-        named = lambda name, other: rng.choice(fields[name]) if name in fields and rng.random() < 0.8 else other()
+        chance, fields = draws
+        named = lambda name, other: rng.choice(fields[name]) if name in fields and rng.random() < chance else other()
         odd = lambda: rng.random() < 0.04
         fixed = {"system": bytes(32), "token_program": TOKEN_PROGRAM_BYTES}
         keys = [fixed[a[1]] if a[1] in fixed else bytes([40 + i]) * 32 for i, a in enumerate(ins.accounts)]
@@ -391,7 +393,7 @@ class SampledTest(unittest.TestCase):
             for i in range(1500):
                 ins = rng.choice(build.program.instructions)
                 accounts, ix = self.draw(rng, build.program, ins, self.LIKELY.get(path.name, ()),
-                                         self.LIKELY_FIELDS.get(path.name, {}))
+                                         self.FIELD_DRAWS.get(path.name, (0, {})))
                 raw = self.words(accounts, ix, RealVm.ID)
                 src = Bytes({k: struct.unpack_from("<Q", raw, k)[0] for k in range(0, len(raw), 8)})
                 want = meaning(build.program, src)
