@@ -6,16 +6,22 @@ This is an independent community research companion, not an official contest or 
 
 | Challenge | Research topic | Evidence status |
 |---|---|---|
-| 01 — Harvest Now, Decrypt Later | Transaction envelope and provenance | Official challenge listed; Crust evidence not yet indexed |
-| 02 — First Vector | Falcon wallet and transfer | Official challenge listed; Crust evidence not yet indexed |
-| 03 — One-Time Vault | Hash-based signature authorization model | Official challenge listed; Crust evidence not yet indexed |
-| 04 — Falcon Gate | Signature verification | Official challenge listed; Crust evidence not yet indexed |
-| 05 — The Heavy Key | ML-DSA verification | Official challenge listed; Crust evidence not yet indexed |
-| 06 — Quantum Swap | Authorization semantics, research scope only | Official challenge listed; Crust evidence not yet indexed |
-| 07 — Airlock | Multi-scheme authorization model | Official challenge listed; Crust evidence not yet indexed |
-| 08 — Crypto Agility | Key rotation model | Official challenge listed; Crust evidence not yet indexed |
-| 09 — SPHINCS+ the Hard Way | SLH-DSA verification and evidence scope | Official challenge listed; Crust evidence not yet indexed |
-| 10 — Q-Day Audit | Authority inventory and migration assumptions | Official challenge listed; Crust evidence not yet indexed |
+| 01 — Harvest Now, Decrypt Later | Transaction envelope and provenance | Historical PQai snapshot indexed; independent replay pending |
+| 02 — First Vector | Falcon wallet and transfer | Historical PQai snapshot indexed; independent replay pending |
+| 03 — One-Time Vault | Hash-based signature authorization model | Historical PQai snapshot indexed; independent replay pending |
+| 04 — Falcon Gate | Signature verification | Historical PQai snapshot indexed; independent replay pending |
+| 05 — The Heavy Key | ML-DSA verification | Historical PQai snapshot indexed; independent replay pending |
+| 06 — Quantum Swap | Authorization semantics, research scope only | Historical PQai snapshot indexed; independent replay pending |
+| 07 — Airlock | Multi-scheme authorization model | Historical PQai snapshot indexed; independent replay pending |
+| 08 — Crypto Agility | Key rotation model | Historical PQai snapshot indexed; independent replay pending |
+| 09 — SPHINCS+ the Hard Way | SLH-DSA verification and evidence scope | Historical PQai snapshot indexed; independent replay pending |
+| 10 — Q-Day Audit | Authority inventory and migration assumptions | Historical PQai snapshot indexed; independent replay pending |
+
+## Historical evidence index
+
+[inventory.json](inventory.json) is derived from the pinned [PQai v2 snapshot](https://github.com/Solizardking/pqai/blob/35b60b9e524e06b27a2f38c90e108c3ad4d39299/challenges/quantum-readiness/results-2026-12-22-v2.json). That record reports 10/10 official passes as observed on December 22, along with eight scored board metrics and seven retained transaction receipts. The official profile was not accessible during this review; live placement and receipt replay were not independently verified. The index deliberately preserves this distinction.
+
+The inventory is a proposed input to the shared evidence catalog, not yet an entry in the published catalog or MCP. The existing catalog's versioning, checks and publication rules remain in effect.
 
 ## Benchmark track
 
