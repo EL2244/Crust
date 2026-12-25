@@ -14,6 +14,7 @@ ID = re.compile(r"[A-Za-z0-9_.-]{1,96}\Z")
 REV = re.compile(r"[a-f0-9]{40,64}\Z")
 STATES = {"open", "active", "accepted", "paid"}
 LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+TRACKS = {"Bitcoin / Clarity": "bitcoin-clarity", "CUDA": "cuda", "Launchpad": "launchpad", "Percolator": "percolator", "Post-quantum": "post-quantum", "Research infrastructure": "research-infrastructure", "SVM Notes": "svm-notes", "Verification infrastructure": "verification-infrastructure"}
 LOG_CODES = {"startup", "health", "catalog_snapshot", "export_failed"}
 MAX_BATCH = 100
 
@@ -29,17 +30,46 @@ def bounty(slot):
     amount = slot["reward_sol"]
     if type(amount) not in (int, float) or not 0 <= amount <= 100:
         raise ValueError("invalid reward")
-    return {"kind": "bounty", "slot_id": safe_id(slot["slot_id"]),
-            "status": status, "reward_sol": amount}
+    event = {"kind": "bounty", "slot_id": safe_id(slot["slot_id"]),
+             "status": status, "reward_sol": amount}
+    contributor = slot.get("contributor")
+    if isinstance(contributor, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", contributor):
+        event["contributor"] = contributor.lower()
+    return event
 
 def research(record):
-    event = {"kind": "research", "track": safe_id(record["track"])}
+    track = record["track"]
+    track = TRACKS.get(track, track)
+    if track not in TRACKS.values():
+        raise ValueError("unknown research track")
+    event = {"kind": "research", "track": track}
     revision = record.get("revision")
     if isinstance(revision, str) and REV.fullmatch(revision):
         event["revision"] = revision
     pr = record.get("pr")
     if type(pr) is int and 0 < pr < 1_000_000:
         event["pr"] = pr
+    return event
+
+def benchmark(benchmark_id, revision, fixture_size, cpu_ms, peak_rss_bytes, *, median_cu=None, checked_cases=None):
+    """A measured host benchmark summary, not evidence of formal correctness."""
+    event = {"kind": "benchmark", "benchmark_id": safe_id(benchmark_id)}
+    if not isinstance(revision, str) or not REV.fullmatch(revision):
+        raise ValueError("invalid source revision")
+    event["revision"] = revision
+    for name, value in (("fixture_size", fixture_size), ("peak_rss_bytes", peak_rss_bytes),
+                        ("checked_cases", checked_cases)):
+        if name == "checked_cases" and value is None:
+            continue
+        if type(value) is not int or not 0 <= value <= 10**12:
+            raise ValueError("invalid count")
+        event[name] = value
+    for name, value in (("cpu_ms", cpu_ms), ("median_cu", median_cu)):
+        if name == "median_cu" and value is None:
+            continue
+        if type(value) not in (float, int) or not 0 <= value <= 10**12:
+            raise ValueError("invalid measurement")
+        event[name] = value
     return event
 
 def snapshot(catalog):
@@ -64,6 +94,8 @@ def send(events, *, environ=None, opener=None):
         return {"enabled": False, "sent": 0}
     token = env.get("AXIOM_TOKEN", "").strip()
     dataset = safe_id(env.get("AXIOM_DATASET", ""))
+    if dataset in (".", ".."):
+        raise ValueError("invalid dataset")
     if not token:
         raise ValueError("missing Axiom token")
     # Validate exact schema before any outbound request. Never serialize free text.
@@ -73,6 +105,8 @@ def send(events, *, environ=None, opener=None):
             clean = bounty(event)
         elif kind == "research":
             clean = research(event)
+        elif kind == "benchmark":
+            clean = benchmark(event["benchmark_id"], event["revision"], event["fixture_size"], event["cpu_ms"], event["peak_rss_bytes"], median_cu=event.get("median_cu"), checked_cases=event.get("checked_cases"))
         elif kind == "log":
             clean = log_event(event.get("code"), event.get("level"))
         else:
