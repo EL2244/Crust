@@ -12,13 +12,13 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
-| **Total pool** | 80 | **20.00 SOL** |
+| **Total pool** | 81 | **20.25 SOL** |
 | Available to earn (open, unclaimed) | 5 | 1.25 SOL |
-| Claimed / active (in progress or awaiting review) | 31 | 7.75 SOL |
+| Claimed / active (in progress or awaiting review) | 32 | 8.00 SOL |
 | Accepted, awaiting payout | 44 | 11.00 SOL |
 | Paid out | 0 | 0.00 SOL |
 
-Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 20.00 SOL is still committed and unpaid.
+Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 20.25 SOL is still committed and unpaid.
 
 ## Slots
 
@@ -91,6 +91,7 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 20.0
 | `PL-05` | [#471](https://github.com/Solizardking/Crust/issues/471) | Percolator-Lean × Crust: PropAMM pricing arithmetic comparison | [@Radz91](https://github.com/Radz91) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `WINDOWS-01` | [#485](https://github.com/Solizardking/Crust/issues/485) | Windows checkout and test portability | [@mrbuho-O](https://github.com/mrbuho-O) | 0.25 SOL | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `DOCS-ID-01` | [#488](https://github.com/Solizardking/Crust/issues/488) | Indonesian README and getting started translation | [@FluxSurgeDreamer](https://github.com/FluxSurgeDreamer) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `DOCS-VI-01` | [#494](https://github.com/Solizardking/Crust/issues/494) | Vietnamese README and getting started translation | [@EL2244](https://github.com/EL2244) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
 | `CA-02` | [#513](https://github.com/Solizardking/Crust/issues/513) | Crust Anything: image-rs/imageproc automatic translation | [@599665118](https://github.com/599665118) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
 | `CA-03` | [#514](https://github.com/Solizardking/Crust/issues/514) | Crust Anything: rust-itertools/itertools automatic translation | [@rjrajput-web3](https://github.com/rjrajput-web3) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
 | `CA-04` | [#515](https://github.com/Solizardking/Crust/issues/515) | Crust Anything: dtolnay/itoa automatic translation | [@Mamco1ntrg](https://github.com/Mamco1ntrg) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
@@ -142,6 +143,7 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 20.0
 | [#471 [Bounty] Percolator-Lean × Crust research wave (5 slots × 0.25 SOL)](https://github.com/Solizardking/Crust/issues/471) | open | 0 | — | — |
 | [#485 Windows checkout and test portability](https://github.com/Solizardking/Crust/issues/485) | open | 2 | [@Solizardking](https://github.com/Solizardking/Crust/issues/485#issuecomment-8067733959) · 2026-12-25T13:40:25Z | — |
 | [#488 Indonesian README and getting started translation](https://github.com/Solizardking/Crust/issues/488) | open | 1 | [@Solizardking](https://github.com/Solizardking/Crust/issues/488#issuecomment-8067967094) · 2026-12-25T13:52:25Z | — |
+| [#494 [Bounty Proposal] Vietnamese (vi) docs translation: README.vi.md + GETTING_STARTED.vi.md — 0.25 SOL proposal](https://github.com/Solizardking/Crust/issues/494) | open | 2 | [@Solizardking](https://github.com/Solizardking/Crust/issues/494#issuecomment-8072319207) · 2026-12-25T17:29:40Z | — |
 | [#504 [Bounty] Break the Crust deploy action: independent security review (0.25 SOL)](https://github.com/Solizardking/Crust/issues/504) | open | 0 | — | — |
 | [#512 [Crust Anything bounty] CA-01: TheAlgorithms/Rust automatic translation (0.25 SOL)](https://github.com/Solizardking/Crust/issues/512) | open | 0 | — | — |
 | [#513 [Crust Anything bounty] CA-02: image-rs/imageproc automatic translation (0.25 SOL)](https://github.com/Solizardking/Crust/issues/513) | open | 0 | — | — |
@@ -227,6 +229,7 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `PL-05` (#471): Owner-approved independent research commitment; not sponsored or endorsed by Toly or Percolator. Inspired by the Percolator bounty earned by @0rdlibrary. Offline synthetic research only; one active slot per contributor. Allocated by maintainer. Conditional on confirming no other active assignment.
 - `WINDOWS-01` (#485): Owner-approved 0.25 SOL commitment. Payment follows independent review and acceptance; no escrow or payment. Activated by maintainer.
 - `DOCS-ID-01` (#488): Owner-approved 0.25 SOL commitment. Payment follows independent review and acceptance; no escrow or payment. Conditional on confirming no other active assignment.
+- `DOCS-VI-01` (#494): Owner-approved 0.25 SOL commitment; activation confirmed. Payment follows review and acceptance; no escrow or payment.
 - `ACT-REVIEW-01` (#504): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Ask for the slot on #504 and wait for activation. Local validator and throwaway keys only; report exploitable findings privately. Not an audit.
 - `CA-01` (#512): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
 - `CA-02` (#513): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
