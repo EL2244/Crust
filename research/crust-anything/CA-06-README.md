@@ -80,10 +80,10 @@ Counts recorded separately as the issue asks:
 
 - **generated:** 10 (the `.crust` files above, sha256 in `artifact-manifest.json`)
 - **type-checked:** 10 of 10 by Crust's parser + type checker (`compiler.parser` /
-  `compiler.typecheck`). Seven type-check standalone; three (`is_escapeable_character`,
-  `is_escapable_character`, and the `regex-lite` duplicates) call `is_meta_character`
-  and therefore need the combined module — the combined module type-checks clean
-  (`compare_all.py` does `parse_source` + `check_module` on it).
+  `compiler.typecheck`). Eight type-check standalone; two (`is_escapeable_character`
+  from regex-syntax and `is_escapable_character` from regex-lite) call
+  `is_meta_character` and therefore need the combined module — the combined module
+  type-checks clean (`compare_all.py` does `parse_source` + `check_module` on it).
 - **executable / runtime-tested:** 10 (run through `compiler.interp`, see below)
 - **formally proved:** 0 — no Lean proof is offered; agreement with Rust is
   established by differential testing only.
