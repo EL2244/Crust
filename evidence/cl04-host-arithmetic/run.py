@@ -60,10 +60,10 @@ def write_cases(path, cases):
 
 def build(folder):
     """Generate Rust from every Crust file, copy the reference and compile one host program."""
-    (folder / "port.rs").write_text(generate_rust(PORT), encoding="utf-8")
+    (folder / "port.rs").write_text(generate_rust(PORT), encoding="utf-8", newline="\n")
     for name in CONTROLS:
         source = (HERE / "controls" / f"{name}.crust").read_text(encoding="utf-8")
-        (folder / f"{name}.rs").write_text(generate_rust(source), encoding="utf-8")
+        (folder / f"{name}.rs").write_text(generate_rust(source), encoding="utf-8", newline="\n")
     for name in ("host.rs", "reference.rs"):
         (folder / name).write_bytes((HERE / name).read_bytes())
     subprocess.run([*RUSTC, "-A", "dead_code", "-o", "host", "host.rs"], cwd=folder, check=True)
