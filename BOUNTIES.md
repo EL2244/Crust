@@ -13,8 +13,8 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
 | **Total pool** | 80 | **20.00 SOL** |
-| Available to earn (open, unclaimed) | 13 | 3.25 SOL |
-| Claimed / active (in progress or awaiting review) | 24 | 6.00 SOL |
+| Available to earn (open, unclaimed) | 5 | 1.25 SOL |
+| Claimed / active (in progress or awaiting review) | 32 | 8.00 SOL |
 | Accepted, awaiting payout | 43 | 10.75 SOL |
 | Paid out | 0 | 0.00 SOL |
 
@@ -91,19 +91,19 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 20.0
 | `PL-05` | [#471](https://github.com/Solizardking/Crust/issues/471) | Percolator-Lean × Crust: PropAMM pricing arithmetic comparison | [@Radz91](https://github.com/Radz91) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `WINDOWS-01` | [#485](https://github.com/Solizardking/Crust/issues/485) | Windows checkout and test portability | [@mrbuho-O](https://github.com/mrbuho-O) | 0.25 SOL | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `DOCS-ID-01` | [#488](https://github.com/Solizardking/Crust/issues/488) | Indonesian README and getting started translation | [@FluxSurgeDreamer](https://github.com/FluxSurgeDreamer) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `CA-02` | [#513](https://github.com/Solizardking/Crust/issues/513) | Crust Anything: image-rs/imageproc automatic translation | [@599665118](https://github.com/599665118) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `CA-03` | [#514](https://github.com/Solizardking/Crust/issues/514) | Crust Anything: rust-itertools/itertools automatic translation | [@rjrajput-web3](https://github.com/rjrajput-web3) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `CA-04` | [#515](https://github.com/Solizardking/Crust/issues/515) | Crust Anything: dtolnay/itoa automatic translation | [@Mamco1ntrg](https://github.com/Mamco1ntrg) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `CA-05` | [#516](https://github.com/Solizardking/Crust/issues/516) | Crust Anything: dtolnay/ryu automatic translation | [@kevkaseeker-source](https://github.com/kevkaseeker-source) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `CA-07` | [#518](https://github.com/Solizardking/Crust/issues/518) | Crust Anything: rust-lang/log automatic translation | [@cjc-0](https://github.com/cjc-0) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `CA-08` | [#519](https://github.com/Solizardking/Crust/issues/519) | Crust Anything: serde-rs/json automatic translation | [@Rahulboss7788](https://github.com/Rahulboss7788) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `CA-10` | [#521](https://github.com/Solizardking/Crust/issues/521) | Crust Anything: rust-lang/libm automatic translation | [@azadmancha](https://github.com/azadmancha) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `CQ-01` | [#524](https://github.com/Solizardking/Crust/issues/524) | CQ-01: independent Crust Query native add replay | [@creasylol](https://github.com/creasylol) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
 | `CC-04` | [#407](https://github.com/Solizardking/Crust/issues/407) | Crust-C adversarial: find a wrong verdict in the supported matrix | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `ACT-REVIEW-01` | [#504](https://github.com/Solizardking/Crust/issues/504) | Deploy action: independent security review | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open</sub> | — |
 | `CA-01` | [#512](https://github.com/Solizardking/Crust/issues/512) | Crust Anything: TheAlgorithms/Rust automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CA-02` | [#513](https://github.com/Solizardking/Crust/issues/513) | Crust Anything: image-rs/imageproc automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CA-03` | [#514](https://github.com/Solizardking/Crust/issues/514) | Crust Anything: rust-itertools/itertools automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CA-04` | [#515](https://github.com/Solizardking/Crust/issues/515) | Crust Anything: dtolnay/itoa automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CA-05` | [#516](https://github.com/Solizardking/Crust/issues/516) | Crust Anything: dtolnay/ryu automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
 | `CA-06` | [#517](https://github.com/Solizardking/Crust/issues/517) | Crust Anything: rust-lang/regex automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CA-07` | [#518](https://github.com/Solizardking/Crust/issues/518) | Crust Anything: rust-lang/log automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CA-08` | [#519](https://github.com/Solizardking/Crust/issues/519) | Crust Anything: serde-rs/json automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
 | `CA-09` | [#520](https://github.com/Solizardking/Crust/issues/520) | Crust Anything: image-rs/image automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CA-10` | [#521](https://github.com/Solizardking/Crust/issues/521) | Crust Anything: rust-lang/libm automatic translation | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CQ-01` | [#524](https://github.com/Solizardking/Crust/issues/524) | CQ-01: independent Crust Query native add replay | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
 
 ## Live GitHub activity
 
@@ -229,16 +229,16 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `DOCS-ID-01` (#488): Owner-approved 0.25 SOL commitment. Payment follows independent review and acceptance; no escrow or payment. Conditional on confirming no other active assignment.
 - `ACT-REVIEW-01` (#504): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Ask for the slot on #504 and wait for activation. Local validator and throwaway keys only; report exploitable findings privately. Not an audit.
 - `CA-01` (#512): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
-- `CA-02` (#513): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
-- `CA-03` (#514): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
-- `CA-04` (#515): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
-- `CA-05` (#516): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
+- `CA-02` (#513): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
+- `CA-03` (#514): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
+- `CA-04` (#515): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
+- `CA-05` (#516): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
 - `CA-06` (#517): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
-- `CA-07` (#518): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
-- `CA-08` (#519): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
+- `CA-07` (#518): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
+- `CA-08` (#519): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
 - `CA-09` (#520): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
-- `CA-10` (#521): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds.
-- `CQ-01` (#524): Owner-approved 0.25 SOL commitment; not escrowed or paid. One active slot per contributor; existing assignment must finish and be accepted before activation. No deployment or real funds.
+- `CA-10` (#521): Owner-approved 0.25 SOL commitment; not escrowed or paid. Wait for activation; original issue terms apply. Independent local synthetic research; no deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
+- `CQ-01` (#524): Owner-approved 0.25 SOL commitment; not escrowed or paid. One active slot per contributor; existing assignment must finish and be accepted before activation. No deployment or real funds. Maintainer activated, conditional on confirmation no other active assignment across the ecosystem; no payment.
 - `crust-svm-1` (crust-svm#3): Round 2 (crust-svm) slot based on crust-svm PR #2 (merged at 227bdf9); activated for 1032311094 9:57 AM ET Dec 24. PR pending. Deadline 2027-01-06.
 - `crust-svm-2` (crust-svm#4): Accepted: Solizardking/crust-svm PR #16 (commit e8641a3) squash-merged into main (merge commit 84ed3a740a61221d23dbaee4940d7f109395cf58). Independently verified: all 5 elaborator bugs reproduced on 227bdf9 and fixed on e8641a3, lake test 126/126, 1,700/1,700 LiteSVM replay vectors, all four example .so SHA-256 hashes match 227bdf9, CrustSVM.Audit and leanchecker clean (no new axioms, no sorry). Submit address at bounty.crust.trade/claim.
 - `crust-svm-3` (crust-svm#5): Accepted: Solizardking/crust-svm PR #17 at 86c636a. Checked on 227bdf9 and on main 84ed3a7: 14/14 obligations proved with no extra axioms, ELF hash matches, 640 replay vectors with 0 mismatches. PR not merged yet. Submit address at bounty.crust.trade/claim.
