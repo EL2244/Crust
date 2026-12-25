@@ -5,6 +5,8 @@ Round 1 lasted less than a day. [@0sumTX](https://github.com/0sumTX) beat Crust 
 fixed the compiler and went ahead again. **Then @0sumTX came back and took every column of round 2, with a proof.** Round 2 is
 still open. **Your turn.**
 
+The scoreboard is also at [crust.trade/competition](https://crust.trade/competition).
+
 ![Five programs climb one bonding curve; Crust gets the furthest on the same compute, then the round 1 winner](../../marketing/crust-curve-race.png)
 
 *The race at the start of round 2, before @0sumTX's second entry.*
