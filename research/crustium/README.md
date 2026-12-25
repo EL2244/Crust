@@ -28,6 +28,10 @@ Open `prototype/index.html` in a normal browser from a local checkout. It uses o
 
 Browser Use's documented structured outputs, cost and observability reporting and scoped permission features are future research topics, not capabilities of this prototype. Railway's existing provider configuration remains unchanged.
 
+## Offline receipt preview
+
+`receipt_preview.py` reads a user-selected local public JSON receipt, uses the existing shared schema validator, and emits a descriptive summary with the input hash. It does not open embedded artifact paths, execute commands, verify proof claims, fetch URLs or authorize actions. Test suite: `python3 -m unittest tests.test_crustium_receipt_preview`. The implementation is not connected to the static browser concept or any cloud provider.
+
 ## Deliverable and acceptance
 
 First demonstrate a static example page and a receipt viewer with deterministic synthetic data. Verify that a direct human user can read evidence and understand its limitations. The policy model is independent of browser execution; approval in the model does not grant actual permissions. Before expansion, review the security boundary, retention, redaction and consent requirements.
