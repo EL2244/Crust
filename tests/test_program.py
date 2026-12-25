@@ -325,11 +325,14 @@ class SampledTest(unittest.TestCase):
     """The same inputs through the source meaning, the prover's machine and a real Solana VM."""
     # Numbers a program needs before most of its calls can succeed; drawn half the time.
     LIKELY = {"launch_curve.crust": (10**15, 9 * 10**14, 10**12, 10**9)}
+    # Values for one field or argument, for programs whose calls need several of them to match; drawn most of the time.
+    LIKELY_FIELDS = {"shrincs_signer.crust": {"state": (0, 1, 2, 3), "reserved": (5,), "value": (5,), "next": (5, 6),
+                                              "released_below": (0, 5), "cap": (9,)}}
 
-
-    def draw(self, rng, program, ins, likely=()):
+    def draw(self, rng, program, ins, likely=(), fields={}):
         """Mostly valid accounts and values, as (accounts, instruction data)."""
         number = lambda: rng.choice(likely) if likely and rng.random() < 0.5 else rng.choice((0, 1, 2, 3, 7, 9, 12, 100, 1000, 1 << 32, MAX, rng.randrange(1 << rng.randrange(1, 65))))
+        named = lambda name, other: rng.choice(fields[name]) if name in fields and rng.random() < 0.8 else other()
         odd = lambda: rng.random() < 0.04
         fixed = {"system": bytes(32), "token_program": TOKEN_PROGRAM_BYTES}
         keys = [fixed[a[1]] if a[1] in fixed else bytes([40 + i]) * 32 for i, a in enumerate(ins.accounts)]
@@ -340,7 +343,7 @@ class SampledTest(unittest.TestCase):
         for name, kind, _ in ins.accounts:
             if kind == "authority":
                 where[name] = find_address(where[name[:-len("_authority")]], RealVm.ID)[0]
-        values = lambda: {n: key() if t == "key" else struct.pack("<Q", rng.choice((number, cash))()) for n, t in ins.args}
+        values = lambda: {n: key() if t == "key" else struct.pack("<Q", named(n, lambda: rng.choice((number, cash))())) for n, t in ins.args}
         args = values() if ins.mark else None  # its address depends on them; others keep their usual order of draws
         if ins.mark and not odd():
             where[ins.mark.name] = mark_address(ins, where[ins.mark.account], args[ins.mark.arg])
@@ -361,7 +364,7 @@ class SampledTest(unittest.TestCase):
                     if t == "key" and f in where and rng.random() < 0.8:
                         data += bytes(32) if kind == "new" else where[f]  # a field named after an account usually refers to it
                         continue
-                    data += bytes(size8(t)) if kind == "new" else key() if t == "key" else struct.pack("<Q", number())
+                    data += bytes(size8(t)) if kind == "new" else key() if t == "key" else struct.pack("<Q", named(f, number))
                 data += bytes(8) if odd() else b""
             accounts.append({"key": k, "data": data, "signer": kind in SIGNS and not odd(),
                              "writable": kind in WRITES and not odd(), "owner": RealVm.ID if typ else TOKEN_PROGRAM_BYTES if kind in TOKENS else bytes(32),
@@ -387,7 +390,8 @@ class SampledTest(unittest.TestCase):
             accepted, self.agreed = set(), 0
             for i in range(1500):
                 ins = rng.choice(build.program.instructions)
-                accounts, ix = self.draw(rng, build.program, ins, self.LIKELY.get(path.name, ()))
+                accounts, ix = self.draw(rng, build.program, ins, self.LIKELY.get(path.name, ()),
+                                         self.LIKELY_FIELDS.get(path.name, {}))
                 raw = self.words(accounts, ix, RealVm.ID)
                 src = Bytes({k: struct.unpack_from("<Q", raw, k)[0] for k in range(0, len(raw), 8)})
                 want = meaning(build.program, src)
