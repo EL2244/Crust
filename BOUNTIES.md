@@ -14,8 +14,8 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 | --- | ---: | ---: |
 | **Total pool** | 80 | **20.00 SOL** |
 | Available to earn (open, unclaimed) | 5 | 1.25 SOL |
-| Claimed / active (in progress or awaiting review) | 32 | 8.00 SOL |
-| Accepted, awaiting payout | 43 | 10.75 SOL |
+| Claimed / active (in progress or awaiting review) | 31 | 7.75 SOL |
+| Accepted, awaiting payout | 44 | 11.00 SOL |
 | Paid out | 0 | 0.00 SOL |
 
 Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 20.00 SOL is still committed and unpaid.
@@ -57,6 +57,7 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 20.0
 | `SVMN-B05` | [#336](https://github.com/Solizardking/Crust/issues/336) | SVM Notes: Bounded numerical equivalence | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `PQ-01` | [#339](https://github.com/Solizardking/Crust/issues/339) | PqAI: SHRINCS signer-state model | [@rjrajput-web3](https://github.com/rjrajput-web3) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `PQ-02` | [#339](https://github.com/Solizardking/Crust/issues/339) | PqAI: SHRINCS independent evidence review | [@kevkaseeker-source](https://github.com/kevkaseeker-source) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
+| `CUDA-01` | [#363](https://github.com/Solizardking/Crust/issues/363) | GPU integer kernel parity | [@flowval](https://github.com/flowval) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `BTC-REVIEW-01` | [#372](https://github.com/Solizardking/Crust/issues/372) | Bitcoin policy prototype: independent expert review | [@Rahulboss7788](https://github.com/Rahulboss7788) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `CC-03` | [#406](https://github.com/Solizardking/Crust/issues/406) | Crust-C: widen the backend differential to the full corner lattice | [@Rahulboss7788](https://github.com/Rahulboss7788) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
 | `MB-01` | [#418](https://github.com/Solizardking/Crust/issues/418) | MagicBlock: native Crust proof of the refund rules | [@rjrajput-web3](https://github.com/rjrajput-web3) | 0.25 SOL (or USDC equivalent) | 🔵 Accepted · payout pending<br><sub>accepted · awaiting payout address</sub> | — |
@@ -76,7 +77,6 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 20.0
 | `R3-03` | [#321](https://github.com/Solizardking/Crust/issues/321) | Round 3: compiler artifact reproducibility | [@s10822981-pixel](https://github.com/s10822981-pixel) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `SVMN-B04` | [#335](https://github.com/Solizardking/Crust/issues/335) | SVM Notes: Proof and fixture evidence taxonomy | [@xiaogui917](https://github.com/xiaogui917) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `BTC-CLARITY-R01` | [#348](https://github.com/Solizardking/Crust/issues/348) | Bitcoin policy and Clarity counter: independent reproduction | [@SimonIsAG](https://github.com/SimonIsAG) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
-| `CUDA-01` | [#363](https://github.com/Solizardking/Crust/issues/363) | GPU integer kernel parity | [@flowval](https://github.com/flowval) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `CUDA-02` | [#364](https://github.com/Solizardking/Crust/issues/364) | Bounded numerical equivalence | [@5200zlwz-droid](https://github.com/5200zlwz-droid) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `CUDA-03` | [#365](https://github.com/Solizardking/Crust/issues/365) | Reproducible PTX artifact provenance | [@0xlawal](https://github.com/0xlawal) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `CUDA-04` | [#366](https://github.com/Solizardking/Crust/issues/366) | Crust-to-GPU research bridge | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
@@ -201,7 +201,7 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `PQ-01` (#339): Accepted native Crust signer model (#399, merged), with the Lean model (#376, merged) as supporting reference. Maintainer rerun: 46 of 46 rules proved, ELF hash matches, all five broken signers refused. Model-level only; no cryptography. Payout pending; original slot terms apply.
 - `PQ-02` (#339): Accepted independent review of the SHRINCS notes (Solizardking/pqai#41), the activated PQ-02 deliverable: the review found 4 wrong statements, 5 imprecise statements and 6 missing points in the SHRINCS notes. PR #399 (rjrajput-web3, SHRINCS signer program) is separate work, credited under PQ-01; it is not this slot’s acceptance. No maintainer proof replay performed. Payout pending; original slot terms apply.
 - `BTC-CLARITY-R01` (#348): Owner-approved 0.25 SOL independent reproduction bounty. Request explicit activation on #348; submission deadline 2027-01-06. Private regtest/local fixtures only. Payment after review and acceptance; stars and social posts optional. Activated conditional on confirmation of no other active assignment; original terms unchanged.
-- `CUDA-01` (#363): Owner-approved CUDA × Crust research slot; activated for flowval, PR pending. Payment follows review; no stars/social posts required. No GPU rental required.
+- `CUDA-01` (#363): Owner-approved CUDA × Crust slot accepted after scoped CPU SIMT parity replay; 6 hashes, 16 synthetic cases, 6 controls and 3 tests matched using explicit GCC review adaptation. GPU/PTX not run. No payment; no stars/social posts required.
 - `CUDA-02` (#364): Owner-approved CUDA × Crust research slot; activated for 5200zlwz-droid, PR pending. Payment follows review; no stars/social posts required. No GPU rental required.
 - `CUDA-03` (#365): Owner-approved CUDA × Crust research slot; request maintainer activation. Payment follows review; no stars/social posts required. No GPU rental required. Activated conditional on confirmation of no other active assignment; original terms unchanged.
 - `CUDA-04` (#366): Owner-approved CUDA × Crust research slot; activated for TranDuy-eth, PR pending. Payment follows review; no stars/social posts required. No GPU rental required.
