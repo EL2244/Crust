@@ -130,6 +130,20 @@ interpreter with GCC.
 
 It is testing on generated inputs, not a proof.
 
+When a comparison fails, the receipt keeps the original case. For up to three
+failing functions it also adds `smallest`: a simpler function and arguments that
+fail in the same build in the same way. For example, with a bug planted in the
+interpreter's xor for values above 777,777:
+
+```text
+found     ((b << 63u) ^ ((c && b) <= (c & b)))   b = 18446744073709551615
+smallest  0 ^ a                                  a = 777778
+```
+
+`smallest` is easy to read, but not always the smallest possible. It is `null`
+when the function does not fail on its own. A run that passes gives the same
+receipt as before.
+
 ## Baseline
 
 ```bash
