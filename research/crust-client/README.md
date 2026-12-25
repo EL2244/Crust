@@ -50,3 +50,5 @@ the runtime is formally verified by this result.
 No mainnet voting, ledger ingestion, peer messaging, signing, deployment, or
 production validator claims are part of this preview. Each phase needs its
 own reproducible evidence and independent review before being released.
+
+See [LEAN-REFERENCE.md](LEAN-REFERENCE.md) for the pinned Lean research transfer and the implemented synthetic transcript comparison.
