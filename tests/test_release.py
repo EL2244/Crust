@@ -52,7 +52,9 @@ class AcceptanceTest(unittest.TestCase):
             with self.subTest(name):
                 try:
                     acceptance.CHECKS[name]()
-                except acceptance.NotRun as why:  # the installer check needs a POSIX system
+                except acceptance.NotRun as why:  # the installer check needs a POSIX shell
+                    if name != "installer" or os.name != "nt":
+                        raise
                     self.skipTest(str(why))
 
     @unittest.skipUnless(HAS_GIT, "needs a git checkout")
