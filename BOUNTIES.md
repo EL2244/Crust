@@ -12,13 +12,13 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
-| **Total pool** | 57 | **14.25 SOL** |
-| Available to earn (open, unclaimed) | 3 | 0.75 SOL |
+| **Total pool** | 60 | **15.00 SOL** |
+| Available to earn (open, unclaimed) | 6 | 1.50 SOL |
 | Claimed / active (in progress or awaiting review) | 22 | 5.50 SOL |
 | Accepted, awaiting payout | 32 | 8.00 SOL |
 | Paid out | 0 | 0.00 SOL |
 
-Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 14.25 SOL is still committed and unpaid.
+Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 15.00 SOL is still committed and unpaid.
 
 ## Slots
 
@@ -81,6 +81,9 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 14.2
 | `CC-04` | [#407](https://github.com/Solizardking/Crust/issues/407) | Crust-C adversarial: find a wrong verdict in the supported matrix | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `MB-05` | [#422](https://github.com/Solizardking/Crust/issues/422) | MagicBlock: adversarial search for a model mismatch | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `CC-05` | [#430](https://github.com/Solizardking/Crust/issues/430) | Crust-C: independent shrinker reproducibility review | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
+| `RERUN-01` | [#444](https://github.com/Solizardking/Crust/issues/444) | Rerun three Crust results: C programs | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
+| `RERUN-02` | [#444](https://github.com/Solizardking/Crust/issues/444) | Rerun three Crust results: post-quantum programs | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
+| `RERUN-03` | [#444](https://github.com/Solizardking/Crust/issues/444) | Rerun three Crust results: models | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
 
 ## Live GitHub activity
 
@@ -177,6 +180,9 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `MB-04` (#421): MagicBlock round slot MB-04. Not sponsored by MagicBlock. Activated, conditional on no other active slot. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
 - `MB-05` (#422): MagicBlock round slot MB-05. Not sponsored by MagicBlock. Activation on request; new contributors first, then first come, first served. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
 - `CC-05` (#430): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Request explicit maintainer activation; offline benign toy fixtures only.
+- `RERUN-01` (#444): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Ask for a slot on #444 and wait for activation. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Local runs only.
+- `RERUN-02` (#444): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Ask for a slot on #444 and wait for activation. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Local runs only.
+- `RERUN-03` (#444): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Ask for a slot on #444 and wait for activation. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Local runs only.
 - `crust-svm-1` (crust-svm#3): Round 2 (crust-svm) slot based on crust-svm PR #2 (merged at 227bdf9); activated for 1032311094 9:57 AM ET Dec 24. PR pending. Deadline 2027-01-06.
 - `crust-svm-2` (crust-svm#4): Accepted: Solizardking/crust-svm PR #16 (commit e8641a3) squash-merged into main (merge commit 84ed3a740a61221d23dbaee4940d7f109395cf58). Independently verified: all 5 elaborator bugs reproduced on 227bdf9 and fixed on e8641a3, lake test 126/126, 1,700/1,700 LiteSVM replay vectors, all four example .so SHA-256 hashes match 227bdf9, CrustSVM.Audit and leanchecker clean (no new axioms, no sorry). Submit address at bounty.crust.trade/claim.
 - `crust-svm-3` (crust-svm#5): Accepted: Solizardking/crust-svm PR #17 at 86c636a. Checked on 227bdf9 and on main 84ed3a7: 14/14 obligations proved with no extra axioms, ELF hash matches, 640 replay vectors with 0 mismatches. PR not merged yet. Submit address at bounty.crust.trade/claim.

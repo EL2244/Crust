@@ -6,6 +6,8 @@ The program is a spending limit for an AI agent: the owner sets it, and no seque
 
 This guide is also a page, with the steps after it: [crust.trade/start](https://crust.trade/start).
 
+Also in [日本語](i18n/FIVE-MINUTES.ja.md).
+
 ## In the browser
 
 1. [Open the starter in Studio](https://studio.crust.trade/#program=agent_budget). `agent_budget.crust` is in the editor.
