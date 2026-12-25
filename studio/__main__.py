@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -583,11 +584,18 @@ class LocalHandler(BaseHTTPRequestHandler):
             events.close()
 
     def _mcp(self, message, token=None, client="local"):
+        started = time.monotonic()
         try:
             status, payload = hub.mcp_handle(message, token=token, client=client)
         except Exception:
             status, payload = 500, {"jsonrpc": "2.0", "id": None,
                                     "error": {"code": -32603, "message": "Internal error."}}
+        if self._site() == "landing":
+            from studio import axiom_mcp
+            method = message.get("method") if isinstance(message, dict) else "other"
+            failed = status >= 400 or isinstance(payload, dict) and ("error" in payload or
+                isinstance(payload.get("result"), dict) and payload["result"].get("isError") is True)
+            axiom_mcp.record(method, (time.monotonic() - started) * 1000, failed)
         if payload is None:
             self.send_response(status)
             self.send_header("Content-Length", "0")
