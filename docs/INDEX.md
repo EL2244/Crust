@@ -50,7 +50,7 @@ Agents onboarding to this preview should fetch [CRUST.md](../CRUST.md)
 | [../install.sh](../install.sh) | One-line installer, served at `https://crust.trade/install.sh` |
 | [sites.md](sites.md) | How crust.trade, Studio, live benchmarks, the installer and MCP are served and deployed |
 | [../BOUNTIES.md](../BOUNTIES.md) | Living Crust bounty board ([bounty.crust.trade](https://bounty.crust.trade)) and payout ledger |
-| [magicblock-bounties.md](magicblock-bounties.md) | Proposed bounty round on a MagicBlock rollup program. Not approved or open yet |
+| [magicblock-bounties.md](magicblock-bounties.md) | Bounty round on a program that runs on a MagicBlock rollup: scope, rules and slots |
 | [../CRUST.md](../CRUST.md) | Agent onboarding runbook: pinned CTC1 pipeline, language/CLI quick reference, operating rules, required report |
 | [../GETTING_STARTED.md](../GETTING_STARTED.md) | Simple-English quickstart: install, prove, verify, build and check, clients, bench |
 | [i18n/README.de.md](i18n/README.de.md) | German translation of the README |

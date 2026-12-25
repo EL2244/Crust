@@ -12,13 +12,13 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
-| **Total pool** | 51 | **12.75 SOL** |
-| Available to earn (open, unclaimed) | 5 | 1.25 SOL |
+| **Total pool** | 56 | **14.00 SOL** |
+| Available to earn (open, unclaimed) | 10 | 2.50 SOL |
 | Claimed / active (in progress or awaiting review) | 16 | 4.00 SOL |
 | Accepted, awaiting payout | 30 | 7.50 SOL |
 | Paid out | 0 | 0.00 SOL |
 
-Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 12.75 SOL is still committed and unpaid.
+Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 14.00 SOL is still committed and unpaid.
 
 ## Slots
 
@@ -75,6 +75,11 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 12.7
 | `CC-01` | [#404](https://github.com/Solizardking/Crust/issues/404) | Crust-C: add a third prove-c profile — saturating fee-split | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `CC-02` | [#405](https://github.com/Solizardking/Crust/issues/405) | Crust-C: two new C-model fixtures — clamp and round-up mul-div | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `CC-04` | [#407](https://github.com/Solizardking/Crust/issues/407) | Crust-C adversarial: find a wrong verdict in the supported matrix | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
+| `MB-01` | [#418](https://github.com/Solizardking/Crust/issues/418) | MagicBlock: native Crust proof of the refund rules | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
+| `MB-02` | [#419](https://github.com/Solizardking/Crust/issues/419) | MagicBlock: check compiled settlements against the ledger | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
+| `MB-03` | [#420](https://github.com/Solizardking/Crust/issues/420) | MagicBlock: fairness of liquidity share pricing | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
+| `MB-04` | [#421](https://github.com/Solizardking/Crust/issues/421) | MagicBlock: what happens when scheduler runs are missed | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
+| `MB-05` | [#422](https://github.com/Solizardking/Crust/issues/422) | MagicBlock: adversarial search for a model mismatch | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 
 ## Live GitHub activity
 
@@ -165,6 +170,11 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `CC-02` (#405): Surprise Round 4 (Crust-C) slot CC-02. Posted 2026-12-24; activation on request. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only. Deadline 2026-12-31.
 - `CC-03` (#406): Activated by owner for CC-03, first choice; other requests remain queued. Original reward and Dec 31 deadline unchanged; offline fictional numerical evidence only.
 - `CC-04` (#407): Surprise Round 4 (Crust-C) slot CC-04. Posted 2026-12-24; activation on request. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only. Deadline 2026-12-31.
+- `MB-01` (#418): MagicBlock round slot MB-01. Not sponsored by MagicBlock. Activation on request; new contributors first, then first come, first served. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
+- `MB-02` (#419): MagicBlock round slot MB-02. Not sponsored by MagicBlock. Activation on request; new contributors first, then first come, first served. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
+- `MB-03` (#420): MagicBlock round slot MB-03. Not sponsored by MagicBlock. Activation on request; new contributors first, then first come, first served. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
+- `MB-04` (#421): MagicBlock round slot MB-04. Not sponsored by MagicBlock. Activation on request; new contributors first, then first come, first served. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
+- `MB-05` (#422): MagicBlock round slot MB-05. Not sponsored by MagicBlock. Activation on request; new contributors first, then first come, first served. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
 - `crust-svm-1` (crust-svm#3): Round 2 (crust-svm) slot based on crust-svm PR #2 (merged at 227bdf9); activated for 1032311094 9:57 AM ET Dec 24. PR pending. Deadline 2027-01-06.
 - `crust-svm-2` (crust-svm#4): Accepted: Solizardking/crust-svm PR #16 (commit e8641a3) squash-merged into main (merge commit 84ed3a740a61221d23dbaee4940d7f109395cf58). Independently verified: all 5 elaborator bugs reproduced on 227bdf9 and fixed on e8641a3, lake test 126/126, 1,700/1,700 LiteSVM replay vectors, all four example .so SHA-256 hashes match 227bdf9, CrustSVM.Audit and leanchecker clean (no new axioms, no sorry). Submit address at bounty.crust.trade/claim.
 - `crust-svm-3` (crust-svm#5): Accepted: Solizardking/crust-svm PR #17 at 86c636a. Checked on 227bdf9 and on main 84ed3a7: 14/14 obligations proved with no extra axioms, ELF hash matches, 640 replay vectors with 0 mismatches. PR not merged yet. Submit address at bounty.crust.trade/claim.
