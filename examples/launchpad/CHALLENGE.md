@@ -15,11 +15,11 @@ The scoreboard is at [crust.trade/competition](https://crust.trade/competition).
 
 ## 1. Reproduce round 3
 
-Release [`curve-benchmark-v3`](https://github.com/Solizardking/Crust/releases/tag/curve-benchmark-v3) holds the exact files.
+The exact files are listed in [`RELEASE-curve-benchmark-v3.md`](RELEASE-curve-benchmark-v3.md).
 On Linux or a Mac with Python 3.10 or later, this takes a few minutes. It needs no key and no SOL:
 
 ```sh
-git clone --branch curve-benchmark-v3 https://github.com/Solizardking/Crust && cd Crust
+git clone https://github.com/Solizardking/Crust && cd Crust && git checkout 26d152bd2d567aff0de93e4d538669686bcfae7f
 python3 -m venv .venv && . .venv/bin/activate
 pip install z3-solver==5.5.0 solders==0.29.0
 ./crust program examples/launchpad/launchpad.crust --optimize --no-proof --out-dir out
@@ -37,7 +37,7 @@ Four lines of `OK` mean that you got the same programs and the same numbers:
 | @0sumTX, round 2 | 7,240 | `014f162b9ba38573db71e74510cf3373788702dc5f9ba1ec2d838bcb075b0b2a` |
 | The mainnet curve that both must agree with | 43,384 | `822da131e194151a7df013b882d0b2f8e8730081bb111f33285986e1ce8ceaec` |
 
-Put `--jobs 2` in place of `--no-proof` to prove all 103 rules as well. That takes about 12 minutes on two cores.
+Put `--jobs 2` in place of `--no-proof` to prove all 103 rules as well. We measured 25 minutes on one busy core; more cores are faster.
 
 Then tell us what you got. The release links to the thread. We most want to hear about anything that differs.
 
