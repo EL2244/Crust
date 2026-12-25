@@ -140,6 +140,8 @@ jobs:
 
 The example pins the action to a specific commit. A successful `check` reports `source-check-only` and does not run Lean. The action can also compile specs and prove a built program. For proofs, install `z3-solver` and set `require-proved: 'true'`; without both, a pass is not a proof. See [the action guide](docs/github-action.md).
 
+**No Crust code in your project?** `mode: receipt` works in any Solana repository. It records what each run built, and needs no wallet, key or RPC. [Add it in one step](docs/build-receipt.md#add-it-to-your-repository).
+
 ## What is proved
 
 A proof covers only the thing it names. These are the kinds of evidence in this repository, and where each one stops.
@@ -200,7 +202,7 @@ Code is welcome without a bounty too: [CONTRIBUTING.md](CONTRIBUTING.md) has the
 
 [`examples/launchpad/`](examples/launchpad/README.md) is an experimental bonding curve written in Crust. Z3 shows that [103 of 103 written rules](examples/launchpad/results/proof.json) hold on its compiled bytes. **It is unaudited and strictly NO-GO for mainnet.** Do not fund it. [launch.crust.trade](https://launch.crust.trade) is devnet only.
 
-The [Beat this curve challenge](examples/launchpad/CHALLENGE.md) compares compute units on the same 20,000 trades. @0sumTX won round 1 and leads round 2, which is open.
+[Beat this curve](https://crust.trade/competition) is an open competition on compute units, over the same 20,000 trades ([rules and entries](examples/launchpad/CHALLENGE.md)). @0sumTX won round 1 and leads round 2, which is open.
 
 ## Deployment
 

@@ -228,7 +228,7 @@ class HostRoutingTests(unittest.TestCase):
 
     def test_public_files(self):
         for path in ("/SKILL.md", "/skill.md", "/CRUST.md", "/llms.txt", "/robots.txt", "/sitemap.xml",
-                     "/.well-known/mcp.json", "/install.sh", "/evidence", "/fonts/inter.woff2"):
+                     "/.well-known/mcp.json", "/install.sh", "/evidence", "/competition", "/competition.png", "/fonts/inter.woff2"):
             with self.subTest(path=path):
                 self.assertEqual(self.call("crust.trade", path)[0], 200)
         self.assertEqual(self.call("studio.crust.trade", "/fonts/inter.woff2")[0], 200)
