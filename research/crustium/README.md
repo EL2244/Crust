@@ -22,6 +22,12 @@ Reuse the existing `e2b_runtime` and its pinned compiler/desktop build provenanc
 
 The template is not ready for provisioning until the maintainer validates isolation and resource limits, records pinned base image and package hashes, and reviews build costs. No real browsing sessions, persistent credentials, account access, OS permissions, control endpoints, stealth or security bypass. No real wallet connection or transaction capability.
 
+## Static prototype
+
+Open `prototype/index.html` in a normal browser from a local checkout. It uses only built-in HTML and CSS and a local sample JSON file. No JavaScript, remote resources, authentication, browser agent, external requests or execution. The demo receipt and policy preview are deliberately fictional and cannot approve anything.
+
+Browser Use's documented structured outputs, cost and observability reporting and scoped permission features are future research topics, not capabilities of this prototype. Railway's existing provider configuration remains unchanged.
+
 ## Deliverable and acceptance
 
 First demonstrate a static example page and a receipt viewer with deterministic synthetic data. Verify that a direct human user can read evidence and understand its limitations. The policy model is independent of browser execution; approval in the model does not grant actual permissions. Before expansion, review the security boundary, retention, redaction and consent requirements.
