@@ -13,8 +13,8 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
 | **Total pool** | 98 | **24.50 SOL** |
-| Available to earn (open, unclaimed) | 2 | 0.50 SOL |
-| Claimed / active (in progress or awaiting review) | 35 | 8.75 SOL |
+| Available to earn (open, unclaimed) | 1 | 0.25 SOL |
+| Claimed / active (in progress or awaiting review) | 36 | 9.00 SOL |
 | Accepted, awaiting payout | 61 | 15.25 SOL |
 | Paid out | 0 | 0.00 SOL |
 
@@ -97,6 +97,7 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 24.5
 | `CUDA-03` | [#365](https://github.com/Solizardking/Crust/issues/365) | Reproducible PTX artifact provenance | [@0xlawal](https://github.com/0xlawal) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `CUDA-04` | [#366](https://github.com/Solizardking/Crust/issues/366) | Crust-to-GPU research bridge | [@TranDuy-eth](https://github.com/TranDuy-eth) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `CC-02` | [#405](https://github.com/Solizardking/Crust/issues/405) | Crust-C: two new C-model fixtures — clamp and round-up mul-div | [@fir09](https://github.com/fir09) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
+| `CC-04` | [#407](https://github.com/Solizardking/Crust/issues/407) | Crust-C adversarial: find a wrong verdict in the supported matrix | [@flowval](https://github.com/flowval) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `MB-05` | [#422](https://github.com/Solizardking/Crust/issues/422) | MagicBlock: adversarial search for a model mismatch | [@BobAshfordWorks](https://github.com/BobAshfordWorks) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `PL-01` | [#471](https://github.com/Solizardking/Crust/issues/471) | Percolator-Lean × Crust: Crust Oracle freshness reference model | [@caballian](https://github.com/caballian) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `PL-04` | [#471](https://github.com/Solizardking/Crust/issues/471) | Percolator-Lean × Crust: Reproducible toy kernel CU measurement | [@honru09](https://github.com/honru09) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
@@ -120,7 +121,6 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 24.5
 | `MPL-03` | [#588](https://github.com/Solizardking/Crust/issues/588) | Crust × Metaplex: Lifecycle teaching model | [@TANGJIE-0212](https://github.com/TANGJIE-0212) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `MPL-04` | [#589](https://github.com/Solizardking/Crust/issues/589) | Crust × Metaplex: Cross-language evidence | [@oppo2357](https://github.com/oppo2357) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `MPL-05` | [#590](https://github.com/Solizardking/Crust/issues/590) | Crust × Metaplex: Developer onboarding | [@shiki8505-web](https://github.com/shiki8505-web) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
-| `CC-04` | [#407](https://github.com/Solizardking/Crust/issues/407) | Crust-C adversarial: find a wrong verdict in the supported matrix | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `BTC-R3` | [#553](https://github.com/Solizardking/Crust/issues/553) | Inert Bitcoin data representation and round-trip evidence | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
 
 ## Live GitHub activity
