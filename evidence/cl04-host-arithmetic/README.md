@@ -107,7 +107,9 @@ the small gaps between the native rows as a ranking. The numbers say nothing abo
 
 ## Limits
 
-- One x86-64 Linux machine, `rustc` 1.100.0, Python 3.12.3. Not run on macOS, Windows or ARM.
+- The timings and the Lean check come from one x86-64 Linux machine with `rustc` 1.100.0 and Python 3.12.3.
+  `run.py check` also gave the same `correctness.json` on GitHub's Linux x86-64, Linux ARM64 and Windows
+  machines with `rustc` 1.100.1 ([run](https://github.com/mmajjd926-netizen/Crust/actions/runs/51837782636)).
 - The commission is a `u64` in Crust. The comparison covers all 65,536 `u16` values, because the
   original takes no others.
 - Only this one function is ported, not the points calculation or anything else in Agave.
