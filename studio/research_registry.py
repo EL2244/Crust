@@ -84,7 +84,8 @@ def call(name, args):
     if name == "crust_research_list":
         return {"status": "snapshot", "notes": [summary(row) for row in rows],
                 "ecosystem_catalog_url": "https://crust.trade/research-catalog.json",
-                "evidence_catalog_url": CATALOG_URL}
+                "evidence_catalog_url": CATALOG_URL,
+                "fellowship": __import__("studio.fellowship", fromlist=["directory"]).directory()}
     if name == "crust_research_search":
         query = args["query"]
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 128:
