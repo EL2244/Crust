@@ -13,8 +13,8 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
 | **Total pool** | 60 | **15.00 SOL** |
-| Available to earn (open, unclaimed) | 6 | 1.50 SOL |
-| Claimed / active (in progress or awaiting review) | 21 | 5.25 SOL |
+| Available to earn (open, unclaimed) | 5 | 1.25 SOL |
+| Claimed / active (in progress or awaiting review) | 22 | 5.50 SOL |
 | Accepted, awaiting payout | 33 | 8.25 SOL |
 | Paid out | 0 | 0.00 SOL |
 
@@ -78,9 +78,9 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 15.0
 | `MB-02` | [#419](https://github.com/Solizardking/Crust/issues/419) | MagicBlock: check compiled settlements against the ledger | [@Sa7cez](https://github.com/Sa7cez) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `MB-03` | [#420](https://github.com/Solizardking/Crust/issues/420) | MagicBlock: fairness of liquidity share pricing | [@Rahulboss7788](https://github.com/Rahulboss7788) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
 | `MB-04` | [#421](https://github.com/Solizardking/Crust/issues/421) | MagicBlock: what happens when scheduler runs are missed | [@oppo2357](https://github.com/oppo2357) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activated · PR pending</sub> | — |
+| `CC-05` | [#430](https://github.com/Solizardking/Crust/issues/430) | Crust-C: independent shrinker reproducibility review | [@kevkaseeker-source](https://github.com/kevkaseeker-source) | 0.25 SOL | 🟡 Active<br><sub>activated · report pending</sub> | — |
 | `CC-04` | [#407](https://github.com/Solizardking/Crust/issues/407) | Crust-C adversarial: find a wrong verdict in the supported matrix | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
 | `MB-05` | [#422](https://github.com/Solizardking/Crust/issues/422) | MagicBlock: adversarial search for a model mismatch | — (unclaimed) | 0.25 SOL (or USDC equivalent) | 🟢 Open<br><sub>open for activation</sub> | — |
-| `CC-05` | [#430](https://github.com/Solizardking/Crust/issues/430) | Crust-C: independent shrinker reproducibility review | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
 | `RERUN-01` | [#444](https://github.com/Solizardking/Crust/issues/444) | Rerun three Crust results: C programs | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
 | `RERUN-02` | [#444](https://github.com/Solizardking/Crust/issues/444) | Rerun three Crust results: post-quantum programs | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
 | `RERUN-03` | [#444](https://github.com/Solizardking/Crust/issues/444) | Rerun three Crust results: models | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
@@ -179,7 +179,7 @@ Linked PRs are pull requests that GitHub shows as cross-referenced from the issu
 - `MB-03` (#420): MagicBlock round slot MB-03. Not sponsored by MagicBlock. Activated, conditional on no other active slot. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
 - `MB-04` (#421): MagicBlock round slot MB-04. Not sponsored by MagicBlock. Activated, conditional on no other active slot. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
 - `MB-05` (#422): MagicBlock round slot MB-05. Not sponsored by MagicBlock. Activation on request; new contributors first, then first come, first served. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Offline research only.
-- `CC-05` (#430): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Request explicit maintainer activation; offline benign toy fixtures only.
+- `CC-05` (#430): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Request explicit maintainer activation; offline benign toy fixtures only. Activated for kevkaseeker-source: first eligible in the queue order posted on #430 — the two earlier requesters currently hold active slots elsewhere (MB-01, SVMN-B03) and keep their queue places. Original terms unchanged.
 - `RERUN-01` (#444): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Ask for a slot on #444 and wait for activation. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Local runs only.
 - `RERUN-02` (#444): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Ask for a slot on #444 and wait for activation. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Local runs only.
 - `RERUN-03` (#444): Owner-approved 0.25 SOL commitment; no funds escrowed or paid. Ask for a slot on #444 and wait for activation. Star and fork Solizardking/Crust to claim payout at bounty.crust.trade/claim. Local runs only.
