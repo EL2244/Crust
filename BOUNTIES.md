@@ -13,8 +13,8 @@ Last GitHub sync: 2026-12-24T16:30:17Z
 | Metric | Slots | Amount |
 | --- | ---: | ---: |
 | **Total pool** | 106 | **26.50 SOL** |
-| Available to earn (open, unclaimed) | 8 | 2.00 SOL |
-| Claimed / active (in progress or awaiting review) | 33 | 8.25 SOL |
+| Available to earn (open, unclaimed) | 0 | 0.00 SOL |
+| Claimed / active (in progress or awaiting review) | 41 | 10.25 SOL |
 | Accepted, awaiting payout | 65 | 16.25 SOL |
 | Paid out | 0 | 0.00 SOL |
 
@@ -122,14 +122,14 @@ Every slot pays **0.25 SOL or the USDC equivalent** on Solana mainnet-beta. 26.5
 | `MPL-03` | [#588](https://github.com/Solizardking/Crust/issues/588) | Crust × Metaplex: Lifecycle teaching model | [@TANGJIE-0212](https://github.com/TANGJIE-0212) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `MPL-04` | [#589](https://github.com/Solizardking/Crust/issues/589) | Crust × Metaplex: Cross-language evidence | [@oppo2357](https://github.com/oppo2357) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
 | `MPL-05` | [#590](https://github.com/Solizardking/Crust/issues/590) | Crust × Metaplex: Developer onboarding | [@shiki8505-web](https://github.com/shiki8505-web) | 0.25 SOL (or USDC equivalent) | 🟡 Active<br><sub>activation requested</sub> | — |
-| `PUMP-01` | [#648](https://github.com/Solizardking/Crust/issues/648) | Pump: synthetic quote rounding conformance | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `PUMP-02` | [#649](https://github.com/Solizardking/Crust/issues/649) | Pump: synthetic launch accounting lifecycle | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `JUP-01` | [#650](https://github.com/Solizardking/Crust/issues/650) | Jupiter: deterministic fictional quote normalization | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `JUP-02` | [#651](https://github.com/Solizardking/Crust/issues/651) | Jupiter: synthetic quote precision and rounding | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `MET-01` | [#652](https://github.com/Solizardking/Crust/issues/652) | Meteora: synthetic liquidity-position bookkeeping | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `MET-02` | [#653](https://github.com/Solizardking/Crust/issues/653) | Meteora: synthetic fee allocation conformance | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `RAY-01` | [#654](https://github.com/Solizardking/Crust/issues/654) | Raydium: CPMM quote arithmetic reproducibility | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
-| `RAY-02` | [#655](https://github.com/Solizardking/Crust/issues/655) | Raydium: synthetic liquidity share arithmetic | — (unclaimed) | 0.25 SOL | 🟢 Open<br><sub>open for activation</sub> | — |
+| `PUMP-01` | [#648](https://github.com/Solizardking/Crust/issues/648) | Pump: synthetic quote rounding conformance | [@qhuynguyen0812-cyber](https://github.com/qhuynguyen0812-cyber) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `PUMP-02` | [#649](https://github.com/Solizardking/Crust/issues/649) | Pump: synthetic launch accounting lifecycle | [@naanoohaanaa](https://github.com/naanoohaanaa) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `JUP-01` | [#650](https://github.com/Solizardking/Crust/issues/650) | Jupiter: deterministic fictional quote normalization | [@Ashlad77](https://github.com/Ashlad77) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `JUP-02` | [#651](https://github.com/Solizardking/Crust/issues/651) | Jupiter: synthetic quote precision and rounding | [@CedarloopDataAI](https://github.com/CedarloopDataAI) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `MET-01` | [#652](https://github.com/Solizardking/Crust/issues/652) | Meteora: synthetic liquidity-position bookkeeping | [@Rahulboss7788](https://github.com/Rahulboss7788) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `MET-02` | [#653](https://github.com/Solizardking/Crust/issues/653) | Meteora: synthetic fee allocation conformance | [@GalleylaCryptoCurrancy](https://github.com/GalleylaCryptoCurrancy) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `RAY-01` | [#654](https://github.com/Solizardking/Crust/issues/654) | Raydium: CPMM quote arithmetic reproducibility | [@mmajjd926-netizen](https://github.com/mmajjd926-netizen) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
+| `RAY-02` | [#655](https://github.com/Solizardking/Crust/issues/655) | Raydium: synthetic liquidity share arithmetic | [@dmulizhihui](https://github.com/dmulizhihui) | 0.25 SOL | 🟡 Active<br><sub>activation requested</sub> | — |
 
 ## Live GitHub activity
 
