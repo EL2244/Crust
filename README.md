@@ -30,7 +30,7 @@
 Write a program and its rules in one `.crust` file. Crust compiles it to sBPF v3 and proves the rules on the compiled bytes with the Z3 solver. Every result comes with a receipt that says what was checked and what was not.
 
 > [!IMPORTANT]
-> Crust is a developer preview. It is open source under [Apache 2.0](LICENSING.md), including for commercial use. It has not been independently audited, so do not trust it with real funds yet.
+> Crust is a developer preview. The language and tools are open source under [Apache 2.0](LICENSING.md), including for commercial use. The Crust name, websites, and hosted Studio are not. It has not been independently audited, so do not trust it with real funds yet.
 
 ## See it work
 
@@ -193,7 +193,7 @@ Bounties pay for independent replays, reviews and offline research. The card at 
 
 1. **Ask first.** Read the terms on the bounty issue, then comment with the slot and your plan. Some slots also ask you to star and fork this repository. Wait for a maintainer to activate you. Only one active slot per GitHub account; finish and receive acceptance before requesting another. Work started before activation does not count toward payment.
 2. **Submit evidence.** A maintainer reviews it and posts acceptance on the issue.
-3. **Claim.** After acceptance, send your payout address through the [claim page](https://bounty.crust.trade/claim) or a DM to @crustlanguage on X. Never post wallet addresses, keys or seed phrases publicly.
+3. **Claim.** Payout claims open for everyone when Crust reaches 100 accepted bounties. Until then, accepted work stays accepted with its original terms. Claims go strictly through [https://crust.trade/claim](https://crust.trade/claim), never by DM. Never post wallet addresses, keys or seed phrases publicly.
 
 Accepted means approved, not paid. A merged PR is not by itself a payout, and there is no escrow. Check each slot’s deadline and original terms.
 
@@ -228,4 +228,4 @@ Report security problems privately through [SECURITY.md](SECURITY.md). Reviewers
 
 Copyright © 2026 Solana Clawd. The language and tools are licensed under [Apache 2.0](LICENSES/Apache-2.0.txt). The Crust name, logo, websites and hosted Studio are not. [LICENSING.md](LICENSING.md) explains the split. Crust is independent of the Solana Foundation and Solana Labs.
 
-**Other languages:** [Deutsch](docs/i18n/README.de.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [中文](docs/i18n/README.zh-CN.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md). Translations may lag behind this page.
+**Other languages:** [Deutsch](docs/i18n/README.de.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [中文](docs/i18n/README.zh-CN.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Tiếng Việt](docs/i18n/README.vi.md) · [हिन्दी](docs/i18n/README.hi.md) · [Bahasa Melayu](docs/i18n/README.ms.md). Translations may lag behind this page.
