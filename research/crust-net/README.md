@@ -81,13 +81,11 @@ Limits used by the driver: max body 4096 B, total budget 65536 B, max requests 6
 
 ## Licensing
 
-`REUSE.toml` applies `LicenseRef-Crust-Proprietary` to `**` by default and
-lists no general `research/**` entry; only `research/crust-anything/ca-01/**`
-is overridden to Apache-2.0. Root `*.md` files are Apache-2.0, but that glob
-does not cover `research/crust-net/README.md`. So, unless the owner adds an
-override, the files in this directory fall under the default proprietary
-terms. This milestone does not change `REUSE.toml`. OpenSSL is Apache-2.0 and
-is dynamically linked, not vendored.
+`REUSE.toml` applies `LicenseRef-Crust-Proprietary` to `**` by default, and
+overrides `research/crust-net/**` to Apache-2.0
+(`SPDX-FileCopyrightText = "2026 Solana Clawd"`). The files in this directory,
+including this README, are therefore Apache-2.0. OpenSSL is Apache-2.0 and is
+dynamically linked, not vendored.
 
 ## Evidence boundaries and limitations
 
